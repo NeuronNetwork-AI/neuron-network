@@ -16,12 +16,30 @@
 	# Railway's private network. Flushed as it arrives so every word shows at once.
 	# /rpc is the same server's read-only window onto the characters' chain (lookups only,
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
-	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /rpc /rpc/info
+	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
+	# /feed/card/<wallet>/<n>.png the picture it shows (llm/card.cjs).
+	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/share/* /feed/card/* /rpc /rpc/info
 	handle @feed {
 		reverse_proxy {$TERMINAL_FEED:terminal.railway.internal:8080} {
 			flush_interval -1
 		}
 	}
+
+	# Counting where readers come from and what they do, from the request log alone (Railway
+	# keeps a request's path and drops what follows a "?", so the tag is part of the path; no
+	# cookie, and nothing is sent anywhere else).
+	# /go/<tag> and /go/<tag>/<page>/ lead to the home page and to that page: a link posted
+	# somewhere carries the tag of where it was posted (/go/x, /go/hn/terminal/). What follows
+	# the tag is plain path segments, so it can't lead off the site.
+	@gohome path_regexp ^/go/[a-z0-9-]{1,24}/?$
+	redir @gohome / 302
+	@go path_regexp go ^/go/[a-z0-9-]{1,24}((?:/[a-z0-9-]+)+/?)$
+	redir @go {re.go.1} 302
+	# /hit/<what> answers with nothing: a page asks for it when a reader connects a wallet or
+	# shares their character's visit (site/wallet.js), so those can be counted.
+	@hit path_regexp ^/hit/[a-z0-9-]{1,24}$
+	header @hit Cache-Control "no-store"
+	respond @hit 204
 
 	# One canonical host.
 	@www host www.neuronnetwork.dev

@@ -92,6 +92,7 @@ const DEFAULT_LIMITS = {
   freshMs: 5 * 60_000, // how old a signed message may be
   aheadMs: 60_000, // and how far ahead of our clock
   linesKept: 20, // lines from a character's visits shown on its profile
+  visitsKept: 8, // a character's latest visits, each whole, for the picture of one (card.cjs)
   questionsKept: 10, // a wallet's latest questions shown on its profile
 };
 const DAY = 24 * 3600_000;
@@ -190,7 +191,7 @@ class Profiles {
     const when = at || new Date(this.now()).toISOString();
     let p = this.byWallet.get(entry.wallet);
     if (!p) {
-      p = { wallet: entry.wallet, name: null, character: null, since: when, changed: when, visits: 0, said: 0, lines: [] };
+      p = { wallet: entry.wallet, name: null, character: null, since: when, changed: when, visits: 0, said: 0, lines: [], kept: [] };
       this.byWallet.set(entry.wallet, p);
     }
     const name = entry.name || null;
@@ -213,14 +214,30 @@ class Profiles {
 
   // ---- what a wallet has done ------------------------------------------------------------
 
-  /** A visit of a wallet's character is over: { wallet, name, lines: [{ n, who, line }], ended }. */
-  noteVisit({ wallet, name, lines = [], ended = null }) {
+  /** A visit of a wallet's character is over: { wallet, name, about, lines: [{ n, who, line }], ended }. */
+  noteVisit({ wallet, name, about = null, lines = [], ended = null }) {
     const p = this.byWallet.get(wallet);
     if (!p) return;
     p.visits += 1;
     p.said += lines.filter((l) => l.who === name).length;
     for (const l of lines) p.lines.push({ n: l.n, who: l.who, line: l.line, at: ended });
     if (p.lines.length > this.limits.linesKept) p.lines = p.lines.slice(-this.limits.linesKept);
+    // The visit as it was: the character may be changed afterwards, and a picture of this
+    // visit still shows who came in.
+    if (lines.length) {
+      p.kept.push({ n: lines[0].n, name, about: about || (p.character && p.character.name === name ? p.character.about : null), lines: lines.map((l) => ({ n: l.n, who: l.who, line: l.line })), at: ended });
+      if (p.kept.length > this.limits.visitsKept) p.kept.shift();
+    }
+  }
+
+  /** The visit of `wallet`'s character that holds turn `n` (its latest visit without one), as
+   *  it was: { n, name, about, lines, at }, where `n` is the turn of its first line. Null if
+   *  the wallet has no such visit among its latest. */
+  visitAt(wallet, n = null) {
+    const p = this.byWallet.get(wallet);
+    if (!p || !p.kept.length) return null;
+    if (n === null) return p.kept[p.kept.length - 1];
+    return p.kept.find((v) => v.lines.some((l) => l.n === n)) || null;
   }
 
   actsOf(wallet) {

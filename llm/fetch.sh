@@ -51,6 +51,21 @@ if [ "${NEURON_FETCH_SMOLLM2_1_7B:-0}" = "1" ]; then
   fetch smollm2-1.7b-instruct/tokenizer.json 9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c "$hf/tokenizer.json"
   fetch smollm2-1.7b-instruct/model.safetensors f55217be716b6a997b97b9d8d7eb6fad02e00858f5010ec24f64603c3a98a0e8 "$hf/model.safetensors" 3600
 fi
+# Satoshi (Indian Type Foundry), the site's typeface, for the pictures of readers' characters
+# (llm/card.cjs): only with NEURON_FETCH_FONTS=1 (the terminal's image sets it). The site
+# loads it from Fontshare and so does this; the files aren't in the repo. If Fontshare is away
+# or a file changed, this says so and carries on: the story runs without the pictures.
+if [ "${NEURON_FETCH_FONTS:-0}" = "1" ]; then
+  mkdir -p "$dir/fonts"
+  font() {
+    (fetch "fonts/$1" "$2" "https://cdn.fontshare.com/wf/$3.ttf" 60) || {
+      rm -f "$dir/fonts/$1" "$dir/fonts/$1.part"
+      echo "fonts/$1 wasn't fetched: no pictures of readers' characters" >&2
+    }
+  }
+  font Satoshi-Medium.ttf 7130cef67527f498ea04f7b822e7efcd91d5c7d6ee6b105a8097a736ce70b04e P2LQKHE6KA6ZP4AAGN72KDWMHH6ZH3TA/ZC32TK2P7FPS5GFTL46EU6KQJA24ZYDB/7AHDUZ4A7LFLVFUIFSARGIWCRQJHISQP
+  font Satoshi-Bold.ttf 2c122eabbdcfd48c61579076f5089d3d84dda9768a6d9567a068c63cc2eef9e1 LAFFD4SDUCDVQEXFPDC7C53EQ4ZELWQI/PXCT3G6LO6ICM5I3NTYENYPWJAECAWDD/GHM6WVH6MILNYOOCXHXB5GTSGNTMGXZR
+fi
 # Only the scorecard (neuron-llm eval) reads these; NEURON_FETCH_SCORECARD=0 skips them.
 if [ "${NEURON_FETCH_SCORECARD:-1}" != "0" ]; then
   fetch TinyStories-valid.txt 94e431816c4cce81ff71e4408ff8d3bda9a42e8d2663986697c3954288cb38b4 https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStories-valid.txt

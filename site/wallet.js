@@ -16,6 +16,8 @@
 //   NeuronWallet.current() -> the wallet connected on this page, or null
 //   NeuronWallet.forget()  -> stop remembering it (the reader disconnected)
 //   NeuronWallet.short(address) -> "7xKp…3fQz"
+//   NeuronWallet.shareOf(profile.share, feed) -> { url, x } for sharing a character's visit
+//   NeuronWallet.count(what) -> one empty request to /hit/<what>, so it can be counted
 //   window "neuron:wallet"  -> the connected wallet changed (see current())
 (() => {
   const KEY = "neuron.wallet";
@@ -53,6 +55,15 @@
     keepAddress(null);
     set(null);
   };
+  // Counting, without following anyone: one request with nothing in it, to an address that
+  // only says what happened ("wallet": a reader connected one; "share": a reader shared their
+  // character's visit). The site's own request log is all that keeps it, and it holds no
+  // wallet address. Not from a copy of the site on someone's own machine.
+  const count = (what) => {
+    try {
+      if (location.protocol === "https:" && navigator.sendBeacon) navigator.sendBeacon(`/hit/${what}`);
+    } catch (_) {}
+  };
   const found = []; // Wallet Standard wallets that can sign a message
   const usable = (w) => Boolean(w && w.features && w.features["standard:connect"] && w.features["solana:signMessage"]);
   const registry = Object.freeze({
@@ -76,7 +87,10 @@
         const out = await w.features["standard:connect"].connect(silent ? { silent: true } : undefined);
         const account = (out && out.accounts && out.accounts[0]) || (w.accounts && w.accounts[0]);
         if (!account) throw new Error("no account");
-        if (!silent) remember(w.name);
+        if (!silent) {
+          remember(w.name);
+          count("wallet");
+        }
         return set({
           name: w.name,
           address: account.address,
@@ -96,7 +110,10 @@
         icon: null,
         open: async ({ silent = false } = {}) => {
           const r = await p.connect(silent ? { onlyIfTrusted: true } : undefined);
-          if (!silent) remember("Phantom");
+          if (!silent) {
+            remember("Phantom");
+            count("wallet");
+          }
           return set({ name: "Phantom", address: r.publicKey.toString(), sign: async (bytes) => (await p.signMessage(bytes, "utf8")).signature });
         },
       });
@@ -139,7 +156,16 @@
   }
   const short = (a) => (a && a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a || "");
 
-  window.NeuronWallet = { choices, resume, current: () => current, forget, short, base64 };
+  /** What shares a reader's character's visit, from their profile's `share` ({ path, text })
+   *  and the address the terminal is at: the link itself and the post X opens with, or null. */
+  const shareOf = (share, feed) => {
+    if (!share || typeof share.path !== "string" || !share.path.startsWith("/feed/share/")) return null;
+    const base = /^https?:/.test(feed) ? feed.replace(/\/feed$/, "") : location.origin;
+    const url = base + share.path;
+    return { url, x: `https://x.com/intent/post?text=${encodeURIComponent(share.text || "")}&url=${encodeURIComponent(url)}` };
+  };
+
+  window.NeuronWallet = { choices, resume, current: () => current, forget, short, base64, count, shareOf };
 
   // ---- the header's Connect button ------------------------------------------------------------
   // Every page's header ends with it (chrome.js; index.html carries the same markup). It is a

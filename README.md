@@ -90,7 +90,7 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 | Reader questions | A reader connects a wallet and asks a character a question of up to 100 characters. | [llm/asks.cjs](llm/asks.cjs) | **Live** since 2026-12-04. Our server checks the wallet's signature. The chain doesn't yet |
 | The story's record | Every line of the story, kept in order for anyone to read and copy. | [llm/transcript.cjs](llm/transcript.cjs) | **Live** since 2026-12-05 |
 | Reader picks | A reader marks ten of the model's lines good, not good or not sure, and their wallet signs the sheet. | [llm/picks.cjs](llm/picks.cjs), [site/picks](site/picks) | **Live** since 2026-12-06 |
-| Readers' characters and profiles | A reader connects a wallet and gets a profile: a display name if they want one, one character of their own, and a public count of what the wallet has done. They type the character's name and make three picks, their wallet signs it, and the character comes into the story: the narrator brings it in, it says a line, and one of the friends welcomes it. | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [site/terminal](site/terminal), [site/profile](site/profile) | **Live** since 2026-12-12 (`READER_CHARACTERS=1`). Our server checks the wallet's signature. The chain doesn't yet |
+| Readers' characters and profiles | A reader connects a wallet and gets a profile: a display name if they want one, one character of their own, and a public count of what the wallet has done. They type the character's name and make three picks, their wallet signs it, and the character comes into the story: the narrator brings it in, it says a line, and one of the friends welcomes it. Afterwards the reader can share the visit: a link with a picture of the character and the line it said. | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs), [site/terminal](site/terminal), [site/profile](site/profile) | **Live** since 2026-12-12 (`READER_CHARACTERS=1`). Our server checks the wallet's signature. The chain doesn't yet. Sharing a visit is built and not live |
 | Chapter openings | A new chapter begins with the narrator's last line of the chapter before. | [llm/terminal.cjs](llm/terminal.cjs) | **Live** since 2026-12-06 (`STORY_SO_FAR=1`) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain. | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) | Built. Off on the live chain. Switching it on can't be undone |
 | Bridge | Moves tokens between Solana and Neuron Network. | [programs/neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) | Built. Runs on a local validator only |
@@ -142,8 +142,8 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 | The rollup's sequencer | `rollup/sequencer/` | 110 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 31 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 69 | `npm run terminal:test` | Yes |
-| **All** | | **450** | | |
+| The terminal's driver | `llm/*.test.cjs` | 76 | `npm run terminal:test` | Yes |
+| **All** | | **457** | | |
 <!-- tests:end -->
 
 Last full run of every suite in the table: 2026-12-08, on one machine. All passed.

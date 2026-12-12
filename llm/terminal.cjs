@@ -40,6 +40,7 @@ const { Transcript, each } = require("./transcript.cjs");
 const { Picks, PickError } = require("./picks.cjs");
 const { Guests } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
+const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -168,6 +169,10 @@ const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dir
 // last only until the terminal stops.
 const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER_CHARACTERS === "1";
 const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
+// Where the site is, for the link a reader shares about their character's visit: the page it
+// opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
+// card.cjs) by its whole address, and sends a person on to the reader's profile on the site.
+const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/\/+$/, "");
 
 function loadState() {
   if (!STATE_FILE) return null;
@@ -389,7 +394,29 @@ function serveLog(req, res, file, name, none) {
   res.end(buf.subarray(0, end));
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null) {
+// A reader's character's visit, shared (see card.cjs). /feed/share/<wallet>/<n> is the link:
+// a page whose head a link preview reads, and which sends a person on to the profile; without
+// <n> it is the wallet's latest visit. /feed/card/<wallet>/<n>.png is the picture of that visit.
+const SHARED = /^\/feed\/share\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(\d{1,12}))?$/;
+const CARD = /^\/feed\/card\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(\d{1,12})\.png$/;
+function serveShared(req, res, share, [, wallet, n]) {
+  // With characters switched off there is no profile to send anyone to: the story itself.
+  if (!share) return res.writeHead(302, { Location: `${SITE_URL}/terminal/`, "Cache-Control": "no-store" }).end();
+  if (!rpcAllowed(clientOf(req), 1)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" });
+  res.end(share.page(wallet, n === undefined ? null : Number(n)));
+}
+async function serveCard(req, res, share, [, wallet, n]) {
+  if (!share) return res.writeHead(404).end();
+  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+  const png = await share.card(wallet, Number(n));
+  if (!png) return res.writeHead(404, { "Cache-Control": "no-store" }).end();
+  // A visit that is over doesn't change, so neither does its picture.
+  res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "Cache-Control": "public, max-age=86400" });
+  res.end(png);
+}
+
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   http
     .createServer((req, res) => {
@@ -425,6 +452,10 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null) 
         else if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) sendJson(res, 400, { error: "wallet", message: "That isn't a Solana wallet address." });
         else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else sendJson(res, 200, profile.get(wallet) || { none: true, message: "That wallet has no profile here yet." });
+      } else if (req.method === "GET" && SHARED.test(url)) {
+        serveShared(req, res, share, SHARED.exec(url));
+      } else if (req.method === "GET" && CARD.test(url)) {
+        serveCard(req, res, share, CARD.exec(url)).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/rpc/info") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify(rpc.info()));
@@ -1023,7 +1054,31 @@ async function runChat() {
     const p = profiles.get(wallet);
     if (!p) return null;
     const s = p.character ? guests.status(wallet) : null;
-    return { ...p, visit: s && { state: s.state, ahead: s.ahead, wait: s.state === "waiting" ? waitFor(s.turns) : undefined, lines: s.state === "now" ? s.lines : s.last ? s.last.lines : undefined, was: s.last ? s.last.name : undefined, again: s.again } };
+    // What shares its latest visit, if that visit has a line to show: the link (on this
+    // server) and the words the post starts with.
+    const latest = momentOf(profiles.visitAt(wallet));
+    const share = latest ? { path: `/feed/share/${wallet}/${latest.n}`, text: postFor(latest) } : undefined;
+    return { ...p, share, visit: s && { state: s.state, ahead: s.ahead, wait: s.state === "waiting" ? waitFor(s.turns) : undefined, lines: s.state === "now" ? s.lines : s.last ? s.last.lines : undefined, was: s.last ? s.last.name : undefined, again: s.again } };
+  };
+  // A visit, shared: the page a shared link opens and the picture it shows (card.cjs).
+  const cards = guests ? new Cards({ log: (m) => console.error(m) }) : null;
+  if (cards) cards.check().catch(() => {});
+  const shareApi = guests && {
+    page: (wallet, n) => {
+      const visit = profiles.visitAt(wallet, n);
+      const moment = momentOf(visit);
+      return sharePage({
+        site: SITE_URL,
+        to: `/profile/?wallet=${wallet}`,
+        url: `${SITE_URL}/feed/share/${wallet}${visit ? `/${visit.n}` : ""}`,
+        image: moment && cards.ready ? `${SITE_URL}/feed/card/${wallet}/${visit.n}.png` : null,
+        moment,
+      });
+    },
+    card: (wallet, n) => {
+      const visit = profiles.visitAt(wallet, n);
+      return visit ? cards.picture(`${wallet}/${visit.n}`, momentOf(visit)) : Promise.resolve(null);
+    },
   };
   const profileApi = guests && {
     prepare: (body, client) => ({ sign: profiles.prepare(body, client) }),
@@ -1115,7 +1170,8 @@ async function runChat() {
     // Readers' profiles and characters: how many profiles there are, how many characters wait
     // for their visit and how many were sent in since the start, and the profiles' log (its
     // length and the hash of its last entry).
-    guests: guests ? { profiles: profiles.count, waiting: guests.waiting, sent: guests.sent, record: profilesLog ? profilesLog.info() : null } : null,
+    // `pictures`: whether a shared visit gets a picture of its own here (card.cjs).
+    guests: guests ? { profiles: profiles.count, waiting: guests.waiting, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
     turns: recentTurns,
   });
   const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
@@ -1147,7 +1203,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, info: rpcInfo }, askApi, pickApi, profileApi);
+  else serveFeed(hello, status, { url: () => chain.node.url, info: rpcInfo }, askApi, pickApi, profileApi, shareApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

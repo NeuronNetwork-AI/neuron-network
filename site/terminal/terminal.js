@@ -496,7 +496,7 @@
   const joinClosed = $("[data-join-closed]");
   // Wallets come from ../wallet.js. Without it (an old copy of this page, say) there are none
   // to pick from, and the story itself still shows.
-  const { choices: walletChoices, resume: resumeWallet, current: currentWallet, forget: forgetWallet, base64 } = window.NeuronWallet || { choices: () => [], resume: async () => null, current: () => null, forget: () => {}, base64: () => "" };
+  const { choices: walletChoices, resume: resumeWallet, current: currentWallet, forget: forgetWallet, base64, count: countHit, shareOf } = { choices: () => [], resume: async () => null, current: () => null, forget: () => {}, base64: () => "", count: () => {}, shareOf: () => null, ...(window.NeuronWallet || {}) };
 
   let guests = null; // { nameMin, nameMax, traits, types, loves, waiting } while the feed takes characters
   let asks = null; // { max, waiting } while the feed takes questions
@@ -554,7 +554,13 @@
     if (!v.lines) return `${ch.name} hasn't been in the story yet.`;
     const was = v.was || ch.name;
     const own = v.lines.find((l) => l.who === was);
-    return own ? `${was} was in the story and said, "${own.line}"${back}` : `${was} came into the story and had nothing to say this time.${back}`;
+    const news = own ? `${was} was in the story and said, "${own.line}"${back}` : `${was} came into the story and had nothing to say this time.${back}`;
+    // The visit can be shared: the link opens a picture of it and leads to the reader's profile.
+    const to = shareOf(profile.share, FEED);
+    if (!to) return news;
+    const a = link("Share it on X", to.x);
+    a.addEventListener("click", () => countHit("share"));
+    return [news, " ", a];
   }
 
   function renderBar() {

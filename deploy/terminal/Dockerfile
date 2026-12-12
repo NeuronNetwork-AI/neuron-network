@@ -24,12 +24,14 @@ RUN cargo build --release --locked --manifest-path rollup/Cargo.toml -p neuron-n
       RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release --locked --manifest-path rollup/Cargo.toml -p neuron-node --target-dir rollup/target-avx2 \
       && cp rollup/target-avx2/release/neuron-node /out/neuron-node-avx2; \
     fi
+# Satoshi's two weights come with them (NEURON_FETCH_FONTS, into llm/weights/fonts), for the
+# pictures of readers' characters; if they can't be had the build goes on without them.
 # The models and tokenizers (pinned by sha256 in fetch.sh), SmolLM2-360M-Instruct included;
 # the scorecard's evaluation stories aren't needed here. SmolLM2 is converted to the on-chain
 # format here (it takes about 3 GB of memory, once), with a context of 2,048 positions; only
 # its tokenizer and config stay beside the converted model.
 COPY llm/fetch.sh llm/fetch.sh
-RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 sh llm/fetch.sh \
+RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 sh llm/fetch.sh \
  && llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048 \
  && rm llm/weights/smollm2-360m-instruct/model.safetensors
 
@@ -55,11 +57,16 @@ COPY LICENSES LICENSES
 # The LLM program's rollup build (sol_infer). Built with `npm run llm:build-programs`;
 # see deploy/terminal/README.md for its sha256 and how to refresh it.
 COPY deploy/terminal/neuron_llm_rollup.so rollup/target/deploy/neuron_llm_rollup.so
-COPY llm/chain.cjs llm/pq.cjs llm/story.cjs llm/terminal.cjs llm/characters.cjs llm/asks.cjs llm/transcript.cjs llm/picks.cjs llm/guests.cjs llm/profiles.cjs llm/cast.json llm/
+COPY llm/chain.cjs llm/pq.cjs llm/story.cjs llm/terminal.cjs llm/characters.cjs llm/asks.cjs llm/transcript.cjs llm/picks.cjs llm/guests.cjs llm/profiles.cjs llm/card.cjs llm/cast.json llm/
+# What a picture of a reader's character is drawn from (llm/card.cjs): the mark, the smoke
+# behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.
+COPY site/brand/neuron-mark.png site/brand/neuron-mark.png
+COPY site/fonts/jetbrains-mono.woff2 site/fonts/jetbrains-mono.woff2
+COPY docs/brand/neuron-background-3000x1000.png docs/brand/neuron-background-3000x1000.png
 # The model the characters run on: SmolLM2-360M-Instruct, placed in the chain's first block.
 # What carries on between deploys, on a Railway volume mounted at /data: the chain itself
 # (TERMINAL_WORK: its keys, genesis, snapshots and block archives) and where the story is.
-ENV NODE_ENV=production PORT=8080 NEURON_MODEL=smollm2-360m-instruct TERMINAL_STATE=/data/terminal-state.json TERMINAL_WORK=/data/chain
+ENV NODE_ENV=production PORT=8080 NEURON_MODEL=smollm2-360m-instruct TERMINAL_STATE=/data/terminal-state.json TERMINAL_WORK=/data/chain NEURON_FONTS=/src/llm/weights/fonts
 EXPOSE 8080
 COPY deploy/terminal/start.sh deploy/terminal/start.sh
 # Listen on the private network (IPv6 and IPv4), pace turns for reading, and keep one chain

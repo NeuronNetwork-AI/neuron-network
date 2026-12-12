@@ -15,6 +15,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - `/feed/story` is the whole story so far, line by line, for anyone to read and copy (see below).
 - `/feed/picks` deals readers lines of the story to mark, and is the log of their picks, where that's switched on (see below).
 - `/feed/profile` takes a reader's signed profile and character, and shows any wallet's profile; `/feed/profiles` is the log of them. Both where readers' characters are switched on (see below).
+- `/feed/share/<wallet>/<n>` is the link a reader shares about their character's visit, and `/feed/card/<wallet>/<n>.png` the picture it shows. Both where readers' characters are switched on (see below).
 - `site/terminal` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
 - `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
 - `/rpc/info` names the chain (`genesis`: its blockhash, state root and time, what registering it on Solana needs), the program, the model and its parts, the story session and its cache parts, the turn being written (`now`), plus the latest lines with the blocks that wrote them, how many lines are on this chain (`turnsOnChain`, and `linesOnChain` per character), the length and fingerprint of the record of the story (`record`), and the counts and fingerprint of the log of readers' picks (`picks`, or null where they're off).
@@ -364,6 +365,30 @@ button reads "Put your character in the story", with three steps under the live 
   asked and marked from the questions' and picks' logs. The line, and when each character was
   last in the story, are saved with the story (`TERMINAL_STATE`). A visit a stop cut short
   starts over.
+- **Sharing a visit.** After a visit, the story page says what the character said and offers
+  "Share it on X", and the reader's own profile page has "Share on X" and "Copy link" under
+  the latest visit. The link is `/feed/share/<wallet>/<n>`, where `n` is the turn of any line
+  of the visit (without it, the wallet's latest visit). It opens a small page whose head a
+  link preview reads (the character, the line it said, and a picture) and which sends a
+  person on to the reader's profile. The picture, `/feed/card/<wallet>/<n>.png`, is 1200 by
+  630: the mark, the character ("Mia, a shy cat who loves the moon") and its line exactly as
+  the model wrote it, or the narrator's line that brought it in if it said nothing
+  (`llm/card.cjs`). A profile keeps its latest 8 visits whole for this, so a picture still
+  shows the character that came in after the reader changes it; a link to an older visit
+  shows the site's own card. The post X opens with is the reader's to change.
+  - The picture is drawn by a second process (`node llm/card.cjs --draw`), started for the
+    first picture and stopped after ten idle minutes, with `@napi-rs/canvas`. If that process
+    fails or takes more than 8 seconds it is stopped and the answer is "no picture"; the
+    story never waits for it. Pictures are kept in memory (the latest 120).
+  - It needs Satoshi, which isn't in the repo: `NEURON_FETCH_FONTS=1 sh llm/fetch.sh` puts two
+    weights in `llm/weights/fonts` (the image does this; `NEURON_FONTS` says where they are).
+    Without them, or without the drawing library, shared links show the site's own card. At
+    its start the terminal draws one picture to find out and logs "pictures of readers'
+    characters: ready" or why not; `/rpc/info` says the same in `guests.pictures`.
+  - `SITE_URL` (default `https://neuronnetwork.dev`) is the site the link's page names its
+    picture on and sends a person to.
+  - The site has to pass `/feed/share/*` and `/feed/card/*` through (`deploy/site/Caddyfile`).
+    Deploy the terminal first: a profile only offers the link once the terminal can answer it.
 - **Rewards.** Nothing is paid for a visit, a question or a pick, and the site doesn't say
   otherwise. The profile only keeps count.
 - **Switching it off.** Unset the variable and deploy: the story page's form goes, the
@@ -373,7 +398,8 @@ button reads "Put your character in the story", with three steps under the live 
 Tried on one computer with a test wallet in a browser, on a phone-sized and a desktop-sized
 screen: a character made and sent in with one signature, changed, sent back in after the wait,
 a display name set, a second reader watching it arrive, and the profiles rebuilt after a
-restart.
+restart. Sharing was tried the same way: the link on both pages, the page it opens and its
+picture. How X shows the link can only be seen once it is live.
 
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --characters`
 and `npm run site`, then open `http://localhost:4173/terminal/` in a browser with a wallet.

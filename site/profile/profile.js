@@ -9,7 +9,7 @@
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const FEED = LOCAL ? "http://127.0.0.1:4174/feed" : "/feed";
   // Wallets come from ../wallet.js. Without it there are none to pick from.
-  const W = window.NeuronWallet || { choices: () => [], resume: async () => null, current: () => null, forget: () => {}, short: (a) => a || "", base64: () => "" };
+  const W = { choices: () => [], resume: async () => null, current: () => null, forget: () => {}, short: (a) => a || "", base64: () => "", count: () => {}, shareOf: () => null, ...(window.NeuronWallet || {}) };
   const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   const asked = new URLSearchParams(location.search).get("wallet");
   const theirs = asked && ADDRESS.test(asked.trim()) ? asked.trim() : null;
@@ -116,6 +116,29 @@
       : `You send ${ch.name} back in, or change it, on the story page.`;
   }
 
+  /** Under the reader's own latest visit: share it on X, or copy its link. The link opens a
+   *  picture of the visit and leads back to this profile. */
+  function shareRow() {
+    const to = own() ? W.shareOf(profile.share, FEED) : null;
+    if (!to) return null;
+    const row = node("div", "visit__share");
+    const x = link("Share on X", to.x);
+    x.className = "btn btn--secondary btn--small";
+    x.addEventListener("click", () => W.count("share"));
+    const copy = node("button", "link", "Copy link");
+    copy.type = "button";
+    copy.addEventListener("click", () => {
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(to.url).then(() => {
+        W.count("share");
+        copy.textContent = "Copied";
+        setTimeout(() => { copy.textContent = "Copy link"; }, 1500);
+      }).catch(() => {});
+    });
+    row.append(x, copy);
+    return row;
+  }
+
   /** The lines of the character's latest visits, the newest visit first. */
   function renderSaid(lines) {
     const visits = [];
@@ -125,8 +148,9 @@
       else visits.push({ at: l.at, lines: [l] });
     }
     const latest = visits.slice(-3).reverse();
+    const share = shareRow();
     el.said.replaceChildren(
-      ...latest.map((v) => {
+      ...latest.map((v, i) => {
         const box = node("div", "visit");
         if (latest.length > 1 && moment(v.at)) box.append(node("p", "visit__when", moment(v.at)));
         for (const l of v.lines) {
@@ -136,6 +160,7 @@
           p.append(node("span", "s__who", l.who || "Narrator"), node("span", "s__body", l.line));
           box.append(p);
         }
+        if (i === 0 && share) box.append(share);
         return box;
       })
     );
