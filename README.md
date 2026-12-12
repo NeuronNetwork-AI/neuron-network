@@ -144,9 +144,9 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 | The rollup's sequencer | `rollup/sequencer/` | 110 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 35 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 97 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 98 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **515** | | |
+| **All** | | **516** | | |
 <!-- tests:end -->
 
 Last full run of every suite in the table: 2026-12-08, on one machine. All passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day.

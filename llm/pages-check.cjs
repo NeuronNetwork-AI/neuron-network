@@ -30,12 +30,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function rpc(url, method, params) {
   for (let tries = 0; ; tries++) {
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-    // A public node asks for a pause when it is read too fast.
-    if (r.status === 429 && tries < 8) {
-      await sleep(500 * (tries + 1));
+    const j = r.status === 429 ? null : await r.json();
+    // A public node asks for a pause when it is read too fast: with the HTTP status, or in
+    // its answer.
+    const slow = !j || (j.error && (j.error.code === 429 || /too many requests/i.test(String(j.error.message))));
+    if (slow && tries < 12) {
+      await sleep(Math.min(750 * (tries + 1), 6_000) + Math.floor(Math.random() * 400));
       continue;
     }
-    const j = await r.json();
+    if (!j) throw new Error(`${method}: the node asks to be read more slowly, and kept asking`);
     if (j.error) throw new Error(`${method}: ${j.error.message}`);
     return j.result;
   }
@@ -239,13 +242,13 @@ async function readBack({ rpcUrl, id = 1, programId = pages.PROGRAM_ID, file = n
   const signatures = await history(connection, record);
   const steps = [];
   let unread = 0;
-  for (let i = 0; i < signatures.length; i += 8) {
-    const batch = await Promise.all(signatures.slice(i, i + 8).map((s) => instructionsOf(rpcUrl, s.signature, programId).then((t) => ({ signature: s.signature, ...t }))));
+  for (let i = 0; i < signatures.length; i += 4) {
+    const batch = await Promise.all(signatures.slice(i, i + 4).map((s) => instructionsOf(rpcUrl, s.signature, programId).then((t) => ({ signature: s.signature, ...t }))));
     for (const t of batch) {
       if (t.unread) unread += 1;
       for (const instruction of t.instructions) steps.push({ signature: t.signature, blockTime: t.blockTime, instruction });
     }
-    each(Math.min(i + 8, signatures.length), signatures.length);
+    each(Math.min(i + 4, signatures.length), signatures.length);
   }
   const checked = checkSteps(steps, state, file);
   if (unread) checked.problems.push(`${unread} transaction${unread === 1 ? "" : "s"} couldn't be read`);
@@ -297,10 +300,19 @@ async function main() {
       }
     }
   }
-  if (r.problems.length) process.exit(1);
-  if (r.unchecked) process.exit(2);
+  // 1: something doesn't check out. 2: nothing wrong was found, and not all of it could be
+  // checked.
+  return r.problems.length ? 1 : r.unchecked ? 2 : 0;
 }
 
-if (require.main === module) main().catch((e) => { console.error(e.message || e); process.exit(1); });
+if (require.main === module) {
+  main().then(
+    (code) => pages.finish(code),
+    (e) => {
+      console.error(e.message || e);
+      pages.finish(1);
+    },
+  );
+}
 
 module.exports = { history, instructionsOf, replay, against, againstFile, accountAgainstFile, headBefore, checkSteps, readBack };

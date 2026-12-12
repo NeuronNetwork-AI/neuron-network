@@ -53,6 +53,9 @@ const RECORD_LEN = 550;
 const HOUR_MS = 3_600_000;
 // How long after an hour ends its page is cut, if no later entry has shown it's over.
 const GRACE_MS = 60_000;
+// Waiting for a transaction: how often Solana is asked about it, and the longest wait.
+const SEND_LOOK_MS = 400;
+const SEND_WAIT_MS = 120_000;
 const READ_CHUNK = 1 << 20;
 const ZERO = Buffer.alloc(32);
 
@@ -445,6 +448,13 @@ class Pages {
     return account ? parseRecord(account.data) : null;
   }
 
+  /**
+   * Sends one instruction and waits until Solana has confirmed it. It looks the transaction
+   * up itself and opens no websocket: a node's websocket can go quiet, and the wait must
+   * always end. It ends when the transaction is confirmed, when it failed, when its blockhash
+   * has run out, or after `SEND_WAIT_MS`. A throw doesn't say the transaction didn't land:
+   * `step` reads the record again to find out.
+   */
   async send(instruction) {
     const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash("confirmed");
     const tx = new Transaction({ feePayer: this.recorder.publicKey, blockhash, lastValidBlockHeight });
@@ -452,9 +462,16 @@ class Pages {
     tx.add(instruction);
     tx.sign(this.recorder);
     const signature = await this.connection.sendRawTransaction(tx.serialize(), { preflightCommitment: "confirmed", maxRetries: 5 });
-    const done = await this.connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
-    if (done.value.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(done.value.err)}`);
-    return signature;
+    const began = Date.now();
+    for (let look = 1; ; look++) {
+      const status = (await this.connection.getSignatureStatuses([signature])).value[0];
+      if (status && status.err) throw new Error(`transaction ${signature} failed: ${JSON.stringify(status.err)}`);
+      if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) return signature;
+      if (Date.now() - began > SEND_WAIT_MS) throw new Error(`transaction ${signature} wasn't confirmed in ${SEND_WAIT_MS / 1000} seconds`);
+      // Past this height the network no longer takes it.
+      if (look % 5 === 0 && (await this.connection.getBlockHeight("confirmed")) > lastValidBlockHeight) throw new Error(`transaction ${signature} ran out of time before it was confirmed`);
+      await this.pause(SEND_LOOK_MS);
+    }
   }
 
   /**
@@ -647,6 +664,21 @@ async function main() {
   console.log(`${n} page${n === 1 ? "" : "s"} posted; the record holds ${state.pageCount} page${state.pageCount === 1 ? "" : "s"}, ${state.nextEntry} entries, ${state.textBytes} bytes of text`);
 }
 
-if (require.main === module) main().catch((e) => { console.error(e.message || e); process.exit(1); });
+/** Ends the process with `code` once what it printed is out. The Solana library keeps its
+ *  connections open for a while after the last answer, and against a node over the network
+ *  that keeps a finished command from ending by itself. */
+function finish(code) {
+  process.stderr.write("", () => process.stdout.write("", () => process.exit(code)));
+}
 
-module.exports = { PROGRAM_ID, CHUNK, MAX_TEXT_LEN, HEADER_LEN, RECORD_LEN, HOUR_MS, GRACE_MS, ZERO, textLine, parseText, textHash, headerBytes, parseHeader, nextHead, readEntries, seek, buildPage, cutPage, pageOfRange, recordPda, programDataOf, parseRecord, ix, disc, decodeIx, loadKey, hostOf, Pages };
+if (require.main === module) {
+  main().then(
+    () => finish(0),
+    (e) => {
+      console.error(e.message || e);
+      finish(1);
+    },
+  );
+}
+
+module.exports = { finish, PROGRAM_ID, CHUNK, MAX_TEXT_LEN, HEADER_LEN, RECORD_LEN, HOUR_MS, GRACE_MS, ZERO, textLine, parseText, textHash, headerBytes, parseHeader, nextHead, readEntries, seek, buildPage, cutPage, pageOfRange, recordPda, programDataOf, parseRecord, ix, disc, decodeIx, loadKey, hostOf, Pages };

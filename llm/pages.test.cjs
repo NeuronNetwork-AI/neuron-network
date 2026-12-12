@@ -64,6 +64,8 @@ class FakeSolana {
     // What landed, as a node's history gives it back (pages-check.cjs reads these).
     this.steps = [{ signature: "sig0", blockTime: 0, instruction: { name: "initialize", id, recorder: recorder.publicKey } }];
     this.fail = [];
+    this.unseen = false;
+    this.asked = 0;
     this.pages = [];
     this.text = Buffer.alloc(0);
     this.n = 0;
@@ -148,8 +150,14 @@ class FakeSolana {
     if (how === "lost") throw new Error("the answer was lost");
     return `sig${this.n}`;
   }
-  async confirmTransaction() {
-    return { value: { err: null } };
+  // What Solana says about a transaction when asked. `unseen` makes it say nothing, as a
+  // node that has fallen behind does; the blockhash then runs out.
+  async getSignatureStatuses(signatures) {
+    this.asked += 1;
+    return { value: signatures.map(() => (this.unseen ? null : { confirmationStatus: "confirmed", err: null })) };
+  }
+  async getBlockHeight() {
+    return this.unseen ? 1_001 : 500;
   }
 }
 
@@ -363,6 +371,27 @@ test("a send that goes wrong is picked up from where Solana says the page is", a
   assert.ok(solana.pages[0].text.equals(whole.text));
   assert.strictEqual(solana.sent.filter((n) => n === "open_page").length, 1);
   assert.strictEqual(solana.sent.filter((n) => n === "write_text").length, Math.ceil(whole.text.length / CHUNK));
+});
+
+test("a transaction Solana says nothing about is given up on, and the page carries on from the record", async () => {
+  const r = threeHours();
+  const { p, solana } = poster(r.file, r.clock);
+  // The node answers no question about the transactions it took: each wait ends when the
+  // blockhash has run out, and the record's account shows that the transaction landed.
+  solana.unseen = true;
+  await assert.rejects(p.send(pages.ix.abandonPage(pages.PROGRAM_ID, solana.record, p.recorder.publicKey, 0)), /NoOpenPage/);
+  const before = solana.asked;
+  assert.strictEqual(await p.catchUp(1), 1);
+  assert.ok(solana.asked - before >= 5 * 3, "it kept asking until the blockhash ran out");
+  assert.strictEqual(solana.state.pageCount, 1);
+  // Nothing was sent twice: one open, one piece, one close.
+  assert.deepStrictEqual(solana.sent, ["open_page", "write_text", "close_page"]);
+  // A transaction that Solana took and then failed is said to have failed.
+  solana.unseen = false;
+  solana.getSignatureStatuses = async (sigs) => ({ value: sigs.map(() => ({ confirmationStatus: "confirmed", err: { InstructionError: [0, { Custom: 6003 }] } })) });
+  const next = pages.cutPage(r.file, pages.seek(r.file, { index: 0, offset: 0 }, solana.state.nextEntry), r.clock.t);
+  const header = { ...next.header, index: 1, prevRecordHead: solana.state.recordHead };
+  await assert.rejects(p.send(pages.ix.openPage(pages.PROGRAM_ID, solana.record, p.recorder.publicKey, header)), /failed: .*6003/);
 });
 
 test("a page left open by a stop is finished by the next start", async () => {
