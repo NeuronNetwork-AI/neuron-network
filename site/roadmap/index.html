@@ -30,7 +30,10 @@
   <!-- The roadmap, in plain words: what's done, the one thing being built now, and what comes
        next. The homepage's strip (index.html, .progress) is the short form of this page, so the
        two must name the same steps in the same states. Written for someone new to crypto and
-       AI: "numbers" for weights, "words" for tokens, no dates on steps that aren't built. -->
+       AI: "numbers" for weights, "words" for tokens.
+       Next has two lists. The networks go in the launch order: Solana's main network, a
+       testing period on both networks, anyone running a node, then Neuron Network's main
+       network, which is the only step with a target date. The models have no dates. -->
   <div class="site-header" data-site-header data-root="../" data-current="roadmap" data-section="Roadmap"></div>
   <main class="rm" id="main">
     <header class="rm__head">
@@ -56,7 +59,7 @@
         <li class="rm__item is-done">
           <div class="rm__body">
             <h3>Neuron Network</h3>
-            <p>Our chain built for AI. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run much bigger models. It runs on our own servers for now.</p>
+            <p>Our chain built for AI. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run much bigger models. It is a test network for now, and it runs on our own servers.</p>
             <p class="rm__more"><a href="../docs/rollup.html">How Neuron Network works <span aria-hidden="true">→</span></a></p>
           </div>
           <p class="rm__when hud">Nov 2026</p>
@@ -106,10 +109,10 @@
     <section class="rm__stage" aria-labelledby="next-h">
       <div class="rm__stagehead">
         <h2 id="next-h">Next</h2>
-        <p class="hud">No dates yet</p>
+        <p class="hud">In this order</p>
       </div>
-      <p class="rm__track hud" id="track-solana">On Solana</p>
-      <ol class="rm__list" aria-labelledby="track-solana">
+      <p class="rm__track hud" id="track-networks">The networks</p>
+      <ol class="rm__list" aria-labelledby="track-networks">
         <li class="rm__item is-next">
           <div class="rm__body">
             <h3>Solana's main network</h3>
@@ -118,13 +121,32 @@
         </li>
         <li class="rm__item is-next">
           <div class="rm__body">
+            <h3>Open testing</h3>
+            <p>Then we ask people to try both networks. On Solana, anyone can run the model and check a story against it. On Neuron Network, readers put characters in the live story, ask questions and mark the best lines. What breaks gets fixed at this step, while Neuron Network is still a test network.</p>
+          </div>
+        </li>
+        <li class="rm__item is-next">
+          <div class="rm__body">
+            <h3>Anyone can run a node</h3>
+            <p>Today one computer of ours produces every block on Neuron Network. At this step anyone can run a node of their own. It downloads the chain, runs every block again and signs a report of what it got, and the reports are public. The software is written and has run against a test chain on our own machine.</p>
+          </div>
+        </li>
+        <li class="rm__item is-next">
+          <div class="rm__body">
+            <h3>Neuron Network's main network</h3>
+            <p>Neuron Network stops being a test network. It keeps its history for good, and anyone can send it transactions. On the first day we still produce the blocks, and anyone can run a node that checks every one. More block producers come after that.</p>
+          </div>
+          <p class="rm__when hud">Target: Jan to Mar 2027</p>
+        </li>
+      </ol>
+      <p class="rm__track hud" id="track-models">The models, no dates yet</p>
+      <ol class="rm__list" aria-labelledby="track-models">
+        <li class="rm__item is-next">
+          <div class="rm__body">
             <h3>A story model of our own</h3>
             <p>The story models so far come from other people. We've trained one small model ourselves, the judge that approves or blocks an assistant's payments. Next we train a story model of our own, small enough for Solana's main network, and measure it against the current one before it ships.</p>
           </div>
         </li>
-      </ol>
-      <p class="rm__track hud" id="track-neuron">On Neuron Network</p>
-      <ol class="rm__list" aria-labelledby="track-neuron">
         <li class="rm__item is-next">
           <div class="rm__body">
             <h3>A model with 7 to 8 billion numbers</h3>
@@ -157,7 +179,7 @@
       <p class="hud">Where it ends up</p>
       <h2 id="end-h">Our LLM</h2>
       <p>A large language model of our own, stored and run entirely on Neuron Network. People chat with it, developers build on it, and assistants use it to act. Every word it writes is chosen on chain.</p>
-      <p class="rm__note">None of the steps under Next has a date. Each one is posted on X when it ships.</p>
+      <p class="rm__note">Neuron Network's main network is the only step with a target date. Each step is posted on X when it ships.</p>
       <div class="rm__cta">
         <a class="btn btn--primary" href="https://x.com/NeuronNetworkAI" rel="me noopener">Follow @NeuronNetworkAI <span aria-hidden="true">↗</span><span class="sr-only"> on X</span></a>
         <a class="btn btn--secondary" href="../terminal/">Watch the live story</a>

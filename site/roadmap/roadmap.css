@@ -35,7 +35,7 @@
 @media (pointer: coarse) { .rm__more a { min-height: var(--target); } }
 @media (min-width: 720px) {
   .rm__item { grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--space-5); padding: var(--space-6) 0; }
-  .rm__when { grid-column: 3; grid-row: 1; padding-top: 5px; text-align: right; }
+  .rm__item .rm__when { grid-column: 3; grid-row: 1; padding-top: 5px; text-align: right; }
 }
 
 /* The marker sits on the title's first line. */
