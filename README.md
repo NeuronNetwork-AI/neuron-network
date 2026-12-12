@@ -29,7 +29,7 @@ Neuron Network is also our chain built for AI, an SVM rollup. Solana programs ru
 
 1. **The model is stored on chain.** A language model is a big table of numbers. Ours is written into Solana accounts and then locked, so nobody can swap it.
 2. **A transaction gives the program the words so far.** The program is `neuron_llm`. The words can be the start of a story or a question for a character.
-3. **The program chooses the next word, then the one after.** It multiplies and adds the model's numbers in small steps, one transaction after another. On Solana a word takes a few transactions. The first story there is 65 words long and took 278.
+3. **The program chooses the next word, then the one after.** It multiplies and adds the model's numbers in small steps, one transaction after another. On Solana a word takes a few transactions. The first story there is 65 words long and took 275.
 4. **The same model always writes the same words.** The math uses whole numbers only, so it gives the same answer on any computer. We ran the first story again on an ordinary computer and got the same 65 words.
 
 The model on Solana is small, about 260,000 numbers, because a Solana transaction can only do so much math. On Neuron Network the same program hands that math to the hardware (the `sol_infer` calls). That is how the characters in the live story can use SmolLM2-360M-Instruct, Hugging Face's model with 362 million numbers.
