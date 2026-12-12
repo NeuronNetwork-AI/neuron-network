@@ -90,6 +90,7 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 | Checkpoints | The chain posts a fingerprint of itself (a state root) to Solana devnet every 150 blocks. On 2026-12-06 they landed about 80 seconds apart. | [programs/neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) | **Live on devnet.** A checkpoint is our claim. Nobody can challenge one yet |
 | Reader questions | A reader connects a wallet and asks a character a question of up to 100 characters. | [llm/asks.cjs](llm/asks.cjs) | **Live** since 2026-12-04. Our server checks the wallet's signature. The chain doesn't yet |
 | The story's record | Every line of the story, kept in order for anyone to read and copy. | [llm/transcript.cjs](llm/transcript.cjs) | **Live** since 2026-12-05 |
+| The story on Solana | About once an hour the driver posts the record's new lines to Solana as a page: the text itself and the record's fingerprint. A program there keeps the pages in one unbroken line, and anyone can read the story back from Solana's own history. | [programs/neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs), [llm/pages-check.cjs](llm/pages-check.cjs) | Built. Runs on a local validator only, and it is off on the live story |
 | Reader picks | A reader marks ten of the model's lines good, not good or not sure, and their wallet signs the sheet. | [llm/picks.cjs](llm/picks.cjs), [site/picks](site/picks) | **Live** since 2026-12-06 |
 | Readers' characters and profiles | A reader connects a wallet and gets a profile: a display name if they want one, one character of their own, and a public count of what the wallet has done. They type the character's name and make three picks, their wallet signs it, and the character comes into the story: the narrator brings it in, it says a line, and one of the friends welcomes it. Afterwards the reader can share the visit: a link with a picture of the character and the line it said. | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs), [site/terminal](site/terminal), [site/profile](site/profile) | **Live** since 2026-12-12 (`READER_CHARACTERS=1`). Our server checks the wallet's signature. The chain doesn't yet. Sharing a visit is built and not live |
 | Chapter openings | A new chapter begins with the narrator's last line of the chapter before. | [llm/terminal.cjs](llm/terminal.cjs) | **Live** since 2026-12-06 (`STORY_SO_FAR=1`) |
@@ -122,7 +123,7 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 |---|---|
 | [llm/](llm/README.md) | The model. The whole-number math shared by the program and the tools (`core/`), the tool that converts and scores models (`cli/`), and the Node scripts that run the live story (`terminal.cjs` and the files beside it) |
 | [rollup/](rollup/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`), and the programs placed in its first block, including `neuron_llm` |
-| [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md) |
+| [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [sdk/](sdk/README.md) | TypeScript clients for those programs |
 | [plugins/agent](plugins/agent/README.md) | The plugin that connects an assistant running on Neuron Agent to the allowance and receipts programs |
 | [site/](site/README.md) | neuronnetwork.dev: the landing page, roadmap, terminal, explorer, docs and reader picks. Static files, no build step |
@@ -138,14 +139,14 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 <!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->
 | Suite | Where | Tests | Run it with | In the push checks |
 |---|---|---|---|---|
-| Solana programs and the agent plugin, on a local validator | `tests/` | 117 | `anchor test` | No |
-| Solana programs, unit tests | `programs/` | 43 | `cargo test` | No |
+| Solana programs and the agent plugin, on a local validator | `tests/` | 124 | `anchor test` | No |
+| Solana programs, unit tests | `programs/` | 48 | `cargo test` | No |
 | The rollup's sequencer | `rollup/sequencer/` | 110 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 35 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 76 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 97 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **482** | | |
+| **All** | | **515** | | |
 <!-- tests:end -->
 
 Last full run of every suite in the table: 2026-12-08, on one machine. All passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day.

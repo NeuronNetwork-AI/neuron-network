@@ -404,6 +404,72 @@ picture. How X shows the link can only be seen once it is live.
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --characters`
 and `npm run site`, then open `http://localhost:4173/terminal/` in a browser with a wallet.
 
+## The story on Solana
+
+Off unless `STORY_PAGES=1`. With it on, the driver posts the record of the story (above) to
+Solana about once an hour, through the `neuron_record` program
+([programs/neuron_record](../../programs/neuron_record/README.md)). Each **page** is the
+entries the record gained in one clock hour (UTC): which entries, their turns, the record's
+fingerprint at the page's last entry, and the lines themselves as text. The program takes a
+page only if it follows the last one exactly, and folds every page into one hash that stays in
+the record's account on Solana.
+
+- **What goes to Solana.** One line of text per entry: who spoke and the line as readers saw
+  it, chapter openings, turns that gave no line, and, where the driver started, the chain, the
+  program and the model's name and fingerprint. What the model was asked, a reader's own
+  question and wallet address, seeds and transaction ids stay in the record; the page carries
+  the record's fingerprint, so a copy of the record can be checked against Solana.
+- **When.** A page is cut once its hour is over: when a later entry belongs to a later hour,
+  or a minute after the hour ends. The driver looks every minute. An hour with no entries has
+  no page. After a stop, the next start carries on from what Solana has, and finishes a page
+  that was left half sent.
+- **What it costs.** The record's first 160 hours take 5,184 transactions: 32 an hour on
+  average and 39 in the busiest hour. That is 0.026 SOL in fees for all of them, about 0.004
+  SOL a day (counted from the real record, at Solana's base fee of 0.000005 SOL a transaction).
+- **It never holds the story up.** A page that can't be sent is tried again at the next look.
+  `/rpc/info` shows the problem (`pages.problem`) until a page gets through.
+
+To switch it on:
+
+1. The program has to be on the network the pages go to, and its record started, once, by the
+   key that can upgrade the program. That key stays off the server. The recorder is a key of
+   its own, which only posts pages and pays their fees:
+
+   ```bash
+   solana-keygen new --no-bip39-passphrase -o ~/.config/neuron/story-recorder.json
+   node llm/pages.cjs init --rpc <Solana RPC URL> --admin <the upgrade authority's keypair> \
+     --recorder $(solana-keygen pubkey ~/.config/neuron/story-recorder.json)
+   ```
+
+2. Give the recorder some SOL for fees (1 SOL is more than 200 days at the live rate).
+3. Set on the service: `STORY_PAGES=1`, `PAGES_RPC_URL` (it can hold a provider's key; only
+   its host is ever logged) and `PAGES_KEY` (the recorder's key, the JSON array in the file).
+   `PAGES_KEYPAIR` names a file instead. Optional: `PAGES_ID` (the story's number, 1),
+   `PAGES_PROGRAM` (the program's address), `PAGES_PRIORITY` (a priority fee, in
+   micro-lamports per compute unit), `TERMINAL_PAGES` (the log's file, `/data/pages.jsonl`).
+
+The first start posts everything the record holds, oldest hour first, six pages at a time. A
+page posted late says when its entries were written (`from_ts`, `to_ts`); the time Solana
+gives it is when it was posted.
+
+- `GET /feed/pages` is the log of posted pages, one JSON line each: the page's number, its
+  hour, entries, turns, lines and bytes, the hashes, and every transaction that carried it. The
+  site has to pass `/feed/pages` through (`deploy/site/Caddyfile`).
+- `/rpc/info` gives `pages`: the program, the record's account, how many pages this run has
+  posted and the last of them.
+- **Checking it from outside.** `node llm/pages-check.cjs --rpc <Solana RPC URL>` reads every
+  page back from Solana's own history and works out the hashes again; they must end on the
+  fingerprint in the record's account. With `--record <a copy of the record>` every page must
+  also be exactly what that copy gives; `--print` prints the story. It needs a node that
+  still has the record's transactions. From one that has lost the early ones it says so and
+  checks the pages it can read; with `--record` it then checks the account without any
+  history (the copy, cut into pages the driver's way, must give the account's fingerprint),
+  and without it it stops with exit code 2.
+- **What it proves.** The text was on Solana by the time of its transactions and hasn't
+  changed since. It is still our server's account of what the chain computed, as the record
+  is. On a test network the history isn't kept the way the main network's is.
+- **To stop.** Unset `STORY_PAGES` and deploy. The pages already on Solana stay.
+
 ## Reporting to Solana (settlement)
 
 With these service variables the node posts a checkpoint of the chain (slot, blockhash, state

@@ -41,6 +41,7 @@ const { Picks, PickError } = require("./picks.cjs");
 const { Guests } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
+const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -173,6 +174,34 @@ const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(pa
 // opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
 // card.cjs) by its whole address, and sends a person on to the reader's profile on the site.
 const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/\/+$/, "");
+
+// The story on Solana (STORY_PAGES=1 on the server, and only where the story has a record):
+// about once an hour the driver posts the record's new entries to Solana as a page, the lines
+// themselves and the record's fingerprint, through the neuron_record program (pages.cjs). It
+// needs a Solana address to send to (PAGES_RPC_URL) and the recorder's key (PAGES_KEY, the key
+// itself, or PAGES_KEYPAIR, a file). Each posted page is noted in a log beside the saved story
+// (GET /feed/pages). A page that can't be sent is tried again later; the story never waits.
+const STORY_PAGES = arg("pages", null) !== null || process.env.STORY_PAGES === "1";
+const PAGES_LOG = process.env.TERMINAL_PAGES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "pages.jsonl") : null);
+
+/** Starts posting the record at STORY_LOG to Solana. Throws if something it needs is missing. */
+function startPages() {
+  const url = process.env.PAGES_RPC_URL;
+  const key = process.env.PAGES_KEY || process.env.PAGES_KEYPAIR;
+  if (!url || !key) throw new Error("PAGES_RPC_URL and the recorder's key (PAGES_KEY or PAGES_KEYPAIR) have to be set");
+  const { Connection } = require("@solana/web3.js");
+  const pages = new Pages({
+    file: STORY_LOG,
+    connection: new Connection(url, "confirmed"),
+    recorder: loadKey(key),
+    id: Number(process.env.PAGES_ID || 1),
+    programId: new PublicKey(process.env.PAGES_PROGRAM || PAGES_PROGRAM_ID.toBase58()),
+    log: PAGES_LOG,
+    priority: Number(process.env.PAGES_PRIORITY || 0),
+  });
+  console.error(`the story's pages go to record ${pages.record.toBase58()} on ${hostOf(url)}, signed by ${pages.recorder.publicKey.toBase58()}`);
+  return pages.start();
+}
 
 function loadState() {
   if (!STATE_FILE) return null;
@@ -440,6 +469,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         takePick(req, res, pick).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profiles" && req.method === "GET") {
         serveLog(req, res, PROFILES_LOG, "Profiles", "No profiles have been made here.");
+      } else if (url === "/feed/pages" && req.method === "GET") {
+        serveLog(req, res, STORY_PAGES ? PAGES_LOG : null, "Pages", "No pages of the story have been posted to Solana from here.");
       } else if (url === "/feed/profile" && req.method === "POST") {
         takeProfile(req, res, profile).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "GET") {
@@ -983,6 +1014,16 @@ async function runChat() {
   } catch (e) {
     console.error(`no record of the story is being kept: ${STORY_LOG}: ${e.message}`);
   }
+  // The story's pages on Solana, where they're switched on and the story has a record.
+  let storyPages = null;
+  if (STORY_PAGES && !transcript) console.error("the story's pages aren't being posted: the story has no record here (TERMINAL_STATE)");
+  else if (STORY_PAGES) {
+    try {
+      storyPages = startPages();
+    } catch (e) {
+      console.error(`the story's pages aren't being posted: ${e.message}`);
+    }
+  }
   // Readers' picks, where they're switched on and the story has a record. The lines that can be
   // dealt are the newest of the record, on this chain; the log of signed picks says who has
   // already read which.
@@ -1164,6 +1205,9 @@ async function runChat() {
     asks: asksInfo(),
     // The record of the story at /feed/story: its length and the hash of its last entry.
     record: transcript ? transcript.info() : null,
+    // The story's pages on Solana: the program, the record's account there, how many pages
+    // this run has posted, the last of them, and what went wrong if the last try failed.
+    pages: storyPages ? storyPages.info() : null,
     // Readers' picks at /feed/picks: how many lines a sheet holds, the counts so far, and the
     // log's length and the hash of its last entry.
     picks: picks ? { ...picks.info(), record: picksLog.info() } : null,

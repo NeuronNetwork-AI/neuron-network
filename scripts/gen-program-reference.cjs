@@ -40,6 +40,13 @@ const PROGRAMS = [
       "One constant-size log per assistant. The runtime posts Merkle roots of receipt batches; each batch extends a hash chain, and the last 8 roots stay on chain for direct verification.",
   },
   {
+    file: "neuron_record.json",
+    title: "neuron_record",
+    devnet: false,
+    blurb:
+      "Keeps the live story on Solana a page at a time. About once an hour the story's driver posts the record's new entries as a page: which entries, their turns, the record's fingerprint, and the lines themselves as text, sent as transaction data in pieces of 900 bytes and hashed as they arrive. A page must follow the last one exactly, and every closed page is folded into a hash chain that stays in the record's account. A page is the recorder's account of the story: it shows the text was on Solana by then and hasn't changed since.",
+  },
+  {
     file: "neuron_settlement.json",
     title: "neuron_settlement",
     devnet: true,

@@ -18,7 +18,7 @@
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
 	# /feed/card/<wallet>/<n>.png the picture it shows (llm/card.cjs).
-	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/share/* /feed/card/* /rpc /rpc/info
+	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /rpc /rpc/info
 	handle @feed {
 		reverse_proxy {$TERMINAL_FEED:terminal.railway.internal:8080} {
 			flush_interval -1
