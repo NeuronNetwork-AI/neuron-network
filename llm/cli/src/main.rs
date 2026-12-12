@@ -19,6 +19,10 @@
 //!   neuron-llm encode  --hf DIR                             a tokenizer on stdin/stdout, one JSON line each
 //!   neuron-llm judge-prompts [--file judge/handwritten-dev.tsv]
 //!                                                           requests as prompts, for on-chain runs
+//!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
+//!                                                           a story's session run again from the
+//!                                                           model's bytes alone (see replay.rs;
+//!                                                           llm/replay.cjs reads them from a chain)
 //!
 //! Defaults read llm/weights/stories260K.bin and tok512.bin (see llm/fetch.sh); pick another
 //! model with `--ckpt stories15M.bin --tok tokenizer.bin`, or a Hugging Face Llama model with
@@ -47,6 +51,7 @@ use neuron_llm_core::{
 use std::{path::PathBuf, time::Instant};
 
 mod judge;
+mod replay;
 
 fn weights(name: &str) -> PathBuf {
     let llm = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -497,6 +502,7 @@ fn main() {
     match cmd.as_str() {
         "chat-info" => return chat_info(&a),
         "encode" => return encode_lines(&a),
+        "replay" => return replay::run(&a),
         _ => {}
     }
     let is_judge = cmd.starts_with("judge");
@@ -678,6 +684,6 @@ fn main() {
                 judge::prompts(&a, &ck, t)
             }
         }
-        _ => eprintln!("usage: neuron-llm float|convert|balance|int|compare|pieces|client-info|eval|judge [--ckpt FILE --tok FILE | --hf DIR] [--prompt TEXT] [--steps N]"),
+        _ => eprintln!("usage: neuron-llm float|convert|balance|int|compare|pieces|client-info|eval|judge|replay [--ckpt FILE --tok FILE | --hf DIR] [--prompt TEXT] [--steps N]"),
     }
 }

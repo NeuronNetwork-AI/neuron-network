@@ -38,6 +38,9 @@ jobs:
           npm run typecheck
       - name: The terminal's tests
         run: npm run terminal:test
+      # Nothing is built here, so the tests that run a real story are skipped.
+      - name: The story replay's tests
+        run: npm run llm:replay:test
       - name: Post-quantum key formats
         run: node llm/pq.test.cjs
       - name: README tests table matches the code

@@ -30,7 +30,7 @@ Neuron Network is also our chain built for AI, an SVM rollup. Solana programs ru
 1. **The model is stored on chain.** A language model is a big table of numbers. Ours is written into Solana accounts and then locked, so nobody can swap it.
 2. **A transaction gives the program the words so far.** The program is `neuron_llm`. The words can be the start of a story or a question for a character.
 3. **The program chooses the next word, then the one after.** It multiplies and adds the model's numbers in small steps, one transaction after another. On Solana a word takes a few transactions. The first story there is 65 words long and took 275.
-4. **The same model always writes the same words.** The math uses whole numbers only, so it gives the same answer on any computer. We ran the first story again on an ordinary computer and got the same 65 words.
+4. **The same model always writes the same words.** The math uses whole numbers only, so it gives the same answer on any computer. We ran the first story again on an ordinary computer and got the same 65 words. `npm run llm:replay` does that for anyone: it reads the model and the story's transactions from Solana, runs the story again on your computer and compares the two.
 
 The model on Solana is small, about 260,000 numbers, because a Solana transaction can only do so much math. On Neuron Network the same program hands that math to the hardware (the `sol_infer` calls). That is how the characters in the live story can use SmolLM2-360M-Instruct, Hugging Face's model with 362 million numbers.
 
@@ -60,6 +60,7 @@ Everything in this table is public. Solana's explorer needs no wallet and no acc
 | The model on Solana (about 260,000 numbers, locked, fingerprint `9a1efbc0…e439c`) | [Solana explorer](https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet) |
 | The program that runs it | [Solana explorer](https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt?cluster=devnet) |
 | The first story, 65 words | [Solana explorer](https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet) |
+| That the first story is what the model writes: each of its 275 transactions and every byte of its account, against a run on your own computer | `npm run llm:replay` in this repository ([what it compares](llm/README.md#check-a-story)). It needs Rust and Node |
 | Neuron Network's fingerprints (checkpoints) on Solana's test network | [Solana explorer](https://explorer.solana.com/address/DSxchsKqUd297p7DN93BTeZapUX5Lkf8Ny4MjoW3nkVH?cluster=devnet) |
 | Every line of the live story since 2026-12-05, with the question the model was asked and the transaction that asked it | [neuronnetwork.dev/feed/story](https://neuronnetwork.dev/feed/story) |
 | Readers' questions, each signed by the wallet that sent it | [neuronnetwork.dev/feed/ask](https://neuronnetwork.dev/feed/ask) |
@@ -141,12 +142,13 @@ Checked on 2026-12-06. **Live** means it is running where the row says. **Built*
 | Solana programs, unit tests | `programs/` | 43 | `cargo test` | No |
 | The rollup's sequencer | `rollup/sequencer/` | 110 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
-| The model's math | `llm/core/` | 31 | `npm run llm:test` | No |
+| The model's math | `llm/core/` | 35 | `npm run llm:test` | No |
 | The terminal's driver | `llm/*.test.cjs` | 76 | `npm run terminal:test` | Yes |
-| **All** | | **457** | | |
+| The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
+| **All** | | **482** | | |
 <!-- tests:end -->
 
-Last full run of every suite in the table: 2026-12-08, on one machine. All passed.
+Last full run of every suite in the table: 2026-12-08, on one machine. All passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day.
 
 The counts come from the code (`npm run readme:tests`). `cargo test` reports five more program tests than the table, because Anchor adds one `test_id` to each program.
 
@@ -163,7 +165,7 @@ Checked by scripts of their own:
 | Checkpoints on a local validator | `npm run rollup:settlement-e2e` |
 | A deposit and a withdrawal through the bridge, end to end | `npm run rollup:bridge-e2e` |
 
-The push checks are the type check, the terminal's tests, the post-quantum format check and the tests table check ([.github/workflows/checks.yml](.github/workflows/checks.yml)). They are set to run on every push to `main`, but GitHub doesn't start them yet (see [Not yet](#not-yet)), so run them on your machine. They take a few seconds. The Rust suites and the validator suites aren't in the workflow. Run them on your machine before merging a change that touches them.
+The push checks are the type check, the terminal's tests, the story replay's tests, the post-quantum format check and the tests table check ([.github/workflows/checks.yml](.github/workflows/checks.yml)). They are set to run on every push to `main`, but GitHub doesn't start them yet (see [Not yet](#not-yet)), so run them on your machine. They take a few seconds. The Rust suites and the validator suites aren't in the workflow. Run them on your machine before merging a change that touches them.
 
 ## Build and run
 
@@ -183,6 +185,7 @@ npm run llm:build-programs        # neuron_llm, for Solana and for the rollup
 npm run site                      # the site at http://localhost:4173
 npm run rollup:node               # a local Neuron Network node, RPC at http://127.0.0.1:8999
 npm run llm:live -- --prompt "Once upon a time"    # a story from a throwaway local node
+npm run llm:replay                # the first story on Solana, read from devnet and run again here
 npm run terminal -- --model smollm2-360m-instruct  # the characters, locally (see llm/README.md first)
 ```
 

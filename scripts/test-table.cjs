@@ -75,6 +75,13 @@ const suites = [
   { name: "The rollup's node", where: "`rollup/node/`", ...rust("rollup/node"), run: "`npm run rollup:test`", push: false },
   { name: "The model's math", where: "`llm/core/`", ...rust("llm/core"), run: "`npm run llm:test`", push: false },
   { name: "The terminal's driver", where: "`llm/*.test.cjs`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
+  {
+    name: "The story replay",
+    where: "`llm/replay.test.cjs`",
+    ...{ tests: count([path.join(root, "llm/replay.test.cjs")], NODE_TEST), ignored: 0 },
+    run: "`npm run llm:replay:test`",
+    push: true,
+  },
 ];
 
 function table() {

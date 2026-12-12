@@ -8,6 +8,7 @@ pub mod eval;
 pub mod float_ref;
 pub mod hf;
 pub mod llama2c;
+pub mod replay;
 pub mod tokenizer;
 
 use crate::{

@@ -153,6 +153,65 @@ which has the session fix from `256e668`, since 2026-12-09 (slot 531276501, 153,
 vault's 34 tests and its six-payment demo with devnet's judge passed on a 4.4.2 local validator
 running that file with devnet's features.
 
+### Check a story
+
+```bash
+npm run llm:replay                 # the first story on Solana's devnet
+npm run llm:replay -- --quick      # the accounts only: a few seconds
+npm run llm:replay -- --session <address> [--cluster devnet|mainnet-beta|localnet] [--url <rpc>]
+```
+
+`llm/replay.cjs` checks a story the model wrote on Solana, using the chain and this repository
+and nothing else. It needs Rust and Node: no `npm ci`, and no weights from `llm/fetch.sh`,
+because the model's bytes come from the model account. It reads:
+
+- every transaction on the story's address: StartSession (the prompt, and how words are
+  picked) and each Step's log (the word pieces it wrote, how many units it ran, where the
+  story stood afterwards);
+- the model account that StartSession names;
+- the story's account, if it hasn't been closed.
+
+Then it hashes the model's bytes and compares the result with the fingerprint the program
+stored, starts a session on this machine with those bytes and that prompt, and runs the
+program's own unit loop on it (`neuron-llm replay`, the integer code the program is built
+from). Three things have to be the same:
+
+1. Each Step. For the number of units a Step's log says it ran, this machine must write the
+   same word pieces and stand at the same position.
+2. The whole story. Every unit and every word piece is accounted for, with none left over.
+3. The story's account. Its bytes after the owner's address (the word pieces, the numbers
+   carried between layers, and every cached key and value) are the bytes of the session this
+   machine ends with.
+
+It exits 0 if all of it is the same, 1 if anything differs and 2 if it couldn't finish.
+`--keep DIR` keeps what it read and what it made.
+
+For the first story on devnet (`4pRrT19F…SUK1`, 2026-11-21) it reports 275 transactions (one
+StartSession and 274 Steps, none failed), 767 units, 123 word pieces, 264,254,916 compute
+units, 1,380,000 lamports in fees, and all three the same, down to the account's 72,288
+bytes (run on 2026-12-12).
+
+What to know before relying on it:
+
+- The accounts are compared first, in a few seconds. Reading every transaction takes about
+  five minutes on Solana's public devnet endpoint, which answers ten `getTransaction` calls
+  every ten seconds. An RPC of your own (`--url`) is much faster: the whole check took 16
+  seconds through one on 2026-12-12. `--quick` stops after the accounts. A URL given with
+  `--url` is never printed, only its host, since it often holds a key.
+- The first story's account keeps its cache in an older order. The program that wrote it
+  laid the cache out kind by kind (every layer's keys, then every layer's values). Since
+  commit `ade1d90` (2026-11-23) a session keeps each layer's regions together, so that a long
+  one can be split between accounts. The script tries today's order and then the older one,
+  and says which matched. No byte is changed between them, only where each region sits
+  (`cache_by_kind` in `llm/core/src/host/replay.rs`).
+- It compares what the chain recorded with what this repository's code computes. It doesn't
+  run the program file that is deployed on devnet, and that program has been upgraded since
+  the first story. The tests in `rollup/sequencer/tests/llm.rs` are what compare the program's
+  bytecode with this code, unit by unit.
+- It replays a story started with StartSession and written with Step, on a model kept in one
+  account: what `run-chain.cjs` writes. The live story's sessions on Neuron Network
+  (StartSessionWith, Append, a model in parts) aren't covered, and it says so if pointed at one.
+
 ```bash
 node llm/close.cjs <account> --cluster devnet         # dry run: what it is, its deposit, its authority
 node llm/close.cjs <account> --cluster devnet --yes   # close it; the deposit goes to the keypair (or --to)
