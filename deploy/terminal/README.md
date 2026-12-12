@@ -426,8 +426,13 @@ the record's account on Solana.
 - **What it costs.** The record's first 160 hours take 5,184 transactions: 32 an hour on
   average and 39 in the busiest hour. That is 0.026 SOL in fees for all of them, about 0.004
   SOL a day (counted from the real record, at Solana's base fee of 0.000005 SOL a transaction).
+  On devnet a full hour's page, 37 transactions, took 42 seconds to post.
 - **It never holds the story up.** A page that can't be sent is tried again at the next look.
   `/rpc/info` shows the problem (`pages.problem`) until a page gets through.
+
+On devnet steps 1 and 2 are done: the program is deployed, record 1 is started and its
+recorder holds 0.5 SOL ([programs/neuron_record](../../programs/neuron_record/README.md#on-devnet)).
+The service has none of step 3 yet.
 
 To switch it on:
 

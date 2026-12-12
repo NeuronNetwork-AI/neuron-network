@@ -23,7 +23,7 @@
     <main class="docs__main prose" id="main">
       <p class="eyebrow">Build</p>
       <h1>Programs reference</h1>
-      <p class="lead">Every instruction, account, event and error in the six Solana programs, generated from their Anchor IDLs. <code>neuron_allowance</code>, <code>neuron_check</code> and <code>neuron_settlement</code> are on Solana's test network (devnet) at the address shown. <code>neuron_bridge</code>, <code>neuron_receipts</code> and <code>neuron_record</code> aren't deployed anywhere, and the address shown is the one they have on a local validator. Nothing is on mainnet.</p>
+      <p class="lead">Every instruction, account, event and error in the six Solana programs, generated from their Anchor IDLs. <code>neuron_allowance</code>, <code>neuron_check</code>, <code>neuron_record</code> and <code>neuron_settlement</code> are on Solana's test network (devnet) at the address shown. <code>neuron_bridge</code> and <code>neuron_receipts</code> aren't deployed anywhere, and the address shown is the one they have on a local validator. Nothing is on mainnet.</p>
       <div class="callout"><strong>Signers.</strong> Instructions marked <span class="flag">signer</span> need that key's signature. The fee payer can be anyone (a relayer), which is how assistant session keys never need SOL. In <code>neuron_allowance</code>, Anchor clients fill in <code>event_authority</code> and <code>program</code> automatically.</div>
 <h2 id="neuron-allowance">neuron_allowance</h2>
 <p>A USDC vault per assistant, spendable by its session key only within owner-set rules. Payments outside the rules become spend requests the owner approves or cancels. Events are emitted as CPI events (read them with <code>cpiEventsOf</code>).</p>
@@ -339,7 +339,8 @@
 
 <h2 id="neuron-record">neuron_record</h2>
 <p>Keeps the live story on Solana a page at a time. About once an hour the story's driver posts the record's new entries as a page: which entries, their turns, the record's fingerprint, and the lines themselves as text, sent as transaction data in pieces of 900 bytes and hashed as they arrive. A page must follow the last one exactly, and every closed page is folded into a hash chain that stays in the record's account. A page is the recorder's account of the story: it shows the text was on Solana by then and hasn't changed since.</p>
-<p class="kv"><span>Program ID (local validator only, not deployed)</span><code>B2WcmVkrmwAQA48zydgkhTutSW9z422FZ4Ny45PE1u9T</code></p>
+<p class="kv"><span>Program ID (on devnet)</span><code>B2WcmVkrmwAQA48zydgkhTutSW9z422FZ4Ny45PE1u9T</code></p>
+<p>The live story doesn't post its pages yet. The one record on devnet that holds text is a test with the story's first two hours.</p>
 <h3 id="neuron-record-instructions">Instructions</h3>
 <div class="ref">
 <h4 id="neuron-record-abandon-page"><code>abandon_page</code></h4>
