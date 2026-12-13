@@ -58,14 +58,16 @@ The program is on Solana's test network since 2026-12-12 (slot 532422055, [trans
 
 Two records are started there, both with the recorder [`HR7bLKbn1kM9B4QsCWJArA5aLFXxxSSwP5nMAZhCbMLh`](https://explorer.solana.com/address/HR7bLKbn1kM9B4QsCWJArA5aLFXxxSSwP5nMAZhCbMLh?cluster=devnet):
 
-- **The story's record**, number 1, at [`43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2`](https://explorer.solana.com/address/43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2?cluster=devnet). It is empty. The live story doesn't post pages yet.
+- **The story's record**, number 1, at [`43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2`](https://explorer.solana.com/address/43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2?cluster=devnet). The live story posts its pages here since 2026-12-12. The driver began with the record's first hour (turn 97,931, the hour from 00:00 UTC on 2026-12-06) and posts the hours written before the switch-on oldest first, six at a time, so those pages reached Solana later than the hour they hold. Each page's header says when its lines were written. The driver's own list of the pages it has posted, with every transaction that carried them, is at [neuronnetwork.dev/feed/pages](https://neuronnetwork.dev/feed/pages).
 - **A test record**, number 1000, at [`8EiPW4UoP7xc1SJKswtXieeGaVowLTK4SZr1pMWqG9qs`](https://explorer.solana.com/address/8EiPW4UoP7xc1SJKswtXieeGaVowLTK4SZr1pMWqG9qs?cluster=devnet). On 2026-12-12 the driver posted the live story's first two hours to it from a copy of the record: turns 97,931 to 98,282, 348 lines and 36,586 bytes of text, in 46 transactions that cost 0.00023 SOL. Page 0 was [opened](https://explorer.solana.com/tx/3jAxHqWEzFUHdwpDWcLxzwvUo6RyPzxD2nDdyawKZWppP4PWwJ8t1JvXYgEXQH5Ysyq6vHcumTSP6qxtcEHNDoCf?cluster=devnet) and [closed](https://explorer.solana.com/tx/4ZQfdVqrruHnpCkoe98WpMPAiYJF1Eg7fHLiEyrxMd6M4NeAKHQUPygQp3DfZokEUom2hHD2opb66tfgMefwtwPP?cluster=devnet), then page 1 was [opened](https://explorer.solana.com/tx/5tAtwkiLV3xtwUnF1otmxQodBiAeqGHtTo1RaF8r7TpBLhpNbkcUft71gYrWvechoh2TSGjfmfA7ckA3gcoJvzCg?cluster=devnet) and [closed](https://explorer.solana.com/tx/2vfU6RRJjLnH17jUV9fKLNWw9wouQXqZndc2PNE5xqytmTDybk5MzPfJhB2dpSQuR53HRk8DUfMnbjjGfTEmbyGP?cluster=devnet). The text is in the instruction data of the transactions in between. Page 1 is a full hour, 37 transactions, and took 42 seconds.
 
-Anyone can read the test record back from Solana's public address, with no key and nothing from our servers. This checks every page and prints the story:
+Anyone can read either record back from Solana's public address, with no key and nothing from our servers. This checks every page of the test record and prints the story:
 
 ```bash
 node llm/pages-check.cjs --rpc https://api.devnet.solana.com --id 1000 --print
 ```
+
+Without `--id 1000` it reads the story's record. That one grows by a page an hour, and the public address answers about one transaction a second, so it takes longer the more pages there are.
 
 ### Building for devnet
 

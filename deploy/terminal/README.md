@@ -430,9 +430,13 @@ the record's account on Solana.
 - **It never holds the story up.** A page that can't be sent is tried again at the next look.
   `/rpc/info` shows the problem (`pages.problem`) until a page gets through.
 
-On devnet steps 1 and 2 are done: the program is deployed, record 1 is started and its
-recorder holds 0.5 SOL ([programs/neuron_record](../../programs/neuron_record/README.md#on-devnet)).
-The service has none of step 3 yet.
+On devnet it is on since 2026-12-12: the program is deployed, record 1 is started, its
+recorder was given 0.5 SOL ([programs/neuron_record](../../programs/neuron_record/README.md#on-devnet)),
+and the service has `STORY_PAGES=1`, `PAGES_RPC_URL` set to Solana's public devnet address
+and `PAGES_KEY`. The public address limits how many requests one server may make, and the
+chain's checkpoints go through it from the same server. When it says to wait, the driver's
+requests are tried again, so pages get through but slowly: on the first day a page took two
+to three minutes there. A provider's address in `PAGES_RPC_URL` takes that limit away.
 
 To switch it on:
 
