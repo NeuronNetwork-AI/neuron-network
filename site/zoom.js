@@ -490,7 +490,7 @@ void main() {
         out.boxes.push({ c: slabPos(i), s: 1, col: col.map((x) => x * g), scale: [SW, SH, 0.012], a: 1 });
       }
     } else {
-      // The transaction's face: the model's numbers. The camera holds on it while step 4 reads,
+      // The transaction's face: the model's parameters. The camera holds on it while step 4 reads,
       // swings half way round the slab (rising a little and easing back so the whole of it stays
       // in view), and dives into the patch of numbers from the far side. The far side shows the
       // numbers the right way round, so the patch lands under the grid of values exactly as it
@@ -665,7 +665,7 @@ void main() {
       if (S.plate) drawPlate(S.vp, S.plate);
       else drawBoxes(S.vp, keep < 1 ? S.boxes.map((b) => ({ ...b, col: b.col.map((x) => x * keep) })) : S.boxes, (lvl === 0 ? 0.05 : 0.12) * keep);
       if (lvl === 0) drawCloud("blocks", S.vp, S.eye, { k: 3.5, size: 0.034, alpha: 1 - clamp((S.u - 0.5) / 0.3), t, near: S.dist * 0.05, expand: 1, wave: S.wave, iso: S.iso });
-      if (lvl === 1) {   // the model's numbers on the faces of the model's two transactions
+      if (lvl === 1) {   // the model's parameters on the faces of the model's two transactions
         const fa = ease(clamp((frac - 0.25) / 0.6)) * plateDim * (1 - ease(clamp((frac - 0.72) / 0.28)));   // hands over to the close-up
         if (fa > 0.001) for (const i of OURS) {
           const c = slabPos(i), sc = SW / PW;
@@ -710,8 +710,8 @@ void main() {
     const hudText = shown === 0 ? "The model on Solana · fingerprint 9a1efbc0…e439c"
       : shown === 1 ? `Block ${fmt(newest[0])} confirmed · ${S.confirmed || 140} of 140`
       : shown === 2 ? `Block ${fmt(b[0])} · ${b[1]} of the model's transactions`
-      : shown === 3 ? "One step · the model's numbers, as stored on Solana"
-      : `Layer 1 · ${data.math.patch.length * data.math.patch[0].length} of about 260,000 numbers`;
+      : shown === 3 ? "One step · the model's parameters, as stored on Solana"
+      : `Layer 1 · ${data.math.patch.length * data.math.patch[0].length} of about 260,000 parameters`;
     if (hudText !== hud.dataset.next) {   // fade out, swap, fade in
       hud.dataset.next = hudText;
       clearTimeout(hud._t);
@@ -771,7 +771,7 @@ void main() {
     const ours = slabPos(OURS[0]), oursFace = [ours[0], ours[1], 0.006];
     if (shown === 2 && lvl === 0) return (S.next && project(S.next.vp, oursFace)) || project(S.vp, cellPos(TARGET));   // as the next view draws it
     if ((shown === 2 || shown === 3) && lvl === 1) return project(S.vp, oursFace);
-    if (shown === 3 && lvl === 2) return S.look ? project(S.vp, S.look) : null;   // the model's numbers, where the camera is looking
+    if (shown === 3 && lvl === 2) return S.look ? project(S.vp, S.look) : null;   // the model's parameters, where the camera is looking
     return null;
   }
   function pointer(now, S, shown, Lc) {

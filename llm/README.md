@@ -42,7 +42,7 @@ out from fixed prompts and seeds. Results go to `llm/scorecard/<model>.json`;
 
 ## A model in the billions
 
-SmolLM2-1.7B-Instruct (Hugging Face, Apache-2.0, 1.7 billion numbers) converts and runs like the
+SmolLM2-1.7B-Instruct (Hugging Face, Apache-2.0, 1.7 billion parameters) converts and runs like the
 360M, on a chain created with room for big models (`[upgrades] big_models = true`, see
 [rollup/README.md](../rollup/README.md#big-models)). One of its layers is 67.3 MB, more than
 any account a Solana program is handed, so each layer has an account of its own that the layer

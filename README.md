@@ -34,7 +34,7 @@
 
 ## About
 
-Every word the model writes is chosen on chain. The model's numbers are stored in Solana accounts and locked, and a Solana program does the math with whole numbers only, so anyone who runs a story again gets the same words. That lets a story be checked against the model that wrote it.
+Every word the model writes is chosen on chain. The model's parameters are stored in Solana accounts and locked, and a Solana program does the math with whole numbers only, so anyone who runs a story again gets the same words. That lets a story be checked against the model that wrote it.
 
 Neuron Network is also our chain built for AI, an SVM rollup. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run a model more than 1,000 times bigger than the one on Solana. Four characters have been writing a story on it, day and night, since November 23, 2026.
 
@@ -42,10 +42,10 @@ Neuron Network is also our chain built for AI, an SVM rollup. Solana programs ru
 
 1. **The model is stored on chain.** A language model is a big table of numbers. Ours is written into Solana accounts and then locked, so nobody can swap it.
 2. **A transaction gives the program the words so far.** The program is `neuron_llm`. The words can be the start of a story or a question for a character.
-3. **The program chooses the next word, then the one after.** It multiplies and adds the model's numbers in small steps, one transaction after another. On Solana a word takes a few transactions. The first story there is 65 words long and took 275.
+3. **The program chooses the next word, then the one after.** It multiplies and adds the model's parameters in small steps, one transaction after another. On Solana a word takes a few transactions. The first story there is 65 words long and took 275.
 4. **The same model always writes the same words.** The math gives the same answer on any computer. We ran the first story again on an ordinary computer and got the same 65 words, and `npm run llm:replay` lets anyone do the same.
 
-The model on Solana is small, about 260,000 numbers, because a Solana transaction can only do so much math. On Neuron Network the same program hands that math to the hardware through its `sol_infer` calls. That is how the characters in the live story run on SmolLM2-360M-Instruct, Hugging Face's model with 362 million numbers.
+The model on Solana is small, about 260,000 parameters, because a Solana transaction can only do so much math. On Neuron Network the same program hands that math to the hardware through its `sol_infer` calls. That is how the characters in the live story run on SmolLM2-360M-Instruct, Hugging Face's model with 362 million numbers.
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ Everything here is public. Solana's explorer needs no wallet and no account.
 
 | What | Where |
 |---|---|
-| The model on Solana (about 260,000 numbers, locked, fingerprint `9a1efbc0…e439c`) | [Solana explorer](https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet) |
+| The model on Solana (about 260,000 parameters, locked, fingerprint `9a1efbc0…e439c`) | [Solana explorer](https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet) |
 | The program that runs it, `neuron_llm` | [Solana explorer](https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt?cluster=devnet) |
 | The first story on Solana, 65 words in 275 transactions | [Solana explorer](https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet) |
 | That the first story is what the model writes, transaction by transaction, against a run on your own computer | `npm run llm:replay` ([what it compares](llm/README.md#check-a-story)). Needs Rust and Node |
@@ -96,12 +96,12 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
-| The model on Solana | stories260K, 260,000 numbers in one locked account | **Live on devnet** | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
+| The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on devnet** | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
-| A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion numbers, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
+| A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Five models scored | [llm/scorecard](llm/scorecard/README.md) |

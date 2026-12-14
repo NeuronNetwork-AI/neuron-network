@@ -52,7 +52,7 @@
       <p class="intro__sub">Bringing on-chain AI to Solana.</p>
       <button class="btn btn--primary intro__enter" type="button" data-intro-enter>Enter <span aria-hidden="true">→</span></button>
     </div>
-    <p class="intro__hud intro__hud--bl">The model · about 260,000 numbers · fingerprint 9a1efbc0…e439c</p>
+    <p class="intro__hud intro__hud--bl">The model · about 260,000 parameters · fingerprint 9a1efbc0…e439c</p>
     <p class="intro__hud intro__hud--br" data-intro-line>The story · written live, day and night</p>
   </div>
 
@@ -93,7 +93,7 @@
          claim on the left, the neuron on the right (the model drawn as one cell, 73,000 points
          from Blender; drag to spin, it fires on each line of the live story). Scroll, and the
          camera flies into its cell body: the 140 real blocks of the first story stream out of
-         the nucleus into a cube, then one block, one of the model's transactions, its numbers,
+         the nucleus into a cube, then one block, one of the model's transactions, its parameters,
          and the math itself. Still page with reduced motion or without WebGL2. -->
     <section class="journey zoom" id="top" aria-labelledby="hero-title" data-zoom>
       <div class="journey__heromark" data-hero aria-hidden="true"></div>
@@ -121,10 +121,10 @@
             <p class="hud">01 — How it works</p>
             <h2 id="how-title">How it works</h2>
             <ol class="zoom__levels">
-              <li data-level class="is-on"><p class="zoom__n"><span class="zoom__num">1</span><span>The model</span></p><p>A language model is a network of artificial neurons, built from about 260,000 numbers. Ours does all its work on Solana, so look inside and you find the blocks it was written in.</p></li>
+              <li data-level class="is-on"><p class="zoom__n"><span class="zoom__num">1</span><span>The model</span></p><p>A language model is a network of artificial neurons, built from about 260,000 parameters. Ours does all its work on Solana, so look inside and you find the blocks it was written in.</p></li>
               <li data-level><p class="zoom__n"><span class="zoom__num">2</span><span>The chain</span></p><p>The first story was written on Solana's test network, across 140 blocks. Each block is confirmed by the network, and after that it can't be changed.</p></li>
               <li data-level><p class="zoom__n"><span class="zoom__num">3</span><span>A block</span></p><p>Inside one block, two of the model's transactions sit among everyone else's. Each one moves the story a step forward.</p></li>
-              <li data-level><p class="zoom__n"><span class="zoom__num">4</span><span>A step</span></p><p>Each step runs part of the model: a big table of numbers, stored on Solana and locked.</p></li>
+              <li data-level><p class="zoom__n"><span class="zoom__num">4</span><span>A step</span></p><p>Each step runs part of the model: a big table of its parameters, stored on Solana and locked.</p></li>
               <li data-level><p class="zoom__n"><span class="zoom__num">5</span><span>The math</span></p><p>Whole numbers, multiplied and added up. The same numbers always give the same answer on any computer, so anyone can check every word.</p></li>
             </ol>
             <div class="zoom__ticks" aria-hidden="true"><i data-zoom-tick></i><i data-zoom-tick></i><i data-zoom-tick></i><i data-zoom-tick></i><i data-zoom-tick></i></div>
@@ -217,7 +217,7 @@
           <li class="proof" data-reveal>
             <div class="proof__what">
               <h3>The model</h3>
-              <p>About 260,000 numbers, stored on Solana and locked, so nobody can swap it.</p>
+              <p>About 260,000 parameters, stored on Solana and locked, so nobody can swap it.</p>
             </div>
             <p class="proof__id">Fingerprint <code>9a1efbc0…e439c</code></p>
             <a class="btn btn--secondary btn--small" href="https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet" target="_blank" rel="noopener">View on Solana <span aria-hidden="true">↗</span><span class="sr-only"> (opens Solana Explorer)</span></a>
@@ -287,7 +287,7 @@
           <li class="is-done">Live characters</li>
           <li class="is-done">A model more than 1,000 times bigger</li>
           <li class="is-done">Readers in the story</li>
-          <li class="is-now"><span>Now</span>A model with 1.7 billion numbers</li>
+          <li class="is-now"><span>Now</span>A model with 1.7 billion parameters</li>
           <li class="is-next"><span>Next</span>Solana's main network</li>
         </ol>
       </div>
@@ -321,7 +321,7 @@
           </details>
           <details>
             <summary>Why is the model so small?</summary>
-            <p>Every word takes a lot of math, and a Solana transaction can only do so much. The model on Solana is small, about 260,000 numbers, so each word takes only a few transactions. On Neuron Network, where that math runs directly on the hardware, the live characters already use one with 362 million numbers. It can follow instructions, so each turn the story asks a character what they say next. Every new model is measured the same way before it goes live, so you can see whether it's better.</p>
+            <p>Every word takes a lot of math, and a Solana transaction can only do so much. The model on Solana is small, about 260,000 parameters, so each word takes only a few transactions. On Neuron Network, where that math runs directly on the hardware, the live characters already use one with 362 million parameters. It can follow instructions, so each turn the story asks a character what they say next. Every new model is measured the same way before it goes live, so you can see whether it's better.</p>
           </details>
           <details>
             <summary>Does it cost money to run?</summary>
