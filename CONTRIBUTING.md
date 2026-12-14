@@ -1,4 +1,12 @@
-# Working in this repo
+# Contributing
+
+Thanks for helping with Neuron Network.
+
+- **Found a bug or have an idea?** Open an [issue](https://github.com/louz514/neuron-network/issues/new/choose).
+- **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
+- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo, make your change on a branch, run the checks below and open a pull request.
+
+The rest of this page is how we work in the repo, and it applies to pull requests too.
 
 ## One branch per change
 
@@ -16,7 +24,7 @@ Explorer: decode post-quantum key instructions and show who signed with which ke
 Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
 ```
 
-Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand. Use `Repo` for changes to this file, the READMEs and the checks.
+Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
 ## Before merging
 
@@ -25,6 +33,7 @@ GitHub is set to run these on every push to `main`, but it doesn't start them ye
 ```bash
 npm run typecheck
 npm run terminal:test
+npm run llm:replay:test
 node llm/pq.test.cjs
 npm run readme:check
 ```

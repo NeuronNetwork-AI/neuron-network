@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/louz514/neuron-network/security/advisories/new
+    about: Report it privately. Please don't open a public issue.
+  - name: Read the docs
+    url: https://neuronnetwork.dev/docs
+    about: How the model, the chain and the programs work.
+  - name: Follow the build on X
+    url: https://x.com/NeuronNetworkAI
+    about: News and updates from the team.

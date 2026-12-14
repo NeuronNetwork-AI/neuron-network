@@ -1,0 +1,16 @@
+name: Idea
+description: A change or a new feature you'd like to see.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: Describe the change and who it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter?
+      description: What you're trying to do, and what gets in the way today.

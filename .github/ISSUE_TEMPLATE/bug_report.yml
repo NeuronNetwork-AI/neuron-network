@@ -1,0 +1,44 @@
+name: Bug report
+description: Something on the site, in the live story, in a program or in the code doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If it's a security problem, please don't use this form. [SECURITY.md](https://github.com/louz514/neuron-network/blob/main/SECURITY.md) says how to report it privately.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is it?
+      options:
+        - The site (neuronnetwork.dev)
+        - The live story
+        - The explorer
+        - A Solana program
+        - Neuron Network (sequencer or node)
+        - The model (llm/)
+        - The SDK
+        - Building or testing the code
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: For the site, your browser and wallet. For the code, your OS and the versions of Node, Rust, the Solana CLI and Anchor. A transaction signature or an address helps if one is involved.
