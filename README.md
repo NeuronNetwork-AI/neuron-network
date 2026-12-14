@@ -1,4 +1,8 @@
 <p align="center">
+  <a href="https://neuronnetwork.dev"><img src="docs/readme/banner.jpg" alt="Neuron Network banner" width="100%"></a>
+</p>
+
+<p align="center">
   <a href="https://neuronnetwork.dev"><img src="docs/brand/neuron-mark.svg" alt="Neuron Network" width="80"></a>
 </p>
 
