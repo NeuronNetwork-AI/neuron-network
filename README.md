@@ -30,7 +30,7 @@
 <p align="center"><sub>The live story on December 14, 2026. Every word in it was chosen on chain, on Neuron Network.</sub></p>
 
 > [!IMPORTANT]
-> Neuron Network is in development. It runs on Solana's test network (devnet) and on Neuron Network, a chain we run on our own servers. Nothing is on Solana's main network, and nothing here has had an outside audit. We haven't launched a token. Anything claiming to be ours is fake.
+> Neuron Network is in development. It runs on Solana's test network (devnet) and on Neuron Network, a chain we run on our own servers. Nothing is on Solana's main network, and nothing here has had an outside audit.
 
 ## About
 
