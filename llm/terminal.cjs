@@ -41,6 +41,7 @@ const { Picks, PickError } = require("./picks.cjs");
 const { Guests } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
+const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 
 function arg(name, fallback) {
@@ -169,6 +170,13 @@ const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dir
 // one before). Anyone can read it (GET /feed/profiles). Without a place for it the profiles
 // last only until the terminal stops.
 const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER_CHARACTERS === "1";
+// Readers' own terminals (READER_TERMINAL=1 on the server, chat models only; the page is
+// site/cli/): each reader talks to the model in a conversation of their own, on this chain,
+// beside the story. A few sessions are kept for them and reused (chats.cjs); their addresses
+// are kept beside the saved story, so a restart uses the same accounts. The conversations
+// themselves last only until the terminal stops.
+const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
+const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
 const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
 // Where the site is, for the link a reader shares about their character's visit: the page it
 // opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
@@ -445,14 +453,56 @@ async function serveCard(req, res, share, [, wallet, n]) {
   res.end(png);
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null) {
+// A reader's own terminal (chats.cjs). GET /feed/chat says whether it's open and how busy it
+// is; POST /feed/chat ({ text, chat? }) sends a message, in a new conversation when `chat` is
+// left out, and answers { chat, turn, ahead }; GET /feed/chat/events?chat=<id> streams that
+// conversation (Server-Sent Events): a hello with everything so far, then each thing as it
+// happens. Limits are per conversation and per reader (told apart the way /rpc tells them
+// apart).
+const CHAT_CLOSED = { error: "closed", message: "The terminal isn't open right now." };
+async function takeChat(req, res, chats) {
+  if (!chats) return sendJson(res, 404, CHAT_CLOSED);
+  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 });
+  const { body, status } = await postedObject(req);
+  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: status === 413 ? "That message is too long to send." : "That isn't a message this page made. Send it again." });
+  try {
+    sendJson(res, 200, chats.send(body.chat ?? null, body.text, clientOf(req)));
+  } catch (e) {
+    if (!(e instanceof ChatError)) throw e;
+    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
+  }
+}
+function serveChatEvents(req, res, chats) {
+  if (!chats) return sendJson(res, 404, CHAT_CLOSED);
+  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+  const id = new URLSearchParams((req.url || "").split("?")[1] || "").get("chat") || "";
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.write("retry: 3000\n\n");
+  const send = (ev) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
+  const stop = chats.watch(id, (ev) => {
+    send(ev);
+    if (ev.type === "closed") res.end();
+  });
+  // No such conversation (it ended, or the terminal restarted): the page starts a new one.
+  if (!stop) {
+    send({ type: "gone", message: "That conversation has ended." });
+    return res.end();
+  }
+  const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
+  req.on("close", () => {
+    stop();
+    clearInterval(ping);
+  });
+}
+
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   http
     .createServer((req, res) => {
       const origin = req.headers.origin;
       if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
       const url = (req.url || "").split("?")[0];
-      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile") && req.method === "OPTIONS") {
+      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
       } else if (url === "/rpc" && req.method === "POST") {
@@ -471,6 +521,14 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveLog(req, res, PROFILES_LOG, "Profiles", "No profiles have been made here.");
       } else if (url === "/feed/pages" && req.method === "GET") {
         serveLog(req, res, STORY_PAGES ? PAGES_LOG : null, "Pages", "No pages of the story have been posted to Solana from here.");
+      } else if (url === "/feed/chat" && req.method === "POST") {
+        takeChat(req, res, chats).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (url === "/feed/chat" && req.method === "GET") {
+        if (!chats) sendJson(res, 404, CHAT_CLOSED);
+        else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else sendJson(res, 200, { open: true, ...chats.info() });
+      } else if (url === "/feed/chat/events" && req.method === "GET") {
+        serveChatEvents(req, res, chats);
       } else if (url === "/feed/profile" && req.method === "POST") {
         takeProfile(req, res, profile).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "GET") {
@@ -594,6 +652,7 @@ async function bootChain(info) {
 }
 
 async function main() {
+  if (READER_TERMINAL) console.error("readers' terminals need a chat model (--model smollm2-360m-instruct): they stay closed");
   const info = loadInfo(MAX_SEQ, MODEL);
   const tok = new Tokenizer(info);
   let chain = await bootChain(info);
@@ -1218,7 +1277,17 @@ async function runChat() {
     guests: guests ? { profiles: profiles.count, waiting: guests.waiting, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
     turns: recentTurns,
   });
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
+  // shorter context than the story's (chats.cjs LIMITS.maxSeq), and follow it when it restarts.
+  let chats = null;
+  if (READER_TERMINAL) {
+    const backend = chainBackend({ chain: () => chain, info: chatInfo(MODEL, { maxSeq: CHAT_LIMITS.maxSeq }), enc, file: READER_SESSIONS });
+    await backend.init();
+    chats = new Chats(backend, { log: (m) => console.error(m) });
+    setInterval(() => chats.sweep(), 60_000).unref();
+    console.error(`readers' terminals are open: ${CHAT_LIMITS.slots} sessions of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept in ${READER_SESSIONS}` : ""));
+  }
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;
@@ -1247,7 +1316,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, info: rpcInfo }, askApi, pickApi, profileApi, shareApi);
+  else serveFeed(hello, status, { url: () => chain.node.url, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

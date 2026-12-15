@@ -115,6 +115,7 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [llm/picks.cjs](llm/picks.cjs), [site/picks](site/picks) |
 | Characters and profiles | A reader's own character visits the story for three turns. A profile shows what the wallet has done | **Live** since 2026-12-12. Sharing a visit is built, not live | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
+| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/cli/` page) | Built. Not deployed | [site/cli](site/cli), [llm/chats.cjs](llm/chats.cjs) |
 
 ### Other programs
 
@@ -190,12 +191,12 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's sequencer | `rollup/sequencer/` | 110 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 35 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 98 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 114 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **516** | | |
+| **All** | | **532** | | |
 <!-- tests:end -->
 
-Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. The counts come from the code (`npm run readme:tests`).
+Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. The 16 tests of readers' own terminals (`llm/chats.test.cjs`) were added on 2026-12-15 and passed that day. The counts come from the code (`npm run readme:tests`).
 
 The rollup and model suites run the program files in `rollup/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run rollup:build-programs`, `npm run llm:build-programs`), or an old build fails tests the code would pass.
 

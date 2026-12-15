@@ -1,0 +1,105 @@
+/* A reader's own terminal, in the site's style (tokens.css, site.css): the shared header, flat
+   surfaces on Deep Black, JetBrains Mono for the conversation the way a terminal sets it,
+   Neuron Pink for the reader's prompt, Solana Green for live and for the cursor while the
+   model writes, Launch Orange only for errors. */
+
+html, body { height: 100%; }
+body { overflow: hidden; }
+.app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; }
+.app > .nav { position: relative; }
+
+.hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
+
+.cli { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+/* The site's column (site.css .wrap), so the conversation and the prompt line up with the logo
+   above them; inside it, lines no longer than a terminal's reading width. */
+.col { max-width: 1160px; margin: 0 auto; padding-left: max(var(--space-4), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-4), env(safe-area-inset-right, 0px)); }
+@media (min-width: 720px) { .col { padding-left: max(var(--space-8), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-8), env(safe-area-inset-right, 0px)); } }
+.col > * { max-width: 50rem; }
+
+/* ----- The screen: the intro, then the conversation, in one column ----- */
+.screen { overflow-y: auto; overscroll-behavior: contain; }
+.screen__in { padding-top: var(--space-8); padding-bottom: var(--space-6); font: 15px/1.7 var(--font-mono); color: var(--color-text-primary); }
+@media (max-width: 860px) { .screen__in { padding-top: var(--space-5); padding-bottom: var(--space-4); font-size: 14px; } }
+
+.intro { display: grid; gap: var(--space-3); padding-bottom: var(--space-6); margin-bottom: var(--space-6); border-bottom: 1px solid var(--color-border); }
+.intro__lede { font-size: 1.07em; color: var(--color-text-primary); }
+.intro__line { color: var(--color-text-secondary); }
+.intro__warn { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
+.intro__mark { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; margin-top: 0.1em; border: 1px solid var(--color-primary); border-radius: 4px; font-weight: 700; line-height: 1; color: var(--color-primary); }
+kbd { padding: 0 0.35em; border: 1px solid var(--color-border-strong); border-radius: 4px; font: inherit; color: var(--color-text-primary); }
+
+/* ----- The conversation ----- */
+.log, .pane { display: grid; gap: var(--space-5); }
+.pane:empty { display: none; }
+.help { margin-top: var(--space-2); }
+.m { overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The reader's line: a pink caret, their words in Bone. */
+.m--you { display: grid; grid-template-columns: 1.5ch minmax(0, 1fr); column-gap: 1ch; color: var(--color-text-primary); }
+.m--you::before { content: "›"; color: var(--color-primary); font-weight: 700; }
+/* The model's reply, set in from the caret, with how it was made under it. */
+.m--model { margin-top: calc(-1 * var(--space-3)); padding-left: 2.5ch; }
+.m__text { color: var(--color-text-primary); }
+.m__text:empty::before { content: "\200b"; }
+.writing .m__text::after { content: ""; display: inline-block; width: 0.55em; height: 1.1em; margin-left: 0.1em; vertical-align: -0.2em; background: var(--color-accent); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.m__work, .m__meta { margin-top: var(--space-1); font-size: 12px; line-height: 1.6; color: var(--color-text-faint); white-space: normal; }
+.m__work { color: var(--color-text-secondary); }
+.m__work::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 0.8ch; vertical-align: 0.15em; border-radius: 50%; background: var(--color-accent); animation: pulse 1.6s ease-in-out infinite; }
+.m__meta a { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 2px; }
+.m__meta a:hover { color: var(--color-text-primary); text-decoration-color: var(--color-primary); }
+.m__cut { color: var(--color-text-secondary); }
+/* What the terminal itself says: command output and notes. */
+.m--note { color: var(--color-text-secondary); }
+.m--note b { color: var(--color-text-primary); font-weight: 500; }
+.m--error { color: var(--color-action); }
+.m--rule { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-faint); white-space: nowrap; }
+.m--rule::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+.help { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 3ch; white-space: normal; }
+.help dt { color: var(--color-primary); }
+.help dd { margin: 0; color: var(--color-text-secondary); }
+.m.is-new { animation: arrive 280ms var(--ease); }
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+
+/* ----- The prompt line ----- */
+.prompt { border-top: 1px solid var(--color-border); background: var(--color-surface); padding: var(--space-3) 0 var(--space-2); }
+@media (max-width: 860px) { .prompt { padding: var(--space-2) 0 var(--space-1); } }
+.prompt__in { display: flex; align-items: center; gap: var(--space-3); }
+.prompt__caret { font: 700 18px/1 var(--font-mono); color: var(--color-primary); }
+.prompt__input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-background); color: var(--color-text-primary); caret-color: var(--color-primary); font: 16px/1.4 var(--font-mono); }
+.prompt__input::placeholder { color: var(--color-text-faint); }
+.prompt__input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.prompt__input:disabled { opacity: 0.6; }
+.prompt__count { font: 12px var(--font-mono); color: var(--color-text-faint); }
+.prompt__count.is-over { color: var(--color-action); }
+.prompt__send { flex: none; min-height: 44px; }
+.prompt__hint { min-height: 1.6em; padding: var(--space-1) 0 0 calc(18px + var(--space-3)); font: 12px/1.6 var(--font-mono); color: var(--color-text-faint); }
+.prompt__hint.is-error { color: var(--color-action); }
+.prompt__hint a { color: var(--color-text-secondary); text-decoration-color: var(--color-border-strong); }
+.prompt__hint a:hover { color: var(--color-text-primary); text-decoration-color: var(--color-primary); }
+@media (max-width: 560px) {
+  .prompt__caret { display: none; }
+  .prompt__hint { padding-left: 0; }
+}
+
+/* ----- Status line ----- */
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-6); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--color-border); font: 12px/1.5 var(--font-mono); color: var(--color-text-faint); }
+.status__links { display: inline-flex; gap: var(--space-5); margin-left: auto; }
+.status a { display: inline-flex; align-items: center; min-height: 32px; color: var(--color-text-secondary); font-family: var(--font-sans); font-size: 13px; }
+@media (pointer: coarse) { .status a { min-height: var(--target); } }
+@media (max-width: 560px) {
+  .status { flex-wrap: nowrap; gap: var(--space-3); padding: 0 var(--space-4); }
+  [data-foot-state] { display: none; }
+}
+.pill { display: inline-flex; align-items: center; gap: var(--space-2); padding: 1px 10px 1px 8px; border: 1px solid var(--color-border-strong); border-radius: 999px; font: 500 12px/1.4 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; }
+.pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-faint); }
+.pill.is-live { border-color: rgba(20, 241, 149, 0.45); color: var(--color-accent); }
+.pill.is-live i { background: var(--color-accent); animation: pulse 1.6s ease-in-out infinite; }
+.pill.is-down { border-color: rgba(255, 90, 60, 0.45); color: var(--color-action); }
+.pill.is-down i { background: var(--color-action); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .writing .m__text::after, .m__work::before, .pill.is-live i { animation: none; }
+  .m.is-new { animation: none; }
+}

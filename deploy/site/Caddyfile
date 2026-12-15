@@ -8,8 +8,8 @@
 
 :{$PORT:8080} {
 	root * /srv
-	# Everything but the live feed, which must stream as it's written.
-	@compress not path /feed
+	# Everything but the live feeds, which must stream as they're written.
+	@compress not path /feed /feed/chat/events
 	encode @compress zstd gzip
 
 	# The terminal's live feed: the always-on driver (deploy/terminal), reached over
@@ -18,7 +18,8 @@
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
 	# /feed/card/<wallet>/<n>.png the picture it shows (llm/card.cjs).
-	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /rpc /rpc/info
+	# /feed/chat and /feed/chat/events are a reader's own terminal (site/cli/, llm/chats.cjs).
+	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /feed/chat /feed/chat/events /rpc /rpc/info
 	handle @feed {
 		reverse_proxy {$TERMINAL_FEED:terminal.railway.internal:8080} {
 			flush_interval -1

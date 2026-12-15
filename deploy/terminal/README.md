@@ -404,6 +404,51 @@ picture. How X shows the link can only be seen once it is live.
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --characters`
 and `npm run site`, then open `http://localhost:4173/terminal/` in a browser with a wallet.
 
+## Readers' own terminals
+
+Set `READER_TERMINAL=1` on the service (chat models only) and `https://neuronnetwork.dev/cli/`
+opens: a terminal where a reader talks to the model in a conversation of their own. They type,
+and the reply comes back word by word as the chain picks it, with the transactions and the
+session under it as links to the explorer. Each browser tab is its own conversation, and a
+reload picks it up again. There is no wallet and no sign-in. The site has to pass `/feed/chat`
+and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site with it.
+
+- **It's on the story's chain.** Every message and every word of every reply is a transaction
+  on the same chain as the story, as public as the story. The page says so above the first
+  message and tells readers not to type anything private. The story keeps going beside it, and
+  shares the chain's blocks with the readers' replies.
+- **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
+  readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
+  deposits). A conversation borrows one while it's in use and appends each message to it, so
+  only the new words are computed. When another reader has taken it, or the conversation has
+  filled it, the next message starts the session over from the system message and as many of
+  the conversation's latest turns as fit. The page says when older turns were left out.
+  The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
+  (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
+- **What the model is told.** Every conversation starts from SmolLM2's own system message and
+  a request to keep answers short (`SYSTEM` in `llm/chats.cjs`). Nothing about Neuron Network:
+  a small model repeats such facts back wrong, so the page says what it is instead.
+- **Limits.** Two replies are written at a time; up to twelve messages wait in line, and the
+  page shows how many are ahead. A message is at most 500 characters and a reply at most 192
+  word pieces. One conversation sends one message at a time. One address on the network may
+  send 40 messages an hour and keep three conversations open (a fourth closes its oldest). A
+  message can't contain `<|` or `|>` (which would let it pose as the system or the model), and
+  the word list that readers' questions use applies here too. A conversation closes after 30
+  minutes without a message, or three hours if a page still shows it. The limits are `LIMITS`
+  in `llm/chats.cjs`. Each request also counts against the `/rpc` allowance above.
+- **Across a restart.** Conversations live in memory, so a restart (a deploy) ends them. An
+  open page notices, says the conversation has ended, and starts a new one with the reader's
+  next message.
+- **Measured on a laptop** (an M4 Pro, while other work was running): a first reply of 25 word
+  pieces took 5.1 s and 442 transactions, making its session included; the next message, appended,
+  26 word pieces in 2.9 s and 394 transactions. With two readers at once beside the story,
+  replies of 18 word pieces took about 12 s each.
+- **Switching it off.** Unset the variable and deploy: the page says the terminal isn't open,
+  and the sessions stay on the chain for the next time.
+
+To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --reader-terminal`
+and `npm run site`, then open `http://localhost:4173/cli/`.
+
 ## The story on Solana
 
 Off unless `STORY_PAGES=1`. With it on, the driver posts the record of the story (above) to

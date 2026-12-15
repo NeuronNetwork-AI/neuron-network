@@ -30,6 +30,8 @@
   ];
   const FOOT_LINKS = [
     ["Live story", "terminal/"],
+    // A reader's own terminal: they talk to the model in a conversation of their own.
+    ["Terminal", "cli/"],
     ["Explorer", "explorer/"],
     ["Architecture", "architecture/"],
     ["Docs", "docs/"],

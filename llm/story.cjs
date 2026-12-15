@@ -183,15 +183,27 @@ class StorySession {
       }
       await llm.sendAll([() => [ixs, [kp]]], "create cache parts", { resendMs: 60_000 });
     }
+    await s.restart({ prompt, maxNew, sampling, cosigners });
+    return s;
+  }
+
+  /**
+   * Starts the session again from `prompt` (token ids, BOS first), whatever state it was in:
+   * StartSessionWith on accounts it already has. Only the session's authority (the payer) can.
+   * The cache parts are reused; nothing from before is kept. Returns the transaction.
+   */
+  async restart({ prompt, maxNew, sampling, cosigners = [] }) {
+    const { llm, model } = this;
+    const info = model.info;
     const temp = Math.round((sampling.temp ?? 1) * 65536);
     const minP = Math.round((sampling.minP ?? 0.1) * 65536);
     // The repetition penalty (1.0 or less: none) and how many recent positions it covers.
     const repeat = sampling.repeat > 1 ? Math.round(sampling.repeat * 65536) : 0;
     const body = Buffer.concat([u16(info.max_seq), u16(info.part_layers), u16(maxNew), u32(temp), u32(minP), u64(sampling.seed ?? 1), u32(repeat), u16(sampling.repeatWindow ?? 64), ...prompt.map(u16)]);
-    const keys = [...s.ownKeys(), ...kv.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
+    const keys = [...this.ownKeys(), ...this.kv.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
     const [sig] = await llm.sendAll([() => [[llm.ix(9, body, keys)], cosigners]], "start session", { resendMs: 60_000 });
-    s.lastTx = sig;
-    return s;
+    this.lastTx = sig;
+    return sig;
   }
 
   /** The session already at `session` (its cache parts follow from its address). */
