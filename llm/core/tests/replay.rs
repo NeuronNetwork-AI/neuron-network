@@ -27,7 +27,7 @@ fn blob() -> Option<Vec<u8>> {
 fn a_replay_is_the_run_the_program_does() {
     let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
     let model = Model::parse(&blob).unwrap();
-    let prompt = [model.cfg.bos as u16, 403, 407, 261, 378];
+    let prompt = [model.cfg.bos, 403, 407, 261, 378];
     let r = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, None).unwrap();
     // The same tokens and the same number of units as the host's reference run.
     let want = generate_int(&blob, &prompt, 48, Sampling::GREEDY, &mut Reference);
@@ -49,7 +49,7 @@ fn a_replay_is_the_run_the_program_does() {
 fn a_replay_can_stop_part_way_and_is_the_start_of_the_whole_run() {
     let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
     let model = Model::parse(&blob).unwrap();
-    let prompt = [model.cfg.bos as u16, 403, 407, 261, 378];
+    let prompt = [model.cfg.bos, 403, 407, 261, 378];
     let whole = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, None).unwrap();
     let part = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, Some(40)).unwrap();
     assert_eq!(part.trace.len(), 40);
@@ -66,7 +66,7 @@ fn a_replay_can_stop_part_way_and_is_the_start_of_the_whole_run() {
 fn the_older_cache_order_moves_regions_and_changes_no_byte() {
     let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
     let model = Model::parse(&blob).unwrap();
-    let prompt = [model.cfg.bos as u16, 403, 407, 261, 378];
+    let prompt = [model.cfg.bos, 403, 407, 261, 378];
     let r = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, None).unwrap();
     let old = cache_by_kind(&r.session, &r.cfg, &r.layout);
     let (c, lay) = (&r.cfg, &r.layout);

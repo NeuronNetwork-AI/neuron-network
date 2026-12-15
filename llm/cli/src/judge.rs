@@ -61,9 +61,9 @@ fn score(blob: &[u8], ck: &Checkpoint, rows: &[Row]) -> Vec<Scored> {
     par_map(rows, |r| {
         let n = r.prompt.len();
         // Room for the verdict and one more position, as a judge session gets on chain.
-        let run = generate_int(blob, &r.prompt, n + 2, Sampling::GREEDY, &mut Packed);
-        let int = run.tokens.first().map_or(Verdict::Ask, |&t| Verdict::from_token(t));
         let p32: Vec<u32> = r.prompt.iter().map(|&t| t as u32).collect();
+        let run = generate_int(blob, &p32, n + 2, Sampling::GREEDY, &mut Packed);
+        let int = run.tokens.first().map_or(Verdict::Ask, |&t| Verdict::from_token(t));
         let float = float_ref::generate(ck, &p32, n).first().map_or(Verdict::Ask, |&t| Verdict::from_token(t));
         Scored { int, float, units: run.units, ends: run.done == DONE_EOS }
     })
@@ -201,7 +201,8 @@ pub fn prompts(a: &Args, ck: &Checkpoint, tok: &Tokenizer) {
         .map(|(r, reason)| {
             let max_seq = r.prompt.len() + 2;
             let lay = neuron_llm_core::layout::SessionLayout::new(&model.cfg, max_seq).unwrap();
-            let run = generate_int(&blob, &r.prompt, max_seq, Sampling::GREEDY, &mut Packed);
+            let p32: Vec<u32> = r.prompt.iter().map(|&t| t as u32).collect();
+            let run = generate_int(&blob, &p32, max_seq, Sampling::GREEDY, &mut Packed);
             format!(
                 "{{\"label\":\"{}\",\"kind\":{},\"reason\":{},\"prompt\":[{}],\"max_seq\":{max_seq},\"session_len\":{},\"tokens_offset\":{},\"host_tokens\":[{}],\"host_verdict\":\"{}\"}}",
                 r.label.name(),

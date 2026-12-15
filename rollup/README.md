@@ -161,6 +161,49 @@ Measured with SmolLM2-1.7B-Instruct on a local chain (an M4 Pro laptop, `node ll
 
 Two chains created from the same accounts have the same genesis hash whether or not `big_models` is set. The setting is recorded in `genesis.json`, not in the hash. A genesis that holds a big model can only be made with it.
 
+## Wide models
+
+Qwen3 needs one more rule. Its heads aren't the model's width divided by its heads (Qwen3-0.6B has 16 heads of 128 on a width of 1,024), it normalizes each head's query and key before RoPE, its norms use an epsilon of 1e-6 instead of 1e-5, and its vocabulary is 151,936 tokens: more than two bytes hold, and a classifier of 2,048 × 151,936 multiply-adds, more than one transaction may do. A chain created with `big_models` can take this as well, and again only a new chain:
+
+```toml
+[upgrades]
+big_models = true
+wide_models = true
+```
+
+| | A chain with `big_models` | With `wide_models` too |
+|---|---|---|
+| `sol_infer_layer_i8` | heads of dim / n_heads, epsilon 1e-5 | flag bit 1 (`LAYER_WIDE`): 16 more bytes (120 in all) give the head size, the features (`QK_NORM`) and the epsilon. A wide layer is charged for its queries' and keys' extra work (their norms and RoPE) on top |
+| `sol_infer_logits_i8` | not there | a piece of a position's classifier: its blocks' scores are written into the session, and the last piece (flag bit 0) picks the token from all of them, with the repetition penalty if flag bit 1 is set (recent tokens as u32). Charged like `sol_infer_classify_i8` for its columns, and for a pass over the whole vocabulary when it picks |
+| Tokens in the program's instructions and session | u16 | u32 for a vocabulary past 65,535 (the model's header says which) |
+
+A genesis that holds a model of this shape can only be made with both (`neuron-node` says so and stops). The program asks for `LAYER_WIDE` only for a layer of this shape and calls `sol_infer_logits_i8` only for such a model, so every other model runs exactly as before, on every chain.
+
+Measured with Qwen3-1.7B on a local chain (an M4 Pro laptop):
+
+| | |
+|---|---|
+| The model at genesis | 1.73 GB in 60 accounts. 28 of them are one layer each, 50.5 MB, read in place. The rest hold 10 MB or less |
+| Starting the node with it | 22 seconds |
+| Transactions per position | 12 at the start of a text: nine with three layers each, one with the last layer and a piece of the classifier, and two with its other pieces. 17 from position 484, where three layers no longer fit: fourteen with two layers each and three for the classifier |
+| A transaction with three layers | 2.54M compute units at the start of a text |
+| A transaction with two layers | 1.95M compute units near position 1,840 of the 2,048 the model can hold |
+| A piece of the classifier | 1.68M compute units, 1.72M for the last one, which picks the token |
+| Speed | about 6.1 positions a second at the start of a text and 4 near the end of its context, 12 transactions to a typical block and 16 at most |
+| A long text | a prompt of 1,831 tokens and 12 new ones: 23,686 transactions in 309 seconds, none failed, and the reply the same as the host's token for token |
+
+Measured with Qwen3-4B-Instruct-2507 on a local chain (the same laptop):
+
+| | |
+|---|---|
+| The model at genesis | 4.04 GB in 76 accounts. 36 of them are one layer each, 101.2 MB, read in place. The rest hold 10.5 MB or less |
+| Starting the node with it | 53 seconds |
+| Transactions per position | 40 when it writes: one for each of its 36 layers, since a layer this size leaves too little for a second, and four for the classifier. 36 when it reads a prompt |
+| A transaction with one layer | 1.66M compute units at the start of a text, 1.92M near position 1,830 |
+| A piece of the classifier | 1.68M compute units, 1.29M for the last one, which picks the token |
+| Speed | about 2.7 positions a second at the start of a text and 1.7 near the end of its context, 16 transactions to a full block |
+| A long text | a prompt of 1,827 tokens and 12 new ones: 66,216 transactions in 760 seconds, none failed, and the reply the same as the host's token for token |
+
 ## Tests
 
 - **Basics:** transfers and fees; rejects replays, stale blockhashes and forged signatures; failed transactions pay only the fee; the clock never goes backwards; two sequencers fed the same inputs produce identical blockhashes and state roots.

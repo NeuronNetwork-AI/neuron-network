@@ -336,6 +336,7 @@ fn print_info(args: ChainArgs) -> Result<()> {
         None => println!("post-quantum keys   off"),
     }
     println!("big models          {}", if genesis.upgrades.big_models.is_some() { "from genesis" } else { "off" });
+    println!("wide models         {}", if genesis.upgrades.wide_models.is_some() { "from genesis" } else { "off" });
     if let Some(s) = config.as_ref().and_then(|c| c.settlement.as_ref()) {
         println!("settlement program  {}", settlement::PROGRAM_ID);
         println!("rollup state (PDA)  {} (chain_id {})", rollup_pda(s.chain_id).0, s.chain_id);

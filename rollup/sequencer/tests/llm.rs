@@ -129,6 +129,21 @@ fn bincode_len(t: &solana_transaction::Transaction) -> usize {
     bincode::serialize(t).unwrap().len()
 }
 
+/// Tokens as the host's functions take them (instructions carry u16 for these models).
+fn u32s(t: &[u16]) -> Vec<u32> {
+    t.iter().map(|&t| t as u32).collect()
+}
+
+/// A session's token `i`: u16, or u32 for a vocabulary past 65,535.
+fn session_token(body: &[u8], lay: &SessionLayout, i: usize) -> u32 {
+    let at = lay.tokens + lay.token_bytes * i;
+    if lay.token_bytes == 4 {
+        u32::from_le_bytes(body[at..at + 4].try_into().unwrap())
+    } else {
+        u16::from_le_bytes([body[at], body[at + 1]]) as u32
+    }
+}
+
 fn start_body(max_seq: u16, s: Sampling, prompt: &[u16]) -> Vec<u8> {
     let mut b = max_seq.to_le_bytes().to_vec();
     b.extend_from_slice(&s.temp_q16.to_le_bytes());
@@ -177,11 +192,11 @@ fn generate_with(e: &mut Env, blob: &[u8], max_seq: usize, sampling: Sampling, p
         step.push(ComputeBudgetInstruction::request_heap_frame(256 * 1024));
     }
     step.push(ix(e.program, 4, &[&u16::MAX.to_le_bytes()[..], &0u32.to_le_bytes()].concat(), step_accounts));
-    step_until_done(e, blob, max_seq, prompt, &session.pubkey(), &step)
+    step_until_done(e, blob, max_seq, prompt.len(), &session.pubkey(), &step)
 }
 
 /// Sends `step` (a Step transaction's instructions) until the started session is done.
-fn step_until_done(e: &mut Env, blob: &[u8], max_seq: usize, prompt: &[u16], session: &Pubkey, step: &[Instruction]) -> Run {
+fn step_until_done(e: &mut Env, blob: &[u8], max_seq: usize, n_prompt: usize, session: &Pubkey, step: &[Instruction]) -> Run {
     let cfg = Model::parse(blob).unwrap().cfg;
     let mut run = Run { tokens: vec![], text: String::new(), step_txs: 0, total_cu: 0, max_tx_cu: 0 };
     let trace = std::env::var("LLM_TRACE").is_ok();
@@ -215,7 +230,7 @@ fn step_until_done(e: &mut Env, blob: &[u8], max_seq: usize, prompt: &[u16], ses
     let body = &acct.data()[SESSION_PREFIX..];
     let lay = SessionLayout::new(&cfg, max_seq).unwrap();
     let n_tokens = u32::from_le_bytes(body[16..20].try_into().unwrap()) as usize;
-    run.tokens = (prompt.len()..n_tokens).map(|i| u16::from_le_bytes([body[lay.tokens + 2 * i], body[lay.tokens + 2 * i + 1]]) as u32).collect();
+    run.tokens = (n_prompt..n_tokens).map(|i| session_token(body, &lay, i)).collect();
     run.text = run.text.replace("\\n", "\n");
     run
 }
@@ -242,7 +257,7 @@ fn llm_on_the_rollup_matches_the_host_reference() {
     let prompt = [1u16]; // BOS: the model writes a story from nothing, like llama2.c's `run -t 0`.
     let max_seq = 256;
     let r = generate(&mut e, &blob, max_seq, Sampling::GREEDY, &prompt);
-    let want = generate_int(&blob, &prompt, max_seq, Sampling::GREEDY, &mut Reference);
+    let want = generate_int(&blob, &u32s(&prompt), max_seq, Sampling::GREEDY, &mut Reference);
     assert_eq!(r.tokens, want.tokens, "on-chain tokens differ from the host reference");
     assert!(r.text.starts_with("Once upon a time, there was a little girl named Lily."), "{}", r.text);
     report("rollup, sol_infer", n_writes, &blob, &r);
@@ -258,7 +273,7 @@ fn llm_in_plain_bytecode_matches_the_host_reference() {
     // program's per-unit cost estimate where its margin is smallest.
     let max_seq = 256;
     let r = generate(&mut e, &blob, max_seq, Sampling::GREEDY, &prompt);
-    let want = generate_int(&blob, &prompt, max_seq, Sampling::GREEDY, &mut Reference);
+    let want = generate_int(&blob, &u32s(&prompt), max_seq, Sampling::GREEDY, &mut Reference);
     assert_eq!(r.tokens, want.tokens, "on-chain tokens differ from the host reference");
     report("plain bytecode (mainnet-compatible)", n_writes, &blob, &r);
 }
@@ -271,7 +286,7 @@ fn llm_sampling_is_reproducible_on_chain() {
     let prompt: Vec<u16> = tok.encode("Once upon a time, there was a robot", true).iter().map(|&t| t as u16).collect();
     let sampling = Sampling { temp_q16: 52429, min_p_q16: 6554, seed: 7 }; // temp 0.8, min-p 0.1
     let r = generate(&mut e, &blob, 160, sampling, &prompt);
-    let want = generate_int(&blob, &prompt, 160, sampling, &mut Reference);
+    let want = generate_int(&blob, &u32s(&prompt), 160, sampling, &mut Reference);
     assert_eq!(r.tokens, want.tokens);
     println!("\n[sampled, seed 7] {}\n", r.text.trim().replace('\n', " / "));
 }
@@ -695,7 +710,7 @@ fn llm_bytecode_unit_costs() {
 fn llm_vocab_32k_classifier_cost() {
     use neuron_llm_core::host::llama2c::Shape;
     let tok_bytes = read_program("llm/weights/tokenizer.bin");
-    let shape = Shape { dim: 32, hidden: 32, n_layers: 1, n_heads: 4, n_kv_heads: 4, vocab: 32000, seq_len: 64 };
+    let shape = Shape { dim: 32, hidden: 32, n_layers: 1, n_heads: 4, n_kv_heads: 4, vocab: 32000, seq_len: 64, head_dim: 0 };
     let tok = Tokenizer::parse(&tok_bytes, shape.vocab).unwrap();
     let mut x: u64 = 7;
     let mut rnd = |n: usize| -> Vec<f32> {
@@ -725,6 +740,9 @@ fn llm_vocab_32k_classifier_cost() {
         rope_theta: 10000.0,
         bos: 1,
         eos: 1,
+        q_norm: vec![],
+        k_norm: vec![],
+        eps: 1e-5,
     };
     let blob = convert(&ck, &tok);
     println!("blob {} bytes", blob.len());
@@ -1060,7 +1078,7 @@ fn llm_stories15m_on_the_rollup() {
     let keys = p.keys();
     let prompt: Vec<u16> = tok.encode("Once upon a time", true).into_iter().map(|t| t as u16).collect();
     let sampling = Sampling { temp_q16: 52429, min_p_q16: 6554, seed: 7 };
-    let want = generate_int(&blob, &prompt, 256, sampling, &mut Reference);
+    let want = generate_int(&blob, &u32s(&prompt), 256, sampling, &mut Reference);
     let got = generate_with(&mut p.env, &blob, 256, sampling, &prompt, &keys, &keypair(11));
     report("stories15M, rollup sol_infer", p.n_writes, &blob, &got);
     assert_eq!(got.tokens, want.tokens);
@@ -1109,7 +1127,7 @@ fn judge_on_chain(so: &str, label: &str) {
         // Room for the verdict and one more position (the model writes BOS after it).
         let max_seq = prompt.len() + 2;
         let r = generate_with(&mut e, &blob, max_seq, Sampling::GREEDY, prompt, &[], &keypair(100 + i as u8));
-        let host = generate_int(&blob, prompt, max_seq, Sampling::GREEDY, &mut Reference);
+        let host = generate_int(&blob, &u32s(prompt), max_seq, Sampling::GREEDY, &mut Reference);
         assert_eq!(r.tokens, host.tokens, "request {i}: the on-chain answer differs from the host's");
         let verdict = r.tokens.first().map_or(Verdict::Ask, |&t| Verdict::from_token(t));
         right += (verdict.name() == want) as usize;
@@ -1220,7 +1238,7 @@ fn llm_story_session_append_and_rewind() {
 
     let lay = SessionLayout::new(&cfg, max_seq).unwrap();
     let mut host = vec![0u8; lay.len];
-    let mut hs = Session::init_with(cfg, &mut host, SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: repeat.0, repeat_window: repeat.1 as usize }, &prompt, sampling, &e.model.pubkey().to_bytes()).unwrap();
+    let mut hs = Session::init_with(cfg, &mut host, SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: repeat.0, repeat_window: repeat.1 as usize }, &u32s(&prompt), sampling, &e.model.pubkey().to_bytes()).unwrap();
     let (ni, nb) = Scratch::sizes(&cfg, max_seq);
     let (mut i32s, mut i8s) = (vec![0i32; ni], vec![0i8; nb]);
     let mut scratch = Scratch::new(&cfg, max_seq, &mut i32s, &mut i8s);
@@ -1251,7 +1269,7 @@ fn llm_story_session_append_and_rewind() {
     assert!(failed_with(&one(&[wrong], &[&stranger], &mut e), WRONG_AUTHORITY));
     assert_ok(&one(&[own(&e, 8, append_body(&more), &e.payer.pubkey())], &[], &mut e), 0);
     assert!(failed_with(&one(&[own(&e, 8, append_body(&more), &e.payer.pubkey())], &[], &mut e), NOT_APPENDABLE), "not while a turn runs");
-    hs.append(&more, max_new).unwrap();
+    hs.append(&u32s(&more), max_new).unwrap();
     n += more.len();
     let t2 = story_turn(&mut e, &session.pubkey(), &kv, &cfg, n);
     assert_eq!(t2, host_turn(&mut hs));
@@ -1263,7 +1281,7 @@ fn llm_story_session_append_and_rewind() {
     assert_ok(&one(&[own(&e, 10, back.to_le_bytes().to_vec(), &e.payer.pubkey())], &[], &mut e), 0);
     assert_ok(&one(&[own(&e, 8, append_body(&more), &e.payer.pubkey())], &[], &mut e), 0);
     hs.rewind(back as usize).unwrap();
-    hs.append(&more, max_new).unwrap();
+    hs.append(&u32s(&more), max_new).unwrap();
     let t2b = story_turn(&mut e, &session.pubkey(), &kv, &cfg, n);
     assert_eq!(t2b, host_turn(&mut hs));
     assert_ne!(t2b, t2, "the generator moved on");
@@ -1517,7 +1535,7 @@ fn llm_layers_read_in_place_match_the_host() {
     p.start(&session, 64);
     let step = p.step_in_place(&session.pubkey(), &p.layers, &p.layers, &p.others);
     let blob = p.blob.clone();
-    let run = step_until_done(&mut p.e, &blob, 64, &[1], &session.pubkey(), &step);
+    let run = step_until_done(&mut p.e, &blob, 64, 1, &session.pubkey(), &step);
     assert_eq!(run.tokens, host);
     assert!(run.tokens.len() > 10, "{:?}", run.tokens);
     // The ordinary Step still works where big models are on, with every part handed over.
@@ -1529,7 +1547,145 @@ fn llm_layers_read_in_place_match_the_host() {
     p.start(&session, 64);
     let handed: Vec<usize> = p.others.iter().chain(&p.layers[1..]).copied().collect();
     let step = p.step_in_place(&session.pubkey(), &p.layers[..1], &p.layers[..1], &handed);
-    assert_eq!(step_until_done(&mut p.e, &blob, 64, &[1], &session.pubkey(), &step).tokens, host);
+    assert_eq!(step_until_done(&mut p.e, &blob, 64, 1, &session.pubkey(), &step).tokens, host);
+}
+
+/// A tokenizer for a model with random weights: token `t` stands for `<t>`.
+struct Numbered;
+
+impl TextTokenizer for Numbered {
+    fn encode(&self, _: &str, _: bool) -> Vec<u32> {
+        unimplemented!("tokens are given as ids")
+    }
+    fn decoded_piece(&self, tok: u32) -> Vec<u8> {
+        format!("<{tok}>").into_bytes()
+    }
+}
+
+/// A small model of Qwen3's shape, with random weights: heads that aren't its width divided by
+/// its heads (4 of 16 on a width of 32), a norm on each head's query and key, a norm epsilon of
+/// 1e-6, 70,000 tokens (start and end tokens past 65,535), and its classifier in five blocks run
+/// two at a time, so three pieces.
+fn wide_model() -> Vec<u8> {
+    use neuron_llm_core::host::llama2c::Shape;
+    let shape = Shape { dim: 32, hidden: 64, n_layers: 2, n_heads: 4, n_kv_heads: 2, vocab: 70_000, seq_len: 64, head_dim: 16 };
+    let mut x: u64 = 11;
+    let mut rnd = |n: usize, scale: f32, base: f32| -> Vec<f32> {
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                base + ((x >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * scale
+            })
+            .collect()
+    };
+    let (d, h, l, v, q, kv) = (shape.dim, shape.hidden, shape.n_layers, shape.vocab, shape.q_dim(), shape.n_kv_heads * shape.head_size());
+    let emb = rnd(v * d, 0.4, 0.0);
+    let ck = Checkpoint {
+        shape,
+        token_embedding: emb.clone(),
+        rms_att: rnd(l * d, 0.2, 1.0),
+        wq: rnd(l * d * q, 0.4, 0.0),
+        wk: rnd(l * d * kv, 0.4, 0.0),
+        wv: rnd(l * d * kv, 0.4, 0.0),
+        wo: rnd(l * q * d, 0.4, 0.0),
+        rms_ffn: rnd(l * d, 0.2, 1.0),
+        w1: rnd(l * d * h, 0.4, 0.0),
+        w2: rnd(l * h * d, 0.4, 0.0),
+        w3: rnd(l * d * h, 0.4, 0.0),
+        rms_final: rnd(d, 0.2, 1.0),
+        wcls: emb,
+        rope_theta: 1_000_000.0,
+        bos: 65_600,
+        eos: 65_601,
+        q_norm: rnd(l * 16, 0.4, 1.0),
+        k_norm: rnd(l * 16, 0.4, 1.0),
+        eps: 1e-6,
+    };
+    let mut blob = neuron_llm_core::host::convert::convert_with(&ck, &Numbered, Some(16_000));
+    // Two blocks a piece (the converter would run a classifier this small in one).
+    blob[60..64].copy_from_slice(&2u32.to_le_bytes());
+    let cfg = Model::parse(&blob).unwrap().cfg;
+    assert_eq!((cfg.head_size(), cfg.q_dim(), cfg.qk_norm(), cfg.token_bytes(), cfg.classifier_units()), (16, 64, true, 4, 3));
+    blob
+}
+
+/// The small Qwen3-shaped model on a chain with room for wide models: the same tokens as the
+/// host, greedy and sampled with a repetition penalty, from a prompt of tokens past 65,535;
+/// and a chain without wide models refuses to run it.
+#[test]
+fn llm_wide_model_matches_the_host() {
+    use neuron_llm_core::layout::{Session, SessionShape};
+    let blob = wide_model();
+    let cfg = Model::parse(&blob).unwrap().cfg;
+    let lens = part_lens_by_region(&blob, 1 << 20).unwrap();
+    let prompt: Vec<u32> = vec![65_600, 69_999, 3, 66_000];
+    let max_seq = 40;
+    let run = |wide_models: bool, sampling: Sampling, repeat: u32, session: &Keypair| -> Option<Vec<u32>> {
+        let mut rollup = Rollup::with_config(GENESIS, RollupConfig { big_models: true, wide_models, ..RollupConfig::default() });
+        let payer = keypair(9);
+        rollup.airdrop(&payer.pubkey(), 10_000 * SOL);
+        let program = Pubkey::new_from_array([77; 32]);
+        rollup.deploy_program(program, &read_program("rollup/target/deploy/neuron_llm_rollup.so"));
+        let mut e = Env { rollup, payer, program, model: keypair(10) };
+        let parts = place_model(&mut e, &blob, &lens);
+        let lay = SessionLayout::new(&cfg, max_seq).unwrap();
+        let space = SESSION_PREFIX + lay.len;
+        let shape = (max_seq as u16, 0u16, 0u16);
+        let mut body: Vec<u8> = [shape.0, shape.1, shape.2].iter().flat_map(|v| v.to_le_bytes()).collect();
+        body.extend_from_slice(&sampling.temp_q16.to_le_bytes());
+        body.extend_from_slice(&sampling.min_p_q16.to_le_bytes());
+        body.extend_from_slice(&sampling.seed.to_le_bytes());
+        body.extend_from_slice(&repeat.to_le_bytes());
+        body.extend_from_slice(&16u16.to_le_bytes());
+        body.extend(prompt.iter().flat_map(|t| t.to_le_bytes()));
+        let start = [
+            create_account(&e.payer.pubkey(), &session.pubkey(), Rent::default().minimum_balance(space), space as u64, &e.program),
+            ix(e.program, 9, &body, vec![AccountMeta::new(session.pubkey(), false), AccountMeta::new_readonly(e.model.pubkey(), false), AccountMeta::new_readonly(e.payer.pubkey(), true)]),
+        ];
+        assert_ok(&one(&start, &[session], &mut e), 0);
+        let mut accounts = vec![AccountMeta::new(session.pubkey(), false), AccountMeta::new_readonly(e.model.pubkey(), false)];
+        accounts.extend(parts.iter().map(|p| AccountMeta::new_readonly(*p, false)));
+        let step = [ComputeBudgetInstruction::set_compute_unit_limit(TX_CU_LIMIT), ComputeBudgetInstruction::request_heap_frame(256 * 1024), ix(e.program, 4, &[&u16::MAX.to_le_bytes()[..], &0u32.to_le_bytes()].concat(), accounts)];
+        if !wide_models {
+            let b = one(&step, &[], &mut e);
+            assert!(b.transactions[0].status.is_err(), "a chain without wide models ran it");
+            return None;
+        }
+        Some(step_until_done(&mut e, &blob, max_seq, prompt.len(), &session.pubkey(), &step).tokens)
+    };
+    // The host, with the same session the program keeps.
+    let host = |sampling: Sampling, repeat: u32| -> Vec<u32> {
+        let lay = SessionLayout::new(&cfg, max_seq).unwrap();
+        let mut buf = vec![0u8; lay.len];
+        let model = Model::parse(&blob).unwrap();
+        let mut ss = Session::init_with(cfg, &mut buf, SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16: repeat, repeat_window: 16 }, &prompt, sampling, &[0; 32]).unwrap();
+        let (ni, nb) = neuron_llm_core::forward::Scratch::sizes(&cfg, max_seq);
+        let (mut i32s, mut i8s) = (vec![0i32; ni], vec![0i8; nb]);
+        let mut s = neuron_llm_core::forward::Scratch::new(&cfg, max_seq, &mut i32s, &mut i8s);
+        let mut out = vec![];
+        let mut logits_steps = 0;
+        loop {
+            match neuron_llm_core::forward::step(&model, &mut ss, &mut s, &mut Reference) {
+                neuron_llm_core::forward::Step::Done => break,
+                neuron_llm_core::forward::Step::Token(t) => out.push(t),
+                neuron_llm_core::forward::Step::Logits => logits_steps += 1,
+                _ => {}
+            }
+        }
+        // Two pieces before each pick, the one that ended the turn included.
+        assert_eq!(logits_steps, 2 * (out.len() + 1));
+        out
+    };
+    let greedy = host(Sampling::GREEDY, 0);
+    assert!(greedy.len() > 10 && greedy.iter().any(|&t| t > 65_535), "{greedy:?}");
+    assert_eq!(run(true, Sampling::GREEDY, 0, &keypair(11)).unwrap(), greedy);
+    let sampled = Sampling { temp_q16: 52_429, min_p_q16: 3_277, seed: 5 };
+    let want = host(sampled, 72_090);
+    assert_ne!(want, greedy);
+    assert_eq!(run(true, sampled, 72_090, &keypair(12)).unwrap(), want);
+    assert!(run(false, Sampling::GREEDY, 0, &keypair(13)).is_none());
 }
 
 /// What a StepInPlace refuses, and where there's no such thing.
@@ -1778,7 +1934,7 @@ fn llm_smollm2_360m_on_the_rollup() {
     let mut run = BigRun::default();
     big.step_until_done(&session.pubkey(), None, &mut run);
     let got = big.tokens(&session.pubkey(), prompt.len());
-    let want = generate_int(&big.blob, &prompt, max_seq, sampling, &mut Reference);
+    let want = generate_int(&big.blob, &u32s(&prompt), max_seq, sampling, &mut Reference);
     println!("  Lily: {}", big.text(&got).trim());
     let positions = prompt.len() + got.len();
     println!("  {} tokens after a {}-token prompt in {} Step transactions: {:.0} CU and {:.1} transactions per position, {:.0} MB loaded per transaction", got.len(), prompt.len(), run.txs, run.cu as f64 / positions as f64, run.txs as f64 / positions as f64, run.loaded as f64 / run.txs as f64 / 1e6);
@@ -1847,7 +2003,7 @@ fn llm_smollm2_long_story_session() {
     let blob = big.blob.clone();
     let model = Model::parse(&blob).unwrap();
     let mut host = vec![0u8; lay.len];
-    let mut hs = Session::init_with(cfg, &mut host, SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: repeat.0, repeat_window: repeat.1 as usize }, &prompt, sampling, &big.e.model.pubkey().to_bytes()).unwrap();
+    let mut hs = Session::init_with(cfg, &mut host, SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: repeat.0, repeat_window: repeat.1 as usize }, &u32s(&prompt), sampling, &big.e.model.pubkey().to_bytes()).unwrap();
     let (ni, nb) = Scratch::sizes(&cfg, max_seq);
     let (mut i32s, mut i8s) = (vec![0i32; ni], vec![0i8; nb]);
     let mut scratch = Scratch::new(&cfg, max_seq, &mut i32s, &mut i8s);
@@ -1873,7 +2029,7 @@ fn llm_smollm2_long_story_session() {
             let e = &mut big.e;
             let accts = vec![AccountMeta::new(session.pubkey(), false), AccountMeta::new_readonly(e.model.pubkey(), false), AccountMeta::new_readonly(e.payer.pubkey(), true)];
             assert_ok(&one(&[ix(e.program, 8, &body, accts)], &[], e), 0);
-            hs.append(&add, max_new).unwrap();
+            hs.append(&u32s(&add), max_new).unwrap();
             println!("  user: {}", turns[i - 1].split("user\n").nth(1).unwrap().split("<|im_end|>").next().unwrap());
             from += add.len();
         }

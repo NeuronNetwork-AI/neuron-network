@@ -53,7 +53,7 @@ pub struct Balance {
 
 /// One text's measurements: for each layer and site, the largest absolute value each dimension
 /// took, laid out as `Balance::exps`. `tokens` starts with BOS and must fit the context.
-pub fn observe(ck: &Checkpoint, tokens: &[u16]) -> Vec<f32> {
+pub fn observe(ck: &Checkpoint, tokens: &[u32]) -> Vec<f32> {
     let (n, dim) = (ck.shape.n_layers, ck.shape.dim);
     let mut seen = std::vec![0.0f32; n * 2 * dim];
     let mut m = FloatModel::with_positions(ck, tokens.len());
@@ -117,12 +117,12 @@ impl Balance {
     /// `ck` must be the checkpoint as it was measured: not balanced already.
     pub fn from_observed(ck: &Checkpoint, seen: &[f32], alpha: f64) -> Balance {
         let s = ck.shape;
-        let (n, d, h, kv) = (s.n_layers, s.dim, s.hidden, s.kv_dim());
+        let (n, d, h, kv, q) = (s.n_layers, s.dim, s.hidden, s.kv_dim(), s.q_dim());
         assert_eq!(seen.len(), n * 2 * d);
         let mut exps = Vec::with_capacity(seen.len());
         for l in 0..n {
             let mut w = std::vec![0.0f32; d];
-            column_max(&mut w, &ck.wq[l * d * d..(l + 1) * d * d], d);
+            column_max(&mut w, &ck.wq[l * d * q..(l + 1) * d * q], d);
             column_max(&mut w, &ck.wk[l * d * kv..(l + 1) * d * kv], d);
             column_max(&mut w, &ck.wv[l * d * kv..(l + 1) * d * kv], d);
             exps.extend(exponents(&seen[l * 2 * d..(l * 2 + 1) * d], &w, &ck.rms_att[l * d..(l + 1) * d], alpha));
@@ -164,7 +164,7 @@ impl Balance {
     /// key and value; the two feed-forward inputs) multiplied by it. Both are exact in float.
     pub fn apply(&self, ck: &mut Checkpoint) -> Result<(), String> {
         let s = ck.shape;
-        let (n, d, h, kv) = (s.n_layers, s.dim, s.hidden, s.kv_dim());
+        let (n, d, h, kv, q) = (s.n_layers, s.dim, s.hidden, s.kv_dim(), s.q_dim());
         if (self.n_layers, self.dim) != (n, d) {
             return Err(std::format!("the balance is for {} layers of {}, the model has {n} of {d}", self.n_layers, self.dim));
         }
@@ -178,7 +178,7 @@ impl Balance {
                     *g *= pow2(-e);
                 }
                 if site == 0 {
-                    scale_columns(&mut ck.wq[l * d * d..(l + 1) * d * d], d, &up);
+                    scale_columns(&mut ck.wq[l * d * q..(l + 1) * d * q], d, &up);
                     scale_columns(&mut ck.wk[l * d * kv..(l + 1) * d * kv], d, &up);
                     scale_columns(&mut ck.wv[l * d * kv..(l + 1) * d * kv], d, &up);
                 } else {
@@ -212,7 +212,7 @@ mod tests {
     /// A small model with made-up weights. `hot` dimensions get a gain 40 times the others' at
     /// both of every layer's norms, the way a big model's few loud dimensions look.
     fn model(hot: &[usize]) -> Checkpoint {
-        let shape = Shape { dim: 32, hidden: 64, n_layers: 3, n_heads: 4, n_kv_heads: 2, vocab: 64, seq_len: 32 };
+        let shape = Shape { dim: 32, hidden: 64, n_layers: 3, n_heads: 4, n_kv_heads: 2, vocab: 64, seq_len: 32, head_dim: 0 };
         let mut x: u64 = 11;
         let mut rnd = |n: usize, size: f32| -> Vec<f32> {
             (0..n)
@@ -250,11 +250,14 @@ mod tests {
             rope_theta: 10000.0,
             bos: 1,
             eos: 2,
+            q_norm: Vec::new(),
+            k_norm: Vec::new(),
+            eps: 1e-5,
         }
     }
 
-    fn texts() -> Vec<Vec<u16>> {
-        (0..4u16).map(|t| (0..24u16).map(|i| if i == 0 { 1 } else { (i * 7 + t * 13 + i * i) % 64 }).collect()).collect()
+    fn texts() -> Vec<Vec<u32>> {
+        (0..4u32).map(|t| (0..24u32).map(|i| if i == 0 { 1 } else { (i * 7 + t * 13 + i * i) % 64 }).collect()).collect()
     }
 
     fn measured(ck: &Checkpoint) -> Balance {

@@ -13,7 +13,8 @@
 //!
 //! One line of JSON on stdout:
 //! - `trace`: a letter for each unit, in order: `L` a layer, `P` the end of a prompt position
-//!   (the next token is given), `T` the end of a position that picked a token;
+//!   (the next token is given), `C` a unit of a classifier that takes several and isn't the
+//!   last, `T` the end of a position that picked a token;
 //! - `tokens`: the tokens picked, one for each `T`, and `pieces`: what the program logs for
 //!   each (hex);
 //! - `prompt`: the prompt's text (hex);
@@ -47,7 +48,7 @@ pub fn run(a: &Args) {
     let need = |flag: &str| a.get(flag).unwrap_or_else(|| panic!("replay needs {flag} (llm/replay.cjs gives it everything)"));
     let blob = read(&PathBuf::from(need("--blob")));
     let tag: [u8; 32] = unhex(need("--tag")).and_then(|t| t.try_into().ok()).expect("--tag is 64 hex digits");
-    let prompt: Vec<u16> = need("--prompt").split(',').map(|t| t.trim().parse().expect("--prompt is token ids, comma separated")).collect();
+    let prompt: Vec<u32> = need("--prompt").split(',').map(|t| t.trim().parse().expect("--prompt is token ids, comma separated")).collect();
     let sampling = Sampling { temp_q16: a.num("--temp-q16", 0), min_p_q16: a.num("--min-p-q16", 0), seed: a.num("--seed", 0) };
     let max_seq: usize = need("--max-seq").parse().expect("--max-seq");
     let units = a.get("--units").map(|u| u.parse().expect("--units"));

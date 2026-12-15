@@ -33,7 +33,7 @@ fn run(model: &Model, ss: &mut Session) -> Vec<u32> {
     }
 }
 
-fn fresh(model: &Model, max_seq: usize, prompt: &[u16], max_new: usize) -> (Vec<u8>, Vec<u32>, u32) {
+fn fresh(model: &Model, max_seq: usize, prompt: &[u32], max_new: usize) -> (Vec<u8>, Vec<u32>, u32) {
     let lay = SessionLayout::new(&model.cfg, max_seq).unwrap();
     let mut buf = vec![0u8; lay.len];
     let shape = SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: 0, repeat_window: 0 };
@@ -49,10 +49,10 @@ fn an_appended_turn_continues_like_one_session_over_the_whole_text() {
     let model = Model::parse(&blob).unwrap();
     let max_seq = 256;
     // Turn one: a 6-token limit (DONE_LIMIT), then a turn that runs to the end of a story.
-    let p1: Vec<u16> = vec![1, 403, 407, 261];
+    let p1: Vec<u32> = vec![1, 403, 407, 261];
     let (mut buf, t1, done) = fresh(&model, max_seq, &p1, 6);
     assert_eq!((t1.len(), done), (6, DONE_LIMIT));
-    let more: Vec<u16> = vec![400, 261, 365];
+    let more: Vec<u32> = vec![400, 261, 365];
     let t2 = {
         let mut ss = Session::open(model.cfg, &mut buf).unwrap();
         ss.append(&more, 0).unwrap();
@@ -61,17 +61,17 @@ fn an_appended_turn_continues_like_one_session_over_the_whole_text() {
         t
     };
     // The same text in one go: the prompt, turn one, the appended tokens.
-    let whole: Vec<u16> = p1.iter().copied().chain(t1.iter().map(|&t| t as u16)).chain(more.iter().copied()).collect();
+    let whole: Vec<u32> = p1.iter().copied().chain(t1.iter().map(|&t| t)).chain(more.iter().copied()).collect();
     let (_, t2_fresh, _) = fresh(&model, max_seq, &whole, 0);
     assert_eq!(t2, t2_fresh);
 
     // After a turn that ended on its own, the next one starts after its last token.
-    let next: Vec<u16> = vec![1, 403];
+    let next: Vec<u32> = vec![1, 403];
     let mut ss = Session::open(model.cfg, &mut buf).unwrap();
     ss.append(&next, 8).unwrap();
     let t3 = run(&model, &mut ss);
     assert_eq!((t3.len(), ss.done()), (8, DONE_LIMIT));
-    let whole: Vec<u16> = whole.iter().copied().chain(t2.iter().map(|&t| t as u16)).chain(next.iter().copied()).collect();
+    let whole: Vec<u32> = whole.iter().copied().chain(t2.iter().map(|&t| t)).chain(next.iter().copied()).collect();
     let (_, t3_fresh, _) = fresh(&model, max_seq, &whole, 8);
     assert_eq!(t3, t3_fresh);
 }
@@ -98,7 +98,7 @@ fn a_cache_in_parts_computes_the_same() {
     let c = model.cfg;
     assert_eq!(c.n_layers, 5);
     let max_seq = 128;
-    let prompt: Vec<u16> = vec![1, 403, 407];
+    let prompt: Vec<u32> = vec![1, 403, 407];
     let (_, want, _) = fresh(&model, max_seq, &prompt, 40);
 
     let pl = 2; // parts of layers 0-1, 2-3, 4
@@ -156,23 +156,23 @@ fn a_rewound_session_continues_like_a_fresh_one() {
     let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
     let model = Model::parse(&blob).unwrap();
     let max_seq = 256;
-    let p1: Vec<u16> = vec![1, 403, 407, 261];
+    let p1: Vec<u32> = vec![1, 403, 407, 261];
     let (mut buf, t1, _) = fresh(&model, max_seq, &p1, 12);
     let mut ss = Session::open(model.cfg, &mut buf).unwrap();
     assert!(ss.rewind(p1.len() + t1.len() + 1).is_err(), "the last token isn't through the layers yet");
     // Keep the prompt and the first three tokens of the turn, then a new turn.
     ss.rewind(p1.len() + 3).unwrap();
     assert!(ss.rewind(0).is_err());
-    let more: Vec<u16> = vec![400, 261];
+    let more: Vec<u32> = vec![400, 261];
     ss.append(&more, 10).unwrap();
     let t2 = run(&model, &mut ss);
-    let whole: Vec<u16> = p1.iter().copied().chain(t1[..3].iter().map(|&t| t as u16)).chain(more.iter().copied()).collect();
+    let whole: Vec<u32> = p1.iter().copied().chain(t1[..3].iter().map(|&t| t)).chain(more.iter().copied()).collect();
     assert_eq!(t2, fresh(&model, max_seq, &whole, 10).1);
     // Back to the prompt alone.
     ss.rewind(p1.len()).unwrap();
     ss.append(&more, 10).unwrap();
     let t3 = run(&model, &mut ss);
-    let whole: Vec<u16> = p1.iter().copied().chain(more.iter().copied()).collect();
+    let whole: Vec<u32> = p1.iter().copied().chain(more.iter().copied()).collect();
     assert_eq!(t3, fresh(&model, max_seq, &whole, 10).1);
 }
 
@@ -196,4 +196,48 @@ fn the_repetition_penalty_breaks_loops() {
     assert_eq!(plain, same, "a penalty of 1.0 is none");
     assert_ne!(plain, penalized);
     assert!(repeats(&penalized) < repeats(&plain), "{} vs {}", repeats(&penalized), repeats(&plain));
+}
+
+/// A classifier run a piece at a time, its scores kept in the session until the last piece
+/// picks (Qwen3's way), writes the same tokens as one run in a single unit: greedy, sampled, and
+/// with the repetition penalty.
+#[test]
+fn a_classifier_in_pieces_picks_the_same_tokens() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../weights");
+    let Ok(ck_bytes) = std::fs::read(dir.join("stories260K.bin")) else { return };
+    let ck = Checkpoint::parse(&ck_bytes).unwrap();
+    let tok = Tokenizer::parse(&std::fs::read(dir.join("tok512.bin")).unwrap(), ck.shape.vocab).unwrap();
+    // Five blocks of 104 columns: one unit, then two blocks a piece (three pieces).
+    let whole = neuron_llm_core::host::convert::convert_with(&ck, &tok, Some(104));
+    let mut pieces = whole.clone();
+    pieces[60..64].copy_from_slice(&2u32.to_le_bytes());
+    let (a, b) = (Model::parse(&whole).unwrap(), Model::parse(&pieces).unwrap());
+    assert_eq!((a.cfg.logits_in_session(), a.cfg.classifier_units()), (false, 1));
+    assert_eq!((b.cfg.logits_in_session(), b.cfg.classifier_units()), (true, 3));
+    let max_seq = 200;
+    let go = |model: &Model, sampling: Sampling, repeat_q16: u32| -> (Vec<u32>, usize) {
+        let lay = SessionLayout::new(&model.cfg, max_seq).unwrap();
+        let mut buf = vec![0u8; lay.len];
+        let shape = SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16, repeat_window: 32 };
+        let mut ss = Session::init_with(model.cfg, &mut buf, shape, &[1, 403, 407], sampling, &[0; 32]).unwrap();
+        let (ni, nb) = Scratch::sizes(&model.cfg, max_seq);
+        let (mut i32s, mut i8s) = (vec![0i32; ni], vec![0i8; nb]);
+        let mut s = Scratch::new(&model.cfg, max_seq, &mut i32s, &mut i8s);
+        let (mut out, mut logits) = (vec![], 0);
+        loop {
+            match step(model, &mut ss, &mut s, &mut Packed) {
+                Step::Done => return (out, logits),
+                Step::Token(t) => out.push(t),
+                Step::Logits => logits += 1,
+                _ => {}
+            }
+        }
+    };
+    for (sampling, repeat) in [(Sampling::GREEDY, 0), (Sampling { temp_q16: 52_429, min_p_q16: 6_554, seed: 3 }, 0), (Sampling { temp_q16: 52_429, min_p_q16: 6_554, seed: 4 }, 72_090)] {
+        let (one, none) = go(&a, sampling, repeat);
+        let (three, two_each) = go(&b, sampling, repeat);
+        assert!(one.len() > 20, "{one:?}");
+        assert_eq!(one, three, "{sampling:?} repeat {repeat}");
+        assert_eq!((none, two_each), (0, 2 * (three.len() + 1)));
+    }
 }

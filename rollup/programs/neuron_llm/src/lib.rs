@@ -62,6 +62,8 @@
 //!   token, or at its limit), and the model writes again, up to `max_new` new tokens (0: no
 //!   limit). The cache stays: only the new tokens are computed. A turn that ended on its
 //!   end-of-turn token doesn't keep that token, so a chat format's turn starts with it.
+//! - Tokens in instructions are u16, or u32 for a model whose vocabulary is past 65,535 tokens
+//!   (Qwen3's 151,936).
 //! - `10` Rewind `[n_tokens u32]`: accounts `[session w, model, authority s]`. The session's
 //!   authority takes a session whose turn is over back to its first `n_tokens` tokens, keeping
 //!   their cache, so the next Append continues from there (a turn written again, or a new
@@ -216,7 +218,7 @@ impl From<LlmError> for ProgramError {
 
 #[cfg(feature = "sol-infer")]
 use neuron_llm_core::{
-    forward::{ClassifyIn, Head, LayerIn, LayerKv},
+    forward::{ClassifyIn, Head, LayerIn, LayerKv, LogitsIn},
     matmul::MatMul,
 };
 
@@ -289,11 +291,11 @@ impl MatMul for Kernel {
                 fn sol_infer_layer_i8(args: *const u8) -> u64;
             }
             let _ = p;
-            let mut args = [0u8; 104];
+            let mut args = [0u8; 120];
             // The weights: this program's memory, or (flag 1) one of the transaction's accounts
             // and an offset into it, where the syscall reads them in place.
             let mut by_account = [0u8; 40];
-            let (w, flags) = match &li.remote {
+            let (w, mut flags) = match &li.remote {
                 Some(r) => {
                     by_account[..32].copy_from_slice(&r.handle);
                     by_account[32..].copy_from_slice(&(r.offset as u64).to_le_bytes());
@@ -314,7 +316,12 @@ impl MatMul for Kernel {
             for (i, v) in ptrs.iter().enumerate() {
                 args[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
             }
-            let words = [c.dim as u32, c.hidden as u32, c.n_heads as u32, c.n_kv_heads as u32, c.seq_len as u32, c.attn_mult as u32, li.pos as u32, li.max_seq as u32, flags, 0];
+            // A layer of a wide model's shape (flag 2, on a chain with wide models): its head
+            // size, features and norm epsilon follow.
+            if c.head_dim != 0 || c.features != 0 || c.eps_q32 != 0 {
+                flags |= 2;
+            }
+            let words = [c.dim as u32, c.hidden as u32, c.n_heads as u32, c.n_kv_heads as u32, c.seq_len as u32, c.attn_mult as u32, li.pos as u32, li.max_seq as u32, flags, 0, c.head_dim, c.features, c.eps_q32, 0];
             for (i, v) in words.iter().enumerate() {
                 args[64 + i * 4..68 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
@@ -366,9 +373,11 @@ impl MatMul for Kernel {
             for (i, v) in [k as u32, n as u32, c.temp_q16, c.min_p_q16, repeat as u32, c.emb.len() as u32].iter().enumerate() {
                 args[48 + i * 4..52 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
+            // This call takes the recent tokens as u16 (its vocabulary is at most 65,535).
+            let recent: Vec<u16> = c.recent.iter().map(|&t| t as u16).collect();
             if repeat {
-                args[72..80].copy_from_slice(&(c.recent.as_ptr() as u64).to_le_bytes());
-                args[80..84].copy_from_slice(&(c.recent.len() as u32).to_le_bytes());
+                args[72..80].copy_from_slice(&(recent.as_ptr() as u64).to_le_bytes());
+                args[80..84].copy_from_slice(&(recent.len() as u32).to_le_bytes());
                 args[84..88].copy_from_slice(&c.repeat_q16.to_le_bytes());
             }
             // SAFETY: the table lists live block slices of the lengths the syscall derives from
@@ -383,6 +392,62 @@ impl MatMul for Kernel {
         #[cfg(not(target_os = "solana"))]
         {
             neuron_llm_core::forward::classify_slices(self, c, rng, xb, qa, acc)
+        }
+    }
+
+    /// A piece of a classifier too big for one transaction via `sol_infer_logits_i8` (on a
+    /// chain with wide models), which runs the same core function (`logits_part_slices`)
+    /// natively: its scores go into the session, and the last piece picks the token.
+    fn logits_part(&mut self, c: &LogitsIn, logits: &mut [u8], rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> Option<u32> {
+        let k = c.emb[0].k;
+        let n: usize = c.emb.iter().map(|e| e.n).sum();
+        assert!(c.x.len() >= k && c.rms.len() >= k * 4 && c.col0 + n <= logits.len() / 4);
+        for e in c.emb {
+            assert!(e.k == k && e.w.len() >= k * e.n && e.m.len() >= e.n * 4);
+        }
+        #[cfg(target_os = "solana")]
+        {
+            extern "C" {
+                fn sol_infer_logits_i8(args: *const u8) -> u64;
+            }
+            let _ = (xb, qa, acc);
+            let mut token: u32 = 0;
+            // The piece's blocks as a table: (weights, multipliers, columns) each.
+            let mut table: Vec<u8> = Vec::with_capacity(c.emb.len() * 24);
+            for e in c.emb {
+                table.extend_from_slice(&(e.w.as_ptr() as u64).to_le_bytes());
+                table.extend_from_slice(&(e.m.as_ptr() as u64).to_le_bytes());
+                table.extend_from_slice(&(e.n as u32).to_le_bytes());
+                table.extend_from_slice(&0u32.to_le_bytes());
+            }
+            let mut args = [0u8; 96];
+            let ptrs = [c.x.as_ptr() as u64, c.rms.as_ptr() as u64, table.as_ptr() as u64, logits.as_mut_ptr() as u64, rng as *mut u64 as u64, &mut token as *mut u32 as u64];
+            for (i, v) in ptrs.iter().enumerate() {
+                args[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
+            }
+            // Flag bit 0: the last piece, which picks; bit 1: with a repetition penalty.
+            let repeat = c.finish && c.repeat_q16 > 1 << 16 && !c.recent.is_empty();
+            let flags = c.finish as u32 | (repeat as u32) << 1;
+            let words = [k as u32, (logits.len() / 4) as u32, c.col0 as u32, c.emb.len() as u32, c.temp_q16, c.min_p_q16, flags, c.eps as u32];
+            for (i, v) in words.iter().enumerate() {
+                args[48 + i * 4..52 + i * 4].copy_from_slice(&v.to_le_bytes());
+            }
+            if repeat {
+                args[80..88].copy_from_slice(&(c.recent.as_ptr() as u64).to_le_bytes());
+                args[88..92].copy_from_slice(&(c.recent.len() as u32).to_le_bytes());
+                args[92..96].copy_from_slice(&c.repeat_q16.to_le_bytes());
+            }
+            // SAFETY: the table lists live block slices of the lengths the syscall derives from
+            // k and each block's columns, and every other pointer is a live slice of the length
+            // the syscall derives from k and the vocabulary (asserted above); `logits`, `rng`
+            // and `token` are writable. The syscall checks each against the VM memory map.
+            let rc = unsafe { sol_infer_logits_i8(args.as_ptr()) };
+            assert!(rc == 0);
+            c.finish.then_some(token)
+        }
+        #[cfg(not(target_os = "solana"))]
+        {
+            neuron_llm_core::forward::logits_part_slices(self, c, logits, rng, xb, qa, acc)
         }
     }
 }
@@ -643,7 +708,7 @@ fn borrow_parts<'b>(program_id: &Pubkey, model: &Pubkey, model_data: &[u8], n: u
 }
 
 /// The blob's parts as slices: the model account's, then each part account's. (A Vec: with up
-/// to 64 parts, an array would crowd the program's 4 KB stack frames.)
+/// to 128 parts, an array would crowd the program's 4 KB stack frames.)
 fn part_slices<'x>(first: &'x [u8], parts: &'x [core::cell::Ref<'_, &mut [u8]>]) -> (Vec<&'x [u8]>, usize) {
     let mut slices = Vec::with_capacity(parts.len() + 1);
     slices.push(first);
@@ -696,12 +761,14 @@ fn borrow_kv_parts<'b, 'c>(program_id: &Pubkey, session: &Pubkey, accounts: &[&'
     Ok(out)
 }
 
-/// Reads a run of u16 tokens (at most [`MAX_PROMPT`]).
-fn tokens_of(d: &[u8]) -> Result<Vec<u16>, ProgramError> {
-    if d.len() % 2 != 0 || d.len() / 2 > MAX_PROMPT {
+/// Reads a run of tokens (at most [`MAX_PROMPT`]): u16, or u32 for a model whose vocabulary
+/// is past 65,535 tokens (`Config::token_bytes`).
+fn tokens_of(d: &[u8], cfg: &Config) -> Result<Vec<u32>, ProgramError> {
+    let w = cfg.token_bytes();
+    if d.len() % w != 0 || d.len() / w > MAX_PROMPT {
         return Err(ProgramError::InvalidInstructionData);
     }
-    Ok(d.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+    Ok(d.chunks_exact(w).map(|c| if w == 4 { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) } else { u16::from_le_bytes([c[0], c[1]]) as u32 }).collect())
 }
 
 /// Whether the next unit's regions are in the parts this transaction brought: the layer, the
@@ -1027,8 +1094,8 @@ impl core::fmt::Display for HexFmt<'_> {
 fn start_session(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
     let max_seq = u16_at(d, 0)? as usize;
     let sampling = Sampling { temp_q16: u32_at(d, 2)?, min_p_q16: u32_at(d, 6)?, seed: u64_at(d, 10)? };
-    let prompt = tokens_of(&d[18..])?;
-    begin_session(program_id, accounts, SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16: 0, repeat_window: 0 }, sampling, &prompt)
+    let prompt = d.get(18..).ok_or(ProgramError::InvalidInstructionData)?;
+    begin_session(program_id, accounts, SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16: 0, repeat_window: 0 }, sampling, prompt)
 }
 
 fn start_session_with(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
@@ -1040,13 +1107,14 @@ fn start_session_with(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -
         repeat_window: u16_at(d, 26)? as usize,
     };
     let sampling = Sampling { temp_q16: u32_at(d, 6)?, min_p_q16: u32_at(d, 10)?, seed: u64_at(d, 14)? };
-    let prompt = tokens_of(d.get(28..).ok_or(ProgramError::InvalidInstructionData)?)?;
-    begin_session(program_id, accounts, shape, sampling, &prompt)
+    let prompt = d.get(28..).ok_or(ProgramError::InvalidInstructionData)?;
+    begin_session(program_id, accounts, shape, sampling, prompt)
 }
 
 /// StartSession and StartSessionWith: a new session, or a restart by its authority, with every
-/// cache part claimed for it.
-fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionShape, sampling: Sampling, prompt: &[u16]) -> ProgramResult {
+/// cache part claimed for it. `prompt` is the instruction's tokens, read once the model says
+/// how wide they are.
+fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionShape, sampling: Sampling, prompt: &[u8]) -> ProgramResult {
     let [session, model, authority, kv @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
     writable_owned(session, program_id)?;
     if model.owner != program_id {
@@ -1055,6 +1123,7 @@ fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionSh
     signer(authority)?;
     let model_data = model.try_borrow_data()?;
     let cfg = final_cfg(&model_data)?;
+    let prompt = tokens_of(prompt, &cfg)?;
     let lay = SessionLayout::new(&cfg, shape.max_seq).map_err(|_| LlmError::BadSession)?;
     if shape.part_layers > cfg.n_layers {
         return Err(LlmError::BadSession.into());
@@ -1104,7 +1173,7 @@ fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionSh
     }
     owner.copy_from_slice(authority.key.as_ref());
     let model_key: [u8; 32] = model.key.to_bytes();
-    Session::init_with(cfg, body, shape, prompt, sampling, &model_key).map_err(|_| LlmError::BadSession)?;
+    Session::init_with(cfg, body, shape, &prompt, sampling, &model_key).map_err(|_| LlmError::BadSession)?;
     Ok(())
 }
 
@@ -1133,8 +1202,19 @@ fn with_own_session(program_id: &Pubkey, accounts: &[AccountInfo], f: impl FnOnc
 
 fn append(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
     let max_new = u16_at(d, 0)? as usize;
-    let tokens = tokens_of(&d[2..])?;
-    with_own_session(program_id, accounts, |ss| ss.append(&tokens, max_new).map_err(|_| LlmError::NotAppendable))
+    let tokens = d.get(2..).ok_or(ProgramError::InvalidInstructionData)?;
+    let mut bad = false;
+    with_own_session(program_id, accounts, |ss| match tokens_of(tokens, &ss.cfg) {
+        Ok(tokens) => ss.append(&tokens, max_new).map_err(|_| LlmError::NotAppendable),
+        Err(_) => {
+            bad = true;
+            Ok(())
+        }
+    })?;
+    if bad {
+        return Err(ProgramError::InvalidInstructionData);
+    }
+    Ok(())
 }
 
 fn rewind(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
@@ -1269,7 +1349,7 @@ fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: 
                 tokens += 1;
                 probe.mark("token log");
             }
-            Step::Layer | Step::Prompt => {}
+            Step::Layer | Step::Prompt | Step::Logits => {}
         }
         units += 1;
         budget.charge(pos, layer);

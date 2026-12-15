@@ -16,7 +16,13 @@ pub const MODEL_MAGIC: [u8; 4] = *b"NLM1";
 pub const SESSION_MAGIC: [u8; 4] = *b"NSS1";
 pub const MODEL_HEADER: usize = 64;
 /// Attention keeps one i64 accumulator per head dimension on the stack.
-pub const MAX_HEAD_SIZE: usize = 64;
+pub const MAX_HEAD_SIZE: usize = 128;
+/// The largest vocabulary. Up to 65,535 tokens a session stores each in 2 bytes, as it always
+/// has; a bigger vocabulary (Qwen's 151,936) takes 4 bytes a token.
+pub const MAX_VOCAB: usize = 1 << 18;
+/// [`Config::features`] bit: each head's query and key are RMS-normalized, with gains of their
+/// own, before RoPE (Qwen3).
+pub const QK_NORM: u32 = 1;
 pub const SESSION_HEADER: usize = 96;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +55,21 @@ pub struct Config {
     /// region, so a big vocabulary can span several accounts; 0 for one block (and in blobs
     /// written before this field).
     pub emb_block_cols: u32,
+    /// The width of one attention head, or 0 for `dim / n_heads`. Qwen3's heads are 128 wide
+    /// whatever its width: the 0.6B has 16 of them on a model 1,024 wide.
+    pub head_dim: u32,
+    /// What the layers do beyond a Llama's: [`QK_NORM`], or 0.
+    pub features: u32,
+    /// The RMSNorm epsilon in Q32, or 0 for 1e-5.
+    pub eps_q32: u32,
+    /// Classifier blocks one unit of work runs, so a big classifier takes several units (each a
+    /// transaction's worth); 0 for the whole classifier in one unit.
+    pub emb_blocks_per_unit: u32,
 }
+
+// Blobs written before `head_dim`, `features`, `eps_q32` and `emb_blocks_per_unit` have zeros
+// in their header there (it was 64 bytes from the start), which reads as a Llama model with
+// heads of dim / n_heads, epsilon 1e-5 and the classifier in one unit: what they are.
 
 /// The most blocks a classifier can be stored in.
 pub const MAX_EMB_BLOCKS: usize = 64;
@@ -61,7 +81,45 @@ impl Config {
     }
 
     pub fn head_size(&self) -> usize {
-        self.dim / self.n_heads
+        if self.head_dim == 0 { self.dim / self.n_heads } else { self.head_dim as usize }
+    }
+    /// The queries' width (all heads), which is also what the output projection reads: `dim`
+    /// for a model whose heads split its width.
+    pub fn q_dim(&self) -> usize {
+        self.n_heads * self.head_size()
+    }
+    pub fn qk_norm(&self) -> bool {
+        self.features & QK_NORM != 0
+    }
+    /// The RMSNorm epsilon in Q32.
+    pub fn eps(&self) -> u64 {
+        if self.eps_q32 == 0 { crate::fixed::EPS_Q32 } else { self.eps_q32 as u64 }
+    }
+    /// Bytes a session stores per token: 2, or 4 for a vocabulary over 65,535.
+    pub fn token_bytes(&self) -> usize {
+        if self.vocab > 65535 { 4 } else { 2 }
+    }
+    /// Units a generated position's classifier takes (see [`Config::emb_blocks_per_unit`]).
+    pub fn classifier_units(&self) -> usize {
+        if self.emb_blocks_per_unit == 0 { 1 } else { self.emb_blocks().div_ceil(self.emb_blocks_per_unit as usize) }
+    }
+    /// Whether the classifier writes its logits into the session, a unit at a time, and picks
+    /// from there: when it takes several units, its vocabulary is over 65,535 (whose logits are
+    /// more than a program's heap holds) or its norms have an epsilon of their own. Otherwise it
+    /// runs in one unit, as it always has.
+    pub fn logits_in_session(&self) -> bool {
+        // A model with its own epsilon too: the classifier that runs in one unit is the one
+        // every chain has run from the start, and it knows only 1e-5.
+        self.emb_blocks_per_unit != 0 || self.vocab > 65535 || self.eps_q32 != 0
+    }
+    /// The classifier blocks unit `u` of a position's classifier runs.
+    pub fn classifier_blocks(&self, u: usize) -> core::ops::Range<usize> {
+        let n = self.emb_blocks();
+        if self.emb_blocks_per_unit == 0 {
+            return 0..n;
+        }
+        let per = self.emb_blocks_per_unit as usize;
+        (u * per).min(n)..((u + 1) * per).min(n)
     }
     /// Columns per classifier block (the whole vocabulary for one block).
     pub fn emb_cols(&self) -> usize {
@@ -77,7 +135,7 @@ impl Config {
         self.n_heads / self.n_kv_heads
     }
 
-    /// Bounds keep every size computation far from overflow and every token in a u16.
+    /// Bounds keep every size computation far from overflow.
     pub fn validate(&self) -> Result<(), Error> {
         let ok = self.dim > 0
             && self.dim <= 4096
@@ -86,13 +144,18 @@ impl Config {
             && self.n_layers > 0
             && self.n_layers <= 64
             && self.n_heads > 0
+            && self.n_heads <= 128
             && self.n_kv_heads > 0
-            && self.dim % self.n_heads == 0
+            && (self.head_dim != 0 || self.dim % self.n_heads == 0)
             && self.n_heads % self.n_kv_heads == 0
+            && self.head_size() > 0
             && self.head_size() % 2 == 0
             && self.head_size() <= MAX_HEAD_SIZE
+            && self.q_dim() <= 8192
+            && self.features & !QK_NORM == 0
+            && self.emb_blocks_per_unit as usize <= MAX_EMB_BLOCKS
             && self.vocab > 2
-            && self.vocab <= 65535
+            && self.vocab <= MAX_VOCAB
             && self.seq_len > 0
             && self.seq_len <= 4096
             && (self.bos as usize) < self.vocab
@@ -127,6 +190,10 @@ impl Config {
             bos: rd_u32(b, 36),
             eos: rd_u32(b, 40),
             emb_block_cols: rd_u32(b, 44),
+            head_dim: rd_u32(b, 48),
+            features: rd_u32(b, 52),
+            eps_q32: rd_u32(b, 56),
+            emb_blocks_per_unit: rd_u32(b, 60),
         };
         cfg.validate()?;
         Ok(cfg)
@@ -149,6 +216,10 @@ impl Config {
         wr_u32(b, 36, self.bos);
         wr_u32(b, 40, self.eos);
         wr_u32(b, 44, self.emb_block_cols);
+        wr_u32(b, 48, self.head_dim);
+        wr_u32(b, 52, self.features);
+        wr_u32(b, 56, self.eps_q32);
+        wr_u32(b, 60, self.emb_blocks_per_unit);
     }
 }
 
@@ -173,6 +244,10 @@ pub struct LayerLayout {
     pub w1: Mat,
     pub w3: Mat,
     pub w2: Mat,
+    /// The query's and key's per-head gains (`head_size` Q16 each), after everything else, with
+    /// [`QK_NORM`]; 0 without it (a layer then ends after `w2`, as it always has).
+    pub q_norm: usize,
+    pub k_norm: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,19 +291,25 @@ impl Cursor {
 impl Layout {
     /// Requires a validated config (sizes then can't overflow).
     pub fn new(c: &Config) -> Layout {
-        let kv = c.kv_dim();
+        let (kv, q) = (c.kv_dim(), c.q_dim());
         let mut l = Cursor(0);
-        let layer = LayerLayout {
+        let mut layer = LayerLayout {
             rms_att: l.take(c.dim * 4),
-            wq: l.mat(c.dim, c.dim),
+            wq: l.mat(c.dim, q),
             wk: l.mat(c.dim, kv),
             wv: l.mat(c.dim, kv),
-            wo: l.mat(c.dim, c.dim),
+            wo: l.mat(q, c.dim),
             rms_ffn: l.take(c.dim * 4),
             w1: l.mat(c.dim, c.hidden),
             w3: l.mat(c.dim, c.hidden),
             w2: l.mat(c.hidden, c.dim),
+            q_norm: 0,
+            k_norm: 0,
         };
+        if c.qk_norm() {
+            layer.q_norm = l.take(c.head_size() * 4);
+            layer.k_norm = l.take(c.head_size() * 4);
+        }
         let layer_stride = l.0;
         let mut g = Cursor(MODEL_HEADER);
         let layers_at = g.take(layer_stride * c.n_layers);
@@ -262,9 +343,11 @@ impl Layout {
     /// The regions a session's next unit reads, so a transaction can bring just the parts
     /// that hold them. Layer `layer` (below `n_layers`) needs the layer and the RoPE table,
     /// and a position's first layer also the classifier block that embeds its token `tok`.
-    /// The unit after the last layer, when `generating` (the position's next token isn't
-    /// given), needs the final norm, every classifier block and the vocabulary; for a prompt
-    /// position it reads nothing.
+    /// The units after the last layer, when `generating` (the position's next token isn't
+    /// given), run the classifier: unit `n_layers + u` needs the final norm and the classifier
+    /// blocks its part of the classifier reads (all of them when it takes one unit), and the
+    /// last of them the vocabulary too. For a prompt position the unit after the last layer
+    /// reads nothing.
     pub fn unit_regions(&self, c: &Config, layer: usize, generating: bool, tok: u32) -> Vec<(usize, usize)> {
         let mut r = Vec::new();
         self.each_unit_region(c, layer, generating, tok, |at, len| {
@@ -287,13 +370,14 @@ impl Layout {
             };
             f(self.layer_base(layer), self.layer_stride) && f(self.rope, c.seq_len * (c.head_size() / 2) * 8) && (layer != 0 || first(&mut f))
         } else if generating {
+            let u = layer - c.n_layers;
+            let last = u + 1 >= c.classifier_units();
             f(self.rms_final, c.dim * 4)
-                && (0..self.n_emb).all(|b| {
+                && c.classifier_blocks(u).all(|b| {
                     let e = self.emb_block(b);
                     f(e.w, e.k * e.n) && f(e.m, e.n * 4) && f(e.s, e.n * 4)
                 })
-                && f(self.vocab_off, (c.vocab + 1) * 4)
-                && f(self.vocab_bytes, 0)
+                && (!last || (f(self.vocab_off, (c.vocab + 1) * 4) && f(self.vocab_bytes, 0)))
         } else {
             true
         }
@@ -310,8 +394,10 @@ pub struct MatView<'a> {
 }
 
 /// The most parts a model can be stored in. A Solana account holds at most 10 MiB, so a
-/// model bigger than that is split across several accounts.
-pub const MAX_PARTS: usize = 64;
+/// model bigger than that is split across several accounts. Qwen3-4B takes 76: a part for each
+/// of its 36 layers and 38 for its classifier. The parts live in a Vec, so the limit only
+/// bounds what a model may claim.
+pub const MAX_PARTS: usize = 128;
 
 /// The blob's regions as (offset, length): the header, each whole layer, the final norm, each
 /// classifier block's weights, multipliers and sums, the RoPE table, the vocabulary offsets and
@@ -555,9 +641,11 @@ impl<'a> Model<'a> {
     }
 }
 
-/// A session's bytes: the header, the residual vector `x`, the tokens, then the key/value
-/// cache **layer by layer**, so any run of layers is one contiguous range and a long session
-/// can keep its cache in several accounts (see [`Session::open_parts`]).
+/// A session's bytes: the header, the residual vector `x`, the tokens (2 bytes each, or 4 for a
+/// vocabulary over 65,535), the logits when the classifier writes them here
+/// ([`Config::logits_in_session`]: `vocab` LE i32; otherwise nothing), then the key/value cache
+/// **layer by layer**, so any run of layers is one contiguous range and a long session can keep
+/// its cache in several accounts (see [`Session::open_parts`]).
 ///
 /// Each layer's block holds, per kv head, a cache slot of `max_seq` positions:
 /// - `kt`: keys, int8, **transposed** (`head_size` rows of `max_seq`), so scoring every
@@ -575,6 +663,11 @@ pub struct SessionLayout {
     pub max_seq: usize,
     pub x: usize,
     pub tokens: usize,
+    /// Bytes per token (2, or 4 for a vocabulary over 65,535).
+    pub token_bytes: usize,
+    /// Where the logits are (`vocab` LE i32), when the classifier writes them here; otherwise
+    /// the cache's offset, with nothing in between.
+    pub logits: usize,
     /// Where layer 0's block starts, and each block's size.
     pub kv: usize,
     pub kv_stride: usize,
@@ -589,10 +682,12 @@ impl SessionLayout {
         let slots = c.n_kv_heads * max_seq;
         let mut g = Cursor(SESSION_HEADER);
         let x = g.take(c.dim * 4);
-        let tokens = g.take(max_seq * 2);
+        let token_bytes = c.token_bytes();
+        let tokens = g.take(max_seq * token_bytes);
+        let logits = g.take(if c.logits_in_session() { c.vocab * 4 } else { 0 });
         let kv = g.0;
         let kv_stride = align8(slots * (2 * c.head_size() + 12));
-        Ok(SessionLayout { max_seq, x, tokens, kv, kv_stride, len: kv + c.n_layers * kv_stride })
+        Ok(SessionLayout { max_seq, x, tokens, token_bytes, logits, kv, kv_stride, len: kv + c.n_layers * kv_stride })
     }
 
     /// Layer `l`'s block of the cache (offset in the whole session).
@@ -703,14 +798,14 @@ pub struct SessionShape {
 impl<'a> Session<'a> {
     /// Starts a generation in one account: `prompt` must begin with BOS and fit, with room for
     /// one more token.
-    pub fn init(cfg: Config, buf: &'a mut [u8], max_seq: usize, prompt: &[u16], sampling: Sampling, tag: &[u8; 32]) -> Result<Session<'a>, Error> {
+    pub fn init(cfg: Config, buf: &'a mut [u8], max_seq: usize, prompt: &[u32], sampling: Sampling, tag: &[u8; 32]) -> Result<Session<'a>, Error> {
         Self::init_with(cfg, buf, SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16: 0, repeat_window: 0 }, prompt, sampling, tag)
     }
 
     /// [`Session::init`] with a shape: `buf` is the head (`SessionLayout::head_len`), and the
     /// cache parts are opened with [`Session::open_parts`]. They need no clearing: a position's
     /// cache entries are always written before they are read.
-    pub fn init_with(cfg: Config, buf: &'a mut [u8], shape: SessionShape, prompt: &[u16], sampling: Sampling, tag: &[u8; 32]) -> Result<Session<'a>, Error> {
+    pub fn init_with(cfg: Config, buf: &'a mut [u8], shape: SessionShape, prompt: &[u32], sampling: Sampling, tag: &[u8; 32]) -> Result<Session<'a>, Error> {
         let max_seq = shape.max_seq;
         let lay = SessionLayout::new(&cfg, max_seq)?;
         if shape.part_layers > cfg.n_layers || buf.len() != lay.head_len(shape.part_layers) || shape.repeat_window > crate::forward::MAX_REPEAT_WINDOW {
@@ -719,7 +814,7 @@ impl<'a> Session<'a> {
         if sampling.min_p_q16 > 1 << 16 {
             return Err(Error::BadSession);
         }
-        if prompt.is_empty() || prompt.len() >= max_seq || prompt[0] as u32 != cfg.bos || prompt.iter().any(|&t| t as usize >= cfg.vocab) {
+        if prompt.is_empty() || prompt.len() >= max_seq || prompt[0] != cfg.bos || prompt.iter().any(|&t| t as usize >= cfg.vocab) {
             return Err(Error::BadPrompt);
         }
         buf.fill(0);
@@ -737,10 +832,11 @@ impl<'a> Session<'a> {
         let seed = if sampling.seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { sampling.seed };
         buf[h::RNG..h::RNG + 8].copy_from_slice(&seed.to_le_bytes());
         buf[h::TAG..h::TAG + 32].copy_from_slice(tag);
+        let mut ss = Session { cfg, lay, buf, kv_parts: Vec::new() };
         for (i, &t) in prompt.iter().enumerate() {
-            buf[lay.tokens + i * 2..lay.tokens + i * 2 + 2].copy_from_slice(&t.to_le_bytes());
+            ss.set_token(i, t);
         }
-        Ok(Session { cfg, lay, buf, kv_parts: Vec::new() })
+        Ok(ss)
     }
 
     /// A session in one account.
@@ -790,7 +886,7 @@ impl<'a> Session<'a> {
     /// on its end-of-turn token doesn't keep that token: begin with it if the format needs
     /// it), then the model writes again, up to `max_new` new tokens (0: no limit). Only after
     /// a turn ended ([`DONE_EOS`]) or hit its limit ([`DONE_LIMIT`]), with room left.
-    pub fn append(&mut self, tokens: &[u16], max_new: usize) -> Result<(), Error> {
+    pub fn append(&mut self, tokens: &[u32], max_new: usize) -> Result<(), Error> {
         let done = self.done();
         if done != DONE_EOS && done != DONE_LIMIT {
             return Err(Error::BadSession);
@@ -800,7 +896,7 @@ impl<'a> Session<'a> {
             return Err(Error::BadPrompt);
         }
         for (i, &t) in tokens.iter().enumerate() {
-            self.set_token(n + i, t as u32);
+            self.set_token(n + i, t);
         }
         let n = n + tokens.len();
         self.set_n_tokens(n);
@@ -901,12 +997,25 @@ impl<'a> Session<'a> {
         wr_u32(self.buf, h::DONE, v)
     }
     pub fn token(&self, i: usize) -> u32 {
-        let o = self.lay.tokens + i * 2;
-        u16::from_le_bytes([self.buf[o], self.buf[o + 1]]) as u32
+        let o = self.lay.tokens + i * self.lay.token_bytes;
+        if self.lay.token_bytes == 4 {
+            rd_u32(self.buf, o)
+        } else {
+            u16::from_le_bytes([self.buf[o], self.buf[o + 1]]) as u32
+        }
     }
     pub fn set_token(&mut self, i: usize, t: u32) {
-        let o = self.lay.tokens + i * 2;
-        self.buf[o..o + 2].copy_from_slice(&(t as u16).to_le_bytes());
+        let o = self.lay.tokens + i * self.lay.token_bytes;
+        if self.lay.token_bytes == 4 {
+            wr_u32(self.buf, o, t)
+        } else {
+            self.buf[o..o + 2].copy_from_slice(&(t as u16).to_le_bytes());
+        }
+    }
+    /// The logits the classifier writes here ([`Config::logits_in_session`]): `vocab` LE i32.
+    pub fn logits_mut(&mut self) -> &mut [u8] {
+        let o = self.lay.logits;
+        &mut self.buf[o..o + self.cfg.vocab * 4]
     }
     pub fn load_x(&self, x: &mut [i32]) {
         for (i, v) in x.iter_mut().enumerate() {

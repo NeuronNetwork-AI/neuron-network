@@ -9,7 +9,7 @@
 use {
     neuron_llm_core::{
         host::convert::{genesis_part_lens, genesis_part_lens_big, MAX_BIG_ACCOUNT},
-        layout::{Model, MAX_PARTS},
+        layout::{Config, Model, MAX_PARTS},
     },
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, WritableAccount},
@@ -47,6 +47,13 @@ pub fn part_lens(blob: &[u8], big_models: bool) -> Result<Vec<usize>, String> {
     } else {
         genesis_part_lens(blob).map_err(|e| format!("{e} (a model with a unit over 10 MiB needs a chain with big models: [upgrades] big_models = true)"))
     }
+}
+
+/// Whether a blob is a model only a chain with wide models runs (`RollupConfig::wide_models`):
+/// heads of their own size, a norm for each head's query and key, another norm epsilon, a
+/// vocabulary past 65,535 tokens or a classifier in pieces.
+pub fn needs_wide_models(blob: &[u8]) -> bool {
+    Config::read(blob).is_ok_and(|c| c.head_dim != 0 || c.features != 0 || c.eps_q32 != 0 || c.emb_blocks_per_unit != 0 || c.vocab > u16::MAX as usize)
 }
 
 /// A finalized model's fingerprint: the SHA-256 of the blob in one part; in several,

@@ -82,6 +82,12 @@ pub struct UpgradesConfig {
     /// Only a new chain can have it: it is part of what the genesis state may hold.
     #[serde(default)]
     pub big_models: bool,
+    /// Room for wide models (`neuron_sequencer::RollupConfig::wide_models`), with big models
+    /// only: models of Qwen3's shape (heads of their own size, a norm for each head's query and
+    /// key, a vocabulary past 65,535 tokens whose classifier is more than one transaction's
+    /// work). Only a new chain can have it, as with big models.
+    #[serde(default)]
+    pub wide_models: bool,
 }
 
 /// How a long-running chain keeps restarts quick and its disk bounded. Every
@@ -280,6 +286,9 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if self.upgrades.wide_models && !self.upgrades.big_models {
+            bail!("[upgrades] wide_models needs big_models = true as well");
+        }
         if self.block_time_ms == 0 {
             bail!("block_time_ms must be > 0");
         }

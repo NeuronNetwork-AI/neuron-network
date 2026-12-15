@@ -7,7 +7,7 @@
 use super::{llama2c::Checkpoint, tokenizer::TextTokenizer};
 use crate::{
     fixed::{wr_i32, wr_u32, Q8_SQ},
-    layout::{regions, Config, Layout, Mat, Model, MAX_PARTS, MODEL_HEADER},
+    layout::{regions, Config, Layout, Mat, Model, MAX_PARTS, MODEL_HEADER, QK_NORM},
 };
 use std::vec::Vec;
 
@@ -43,18 +43,39 @@ pub fn padded_hidden(hidden: usize) -> usize {
 }
 
 /// Columns per classifier block: one block (0) unless the classifier is over 10 MB, when blocks
-/// of at most 8 MiB let it span several accounts (a Solana account holds 10 MiB).
+/// of at most 8 MiB let it span several accounts (a Solana account holds 10 MiB). A vocabulary
+/// over 65,535 (Qwen's) has blocks as big as an account takes, with their scales and a part's
+/// 48-byte header: Qwen3-1.7B's 311 MB classifier is then 30 accounts rather than 38, and
+/// Qwen3-4B's 390 MB 38 rather than 47.
 pub fn emb_block_cols(dim: usize, vocab: usize) -> u32 {
     if dim * vocab <= 10_000_000 {
         0
+    } else if vocab > 65535 {
+        // Weights, multipliers and sums: dim + 8 bytes a column.
+        (((MAX_ACCOUNT - 48) / (dim + 8)) / 8 * 8) as u32
     } else {
         ((8 * 1024 * 1024 / dim) / 8 * 8) as u32
     }
 }
 
+/// The most multiply-adds one unit of a classifier does: one unit's work fits a transaction on
+/// a chain with big models (3,000,000 compute units, at 64 multiply-adds a unit), with room
+/// for the rest of the Step. A bigger classifier runs over several units.
+pub const CLASSIFIER_UNIT_MACS: usize = 110_000_000;
+
+/// Classifier blocks per unit of work ([`Config::emb_blocks_per_unit`]): 0 (the whole classifier
+/// in one unit) unless it's over [`CLASSIFIER_UNIT_MACS`] multiply-adds.
+pub fn emb_blocks_per_unit(dim: usize, vocab: usize, block_cols: u32) -> u32 {
+    let cols = if block_cols == 0 { vocab } else { block_cols as usize };
+    let blocks = vocab.div_ceil(cols);
+    let per = (CLASSIFIER_UNIT_MACS / (dim * cols)).max(1);
+    if dim * vocab <= CLASSIFIER_UNIT_MACS || per >= blocks { 0 } else { per as u32 }
+}
+
 pub fn config_of(ck: &Checkpoint) -> Config {
     let s = ck.shape;
     let hs = s.head_size() as f64;
+    let emb_block_cols = emb_block_cols(s.dim, s.vocab);
     Config {
         dim: s.dim,
         hidden: padded_hidden(s.hidden),
@@ -67,7 +88,12 @@ pub fn config_of(ck: &Checkpoint) -> Config {
         bos: ck.bos,
         // 0 means "the start token ends a text too" (llama2.c's models, SmolLM2's base).
         eos: if ck.eos == ck.bos { 0 } else { ck.eos },
-        emb_block_cols: emb_block_cols(s.dim, s.vocab),
+        emb_block_cols,
+        // 0 when the heads split the width (every model before Qwen3), so those blobs don't change.
+        head_dim: if s.head_size() * s.n_heads == s.dim { 0 } else { s.head_size() as u32 },
+        features: if ck.q_norm.is_empty() { 0 } else { QK_NORM },
+        eps_q32: if (ck.eps - 1e-5).abs() < 1e-12 { 0 } else { (ck.eps * 4294967296.0).round() as u32 },
+        emb_blocks_per_unit: emb_blocks_per_unit(s.dim, s.vocab, emb_block_cols),
     }
 }
 
@@ -90,7 +116,7 @@ pub fn convert_with(ck: &Checkpoint, tok: &dyn TextTokenizer, emb_block_cols: Op
     let mut blob = std::vec![0u8; lay.vocab_bytes + text_len];
     cfg.write(&mut blob[..MODEL_HEADER]);
 
-    let (d, h, hp, kv) = (cfg.dim, ck.shape.hidden, cfg.hidden, cfg.kv_dim());
+    let (d, h, hp, kv, q, hs) = (cfg.dim, ck.shape.hidden, cfg.hidden, cfg.kv_dim(), cfg.q_dim(), cfg.head_size());
     // w1, w3: (hidden, dim) row-major → append zero rows; w2: (dim, hidden) → zero-pad each row.
     let pad_rows = |w: &[f32]| {
         let mut v = w.to_vec();
@@ -111,10 +137,16 @@ pub fn convert_with(ck: &Checkpoint, tok: &dyn TextTokenizer, emb_block_cols: Op
             wr_i32(&mut blob[base + ll.rms_att..], i, q16(ck.rms_att[l * d + i]));
             wr_i32(&mut blob[base + ll.rms_ffn..], i, q16(ck.rms_ffn[l * d + i]));
         }
-        put_mat(&mut blob, base, ll.wq, &ck.wq[l * d * d..(l + 1) * d * d]);
+        put_mat(&mut blob, base, ll.wq, &ck.wq[l * d * q..(l + 1) * d * q]);
         put_mat(&mut blob, base, ll.wk, &ck.wk[l * d * kv..(l + 1) * d * kv]);
         put_mat(&mut blob, base, ll.wv, &ck.wv[l * d * kv..(l + 1) * d * kv]);
-        put_mat(&mut blob, base, ll.wo, &ck.wo[l * d * d..(l + 1) * d * d]);
+        put_mat(&mut blob, base, ll.wo, &ck.wo[l * d * q..(l + 1) * d * q]);
+        if cfg.qk_norm() {
+            for i in 0..hs {
+                wr_i32(&mut blob[base + ll.q_norm..], i, q16(ck.q_norm[l * hs + i]));
+                wr_i32(&mut blob[base + ll.k_norm..], i, q16(ck.k_norm[l * hs + i]));
+            }
+        }
         put_mat(&mut blob, base, ll.w1, &pad_rows(&ck.w1[l * d * h..(l + 1) * d * h]));
         put_mat(&mut blob, base, ll.w3, &pad_rows(&ck.w3[l * d * h..(l + 1) * d * h]));
         put_mat(&mut blob, base, ll.w2, &pad_cols(&ck.w2[l * h * d..(l + 1) * h * d]));

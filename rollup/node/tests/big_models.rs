@@ -35,8 +35,8 @@ use {
     std::path::{Path, PathBuf},
 };
 
-const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: true };
-const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false };
+const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: true, wide_models: false };
+const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false };
 const MAX_ACCOUNT: usize = 10 * 1024 * 1024;
 const SESSION_PREFIX: usize = 32;
 
@@ -159,7 +159,7 @@ fn a_chain_that_exists_cannot_take_it_on() {
 /// A model with random weights and one layer of about 12.8 MB: too big for an account of
 /// 10 MiB. The tokenizer is the small test model's.
 fn model_with_a_big_layer(tok_bytes: &[u8]) -> Vec<u8> {
-    let shape = Shape { dim: 896, hidden: 3584, n_layers: 1, n_heads: 14, n_kv_heads: 14, vocab: 512, seq_len: 64 };
+    let shape = Shape { dim: 896, hidden: 3584, n_layers: 1, n_heads: 14, n_kv_heads: 14, vocab: 512, seq_len: 64, head_dim: 0 };
     let tok = Tokenizer::parse(tok_bytes, shape.vocab).unwrap();
     let mut x: u64 = 7;
     let mut rnd = |n: usize| -> Vec<f32> {
@@ -189,6 +189,9 @@ fn model_with_a_big_layer(tok_bytes: &[u8]) -> Vec<u8> {
         rope_theta: 10000.0,
         bos: 1,
         eos: 2,
+        q_norm: vec![],
+        k_norm: vec![],
+        eps: 1e-5,
     };
     convert(&ck, &tok)
 }

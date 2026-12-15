@@ -96,6 +96,81 @@ the scorecard doesn't read, and kept in `llm/balance/`. Every command that loads
 applies the file, so everyone converts to the same bytes. `--no-balance` loads the model as
 published. A model without a file there (every other model today) is converted as before.
 
+### Qwen3
+
+Qwen3-1.7B (Qwen, Apache-2.0, 1.7 billion parameters) runs on a local chain too. It's built
+differently from SmolLM2 in four ways the program had to learn. Its heads are 128 wide
+whatever the model's width. It normalizes each head's query and key before RoPE. Its norms use
+a smaller epsilon. And its vocabulary has 151,936 tokens, so a token takes four bytes instead
+of two and the classifier is too big for one transaction. A chain needs room for wide models
+as well as big ones for that (`[upgrades] wide_models = true`, see
+[rollup/README.md](../rollup/README.md#wide-models)). Every other model runs exactly as before.
+
+```bash
+NEURON_FETCH_QWEN3_1_7B=1 sh llm/fetch.sh                  # 4.1 GB, pinned by sha256
+llm/target/release/neuron-llm convert --hf qwen3-1.7b --ctx 2048   # 1.73 GB on chain
+node llm/story-check.cjs --model qwen3-1.7b                # a local chain, every reply checked against the host
+llm/target/release/neuron-llm eval --hf qwen3-1.7b --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 20 minutes
+```
+
+The tokenizer gives the same tokens as Hugging Face's `tokenizers` on 5.15 million tokens of
+test text, and the float reference writes the same text as `transformers` (checked on
+Qwen3-0.6B, which has the same shape at a smaller size).
+
+Qwen3 thinks out loud before it answers unless its reply opens with an empty thought, which is
+what its own chat template writes when thinking is off. Sessions open replies the same way
+(`neuron-llm chat-info` says how), because every word it thinks costs compute.
+
+| Bits per byte (lower is better) | General English | Kids' stories |
+|---|---|---|
+| Qwen3-1.7B on the chain's math | 1.156 | 0.730 |
+| Qwen3-1.7B in float | 1.133 | 0.718 |
+| SmolLM2-1.7B-Instruct (balanced) on the chain's math | **1.005** | **0.566** |
+| SmolLM2-360M-Instruct on the chain's math | 1.092 | 0.621 |
+
+Qwen3-1.7B predicts plain English and kids' stories less well than SmolLM2-1.7B, and less well
+than the 360M that writes the live story. The gap is there in float too, so it's the model,
+not the chain's math: on the general English texts `transformers` gives the same 1.1325 bits
+per byte as the float reference here. The scorecard measures only how well a model predicts
+plain text. It doesn't measure following instructions, reasoning or code, which is what
+Qwen3 was trained for. Rounding to the chain's math costs it 2% on both, converted as
+published, so it needs no balancing.
+
+On an M4 Pro laptop the chain writes about 6 positions a second with it at the start of a
+text and 4 near the end of its context, about as fast as SmolLM2-1.7B: 12 to 17 transactions
+a position. The numbers are in the rollup's README.
+
+Qwen3-4B-Instruct-2507 (Qwen, Apache-2.0, 4 billion parameters) runs on a local chain the same
+way. It's the version of Qwen3-4B trained to answer without thinking first, so its replies open
+with nothing extra. Its 36 layers and 38 classifier blocks make 76 parts, so a model may now
+have up to 128 (it was 64).
+
+```bash
+NEURON_FETCH_QWEN3_4B=1 sh llm/fetch.sh                    # 8.1 GB, pinned by sha256
+llm/target/release/neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048   # 4.04 GB on chain
+node llm/story-check.cjs --model qwen3-4b-instruct-2507    # a local chain, every reply checked against the host
+llm/target/release/neuron-llm eval --hf qwen3-4b-instruct-2507 --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 45 minutes
+```
+
+| Bits per byte (lower is better) | General English | Kids' stories |
+|---|---|---|
+| Qwen3-4B-Instruct-2507 on the chain's math | 1.027 | 0.635 |
+| Qwen3-4B-Instruct-2507 in float (`transformers`) | 0.989 | 0.596 |
+| Qwen3-1.7B on the chain's math | 1.156 | 0.730 |
+| SmolLM2-1.7B-Instruct (balanced) on the chain's math | **1.005** | **0.566** |
+
+It predicts both better than Qwen3-1.7B, and general English almost as well as SmolLM2-1.7B,
+but kids' stories less well. That holds in float too. Rounding to the chain's math costs it
+more than it costs the 1.7B: 4% on general English and 7% on kids' stories, against 2% on both.
+It's converted as published; balancing it hasn't been tried yet. Its float scores come from
+`transformers`, with the weights kept in bfloat16 and widened to float32 as they're used (on
+Qwen3-1.7B that gives exactly the 1.1325 of the float reference here), because the float
+reference here needs about 16 GB for this model.
+
+It is slower: a layer of this size takes a transaction of its own, so a position takes 40
+transactions, and the chain writes about 2.7 positions a second at the start of a text and 1.7
+near the end of its context.
+
 ## Live
 
 ```bash

@@ -10,6 +10,8 @@ pub const ONE: i64 = 1 << 16;
 pub const LOG2E_Q16: i64 = 94548;
 /// round(1e-5 * 2^32): the RMSNorm epsilon in Q32.
 pub const EPS_Q32: u64 = 42950;
+/// round(1e-6 * 2^32): Qwen's.
+pub const EPS_1E6_Q32: u64 = 4295;
 /// 127 * 127: the product of two int8 scales.
 pub const Q8_SQ: i64 = 16129;
 
@@ -164,15 +166,35 @@ pub fn rescale(acc: i32, m: i32, amax: i32) -> i32 {
 
 /// out[i] = x[i] / rms(x) * w[i]; `w` is Q16, little-endian i32.
 pub fn rmsnorm(out: &mut [i32], x: &[i32], w: &[u8]) {
+    rmsnorm_eps(out, x, w, EPS_Q32)
+}
+
+/// [`rmsnorm`] with the epsilon `eps` (Q32).
+pub fn rmsnorm_eps(out: &mut [i32], x: &[i32], w: &[u8], eps: u64) {
+    let r = rms_q16(x, eps);
+    for (i, (o, &v)) in out.iter_mut().zip(x).enumerate() {
+        *o = sat32(div0((v as i64) * (rd_i32(w, i) as i64), r));
+    }
+}
+
+/// [`rmsnorm_eps`] in place: the same numbers, with `x` as both input and output.
+pub fn rmsnorm_in_place(x: &mut [i32], w: &[u8], eps: u64) {
+    let r = rms_q16(x, eps);
+    for (i, v) in x.iter_mut().enumerate() {
+        *v = sat32(div0((*v as i64) * (rd_i32(w, i) as i64), r));
+    }
+}
+
+/// sqrt(mean(x²) + eps) in Q16 (at least 1).
+fn rms_q16(x: &[i32], eps: u64) -> i64 {
     let mut ss: i64 = 0;
     for &v in x {
         ss = ss.saturating_add((v as i64) * (v as i64));
     }
     let mean = (ss as u64) / x.len() as u64;
-    let r = isqrt(mean.saturating_add(EPS_Q32)) as i64; // Q16, >= 207
-    for (i, (o, &v)) in out.iter_mut().zip(x).enumerate() {
-        *o = sat32(div0((v as i64) * (rd_i32(w, i) as i64), r));
-    }
+    // eps is at least 1 (a config stores 0 for the default), so the root is too: 207 for 1e-5,
+    // 65 for 1e-6.
+    isqrt(mean.saturating_add(eps.max(1))) as i64
 }
 
 /// In-place softmax over Q16 scores; results are Q16 probabilities.
