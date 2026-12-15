@@ -17,13 +17,15 @@
   // Clean URLs: the homepage is "./" (or "../", "/"), never index.html.
   const home = root || "./";
 
-  // Order of importance, the one action (Connect) last (serial position); five links (Hick's law).
+  // Order of importance, the one action (Connect) last (serial position); six links (Hick's law).
   // The roadmap (roadmap/) says what's done, what's being built now and what comes next.
-  // The two places people go, the live story and the explorer, come first so they're seen first.
+  // The two places people go, the live story and the explorer, come first so they're seen first,
+  // then a reader's own terminal (cli/), where they talk to the model themselves.
   // The architecture page sits in the footer; the proof stays on the landing page (#proof).
   const LINKS = [
     ["terminal", "Live story", "terminal/"],
     ["explorer", "Explorer", "explorer/"],
+    ["cli", "Terminal", "cli/"],
     ["how", "How it works", "#how"],
     ["roadmap", "Roadmap", "roadmap/"],
     ["docs", "Docs", "docs/"],
