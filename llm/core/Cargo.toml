@@ -12,7 +12,9 @@ publish = false
 default = []
 # Host-only: llama2.c and Hugging Face checkpoint loading, tokenizers, float reference,
 # converter, scorecard.
-host = ["dep:serde_json"]
+host = ["dep:serde_json", "dep:regex-syntax"]
 
 [dependencies]
 serde_json = { version = "1", optional = true }
+# Host-only: Unicode letter, number and space classes for the Qwen tokenizer's text split.
+regex-syntax = { version = "0.8", optional = true, default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }

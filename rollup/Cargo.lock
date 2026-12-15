@@ -2195,6 +2195,7 @@ dependencies = [
 name = "neuron-llm-core"
 version = "0.1.0"
 dependencies = [
+ "regex-syntax",
  "serde_json",
 ]
 

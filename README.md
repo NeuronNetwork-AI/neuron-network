@@ -102,9 +102,10 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
+| Qwen3 | Qwen3-1.7B, 1.7 billion parameters, on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
-| Model scorecard | Every model version measured the same way | Five models scored | [llm/scorecard](llm/scorecard/README.md) |
+| Model scorecard | Every model version measured the same way | Six models scored | [llm/scorecard](llm/scorecard/README.md) |
 
 ### For readers
 
@@ -187,15 +188,15 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 124 | `anchor test` | No |
 | Solana programs, unit tests | `programs/` | 48 | `cargo test` | No |
-| The rollup's sequencer | `rollup/sequencer/` | 110 (7 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's sequencer | `rollup/sequencer/` | 114 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
-| The model's math | `llm/core/` | 35 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 98 | `npm run terminal:test` | Yes |
+| The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
+| The terminal's driver | `llm/*.test.cjs` | 100 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **516** | | |
+| **All** | | **524** | | |
 <!-- tests:end -->
 
-Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. The counts come from the code (`npm run readme:tests`).
+Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. Four of the sequencer's tests, two of the model's and two of the terminal's were added on 2026-12-15 and passed that day. The counts come from the code (`npm run readme:tests`).
 
 The rollup and model suites run the program files in `rollup/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run rollup:build-programs`, `npm run llm:build-programs`), or an old build fails tests the code would pass.
 

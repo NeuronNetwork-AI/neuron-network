@@ -18,6 +18,12 @@
 // the program, which names it and has the chain read the weights where they are. Such a Step
 // may use 3,000,000 compute units and load 256 MiB, and says how many units it runs.
 //
+// A model of Qwen3's shape needs a chain with wide models as well. Its tokens are four bytes,
+// and its classifier (151,936 tokens) is more than one Step's work, so it runs in pieces
+// (`classifier_unit_parts`), each Step keeping its scores in the session until the last piece
+// picks. All of its blocks are more than a Step may load, so a position's first layer waits
+// for its token to be picked and brings only the block that embeds it.
+//
 // Steps go out without waiting for each other: a window of them is always in flight, planned
 // from where the ones before will leave the session. A position's first layer reads its
 // token's embedding, which for a token still being picked isn't known yet; the embedding is
@@ -39,11 +45,17 @@ const UNITS_PER_TX = 8;
 // On a chain with big models (neuron_sequencer::rollup): what a Step may ask for and load.
 const BIG_STEP_CU = 3_000_000;
 const BIG_MAX_LOAD = 250 << 20;
-// Compute a big model's Step keeps back for everything the chain doesn't charge as a layer or
-// the classifier (reading the accounts, the session's bookkeeping, the embedding, logs).
-// Measured for SmolLM2-1.7B: 97,000 in a Step of two layers, 113,000 when the first of them is
-// a position's first layer with every embedding block, 45,000 in a classifier's Step.
-const BIG_STEP_SPARE = 150_000;
+// Compute a big model's Step keeps back for what the chain doesn't charge as a layer or the
+// classifier: once a Step (BIG_STEP_SPARE: opening the session and the model, the summary
+// log) and again for each unit (BIG_UNIT_SPARE: the program's own work around a layer or a
+// piece of the classifier: its cache, the embedding, the token's log). The program counts
+// that work as part of what a unit took when it decides whether the next unit fits, so the
+// plan has to as well. Measured with Qwen3-1.7B: about 3,000 a Step, 47,000 a layer, 56,000
+// a position's first layer, 34,000 to 63,000 a piece of the classifier. With SmolLM2-1.7B: 97,000
+// in a Step of two layers, 113,000 when the first of them is a position's first layer with
+// every embedding block.
+const BIG_STEP_SPARE = 40_000;
+const BIG_UNIT_SPARE = 80_000;
 // Steps in flight: two blocks' worth (a block takes 48M compute units: 34 Steps), so a full
 // block is always queued while one runs. A turn that ends early leaves the rest to land and
 // do nothing, which costs well under a millisecond each.
@@ -56,6 +68,9 @@ const H = { maxSeq: 4, pos: 8, layer: 12, nTokens: 16, nPrompt: 20, done: 24, st
 const DONE = { running: 0, ended: 1, full: 2, limit: 3 };
 
 const u16 = (v) => Buffer.from(Uint16Array.of(v).buffer);
+// Tokens as the model's instructions and session hold them: u16, or u32 past 65,535.
+const tokenBytes = (info) => info.token_bytes || 2;
+const tokenBuf = (info, t) => (tokenBytes(info) === 4 ? u32(t) : u16(t));
 const u32 = (v) => {
   const b = Buffer.alloc(4);
   b.writeUInt32LE(v >>> 0);
@@ -128,6 +143,8 @@ class ChatModel {
     this.maxLoad = this.big ? BIG_MAX_LOAD : MAX_LOAD;
     // Steps in flight: two blocks' worth.
     this.window = this.big ? 2 * Math.floor(BLOCK_CU / BIG_STEP_CU) : WINDOW;
+    // Units a generating position's classifier takes (one, or its pieces).
+    this.classifierUnits = info.logits_in_session ? info.classifier_unit_parts.length : 1;
   }
   /** What the chain charges for layer `layer` at position `pos`, or past the last layer for
    *  the classifier (`layer_cost`, `classify_cost` and `repeat_cost` in
@@ -135,21 +152,32 @@ class ChatModel {
    *  256 tokens). */
   unitCu(pos, layer, generating) {
     const { dim, hidden, n_heads: heads, n_kv_heads: kvHeads, n_layers: nLayers } = this.info;
-    const head = dim / heads;
+    const head = this.info.head_size || dim / heads;
+    const qDim = this.info.q_dim || dim;
     const vocab = this.vocab.length;
     if (layer < nLayers) {
-      const macs = dim * (2 * dim + 2 * kvHeads * head) + 3 * dim * hidden + heads * (pos + 1) * (2 * head + 16) + (dim + hidden) * 64;
+      // A wide layer (LAYER_WIDE) is also charged for its queries' and keys' own work.
+      const elements = dim + hidden + (this.info.wide_layers ? qDim + kvHeads * head : 0);
+      const macs = dim * (2 * qDim + 2 * kvHeads * head) + 3 * dim * hidden + heads * (pos + 1) * (2 * head + 16) + elements * 64;
       return 100 + Math.ceil(macs / 64);
     }
     if (!generating) return 0;
-    return 100 + Math.ceil((dim * vocab + vocab * 16) / 64) + Math.ceil((256 * 256 + vocab) / 64);
+    const repeat = Math.ceil((256 * 256 + vocab) / 64);
+    if (this.info.logits_in_session) {
+      // A piece of the classifier (`logits_cost`); the last one also picks.
+      const u = layer - nLayers;
+      const cols = this.info.classifier_unit_cols[u];
+      const finish = u + 1 >= this.classifierUnits;
+      return 100 + Math.ceil((dim * cols + cols * 16 + (finish ? vocab * 16 : 0)) / 64) + (finish ? repeat : 0);
+    }
+    return 100 + Math.ceil((dim * vocab + vocab * 16) / 64) + repeat;
   }
   /** The model parts (1..) a unit reads: layer `layer`, or past the last layer the classifier
    *  when the position's next token is generated; `tok` is the position's token, null when
    *  it isn't picked yet (the first layer then brings every block it could be in). */
   unitParts(layer, generating, tok) {
     const i = this.info;
-    if (layer >= i.n_layers) return generating ? i.classifier_parts : [];
+    if (layer >= i.n_layers) return generating ? (i.classifier_unit_parts ? i.classifier_unit_parts[layer - i.n_layers] : i.classifier_parts) : [];
     if (layer > 0) return i.layer_parts[layer];
     return [...i.layer_parts[0], ...(tok == null ? i.emb_parts : [i.emb_parts[Math.floor(tok / i.emb_cols)]])];
   }
@@ -187,7 +215,7 @@ class StorySession {
     const minP = Math.round((sampling.minP ?? 0.1) * 65536);
     // The repetition penalty (1.0 or less: none) and how many recent positions it covers.
     const repeat = sampling.repeat > 1 ? Math.round(sampling.repeat * 65536) : 0;
-    const body = Buffer.concat([u16(info.max_seq), u16(info.part_layers), u16(maxNew), u32(temp), u32(minP), u64(sampling.seed ?? 1), u32(repeat), u16(sampling.repeatWindow ?? 64), ...prompt.map(u16)]);
+    const body = Buffer.concat([u16(info.max_seq), u16(info.part_layers), u16(maxNew), u32(temp), u32(minP), u64(sampling.seed ?? 1), u32(repeat), u16(sampling.repeatWindow ?? 64), ...prompt.map((t) => tokenBuf(info, t))]);
     const keys = [...s.ownKeys(), ...kv.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
     const [sig] = await llm.sendAll([() => [[llm.ix(9, body, keys)], cosigners]], "start session", { resendMs: 60_000 });
     s.lastTx = sig;
@@ -224,7 +252,8 @@ class StorySession {
    * the Llm knows one for them).
    */
   async append(tokens, maxNew, cosigners = []) {
-    const [sig] = await this.llm.sendAll([() => [[this.llm.ix(8, Buffer.concat([u16(maxNew), ...tokens.map(u16)]), this.ownKeys())], cosigners]], "append", { resendMs: 30_000 });
+    const info = this.model.info;
+    const [sig] = await this.llm.sendAll([() => [[this.llm.ix(8, Buffer.concat([u16(maxNew), ...tokens.map((t) => tokenBuf(info, t))]), this.ownKeys())], cosigners]], "append", { resendMs: 30_000 });
     this.lastTx = sig;
     return sig;
   }
@@ -253,7 +282,8 @@ class StorySession {
     const n = body.readUInt32LE(H.nTokens);
     const off = this.model.info.tokens_offset;
     const tokens = new Array(n);
-    for (let i = 0; i < n; i++) tokens[i] = body.readUInt16LE(off + 2 * i);
+    if (tokenBytes(this.model.info) === 4) for (let i = 0; i < n; i++) tokens[i] = body.readUInt32LE(off + 4 * i);
+    else for (let i = 0; i < n; i++) tokens[i] = body.readUInt16LE(off + 2 * i);
     return {
       pos: body.readUInt32LE(H.pos),
       layer: body.readUInt32LE(H.layer),
@@ -274,9 +304,14 @@ class StorySession {
    *
    * A big model's Step is bounded by compute before bytes (one of its layers is over a
    * million units), so its plan counts that too, the way the program will: a unit after the
-   * first runs only with a quarter more compute left than the dearest unit so far took. The
+   * first runs only with a quarter more compute left than the dearest unit so far took, the
+   * program's own work around the unit included (BIG_UNIT_SPARE). The
    * plan keeps to what surely fits and the Step says how many units it runs, so the chain
    * does exactly what was planned.
+   *
+   * A position's first layer whose token isn't picked yet brings every block the token could
+   * be in. When those don't fit in one Step (Qwen3's vocabulary), there is no Step to plan:
+   * `at.wait` is set and null returned, and planning carries on once the pick has landed.
    */
   planStep(at, st) {
     const m = this.model;
@@ -294,9 +329,15 @@ class StorySession {
       const needParts = m.unitParts(layer, generating, tok).filter((i) => !parts.has(i));
       const needKv = layer < nLayers && !kv.has(Math.floor(layer / pl)) ? [Math.floor(layer / pl)] : [];
       const more = needParts.reduce((a, i) => a + m.partBytes[i], 0) + needKv.reduce((a, j) => a + KV_PART_HEADER + kvLens[j], 0);
-      if (bytes + more > m.maxLoad) break;
+      if (bytes + more > m.maxLoad) {
+        if (!units && layer === 0 && tok == null) {
+          at.wait = true;
+          return null;
+        }
+        break;
+      }
       if (m.big) {
-        const cu = m.unitCu(pos, layer, generating);
+        const cu = m.unitCu(pos, layer, generating) + BIG_UNIT_SPARE;
         if (units && cuLeft < Math.max(cu, dearest + Math.ceil(dearest / 4))) break;
         cuLeft -= cu;
         dearest = Math.max(dearest, cu);
@@ -305,7 +346,7 @@ class StorySession {
       needKv.forEach((j) => kv.add(j));
       bytes += more;
       units += 1;
-      if (layer < nLayers) {
+      if (layer < nLayers || (generating && layer + 1 < nLayers + m.classifierUnits)) {
         at.layer += 1;
         continue;
       }
@@ -398,19 +439,25 @@ class StorySession {
     };
     while (st.done === DONE.running) {
       if (Date.now() - t0 > timeoutMs) throw new Error("story: the turn timed out");
-      if (flight.length < this.model.window && !at.end) {
+      // Waiting for a pick (see planStep): it has landed once the session holds that token.
+      if (at.wait && st.tokens.length > at.pos) at.wait = false;
+      if (flight.length < this.model.window && !at.end && !at.wait) {
         if (Date.now() - blockhashAt > 1000) {
           ({ blockhash } = await conn.getLatestBlockhash("processed"));
           blockhashAt = Date.now();
         }
         const txs = [];
-        while (flight.length < this.model.window && !at.end) {
-          txs.push(this.stepTx(this.planStep(at, st), blockhash));
+        while (flight.length < this.model.window && !at.end && !at.wait) {
+          const t = this.planStep(at, st);
+          if (!t) break;
+          txs.push(this.stepTx(t, blockhash));
           flight.push({ pos: at.pos, layer: at.layer });
         }
-        const r = await this.sendBatch(txs).catch(() => ({ last: null }));
-        if (r.last) last = r.last;
-        sent += txs.length;
+        if (txs.length) {
+          const r = await this.sendBatch(txs).catch(() => ({ last: null }));
+          if (r.last) last = r.last;
+          sent += txs.length;
+        }
       }
       await sleep(POLL_MS);
       const prev = st;

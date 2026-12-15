@@ -46,7 +46,7 @@ pub fn cache_by_kind(session: &[u8], cfg: &Config, lay: &SessionLayout) -> Vec<u
 
 /// Starts a session the way StartSession does and runs the program's unit loop on it, with the
 /// kernel the Solana build uses: to the end, or for `units` units.
-pub fn replay(blob: &[u8], tag: &[u8; 32], max_seq: usize, prompt: &[u16], sampling: Sampling, units: Option<usize>) -> Result<Replay, String> {
+pub fn replay(blob: &[u8], tag: &[u8; 32], max_seq: usize, prompt: &[u32], sampling: Sampling, units: Option<usize>) -> Result<Replay, String> {
     let model = Model::parse(blob).map_err(|e| format!("the model's bytes don't parse: {e:?}"))?;
     let layout = SessionLayout::new(&model.cfg, max_seq).map_err(|e| format!("a session of {max_seq} positions doesn't fit this model: {e:?}"))?;
     let mut session = vec![0u8; layout.len];
@@ -60,6 +60,7 @@ pub fn replay(blob: &[u8], tag: &[u8; 32], max_seq: usize, prompt: &[u16], sampl
         match step(&model, &mut ss, &mut s, &mut Packed) {
             Step::Done => break,
             Step::Layer => trace.push('L'),
+            Step::Logits => trace.push('C'),
             Step::Prompt => trace.push('P'),
             Step::Token(t) => {
                 // What Step logs: the token's bytes, without their leading space right after BOS.

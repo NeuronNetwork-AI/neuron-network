@@ -13,19 +13,26 @@ pub struct Shape {
     pub n_kv_heads: usize,
     pub vocab: usize,
     pub seq_len: usize,
+    /// One attention head's width, or 0 for `dim / n_heads` (llama2.c's models, SmolLM2).
+    pub head_dim: usize,
 }
 
 impl Shape {
     pub fn head_size(&self) -> usize {
-        self.dim / self.n_heads
+        if self.head_dim == 0 { self.dim / self.n_heads } else { self.head_dim }
     }
     pub fn kv_dim(&self) -> usize {
         self.n_kv_heads * self.head_size()
     }
+    /// The queries' width: `dim` unless the heads are a width of their own.
+    pub fn q_dim(&self) -> usize {
+        self.n_heads * self.head_size()
+    }
 }
 
 /// Weights as in run.c. Matrices are (out, in) row-major: `y[i] = Σ_j w[i·in + j] · x[j]`.
-/// Hugging Face checkpoints load into the same struct (`super::hf`).
+/// Hugging Face checkpoints load into the same struct (`super::hf`). The query and output
+/// projections are `q_dim × dim` and `dim × q_dim`.
 pub struct Checkpoint {
     pub shape: Shape,
     pub token_embedding: Vec<f32>,
@@ -46,6 +53,12 @@ pub struct Checkpoint {
     pub bos: u32,
     /// The token that ends a text: `bos` again, or an instruction-tuned model's end of turn.
     pub eos: u32,
+    /// Qwen3: the gains of each head's query and key norm (`n_layers × head_size` each, in the
+    /// interleaved order of the rows they scale); empty for a model without them.
+    pub q_norm: Vec<f32>,
+    pub k_norm: Vec<f32>,
+    /// The RMSNorm epsilon: 1e-5 for llama2.c's models and SmolLM2, 1e-6 for Qwen.
+    pub eps: f64,
 }
 
 impl Checkpoint {
@@ -67,6 +80,7 @@ impl Checkpoint {
             n_kv_heads: dims[4] as usize,
             vocab: dims[5].unsigned_abs() as usize,
             seq_len: dims[6] as usize,
+            head_dim: 0,
         };
         if shape.dim % shape.n_heads != 0 || shape.n_heads % shape.n_kv_heads != 0 {
             return Err("heads don't divide dim".into());
@@ -99,6 +113,6 @@ impl Checkpoint {
         take(shape.seq_len * hs / 2)?; // freq_cis_real (unused: RoPE is recomputed)
         take(shape.seq_len * hs / 2)?; // freq_cis_imag
         let wcls = if shared { token_embedding.clone() } else { take(v * d)? };
-        Ok(Checkpoint { shape, token_embedding, rms_att, wq, wk, wv, wo, rms_ffn, w1, w2, w3, rms_final, wcls, rope_theta: 10000.0, bos: super::tokenizer::BOS, eos: super::tokenizer::BOS })
+        Ok(Checkpoint { shape, token_embedding, rms_att, wq, wk, wv, wo, rms_ffn, w1, w2, w3, rms_final, wcls, rope_theta: 10000.0, bos: super::tokenizer::BOS, eos: super::tokenizer::BOS, q_norm: Vec::new(), k_norm: Vec::new(), eps: 1e-5 })
     }
 }

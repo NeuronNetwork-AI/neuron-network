@@ -225,6 +225,13 @@ pub struct RollupConfig {
     /// `BIG_MODELS_MAX_LOADED_ACCOUNTS_BYTES`; and the classifier may be as big as a layer.
     /// `false`: the chain is exactly what it was before this existed.
     pub big_models: bool,
+    /// Room for wide models as well (Qwen3's shape), from genesis, on a chain with big models
+    /// only: the layer syscall runs layers whose heads aren't the model's width divided by its
+    /// heads, that normalize each head's query and key, or that use another norm epsilon
+    /// (`infer::LAYER_WIDE`), and `sol_infer_logits_i8` runs a classifier too big for one
+    /// transaction a piece at a time. `false`: the chain is exactly what it was before this
+    /// existed.
+    pub wide_models: bool,
 }
 
 /// Accounts transactions may not write-lock (sysvars, builtins, ...): Agave's active
@@ -427,7 +434,7 @@ impl Rollup {
             0,
             0,
             Arc::downgrade(&fork_graph),
-            Some(Arc::new(infer::runtime_environment(&feature_set, config.big_models))),
+            Some(Arc::new(infer::runtime_environment(&feature_set, config.big_models, config.wide_models))),
             None,
         );
         let mut rollup = Self {

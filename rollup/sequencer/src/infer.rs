@@ -31,11 +31,17 @@
 //! few bytes of such an account, and the classifier may be as big as a layer. A layer of a
 //! model of a billion parameters or more is bigger than any account Solana's loader will hand
 //! a program (10 MiB), and reading it where it is also saves copying it into the VM.
+//!
+//! On a chain with room for wide models as well (`RollupConfig::wide_models`, Qwen3's shape),
+//! the layer call also runs layers whose heads aren't the model's width divided by its heads,
+//! that normalize each head's query and key, or that use another norm epsilon
+//! (`LAYER_WIDE`), and `sol_infer_logits_i8` runs a classifier too big for one transaction a
+//! piece at a time, keeping the scores in the session until the last piece picks the token.
 
 use {
     agave_syscalls::create_program_runtime_environment_v1,
     neuron_llm_core::{
-        forward::{attend_head, classify_slices, layer_slices, ClassifyIn, Head, LayerIn, LayerKv, Scratch},
+        forward::{attend_head, classify_slices, layer_slices, logits_part_slices, ClassifyIn, Head, LayerIn, LayerKv, LogitsIn, Scratch},
         layout::{Config, Layout, MatView},
         matmul::Reference,
     },
@@ -55,6 +61,7 @@ pub const SOL_INFER_ATTN_I8: &str = "sol_infer_attn_i8";
 pub const SOL_INFER_CLASSIFY_I8: &str = "sol_infer_classify_i8";
 pub const SOL_INFER_LAYER_I8: &str = "sol_infer_layer_i8";
 pub const SOL_INFER_ACCOUNT_READ: &str = "sol_infer_account_read";
+pub const SOL_INFER_LOGITS_I8: &str = "sol_infer_logits_i8";
 
 /// Fixed cost per call (argument checks, memory translation).
 pub const INFER_BASE_CU: u64 = 100;
@@ -79,6 +86,9 @@ pub const LAYER_WEIGHTS_REF_LEN: u64 = 40;
 pub const MAX_CLASSIFY_MACS_BIG: u64 = 1 << 28;
 /// Most bytes one `sol_infer_account_read` copies (it is for headers, not for weights).
 pub const MAX_ACCOUNT_READ: u64 = 1024;
+/// `sol_infer_layer_i8` flag, on a chain with wide models: the struct goes on for
+/// `LAYER_ARGS_LEN_WIDE` bytes with the layer's head size, features and norm epsilon.
+pub const LAYER_WIDE: u32 = 2;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum InferError {
@@ -106,6 +116,8 @@ pub enum InferError {
     BadClassify { dim: u32, vocab: u32, min_p: u32, flags: u64 },
     #[error("sol_infer_layer: dim {dim}, hidden {hidden}, heads {heads}/{kv_heads}, position {pos} of {max_seq} (context {seq_len}): not a layer the Neuron LLM can run, or flags set")]
     BadLayer { dim: u32, hidden: u32, heads: u32, kv_heads: u32, seq_len: u32, pos: u32, max_seq: u32 },
+    #[error("sol_infer_logits: dim {dim}, vocab {vocab}, columns {col0}+{cols}, {n_blocks} blocks, min_p {min_p}, flags {flags:#x}: need 1 <= dim <= 4096, 2 <= vocab <= {max_vocab}, 1 <= blocks <= {max_blocks}, the columns inside the vocabulary, dim·columns <= {MAX_CLASSIFY_MACS_BIG}, min_p <= 65536, flags within {LOGITS_FLAGS:#x}", max_vocab = neuron_llm_core::layout::MAX_VOCAB, max_blocks = neuron_llm_core::layout::MAX_EMB_BLOCKS)]
+    BadLogits { dim: u32, vocab: u32, col0: u32, cols: u64, n_blocks: u32, min_p: u32, flags: u32 },
 }
 
 /// Validate dims; returns the number of multiply-adds. Exact for any u32 inputs
@@ -525,9 +537,10 @@ fn infer_classify(invoke_context: &mut InvokeContext, args_addr: u64, memory_map
             views.push(MatView { w, m, s: &[], k: dim as usize, n: cols as usize });
         }
 
-        let recent: Vec<u16> = if a.n_recent == 0 { vec![] } else { read_vm(memory_mapping, a.recent, a.n_recent as u64 * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+        let recent: Vec<u32> = if a.n_recent == 0 { vec![] } else { read_vm(memory_mapping, a.recent, a.n_recent as u64 * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]) as u32).collect() };
         let (d, v) = (dim as usize, vocab as usize);
-        let input = ClassifyIn { x: &x, rms: &rms, emb: &views, temp_q16: a.temp_q16, min_p_q16: a.min_p_q16, recent: &recent, repeat_q16: a.repeat_q16 };
+        // This call's models all use the norm epsilon 1e-5.
+        let input = ClassifyIn { x: &x, rms: &rms, eps: neuron_llm_core::fixed::EPS_Q32, emb: &views, temp_q16: a.temp_q16, min_p_q16: a.min_p_q16, recent: &recent, repeat_q16: a.repeat_q16 };
         let (mut xb, mut qa, mut acc) = (vec![0i32; d], vec![0i8; d], vec![0i32; v]);
         let token = classify_slices(&mut Reference, &input, &mut rng, &mut xb, &mut qa, &mut acc);
         // SAFETY: `map` checked that [out, out+4) and [rng, rng+8) are writable VM regions;
@@ -552,7 +565,11 @@ fn infer_classify(invoke_context: &mut InvokeContext, args_addr: u64, memory_map
 //   dim, hidden, n_heads, n_kv_heads, seq_len   u32
 //   attn_mult                                   i32
 //   pos, max_seq, flags, reserved               u32 (reserved 0; flags 0, or on a chain with
-//                                               big models LAYER_WEIGHTS_BY_ACCOUNT)
+//                                               big models LAYER_WEIGHTS_BY_ACCOUNT, and with
+//                                               wide models LAYER_WIDE)
+//   With LAYER_WIDE, 16 bytes more (120 in all):
+//   head_dim, features, eps_q32, reserved       u32 (head_dim 0: dim / n_heads; features
+//                                               QK_NORM or 0; eps_q32 0: 1e-5; reserved 0)
 //
 //   x     dim i32, the residual (read, and written back)
 //   w     the layer's region of the model blob (Layout::layer_stride bytes); with
@@ -565,6 +582,8 @@ fn infer_classify(invoke_context: &mut InvokeContext, args_addr: u64, memory_map
 // Of the cache, only position `pos`'s entries are written.
 
 pub const LAYER_ARGS_LEN: u64 = 104;
+/// With `LAYER_WIDE`, the struct goes on: head_dim, features, eps_q32, 0 (u32 each).
+pub const LAYER_ARGS_LEN_WIDE: u64 = 120;
 /// Per element of the residual and the feed-forward, the equivalent of this many multiply-adds
 /// for the norms, quantizing, RoPE and SiLU, charged at `MACS_PER_CU` with the matmuls.
 pub const LAYER_ELEMENT_MACS: u64 = 64;
@@ -584,6 +603,12 @@ pub struct LayerArgs {
     pub max_seq: u32,
     pub flags: u32,
     pub reserved: u32,
+    /// With `LAYER_WIDE`: the head size (0: dim / n_heads), the features
+    /// (`neuron_llm_core::layout::QK_NORM`), the norm epsilon in Q32 (0: 1e-5) and 0.
+    pub head_dim: u32,
+    pub features: u32,
+    pub eps_q32: u32,
+    pub wide_reserved: u32,
 }
 
 impl LayerArgs {
@@ -606,6 +631,10 @@ impl LayerArgs {
             max_seq: u32_at(92),
             flags: u32_at(96),
             reserved: u32_at(100),
+            head_dim: if b.len() >= 120 { u32_at(104) } else { 0 },
+            features: if b.len() >= 120 { u32_at(108) } else { 0 },
+            eps_q32: if b.len() >= 120 { u32_at(112) } else { 0 },
+            wide_reserved: if b.len() >= 120 { u32_at(116) } else { 0 },
         }
     }
 
@@ -617,6 +646,12 @@ impl LayerArgs {
     /// [`LayerArgs::config`] on a chain with or without big models: with them, the weights
     /// may be read from an account (`LAYER_WEIGHTS_BY_ACCOUNT`).
     pub fn config_on(&self, big_models: bool) -> Result<Config, InferError> {
+        self.config_with(big_models, false)
+    }
+
+    /// [`LayerArgs::config_on`], and with wide models a layer of their shape (`LAYER_WIDE`).
+    pub fn config_with(&self, big_models: bool, wide_models: bool) -> Result<Config, InferError> {
+        let wide = self.flags & LAYER_WIDE != 0;
         let cfg = Config {
             dim: self.dim as usize,
             hidden: self.hidden as usize,
@@ -629,9 +664,15 @@ impl LayerArgs {
             bos: 0,
             eos: 0,
             emb_block_cols: 0,
+            head_dim: if wide { self.head_dim } else { 0 },
+            features: if wide { self.features } else { 0 },
+            eps_q32: if wide { self.eps_q32 } else { 0 },
+            emb_blocks_per_unit: 0,
         };
-        let ok = (self.flags == 0 || (big_models && self.flags == LAYER_WEIGHTS_BY_ACCOUNT))
+        let allowed = if big_models { LAYER_WEIGHTS_BY_ACCOUNT } else { 0 } | if wide_models { LAYER_WIDE } else { 0 };
+        let ok = self.flags & !allowed == 0
             && self.reserved == 0
+            && self.wide_reserved == 0
             && cfg.validate().is_ok()
             && self.max_seq >= 1
             && self.max_seq <= self.seq_len
@@ -646,12 +687,19 @@ impl LayerArgs {
 }
 
 fn layer_macs(c: &Config) -> u64 {
-    (c.dim * (2 * c.dim + 2 * c.kv_dim()) + 3 * c.dim * c.hidden) as u64
+    (c.dim * (2 * c.q_dim() + 2 * c.kv_dim()) + 3 * c.dim * c.hidden) as u64
+}
+
+/// A layer of a wide model's shape (`LAYER_WIDE`): any of its fields set.
+fn is_wide(c: &Config) -> bool {
+    c.head_dim != 0 || c.features != 0 || c.eps_q32 != 0
 }
 
 pub fn layer_cost(c: &Config, pos: u32) -> u64 {
     let attention = c.n_heads as u64 * (pos as u64 + 1) * (2 * c.head_size() as u64 + ATTN_EXP_MACS);
-    INFER_BASE_CU + (layer_macs(c) + attention + (c.dim + c.hidden) as u64 * LAYER_ELEMENT_MACS).div_ceil(MACS_PER_CU)
+    // A wide layer's queries and keys get per-element work of their own (their norms, RoPE).
+    let elements = c.dim + c.hidden + if is_wide(c) { c.q_dim() + c.kv_dim() } else { 0 };
+    INFER_BASE_CU + (layer_macs(c) + attention + elements as u64 * LAYER_ELEMENT_MACS).div_ceil(MACS_PER_CU)
 }
 
 declare_builtin_function!(
@@ -666,7 +714,7 @@ declare_builtin_function!(
         _arg5: u64,
         memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_layer(invoke_context, args_addr, memory_mapping, false)
+        infer_layer(invoke_context, args_addr, memory_mapping, false, false)
     }
 );
 
@@ -683,7 +731,24 @@ declare_builtin_function!(
         _arg5: u64,
         memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_layer(invoke_context, args_addr, memory_mapping, true)
+        infer_layer(invoke_context, args_addr, memory_mapping, true, false)
+    }
+);
+
+declare_builtin_function!(
+    /// [`SyscallInferLayerI8Big`] on a chain with wide models as well: a layer may be of their
+    /// shape (`LAYER_WIDE`).
+    SyscallInferLayerI8Wide,
+    fn rust(
+        invoke_context: &mut InvokeContext,
+        args_addr: u64,
+        _arg2: u64,
+        _arg3: u64,
+        _arg4: u64,
+        _arg5: u64,
+        memory_mapping: &mut MemoryMapping,
+    ) -> Result<u64, SyscallError> {
+        infer_layer(invoke_context, args_addr, memory_mapping, true, true)
     }
 );
 
@@ -692,10 +757,13 @@ fn caller(invoke_context: &InvokeContext) -> Result<Pubkey, SyscallError> {
     Ok(*invoke_context.transaction_context.get_current_instruction_context()?.get_program_key()?)
 }
 
-fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mapping: &mut MemoryMapping, big_models: bool) -> Result<u64, SyscallError> {
+fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mapping: &mut MemoryMapping, big_models: bool, wide_models: bool) -> Result<u64, SyscallError> {
     {
-        let a = LayerArgs::parse(&read_vm(memory_mapping, args_addr, LAYER_ARGS_LEN)?);
-        let cfg = a.config_on(big_models)?;
+        let mut a = LayerArgs::parse(&read_vm(memory_mapping, args_addr, LAYER_ARGS_LEN)?);
+        if wide_models && a.flags & LAYER_WIDE != 0 {
+            a = LayerArgs::parse(&read_vm(memory_mapping, args_addr, LAYER_ARGS_LEN_WIDE)?);
+        }
+        let cfg = a.config_with(big_models, wide_models)?;
         // Charge before doing the work.
         invoke_context.consume_checked(layer_cost(&cfg, a.pos))?;
 
@@ -778,6 +846,211 @@ fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mappin
     }
 }
 
+// ---- sol_infer_logits_i8 -----------------------------------------------------------
+//
+// On a chain with wide models. Part of a position's classifier, for a model whose classifier is
+// more than one transaction's work (Qwen3's 151,936 tokens): the final norm and this piece's
+// columns of the classifier (`neuron_llm_core::forward::logits_part_slices`), whose scores are
+// written into the session at their columns; with LOGITS_FINISH, the last piece then picks the
+// token from all of them, as `sol_infer_classify_i8` would. Arguments are a 96-byte struct in
+// VM memory (all little-endian):
+//
+//   x, rms, table, logits, rng, out             six u64 VM addresses
+//   dim, vocab, col0, n_blocks                  u32
+//   temp_q16, min_p_q16, flags, eps_q32         u32
+//   recent                                      u64 VM address
+//   n_recent, repeat_q16                        u32
+//
+//   x  dim i32 (Q16)     rms  dim i32 (Q16)     eps_q32  the final norm's epsilon in Q32
+//   table   n_blocks entries of (weights u64, multipliers u64, columns u32, 0 u32): this
+//           piece's blocks, whose columns start at column col0
+//   logits  vocab i32, the session's scores (this piece's columns written; read whole to pick)
+//   rng     u64, the session's xorshift64* state (with LOGITS_FINISH: read, and written back
+//           advanced if it sampled)
+//   out     u32 (with LOGITS_FINISH, written: the token)
+//   recent  with LOGITS_REPEAT, n_recent u32 token ids for the repetition penalty
+//           (at most MAX_REPEAT_WINDOW), of strength repeat_q16
+
+pub const LOGITS_ARGS_LEN: u64 = 96;
+/// `sol_infer_logits_i8` flag: this is the last piece; pick the token.
+pub const LOGITS_FINISH: u32 = 1;
+/// `sol_infer_logits_i8` flag: the pick has a repetition penalty (`recent`, `repeat_q16`).
+pub const LOGITS_REPEAT: u32 = 2;
+const LOGITS_FLAGS: u32 = LOGITS_FINISH | LOGITS_REPEAT;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogitsArgs {
+    pub x: u64,
+    pub rms: u64,
+    pub table: u64,
+    pub logits: u64,
+    pub rng: u64,
+    pub out: u64,
+    pub dim: u32,
+    pub vocab: u32,
+    pub col0: u32,
+    pub n_blocks: u32,
+    pub temp_q16: u32,
+    pub min_p_q16: u32,
+    pub flags: u32,
+    pub eps_q32: u32,
+    pub recent: u64,
+    pub n_recent: u32,
+    pub repeat_q16: u32,
+}
+
+impl LogitsArgs {
+    pub fn parse(b: &[u8]) -> LogitsArgs {
+        let u64_at = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+        let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        LogitsArgs {
+            x: u64_at(0),
+            rms: u64_at(8),
+            table: u64_at(16),
+            logits: u64_at(24),
+            rng: u64_at(32),
+            out: u64_at(40),
+            dim: u32_at(48),
+            vocab: u32_at(52),
+            col0: u32_at(56),
+            n_blocks: u32_at(60),
+            temp_q16: u32_at(64),
+            min_p_q16: u32_at(68),
+            flags: u32_at(72),
+            eps_q32: u32_at(76),
+            recent: u64_at(80),
+            n_recent: u32_at(88),
+            repeat_q16: u32_at(92),
+        }
+    }
+
+    /// The arguments' own limits, then those of the piece's `cols` columns.
+    pub fn check(&self, cols: u64) -> Result<(), InferError> {
+        let ok = self.flags & !LOGITS_FLAGS == 0
+            && (self.flags & LOGITS_REPEAT == 0 || self.n_recent as usize <= neuron_llm_core::forward::MAX_REPEAT_WINDOW)
+            && (1..=neuron_llm_core::layout::MAX_EMB_BLOCKS as u32).contains(&self.n_blocks)
+            && (1..=MAX_CLASSIFY_DIM).contains(&self.dim)
+            && (2..=neuron_llm_core::layout::MAX_VOCAB as u32).contains(&self.vocab)
+            && cols >= 1
+            && self.col0 as u64 + cols <= self.vocab as u64
+            && self.dim as u64 * cols <= MAX_CLASSIFY_MACS_BIG
+            && self.min_p_q16 <= 1 << 16;
+        if ok {
+            Ok(())
+        } else {
+            Err(InferError::BadLogits { dim: self.dim, vocab: self.vocab, col0: self.col0, cols, n_blocks: self.n_blocks, min_p: self.min_p_q16, flags: self.flags })
+        }
+    }
+
+    fn finish(&self) -> bool {
+        self.flags & LOGITS_FINISH != 0
+    }
+    fn n_recent(&self) -> u32 {
+        if self.finish() && self.flags & LOGITS_REPEAT != 0 {
+            self.n_recent
+        } else {
+            0
+        }
+    }
+}
+
+/// A piece of `cols` columns; with the pick, a pass over the whole vocabulary as well (and the
+/// repetition penalty's, `repeat_cost`).
+pub fn logits_cost(dim: u32, vocab: u32, cols: u64, finish: bool, n_recent: u32) -> u64 {
+    let pick = if finish { vocab as u64 * CLASSIFY_TOKEN_MACS } else { 0 };
+    INFER_BASE_CU + (dim as u64 * cols + cols * CLASSIFY_TOKEN_MACS + pick).div_ceil(MACS_PER_CU) + if finish { repeat_cost(vocab, n_recent) } else { 0 }
+}
+
+declare_builtin_function!(
+    /// Part of a position's classifier, and with the last part the token pick; see the argument
+    /// layout above.
+    SyscallInferLogitsI8,
+    fn rust(
+        invoke_context: &mut InvokeContext,
+        args_addr: u64,
+        _arg2: u64,
+        _arg3: u64,
+        _arg4: u64,
+        _arg5: u64,
+        memory_mapping: &mut MemoryMapping,
+    ) -> Result<u64, SyscallError> {
+        let a = LogitsArgs::parse(&read_vm(memory_mapping, args_addr, LOGITS_ARGS_LEN)?);
+        if a.n_blocks as usize > neuron_llm_core::layout::MAX_EMB_BLOCKS || a.n_blocks == 0 {
+            return Err(InferError::BadLogits { dim: a.dim, vocab: a.vocab, col0: a.col0, cols: 0, n_blocks: a.n_blocks, min_p: a.min_p_q16, flags: a.flags }.into());
+        }
+        // The table first (at most MAX_EMB_BLOCKS entries, covered by the base cost): the
+        // piece's size is the sum of its blocks' columns.
+        let blocks: Vec<(u64, u64, u64)> = read_vm(memory_mapping, a.table, a.n_blocks as u64 * 24)?
+            .chunks_exact(24)
+            .map(|e| (u64::from_le_bytes(e[0..8].try_into().unwrap()), u64::from_le_bytes(e[8..16].try_into().unwrap()), u32::from_le_bytes(e[16..20].try_into().unwrap()) as u64))
+            .collect();
+        let cols: u64 = blocks.iter().map(|b| b.2).sum();
+        a.check(cols)?;
+        if blocks.iter().any(|b| b.2 == 0) {
+            return Err(InferError::BadLogits { dim: a.dim, vocab: a.vocab, col0: a.col0, cols, n_blocks: a.n_blocks, min_p: a.min_p_q16, flags: a.flags }.into());
+        }
+        // Charge before doing the work.
+        invoke_context.consume_checked(logits_cost(a.dim, a.vocab, cols, a.finish(), a.n_recent()))?;
+
+        let (dim, vocab) = (a.dim as u64, a.vocab as u64);
+        // Map everything written first: a call whose outputs aren't writable fails here.
+        let logits_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.logits, vocab * 4))?;
+        let outs = if a.finish() {
+            Some((Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.out, 4))?, Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.rng, 8))?))
+        } else {
+            None
+        };
+        // The small inputs and the scores are copied out; the classifier's blocks are read in
+        // place. Nothing is written until the work is done, so overlapping buffers can't change it.
+        let x: Vec<i32> = read_vm(memory_mapping, a.x, dim * 4)?.chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+        let rms = read_vm(memory_mapping, a.rms, dim * 4)?;
+        let mut rng = if a.finish() { u64::from_le_bytes(read_vm(memory_mapping, a.rng, 8)?.try_into().unwrap()) } else { 0 };
+        // SAFETY: `map` checked that [logits, logits + vocab·4) is writable VM memory and
+        // returned its host address; the VM doesn't run during the syscall. This is a copy.
+        let mut logits = unsafe { std::slice::from_raw_parts(logits_host as *const u8, (vocab * 4) as usize) }.to_vec();
+        let recent: Vec<u32> = if a.n_recent() == 0 { vec![] } else { read_vm(memory_mapping, a.recent, a.n_recent() as u64 * 4)?.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect() };
+        let token = {
+            let mut views = Vec::with_capacity(blocks.len());
+            for &(w_a, m_a, n) in &blocks {
+                let w_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, w_a, dim * n))?;
+                let m_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, m_a, n * 4))?;
+                // SAFETY: `map` checked that both ranges are readable VM regions and returned
+                // their host addresses; the VM doesn't run while the syscall does, and nothing
+                // writes VM memory until these borrows end with this block.
+                let (w, m) = unsafe { (std::slice::from_raw_parts(w_host as *const i8, (dim * n) as usize), std::slice::from_raw_parts(m_host as *const u8, (n * 4) as usize)) };
+                views.push(MatView { w, m, s: &[], k: dim as usize, n: n as usize });
+            }
+            let input = LogitsIn {
+                x: &x,
+                rms: &rms,
+                eps: a.eps_q32 as u64,
+                emb: &views,
+                col0: a.col0 as usize,
+                finish: a.finish(),
+                temp_q16: a.temp_q16,
+                min_p_q16: a.min_p_q16,
+                recent: &recent,
+                repeat_q16: a.repeat_q16,
+            };
+            let d = dim as usize;
+            let (mut xb, mut qa) = (vec![0i32; d], vec![0i8; d]);
+            let mut acc = vec![0i32; if a.finish() { vocab as usize } else { cols as usize }];
+            logits_part_slices(&mut Reference, &input, &mut logits, &mut rng, &mut xb, &mut qa, &mut acc)
+        };
+        // SAFETY: the host ranges were checked writable above; the borrows of VM memory have
+        // ended, and each write stays inside its mapped range.
+        unsafe {
+            let (from, len) = (a.col0 as usize * 4, cols as usize * 4);
+            std::ptr::copy_nonoverlapping(logits[from..from + len].as_ptr(), (logits_host as *mut u8).add(from), len);
+            if let (Some((out_host, rng_host)), Some(t)) = (outs, token) {
+                std::slice::from_raw_parts_mut(out_host as *mut u8, 4).copy_from_slice(&t.to_le_bytes());
+                std::slice::from_raw_parts_mut(rng_host as *mut u8, 8).copy_from_slice(&rng.to_le_bytes());
+            }
+        }
+        Ok(0)
+    }
+);
+
 // ---- sol_infer_account_read --------------------------------------------------------
 //
 // On a chain with big models. A program's own accounts reach it as copies in VM memory, and
@@ -839,8 +1112,10 @@ declare_builtin_function!(
 );
 
 /// The standard Solana syscall set for this feature set, plus Neuron's `sol_infer` syscalls:
-/// with `big_models`, the ones a chain with room for big models has (see the module docs).
-pub fn runtime_environment(feature_set: &SVMFeatureSet, big_models: bool) -> BuiltinProgram<InvokeContext<'static>> {
+/// with `big_models`, the ones a chain with room for big models has, and with `wide_models`
+/// (only with `big_models`) those of a chain with room for wide models too (see the module docs).
+pub fn runtime_environment(feature_set: &SVMFeatureSet, big_models: bool, wide_models: bool) -> BuiltinProgram<InvokeContext<'static>> {
+    assert!(big_models || !wide_models, "wide models need big models");
     let budget = SVMTransactionExecutionBudget::new_with_defaults(feature_set.raise_cpi_nesting_limit_to_8);
     let mut env = create_program_runtime_environment_v1(feature_set, &budget, false, false)
         .expect("standard syscalls register");
@@ -851,8 +1126,15 @@ pub fn runtime_environment(feature_set: &SVMFeatureSet, big_models: bool) -> Bui
     if big_models {
         env.register_function(SOL_INFER_CLASSIFY_I8, SyscallInferClassifyI8Big::vm)
             .expect("sol_infer_classify_i8 registers");
-        env.register_function(SOL_INFER_LAYER_I8, SyscallInferLayerI8Big::vm)
-            .expect("sol_infer_layer_i8 registers");
+        if wide_models {
+            env.register_function(SOL_INFER_LAYER_I8, SyscallInferLayerI8Wide::vm)
+                .expect("sol_infer_layer_i8 registers");
+            env.register_function(SOL_INFER_LOGITS_I8, SyscallInferLogitsI8::vm)
+                .expect("sol_infer_logits_i8 registers");
+        } else {
+            env.register_function(SOL_INFER_LAYER_I8, SyscallInferLayerI8Big::vm)
+                .expect("sol_infer_layer_i8 registers");
+        }
         env.register_function(SOL_INFER_ACCOUNT_READ, SyscallInferAccountRead::vm)
             .expect("sol_infer_account_read registers");
     } else {
@@ -969,7 +1251,7 @@ mod tests {
 
     #[test]
     fn layer_args_are_checked() {
-        let ok = LayerArgs { ptr: [0; 8], dim: 960, hidden: 2560, n_heads: 15, n_kv_heads: 5, seq_len: 2048, attn_mult: 33_000, pos: 10, max_seq: 1024, flags: 0, reserved: 0 };
+        let ok = LayerArgs { ptr: [0; 8], dim: 960, hidden: 2560, n_heads: 15, n_kv_heads: 5, seq_len: 2048, attn_mult: 33_000, pos: 10, max_seq: 1024, flags: 0, reserved: 0, head_dim: 0, features: 0, eps_q32: 0, wide_reserved: 0 };
         assert!(ok.config().is_ok());
         for bad in [
             LayerArgs { pos: 1024, ..ok },
@@ -977,6 +1259,7 @@ mod tests {
             LayerArgs { n_heads: 7, ..ok },
             LayerArgs { dim: 0, ..ok },
             LayerArgs { flags: 1, ..ok },
+            LayerArgs { flags: LAYER_WIDE, head_dim: 64, ..ok },
             LayerArgs { reserved: 1, ..ok },
             LayerArgs { hidden: 0, ..ok },
             LayerArgs { n_kv_heads: 4, ..ok },
@@ -986,8 +1269,109 @@ mod tests {
     }
 
     #[test]
+    fn wide_layer_args_need_wide_models() {
+        use neuron_llm_core::layout::QK_NORM;
+        // Qwen3-1.7B's layer: 16 heads of 128, a norm on each head's query and key, eps 1e-6.
+        let wide = LayerArgs {
+            ptr: [0; 8],
+            dim: 2048,
+            hidden: 6144,
+            n_heads: 16,
+            n_kv_heads: 8,
+            seq_len: 2048,
+            attn_mult: 33_000,
+            pos: 0,
+            max_seq: 2048,
+            flags: LAYER_WIDE | LAYER_WEIGHTS_BY_ACCOUNT,
+            reserved: 0,
+            head_dim: 128,
+            features: QK_NORM,
+            eps_q32: 4295,
+            wide_reserved: 0,
+        };
+        let cfg = wide.config_with(true, true).unwrap();
+        assert_eq!((cfg.head_size(), cfg.q_dim(), cfg.qk_norm(), cfg.eps()), (128, 2048, true, 4295));
+        assert!(wide.config_on(true).is_err(), "a chain without wide models refuses the flag");
+        assert!(wide.config_with(false, true).is_err(), "weights by account need big models");
+        for bad in [
+            LayerArgs { wide_reserved: 1, ..wide },
+            LayerArgs { features: 2, ..wide },
+            LayerArgs { head_dim: 256, ..wide },
+            LayerArgs { head_dim: 127, ..wide },
+            LayerArgs { flags: 4 | LAYER_WIDE, ..wide },
+        ] {
+            assert!(bad.config_with(true, true).is_err(), "{bad:?}");
+        }
+        // Without the flag the wide fields aren't read: the same layer as an old one.
+        let plain = LayerArgs { flags: LAYER_WEIGHTS_BY_ACCOUNT, ..wide }.config_with(true, true).unwrap();
+        assert_eq!((plain.head_dim, plain.features, plain.eps_q32), (0, 0, 0));
+        // Its queries' and keys' norms and RoPE are charged on top.
+        assert_eq!(layer_cost(&cfg, 0) - layer_cost(&plain, 0), ((2048 + 1024) * LAYER_ELEMENT_MACS).div_ceil(MACS_PER_CU));
+        // Heads that aren't dim / n_heads: Qwen3-0.6B's 16 heads of 128 on a width of 1,024.
+        let narrow = LayerArgs { dim: 1024, hidden: 3072, ..wide }.config_with(true, true).unwrap();
+        assert_eq!((narrow.head_size(), narrow.q_dim()), (128, 2048));
+        assert!(LayerArgs { dim: 1024, hidden: 3072, head_dim: 0, ..wide }.config_with(true, true).unwrap().head_size() == 64);
+    }
+
+    #[test]
+    fn logits_args_are_checked() {
+        let ok = LogitsArgs {
+            x: 1,
+            rms: 2,
+            table: 3,
+            logits: 4,
+            rng: 5,
+            out: 6,
+            dim: 2048,
+            vocab: 151_936,
+            col0: 50_960,
+            n_blocks: 10,
+            temp_q16: 0,
+            min_p_q16: 0,
+            flags: LOGITS_FINISH | LOGITS_REPEAT,
+            eps_q32: 4295,
+            recent: 7,
+            n_recent: 64,
+            repeat_q16: 72_090,
+        };
+        assert!(ok.check(50_960).is_ok());
+        for (bad, cols) in [
+            (LogitsArgs { flags: 4, ..ok }, 50_960),
+            (LogitsArgs { col0: 101_000, ..ok }, 50_960),
+            (LogitsArgs { vocab: 300_000, ..ok }, 50_960),
+            (LogitsArgs { vocab: 1, ..ok }, 50_960),
+            (LogitsArgs { n_blocks: 0, ..ok }, 50_960),
+            (LogitsArgs { n_blocks: 65, ..ok }, 50_960),
+            (LogitsArgs { dim: 0, ..ok }, 50_960),
+            (LogitsArgs { dim: 4097, ..ok }, 50_960),
+            (LogitsArgs { min_p_q16: 65_537, ..ok }, 50_960),
+            (LogitsArgs { n_recent: 257, ..ok }, 50_960),
+            (ok, 0),
+            (LogitsArgs { col0: 0, ..ok }, 140_000),
+        ] {
+            assert!(bad.check(cols).is_err(), "{bad:?} with {cols} columns");
+        }
+        // The recent tokens only count with the repetition flag.
+        assert!(LogitsArgs { n_recent: 257, flags: LOGITS_FINISH, ..ok }.check(50_960).is_ok());
+        let words = [2048u32, 151_936, 50_960, 10, 0, 0, 3, 4295];
+        let bytes: Vec<u8> = [1u64, 2, 3, 4, 5, 6].iter().flat_map(|v| v.to_le_bytes()).chain(words.iter().flat_map(|v| v.to_le_bytes())).chain(7u64.to_le_bytes()).chain([64u32, 72_090].iter().flat_map(|v| v.to_le_bytes())).collect();
+        assert_eq!(bytes.len() as u64, LOGITS_ARGS_LEN);
+        assert_eq!(LogitsArgs::parse(&bytes), ok);
+    }
+
+    #[test]
+    fn logits_cost_covers_a_piece_and_the_pick() {
+        // A third of Qwen3-1.7B's classifier: 2,048 × 50,960 multiply-adds, about 1.64M CU.
+        let piece = logits_cost(2048, 151_936, 50_960, false, 0);
+        assert_eq!(piece, INFER_BASE_CU + (2048 * 50_960 + 50_960 * 16u64).div_ceil(64));
+        assert!(piece < 3_000_000 - 150_000, "a piece fits in a Step on a chain with big models");
+        // The last piece also passes over the whole vocabulary to pick, and the penalty's tokens.
+        assert_eq!(logits_cost(2048, 151_936, 50_960, true, 256), INFER_BASE_CU + (2048 * 50_960 + 50_960 * 16 + 151_936 * 16u64).div_ceil(64) + repeat_cost(151_936, 256));
+    }
+
+    #[test]
     fn layer_cost_grows_with_position() {
-        let cfg = LayerArgs { ptr: [0; 8], dim: 960, hidden: 2560, n_heads: 15, n_kv_heads: 5, seq_len: 2048, attn_mult: 33_000, pos: 0, max_seq: 1024, flags: 0, reserved: 0 }.config().unwrap();
+        let cfg = LayerArgs { ptr: [0; 8], dim: 960, hidden: 2560, n_heads: 15, n_kv_heads: 5, seq_len: 2048, attn_mult: 33_000, pos: 0, max_seq: 1024, flags: 0, reserved: 0, head_dim: 0, features: 0, eps_q32: 0, wide_reserved: 0 }.config().unwrap();
         // SmolLM2-360M: ~9.8M multiply-adds a layer, about 155K CU, plus attention per position.
         assert!((150_000..170_000).contains(&layer_cost(&cfg, 0)));
         assert!(layer_cost(&cfg, 1000) > layer_cost(&cfg, 0) + 30_000);

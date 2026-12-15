@@ -166,10 +166,10 @@ async function main() {
   // Always a new chain, also when it is kept across the restart of --pq-upgrade.
   fs.rmSync(work, { recursive: true, force: true });
   const start = (postQuantumKeys) =>
-    startLocalNode({ work, programSo: path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so"), blockTimeMs: 50, models: [{ path: info.blob, address }], keep: PQ_UPGRADE, postQuantumKeys, bigModels: info.big_models });
+    startLocalNode({ work, programSo: path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so"), blockTimeMs: 50, models: [{ path: info.blob, address }], keep: PQ_UPGRADE, postQuantumKeys, bigModels: info.big_models, wideModels: !!info.wide_models });
   const t0 = Date.now();
   let node = await start(PQ && !PQ_UPGRADE);
-  console.log(`node up in ${((Date.now() - t0) / 1000).toFixed(1)} s at ${node.url}${info.big_models ? ", a chain with room for big models" : ""}${node.postQuantumFrom === null ? "" : ", with post-quantum keys from genesis"}`);
+  console.log(`node up in ${((Date.now() - t0) / 1000).toFixed(1)} s at ${node.url}${info.big_models ? `, a chain with room for big${info.wide_models ? " and wide" : ""} models` : ""}${node.postQuantumFrom === null ? "" : ", with post-quantum keys from genesis"}`);
   const enc = new Encoder(MODEL);
   try {
     const stepPayer = STEPPER ? Keypair.generate() : null;
@@ -194,7 +194,9 @@ async function main() {
     if (PQ && !PQ_UPGRADE) await takeKeys();
     if (stepPayer) console.log(`Steps are paid by ${stepPayer.publicKey.toBase58()}, funded with ${(await llm.fundStepPayer()) / 1e9} SOL`);
     let model = await ChatModel.at(info, node.program, address);
-    const first = [info.bos, ...(await enc.encode(`system\n${script.system}<|im_end|>\n<|im_start|>user\n${script.turns[0]}<|im_end|>\n<|im_start|>assistant\n`))];
+    // The model's chat format (`neuron-llm chat-info`): what follows BOS, and how a reply opens.
+    const [open, replyOpen] = [info.chat_first ?? "system\n", info.chat_reply ?? ""];
+    const first = [info.bos, ...(await enc.encode(`${open}${script.system}<|im_end|>\n<|im_start|>user\n${script.turns[0]}<|im_end|>\n<|im_start|>assistant\n${replyOpen}`))];
     let story = await StorySession.create(llm, model, { prompt: first, maxNew: MAX_NEW, sampling: { temp: script.temp, minP: script.min_p, seed: script.seed, repeat: script.repeat, repeatWindow: script.repeat_window }, cosigners });
     turnsSigned += cosigners.length;
     const onChain = [];
@@ -216,7 +218,7 @@ async function main() {
         await takeKeys();
       }
       if (i > 0) {
-        await story.append(await enc.encode(`<|im_end|>\n<|im_start|>user\n${script.turns[i]}<|im_end|>\n<|im_start|>assistant\n`), MAX_NEW, cosigners);
+        await story.append(await enc.encode(`<|im_end|>\n<|im_start|>user\n${script.turns[i]}<|im_end|>\n<|im_start|>assistant\n${replyOpen}`), MAX_NEW, cosigners);
         turnsSigned += cosigners.length;
         appends++;
       }
@@ -232,7 +234,8 @@ async function main() {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "story-check-")), "script.json");
     fs.writeFileSync(file, JSON.stringify(script));
     const host = execFileSync(CLI, ["chat", "--hf", MODEL, "--ctx", String(info.seq_len), "--script", file], { maxBuffer: 64 << 20 }).toString();
-    const replies = host.split("\n").filter((l) => l.startsWith("reply: ")).map((l) => l.slice(7).replace(/( \[cut at the limit\])?\s+\(\d+ tokens in .*$/, "").trim());
+    // A reply may run over several lines: it ends where the host reports its timing.
+    const replies = [...host.matchAll(/^reply: ([\s\S]*?)( \[cut at the limit\])?\s+\(\d+ tokens in [^\n]*$/gm)].map((m) => m[1].trim());
     const same = replies.length === onChain.length && replies.every((r, i) => r === onChain[i]);
     // The host converts the model as it runs; the chain holds the file converted earlier. If
     // the converter (or the model's balance file) changed in between, they are two models.

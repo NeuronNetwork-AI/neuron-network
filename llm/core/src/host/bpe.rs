@@ -1,10 +1,16 @@
-//! Byte-level BPE, GPT-2 style: the tokenizer of SmolLM2 and many Hugging Face models,
+//! Byte-level BPE, GPT-2 style: the tokenizer of SmolLM2, Qwen3 and many Hugging Face models,
 //! loaded from `tokenizer.json`.
 //!
-//! Encoding splits the text into pieces (each digit alone, then GPT-2's pattern:
-//! contractions, words, numbers, punctuation runs and spaces, a single space joining the piece
-//! after it), turns each piece's bytes into printable characters (GPT-2's byte table), and
-//! applies the merges in rank order. Every byte is in the vocabulary, so nothing is unknown.
+//! Encoding splits the text into pieces, turns each piece's bytes into printable characters
+//! (GPT-2's byte table), and applies the merges in rank order. Every byte is in the
+//! vocabulary, so nothing is unknown. Two ways of splitting are known, read from the file's
+//! `pre_tokenizer`:
+//! - SmolLM2's: each digit alone, then GPT-2's pattern (contractions, words, numbers,
+//!   punctuation runs and spaces, a single space joining the piece after it).
+//! - Qwen's: one regular expression (see [`QWEN_PATTERN`]): a word may take one symbol or
+//!   space in front of it, each digit stands alone, and line breaks end the piece before them.
+//!   Qwen also asks for Unicode NFC first; text is taken as already NFC (what keyboards and
+//!   browsers send, and both test texts are).
 
 use super::tokenizer::TextTokenizer;
 use serde_json::Value;
@@ -17,6 +23,7 @@ pub struct Bpe {
     pieces: Vec<Vec<u8>>,
     byte_char: [char; 256],
     bos: u32,
+    split: Split,
     /// Added tokens (`<|im_start|>` and the like) by their text, longest first: in text to
     /// encode they're one token each, never split.
     specials: Vec<(String, u32)>,
@@ -41,6 +48,46 @@ fn bytes_to_unicode() -> [char; 256] {
     table
 }
 
+/// How text is cut into pieces before the merges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Split {
+    /// Each digit alone, then GPT-2's pattern (SmolLM2).
+    Gpt2Digits,
+    /// Qwen's pattern.
+    Qwen,
+}
+
+/// Qwen2's and Qwen3's pre-tokenizer pattern, as `tokenizer.json` spells it.
+pub const QWEN_PATTERN: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
+
+/// The split `tokenizer.json` asks for, or an error for one this file doesn't implement.
+fn split_of(t: &Value) -> Result<Split, String> {
+    match t["normalizer"].as_object().and_then(|n| n.get("type")).and_then(Value::as_str) {
+        None | Some("NFC") => {}
+        Some(other) => return Err(format!("tokenizer.json: normalizer {other} isn't supported")),
+    }
+    let pre = &t["pre_tokenizer"];
+    let steps: Vec<&Value> = match pre["type"].as_str() {
+        Some("Sequence") => pre["pretokenizers"].as_array().map(|a| a.iter().collect()).unwrap_or_default(),
+        _ => std::vec![pre],
+    };
+    let kind = |v: &Value| v["type"].as_str().unwrap_or("").to_string();
+    let kinds: Vec<String> = steps.iter().map(|v| kind(v)).collect();
+    if kinds == ["Digits", "ByteLevel"] && steps[0]["individual_digits"] == Value::Bool(true) && steps[1]["use_regex"] != Value::Bool(false) {
+        return Ok(Split::Gpt2Digits);
+    }
+    if kinds == ["Split", "ByteLevel"]
+        && steps[0]["pattern"]["Regex"].as_str() == Some(QWEN_PATTERN)
+        && steps[0]["behavior"].as_str() == Some("Isolated")
+        && steps[0]["invert"] != Value::Bool(true)
+        && steps[1]["use_regex"] == Value::Bool(false)
+        && steps[1]["add_prefix_space"] != Value::Bool(true)
+    {
+        return Ok(Split::Qwen);
+    }
+    Err(format!("tokenizer.json: pre-tokenizer {kinds:?} isn't supported"))
+}
+
 impl Bpe {
     /// `tokenizer.json` with `bos` as the start token (from the model's config).
     pub fn parse(json: &[u8], bos: u32) -> Result<Bpe, String> {
@@ -49,6 +96,7 @@ impl Bpe {
         if model["type"].as_str() != Some("BPE") {
             return Err("tokenizer.json: not a BPE model".into());
         }
+        let split = split_of(&t)?;
         let byte_char = bytes_to_unicode();
         let char_byte: HashMap<char, u8> = byte_char.iter().enumerate().map(|(b, &c)| (c, b as u8)).collect();
         let mut vocab: HashMap<String, u32> = HashMap::new();
@@ -85,11 +133,19 @@ impl Bpe {
                 None => s.chars().map(|c| char_byte.get(&c).copied().unwrap_or(b'?')).collect(),
             };
         }
-        Ok(Bpe { vocab, ranks, pieces, byte_char, bos, specials, cache: Mutex::new(HashMap::new()) })
+        Ok(Bpe { vocab, ranks, pieces, byte_char, bos, split, specials, cache: Mutex::new(HashMap::new()) })
     }
 
     pub fn vocab_size(&self) -> usize {
         self.pieces.len()
+    }
+
+    /// The text's pieces, the way this tokenizer cuts them.
+    pub fn pieces_of<'a>(&self, text: &'a str) -> Vec<&'a str> {
+        match self.split {
+            Split::Gpt2Digits => split(text),
+            Split::Qwen => qwen_split(text),
+        }
     }
 
     /// One piece's tokens: its bytes as characters, merged in rank order.
@@ -191,6 +247,107 @@ fn gpt2_split<'a>(s: &'a str, out: &mut Vec<&'a str>) {
     }
 }
 
+/// A Unicode class as sorted ranges, read from regex-syntax's tables.
+struct Class(Vec<(char, char)>);
+
+impl Class {
+    fn of(pattern: &str) -> Class {
+        use regex_syntax::hir::{Class as C, HirKind};
+        let hir = regex_syntax::parse(pattern).expect("class");
+        match hir.kind() {
+            HirKind::Class(C::Unicode(u)) => Class(u.ranges().iter().map(|r| (r.start(), r.end())).collect()),
+            _ => panic!("not a Unicode class: {pattern}"),
+        }
+    }
+    fn has(&self, c: char) -> bool {
+        self.0.binary_search_by(|&(a, b)| if b < c { std::cmp::Ordering::Less } else if a > c { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }).is_ok()
+    }
+}
+
+/// Letters (`\p{L}`), numbers (`\p{N}`) and white space (`\s`), exactly as the pattern means them.
+struct Classes {
+    letter: Class,
+    number: Class,
+    space: Class,
+}
+
+fn classes() -> &'static Classes {
+    static C: std::sync::OnceLock<Classes> = std::sync::OnceLock::new();
+    C.get_or_init(|| Classes { letter: Class::of(r"\p{L}"), number: Class::of(r"\p{N}"), space: Class::of(r"\s") })
+}
+
+/// The text's pieces under [`QWEN_PATTERN`], matched leftmost-first like the regular
+/// expression: at each place the first alternative that matches takes its piece.
+pub fn qwen_split(s: &str) -> Vec<&str> {
+    let k = classes();
+    let cs: Vec<(usize, char)> = s.char_indices().collect();
+    let at = |i: usize| if i < cs.len() { cs[i].0 } else { s.len() };
+    let letter = |c: char| if c.is_ascii() { c.is_ascii_alphabetic() } else { k.letter.has(c) };
+    let number = |c: char| if c.is_ascii() { c.is_ascii_digit() } else { k.number.has(c) };
+    let space = |c: char| if c.is_ascii() { matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r') } else { k.space.has(c) };
+    let newline = |c: char| c == '\r' || c == '\n';
+    let other = |c: char| !space(c) && !letter(c) && !number(c);
+    let run = |mut i: usize, f: &dyn Fn(char) -> bool| {
+        while i < cs.len() && f(cs[i].1) {
+            i += 1;
+        }
+        i
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i].1;
+        let next = cs.get(i + 1).map(|x| x.1);
+        let end = 'm: {
+            // (?i:'s|'t|'re|'ve|'m|'ll|'d)
+            if c == '\'' {
+                let rest = &s[at(i + 1)..];
+                for x in ["s", "t", "re", "ve", "m", "ll", "d"] {
+                    if rest.len() >= x.len() && rest.is_char_boundary(x.len()) && rest[..x.len()].eq_ignore_ascii_case(x) {
+                        break 'm i + 1 + x.len();
+                    }
+                }
+            }
+            // [^\r\n\p{L}\p{N}]?\p{L}+
+            if !newline(c) && !letter(c) && !number(c) && next.is_some_and(letter) {
+                break 'm run(i + 1, &letter);
+            }
+            if letter(c) {
+                break 'm run(i, &letter);
+            }
+            // \p{N}
+            if number(c) {
+                break 'm i + 1;
+            }
+            // ` ?[^\s\p{L}\p{N}]+[\r\n]*`
+            if c == ' ' && next.is_some_and(other) {
+                break 'm run(run(i + 1, &other), &newline);
+            }
+            if other(c) {
+                break 'm run(run(i, &other), &newline);
+            }
+            // White space from here on.
+            let j = run(i, &space);
+            // \s*[\r\n]+: up to the run's last line break.
+            if let Some(last) = (i..j).rev().find(|&x| newline(cs[x].1)) {
+                break 'm last + 1;
+            }
+            // \s+(?!\S): the run, less its last character when something follows.
+            if j == cs.len() {
+                break 'm j;
+            }
+            if j - i > 1 {
+                break 'm j - 1;
+            }
+            // \s+
+            j
+        };
+        out.push(&s[at(i)..at(end)]);
+        i = end;
+    }
+    out
+}
+
 impl TextTokenizer for Bpe {
     fn encode(&self, text: &str, bos: bool) -> Vec<u32> {
         let mut ids = if bos { std::vec![self.bos] } else { Vec::new() };
@@ -201,7 +358,7 @@ impl TextTokenizer for Bpe {
             let (plain, after) = match next {
                 Some((at, len, id)) => {
                     let (plain, tail) = rest.split_at(at);
-                    for piece in split(plain) {
+                    for piece in self.pieces_of(plain) {
                         ids.extend(self.encode_piece(piece));
                     }
                     ids.push(id);
@@ -210,7 +367,7 @@ impl TextTokenizer for Bpe {
                 None => (Some(rest), ""),
             };
             if let Some(p) = plain {
-                for piece in split(p) {
+                for piece in self.pieces_of(p) {
                     ids.extend(self.encode_piece(piece));
                 }
             }
@@ -236,6 +393,20 @@ mod tests {
         assert_eq!(split("in 2024!"), ["in", " ", "2", "0", "2", "4", "!"]);
         assert_eq!(split("end.  "), ["end", ".", "  "]);
         assert_eq!(split(" \"Hi\""), [" \"", "Hi", "\""]);
+    }
+
+    #[test]
+    fn splits_like_qwen() {
+        assert_eq!(qwen_split("Hello world"), ["Hello", " world"]);
+        assert_eq!(qwen_split("I'm here, ok?"), ["I", "'m", " here", ",", " ok", "?"]);
+        assert_eq!(qwen_split("a  b"), ["a", " ", " b"]);
+        assert_eq!(qwen_split("x\nY"), ["x", "\n", "Y"]);
+        assert_eq!(qwen_split("in 2024!"), ["in", " ", "2", "0", "2", "4", "!"]);
+        assert_eq!(qwen_split("end.  "), ["end", ".", "  "]);
+        assert_eq!(qwen_split(" \"Hi\""), [" \"", "Hi", "\""]);
+        assert_eq!(qwen_split("a.\n\n  b"), ["a", ".\n\n", " ", " b"]);
+        assert_eq!(qwen_split("x \n\n y"), ["x", " \n\n", " y"]);
+        assert_eq!(qwen_split("IT'S"), ["IT", "'S"]);
     }
 
     #[test]

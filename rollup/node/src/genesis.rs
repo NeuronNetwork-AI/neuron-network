@@ -82,6 +82,10 @@ pub struct Upgrades {
     /// what the genesis state may hold, so a chain has it from genesis or not at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub big_models: Option<u64>,
+    /// Room for wide models (`neuron_sequencer::RollupConfig::wide_models`), with big models
+    /// only. Always 0, like big models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide_models: Option<u64>,
 }
 
 impl Upgrades {
@@ -91,11 +95,11 @@ impl Upgrades {
 
     /// What a new chain starts with: everything asked for, from genesis.
     fn from_genesis(config: UpgradesConfig) -> Upgrades {
-        Upgrades { post_quantum_keys: config.post_quantum_keys.then_some(0), big_models: config.big_models.then_some(0) }
+        Upgrades { post_quantum_keys: config.post_quantum_keys.then_some(0), big_models: config.big_models.then_some(0), wide_models: config.wide_models.then_some(0) }
     }
 
     fn rollup_config(&self) -> RollupConfig {
-        RollupConfig { post_quantum_activation_slot: self.post_quantum_keys, big_models: self.big_models.is_some() }
+        RollupConfig { post_quantum_activation_slot: self.post_quantum_keys, big_models: self.big_models.is_some(), wide_models: self.wide_models.is_some() }
     }
 }
 
@@ -164,6 +168,12 @@ impl Genesis {
         if let Some(slot) = genesis.upgrades.big_models.filter(|&slot| slot != 0) {
             bail!("{} says big models start at slot {slot}: a chain has them from genesis (slot 0) or not at all", path.display());
         }
+        if let Some(slot) = genesis.upgrades.wide_models.filter(|&slot| slot != 0) {
+            bail!("{} says wide models start at slot {slot}: a chain has them from genesis (slot 0) or not at all", path.display());
+        }
+        if genesis.upgrades.wide_models.is_some() && genesis.upgrades.big_models.is_none() {
+            bail!("{} has wide models without big models: wide models need both", path.display());
+        }
         if genesis.version != genesis.version_for_upgrades() {
             bail!(
                 "{} says version {} but {}: the file was edited, or written by something else",
@@ -199,6 +209,9 @@ impl Genesis {
 
     /// Resolve `config`, copy program ELFs into the data dir and write `genesis.json`.
     pub fn create(data_dir: &Path, config: &GenesisConfig, upgrades: UpgradesConfig) -> Result<Genesis> {
+        if upgrades.wide_models && !upgrades.big_models {
+            bail!("[upgrades] wide_models needs big_models = true as well");
+        }
         let blocks = crate::store::blocks_path(data_dir);
         if blocks.exists() {
             bail!(
@@ -263,6 +276,9 @@ impl Genesis {
             }
             let blob = std::fs::read(&m.path).with_context(|| format!("reading model {}", m.path.display()))?;
             let parts = neuron_sequencer::models::part_lens(&blob, upgrades.big_models).map_err(|e| anyhow::anyhow!("model {}: {e}", m.path.display()))?;
+            if neuron_sequencer::models::needs_wide_models(&blob) && !upgrades.wide_models {
+                bail!("model {}: a model of Qwen3's shape needs a chain with wide models: [upgrades] big_models = true and wide_models = true", m.path.display());
+            }
             std::fs::create_dir_all(data_dir.join(MODELS_DIR))?;
             let file = format!("{MODELS_DIR}/{address}.nllm");
             write_synced(&data_dir.join(&file), &blob)?;

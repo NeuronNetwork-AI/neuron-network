@@ -49,6 +49,17 @@ pub trait MatMul {
     {
         crate::forward::classify_slices(self, c, rng, xb, qa, acc)
     }
+
+    /// A unit of a classifier that keeps its logits in the session (see
+    /// [`crate::forward::logits_part_slices`]). The default runs the core code with this
+    /// kernel's matmuls; a kernel may run it natively instead (the rollup's
+    /// `sol_infer_logits_i8`), as long as `logits`, the token and `rng` come out the same.
+    fn logits_part(&mut self, c: &crate::forward::LogitsIn, logits: &mut [u8], rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> Option<u32>
+    where
+        Self: Sized,
+    {
+        crate::forward::logits_part_slices(self, c, logits, rng, xb, qa, acc)
+    }
 }
 
 /// Plain i-t-j loop, identical to `rollup/sequencer/src/infer.rs`.

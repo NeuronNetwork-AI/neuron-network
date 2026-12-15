@@ -287,6 +287,15 @@ impl Node {
             ),
             None => {}
         }
+        match chain.genesis.upgrades.wide_models {
+            Some(_) => info!("wide models: part of this chain from genesis"),
+            None if options.upgrades.wide_models => bail!(
+                "this chain was created without room for wide models, and only a new chain can have it. Start a new \
+                 data dir with [upgrades] big_models = true and wide_models = true, or take it out of the config to \
+                 carry this chain on"
+            ),
+            None => {}
+        }
         let tip = Tip { slot: chain.slot(), blockhash: chain.tip().blockhash, state_root: chain.tip().state_root };
         let (events, _) = broadcast::channel(1024);
         Ok(Node {

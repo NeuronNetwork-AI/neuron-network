@@ -12,13 +12,13 @@ pub struct FloatModel<'a> {
     value_cache: Vec<f32>,
 }
 
-fn rmsnorm(o: &mut [f32], x: &[f32], w: &[f32]) {
+fn rmsnorm(o: &mut [f32], x: &[f32], w: &[f32], eps: f32) {
     let mut ss = 0.0f32;
     for &v in x {
         ss += v * v;
     }
     ss /= x.len() as f32;
-    ss += 1e-5;
+    ss += eps;
     ss = 1.0 / ss.sqrt();
     for j in 0..x.len() {
         o[j] = w[j] * (ss * x[j]);
@@ -74,28 +74,44 @@ impl<'a> FloatModel<'a> {
     pub fn forward_seeing(&mut self, token: u32, pos: usize, see: &mut dyn FnMut(usize, usize, &[f32])) -> Vec<f32> {
         let w = self.ck;
         let p = w.shape;
-        let (dim, hidden, hs, kv_dim) = (p.dim, p.hidden, p.head_size(), p.kv_dim());
+        let (dim, hidden, hs, kv_dim, q_dim) = (p.dim, p.hidden, p.head_size(), p.kv_dim(), p.q_dim());
+        let eps = w.eps as f32;
         let kv_mul = p.n_heads / p.n_kv_heads;
         let mut x = w.token_embedding[token as usize * dim..(token as usize + 1) * dim].to_vec();
-        let (mut xb, mut xb2) = (std::vec![0.0f32; dim], std::vec![0.0f32; dim]);
+        // xb holds the attention's output too (q_dim wide).
+        let (mut xb, mut xb2) = (std::vec![0.0f32; dim.max(q_dim)], std::vec![0.0f32; dim]);
         let (mut hb, mut hb2) = (std::vec![0.0f32; hidden], std::vec![0.0f32; hidden]);
-        let mut q = std::vec![0.0f32; dim];
+        let mut q = std::vec![0.0f32; q_dim];
+        let mut tmp = std::vec![0.0f32; hs];
         assert!(pos < self.positions, "position {pos} is past the {} this model was made for", self.positions);
         let mut att = std::vec![0.0f32; self.positions];
 
         for l in 0..p.n_layers {
-            rmsnorm(&mut xb, &x, &w.rms_att[l * dim..(l + 1) * dim]);
-            see(l, 0, &xb);
+            rmsnorm(&mut xb[..dim], &x, &w.rms_att[l * dim..(l + 1) * dim], eps);
+            see(l, 0, &xb[..dim]);
             let loff = l * self.positions * kv_dim;
             let kpos = loff + pos * kv_dim;
-            matmul(&mut q, &xb, &w.wq[l * dim * dim..], dim, dim);
+            matmul(&mut q, &xb[..dim], &w.wq[l * dim * q_dim..], dim, q_dim);
             {
                 let (k, v) = (&mut self.key_cache[kpos..kpos + kv_dim], &mut self.value_cache[kpos..kpos + kv_dim]);
-                matmul(k, &xb, &w.wk[l * dim * kv_dim..], dim, kv_dim);
-                matmul(v, &xb, &w.wv[l * dim * kv_dim..], dim, kv_dim);
+                matmul(k, &xb[..dim], &w.wk[l * dim * kv_dim..], dim, kv_dim);
+                matmul(v, &xb[..dim], &w.wv[l * dim * kv_dim..], dim, kv_dim);
+            }
+            // Qwen3: each head's query and key RMS-normalized before RoPE.
+            if !w.q_norm.is_empty() {
+                let (qn, kn) = (&w.q_norm[l * hs..(l + 1) * hs], &w.k_norm[l * hs..(l + 1) * hs]);
+                for h in 0..p.n_heads {
+                    tmp.copy_from_slice(&q[h * hs..(h + 1) * hs]);
+                    rmsnorm(&mut q[h * hs..(h + 1) * hs], &tmp, qn, eps);
+                }
+                for h in 0..p.n_kv_heads {
+                    let k = &mut self.key_cache[kpos + h * hs..kpos + (h + 1) * hs];
+                    tmp.copy_from_slice(k);
+                    rmsnorm(k, &tmp, kn, eps);
+                }
             }
             let mut i = 0;
-            while i < dim {
+            while i < q_dim {
                 let head_dim = i % hs;
                 let freq = 1.0f32 / (w.rope_theta as f32).powf(head_dim as f32 / hs as f32);
                 let val = pos as f32 * freq;
@@ -130,27 +146,27 @@ impl<'a> FloatModel<'a> {
                     }
                 }
             }
-            matmul(&mut xb2, &xb, &w.wo[l * dim * dim..], dim, dim);
+            matmul(&mut xb2, &xb[..q_dim], &w.wo[l * dim * q_dim..], q_dim, dim);
             for i in 0..dim {
                 x[i] += xb2[i];
             }
-            rmsnorm(&mut xb, &x, &w.rms_ffn[l * dim..(l + 1) * dim]);
-            see(l, 1, &xb);
-            matmul(&mut hb, &xb, &w.w1[l * dim * hidden..], dim, hidden);
-            matmul(&mut hb2, &xb, &w.w3[l * dim * hidden..], dim, hidden);
+            rmsnorm(&mut xb[..dim], &x, &w.rms_ffn[l * dim..(l + 1) * dim], eps);
+            see(l, 1, &xb[..dim]);
+            matmul(&mut hb, &xb[..dim], &w.w1[l * dim * hidden..], dim, hidden);
+            matmul(&mut hb2, &xb[..dim], &w.w3[l * dim * hidden..], dim, hidden);
             for i in 0..hidden {
                 let mut val = hb[i];
                 val *= 1.0 / (1.0 + (-val).exp());
                 val *= hb2[i];
                 hb[i] = val;
             }
-            matmul(&mut xb, &hb, &w.w2[l * dim * hidden..], hidden, dim);
+            matmul(&mut xb[..dim], &hb, &w.w2[l * dim * hidden..], hidden, dim);
             for i in 0..dim {
                 x[i] += xb[i];
             }
         }
         let xc = x.clone();
-        rmsnorm(&mut x, &xc, &w.rms_final);
+        rmsnorm(&mut x, &xc, &w.rms_final, eps);
         let mut logits = std::vec![0.0f32; p.vocab];
         matmul(&mut logits, &x, &w.wcls, dim, p.vocab);
         logits

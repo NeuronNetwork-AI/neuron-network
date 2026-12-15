@@ -23,6 +23,7 @@ const bpb = (m) => (m ? `**${m.int_bits_per_byte.toFixed(3)}** (${m.float_bits_p
 const rows = cards.map((c) => `| ${c.model} | ${size(c.params)} | ${num(c.config.vocab)} | ${num(c.blob_bytes)} | ${bpb(c.held_out)} | ${bpb(c.general)} | ${pct(c.stories.ended_on_their_own)} | ${(c.stories.repeated_4grams * 100).toFixed(1)}% | ${Math.round(c.stories.avg_words)} |`);
 const g = cards.find((c) => c.general)?.general;
 const balanced = cards.filter((c) => c.balance_sha256).map((c) => c.model);
+const qwen = cards.filter((c) => c.model.startsWith("qwen3")).map((c) => c.model);
 
 const samples = cards
   .map((c) => `### ${c.model}\n\n${c.samples.slice(0, 2).map((x) => `> ${x.text.replace(/\n+/g, "\n>\n> ")}`).join("\n\n")}`)
@@ -48,9 +49,9 @@ English shows what a model knows beyond them.
 
 - **Held-out stories:** the first ${num(h.stories)} stories of at most ${h.max_chars} characters in ${h.source} (${num(h.bytes)} bytes).
 ${g ? `- **General English:** the first ${num(g.texts)} paragraphs of at most ${g.max_chars} characters of WikiText-2's test split (Wikipedia articles, CC BY-SA; ${num(g.bytes)} bytes). Large models may have seen Wikipedia in training, so this compares breadth more than it measures memorization-free skill.` : ""}
-- **Stories it writes:** ${s.prompts} fixed prompts × ${s.seeds} seeds, at the live terminal's settings (temperature ${s.temp}, min-p ${s.min_p}), up to ${s.max_tokens} tokens. A story that ends on its own chose to finish; the rest ran out of room. Repeated 4-word runs is the share of a story's four-word sequences that already appeared earlier in it. Words per story is capped by that room, and a smaller vocabulary fits fewer words into it, so compare it within a vocabulary size.
+- **Stories it writes:** ${s.prompts} fixed prompts × ${s.seeds} seeds, at the live terminal's settings (temperature ${s.temp}, min-p ${s.min_p}), up to ${s.max_tokens} tokens. Every model gets the opening as bare text to carry on, without a chat template. A story that ends on its own chose to finish; the rest ran out of room. Repeated 4-word runs is the share of a story's four-word sequences that already appeared earlier in it. Words per story is capped by that room, and a smaller vocabulary fits fewer words into it, so compare it within a vocabulary size.
 - **Fingerprints:** each model's converted on-chain blob, as uploaded: ${cards.map((c) => `${c.model} \`${c.blob_sha256.slice(0, 16)}…\``).join(", ")}.
-${balanced.length ? `- **Balanced:** ${balanced.join(", ")} ${balanced.length > 1 ? "are" : "is"} rescaled before conversion with the file of the same name in [llm/balance](../balance), so that rounding to 8 bits costs less ([how](../README.md#balancing)). In float it is the same model, bit for bit.\n` : ""}
+${balanced.length ? `- **Balanced:** ${balanced.join(", ")} ${balanced.length > 1 ? "are" : "is"} rescaled before conversion with the file of the same name in [llm/balance](../balance), so that rounding to 8 bits costs less ([how](../README.md#balancing)). In float it is the same model, bit for bit.\n` : ""}${qwen.length ? `- **Qwen3:** ${qwen.join(", ")} ${qwen.length > 1 ? "were" : "was"} trained to chat and to reason, not to tell stories. Given a story's opening as bare text, ${qwen.length > 1 ? "they often turn" : "it often turns"} it into a maths problem or a quiz and ${qwen.length > 1 ? "start" : "starts"} to solve it ("To solve this problem…"), so the three story columns say little about how ${qwen.length > 1 ? "they chat" : "it chats"}. Bits per byte measure the same thing for every model.\n` : ""}
 ## Samples (prompt, seed 1)
 
 ${samples}

@@ -337,7 +337,7 @@ function compareSteps(steps, run) {
     const lines = run.pieces.slice(piece, piece + picked).flatMap(linesFor);
     unit += ran.length;
     piece += picked;
-    pos += [...ran].filter((c) => c !== "L").length;
+    pos += [...ran].filter((c) => c !== "L" && c !== "C").length;
     if (s.tokens !== picked) why.push(`it wrote ${s.tokens} word pieces, and this machine writes ${picked}`);
     if (s.lines.length !== lines.length || s.lines.some((l, i) => l !== lines[i])) why.push(`it logged ${JSON.stringify(s.lines)}, and this machine writes ${JSON.stringify(lines)}`);
     if (s.pos !== pos) why.push(`it left the story at position ${s.pos}, and this machine is at ${pos}`);

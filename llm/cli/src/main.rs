@@ -217,11 +217,11 @@ fn measure(file: &str, n: usize, max_chars: usize, blob: &[u8], ck: &Checkpoint,
     let text = String::from_utf8_lossy(&read(&weights(file))).into_owned();
     let texts: Vec<&str> = text.split("<|endoftext|>").map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= max_chars).take(n).collect();
     assert_eq!(texts.len(), n, "not enough held-out texts in {file}");
-    let toks: Vec<Vec<u16>> = texts.iter().map(|s| tok.encode(s, true).into_iter().map(|t| t as u16).collect()).collect();
+    let toks: Vec<Vec<u32>> = texts.iter().map(|s| tok.encode(s, true)).collect();
     if let Some(t) = toks.iter().find(|t| t.len() >= model.cfg.seq_len) {
         panic!("a text in {file} is {} tokens, past this model's context of {}; lower the character limit", t.len(), model.cfg.seq_len);
     }
-    let bytes: usize = toks.iter().map(|t| decode(&model, t[0] as u32, &t[1..].iter().map(|&x| x as u32).collect::<Vec<_>>()).len()).sum();
+    let bytes: usize = toks.iter().map(|t| decode(&model, t[0], &t[1..]).len()).sum();
     let tokens: usize = toks.iter().map(|t| t.len() - 1).sum();
     let t0 = Instant::now();
     let int_total: f64 = par_map(&toks, |t| if native { int_bits(blob, t, &mut Reference) } else { int_bits(blob, t, &mut Packed) }).iter().sum();
@@ -247,8 +247,8 @@ fn eval(a: &Args, name: &str, ck_sha256: &str, balance_sha256: Option<&str>, ck:
     let blob = convert(ck, tok);
     let model = Model::parse(&blob).unwrap();
     let cfg = model.cfg;
-    let (s, kv) = (ck.shape, ck.shape.kv_dim());
-    let params = s.vocab * s.dim + s.n_layers * (2 * s.dim + 2 * s.dim * s.dim + 2 * s.dim * kv + 3 * s.dim * s.hidden) + s.dim;
+    let (s, kv, q) = (ck.shape, ck.shape.kv_dim(), ck.shape.q_dim());
+    let params = s.vocab * s.dim + s.n_layers * (2 * s.dim + 2 * s.dim * q + 2 * s.dim * kv + 3 * s.dim * s.hidden) + s.dim + ck.q_norm.len() + ck.k_norm.len();
 
     // Held-out text: the first N stories of TinyStories' official validation split that are at
     // most --max-chars long, so the same stories fit every model's context. With --general FILE
@@ -264,9 +264,8 @@ fn eval(a: &Args, name: &str, ck_sha256: &str, balance_sha256: Option<&str>, ck:
     let t0 = Instant::now();
     let written = par_map(&runs, |&(p, seed)| {
         let prompt = tok.encode(EVAL_PROMPTS[p], true);
-        let p16: Vec<u16> = prompt.iter().map(|&t| t as u16).collect();
         let sampling = Sampling { temp_q16: (EVAL_TEMP * 65536.0).round() as u32, min_p_q16: (EVAL_MIN_P * 65536.0).round() as u32, seed };
-        let run = if native { generate_int(&blob, &p16, max_seq, sampling, &mut Reference) } else { generate_int(&blob, &p16, max_seq, sampling, &mut Packed) };
+        let run = if native { generate_int(&blob, &prompt, max_seq, sampling, &mut Reference) } else { generate_int(&blob, &prompt, max_seq, sampling, &mut Packed) };
         let story = format!("{}{}", EVAL_PROMPTS[p], String::from_utf8_lossy(&decode(&model, *prompt.last().unwrap(), &run.tokens)));
         (p, seed, story, run.done == DONE_EOS)
     });
@@ -329,9 +328,21 @@ fn eval(a: &Args, name: &str, ck_sha256: &str, balance_sha256: Option<&str>, ck:
     println!("  wrote {}", out.display());
 }
 
+/// How a chat model's turns are written (ChatML, which SmolLM2-Instruct and Qwen3 both use): what
+/// follows the start token in a session's first turn, and what opens each of the model's
+/// replies. SmolLM2's start token is `<|im_start|>` itself; Qwen's is `<|endoftext|>`, and its
+/// turns open with `<|im_start|>`. Qwen3 thinks before it answers unless its reply opens with an
+/// empty thought, which is what its chat template writes when thinking is off
+/// (`enable_thinking=False`): the story's lines are short and every word costs compute.
+fn chat_format(dir: &str, bos_piece: &[u8]) -> (String, String) {
+    let first = if bos_piece == b"<|im_start|>" { "system\n" } else { "<|im_start|>system\n" };
+    let thinks = std::fs::read_to_string(weights(dir).join("tokenizer_config.json")).map_or(false, |t| t.contains("enable_thinking"));
+    (first.into(), if thinks { "<think>\n\n</think>\n\n".into() } else { String::new() })
+}
+
 /// `chat --script FILE.json`: `{"system": "...", "turns": ["...", ...], "max_new": 48, "temp": 0.7,
 /// "min_p": 0.1, "seed": 1, "repeat": 1.1, "repeat_window": 64}` (no "repeat": no penalty). The system message and first user turn start one session (in the
-/// ChatML format SmolLM2-Instruct uses); every later turn is appended to it, so only new tokens
+/// ChatML format: see `chat_format`); every later turn is appended to it, so only new tokens
 /// are computed, exactly as a story session runs on chain. Prints each reply and its timing.
 fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
     use neuron_llm_core::{
@@ -351,8 +362,9 @@ fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
     let max_seq = cfg.seq_len;
     let lay = SessionLayout::new(&cfg, max_seq).unwrap();
     let mut buf = vec![0u8; lay.len];
-    let ids = |s: &str, bos: bool| -> Vec<u16> { tok.encode(s, bos).into_iter().map(|t| t as u16).collect() };
-    let first = ids(&format!("system\n{}<|im_end|>\n<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n", text("system"), turns[0]), true);
+    let ids = |s: &str, bos: bool| -> Vec<u32> { tok.encode(s, bos) };
+    let (open, reply) = chat_format(a.get("--hf").unwrap_or_default(), model.piece(cfg.bos));
+    let first = ids(&format!("{open}{}<|im_end|>\n<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n{reply}", text("system"), turns[0]), true);
     let shape = SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: (num("repeat", 0.0) * 65536.0).round() as u32, repeat_window: num("repeat_window", 64.0) as usize };
     let mut ss = Session::init_with(cfg, &mut buf, shape, &first, sampling, &[0; 32]).expect("the first turn fits");
     let (ni, nb) = Scratch::sizes(&cfg, max_seq);
@@ -364,7 +376,7 @@ fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
     println!("system: {}", text("system"));
     for (i, turn) in turns.iter().enumerate() {
         if i > 0 {
-            ss.append(&ids(&format!("<|im_end|>\n<|im_start|>user\n{turn}<|im_end|>\n<|im_start|>assistant\n"), false), max_new).expect("room for the turn");
+            ss.append(&ids(&format!("<|im_end|>\n<|im_start|>user\n{turn}<|im_end|>\n<|im_start|>assistant\n{reply}"), false), max_new).expect("room for the turn");
         }
         let (t0, at) = (Instant::now(), ss.pos());
         let mut out = vec![];
@@ -376,7 +388,9 @@ fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
                 _ => {}
             }
         }
-        let reply: String = out.iter().map(|&t| String::from_utf8_lossy(&tok.decoded_piece(t)).into_owned()).collect();
+        // Decoded as one text: a character may be split across tokens.
+        let bytes: Vec<u8> = out.iter().flat_map(|&t| tok.decoded_piece(t)).collect();
+        let reply = String::from_utf8_lossy(&bytes).into_owned();
         let why = if ss.done() == DONE_EOS { "" } else { " [cut at the limit]" };
         println!("user: {turn}\nreply: {}{why}   ({} tokens in {:.1} s, {} positions in the session)", reply.trim(), out.len(), t0.elapsed().as_secs_f64(), ss.pos() + 1);
         let _ = at;
@@ -436,7 +450,17 @@ fn chat_info(a: &Args) {
     let list = |v: &[usize]| v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
     let layer_parts: Vec<String> = (0..cfg.n_layers).map(|l| format!("[{}]", list(&parts_for(lay.unit_regions(&cfg, l, true, cfg.vocab as u32 - 1).into_iter().take(2).collect())))).collect();
     let emb_parts: Vec<usize> = (0..lay.n_emb).map(|b| part_of(lay.emb_block(b).w)).collect();
-    let classifier = parts_for(lay.unit_regions(&cfg, cfg.n_layers, true, 0));
+    // The classifier: one unit, or for a big vocabulary several (each a share of its blocks; the
+    // last also reads the vocabulary), and all of them together.
+    let unit_parts: Vec<Vec<usize>> = (0..cfg.classifier_units()).map(|u| parts_for(lay.unit_regions(&cfg, cfg.n_layers + u, true, 0))).collect();
+    let mut classifier: Vec<usize> = unit_parts.concat();
+    classifier.sort_unstable();
+    classifier.dedup();
+    let unit_parts: Vec<String> = unit_parts.iter().map(|v| format!("[{}]", list(v))).collect();
+    let unit_cols: Vec<usize> = (0..cfg.classifier_units()).map(|u| cfg.classifier_blocks(u)).map(|r| (r.end * lay.emb_cols).min(cfg.vocab) - r.start * lay.emb_cols).collect();
+    // The chat format's opening (after BOS) and what a reply starts with (`chat_format`).
+    let (chat_first, chat_reply) = chat_format(dir, model.piece(cfg.bos));
+    let json = |s: &str| serde_json::to_string(s).unwrap();
     let max_seq: usize = a.num("--max-seq", cfg.seq_len);
     let sl = SessionLayout::new(&cfg, max_seq).expect("--max-seq fits the model's context");
     // Layers per cache part: as asked, or fewer when that many don't fit one account (a cache
@@ -448,7 +472,7 @@ fn chat_info(a: &Args) {
     // Each token's bytes (some are part of a multi-byte character), to decode a session.
     let vocab: Vec<String> = (0..cfg.vocab as u32).map(|t| format!("[{}]", list(&model.piece(t).iter().map(|&b| b as usize).collect::<Vec<_>>()))).collect();
     println!(
-        "{{\"name\":\"{}\",\"kind\":\"chat\",\"blob\":\"{}\",\"blob_len\":{},\"sha256\":\"{}\",\"parts\":[{}],\"fingerprint\":\"{}\",\"bos\":{},\"eos\":{},\"n_layers\":{},\"dim\":{},\"hidden\":{},\"n_heads\":{},\"n_kv_heads\":{},\"vocab\":{},\"seq_len\":{},\"emb_cols\":{},\"layer_parts\":[{}],\"emb_parts\":[{}],\"classifier_parts\":[{}],\"big_models\":{big_models},\"in_place_parts\":[{}],\"max_seq\":{max_seq},\"part_layers\":{part_layers},\"head_len\":{},\"kv_parts\":[{}],\"tokens_offset\":{},\"vocab\":[{}]}}",
+        "{{\"name\":\"{}\",\"kind\":\"chat\",\"blob\":\"{}\",\"blob_len\":{},\"sha256\":\"{}\",\"parts\":[{}],\"fingerprint\":\"{}\",\"bos\":{},\"eos\":{},\"n_layers\":{},\"dim\":{},\"hidden\":{},\"n_heads\":{},\"n_kv_heads\":{},\"vocab\":{},\"seq_len\":{},\"emb_cols\":{},\"layer_parts\":[{}],\"emb_parts\":[{}],\"classifier_parts\":[{}],\"classifier_unit_parts\":[{}],\"classifier_unit_cols\":[{}],\"logits_in_session\":{},\"wide_layers\":{},\"token_bytes\":{},\"head_size\":{},\"q_dim\":{},\"qk_norm\":{},\"wide_models\":{},\"chat_first\":{},\"chat_reply\":{},\"big_models\":{big_models},\"in_place_parts\":[{}],\"max_seq\":{max_seq},\"part_layers\":{part_layers},\"head_len\":{},\"kv_parts\":[{}],\"tokens_offset\":{},\"vocab\":[{}]}}",
         dir.trim_end_matches('/'),
         path.display(),
         blob.len(),
@@ -468,6 +492,17 @@ fn chat_info(a: &Args) {
         layer_parts.join(","),
         list(&emb_parts),
         list(&classifier),
+        unit_parts.join(","),
+        list(&unit_cols),
+        cfg.logits_in_session(),
+        cfg.head_dim != 0 || cfg.features != 0 || cfg.eps_q32 != 0,
+        cfg.token_bytes(),
+        cfg.head_size(),
+        cfg.q_dim(),
+        cfg.qk_norm(),
+        cfg.head_dim != 0 || cfg.features != 0 || cfg.eps_q32 != 0 || cfg.emb_blocks_per_unit != 0 || cfg.vocab > u16::MAX as usize,
+        json(&chat_first),
+        json(&chat_reply),
         list(&in_place),
         sl.head_len(part_layers),
         list(&kv),
@@ -564,7 +599,7 @@ fn main() {
             let text = String::from_utf8_lossy(&read(&weights("TinyStories-valid.txt"))).into_owned();
             let texts: Vec<&str> = text.split("<|endoftext|>").map(str::trim).filter(|s| !s.is_empty() && s.chars().count() <= max_chars).skip(skip).take(n).collect();
             assert_eq!(texts.len(), n, "not enough texts in TinyStories-valid.txt");
-            let toks: Vec<Vec<u16>> = texts.iter().map(|s| tok_dyn.encode(s, true).into_iter().map(|t| t as u16).collect()).collect();
+            let toks: Vec<Vec<u32>> = texts.iter().map(|s| tok_dyn.encode(s, true)).collect();
             assert!(toks.iter().all(|t| t.len() <= ck.shape.seq_len), "a text is past this model's context; lower --max-chars");
             let t0 = Instant::now();
             let seen = par_map(&toks, |t| balance::observe(&ck, t));
@@ -586,7 +621,6 @@ fn main() {
         "int" | "compare" => {
             let blob = convert(&ck, tok_dyn);
             let model = Model::parse(&blob).unwrap();
-            let p16: Vec<u16> = prompt.iter().map(|&t| t as u16).collect();
             let sampling = Sampling {
                 temp_q16: (a.num::<f64>("--temp", 0.0) * 65536.0).round() as u32,
                 min_p_q16: (a.num::<f64>("--min-p", 0.0) * 65536.0).round() as u32,
@@ -594,8 +628,8 @@ fn main() {
             };
             let t0 = Instant::now();
             let run = match a.get("--kernel").unwrap_or("ref") {
-                "packed" => generate_int(&blob, &p16, steps, sampling, &mut Packed),
-                _ => generate_int(&blob, &p16, steps, sampling, &mut Reference),
+                "packed" => generate_int(&blob, &prompt, steps, sampling, &mut Packed),
+                _ => generate_int(&blob, &prompt, steps, sampling, &mut Reference),
             };
             let dt = t0.elapsed();
             let last = *prompt.last().unwrap();
@@ -616,8 +650,7 @@ fn main() {
             // The generated tokens as a JSON array of strings (for the site's replay).
             let blob = convert(&ck, tok_dyn);
             let model = Model::parse(&blob).unwrap();
-            let p16: Vec<u16> = prompt.iter().map(|&t| t as u16).collect();
-            let run = generate_int(&blob, &p16, steps, Sampling::GREEDY, &mut Packed);
+            let run = generate_int(&blob, &prompt, steps, Sampling::GREEDY, &mut Packed);
             let mut prev = *prompt.last().unwrap();
             let parts: Vec<String> = run
                 .tokens
@@ -669,8 +702,9 @@ fn main() {
             );
         }
         "eval" => {
+            // A model in several files: each one's hash, in order, as Hugging Face lists them.
             let ck_sha256 = match a.get("--hf") {
-                Some(dir) => sha256_hex(&read(&weights(dir).join("model.safetensors"))),
+                Some(dir) => hf::weight_files(&weights(dir)).expect("the weights").iter().map(|f| sha256_hex(&read(f))).collect::<Vec<_>>().join(","),
                 None => sha256_hex(&ck_bytes),
             };
             eval(&a, &stem, &ck_sha256, balance_sha256.as_deref(), &ck, tok_dyn)

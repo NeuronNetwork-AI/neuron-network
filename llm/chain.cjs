@@ -225,10 +225,11 @@ function loadKeypairFile(file) {
 }
 
 /** Why the chain in `work` can't carry on with `programSo` and `models`, or null if it can. */
-async function chainMismatch(work, programSo, models, bigModels) {
+async function chainMismatch(work, programSo, models, bigModels, wideModels = false) {
   const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
   // Only a new chain can have room for big models (the node refuses to add it to one that exists).
   if (bigModels && (genesis.upgrades || {}).big_models == null) return "the chain has no room for big models";
+  if (wideModels && (genesis.upgrades || {}).wide_models == null) return "the chain has no room for wide models";
   if (!genesis.programs || genesis.programs.length !== 1 || genesis.programs[0].sha256 !== (await sha256File(programSo))) return "the LLM program changed";
   const placed = genesis.models || [];
   if (placed.length !== models.length) return "the models changed";
@@ -255,6 +256,8 @@ async function chainMismatch(work, programSo, models, bigModels) {
  * `bigModels` makes a new chain one with room for big models (`[upgrades] big_models`): a
  * model with a layer over 10 MiB can be placed at genesis, and a Step may use more compute and
  * load more. Only a new chain can have it, so a kept chain without it is made again.
+ * `wideModels` (with `bigModels`) adds room for wide models (`[upgrades] wide_models`): models
+ * of Qwen3's shape, whose classifier runs a piece at a time.
  *
  * `postQuantumKeys` asks the node for post-quantum keys (`[upgrades]`): a new chain has them
  * from genesis, and a kept chain takes them on from its next block and keeps them for good,
@@ -265,7 +268,7 @@ async function chainMismatch(work, programSo, models, bigModels) {
  * the chain is new (`fresh`, and why), and `stop()` / `done` to shut the node down: it saves a
  * snapshot on the way out (with `storage`), so wait for `done`.
  */
-async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = null, corsOrigins = [], txHistorySlots = null, models = [], keep = false, storage = null, settlement = null, postQuantumKeys = false, bigModels = false }) {
+async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = null, corsOrigins = [], txHistorySlots = null, models = [], keep = false, storage = null, settlement = null, postQuantumKeys = false, bigModels = false, wideModels = false }) {
   for (const [f, how] of [
     [NODE_BIN, "cargo build --release --manifest-path rollup/Cargo.toml -p neuron-node"],
     [programSo, "npm run llm:build-programs"],
@@ -276,7 +279,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   let meta = null;
   let reason = keep ? "no chain yet" : "a new chain each run";
   if (keep && fs.existsSync(metaFile) && fs.existsSync(path.join(work, "data", "genesis.json"))) {
-    const mismatch = await chainMismatch(work, programSo, models, bigModels);
+    const mismatch = await chainMismatch(work, programSo, models, bigModels, wideModels);
     if (!mismatch) meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
     else if (settlement) throw new Error(`the chain in ${work} can't carry on: ${mismatch}. It reports to Solana, so a new chain needs registering there (see deploy/terminal/README.md); not starting one here`);
     else reason = mismatch;
@@ -308,7 +311,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(storage ? { storage } : {}),
     ...(settlement ? { settlement } : {}),
     // Only when asked for: a neuron-node from before upgrades doesn't know the section.
-    ...(postQuantumKeys || bigModels ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}) } } : {}),
+    ...(postQuantumKeys || bigModels ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}) } } : {}),
     genesis: {
       accounts: [
         { keypair: path.join(work, "payer.json"), lamports: 100_000 * LAMPORTS_PER_SOL },
