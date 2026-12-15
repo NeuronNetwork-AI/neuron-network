@@ -90,7 +90,7 @@ async function main() {
     sig = await sendAndConfirmTransaction(connection, new Transaction().add(ix), [payer], { commitment: "confirmed" });
   } catch (e) {
     if (/invalid instruction data/i.test(String(e.message || e))) {
-      throw new Error(`the program deployed on ${cluster} doesn't have the close instructions yet: rebuild and upgrade it (npm run llm:build-programs, then sh llm/deploy.sh ${cluster})`);
+      throw new Error(`the program deployed on ${cluster} doesn't have the close instructions yet: rebuild and upgrade it (BUILD=1 sh llm/deploy.sh ${cluster})`);
     }
     throw e;
   }

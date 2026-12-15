@@ -130,24 +130,40 @@ the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.js
 ## Real clusters
 
 ```bash
-sh llm/deploy.sh devnet                         # keys: ~/.config/neuron/devnet-deployer.json, neuron_llm-program.json
+BUILD=1 sh llm/deploy.sh devnet                   # keys: ~/.config/neuron/devnet-deployer.json, neuron_llm-program.json
 node llm/run-chain.cjs --cluster devnet --greedy   # uploads + locks the model once (llm/weights/devnet-state.json), verified story
 ```
 
+Devnet and mainnet take a deploy or an upgrade only in the newer program format (sBPFv3), so
+`deploy.sh` needs Solana CLI 4.3 or newer (`SOLANA_BIN=<its bin folder>` if the one on `PATH`
+is older). `BUILD=1` builds that file into `rollup/target/deploy-v3` first; without it the
+script deploys the file already there, and `SO=<file>` deploys a given file. It refuses a file
+in the older format. Then it goes in three steps, so nothing goes live that isn't the file
+byte for byte:
+
+1. It writes the file into a buffer account, sent straight to the leaders.
+2. It reads the buffer back and compares it with the file. If pieces are missing it writes
+   them again once; if the buffer still differs, it closes it, which returns the deposit,
+   and stops.
+3. It deploys or upgrades from the buffer, reads the program back and compares again.
+
+Before step 1 it prints the plan: the deployer's balance, the file's size and SHA-256,
+whether it's a first deploy or an upgrade, and the deposits. A bigger file than the deployed
+one needs the program's space extended first, by at least 10,240 bytes, in a transaction of
+its own; the script does that. On `mainnet-beta` it stops after the plan unless `YES=1` is
+set. `RPC_URL` overrides the cluster's endpoint and an API key in it is never printed, and
+`PRIORITY_MICROLAMPORTS` sets the priority fee (1000, or 50000 on mainnet). With
 `RPC_URL=http://127.0.0.1:18899 sh llm/deploy.sh localnet` and `--cluster localnet --url ...`
-run the same flow against a local `solana-test-validator`.
+the same flow runs against a local `solana-test-validator`.
 
-Devnet and mainnet now take a deploy or an upgrade only in the newer program format (sBPFv3),
-and `deploy.sh` sends the regular build, so both refuse it. Build with Solana CLI 4.3 or newer
-and deploy that file instead:
+The script was rehearsed on 2026-12-15 on a 4.4.2 local validator with mainnet's features: a
+first deploy, an upgrade with the same file, a build of main's program and an upgrade to it
+(155,536 bytes, so it extended first), an upload that lost every piece the first time (written
+again, then deployed), and one that wrote the wrong bytes (the buffer closed, its deposit back,
+the program untouched). It refuses Solana CLI 3.0 and a file in the older format, and against
+mainnet without `YES=1` it showed the plan and spent nothing.
 
-```bash
-cargo build-sbf --arch v3 --manifest-path rollup/programs/neuron_llm/Cargo.toml --sbf-out-dir rollup/target/deploy-v3
-solana program deploy rollup/target/deploy-v3/neuron_llm.so --program-id ~/.config/neuron/neuron_llm-program.json --url devnet --keypair ~/.config/neuron/devnet-deployer.json
-```
-
-A bigger file needs the program's space extended first, by at least 10,240 bytes, in a
-transaction of its own (`solana program extend`). Devnet runs the build from commit `40c06b5`,
+Devnet runs the build from commit `40c06b5`,
 which has the session fix from `256e668`, since 2026-12-09 (slot 531276501, 153,552 bytes, SHA-256
 `026661549f399fd661f930bf3345ead066d9131b53d080ded554f43684a42078`). Before that upgrade, the
 vault's 34 tests and its six-payment demo with devnet's judge passed on a 4.4.2 local validator
@@ -159,21 +175,19 @@ checked against the host as it ran and replayed from the chain afterwards (below
 authority is the mainnet deployer `3aiys8pV…Ls3L`; the program is to be locked after open
 testing. `run-chain.cjs` keeps the addresses in `llm/weights/mainnet-beta-state.json` (not in
 git). Before it went up, the same deploy, upload and story ran on a 4.4.2 local validator with
-mainnet's features (`--clone-feature-set --url mainnet-beta`). The deploy went in three steps,
-so the bytes on chain are checked before the program goes live:
+mainnet's features (`--clone-feature-set --url mainnet-beta`). The deploy was done by hand in
+the three steps `deploy.sh` now takes, then the model and a story:
 
 ```bash
-solana program write-buffer rollup/target/deploy-v3/neuron_llm.so --url <rpc> --keypair ~/.config/neuron/mainnet-beta-deployer.json --with-compute-unit-price 50000
-solana program dump <buffer> buffer.so --url <rpc> && shasum -a 256 buffer.so   # must be 026661549f…42078
-solana program deploy --buffer <buffer> --program-id ~/.config/neuron/neuron_llm-program.json --url <rpc> --keypair ~/.config/neuron/mainnet-beta-deployer.json --with-compute-unit-price 50000
+SO=<the file> YES=1 RPC_URL=<rpc> sh llm/deploy.sh mainnet-beta   # what deploy.sh does now
 node llm/run-chain.cjs --cluster mainnet-beta --url <rpc> --greedy --tokens 128 --priority 20000 --concurrency 2 --rate 4
 ```
 
-Send the buffer's pieces straight to the leaders, which is the CLI's default. On the first try
-they went through an RPC provider (`--use-rpc`) and none of them landed, yet
-`solana program deploy` still sent its final step. Mainnet refused it with "Detected
-sbpf_version required by the executable which are not enabled", because it had read an empty
-header. The empty buffer was closed and its deposit came back.
+The first try went in one step (`solana program deploy --use-rpc`) through an RPC provider.
+None of the buffer's pieces landed, yet the CLI still sent its final step. Mainnet refused it
+with "Detected sbpf_version required by the executable which are not enabled", because it had
+read an empty header. The empty buffer was closed and its deposit came back. That's why the
+script sends the pieces straight to the leaders and checks the buffer before deploying.
 
 Nobody else can rebuild this exact file yet. The same source at `40c06b5` gives one of a few
 different files depending on the folder it's built in (the folder's path changes the

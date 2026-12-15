@@ -56,11 +56,9 @@
       <h2 id="mainnet">On Solana mainnet</h2>
       <p>Since 2026-12-15 the same build runs on Solana's main network, at the same address, <a href="https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt"><code>BfH35VV5…5yMt</code></a>. It's the file devnet runs, byte for byte (153,552 bytes, SHA-256 <code>026661549f…42078</code>). The model is locked in <a href="https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b"><code>HR7EHFd9…xd8b</code></a> (SHA-256 <code>9a1efbc0…e439c</code>, uploaded and locked in 328 transactions), and session <a href="https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx"><code>FXKxzetR…agkx</code></a> wrote 123 tokens in 39 seconds and 276 transactions, identical to the host's integer reference and to the first story on devnet.</p>
       <p>The program can still be upgraded by its deployer key. It's made immutable after open testing (see the <a href="../roadmap/">roadmap</a>).</p>
-      <p>Mainnet, like devnet, now takes new programs only in the newer format (sBPFv3), built with Solana CLI 4.3 or newer. The deploy went in three steps, so the bytes on chain are checked before the program goes live:</p>
-<pre><code>cargo build-sbf --arch v3 --manifest-path rollup/programs/neuron_llm/Cargo.toml --sbf-out-dir rollup/target/deploy-v3
-solana program write-buffer rollup/target/deploy-v3/neuron_llm.so --url &lt;rpc&gt; --keypair &lt;deployer&gt;
-solana program dump &lt;buffer&gt; buffer.so --url &lt;rpc&gt; &amp;&amp; shasum -a 256 buffer.so   # must match the file
-solana program deploy --buffer &lt;buffer&gt; --program-id ~/.config/neuron/neuron_llm-program.json --url &lt;rpc&gt; --keypair &lt;deployer&gt;
+      <p>Mainnet, like devnet, now takes new programs only in the newer format (sBPFv3), built with Solana CLI 4.3 or newer. <code>llm/deploy.sh</code> builds that file and deploys it in three steps, so the bytes on chain are checked before the program goes live: it writes the file into a buffer account, reads the buffer back and compares it with the file, and only then deploys from it and reads the program back. On mainnet it shows the plan and stops unless <code>YES=1</code> is set.</p>
+<pre><code>BUILD=1 sh llm/deploy.sh devnet                                     # build, then deploy or upgrade, checked
+SO=&lt;file&gt; YES=1 RPC_URL=&lt;rpc&gt; sh llm/deploy.sh mainnet-beta         # a given file, on mainnet
 node llm/run-chain.cjs --cluster mainnet-beta --url &lt;rpc&gt; --greedy --priority 20000   # lock the model, then a verified story</code></pre>
 
       <h2 id="devnet">On Solana devnet</h2>
@@ -68,7 +66,7 @@ node llm/run-chain.cjs --cluster mainnet-beta --url &lt;rpc&gt; --greedy --prior
 
       <h2 id="real-validator">On a real Solana validator</h2>
       <p>The plain-bytecode build deployed to <code>solana-test-validator</code> (Solana's Agave 3.0.13 validator: plain Solana, no custom syscalls) at <code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code>, the same address it has on devnet and mainnet. The model uploaded and locked in 329 transactions (6 s), and a greedy session wrote 123 tokens in 14 s, about 4 tokens per block, identical to the host's integer reference. Four tokens per block is the limit Agave sets for one writable account (12M compute units per block).</p>
-<pre><code>sh llm/deploy.sh devnet                                  # keys in ~/.config/neuron
+<pre><code>BUILD=1 sh llm/deploy.sh devnet                          # keys in ~/.config/neuron
 node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a verified story</code></pre>
 
       <h2 id="terminal">The agent terminal</h2>

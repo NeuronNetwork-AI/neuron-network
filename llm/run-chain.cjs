@@ -3,7 +3,7 @@
 // computed by the deployed neuron_llm program. With --greedy, the text is checked against
 // the host's integer reference.
 //
-//   sh llm/deploy.sh devnet          # once
+//   BUILD=1 sh llm/deploy.sh devnet  # once
 //   node llm/run-chain.cjs --cluster devnet [--prompt "Once upon a time"] [--tokens 128] [--greedy]
 //
 // Options: --url <rpc> (instead of the cluster's public RPC), --keypair <file> (default
