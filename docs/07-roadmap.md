@@ -16,7 +16,7 @@ Earn in month three instead of waiting a year for a chain. Everything is SVM, so
 - SDK + session-key wallet on Solana devnet
 - Neuron Agent integration: wallet per agent, receipt hook
 - Fork SVM rollup stack; `sol_infer` running one deterministic open-weights model on a single sequencer (devnet)
-- Tier 1 prototype: TinyStories-class model fully on Solana (local validator, then mainnet)
+- Tier 1 prototype: TinyStories-class model fully on Solana (local validator, then mainnet). Done: devnet 2026-11-21, mainnet 2026-12-15
 - Onboard 5 agent teams from the network
 
 **Q2**

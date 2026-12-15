@@ -25,7 +25,7 @@
       <p class="lead">A language model runs on Solana. Its weights live in a Solana account and every token it writes is computed by a Solana program (<code>neuron_llm</code>). The math is integer-only, so every validator that runs it gets the same answer, bit for bit.</p>
       <p>It's small, about 260,000 parameters, and it writes short children's stories. Our LLM is still in development. A model that size needs far more math than a Solana transaction allows, so we're developing <a href="rollup.html">Neuron Network</a>, our own chain, to store and run it. The <a href="#models">bigger models</a> on this page already run there.</p>
 
-      <div class="callout callout--ok"><p><strong>On Solana devnet.</strong> The model is locked in a devnet account and the program has written a first story there, identical to the off-chain run (<a href="#devnet">details</a>). Mainnet is next.</p></div>
+      <div class="callout callout--ok"><p><strong>On Solana mainnet.</strong> Since 2026-12-15 the model is locked in a mainnet account and the program has written its first story there, identical to the off-chain run and to the first story on devnet (<a href="#mainnet">details</a>).</p></div>
 
       <h2 id="measured">Measured</h2>
       <p>From <code>rollup/sequencer/tests/llm.rs</code>, generating from an empty prompt with greedy decoding. In every run the on-chain tokens are identical to the off-chain integer reference, and a lockstep test compares the whole session account with the host after every layer.</p>
@@ -36,7 +36,7 @@
           <tr><td><code>sol_infer</code> (Neuron Network)</td><td>255 tokens</td><td>0.33M CU</td><td>0.25</td></tr>
         </tbody>
       </table>
-      <p>The build deployed on devnet can't read its remaining compute (that syscall is off on devnet and mainnet), so it budgets each step with a conservative estimate. Measured over a full 255-token story, it takes 2.85 transactions per token.</p>
+      <p>The build deployed on Solana can't read its remaining compute (that syscall is off on devnet and mainnet), so it budgets each step with a conservative estimate. Measured over a full 255-token story, it takes 2.85 transactions per token.</p>
       <p>Each transaction uses up to 1.4M compute units, Solana's per-transaction limit. Uploading the 313,751-byte model takes 327 transactions, each under the 1,232-byte packet limit. The story it writes from nothing begins: <em>"Once upon a time, there was a little girl named Lily. She loved to play outside in the park."</em></p>
 
       <h2 id="speed">Speed</h2>
@@ -53,11 +53,21 @@
       <p>For stories260K, a full 48M CU block holds about 145 tokens. The sequencer executes about 600 tokens per second of CPU time on an Apple M4 Pro, where the SVM runs interpreted (Agave's JIT is x86-only). On Solana mainnet, a session is a single writable account, and Agave caps those at 12M compute units per block: about 4 tokens per block for one story, roughly 9 tokens a second (measured on a real validator, <a href="#real-validator">below</a>). Separate sessions run in parallel.</p>
       <p>Where the compute goes, per token, from the <code>profile</code> build (<code>llm_profile</code>): early in a story the weight matmuls are about 75% of the bytecode build's cost; late in a story attention catches up, because it grows with every token. The 2026-11-21 pass rebuilt attention (transposed key cache, flash-style value sum in 64-bit, scales folded at write time) and cut a token at position 200 from 5.26M to 2.84M CU in bytecode. On Neuron Network, attention runs natively through <code>sol_infer_attn_i8</code> and the classifier through <code>sol_infer_classify_i8</code>, so a layer costs a flat ~66K CU at any position and a token about 333K.</p>
 
+      <h2 id="mainnet">On Solana mainnet</h2>
+      <p>Since 2026-12-15 the same build runs on Solana's main network, at the same address, <a href="https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt"><code>BfH35VV5…5yMt</code></a>. It's the file devnet runs, byte for byte (153,552 bytes, SHA-256 <code>026661549f…42078</code>). The model is locked in <a href="https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b"><code>HR7EHFd9…xd8b</code></a> (SHA-256 <code>9a1efbc0…e439c</code>, uploaded and locked in 328 transactions), and session <a href="https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx"><code>FXKxzetR…agkx</code></a> wrote 123 tokens in 39 seconds and 276 transactions, identical to the host's integer reference and to the first story on devnet.</p>
+      <p>The program can still be upgraded by its deployer key. It's made immutable after open testing (see the <a href="../roadmap/">roadmap</a>).</p>
+      <p>Mainnet, like devnet, now takes new programs only in the newer format (sBPFv3), built with Solana CLI 4.3 or newer. The deploy went in three steps, so the bytes on chain are checked before the program goes live:</p>
+<pre><code>cargo build-sbf --arch v3 --manifest-path rollup/programs/neuron_llm/Cargo.toml --sbf-out-dir rollup/target/deploy-v3
+solana program write-buffer rollup/target/deploy-v3/neuron_llm.so --url &lt;rpc&gt; --keypair &lt;deployer&gt;
+solana program dump &lt;buffer&gt; buffer.so --url &lt;rpc&gt; &amp;&amp; shasum -a 256 buffer.so   # must match the file
+solana program deploy --buffer &lt;buffer&gt; --program-id ~/.config/neuron/neuron_llm-program.json --url &lt;rpc&gt; --keypair &lt;deployer&gt;
+node llm/run-chain.cjs --cluster mainnet-beta --url &lt;rpc&gt; --greedy --priority 20000   # lock the model, then a verified story</code></pre>
+
       <h2 id="devnet">On Solana devnet</h2>
       <p>The plain-bytecode build is deployed on devnet at <code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code>. The model is locked in <a href="https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet"><code>CutfHeMx…Js7S</code></a> (SHA-256 <code>9a1efbc0…e439c</code>), and session <a href="https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet"><code>4pRrT19F…SUK1</code></a> wrote 123 tokens, identical to the host's integer reference. That run was throttled for the public devnet RPC (about one request a second); with a private endpoint a story runs at the account limit, about 4 tokens per block.</p>
 
       <h2 id="real-validator">On a real Solana validator</h2>
-      <p>The plain-bytecode build deployed to <code>solana-test-validator</code> (Solana's Agave 3.0.13 validator: plain Solana, no custom syscalls) at <code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code>, the same address it has on devnet. The model uploaded and locked in 329 transactions (6 s), and a greedy session wrote 123 tokens in 14 s, about 4 tokens per block, identical to the host's integer reference. Four tokens per block is the limit Agave sets for one writable account (12M compute units per block).</p>
+      <p>The plain-bytecode build deployed to <code>solana-test-validator</code> (Solana's Agave 3.0.13 validator: plain Solana, no custom syscalls) at <code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code>, the same address it has on devnet and mainnet. The model uploaded and locked in 329 transactions (6 s), and a greedy session wrote 123 tokens in 14 s, about 4 tokens per block, identical to the host's integer reference. Four tokens per block is the limit Agave sets for one writable account (12M compute units per block).</p>
 <pre><code>sh llm/deploy.sh devnet                                  # keys in ~/.config/neuron
 node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a verified story</code></pre>
 
@@ -130,7 +140,7 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
 
       <h2 id="builds">Two builds</h2>
       <ul>
-        <li><strong>Default (plain bytecode):</strong> matrix multiplies use a packed kernel. Values are biased to unsigned so each 64-bit register holds two 32-bit lanes, and one multiply instruction does two multiply-adds. This is the build that runs on Solana devnet today, and the one mainnet will get.</li>
+        <li><strong>Default (plain bytecode):</strong> matrix multiplies use a packed kernel. Values are biased to unsigned so each 64-bit register holds two 32-bit lanes, and one multiply instruction does two multiply-adds. This is the build that runs on Solana devnet and mainnet.</li>
         <li><strong><code>sol-infer</code>:</strong> matrix multiplies call <code>sol_infer_matmul_i8</code>, each attention head calls <code>sol_infer_attn_i8</code>, which runs the very same core function (<code>attend_head</code>) natively, and a position's final step (norm, classifier, picking the token) calls <code>sol_infer_classify_i8</code>, which runs <code>classify_slices</code> natively. With a 32,000-token vocabulary that step alone is more than a transaction in bytecode. A whole layer can also run natively in one call (<code>sol_infer_layer_i8</code>, the same <code>layer_slices</code> function), which is how a 32-layer model fits a few layers into each transaction. These syscalls only exist on <a href="rollup.html">Neuron Network</a>.</li>
       </ul>
       <p>All three kernels (reference, packed, syscall) give bit-identical results; the tests check it.</p>
@@ -172,22 +182,22 @@ npm run llm:eval                # the scorecard: every model, measured the same 
 npm run llm:live -- --model stories15M   # the bigger model on a throwaway node
 node llm/story-check.cjs        # SmolLM2 at genesis, a scripted story checked against the host</code></pre>
 
-      <h2 id="mainnet-cost">Mainnet costs (estimate)</h2>
-      <p>From the measured transaction counts and Solana's current rent and fee rules:</p>
+      <h2 id="mainnet-cost">Mainnet costs</h2>
+      <p>Measured on 2026-12-15, when the program and the model went to Solana's main network. Rent that day was about 2,577 lamports a byte, much lower than the 6,960 our earlier estimate assumed.</p>
       <table>
         <tbody>
-          <tr><td>Model account (rent deposit)</td><td>~2.19 SOL</td></tr>
-          <tr><td>Uploading the weights</td><td>327 transactions, ~0.0016 SOL</td></tr>
-          <tr><td>A 256-token session (rent deposit, reusable)</td><td>~1.0 SOL</td></tr>
-          <tr><td>Deploying the program (105 KB)</td><td>~0.73 to 1.46 SOL, depending on room left for upgrades</td></tr>
-          <tr><td>Per token</td><td>1.9 transactions: ~9,500 lamports in base fees, plus priority fees</td></tr>
+          <tr><td>The program (153,552 bytes, rent deposit)</td><td>0.396 SOL, written in about 155 transactions (0.0008 SOL in fees)</td></tr>
+          <tr><td>Model account (rent deposit, locked with the model)</td><td>0.808 SOL</td></tr>
+          <tr><td>Uploading and locking the weights</td><td>328 transactions, 0.003 SOL in fees</td></tr>
+          <tr><td>A 128-token session (rent deposit, comes back when closed)</td><td>0.187 SOL</td></tr>
+          <tr><td>The first story</td><td>123 tokens in 276 transactions, 0.0091 SOL in fees. That includes the priority fee we set, 20,000 micro-lamports per compute unit. The base fee alone is 5,000 lamports a transaction, 0.0014 SOL for the story</td></tr>
         </tbody>
       </table>
-      <p>A session's deposit comes back when its authority closes it (CloseSession), and so does the deposit of an upload that was never finished (CloseModel). The finalized model's deposit stays locked with the model. Both close instructions are live on devnet. Their first use returned 1.59 SOL from an upload that had been interrupted.</p>
+      <p>A session's deposit comes back when its authority closes it (CloseSession), and so does the deposit of an upload that was never finished (CloseModel). The finalized model's deposit stays locked with the model. Both close instructions are live on devnet and mainnet. Their first use returned 1.59 SOL from an upload that had been interrupted.</p>
 
       <h2 id="next">Next</h2>
       <ul>
-        <li>Deploy to mainnet, then make the program immutable. (Devnet is done, with a first story verified token for token.)</li>
+        <li>Make the program immutable after open testing. (Devnet and mainnet are done, each with a first story verified token for token.)</li>
         <li>Train our own model for Solana's main network: our own vocabulary, fewer bits per weight, small enough for one account, and scored against these before it ships.</li>
         <li>Our LLM, stored and run on Neuron Network. It's still in development. The largest model a chain of ours has run so far is <a href="https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct">SmolLM2-1.7B-Instruct</a>, Hugging Face's model with 1.7 billion parameters, on a local test chain.</li>
       </ul>

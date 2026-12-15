@@ -29,10 +29,10 @@
       <div class="callout callout--warn">
         <p><strong>Still in development.</strong> Some parts are public and some aren't yet.</p>
         <ul>
-          <li><strong>The model on Solana is on devnet,</strong> Solana's public test network. Anyone can look up its transactions (<a href="llm.html">The language model</a>).</li>
+          <li><strong>The model on Solana has been on Solana's main network</strong> since 2026-12-15, and is on devnet too, Solana's public test network. Anyone can look up its transactions on both (<a href="llm.html">The language model</a>).</li>
           <li><strong>Our LLM is in development.</strong> The models that run today are much smaller. The one on Solana has about 260,000 parameters, and the live story uses SmolLM2-360M-Instruct, Hugging Face's model with 362 million.</li>
           <li><strong>Neuron Network runs on our own servers for now.</strong> The <a href="../terminal/">live story</a> on this site runs on it around the clock, and every word is chosen on chain as you watch. It isn't a public network yet, so you can't send it transactions yourself. Readers connect a Solana wallet only to sign a question or a set of picks, which moves no funds. Its speed figures were measured on our test machine. The <a href="quickstart.html">Quickstart</a> shows how to run your own copy of the chain on your computer.</li>
-          <li><strong>Nothing is on mainnet,</strong> so no real money is involved, and program IDs may change when it is.</li>
+          <li><strong>Only the model is on mainnet.</strong> Its program, the model and its first story are on Solana's main network. Everything else on Solana is on devnet, so no real money is involved there, and those program IDs may change when they move.</li>
         </ul>
         <p class="callout__tech">Technically: each copy of Neuron Network is a single <code>neuron-node</code> whose RPC listens only on its own server. The terminal's server streams the story feed, which this site proxies at <code>/feed</code>. The Solana side of our tests is <code>solana-test-validator</code>.</p>
       </div>
@@ -55,7 +55,7 @@
       <table class="table--status">
         <thead><tr><th>Component</th><th>What it does</th><th>Status</th></tr></thead>
         <tbody>
-          <tr><td><a href="llm.html"><code>neuron_llm</code></a></td><td>The language model's program. The weights sit in a Solana account and the program computes every token</td><td><span class="status status--built">On devnet · verified</span></td></tr>
+          <tr><td><a href="llm.html"><code>neuron_llm</code></a></td><td>The language model's program. The weights sit in a Solana account and the program computes every token</td><td><span class="status status--built">On mainnet and devnet · verified</span></td></tr>
           <tr><td><code>neuron_allowance</code></td><td>USDC vault per assistant, spend rules, ask-first requests, Pause</td><td><span class="status status--built">Built · tested</span></td></tr>
           <tr><td><code>neuron_receipts</code></td><td>Batched receipt roots, hash chain, on-chain proof checks</td><td><span class="status status--built">Built · tested</span></td></tr>
           <tr><td><code>neuron_settlement</code></td><td>Neuron Network checkpoints, challenge window, rewind</td><td><span class="status status--built">Built · tested</span></td></tr>

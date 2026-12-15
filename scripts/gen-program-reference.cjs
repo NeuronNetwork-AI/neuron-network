@@ -150,7 +150,7 @@ const where = [
     `${named(notDeployed)} ${notDeployed.length > 1 ? "aren't" : "isn't"} deployed anywhere, and the address shown is the one ${
       notDeployed.length > 1 ? "they have" : "it has"
     } on a local validator.`,
-  "Nothing is on mainnet.",
+  "None of these is on mainnet. The language model's program, which isn't an Anchor program, has been on mainnet since 2026-12-15 (<a href=\"llm.html#mainnet\">The language model</a>).",
 ]
   .filter(Boolean)
   .join(" ");

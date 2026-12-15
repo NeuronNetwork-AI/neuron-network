@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square"></a>
-  <a href="#project-status"><img alt="Network: Solana devnet" src="https://img.shields.io/badge/network-Solana%20devnet-9945FF?style=flat-square"></a>
+  <a href="#project-status"><img alt="Network: Solana mainnet and devnet" src="https://img.shields.io/badge/network-Solana%20mainnet%20%2B%20devnet-9945FF?style=flat-square"></a>
   <a href="https://x.com/NeuronNetworkAI"><img alt="Follow @NeuronNetworkAI on X" src="https://img.shields.io/badge/follow-%40NeuronNetworkAI-000000?style=flat-square&logo=x"></a>
 </p>
 
@@ -30,7 +30,7 @@
 <p align="center"><sub>The live story on December 14, 2026. Every word in it was chosen on chain, on Neuron Network.</sub></p>
 
 > [!IMPORTANT]
-> Neuron Network is in development. It runs on Solana's test network (devnet) and on Neuron Network, a chain we run on our own servers. Nothing is on Solana's main network, and nothing here has had an outside audit.
+> Neuron Network is in development. The model on Solana has been on Solana's main network since 2026-12-15. Everything else on Solana is on its test network (devnet), and Neuron Network is a chain we run on our own servers. Nothing here has had an outside audit.
 
 ## About
 
@@ -69,10 +69,11 @@ Everything here is public. Solana's explorer needs no wallet and no account.
 
 | What | Where |
 |---|---|
-| The model on Solana (about 260,000 parameters, locked, fingerprint `9a1efbc0…e439c`) | [Solana explorer](https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet) |
-| The program that runs it, `neuron_llm` | [Solana explorer](https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt?cluster=devnet) |
-| The first story on Solana, 65 words in 275 transactions | [Solana explorer](https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet) |
-| That the first story is what the model writes, transaction by transaction, against a run on your own computer | `npm run llm:replay` ([what it compares](llm/README.md#check-a-story)). Needs Rust and Node |
+| The model on Solana's main network (about 260,000 parameters, locked, fingerprint `9a1efbc0…e439c`) | [Solana explorer](https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b) |
+| The program that runs it, `neuron_llm`, the same address on mainnet and devnet | [Solana explorer](https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt) |
+| The first story on Solana's main network, 65 words in 276 transactions | [Solana explorer](https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx) |
+| The first story on Solana's test network, the same 65 words in 275 transactions, with the same model locked there | [story](https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet), [model](https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet) |
+| That a story is what the model writes, transaction by transaction, against a run on your own computer | `npm run llm:replay` for the test network's story, `npm run llm:replay -- --session FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx --cluster mainnet-beta` for mainnet's ([what it compares](llm/README.md#check-a-story)). Needs Rust and Node |
 | Neuron Network's checkpoints on Solana's test network | [Solana explorer](https://explorer.solana.com/address/DSxchsKqUd297p7DN93BTeZapUX5Lkf8Ny4MjoW3nkVH?cluster=devnet) |
 | The live story on Solana's test network, a page every hour | [Solana explorer](https://explorer.solana.com/address/43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2?cluster=devnet) ([how to read it back](programs/neuron_record/README.md#on-devnet)) |
 | Every line of the live story since 2026-12-05, with the question the model was asked and the transaction that asked it | [neuronnetwork.dev/feed/story](https://neuronnetwork.dev/feed/story) |
@@ -96,7 +97,7 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
-| The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on devnet** | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
+| The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15, and on devnet | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
@@ -128,7 +129,7 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 
 ### Not yet
 
-- Nothing is on Solana's main network, and nothing has had an outside audit.
+- Only the model on Solana is on Solana's main network, and nothing has had an outside audit. Its program can still be upgraded by our deployer key until it's locked after open testing.
 - We run Neuron Network's only sequencer. Its blocks stay on our servers, so nobody outside can run the chain again and compare.
 - A checkpoint is our claim. Nobody can challenge one, because fraud proofs aren't built.
 - The chain doesn't check a reader's wallet signature. Our server does.
@@ -144,7 +145,7 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 You need:
 
 - Rust 1.89.0 (pinned in `rust-toolchain.toml`)
-- Solana CLI 3.0.x, and 4.3 or newer to deploy to devnet or testnet ([why](programs/neuron_allowance/README.md#on-devnet))
+- Solana CLI 3.0.x, and 4.3 or newer to deploy to devnet, testnet or mainnet ([why](programs/neuron_allowance/README.md#on-devnet))
 - Anchor 0.32.1
 - Node 22 or newer
 

@@ -137,8 +137,8 @@ node llm/run-chain.cjs --cluster devnet --greedy   # uploads + locks the model o
 `RPC_URL=http://127.0.0.1:18899 sh llm/deploy.sh localnet` and `--cluster localnet --url ...`
 run the same flow against a local `solana-test-validator`.
 
-Devnet now takes a deploy or an upgrade only in the newer program format (sBPFv3), and
-`deploy.sh` sends the regular build, so devnet refuses it. Build with Solana CLI 4.3 or newer
+Devnet and mainnet now take a deploy or an upgrade only in the newer program format (sBPFv3),
+and `deploy.sh` sends the regular build, so both refuse it. Build with Solana CLI 4.3 or newer
 and deploy that file instead:
 
 ```bash
@@ -153,10 +153,39 @@ which has the session fix from `256e668`, since 2026-12-09 (slot 531276501, 153,
 vault's 34 tests and its six-payment demo with devnet's judge passed on a 4.4.2 local validator
 running that file with devnet's features.
 
+Mainnet has run the same file, byte for byte, since 2026-12-15 (slot 481,939,610), at the same
+address. The model is locked in `HR7EHFd9…xd8b` and its first story is `FXKxzetR…agkx`,
+checked against the host as it ran and replayed from the chain afterwards (below). The upgrade
+authority is the mainnet deployer `3aiys8pV…Ls3L`; the program is to be locked after open
+testing. `run-chain.cjs` keeps the addresses in `llm/weights/mainnet-beta-state.json` (not in
+git). Before it went up, the same deploy, upload and story ran on a 4.4.2 local validator with
+mainnet's features (`--clone-feature-set --url mainnet-beta`). The deploy went in three steps,
+so the bytes on chain are checked before the program goes live:
+
+```bash
+solana program write-buffer rollup/target/deploy-v3/neuron_llm.so --url <rpc> --keypair ~/.config/neuron/mainnet-beta-deployer.json --with-compute-unit-price 50000
+solana program dump <buffer> buffer.so --url <rpc> && shasum -a 256 buffer.so   # must be 026661549f…42078
+solana program deploy --buffer <buffer> --program-id ~/.config/neuron/neuron_llm-program.json --url <rpc> --keypair ~/.config/neuron/mainnet-beta-deployer.json --with-compute-unit-price 50000
+node llm/run-chain.cjs --cluster mainnet-beta --url <rpc> --greedy --tokens 128 --priority 20000 --concurrency 2 --rate 4
+```
+
+Send the buffer's pieces straight to the leaders, which is the CLI's default. On the first try
+they went through an RPC provider (`--use-rpc`) and none of them landed, yet
+`solana program deploy` still sent its final step. Mainnet refused it with "Detected
+sbpf_version required by the executable which are not enabled", because it had read an empty
+header. The empty buffer was closed and its deposit came back.
+
+Nobody else can rebuild this exact file yet. The same source at `40c06b5` gives one of a few
+different files depending on the folder it's built in (the folder's path changes the
+compiler's internal names, and with them the code's layout). The deployed file was built in
+the main checkout on 2026-12-09. A build in a fixed folder, such as `solana-verify`'s Docker
+image, would make the next upgrade one anyone can repeat.
+
 ### Check a story
 
 ```bash
 npm run llm:replay                 # the first story on Solana's devnet
+npm run llm:replay -- --session FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx --cluster mainnet-beta   # the first on mainnet
 npm run llm:replay -- --quick      # the accounts only: a few seconds
 npm run llm:replay -- --session <address> [--cluster devnet|mainnet-beta|localnet] [--url <rpc>]
 ```
@@ -189,7 +218,10 @@ It exits 0 if all of it is the same, 1 if anything differs and 2 if it couldn't 
 For the first story on devnet (`4pRrT19F…SUK1`, 2026-11-21) it reports 275 transactions (one
 StartSession and 274 Steps, none failed), 767 units, 123 word pieces, 264,254,916 compute
 units, 1,380,000 lamports in fees, and all three the same, down to the account's 72,288
-bytes (run on 2026-12-12).
+bytes (run on 2026-12-12). For the first story on mainnet (`FXKxzetR…agkx`, 2026-12-15) it
+reports 276 transactions (one StartSession and 275 Steps, none failed), 767 units, 123 word
+pieces, 255,261,920 compute units, 9,089,120 lamports in fees (with the priority fee that run
+set) and all three the same (run on 2026-12-15).
 
 What to know before relying on it:
 

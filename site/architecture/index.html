@@ -123,7 +123,7 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
       <span class="done">Neuron Network: running on our servers</span>
       <span class="done">Solana validator: verified</span>
       <span class="done">Devnet: first story verified</span>
-      <span>Mainnet: next</span>
+      <span class="done">Mainnet: first story verified</span>
     </div>
   </header>
 
@@ -197,7 +197,7 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
           <!-- runtimes -->
           <rect class="box" x="110" y="360" width="330" height="100" rx="10"/>
           <text class="t" x="126" y="384">Solana validator</text>
-          <text class="ts" x="126" y="404">devnet → mainnet</text>
+          <text class="ts" x="126" y="404">devnet and mainnet</text>
           <text class="ts" x="126" y="422">packed int8 kernel inside the VM</text>
           <text class="ts" x="126" y="440">~4 tokens per block per story</text>
           <rect class="box--accent" x="610" y="360" width="330" height="100" rx="10"/>
@@ -419,7 +419,7 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
           <li>The program is upgradeable until it's made immutable, so the deployer key could still change the code.</li>
           <li>Neuron Network has a single sequencer, run by us. It posts checkpoints to Solana, but fraud proofs aren't built yet.</li>
           <li>The model on Solana is tiny (260K parameters) and only writes short stories. The live characters run SmolLM2-360M-Instruct (362M parameters) on Neuron Network: it follows instructions, but it's still a small model and loses the thread in a long scene.</li>
-          <li>Session deposits can be reclaimed with a close instruction, which is live on devnet. The finalized model's deposit stays locked with it.</li>
+          <li>Session deposits can be reclaimed with a close instruction, which is live on devnet and mainnet. The finalized model's deposit stays locked with it.</li>
         </ul>
       </div>
     </div>
@@ -435,14 +435,14 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
     <p class="eyebrow">Next</p>
     <h2 id="s-next">Order of work</h2>
     <ol class="next">
-      <li>Devnet is done. The model is locked on devnet, and a first story there matched the reference token for token.</li>
+      <li>Devnet and mainnet are done. The model is locked on both, and the first story on each matched the reference token for token (mainnet since 2026-12-15).</li>
       <li>Tighten the Solana cost estimate across more stories (about 2.35 tx per token instead of 2.85).</li>
-      <li>Deploy to mainnet, then decide whether to make the program immutable. The close instructions it needs first are live on devnet.</li>
+      <li>Make the program immutable once it has been tested on mainnet. The close instructions it needs first are live there.</li>
       <li>Train a bigger model of our own for Neuron Network, where compute is cheap enough for it.</li>
     </ol>
   </section>
 
-  <p class="fine page__note">Neuron Network · figures measured 2026-11-20 to 2026-11-21 on an Apple M4 Pro running both Neuron Network and a Solana test validator (<code>solana-test-validator</code>); Neuron Network runs on our own servers for now, with no public endpoint · program address <span class="mono">BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</span> on devnet; mainnet will use the same address</p>
+  <p class="fine page__note">Neuron Network · figures measured 2026-11-20 to 2026-11-21 on an Apple M4 Pro running both Neuron Network and a Solana test validator (<code>solana-test-validator</code>); Neuron Network runs on our own servers for now, with no public endpoint · program address <span class="mono">BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</span> on devnet and mainnet</p>
 </main>
 <div data-site-footer data-root="../"></div>
 <script src="../chrome.js"></script>
