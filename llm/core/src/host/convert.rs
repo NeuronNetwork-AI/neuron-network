@@ -45,8 +45,8 @@ pub fn padded_hidden(hidden: usize) -> usize {
 /// Columns per classifier block: one block (0) unless the classifier is over 10 MB, when blocks
 /// of at most 8 MiB let it span several accounts (a Solana account holds 10 MiB). A vocabulary
 /// over 65,535 (Qwen's) has blocks as big as an account takes, with their scales and a part's
-/// 48-byte header: Qwen3-1.7B's 311 MB classifier is then 30 accounts rather than 38, and the
-/// model fits the 64 parts a model can have.
+/// 48-byte header: Qwen3-1.7B's 311 MB classifier is then 30 accounts rather than 38, and
+/// Qwen3-4B's 390 MB 38 rather than 47.
 pub fn emb_block_cols(dim: usize, vocab: usize) -> u32 {
     if dim * vocab <= 10_000_000 {
         0

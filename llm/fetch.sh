@@ -1,7 +1,8 @@
 #!/bin/sh
 # Downloads the models (karpathy/tinyllamas stories260K and stories15M, MIT license; with
 # NEURON_FETCH_SMOLLM2=1 also SmolLM2-360M-Instruct, with NEURON_FETCH_SMOLLM2_1_7B=1
-# SmolLM2-1.7B-Instruct and with NEURON_FETCH_QWEN3_1_7B=1 Qwen3-1.7B, all Apache-2.0), their
+# SmolLM2-1.7B-Instruct, with NEURON_FETCH_QWEN3_1_7B=1 Qwen3-1.7B and with
+# NEURON_FETCH_QWEN3_4B=1 Qwen3-4B-Instruct-2507, all Apache-2.0), their
 # tokenizers, and the scorecard's held-out stories, and checks each SHA-256 so everyone converts
 # and scores the exact same files.
 #
@@ -68,6 +69,23 @@ if [ "${NEURON_FETCH_QWEN3_1_7B:-0}" = "1" ]; then
   fetch qwen3-1.7b/model.safetensors.index.json 0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d "$hf/model.safetensors.index.json"
   fetch qwen3-1.7b/model-00001-of-00002.safetensors 169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5 "$hf/model-00001-of-00002.safetensors" 3600
   fetch qwen3-1.7b/model-00002-of-00002.safetensors 912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9 "$hf/model-00002-of-00002.safetensors" 3600
+fi
+# Qwen3-4B-Instruct-2507 (Qwen, Apache-2.0; its LICENSE comes with it) at a pinned revision: the
+# 4B that answers without thinking first. It's 8 GB in three files, so only with
+# NEURON_FETCH_QWEN3_4B=1 (an hour is allowed for each). Like Qwen3-1.7B it needs a chain with room
+# for big and wide models. Convert it with `neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048`.
+if [ "${NEURON_FETCH_QWEN3_4B:-0}" = "1" ]; then
+  hf="https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/resolve/cdbee75f17c01a7cc42f958dc650907174af0554"
+  mkdir -p "$dir/qwen3-4b-instruct-2507"
+  fetch qwen3-4b-instruct-2507/LICENSE 832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e "$hf/LICENSE"
+  fetch qwen3-4b-instruct-2507/config.json 5beea1a4a34c62782bfb2f911c606741a3bab8f92d80a118fa053c28af12e8ba "$hf/config.json"
+  fetch qwen3-4b-instruct-2507/generation_config.json 835fffe355c9438e7a25be099b3fccaa98350b83451f9fd2d99512e74f1ade48 "$hf/generation_config.json"
+  fetch qwen3-4b-instruct-2507/tokenizer.json aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4 "$hf/tokenizer.json"
+  fetch qwen3-4b-instruct-2507/tokenizer_config.json a62ff0a2472a0fa1b8eaabcb57c59b58afa42a22831dc141400b6e0cf2b65ce3 "$hf/tokenizer_config.json"
+  fetch qwen3-4b-instruct-2507/model.safetensors.index.json d6c42883a895dfef5b0080ed2116a1bcd764f558406b98923d675978a1abf29c "$hf/model.safetensors.index.json"
+  fetch qwen3-4b-instruct-2507/model-00001-of-00003.safetensors 75311d91bb08cf0b882913da464a1e722a31fb44db35208663487efb7a3d8ed6 "$hf/model-00001-of-00003.safetensors" 3600
+  fetch qwen3-4b-instruct-2507/model-00002-of-00003.safetensors 0b48adbb1f60e901153d91907ba11ce63bd4b8b584482e730f48808d055dfba1 "$hf/model-00002-of-00003.safetensors" 3600
+  fetch qwen3-4b-instruct-2507/model-00003-of-00003.safetensors 7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d "$hf/model-00003-of-00003.safetensors" 3600
 fi
 # Satoshi (Indian Type Foundry), the site's typeface, for the pictures of readers' characters
 # (llm/card.cjs): only with NEURON_FETCH_FONTS=1 (the terminal's image sets it). The site

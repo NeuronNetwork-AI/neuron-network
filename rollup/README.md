@@ -192,6 +192,18 @@ Measured with Qwen3-1.7B on a local chain (an M4 Pro laptop):
 | Speed | about 6.1 positions a second at the start of a text and 4 near the end of its context, 12 transactions to a typical block and 16 at most |
 | A long text | a prompt of 1,831 tokens and 12 new ones: 23,686 transactions in 309 seconds, none failed, and the reply the same as the host's token for token |
 
+Measured with Qwen3-4B-Instruct-2507 on a local chain (the same laptop):
+
+| | |
+|---|---|
+| The model at genesis | 4.04 GB in 76 accounts. 36 of them are one layer each, 101.2 MB, read in place. The rest hold 10.5 MB or less |
+| Starting the node with it | 53 seconds |
+| Transactions per position | 40 when it writes: one for each of its 36 layers, since a layer this size leaves too little for a second, and four for the classifier. 36 when it reads a prompt |
+| A transaction with one layer | 1.66M compute units at the start of a text, 1.92M near position 1,830 |
+| A piece of the classifier | 1.68M compute units, 1.29M for the last one, which picks the token |
+| Speed | about 2.7 positions a second at the start of a text and 1.7 near the end of its context, 16 transactions to a full block |
+| A long text | a prompt of 1,827 tokens and 12 new ones: 66,216 transactions in 760 seconds, none failed, and the reply the same as the host's token for token |
+
 ## Tests
 
 - **Basics:** transfers and fees; rejects replays, stale blockhashes and forged signatures; failed transactions pay only the fee; the clock never goes backwards; two sequencers fed the same inputs produce identical blockhashes and state roots.

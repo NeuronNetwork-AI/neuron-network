@@ -708,7 +708,7 @@ fn borrow_parts<'b>(program_id: &Pubkey, model: &Pubkey, model_data: &[u8], n: u
 }
 
 /// The blob's parts as slices: the model account's, then each part account's. (A Vec: with up
-/// to 64 parts, an array would crowd the program's 4 KB stack frames.)
+/// to 128 parts, an array would crowd the program's 4 KB stack frames.)
 fn part_slices<'x>(first: &'x [u8], parts: &'x [core::cell::Ref<'_, &mut [u8]>]) -> (Vec<&'x [u8]>, usize) {
     let mut slices = Vec::with_capacity(parts.len() + 1);
     slices.push(first);

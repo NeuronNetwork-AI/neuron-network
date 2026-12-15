@@ -140,6 +140,37 @@ On an M4 Pro laptop the chain writes about 6 positions a second with it at the s
 text and 4 near the end of its context, about as fast as SmolLM2-1.7B: 12 to 17 transactions
 a position. The numbers are in the rollup's README.
 
+Qwen3-4B-Instruct-2507 (Qwen, Apache-2.0, 4 billion parameters) runs on a local chain the same
+way. It's the version of Qwen3-4B trained to answer without thinking first, so its replies open
+with nothing extra. Its 36 layers and 38 classifier blocks make 76 parts, so a model may now
+have up to 128 (it was 64).
+
+```bash
+NEURON_FETCH_QWEN3_4B=1 sh llm/fetch.sh                    # 8.1 GB, pinned by sha256
+llm/target/release/neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048   # 4.04 GB on chain
+node llm/story-check.cjs --model qwen3-4b-instruct-2507    # a local chain, every reply checked against the host
+llm/target/release/neuron-llm eval --hf qwen3-4b-instruct-2507 --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 45 minutes
+```
+
+| Bits per byte (lower is better) | General English | Kids' stories |
+|---|---|---|
+| Qwen3-4B-Instruct-2507 on the chain's math | 1.027 | 0.635 |
+| Qwen3-4B-Instruct-2507 in float (`transformers`) | 0.989 | 0.596 |
+| Qwen3-1.7B on the chain's math | 1.156 | 0.730 |
+| SmolLM2-1.7B-Instruct (balanced) on the chain's math | **1.005** | **0.566** |
+
+It predicts both better than Qwen3-1.7B, and general English almost as well as SmolLM2-1.7B,
+but kids' stories less well. That holds in float too. Rounding to the chain's math costs it
+more than it costs the 1.7B: 4% on general English and 7% on kids' stories, against 2% on both.
+It's converted as published; balancing it hasn't been tried yet. Its float scores come from
+`transformers`, with the weights kept in bfloat16 and widened to float32 as they're used (on
+Qwen3-1.7B that gives exactly the 1.1325 of the float reference here), because the float
+reference here needs about 16 GB for this model.
+
+It is slower: a layer of this size takes a transaction of its own, so a position takes 40
+transactions, and the chain writes about 2.7 positions a second at the start of a text and 1.7
+near the end of its context.
+
 ## Live
 
 ```bash

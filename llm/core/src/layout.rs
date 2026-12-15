@@ -394,8 +394,10 @@ pub struct MatView<'a> {
 }
 
 /// The most parts a model can be stored in. A Solana account holds at most 10 MiB, so a
-/// model bigger than that is split across several accounts.
-pub const MAX_PARTS: usize = 64;
+/// model bigger than that is split across several accounts. Qwen3-4B takes 76: a part for each
+/// of its 36 layers and 38 for its classifier. The parts live in a Vec, so the limit only
+/// bounds what a model may claim.
+pub const MAX_PARTS: usize = 128;
 
 /// The blob's regions as (offset, length): the header, each whole layer, the final norm, each
 /// classifier block's weights, multipliers and sums, the RoPE table, the vocabulary offsets and

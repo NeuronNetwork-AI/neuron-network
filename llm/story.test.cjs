@@ -20,6 +20,7 @@ const UNIT_WORK = 66_000;
 const SHAPES = {
   "SmolLM2-1.7B": { dim: 2048, hidden: 8192, n_heads: 32, n_kv_heads: 32, n_layers: 24, vocab: 49_152 },
   "Qwen3-1.7B": { dim: 2048, hidden: 6144, n_heads: 16, n_kv_heads: 8, n_layers: 28, vocab: 151_936, head_size: 128, q_dim: 2048, wide_layers: true, logits_in_session: true, classifier_unit_cols: [50_960, 50_960, 50_016] },
+  "Qwen3-4B": { dim: 2560, hidden: 9728, n_heads: 32, n_kv_heads: 8, n_layers: 36, vocab: 151_936, head_size: 128, q_dim: 4096, wide_layers: true, logits_in_session: true, classifier_unit_cols: [40_800, 40_800, 40_800, 29_536] },
 };
 
 function model(shape) {
@@ -75,15 +76,23 @@ function check(m, writing) {
   return per;
 }
 
+/** Checks every position, and returns the most units a Step of the model's own writing got:
+ *  the plan isn't safe by doing nothing. */
 function plansFit(shape) {
   const m = model(shape);
-  for (const writing of [true, false]) {
-    const per = check(m, writing);
-    // Not one unit a Step: the plan isn't safe by doing nothing.
-    assert.ok(Math.max(...per.keys()) >= 2, `${[...per]}`);
-  }
+  check(m, false);
+  return Math.max(...check(m, true).keys());
 }
 
-test("SmolLM2-1.7B: the program runs every unit the plan asks for, at every position", () => plansFit(SHAPES["SmolLM2-1.7B"]));
+test("SmolLM2-1.7B: the program runs every unit the plan asks for, at every position", () => {
+  assert.strictEqual(plansFit(SHAPES["SmolLM2-1.7B"]), 2);
+});
 
-test("Qwen3-1.7B: the program runs every unit the plan asks for, at every position", () => plansFit(SHAPES["Qwen3-1.7B"]));
+test("Qwen3-1.7B: the program runs every unit the plan asks for, at every position", () => {
+  assert.strictEqual(plansFit(SHAPES["Qwen3-1.7B"]), 3);
+});
+
+test("Qwen3-4B: the program runs every unit the plan asks for, at every position", () => {
+  // A layer is over 1.6M compute units, more than half a Step: one to a Step.
+  assert.strictEqual(plansFit(SHAPES["Qwen3-4B"]), 1);
+});
