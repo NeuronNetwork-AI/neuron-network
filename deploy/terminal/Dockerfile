@@ -11,6 +11,7 @@ WORKDIR /src
 COPY llm/Cargo.toml llm/Cargo.lock llm/
 COPY llm/core llm/core
 COPY llm/cli llm/cli
+COPY llm/engine llm/engine
 COPY rollup/Cargo.toml rollup/Cargo.lock rollup/
 COPY rollup/sequencer rollup/sequencer
 COPY rollup/node rollup/node
