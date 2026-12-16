@@ -12,6 +12,10 @@
 // so an operator that copied them would send the same report. A report that disagrees is the
 // one that can't be copied from here.
 //
+// On a chain with the model lane, a report is version 2 and also says whether the operator ran
+// the model's answers again, and from which block (`answers`), or took them as recorded
+// (`--trust-answers`, for a computer that can't run the model). That too is the operator's word.
+//
 // A line of the log carries the report as it was signed and the signature, so the line can be
 // checked by anyone with nothing but the line.
 
@@ -35,6 +39,15 @@ class OperatorError extends Error {
 
 const count = (n) => Number.isSafeInteger(n) && n >= 0;
 
+/** A version 2 report's `answers`: run again from a block no earlier than where the
+ *  operator started, or taken as recorded. */
+function answersOk(r) {
+  const a = r.answers;
+  if (!a || typeof a !== "object" || Array.isArray(a) || typeof a.checked !== "boolean") return false;
+  if (Object.keys(a).some((k) => k !== "checked" && k !== "from")) return false;
+  return a.checked ? count(a.from) && a.from >= r.from : a.from === undefined;
+}
+
 /** The report inside a signed message, or null if the message isn't one. */
 function parseReport(message) {
   if (typeof message !== "string" || message.length > MESSAGE_MAX || !message.startsWith(`${HEADING}\n`)) return null;
@@ -44,13 +57,15 @@ function parseReport(message) {
   } catch (_) {
     return null;
   }
-  if (!r || typeof r !== "object" || Array.isArray(r) || r.v !== 1) return null;
+  if (!r || typeof r !== "object" || Array.isArray(r) || (r.v !== 1 && r.v !== 2)) return null;
   if (!BASE58.test(r.genesis) || !walletBytes(r.key) || !BASE58.test(r.blockhash) || !HEX32.test(r.stateRoot)) return null;
   if (![r.slot, r.since, r.from, r.checked, r.at].every(count)) return null;
   // It has run again every block after the one it started from, and no others.
   if (r.from > r.slot || r.checked !== r.slot - r.from) return null;
   if (r.solana !== undefined && !(count(r.solana) && r.solana <= r.slot)) return null;
   if (typeof r.software !== "string" || r.software.length > 64) return null;
+  // Version 2, and only version 2, says what was done with the model's answers.
+  if (r.v === 1 ? r.answers !== undefined : !answersOk(r)) return null;
   if (r.disagrees !== undefined) {
     const d = r.disagrees;
     if (!d || typeof d !== "object" || !count(d.slot) || !Array.isArray(d.details) || d.details.length > 8) return null;
@@ -108,6 +123,7 @@ class Operators {
     f.checked = r.checked;
     f.solana = r.solana === undefined ? null : r.solana;
     f.software = r.software;
+    f.answers = r.answers ? { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null } : null;
     f.agrees = entry.agrees;
     f.disagrees = r.disagrees ? r.disagrees.slot : null;
     if (r.disagrees || entry.agrees === false) f.disagreed += 1;
@@ -202,7 +218,7 @@ class Operators {
     const now = this.now();
     const rows = [...this.byKey.values()]
       .filter((f) => f.chain === this.chain)
-      .map((f) => ({ key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, solana: f.solana, software: f.software }))
+      .map((f) => ({ key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, solana: f.solana, answers: f.answers, software: f.software }))
       .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(a.first) - Date.parse(b.first));
     const { operators, active, reports } = this.info();
     return { count: operators, active, reports, at: new Date(now).toISOString(), list: rows.slice(0, this.limits.listMax) };

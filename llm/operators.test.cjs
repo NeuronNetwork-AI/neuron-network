@@ -54,6 +54,47 @@ test("a report signed by neuron-node reads here as the same report", () => {
   assert.ok(!verifySignature(message.replace('"slot":1200', '"slot":1201'), signature, r.key));
 });
 
+test("a report from a chain with the model lane says what was done with the answers", async () => {
+  // The pair rollup/node/src/follow.rs signs in its own test: version 2, answers run again
+  // from slot 1,100.
+  const message = 'Neuron Network: an operator\'s report\n{"v":2,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"answers":{"checked":true,"from":1100},"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
+  const signature = "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==";
+  const r = parseReport(message);
+  assert.deepStrictEqual([r.v, r.answers], [2, { checked: true, from: 1100 }]);
+  const { verifySignature } = require("./asks.cjs");
+  assert.ok(verifySignature(message, signature, r.key));
+
+  // What a report can't say of the answers.
+  const body = JSON.parse(message.slice(HEADING.length + 1));
+  const as = (changes) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, ...changes })}`);
+  assert.ok(as({ answers: { checked: false } }));
+  for (const bad of [
+    { answers: undefined }, // version 2 without them
+    { v: 1 }, // version 1 with them
+    { answers: { checked: true } }, // run again from where?
+    { answers: { checked: true, from: 999 } }, // before the operator started
+    { answers: { checked: false, from: 1100 } },
+    { answers: { checked: "yes", from: 1100 } },
+    { answers: { checked: true, from: 1100, extra: 1 } },
+    { answers: [true] },
+    { v: 3 },
+  ]) {
+    assert.strictEqual(as(bad), null, JSON.stringify(bad));
+  }
+
+  // Taken and listed, with what it said.
+  const { operators, clock } = setup();
+  const kp = Keypair.generate();
+  await send(operators, report(kp, clock, 4990, { v: 2, answers: { checked: true, from: 4500 } }));
+  assert.deepStrictEqual(operators.list().list[0].answers, { checked: true, from: 4500 });
+  clock.t += 10 * 60_000;
+  await send(operators, report(kp, clock, 5000, { v: 2, answers: { checked: false } }));
+  assert.deepStrictEqual(operators.list().list[0].answers, { checked: false, from: null });
+  const other = Keypair.generate();
+  await send(operators, report(other, clock, 5000));
+  assert.strictEqual(operators.list().list.find((f) => f.key === other.publicKey.toBase58()).answers, null);
+});
+
 test("a report is taken, compared with our block and listed", async () => {
   const { operators, clock } = setup();
   const kp = Keypair.generate();

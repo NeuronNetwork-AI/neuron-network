@@ -150,6 +150,15 @@ pub struct Chain {
     lane_by_slot: VecDeque<(Slot, Arc<LaneWork>)>,
     /// On a chain with the model lane: what replaying a block does with its recorded answers.
     answers: Option<Answers>,
+    /// Answers run again by this chain since it was opened, and the positions they read and wrote.
+    answers_run: AnswersRun,
+}
+
+/// What `Chain` has run again of the answers it replayed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AnswersRun {
+    pub answers: u64,
+    pub positions: u64,
 }
 
 /// A block whose re-execution doesn't match what was recorded.
@@ -204,6 +213,7 @@ impl Chain {
             proof_snapshots: VecDeque::new(),
             lane_by_slot: VecDeque::new(),
             answers,
+            answers_run: AnswersRun::default(),
         })
     }
 
@@ -217,6 +227,16 @@ impl Chain {
     /// Whether replayed answers are run again (`false` without the lane, or when trusted).
     pub fn checks_answers(&self) -> bool {
         matches!(self.answers, Some(Answers::Run(_)))
+    }
+
+    /// Whether this is a chain with the model lane.
+    pub fn has_lane(&self) -> bool {
+        self.answers.is_some()
+    }
+
+    /// The answers this chain has run again since it was opened, in blocks that matched.
+    pub fn answers_run(&self) -> AnswersRun {
+        self.answers_run
     }
 
     /// The model lane's work in `slot`'s block, while held (`None` for a block without any).
@@ -617,12 +637,17 @@ impl Chain {
         }
         // Each answer is run again before the block, from its conversation as it waits: the
         // block's transactions can't change what it asks (see `crate::lane`).
+        let mut ran = AnswersRun::default();
         if let (Some(Answers::Run(runner)), false) = (&self.answers, work.answers.is_empty()) {
             let rollup = &self.rollup;
             let details = check_answers(runner, &work.answers, |key| rollup.get_account(key).as_ref().and_then(Conversation::of));
             if !details.is_empty() {
                 return Err(mismatch(details));
             }
+            ran = AnswersRun {
+                answers: work.answers.len() as u64,
+                positions: work.answers.iter().map(|a| u64::from(a.positions_read) + u64::from(a.positions_written)).sum(),
+            };
         }
         let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
 
@@ -654,6 +679,8 @@ impl Chain {
             }
         }
         if details.is_empty() {
+            self.answers_run.answers += ran.answers;
+            self.answers_run.positions += ran.positions;
             Ok((block, own))
         } else {
             Err(mismatch(details))
