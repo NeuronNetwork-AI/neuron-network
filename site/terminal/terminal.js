@@ -117,9 +117,12 @@
     m.textContent = "";
     const blocks = ev.slots ? ev.slots[1] - ev.slots[0] + 1 : 0;
     m.append(`${plural(ev.tokens, "word piece")} · ${plural(ev.steps, "transaction")} · `);
-    if (ev.slots) m.append(link(plural(blocks, "block"), `block/${ev.slots[0]}`), " · ");
+    // A reply from the model lane is one transaction, and its answer is in one block.
+    const lane = ev.answerSlot != null;
+    if (lane) m.append(link(`answered in block ${ev.answerSlot}`, `block/${ev.answerSlot}`), " · ");
+    else if (ev.slots) m.append(link(plural(blocks, "block"), `block/${ev.slots[0]}`), " · ");
     m.append(`${(ev.ms / 1000).toFixed(1)} s`);
-    if (ev.session) m.append(" · ", link(`session ${short(ev.session)}`, `address/${ev.session}`));
+    if (ev.session) m.append(" · ", link(`${lane ? "conversation" : "session"} ${short(ev.session)}`, `address/${ev.session}`));
     if (ev.promptTx) m.append(" · ", link("your message", `tx/${ev.promptTx}`));
     if (ev.ended === "limit") {
       const cut = document.createElement("span");
@@ -197,7 +200,8 @@
         working(t, "Reading your message on chain");
         break;
       case "work":
-        working(t, `${ev.writing ? "Writing" : "Reading your message on chain"} · ${plural(ev.sent, "transaction")}`);
+        // On the model lane the message was asked in one transaction, and the node writes the reply.
+        working(t, ev.lane ? (ev.writing ? "Writing" : "Reading your message") : `${ev.writing ? "Writing" : "Reading your message on chain"} · ${plural(ev.sent, "transaction")}`);
         break;
       case "text":
         if (!t) break;

@@ -86,6 +86,23 @@ const code = (fn) => {
   return null;
 };
 
+test("on the model lane a reply says which block its answer is in, and a reply elsewhere doesn't", async () => {
+  for (const lane of [true, false]) {
+    const { chats, chain, watch } = setup();
+    chain.b.lane = lane;
+    const r = chats.send(null, "Hi!", "1.1.1.1");
+    const heard = watch(r.chat);
+    await settle(chats);
+    const end = heard.find((e) => e.type === "end");
+    assert.strictEqual(end.answerSlot, lane ? 20 : undefined);
+    assert.ok(heard.filter((e) => e.type === "work").every((e) => e.lane === (lane || undefined)));
+    // And a page that opens the conversation later hears it too.
+    const later = [];
+    chats.watch(r.chat, (ev) => later.push(ev));
+    assert.strictEqual(later[0].turns[0].answerSlot, lane ? 20 : undefined);
+  }
+});
+
 test("a message is trimmed, and what can't be sent is refused", () => {
   assert.strictEqual(cleanMessage("  hello \n\n  there  "), "hello there");
   assert.strictEqual(cleanMessage("line one\r\nline two"), "line one line two");

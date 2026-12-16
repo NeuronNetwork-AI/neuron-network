@@ -198,7 +198,9 @@
         const t = turns.get(ev.n);
         if (!t) break;
         t.txs = ev.txs;
-        showWork(t, `${ev.again ? "Writing it again" : ev.phase === "reading" ? "Reading the story so far" : "Writing"} · ${fmt(ev.txs)} transactions on chain`);
+        const doing = ev.again ? "Writing it again" : ev.phase === "reading" ? "Reading the story so far" : "Writing";
+        // On the model lane the line was asked in one transaction, and the node writes it.
+        showWork(t, ev.lane ? doing : `${doing} · ${fmt(ev.txs)} transactions on chain`);
         break;
       }
       case "pass": {
@@ -232,7 +234,11 @@
         meta.className = "l__meta";
         const blocks = ev.slots[1] - ev.slots[0] + 1;
         const blocksText = `${blocks} block${blocks === 1 ? "" : "s"}`;
-        const sessionText = `session ${short(ev.session)}`;
+        // A line from the model lane is one transaction, and its answer is in one block.
+        const lane = ev.answerSlot != null;
+        const answerText = lane ? `answered in block ${fmt(ev.answerSlot)}` : "";
+        const txText = `${fmt(ev.stepTxs)} transaction${ev.stepTxs === 1 ? "" : "s"}`;
+        const sessionText = `${lane ? "conversation" : "session"} ${short(ev.session)}`;
         if (status.classList.contains("is-live")) {
           // Live: the blocks and the session open in the explorer, on the chain this line was
           // written on, so every line can be checked against its transactions.
@@ -242,9 +248,10 @@
             a.textContent = text;
             return a;
           };
-          meta.append(`Line ${fmt(ev.n)} · ${ev.tokens} word pieces · `, link(blocksText, `block/${ev.slots[0]}`), ` · ${fmt(ev.stepTxs)} transactions · `, link(sessionText, `address/${ev.session}`));
+          if (lane) meta.append(`Line ${fmt(ev.n)} · ${ev.tokens} word pieces · `, link(answerText, `block/${ev.answerSlot}`), ` · ${txText} · `, link(sessionText, `address/${ev.session}`));
+          else meta.append(`Line ${fmt(ev.n)} · ${ev.tokens} word pieces · `, link(blocksText, `block/${ev.slots[0]}`), ` · ${txText} · `, link(sessionText, `address/${ev.session}`));
         } else {
-          meta.textContent = `Line ${fmt(ev.n)} · ${ev.tokens} word pieces · ${blocksText} · ${fmt(ev.stepTxs)} transactions · ${sessionText}`;
+          meta.textContent = `Line ${fmt(ev.n)} · ${ev.tokens} word pieces · ${lane ? answerText : blocksText} · ${txText} · ${sessionText}`;
         }
         keepScrolled(() => t.el.append(meta));
         const c = cast.get(ev.who);
