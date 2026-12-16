@@ -30,6 +30,15 @@
 		}
 	}
 
+	# The wallet check-up's server (checkup/server.cjs, deploy/checkup), its own service on
+	# Railway's private network, kept apart from the story's. The page at /checkup/ is a file
+	# like any other; only these four paths go to the server. The address being checked travels
+	# in the request's body, never in the path, so the request log never holds it.
+	@checkup path /checkup/scan /checkup/permissions /checkup/blockhash /checkup/health
+	handle @checkup {
+		reverse_proxy {$CHECKUP_API:checkup.railway.internal:8080}
+	}
+
 	# Counting where readers come from and what they do, from the request log alone (Railway
 	# keeps a request's path and drops what follows a "?", so the tag is part of the path; no
 	# cookie, and nothing is sent anywhere else).

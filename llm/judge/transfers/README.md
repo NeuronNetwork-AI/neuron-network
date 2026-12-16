@@ -202,3 +202,31 @@ python3 llm/judge/transfers/train.py            # the scorecard (scorecard.json)
 cd llm && cargo run --release -p neuron-llm -- judge-verdicts --ckpt judge/transfers/model/judge.bin \
   --tok judge/transfers/model/judge-tok.bin --prompts judge/transfers/data/prompts.txt
 ```
+
+## Address poisoning
+
+The same ordinary wallets also measured how common address poisoning is, before the
+[wallet check-up](../../../checkup/README.md) was built (2026-12-16). For each wallet,
+`poisoning.cjs` read its last 500 transactions before it was sampled, those that only touch its
+token accounts included, and ran the check-up's detector (`site/checkup/detect.js`) on them.
+
+| | Recent (455 wallets) | 2024 (600) | All (1,055) |
+|---|---|---|---|
+| Sent dust by anyone | 68.8% | 62.2% | 65.0% |
+| Sent dust by a lookalike of an address they really paid | 14.3% | 15.8% | 15.2% |
+| Lookalikes matching both the first and last four characters | 88 of 312 | 0 of 456 | 88 of 768 |
+| Median time after the real transfer | 119 s | 50 s | 69 s |
+| Wallets that paid a fake | 0 | 0 | 0 |
+
+- 753 of the 768 lookalikes arrived within ten minutes of a real transfer.
+- Each wallet's dust senders compared with another wallet's real addresses matched 5 times at
+  one end and never at both, against 768 found, so the matches aren't chance.
+- These wallets are busy, many of them bots, and 500 transactions cover a median of 1.5 days
+  (recent) or 0.4 days (2024). So the share is per about a day of activity, not over a wallet's
+  life, and no loss rate can be read from it.
+
+```bash
+HELIUS_API_KEY=… node llm/judge/transfers/poisoning.cjs read    # about 53,000 credits
+node llm/judge/transfers/poisoning.cjs report                     # data/poisoning.json
+node llm/judge/transfers/poisoning.cjs show 20                    # cases to check by hand
+```

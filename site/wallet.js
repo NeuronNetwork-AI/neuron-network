@@ -11,7 +11,11 @@
 //
 //   <script src="../wallet.js" defer></script>   (before the page's own script; chrome.js
 //                                                 adds it to a page that doesn't have it)
-//   NeuronWallet.choices() -> [{ name, icon, open() -> { name, address, sign(bytes) } }]
+//   NeuronWallet.choices() -> [{ name, icon, open() -> { name, address, sign(bytes), send } }]
+//     send(bytes, options) -> signature bytes: the wallet signs a whole transaction and sends
+//     it to Solana's main network (the wallet check-up's one transaction, checkup/fix.js), with
+//     the Wallet Standard's send options ({ preflightCommitment, ... }); null where the wallet
+//     can't do that from a page
 //   NeuronWallet.resume()  -> the remembered wallet, connected again without a prompt, or null
 //   NeuronWallet.current() -> the wallet connected on this page, or null
 //   NeuronWallet.forget()  -> stop remembering it (the reader disconnected)
@@ -100,6 +104,12 @@
             if (res.signedMessage && !sameBytes(res.signedMessage, bytes)) throw new Error("the wallet changed the message");
             return res.signature;
           },
+          send: w.features["solana:signAndSendTransaction"]
+            ? async (bytes, options) => {
+                const [res] = await w.features["solana:signAndSendTransaction"].signAndSendTransaction({ account, chain: "solana:mainnet", transaction: bytes, options });
+                return res.signature;
+              }
+            : null,
         });
       },
     }));
@@ -114,7 +124,7 @@
             remember("Phantom");
             count("wallet");
           }
-          return set({ name: "Phantom", address: r.publicKey.toString(), sign: async (bytes) => (await p.signMessage(bytes, "utf8")).signature });
+          return set({ name: "Phantom", address: r.publicKey.toString(), sign: async (bytes) => (await p.signMessage(bytes, "utf8")).signature, send: null });
         },
       });
     }

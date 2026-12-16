@@ -39,6 +39,8 @@
     ["Explorer", "explorer/"],
     // The people who run a node of the chain, and what each one last reported.
     ["Operators", "operators/"],
+    // A Solana wallet checked for fake lookalike addresses and open permissions.
+    ["Check-up", "checkup/"],
     ["Architecture", "architecture/"],
     ["Docs", "docs/"],
     // Third-party notices: SmolLM2 (Apache-2.0), the Llama 2 tokenizer (stories15M) and the MIT model weights.
