@@ -1400,7 +1400,9 @@ async function runChat() {
     parts: chain.model.parts.map((p) => p.toBase58()),
     sha256: info.fingerprint,
     session: sessionOf(),
-    cacheParts: story ? story.kv.map((k) => k.toBase58()) : [],
+    // The Step path's cache accounts; a lane conversation has none (its answers are in the
+    // conversation's own account, `session`).
+    cacheParts: story && story.kv ? story.kv.map((k) => k.toBase58()) : [],
     now,
     turnsOnChain,
     cast: voices.map((v) => ({ id: v.id, name: v.name, handle: v.handle, session: sessionOf(), signer: signerOf(v), lines: v.spoken || 0, linesOnChain: v.chainLines || 0 })),
