@@ -216,6 +216,15 @@ function cachedScan(address) {
   result.catch(() => cache.delete(address));
   return { result, cached: false };
 }
+/** After a removal the page reads the permissions again. If they no longer match the scan in
+ *  memory, that scan is forgotten, so checking the address again doesn't show what was removed. */
+async function forgetIfChanged(address, perms) {
+  const hit = cache.get(address);
+  if (!hit) return;
+  const key = (p) => JSON.stringify([...p.delegates.map((d) => `d ${d.account} ${d.delegate} ${d.allowed}`), ...p.closers.map((c) => `c ${c.account} ${c.closer}`)].sort());
+  const old = await hit.result.catch(() => null);
+  if (old && old.delegates && key(old) !== key(perms) && cache.get(address) === hit) cache.delete(address);
+}
 
 let blockhash = { at: 0, value: null };
 async function recentBlockhash() {
@@ -269,6 +278,7 @@ async function handle(req, res) {
     if (kind === "permissions") {
       const accounts = await tokenAccounts(address);
       const perms = detect.readPermissions(accounts, address);
+      await forgetIfChanged(address, perms);
       return send(res, 200, { address, ...perms, at: Math.floor(Date.now() / 1000) });
     }
     if (!cache.has(address) && !dailyAllowed()) {

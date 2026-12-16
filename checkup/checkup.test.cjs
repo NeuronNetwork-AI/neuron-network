@@ -241,10 +241,19 @@ test("the page refuses a transaction that does anything but Revoke", () => {
 // ---- the server -------------------------------------------------------------------------------
 
 /** A stand-in RPC that answers from the fixtures, counting calls. With `noHelius` it doesn't
- *  know getTransactionsForAddress, like an ordinary RPC. */
+ *  know getTransactionsForAddress, like an ordinary RPC. A token account added to `revoked`
+ *  answers from then on without its delegate, as after a Revoke. */
 function fakeRpc({ noHelius = false } = {}) {
   const wallets = new Map([poisoned, approvals, handed].map((x) => [x.wallet, x]));
   const calls = [];
+  const revoked = new Set();
+  const asNow = (a) => {
+    if (!revoked.has(a.pubkey)) return a;
+    const info = { ...a.account.data.parsed.info };
+    delete info.delegate;
+    delete info.delegatedAmount;
+    return { ...a, account: { ...a.account, data: { ...a.account.data, parsed: { ...a.account.data.parsed, info } } } };
+  };
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
@@ -257,7 +266,7 @@ function fakeRpc({ noHelius = false } = {}) {
     if (method === "getAccountInfo" && tokenAccount) return answer({ context: { slot: 1 }, value: { ...tokenAccount.account, space: 165 } });
     if (method === "getLatestBlockhash") return answer({ context: { slot: 1 }, value: { blockhash: D.SYSTEM, lastValidBlockHeight: 99 } });
     if (method === "getAccountInfo") return answer({ context: { slot: 1 }, value: x ? x.account : null });
-    if (method === "getTokenAccountsByOwner") return answer({ context: { slot: 1 }, value: x ? x.tokenAccounts.filter((a) => a.account.owner === params[1].programId) : [] });
+    if (method === "getTokenAccountsByOwner") return answer({ context: { slot: 1 }, value: x ? x.tokenAccounts.filter((a) => a.account.owner === params[1].programId).map(asNow) : [] });
     if (method === "getTransactionsForAddress") return noHelius ? fail(-32601, "Method not found") : answer({ data: x ? x.history : [] });
     if (method === "getSignaturesForAddress") return answer((x ? x.history : []).map((t) => ({ signature: t.transaction.signatures[0], err: null })));
     if (method === "getTransaction") {
@@ -266,7 +275,7 @@ function fakeRpc({ noHelius = false } = {}) {
     }
     fail(-32601, "Method not found");
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, calls, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, calls, revoked, url: `http://127.0.0.1:${server.address().port}` })));
 }
 
 /** The check-up's server on a free port, reading from `rpcUrl`. A fresh copy each time, so the
@@ -355,6 +364,28 @@ test("the server: a repeat within two minutes comes from memory; bad input and t
   for (let i = 0; i < 8; i++) assert.equal((await post(`${app.url}/checkup/scan`, { address: handed.wallet }, "198.51.100.9")).status, 200);
   assert.equal((await post(`${app.url}/checkup/scan`, { address: handed.wallet }, "198.51.100.9")).status, 429);
   assert.equal((await post(`${app.url}/checkup/scan`, { address: handed.wallet }, "198.51.100.10")).status, 200);
+});
+
+test("the server: after a removal, checking the address again reads it again", async (t) => {
+  const rpc = await fakeRpc();
+  const app = await checkupServer(rpc.url);
+  t.after(() => {
+    app.server.close();
+    rpc.server.close();
+  });
+  const first = await post(`${app.url}/checkup/scan`, { address: approvals.wallet });
+  assert.equal(first.body.delegates.length, 10);
+  // Nothing changed yet: the page's read leaves the scan in memory.
+  await post(`${app.url}/checkup/permissions`, { address: approvals.wallet });
+  let before = rpc.calls.length;
+  assert.equal((await post(`${app.url}/checkup/scan`, { address: approvals.wallet })).body.delegates.length, 10);
+  assert.equal(rpc.calls.length, before, "still from memory");
+  // Two approvals removed: the read that shows it makes the next check read again.
+  for (const d of first.body.delegates.slice(0, 2)) rpc.revoked.add(d.account);
+  assert.equal((await post(`${app.url}/checkup/permissions`, { address: approvals.wallet })).body.delegates.length, 8);
+  before = rpc.calls.length;
+  assert.equal((await post(`${app.url}/checkup/scan`, { address: approvals.wallet })).body.delegates.length, 8);
+  assert.ok(rpc.calls.length > before, "read again");
 });
 
 test("the server: a day's scans are capped for everyone together", async (t) => {
