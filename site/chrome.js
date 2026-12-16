@@ -17,19 +17,18 @@
   // Clean URLs: the homepage is "./" (or "../", "/"), never index.html.
   const home = root || "./";
 
-  // Order of importance, the one action (Connect) last (serial position); seven links (Hick's law).
-  // The roadmap (roadmap/) says what's done, what's being built now and what comes next.
-  // The two places people go, the live story and the explorer, come first so they're seen first,
-  // then a reader's own terminal (terminal/), where they talk to the model themselves, and the
-  // operators (operators/), the people who run a node of the chain. The pages that explain follow.
-  // The architecture page sits in the footer; the proof stays on the landing page (#proof).
+  // Order of importance, the one action (Connect) last (serial position); six links (Hick's law).
+  // The order is the user's (2026-12-16): the live story, a reader's own terminal (terminal/),
+  // where they talk to the model themselves, the explorer, the operators (operators/), the people
+  // who run a node of the chain, then the wallet check-up (checkup/) and the docs. The pages that
+  // explain, How it works (architecture/) and the Roadmap (roadmap/), sit in the docs' own menu
+  // and the footer, and light up Docs here; the proof stays on the landing page (#proof).
   const LINKS = [
     ["story", "Live story", "story/"],
-    ["explorer", "Explorer", "explorer/"],
     ["terminal", "Terminal", "terminal/"],
+    ["explorer", "Explorer", "explorer/"],
     ["operators", "Operators", "operators/"],
-    ["how", "How it works", "#how"],
-    ["roadmap", "Roadmap", "roadmap/"],
+    ["checkup", "Check-up", "checkup/"],
     ["docs", "Docs", "docs/"],
   ];
   const FOOT_LINKS = [
@@ -41,8 +40,10 @@
     ["Operators", "operators/"],
     // A Solana wallet checked for fake lookalike addresses and open permissions.
     ["Check-up", "checkup/"],
-    ["Architecture", "architecture/"],
     ["Docs", "docs/"],
+    // The architecture page, also first in the docs' own menu with the Roadmap (one more link
+    // here and the footer no longer fits on one line).
+    ["How it works", "architecture/"],
     // Third-party notices: SmolLM2 (Apache-2.0), the Llama 2 tokenizer (stories15M) and the MIT model weights.
     ["Notices", "licenses/NOTICE.txt"],
     ["X", "https://x.com/NeuronNetworkAI"],

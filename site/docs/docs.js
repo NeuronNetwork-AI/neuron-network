@@ -1,11 +1,18 @@
 // Neuron docs shell: sidebar, "on this page", prev/next, copy buttons.
 // Pages are plain HTML; this file is the single source for navigation.
 (() => {
+  // The first group's pages live outside docs/ and keep their own layout; they're listed here so
+  // the docs are where every page that explains can be found (the user, 2026-12-16). The pager
+  // (previous and next) only walks the docs' own pages.
   const PAGES = [
+    { group: "About Neuron Network", items: [
+      ["How it works", "../architecture/"],
+      ["Roadmap", "../roadmap/"],
+    ]},
     { group: "Get started", items: [
       ["Overview", "./"],
       ["Quickstart", "quickstart.html"],
-      ["How it works", "concepts.html"],
+      ["Allowances and receipts", "concepts.html"],
     ]},
     { group: "The model", items: [
       ["The language model", "llm.html"],
@@ -25,7 +32,7 @@
 
   const file = location.pathname.split("/").pop();
   const here = !file || file === "index.html" ? "./" : file;
-  const flat = PAGES.flatMap((g) => g.items);
+  const flat = PAGES.flatMap((g) => g.items).filter(([, href]) => !href.startsWith("../"));
   const idx = flat.findIndex(([, href]) => href === here);
 
   // The site header and footer come from ../chrome.js, shared with every other page.
