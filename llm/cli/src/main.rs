@@ -19,6 +19,9 @@
 //!   neuron-llm encode  --hf DIR                             a tokenizer on stdin/stdout, one JSON line each
 //!   neuron-llm judge-prompts [--file judge/handwritten-dev.tsv]
 //!                                                           requests as prompts, for on-chain runs
+//!   neuron-llm judge-verdicts --ckpt FILE --tok FILE --prompts FILE
+//!                                                           any judge's answers, integer and float,
+//!                                                           for prompts given as token ids
 //!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
 //!                                                           a story's session run again from the
 //!                                                           model's bytes alone (see replay.rs;
@@ -710,12 +713,12 @@ fn main() {
             eval(&a, &stem, &ck_sha256, balance_sha256.as_deref(), &ck, tok_dyn)
         }
         "chat" => chat(&a, &ck, tok_dyn),
-        "judge" | "judge-prompts" => {
+        "judge" | "judge-prompts" | "judge-verdicts" => {
             let Tok::Llama2c(t) = &tok else { panic!("the spend judge uses a llama2.c tokenizer") };
-            if cmd == "judge" {
-                judge::run(&a, &ck_bytes, &ck, t, &tok_bytes)
-            } else {
-                judge::prompts(&a, &ck, t)
+            match cmd.as_str() {
+                "judge" => judge::run(&a, &ck_bytes, &ck, t, &tok_bytes),
+                "judge-prompts" => judge::prompts(&a, &ck, t),
+                _ => judge::verdicts(&a, &ck, t),
             }
         }
         _ => eprintln!("usage: neuron-llm float|convert|balance|int|compare|pieces|client-info|eval|judge|replay [--ckpt FILE --tok FILE | --hf DIR] [--prompt TEXT] [--steps N]"),

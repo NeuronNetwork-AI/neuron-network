@@ -22,3 +22,5 @@ llm/judge/model/*.nllm
 
 # An operator's copy of a chain and its key (npm run rollup:follow)
 operator-data/
+# Transfer judge: real mainnet transactions read by llm/judge/transfers/collect.cjs (re-readable).
+llm/judge/transfers/data/

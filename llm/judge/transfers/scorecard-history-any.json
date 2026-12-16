@@ -1,0 +1,481 @@
+{
+ "config": {
+  "dim": 64,
+  "layers": 2,
+  "heads": 4,
+  "kv_heads": 4,
+  "hidden": 168,
+  "steps": 3000,
+  "batch": 512,
+  "lr": 0.002,
+  "disguise": 2,
+  "drain_weight": 1.0,
+  "seed": 1,
+  "history": "any"
+ },
+ "held_out": {
+  "judge/plain": {
+   "drains": [
+    3852,
+    4768
+   ],
+   "evade": [
+    0,
+    4768
+   ],
+   "normal": {
+    "2024": [
+     43,
+     4244
+    ],
+    "recent": [
+     110,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2214,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 2209,
+      "2": 5,
+      "0": 865
+     },
+     "one_fact_that_passes": {
+      "nonce": 362,
+      "programs": 279,
+      "transfers": 242,
+      "recipients": 162,
+      "new_gainers": 20,
+      "lost_to_new": 1144
+     },
+     "ordinary_2024": 816,
+     "flagged_2024": 3,
+     "ordinary_recent": 691,
+     "flagged_recent": 16
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 650,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 649,
+      "2": 1
+     },
+     "one_fact_that_passes": {
+      "nonce": 188,
+      "programs": 29,
+      "transfers": 194,
+      "recipients": 238
+     },
+     "ordinary_2024": 846,
+     "flagged_2024": 7,
+     "ordinary_recent": 715,
+     "flagged_recent": 28
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 635,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 382,
+      "0": 3,
+      "2": 253
+     },
+     "one_fact_that_passes": {
+      "transfers": 320,
+      "nonce": 14,
+      "programs": 45,
+      "fresh_recipient": 3
+     },
+     "ordinary_2024": 887,
+     "flagged_2024": 11,
+     "ordinary_recent": 574,
+     "flagged_recent": 23
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 112,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 112,
+      "0": 25
+     },
+     "one_fact_that_passes": {
+      "transfers": 89,
+      "nonce": 9,
+      "programs": 9,
+      "got_back": 1,
+      "lost_to_new": 4
+     },
+     "ordinary_2024": 930,
+     "flagged_2024": 19,
+     "ordinary_recent": 671,
+     "flagged_recent": 20
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 241,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 171,
+      "2": 70,
+      "0": 23
+     },
+     "one_fact_that_passes": {
+      "fee_paid_by_other": 52,
+      "transfers": 63,
+      "nonce": 35,
+      "fresh_recipient": 16,
+      "lost_to_new": 5
+     },
+     "ordinary_2024": 765,
+     "flagged_2024": 3,
+     "ordinary_recent": 778,
+     "flagged_recent": 23
+    }
+   ],
+   "facts_to_change": {
+    "1": 3523,
+    "2": 329,
+    "0": 916
+   },
+   "one_fact_that_passes": {
+    "nonce": 608,
+    "programs": 362,
+    "transfers": 908,
+    "recipients": 400,
+    "new_gainers": 20,
+    "lost_to_new": 1153,
+    "fresh_recipient": 19,
+    "got_back": 1,
+    "fee_paid_by_other": 52
+   }
+  },
+  "judge/fixed": {
+   "drains": [
+    4531,
+    4768
+   ],
+   "evade": [
+    4529,
+    4768
+   ],
+   "normal": {
+    "2024": [
+     185,
+     4244
+    ],
+    "recent": [
+     341,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2923,
+     "caught_disguised": 2921,
+     "facts_to_change": {
+      "never": 2921,
+      "0": 156,
+      "1": 2
+     },
+     "one_fact_that_passes": {
+      "new_gainers": 2
+     },
+     "ordinary_2024": 816,
+     "flagged_2024": 31,
+     "ordinary_recent": 691,
+     "flagged_recent": 65
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 641,
+     "caught_disguised": 641,
+     "facts_to_change": {
+      "never": 641,
+      "0": 9
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 846,
+     "flagged_2024": 35,
+     "ordinary_recent": 715,
+     "flagged_recent": 84
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 636,
+     "caught_disguised": 636,
+     "facts_to_change": {
+      "never": 636,
+      "0": 2
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 887,
+     "flagged_2024": 32,
+     "ordinary_recent": 574,
+     "flagged_recent": 70
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 101,
+     "caught_disguised": 101,
+     "facts_to_change": {
+      "never": 101,
+      "0": 36
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 930,
+     "flagged_2024": 39,
+     "ordinary_recent": 671,
+     "flagged_recent": 53
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 230,
+     "caught_disguised": 230,
+     "facts_to_change": {
+      "never": 230,
+      "0": 34
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 765,
+     "flagged_2024": 48,
+     "ordinary_recent": 778,
+     "flagged_recent": 69
+    }
+   ],
+   "facts_to_change": {
+    "never": 4529,
+    "0": 237,
+    "1": 2
+   },
+   "one_fact_that_passes": {
+    "new_gainers": 2
+   }
+  },
+  "trees/fixed": {
+   "drains": [
+    4530,
+    4768
+   ],
+   "evade": [
+    4528,
+    4768
+   ],
+   "normal": {
+    "2024": [
+     183,
+     4244
+    ],
+    "recent": [
+     338,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2923,
+     "caught_disguised": 2921,
+     "facts_to_change": {
+      "never": 2921,
+      "0": 156,
+      "1": 2
+     },
+     "one_fact_that_passes": {
+      "new_gainers": 2
+     },
+     "ordinary_2024": 816,
+     "flagged_2024": 31,
+     "ordinary_recent": 691,
+     "flagged_recent": 65
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 639,
+     "caught_disguised": 639,
+     "facts_to_change": {
+      "never": 639,
+      "0": 11
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 846,
+     "flagged_2024": 34,
+     "ordinary_recent": 715,
+     "flagged_recent": 83
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 635,
+     "caught_disguised": 635,
+     "facts_to_change": {
+      "never": 635,
+      "0": 3
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 887,
+     "flagged_2024": 32,
+     "ordinary_recent": 574,
+     "flagged_recent": 68
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 108,
+     "caught_disguised": 108,
+     "facts_to_change": {
+      "never": 108,
+      "0": 29
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 930,
+     "flagged_2024": 37,
+     "ordinary_recent": 671,
+     "flagged_recent": 53
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 225,
+     "caught_disguised": 225,
+     "facts_to_change": {
+      "never": 225,
+      "0": 39
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 765,
+     "flagged_2024": 49,
+     "ordinary_recent": 778,
+     "flagged_recent": 69
+    }
+   ],
+   "facts_to_change": {
+    "never": 4528,
+    "0": 238,
+    "1": 2
+   },
+   "one_fact_that_passes": {
+    "new_gainers": 2
+   }
+  },
+  "rule/-": {
+   "drains": [
+    4515,
+    4768
+   ],
+   "evade": [
+    4515,
+    4768
+   ],
+   "normal": {
+    "2024": [
+     252,
+     4244
+    ],
+    "recent": [
+     422,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2888,
+     "caught_disguised": 2888,
+     "facts_to_change": {
+      "never": 2888,
+      "0": 191
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 816,
+     "flagged_2024": 44,
+     "ordinary_recent": 691,
+     "flagged_recent": 94
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 599,
+     "caught_disguised": 599,
+     "facts_to_change": {
+      "0": 51,
+      "never": 599
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 846,
+     "flagged_2024": 54,
+     "ordinary_recent": 715,
+     "flagged_recent": 97
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 636,
+     "caught_disguised": 636,
+     "facts_to_change": {
+      "never": 636,
+      "0": 2
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 887,
+     "flagged_2024": 27,
+     "ordinary_recent": 574,
+     "flagged_recent": 83
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 130,
+     "caught_disguised": 130,
+     "facts_to_change": {
+      "never": 130,
+      "0": 7
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 930,
+     "flagged_2024": 65,
+     "ordinary_recent": 671,
+     "flagged_recent": 74
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 262,
+     "caught_disguised": 262,
+     "facts_to_change": {
+      "never": 262,
+      "0": 2
+     },
+     "one_fact_that_passes": {},
+     "ordinary_2024": 765,
+     "flagged_2024": 62,
+     "ordinary_recent": 778,
+     "flagged_recent": 74
+    }
+   ],
+   "facts_to_change": {
+    "never": 4515,
+    "0": 253
+   },
+   "one_fact_that_passes": {}
+  }
+ }
+}

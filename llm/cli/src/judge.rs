@@ -218,3 +218,32 @@ pub fn prompts(a: &Args, ck: &Checkpoint, tok: &Tokenizer) {
         .collect();
     println!("[{}]", out.join(",\n"));
 }
+
+/// `neuron-llm judge-verdicts --ckpt FILE --tok FILE --prompts FILE`: any judge's answers on
+/// the integer path the program runs and in float, for prompts given as token ids (one prompt
+/// a line, ids separated by spaces; anything after a tab is ignored). Prints one line per
+/// prompt: the integer path's first token, the float model's, and the integer path's units.
+/// The transfer judge (llm/judge/transfers/train.py) checks its answers with it.
+pub fn verdicts(a: &Args, ck: &Checkpoint, tok: &Tokenizer) {
+    let blob = convert(ck, tok);
+    let file = a.get("--prompts").expect("--prompts FILE");
+    let text = String::from_utf8(std::fs::read(file).unwrap_or_else(|e| panic!("{file}: {e}"))).expect("utf-8");
+    let prompts: Vec<Vec<u32>> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.split('\t').next().unwrap().split_whitespace().map(|t| t.parse().expect("token id")).collect())
+        .collect();
+    let got = par_map(&prompts, |p| {
+        let n = p.len();
+        // Room for the answer and BOS after it, as a judge session gets on chain.
+        let run = generate_int(&blob, p, n + 2, Sampling::GREEDY, &mut Packed);
+        let float = float_ref::generate(ck, p, n).first().copied().unwrap_or(u32::MAX);
+        (run.tokens.first().copied().unwrap_or(u32::MAX), float, run.units)
+    });
+    eprintln!("judge-verdicts: {} prompts, {} bytes on chain (sha256 {})", prompts.len(), blob.len(), &sha256_hex(&blob)[..16]);
+    let mut out = String::new();
+    for (i, f, u) in got {
+        out.push_str(&format!("{i} {f} {u}\n"));
+    }
+    print!("{out}");
+}

@@ -1,0 +1,520 @@
+{
+ "config": {
+  "dim": 64,
+  "layers": 2,
+  "heads": 4,
+  "kv_heads": 4,
+  "hidden": 168,
+  "steps": 3000,
+  "batch": 512,
+  "lr": 0.002,
+  "disguise": 2,
+  "drain_weight": 1.0,
+  "seed": 1
+ },
+ "held_out": {
+  "judge/plain": {
+   "drains": [
+    4084,
+    4768
+   ],
+   "evade": [
+    0,
+    4768
+   ],
+   "normal": {
+    "recent": [
+     204,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2449,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 2380,
+      "0": 630,
+      "2": 69
+     },
+     "one_fact_that_passes": {
+      "recipients": 418,
+      "nonce": 1152,
+      "programs": 59,
+      "transfers": 256,
+      "fresh_recipient": 215,
+      "got_back": 280
+     },
+     "ordinary_recent": 691,
+     "flagged_recent": 35
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 650,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 650
+     },
+     "one_fact_that_passes": {
+      "programs": 79,
+      "recipients": 549,
+      "transfers": 22
+     },
+     "ordinary_recent": 715,
+     "flagged_recent": 44
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 636,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 636,
+      "0": 2
+     },
+     "one_fact_that_passes": {
+      "transfers": 189,
+      "nonce": 447
+     },
+     "ordinary_recent": 574,
+     "flagged_recent": 26
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 104,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 103,
+      "0": 33,
+      "2": 1
+     },
+     "one_fact_that_passes": {
+      "transfers": 96,
+      "programs": 4,
+      "nonce": 3
+     },
+     "ordinary_recent": 671,
+     "flagged_recent": 50
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 245,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 163,
+      "2": 82,
+      "0": 19
+     },
+     "one_fact_that_passes": {
+      "fee_paid_by_other": 55,
+      "transfers": 107,
+      "programs": 1
+     },
+     "ordinary_recent": 778,
+     "flagged_recent": 49
+    }
+   ],
+   "facts_to_change": {
+    "1": 3932,
+    "0": 684,
+    "2": 152
+   },
+   "one_fact_that_passes": {
+    "recipients": 967,
+    "nonce": 1602,
+    "programs": 143,
+    "transfers": 670,
+    "fresh_recipient": 215,
+    "got_back": 280,
+    "fee_paid_by_other": 55
+   }
+  },
+  "judge/disguised": {
+   "drains": [
+    3620,
+    4768
+   ],
+   "evade": [
+    202,
+    4768
+   ],
+   "normal": {
+    "recent": [
+     113,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2211,
+     "caught_disguised": 149,
+     "facts_to_change": {
+      "1": 1586,
+      "2": 314,
+      "3": 161,
+      "0": 868,
+      "never": 149,
+      "4": 1
+     },
+     "one_fact_that_passes": {
+      "recipients": 420,
+      "transfers": 307,
+      "fresh_recipient": 226,
+      "nonce": 537,
+      "programs": 91,
+      "fee_paid_by_other": 5
+     },
+     "ordinary_recent": 691,
+     "flagged_recent": 21
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 542,
+     "caught_disguised": 45,
+     "facts_to_change": {
+      "4": 49,
+      "1": 261,
+      "2": 107,
+      "0": 108,
+      "3": 80,
+      "never": 45
+     },
+     "one_fact_that_passes": {
+      "recipients": 56,
+      "fresh_recipient": 199,
+      "programs": 6
+     },
+     "ordinary_recent": 715,
+     "flagged_recent": 33
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 638,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 167,
+      "2": 467,
+      "3": 4
+     },
+     "one_fact_that_passes": {
+      "lookalike_recipient": 167
+     },
+     "ordinary_recent": 574,
+     "flagged_recent": 12
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 38,
+     "caught_disguised": 8,
+     "facts_to_change": {
+      "0": 99,
+      "1": 28,
+      "never": 8,
+      "2": 2
+     },
+     "one_fact_that_passes": {
+      "transfers": 27,
+      "fresh_recipient": 1
+     },
+     "ordinary_recent": 671,
+     "flagged_recent": 18
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 191,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 191,
+      "0": 73
+     },
+     "one_fact_that_passes": {
+      "fee_paid_by_other": 137,
+      "transfers": 53,
+      "programs": 1
+     },
+     "ordinary_recent": 778,
+     "flagged_recent": 29
+    }
+   ],
+   "facts_to_change": {
+    "1": 2233,
+    "2": 890,
+    "3": 245,
+    "0": 1148,
+    "never": 202,
+    "4": 50
+   },
+   "one_fact_that_passes": {
+    "recipients": 476,
+    "transfers": 387,
+    "fresh_recipient": 426,
+    "nonce": 537,
+    "programs": 98,
+    "fee_paid_by_other": 142,
+    "lookalike_recipient": 167
+   }
+  },
+  "trees/plain": {
+   "drains": [
+    3921,
+    4768
+   ],
+   "evade": [
+    0,
+    4768
+   ],
+   "normal": {
+    "recent": [
+     175,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2476,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 2456,
+      "2": 20,
+      "0": 603
+     },
+     "one_fact_that_passes": {
+      "transfers": 569,
+      "recipients": 256,
+      "programs": 324,
+      "nonce": 1307
+     },
+     "ordinary_recent": 691,
+     "flagged_recent": 35
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 650,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 624,
+      "2": 26
+     },
+     "one_fact_that_passes": {
+      "programs": 184,
+      "recipients": 101,
+      "transfers": 339
+     },
+     "ordinary_recent": 715,
+     "flagged_recent": 44
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 636,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 381,
+      "2": 255,
+      "0": 2
+     },
+     "one_fact_that_passes": {
+      "transfers": 189,
+      "nonce": 189,
+      "programs": 3
+     },
+     "ordinary_recent": 574,
+     "flagged_recent": 31
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 104,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 104,
+      "0": 33
+     },
+     "one_fact_that_passes": {
+      "transfers": 95,
+      "programs": 8,
+      "nonce": 1
+     },
+     "ordinary_recent": 671,
+     "flagged_recent": 49
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 55,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "0": 209,
+      "1": 49,
+      "2": 6
+     },
+     "one_fact_that_passes": {
+      "nonce": 13,
+      "transfers": 35,
+      "programs": 1
+     },
+     "ordinary_recent": 778,
+     "flagged_recent": 16
+    }
+   ],
+   "facts_to_change": {
+    "1": 3614,
+    "2": 307,
+    "0": 847
+   },
+   "one_fact_that_passes": {
+    "transfers": 1227,
+    "recipients": 357,
+    "programs": 520,
+    "nonce": 1510
+   }
+  },
+  "trees/disguised": {
+   "drains": [
+    3569,
+    4768
+   ],
+   "evade": [
+    295,
+    4768
+   ],
+   "normal": {
+    "recent": [
+     99,
+     3429
+    ]
+   },
+   "folds": [
+    {
+     "held_out": "clinksink",
+     "drains": 3079,
+     "caught": 2152,
+     "caught_disguised": 178,
+     "facts_to_change": {
+      "1": 1535,
+      "2": 434,
+      "never": 178,
+      "3": 5,
+      "0": 927
+     },
+     "one_fact_that_passes": {
+      "programs": 741,
+      "transfers": 300,
+      "recipients": 180,
+      "fresh_recipient": 307,
+      "fee_paid_by_other": 7
+     },
+     "ordinary_recent": 691,
+     "flagged_recent": 12
+    },
+    {
+     "held_out": "riddance",
+     "drains": 650,
+     "caught": 542,
+     "caught_disguised": 100,
+     "facts_to_change": {
+      "3": 48,
+      "1": 291,
+      "2": 102,
+      "0": 108,
+      "never": 100,
+      "4": 1
+     },
+     "one_fact_that_passes": {
+      "recipients": 285,
+      "programs": 6
+     },
+     "ordinary_recent": 715,
+     "flagged_recent": 37
+    },
+    {
+     "held_out": "solphish-lookalike",
+     "drains": 638,
+     "caught": 638,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 167,
+      "2": 467,
+      "3": 4
+     },
+     "one_fact_that_passes": {
+      "lookalike_recipient": 167
+     },
+     "ordinary_recent": 574,
+     "flagged_recent": 12
+    },
+    {
+     "held_out": "gta6",
+     "drains": 137,
+     "caught": 45,
+     "caught_disguised": 17,
+     "facts_to_change": {
+      "0": 92,
+      "2": 5,
+      "never": 17,
+      "1": 23
+     },
+     "one_fact_that_passes": {
+      "transfers": 23
+     },
+     "ordinary_recent": 671,
+     "flagged_recent": 17
+    },
+    {
+     "held_out": "padre",
+     "drains": 264,
+     "caught": 192,
+     "caught_disguised": 0,
+     "facts_to_change": {
+      "1": 186,
+      "0": 72,
+      "3": 6
+     },
+     "one_fact_that_passes": {
+      "fee_paid_by_other": 137,
+      "transfers": 48,
+      "programs": 1
+     },
+     "ordinary_recent": 778,
+     "flagged_recent": 21
+    }
+   ],
+   "facts_to_change": {
+    "1": 2202,
+    "2": 1008,
+    "never": 295,
+    "3": 63,
+    "0": 1199,
+    "4": 1
+   },
+   "one_fact_that_passes": {
+    "programs": 748,
+    "transfers": 371,
+    "recipients": 465,
+    "fresh_recipient": 307,
+    "fee_paid_by_other": 144,
+    "lookalike_recipient": 167
+   }
+  }
+ },
+ "final": {
+  "params": 100928,
+  "prompts_real": 523,
+  "prompts_disguised": 7371,
+  "note": "trained with --disguise 0"
+ }
+}

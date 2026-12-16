@@ -1,0 +1,101 @@
+{
+  "about": "Public drainer addresses used to find real drain transactions on Solana mainnet. Each comes from a published report; a transaction counts as a drain only if the wallet that signed it lost value and one of these addresses gained in the same transaction (collect.cjs).",
+  "families": [
+    {
+      "family": "clinksink",
+      "source": "https://cloud.google.com/blog/topics/threat-intelligence/solana-cryptocurrency-stolen-clinksink-drainer-campaigns",
+      "published": "2024-01-10",
+      "note": "Mandiant. A drainer-as-a-service: each drain pays the affiliate and, in the same transaction, the operator's cut (about 20%).",
+      "addresses": {
+        "B8Y1dERnVNoUUXeXA4NaCHiB9htcukMSkfHrFsTMHA7h": "operator (split_address)",
+        "MszS2N8CT1MV9byX8FKFnrUpkmASSeR5Fmji19ushw1": "suspected operator",
+        "B4y9s5E8rb79RH4BoQRTqQBPKxpEFxdkL1y3E5A9XYCK": "affiliate null696969 (receiver)",
+        "3RH44Pfx9GtN8ZWoSdWHoxH7HqXAC7V3YcqkX3kDf8J4": "affiliate",
+        "AVvCiPrjR3es4NHnA4HrUXVsYFbyeasDBzWhywH7pCtC": "affiliate",
+        "GmCYGAzMHhsNgoSK8JKHNRpdXC4xsbmFy9fknMioAmEK": "affiliate",
+        "EHPGHGnFVYMZhc9xHF597yHC19odPHP6Kn2nmvkkWCWk": "affiliate",
+        "7tCSWUZYKRvx1obdFB6hwFJRN7gFEadE3dFX4fsJ1nPz": "affiliate",
+        "218JtpiEn5ZUvMoLwPmZtXf7ZM6PvMXvrmYuw6ZaoeB1": "affiliate",
+        "8qezdtS9eP3GvSuFdYd11cLB84pD8siwjBvTqyBxfxKk": "affiliate",
+        "4qzye6MmnyFkLKGq2yM64QpUgv3TyefwwR9zHrS6LThb": "affiliate",
+        "Fxm4yyVLSuWGhKNyJtr93VA6feJkjTjirTca78vpUVFe": "affiliate",
+        "5C9EHpAdSNBFWboWs9HHGy2kZ4CJCkxCHW8fFRhVcZLx": "affiliate",
+        "3Xoki5GPu2t4h7b2x2jAARARwcFLZ1CCxyPv43ePm3nS": "affiliate",
+        "GvKQzXo9RDcZowAXvAxxB9XHWo9EAXYUY6af5NoFms1r": "affiliate",
+        "D9HYCccL2TcmiWhyoXqTHgbFtWvfQG8a5ZfHYieAWyLa": "affiliate",
+        "HFgFGQS9NmvFzG7dSH8sMRTEeKi793uB8fzgmaoDxBei": "affiliate",
+        "FJLztLtZfjYAtwJYjg3ZNsqMHAJwtHc1xYS5AZwLu9PN": "affiliate",
+        "HpTvuyVxwy7nK8AXCZqMHV1wiup3yvvsjpB5L2AHTGMc": "affiliate",
+        "FF1iEduHrvJChE7anZbxDn7gSKefT46xBaBcuuiqMxo9": "affiliate",
+        "DYFKcauBDmbj29x9jucNsAYxmWv423GjCN4ZbjvDWX9e": "affiliate",
+        "bkfS3Mo8surQ3RKSm55GHjouHyqGPgFZebQJASDdFWf": "affiliate",
+        "5NM4zTiCqHCtF88qxUw4CSTUEb1yA5P4Q1icStXyXdoX": "affiliate",
+        "HVR8U9zaPES2Zb7hFGVsqt2HLpxFc2jpZxnk3d1km4kY": "affiliate",
+        "T3KNsTzkiyW2gxfbqkbHxfGr7ciFzBpDTkV2UAJgd3x": "affiliate",
+        "Aidf4FyS42q6TeMtSmJmB3goGLmNuVrhgr4LCyb8HceM": "affiliate",
+        "Bw1ktx1MjzQjWEEinJGQ1kHK8CjCZ2ZLnS3hYmfN5yBE": "affiliate",
+        "8nnMe1cGJpr2wUaVH4LbAut6Zka7vewZs9oQkc5H4JN7": "affiliate",
+        "5G6VsUNdMcMJZit2y2p9kAaVXf43PUu96uNJkoWDWPXr": "affiliate",
+        "Fte4wZgKApNbsbzbKpyJyjnautjrr6diovgzVHwX2PFE": "affiliate",
+        "EjfTahgtoRxzeaPsWuMwouZbqAw3tZAXyQeyGwUVN9hw": "affiliate",
+        "FDLuQRg6yYENo4Q75HJ4RdF6wZhNeSW9HjUGD1eoDGG1": "affiliate",
+        "CuWXwbstHKkhFLbGDAWpF7rbiRvfQpPSo4uFMnYyhDSx": "affiliate",
+        "8Vc4R5gHEZs6PxA3uRmYVyqFRZgSmRV866UTvfeyc4VA": "affiliate",
+        "HVHAGvL8HCByevnep9jgSYdr5Eq1wFFBwbq2jFVqoxNh": "affiliate",
+        "7XAgCsWMwfuzi1LLvXmpFMaXLQSoc4D6QJ5YyKhCUaSu": "affiliate",
+        "13XC9hfTu2f2e7wzrfVugbCqnWcG27XJwyhrBFff3GAr": "affiliate",
+        "5pKrMXARbv6iNbtp2uEsZhyyTpR85jRrEny5fSCydvbW": "affiliate",
+        "EhunAZL5v7r14Di9DGjW55dHLKzKJjHutpWKHZ9yDNbs": "affiliate",
+        "BYQsPKfFznw1kyTysBX9GAYCUpsStFiwQbCBS2AMeJd7": "affiliate",
+        "5ubbRtLvoVmbN6LVthcmMGTB8nxShE5dRZtuZTgFVLNs": "affiliate",
+        "4gRHwBUz9VKGgRWL9UAjFEAdR63D5GHA3z6A9ny2ww8V": "affiliate",
+        "CgvT6j6pmQJYk2EKuWMbGmpu2f5pjaysrDUR6fgWBuxj": "affiliate"
+      }
+    },
+    {
+      "family": "solphish-stmt",
+      "source": "https://arxiv.org/abs/2505.04094",
+      "published": "2025-05-07",
+      "note": "SolPhishHunter paper: the most prolific account of its 'many transfers in one transaction' type.",
+      "addresses": { "Gck5PWhKL4Qn87bhFwpL19Y5gkAbFN93GXXsTzuJ1VX4": "phishing account" }
+    },
+    {
+      "family": "solphish-lookalike",
+      "source": "https://arxiv.org/abs/2505.04094",
+      "published": "2025-05-07",
+      "note": "SolPhishHunter paper: vanity addresses that imitate system accounts (…11111, Compu…). Full addresses from the paper's table as extracted; check on chain.",
+      "addresses": {
+        "iBGtY2LBEmTiVrmPCgHRGdCPZJcDEmmkDxbLhV11111": "lookalike of a system account",
+        "CompuMqjzwwtYH5kFbFgqFW92UJzNRSUXMBud1G4svh2": "lookalike of the compute budget program"
+      }
+    },
+    {
+      "family": "riddance",
+      "source": "web search summary, third-party analysis (unverified)",
+      "published": "unknown",
+      "note": "Said to be the Riddance drainer's platform fee address. Weaker source: checked by how its incoming transactions look.",
+      "addresses": { "G8Zot3kvzPVriX4bwLkgM384jPUyiCUMvbd2VnofziNT": "platform fee (claimed)" }
+    },
+    {
+      "family": "ai-drainer",
+      "source": "https://www.getsafety.com/blog-posts/threat-actor-uses-ai-to-create-a-better-crypto-wallet-drainer",
+      "published": "unknown",
+      "note": "Hard-coded recipient in a drainer's code. Weaker source: named in a web search summary of this page, which we did not read ourselves.",
+      "addresses": { "B2XwbrGSXs3LAAcqFqKqGUug5TFA1Bug2NNGH3F3mWNK": "recipient" }
+    },
+    {
+      "family": "gta6",
+      "source": "https://community.chainbounty.io/posts/01a05f77-6189-72ac-a58a-16f9cd892e7e",
+      "published": "unknown",
+      "note": "Fake GTA 6 site's published recipient. Weaker source: named in a web search summary of this page, which we did not read ourselves.",
+      "addresses": { "21iWU6FJWJ9FKKz4Jek2CyTh2x1fqs5jawjrNgE3nHjN": "recipient" }
+    },
+    {
+      "family": "padre",
+      "source": "https://www.cloaked.com/post/would-you-spot-a-padre-terminal-crypto-app-scam-before-it-drains-your-solana-wallet",
+      "published": "unknown",
+      "note": "Fake Padre Terminal app's collector. Weaker source: named in a web search summary of this page, which we did not read ourselves.",
+      "addresses": { "3LAgKYoNenWrGWT3U4XWhpgVJWyYkP9wKpiPk8TJT1LN": "collector" }
+    }
+  ]
+}
