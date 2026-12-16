@@ -401,13 +401,24 @@ fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
     }
 }
 
+#[cfg(feature = "gpu")]
+fn gpu_engine<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options) -> neuron_llm_engine::Engine<'a> {
+    neuron_llm_engine::Engine::new_gpu(model, opts).unwrap_or_else(|e| panic!("the GPU engine: {e:?}"))
+}
+
+#[cfg(not(feature = "gpu"))]
+fn gpu_engine<'a>(_: &'a Model<'a>, _: neuron_llm_engine::Options) -> neuron_llm_engine::Engine<'a> {
+    panic!("--gpu needs a build with --features gpu")
+}
+
 /// `lane --blob FILE`: the model lane's engine on a converted model (docs/model-lane.md).
 /// `--check` runs a spread of sessions through the Step path, one unit at a time as the program
 /// runs them, and through the engine, all together and each alone, and compares every byte of
 /// every session after every turn (llm/engine/src/check.rs). `--bench` times reading a long
 /// question, writing one reply, and writing several at once, beside the Step path on this
 /// machine. `--ask "Q1|Q2"` with `--hf DIR` (the model's tokenizer) answers each question as a
-/// chat model, all of them at once. `--threads N` caps the engine's threads.
+/// chat model, all of them at once. `--threads N` caps the engine's threads. `--gpu` runs the
+/// layers on the GPU (built with `--features gpu`).
 fn lane(a: &Args) {
     use neuron_llm_core::layout::{Session, SessionLayout, SessionShape};
     use neuron_llm_engine::{check, Engine, Options};
@@ -419,7 +430,11 @@ fn lane(a: &Args) {
     let model = Model::parse(&blob).expect("a converted model");
     let cfg = model.cfg;
     let t0 = Instant::now();
-    let engine = Engine::new(&model, Options { max_rows: a.num("--max-rows", 256) }).expect("every layer is in the file");
+    let opts = Options { max_rows: a.num("--max-rows", 256) };
+    let engine = if a.0.iter().any(|x| x == "--gpu") { gpu_engine(&model, opts) } else { Engine::new(&model, opts).expect("every layer is in the file") };
+    if let Some(name) = engine.device() {
+        println!("on the GPU: {name}");
+    }
     println!(
         "{}: {} layers, width {}, {} heads of {}, vocabulary {}, context {}; turned {:.2} GB of weights in {:.1} s",
         path.display(),

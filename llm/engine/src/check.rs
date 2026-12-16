@@ -145,6 +145,11 @@ pub struct Checked {
 /// Runs `specs` by the Step path and by the engine in several ways (all together with rounds
 /// of 256, 7 and 1 positions, and each session on its own), and compares them.
 pub fn compare(model: &Model, specs: &[Spec]) -> Result<Checked, Mismatch> {
+    compare_by(model, specs, |opts| Engine::new(model, opts).expect("the model's weights are here"))
+}
+
+/// [`compare`] with the engines `make` builds for each way, such as the GPU engine.
+pub fn compare_by<'a>(model: &'a Model<'a>, specs: &[Spec], make: impl Fn(Options) -> Engine<'a>) -> Result<Checked, Mismatch> {
     let want = by_steps(model, specs);
     let all: Vec<usize> = (0..specs.len()).collect();
     let alone: Vec<Vec<usize>> = all.iter().map(|&i| vec![i]).collect();
@@ -157,7 +162,7 @@ pub fn compare(model: &Model, specs: &[Spec]) -> Result<Checked, Mismatch> {
     ];
     let mut checked = Checked { sessions: specs.len(), turns: turns(specs), ways: ways.len(), ..Default::default() };
     for (name, max_rows, groups) in &ways {
-        let engine = Engine::new(model, Options { max_rows: *max_rows }).expect("the model's weights are here");
+        let engine = make(Options { max_rows: *max_rows });
         let got = by_engine(&engine, specs, groups);
         compare_runs(&want, &got, name)?;
     }
@@ -233,10 +238,11 @@ pub fn specs(model: &Model, scale: usize) -> Vec<Spec> {
         Spec { prompt: with_bos(text(9)), max_seq: ctx, max_new: 3 * scale.max(1), sampling: sampled, repeat_q16: 81920, repeat_window: 64, turns: vec![Turn::Append(text(4), 4)] },
         // A question of one token.
         Spec { prompt: vec![c.bos], max_seq: ctx, max_new: 4, sampling: Sampling { seed: 99, ..sampled }, repeat_q16: 0, repeat_window: 0, turns: vec![] },
-        // A question longer than a round of 7, and long questions appended after it.
+        // A question longer than a round of 7, and long questions appended after it, in a context
+        // of an odd length, so that the cache's rows don't start on whole words.
         Spec {
             prompt: with_bos(text(ctx / 2)),
-            max_seq: ctx,
+            max_seq: ctx - 1,
             max_new: 2,
             sampling: Sampling::GREEDY,
             repeat_q16: 72090,
@@ -244,6 +250,6 @@ pub fn specs(model: &Model, scale: usize) -> Vec<Spec> {
             turns: vec![Turn::Append(text(ctx / 8), 2), Turn::Append(text(ctx / 8), 2)],
         },
         // No limit in a small context: it stops at the end of its turn or when it's full.
-        Spec { prompt: with_bos(text(3)), max_seq: 16, max_new: 0, sampling: Sampling { seed: 3, ..sampled }, repeat_q16: 0, repeat_window: 0, turns: vec![Turn::Append(text(2), 0)] },
+        Spec { prompt: with_bos(text(3)), max_seq: 15, max_new: 0, sampling: Sampling { seed: 3, ..sampled }, repeat_q16: 0, repeat_window: 0, turns: vec![Turn::Append(text(2), 0)] },
     ]
 }

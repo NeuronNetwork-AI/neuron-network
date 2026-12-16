@@ -12,3 +12,7 @@ neuron-llm-engine = { path = "../engine" }
 
 # chat --script files.
 serde_json = "1"
+
+[features]
+# The model lane's engine on a GPU: `lane --gpu`.
+gpu = ["neuron-llm-engine/gpu"]

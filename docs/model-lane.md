@@ -1,6 +1,6 @@
-# 11 · The model lane (design draft)
+# The model lane (design draft)
 
-Status: draft for approval, written 2026-12-15. Nothing here is built. Each milestone at the end needs its own go.
+Status: draft, written 2026-12-15. Milestones 1 and 2, the engine on the processor and on a graphics card, are built (see Milestones); nothing else is. Each milestone needs its own go.
 
 ## In plain words
 
@@ -136,16 +136,16 @@ For each written position, `h = sha256(h ‖ position ‖ token ‖ the final hi
 
 ## The engine
 
-New in `llm/core`, and in `llm/gpu` from the `gpu-engine` branch:
+Built in [`llm/engine`](../llm/engine/README.md), milestones 1 and 2:
 
 - **The question in one pass.** Every word of the question goes through a layer at once, as a matrix × matrix product. Rounding stays per word, and attention stays causal, exactly as today.
 - **Batches.** The next words of different conversations go through a layer together.
 - **A whole reply in one call,** with the working memory (the key/value cache) kept in the engine's memory.
-- **All processor cores,** and then the GPU with a whole layer per trip. The `gpu-engine` branch sends single products today: 97 trips a word at about 0.2 ms each on SmolLM2-1.7B.
+- **All processor cores,** or a graphics card, with every layer of a round in one trip to the card.
 
 **Why replies stay bit for bit the same:**
 
-- Each product adds int8 × int8 terms into an int32 that can't overflow (the bound is in `llm/gpu/README.md` on `gpu-engine`). So the order of adding doesn't change the total, whether it's one word or a batch, one core or many, the processor or a GPU.
+- Each product adds int8 × int8 terms into an int32 that can't overflow (the bound is in `llm/engine/README.md`). So the order of adding doesn't change the total, whether it's one word or a batch, one core or many, the processor or a GPU.
 - Everything between the products (norms, rounding to 8 bits, the attention softmax, SiLU, sampling) stays per word and runs the same `llm/core` code as today.
 - The tests: for every scored model, a reply through the lane must match the reply through today's Step path token for token. That holds alone and batched with others, on the processor and on a GPU.
 
@@ -200,7 +200,7 @@ The rest of the RPC stays as it is. These are new:
 
 ## Risks
 
-- **Model maths becomes part of block validity.** A bug that makes the engine give different results on different machines would stop followers. Guarding against it: the tests against the Step path, the GPU check at start-up and the check mode (`llm/gpu`), and follower reports.
+- **Model maths becomes part of block validity.** A bug that makes the engine give different results on different machines would stop followers. Guarding against it: the tests against the Step path, the same check run by the node when it starts (`neuron-llm lane --check`, on its processor or its card), and follower reports.
 - **The node needs a GPU machine.** Railway has none, so the lane chain needs new hosting and a budget (decision 4).
 - **Floods of requests.** Fees, mempool limits, expiry and the per-block cap hold the queue in check.
 - **Long contexts.** Conversations hold 2,048 words today, and agents need far more. That engine work comes after this design.
@@ -214,6 +214,8 @@ Each needs its own go.
 
    Built on 2026-12-15 in [`llm/engine`](../llm/engine/README.md). The engine leaves every session byte for byte where the Step path leaves it, on all seven models. On the laptop, Qwen3-4B reads the long test's question of 1,827 tokens in 18.5–21 seconds (760 on the local chain), writes one reply at 17–20 tokens a second (2.7 on the chain) and 16 replies at once at 88–96 tokens a second in all.
 2. **Engine, on a GPU:** a whole layer per trip, with the same proofs. Then the one-day rented-GPU test with Qwen3-4B.
+
+   Built on 2026-12-15 in the same crate (`--features gpu`, through wgpu: Metal on a Mac, Vulkan on Linux). Every layer of a round goes to the card in one trip, and the check passes on all seven models on the card, in all four ways. On the laptop's built-in graphics, Qwen3-4B reads the 1,827-token question in 15.6–16.2 seconds and writes one reply at 22.4–22.6 tokens a second. The rented-GPU test is next.
 3. **The lane on a local chain:** the `model_lane` rule, the built-in lane program, answers in blocks, block hash v3, replay that re-runs answers, fees, expiry and the RPC.
 4. **Followers check answers,** and their reports say whether they did.
 5. **Clients:** /cli/ and the story's driver move to the lane on a local chain. Then a test network on GPU hosting.
@@ -221,8 +223,8 @@ Each needs its own go.
 
 ## Decisions for you
 
-1. **How answers are trusted:** as part of each block's validity (recommended), or as transactions signed by a node key.
+1. **How answers are trusted:** as part of each block's validity (recommended), or as transactions signed by a node key. Decided 2026-12-15: part of each block's validity.
 2. **Fees:** what they're paid in, and who receives them.
 3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter.
 4. **Hosting:** where the lane chain's node runs (it needs a GPU), and the monthly budget for it.
-5. **The first model on the lane:** Qwen3-4B-Instruct-2507 (recommended). It's already converted and scored, and it got all five chat questions right.
+5. **The first model on the lane:** Qwen3-4B-Instruct-2507 (recommended). It's already converted and scored, and it got all five chat questions right. Decided 2026-12-15: Qwen3-4B-Instruct-2507.

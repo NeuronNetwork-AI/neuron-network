@@ -9,6 +9,8 @@
 
 pub mod check;
 mod engine;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod kernel;
 
 pub use engine::{Engine, EngineError, Options, Stats};

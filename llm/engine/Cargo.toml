@@ -9,6 +9,16 @@ publish = false
 [dependencies]
 neuron-llm-core = { path = "../core" }
 rayon = "1"
+# The GPU engine (milestone 2): Metal on a Mac, Vulkan on Linux. Off unless asked for.
+wgpu = { version = "31", default-features = false, features = ["std", "metal", "vulkan", "wgsl"], optional = true }
+pollster = { version = "0.4", optional = true }
+
+[features]
+gpu = ["dep:wgpu", "dep:pollster"]
 
 [dev-dependencies]
 neuron-llm-core = { path = "../core", features = ["host"] }
+
+[[example]]
+name = "gpu-probe"
+required-features = ["gpu"]

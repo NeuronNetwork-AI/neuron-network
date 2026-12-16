@@ -32,6 +32,8 @@ pub enum EngineError {
     /// Session `i` stopped part way through a position's layers: only the Step path can
     /// finish that position.
     MidPosition(usize),
+    /// The GPU couldn't be set up, or can't hold this run.
+    Gpu(String),
 }
 
 /// How the engine runs.
@@ -83,6 +85,10 @@ pub struct Engine<'a> {
     rope: &'a [u8],
     rms_final: &'a [u8],
     opts: Options,
+    /// The card the layers run on, when the engine was made with [`Engine::new_gpu`]; the
+    /// turned matrices above are then left empty.
+    #[cfg(feature = "gpu")]
+    gpu: Option<crate::gpu::Gpu>,
 }
 
 /// A position going through the layers this round: session `s`, position `pos`.
@@ -128,7 +134,38 @@ impl<'a> Engine<'a> {
             rope: model.bytes(lay.rope, c.seq_len * (hs / 2) * 8),
             rms_final: model.bytes(lay.rms_final, c.dim * 4),
             opts,
+            #[cfg(feature = "gpu")]
+            gpu: None,
         })
+    }
+
+    /// The engine with every layer on a GPU (see `gpu`): the same bytes, the work on the card.
+    #[cfg(feature = "gpu")]
+    pub fn new_gpu(model: &'a Model<'a>, opts: Options) -> Result<Engine<'a>, EngineError> {
+        let c = model.cfg;
+        let lay = &model.lay;
+        if !(0..c.n_layers).all(|l| model.has(lay.layer_base(l), lay.layer_stride)) {
+            return Err(EngineError::MissingWeights);
+        }
+        let gpu = crate::gpu::Gpu::new(model, opts.max_rows.max(1)).map_err(EngineError::Gpu)?;
+        Ok(Engine {
+            model,
+            layers: Vec::new(),
+            classifier: Mat { w: Vec::new(), m: Vec::new(), k: 0, n: 0 },
+            rope: model.bytes(lay.rope, c.seq_len * (c.head_size() / 2) * 8),
+            rms_final: model.bytes(lay.rms_final, c.dim * 4),
+            opts,
+            gpu: Some(gpu),
+        })
+    }
+
+    /// The GPU's name, when the engine runs on one.
+    pub fn device(&self) -> Option<&str> {
+        #[cfg(feature = "gpu")]
+        if let Some(g) = &self.gpu {
+            return Some(&g.name);
+        }
+        None
     }
 
     pub fn model(&self) -> &'a Model<'a> {
@@ -137,6 +174,10 @@ impl<'a> Engine<'a> {
 
     /// Bytes of the turned matrices.
     pub fn weight_bytes(&self) -> usize {
+        #[cfg(feature = "gpu")]
+        if let Some(g) = &self.gpu {
+            return g.weight_bytes();
+        }
         self.classifier.bytes() + self.layers.iter().map(|l| l.qkv.bytes() + l.wo.bytes() + l.w13.bytes() + l.w2.bytes()).sum::<usize>()
     }
 
@@ -171,10 +212,18 @@ impl<'a> Engine<'a> {
             }
             lays.push(ss.lay);
         }
+        #[cfg(feature = "gpu")]
+        if let Some(g) = &self.gpu {
+            g.begin(sessions, &lays).map_err(EngineError::Gpu)?;
+        }
         let mut stats = Stats::default();
         loop {
             let (rows, waiting) = self.plan(sessions);
             if rows.is_empty() && waiting.is_empty() {
+                #[cfg(feature = "gpu")]
+                if let Some(g) = &self.gpu {
+                    g.end(sessions, &lays);
+                }
                 return Ok(stats);
             }
             stats.rounds += 1;
@@ -270,6 +319,16 @@ impl<'a> Engine<'a> {
         let c = m.cfg;
         let (dim, hs, kvd, qd, hid) = (c.dim, c.head_size(), c.kv_dim(), c.q_dim(), c.hidden);
         let n = rows.len();
+        #[cfg(feature = "gpu")]
+        if let Some(g) = &self.gpu {
+            let mut x0 = vec![0i32; n * dim];
+            for (r, xr) in rows.iter().zip(x0.chunks_mut(dim)) {
+                let ss = Session::open(c, &mut *sessions[r.s]).expect("checked");
+                embed(m, ss.token(r.pos), xr);
+            }
+            let at: Vec<(usize, usize)> = rows.iter().map(|r| (r.s, r.pos)).collect();
+            return g.layers(&x0, &at);
+        }
         let mut x = vec![0i32; n * dim];
         for (r, xr) in rows.iter().zip(x.chunks_mut(dim)) {
             let ss = Session::open(c, &mut *sessions[r.s]).expect("checked");
@@ -424,6 +483,29 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The final norm and the classifier for `n` residuals: the logits in Q16, `vocab` a row.
+    fn logits(&self, x: &[i32], n: usize) -> Vec<i32> {
+        #[cfg(feature = "gpu")]
+        if let Some(g) = &self.gpu {
+            return g.logits(x, n);
+        }
+        let c = self.model.cfg;
+        let (dim, vocab) = (c.dim, c.vocab);
+        let (mut xb, mut qa, mut amax) = (vec![0i32; n * dim], vec![0i8; n * dim], vec![0i32; n]);
+        (x.par_chunks(dim), xb.par_chunks_mut(dim), qa.par_chunks_mut(dim), amax.par_iter_mut()).into_par_iter().for_each(|(x, xb, qa, am)| {
+            rmsnorm_eps(xb, x, self.rms_final, c.eps());
+            *am = quantize(xb, qa);
+        });
+        let mut logits = vec![0i32; n * vocab];
+        gemm(&qa, n, &self.classifier, &mut logits);
+        (logits.par_chunks_mut(vocab), amax.par_iter()).into_par_iter().for_each(|(row, &a)| {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = rescale(*v, self.classifier.m[j], a);
+            }
+        });
+        logits
+    }
+
     /// The final norm and the classifier for each `(session, position, residual)`, all in one
     /// product, then each session's pick, exactly as the Step path's last unit makes it.
     /// Returns how many tokens were written.
@@ -433,25 +515,18 @@ impl<'a> Engine<'a> {
         }
         let m = self.model;
         let c = m.cfg;
-        let (dim, vocab) = (c.dim, c.vocab);
+        let vocab = c.vocab;
         let n = picks.len();
         let x: Vec<i32> = picks.iter().flat_map(|p| p.2.iter().copied()).collect();
-        let (mut xb, mut qa, mut amax) = (vec![0i32; n * dim], vec![0i8; n * dim], vec![0i32; n]);
-        (x.par_chunks(dim), xb.par_chunks_mut(dim), qa.par_chunks_mut(dim), amax.par_iter_mut()).into_par_iter().for_each(|(x, xb, qa, am)| {
-            rmsnorm_eps(xb, x, self.rms_final, c.eps());
-            *am = quantize(xb, qa);
-        });
-        let mut logits = vec![0i32; n * vocab];
-        gemm(&qa, n, &self.classifier, &mut logits);
-        let tops: Vec<(usize, i32)> = (logits.par_chunks_mut(vocab), amax.par_iter())
-            .into_par_iter()
-            .map(|(row, &a)| {
+        let mut logits = self.logits(&x, n);
+        let tops: Vec<(usize, i32)> = logits
+            .par_chunks(vocab)
+            .map(|row| {
                 // The first maximum wins ties, as in `forward::logits_slices`.
                 let (mut best, mut best_v) = (0, i32::MIN);
-                for (j, v) in row.iter_mut().enumerate() {
-                    *v = rescale(*v, self.classifier.m[j], a);
-                    if *v > best_v {
-                        (best, best_v) = (j, *v);
+                for (j, &v) in row.iter().enumerate() {
+                    if v > best_v {
+                        (best, best_v) = (j, v);
                     }
                 }
                 (best, best_v)
