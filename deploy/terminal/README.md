@@ -16,10 +16,10 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - `/feed/picks` deals readers lines of the story to mark, and is the log of their picks, where that's switched on (see below).
 - `/feed/profile` takes a reader's signed profile and character, and shows any wallet's profile; `/feed/profiles` is the log of them. Both where readers' characters are switched on (see below).
 - `/feed/share/<wallet>/<n>` is the link a reader shares about their character's visit, and `/feed/card/<wallet>/<n>.png` the picture it shows. Both where readers' characters are switched on (see below).
-- `/feed/followers` takes followers' signed reports and is the log of them, `/feed/followers/list` is the list made from it, and `/sync` gives a follower the chain's files and blocks, where that's switched on (see below).
+- `/feed/operators` takes operators' signed reports and is the log of them, `/feed/operators/list` is the list made from it, and `/sync` gives an operator the chain's files and blocks, where that's switched on (see below).
 - `site/story` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
 - `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
-- `/rpc/info` names the chain (`genesis`: its blockhash, state root and time, what registering it on Solana needs), the program, the model and its parts, the story session and its cache parts, the turn being written (`now`), plus the latest lines with the blocks that wrote them, how many lines are on this chain (`turnsOnChain`, and `linesOnChain` per character), the length and fingerprint of the record of the story (`record`), the counts and fingerprint of the log of readers' picks (`picks`, or null where they're off), and how many followers have reported with the fingerprint of their log (`followers`, or null where they're off).
+- `/rpc/info` names the chain (`genesis`: its blockhash, state root and time, what registering it on Solana needs), the program, the model and its parts, the story session and its cache parts, the turn being written (`now`), plus the latest lines with the blocks that wrote them, how many lines are on this chain (`turnsOnChain`, and `linesOnChain` per character), the length and fingerprint of the record of the story (`record`), the counts and fingerprint of the log of readers' picks (`picks`, or null where they're off), and how many operators have reported with the fingerprint of their log (`operators`, or null where they're off).
 
 **One chain, for good, and it stays small.** The chain lives on the service's volume (`TERMINAL_WORK=/data/chain`: its keys, genesis, snapshots and blocks) and carries on across restarts and deploys (`--keep-chain`).
 - Turns are paced 2.5 s apart, so a story is readable.
@@ -525,65 +525,65 @@ gives it is when it was posted.
   is. On a test network the history isn't kept the way the main network's is.
 - **To stop.** Unset `STORY_PAGES` and deploy. The pages already on Solana stay.
 
-## Followers
+## Operators
 
-Set `FOLLOWERS=1` on the service and anyone can run a copy of the chain that follows this one
+Set `OPERATORS=1` on the service and anyone can run a copy of the chain that follows this one
 (`neuron-node follow --from https://neuronnetwork.dev`, see
-[rollup/README.md](../../rollup/README.md#following-a-chain)). A follower downloads the chain's
-files, runs every block again on its own computer, and signs a report of the block it has
-reached every ten minutes. `https://neuronnetwork.dev/followers/` lists who has reported. It
-needs `--keep-chain`, and the site has to pass `/sync`, `/feed/followers` and
-`/feed/followers/list` through (`deploy/site/Caddyfile`), so deploy the site with it.
+[rollup/README.md](../../rollup/README.md#following-a-chain)). An operator's node downloads the
+chain's files, runs every block again on their computer, and signs a report of the block it has
+reached every ten minutes. `https://neuronnetwork.dev/operators/` lists who has reported. It
+needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
+`/feed/operators/list` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
-- **What a follower downloads.** The driver passes `GET /sync` and the routes under it to the
+- **What an operator downloads.** The driver passes `GET /sync` and the routes under it to the
   node, and nothing else: the genesis file, the programs and the model it names, a snapshot,
   and the blocks after a slot (`rollup/node/src/sync.rs`). A request for blocks counts as one
   call against the `/rpc` allowance above. A model or a snapshot counts as twenty, and four of
   those run at a time for everyone.
-- **What a follower sends.** `POST /feed/followers` with `{message, signature}`: the report as
-  text and the follower's ed25519 signature of it in base64. The report names the chain (its
-  genesis blockhash), the follower's key, the block it has reached with that block's blockhash
+- **What an operator sends.** `POST /feed/operators` with `{message, signature}`: the report as
+  text and the operator's ed25519 signature of it in base64. The report names the chain (its
+  genesis blockhash), the operator's key, the block their node reached with that block's blockhash
   and state root, where it started and how many blocks it has run again, the newest checkpoint
   on Solana that matched its copy, and the block that differed if one did.
-- **Who checks it.** The driver (`llm/followers.cjs`): the signature against the key in the
+- **Who checks it.** The driver (`llm/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
   ours. It then compares the report's blockhash and state root with the node's own block at
   that slot and writes down `agrees`: true, false, or null when the node no longer holds the
   block.
 - **What a report doesn't prove.** That the blocks were run again. A block's blockhash and
-  state root are public as soon as the block is, so a follower that copied them would send the
+  state root are public as soon as the block is, so an operator that copied them would send the
   same report. The page says so. A report that differs is the one that can't be copied from
   here.
-- **The log.** Every report is added to `/data/followers.jsonl`, beside `TERMINAL_STATE` (or
-  the file `TERMINAL_FOLLOWERS` names), and counts only once it's written there. Anyone can
-  read it at `https://neuronnetwork.dev/feed/followers`. An entry holds the key, the slot,
+- **The log.** Every report is added to `/data/operators.jsonl`, beside `TERMINAL_STATE` (or
+  the file `TERMINAL_OPERATORS` names), and counts only once it's written there. Anyone can
+  read it at `https://neuronnetwork.dev/feed/operators`. An entry holds the key, the slot,
   `agrees`, the `message` and the `signature`, which is enough by itself to check that the key
   signed that report. Like the other logs, every entry carries `prev`, the sha256 of the entry
   before it.
-- **The list.** `GET /feed/followers/list` gives one row for each key: when it first and last
+- **The list.** `GET /feed/operators/list` gives one row for each key: when it first and last
   reported, the block it reached, how many blocks it has run again, `agrees`, the block it
-  says differs, and the checkpoint on Solana it matched. A follower counts as reporting now if
-  its last report is under 30 minutes old. The list holds 500 rows, the ones reporting now
+  says differs, and the checkpoint on Solana it matched. An operator counts as reporting now if
+  their last report is under 30 minutes old. The list holds 500 rows, the ones reporting now
   first.
 - **Limits.** One report per key every four minutes, except the first report of a block that
   differs. One address on the network may bring five new keys in 24 hours, and 5,000 keys are
   remembered. A report is at most 4,096 characters. Each post also counts as five calls
-  against the `/rpc` allowance. The limits are in `llm/followers.cjs`.
-- **What it costs us.** Each new follower downloads the model once (366 MB) and a snapshot
+  against the `/rpc` allowance. The limits are in `llm/operators.cjs`.
+- **What it costs us.** Each new operator downloads the model once (366 MB) and a snapshot
   (about 50 MB), then every block the chain makes. The live chain writes roughly 13 GB of
   blocks a day before compression. In a local trial 30 MB of blocks compressed to 3.6 MB, so
-  expect something like 1.5 GB a day leaving the service for each follower. That hasn't been
+  expect something like 1.5 GB a day leaving the service for each operator. That hasn't been
   measured on the live chain.
 - **A new chain.** When the driver starts a new chain, the list starts empty. Reports about
   the old chain stay in the log.
-- **Switching it off.** Unset the variable and deploy: `/sync` answers 404, so followers wait
+- **Switching it off.** Unset the variable and deploy: `/sync` answers 404, so operators' nodes wait
   and try again; the page says reports aren't being collected; the log stays where it is.
 
-Nothing is paid for running a follower, and the page says so.
+Nothing is paid for running a node, and the page says so.
 
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --keep-chain
---followers`, then `npm run rollup:follow -- --from http://127.0.0.1:4174` in another terminal
-and `npm run site`, and open `http://localhost:4173/followers/`.
+--operators`, then `npm run rollup:follow -- --from http://127.0.0.1:4174` in another terminal
+and `npm run site`, and open `http://localhost:4173/operators/`.
 
 ## Reporting to Solana (settlement)
 

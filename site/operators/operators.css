@@ -1,21 +1,21 @@
-/* Followers, in the site's own style (tokens.css, site.css): one column, flat cards on Deep
+/* Operators, in the site's own style (tokens.css, site.css): one column, flat cards on Deep
    Black, Satoshi for words, JetBrains Mono for labels, keys and counts. Solana Green marks a
    result that is the same as ours, Launch Orange one that differs; the words say it too, so
    colour is never the only sign. */
 
-.fol { max-width: 980px; margin: 0 auto; padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16) max(var(--space-4), env(safe-area-inset-right, 0px)); }
-@media (min-width: 720px) { .fol { padding-top: var(--space-16); padding-bottom: var(--space-24); } }
+.ops { max-width: 980px; margin: 0 auto; padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16) max(var(--space-4), env(safe-area-inset-right, 0px)); }
+@media (min-width: 720px) { .ops { padding-top: var(--space-16); padding-bottom: var(--space-24); } }
 
 .hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
 .hud[hidden] { display: none; }
 
-.fol__head { display: grid; gap: var(--space-4); margin-bottom: var(--space-8); }
-.fol__head h1 { font-size: clamp(34px, 5.4vw, 56px); }
-.fol__head .lead { max-width: 36em; }
+.ops__head { display: grid; gap: var(--space-4); margin-bottom: var(--space-8); }
+.ops__head h1 { font-size: clamp(34px, 5.4vw, 56px); }
+.ops__head .lead { max-width: 36em; }
 
 /* ----- The list ----- */
 .panel { display: grid; align-content: start; gap: var(--space-5); }
-/* Room for the first follower before the list arrives, so what's under the card stays put. */
+/* Room for the first operator before the list arrives, so what's under the card stays put. */
 @media (min-width: 980px) { .panel { min-height: 232px; } }
 .panel__top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-5); }
 .panel__h { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
@@ -45,11 +45,11 @@
 .res.is-same i { background: var(--color-accent); }
 .res.is-differs { color: var(--color-action); }
 .res.is-differs i { background: var(--color-action); }
-/* A follower that hasn't reported for half an hour steps back. */
+/* An operator that hasn't reported for half an hour steps back. */
 .rows__t tr.is-quiet td, .rows__t tr.is-quiet .key, .rows__t tr.is-quiet .res { color: var(--color-text-faint); }
 .rows__t tr.is-quiet .res i { opacity: 0.5; }
 
-/* Where the table doesn't fit (phones and tablets) each follower is a block of its own, each
+/* Where the table doesn't fit (phones and tablets) each operator is a block of its own, each
    value under its label. */
 @media (max-width: 979px) {
   .rows { overflow-x: visible; }

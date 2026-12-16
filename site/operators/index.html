@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Followers · Neuron Network</title>
-  <meta name="description" content="A follower is Neuron Network's software on someone else's computer. It runs every block again, the language model included, and signs a report of what it got.">
+  <title>Operators · Neuron Network</title>
+  <meta name="description" content="An operator runs Neuron Network's software on their own computer. Their node runs every block again, the language model included, and signs a report of what it got.">
   <meta name="theme-color" content="#0b0a0f">
   <meta name="color-scheme" content="dark">
-  <meta property="og:url" content="https://neuronnetwork.dev/followers/">
+  <meta property="og:url" content="https://neuronnetwork.dev/operators/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Neuron Network">
-  <meta property="og:title" content="Followers">
-  <meta property="og:description" content="Computers that run every block of Neuron Network again and sign a report of what they got.">
-  <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=2">
+  <meta property="og:title" content="Operators">
+  <meta property="og:description" content="People who run a node of Neuron Network. Each node runs every block again and signs a report of what it got.">
+  <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=3">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Neuron Network. A language model that runs entirely on Solana.">
@@ -24,23 +24,23 @@
   <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&amp;display=swap">
   <link rel="stylesheet" href="../tokens.css">
   <link rel="stylesheet" href="../site.css">
-  <link rel="stylesheet" href="followers.css">
+  <link rel="stylesheet" href="operators.css">
 </head>
 <body>
-  <!-- One job: show who runs a follower and what each one last reported (followers.js reads the
-       list the terminal makes from its public log of signed reports, see llm/followers.cjs).
+  <!-- One job: show who runs a node and what each one last reported (operators.js reads the
+       list the terminal makes from its public log of signed reports, see llm/operators.cjs).
        Under the list: what a report shows and doesn't, and how to run one. -->
-  <div class="site-header" data-site-header data-root="../" data-current="" data-section="Followers"></div>
-  <main class="fol" id="main">
-    <header class="fol__head">
-      <p class="hud">Followers</p>
+  <div class="site-header" data-site-header data-root="../" data-current="" data-section="Operators"></div>
+  <main class="ops" id="main">
+    <header class="ops__head">
+      <p class="hud">Operators</p>
       <h1>Who else runs the chain?</h1>
-      <p class="lead">A follower is Neuron Network's software on someone else's computer. It runs every block again, the language model included, and signs a report of what it got.</p>
+      <p class="lead">An operator runs Neuron Network's software on their own computer. Their node runs every block again, the language model included, and signs a report of what it got.</p>
     </header>
 
     <section class="card panel" aria-labelledby="list-h">
       <div class="panel__top">
-        <h2 class="panel__h" id="list-h">Followers</h2>
+        <h2 class="panel__h" id="list-h">Operators</h2>
         <p class="hud" data-counts hidden></p>
       </div>
       <p class="panel__note" role="status" aria-live="polite" data-note>Loading the list…</p>
@@ -48,7 +48,7 @@
         <table class="rows__t">
           <thead>
             <tr>
-              <th scope="col">Follower</th>
+              <th scope="col">Operator</th>
               <th scope="col">Reporting since</th>
               <th scope="col">Last report</th>
               <th scope="col" class="num">Blocks run again</th>
@@ -62,28 +62,28 @@
       <p class="panel__fine" data-more hidden></p>
     </section>
 
-    <section class="about" aria-label="About followers">
+    <section class="about" aria-label="About operators">
       <div>
         <h2>What a report shows</h2>
         <ul class="facts">
-          <li>Every ten minutes a follower signs the block it has reached and what it got for it. Reports go into a public log. Anyone can read <a href="/feed/followers" data-log-link>the log</a> and check every signature.</li>
+          <li>Every ten minutes an operator's node signs the block it has reached and what it got for it. Reports go into a public log. Anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature.</li>
           <li><b>Same as ours</b> means the block hash and state root in the report are the ones our server has for that block.</li>
-          <li>A follower stops at the first block where it gets something else, and its next report names that block.</li>
-          <li><b>Solana</b> is the newest checkpoint on Solana devnet that the follower found to match its own copy.</li>
+          <li>A node stops at the first block where it gets something else, and its next report names that block.</li>
+          <li><b>Solana</b> is the newest checkpoint on Solana devnet that the node found to match its own copy.</li>
         </ul>
       </div>
       <div>
         <h2>What it doesn't show</h2>
         <ul class="facts">
-          <li>A signature shows which key sent a report. It can't show that the computer did the work. The values in a report are public, so a follower could copy them. We haven't built a check for that.</li>
-          <li>Followers can't stop a block. They can only say it differs.</li>
-          <li>Nothing is paid for running one.</li>
+          <li>A signature shows which key sent a report. It can't show that the computer did the work. The values in a report are public, so an operator could copy them. We haven't built a check for that.</li>
+          <li>Operators can't stop a block. They can only say it differs.</li>
+          <li>Nothing is paid for running a node.</li>
         </ul>
       </div>
     </section>
 
     <section class="run" aria-labelledby="run-h">
-      <h2 id="run-h">Run one</h2>
+      <h2 id="run-h">Run a node</h2>
       <p>You need the code, Rust and Node.js, as in the <a href="../docs/quickstart.html">quickstart</a>. Then, from the repository root:</p>
       <div class="cmd">
         <button type="button" class="copy" data-copy>Copy</button>
@@ -91,7 +91,7 @@
       </div>
       <ul class="facts">
         <li>The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes. Each file is checked against the hash in the chain's genesis file.</li>
-        <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>follower-data</code>, about 2 GB at most.</li>
+        <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>operator-data</code>, about 2 GB at most.</li>
         <li>It makes a key of its own in that folder the first time. The key signs reports and nothing else, and holds no funds.</li>
         <li>Stop it with Ctrl-C. Started again, it carries on from where it was.</li>
       </ul>
@@ -99,6 +99,6 @@
   </main>
   <div data-site-footer data-root="../"></div>
   <script src="../chrome.js"></script>
-  <script src="followers.js" defer></script>
+  <script src="operators.js" defer></script>
 </body>
 </html>

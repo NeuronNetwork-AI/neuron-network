@@ -1,15 +1,15 @@
-// Followers: who runs a copy of the chain, and what each one last reported. A follower
-// (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on its own computer
+// Operators: who runs a copy of the chain, and what each one last reported. An operator's node
+// (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on their own computer
 // and signs a report of the block it has reached. The terminal (llm/terminal.cjs,
-// llm/followers.cjs) checks each signature, compares the report with its own block and keeps
+// llm/operators.cjs) checks each signature, compares the report with its own block and keeps
 // the public log; this page reads the list made from that log. On neuronnetwork.dev it's
-// proxied at /feed/followers/list, on your own computer it's
-// `npm run terminal -- --model smollm2-360m-instruct --keep-chain --followers` (127.0.0.1:4174).
+// proxied at /feed/operators/list, on your own computer it's
+// `npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators` (127.0.0.1:4174).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const BASE = LOCAL ? "http://127.0.0.1:4174" : "";
-  const EVERY_MS = 60_000; // followers report every ten minutes: a minute is fresh enough
+  const EVERY_MS = 60_000; // operators report every ten minutes: a minute is fresh enough
 
   const short = (s) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "");
   const fmt = (n) => Number(n).toLocaleString("en-US");
@@ -20,7 +20,7 @@
     note: $("[data-note]"), counts: $("[data-counts]"), box: $("[data-table-box]"), rows: $("[data-rows]"),
     more: $("[data-more]"), logLink: $("[data-log-link]"), cmd: $("[data-cmd]"), copy: $("[data-copy]"),
   };
-  ui.logLink.href = `${BASE}/feed/followers`;
+  ui.logLink.href = `${BASE}/feed/operators`;
   // On your own computer the command follows the chain your terminal runs.
   if (LOCAL) ui.cmd.textContent = `npm run rollup:follow -- --from ${BASE}`;
 
@@ -35,7 +35,7 @@
     return `${Math.floor(h / 24)} days ago`;
   }
 
-  /** What a follower's last report came to: the words, which way it went, and the block. */
+  /** What an operator's last report came to: the words, which way it went, and the block. */
   function result(f) {
     if (f.disagrees !== null) return { text: "Differs", kind: "differs", block: f.disagrees };
     if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot };
@@ -71,7 +71,7 @@
     blocks.classList.add("num");
     const r = result(f);
     const solana = f.solana === null ? mark("Not compared", "none") : mark("Matches", "same", f.solana);
-    tr.append(cell("Follower", key), cell("Reporting since", first), cell("Last report", last), blocks, cell("Its result", ...mark(r.text, r.kind, r.block)), cell("Solana", ...solana));
+    tr.append(cell("Operator", key), cell("Reporting since", first), cell("Last report", last), blocks, cell("Its result", ...mark(r.text, r.kind, r.block)), cell("Solana", ...solana));
     return tr;
   }
 
@@ -83,11 +83,11 @@
   function show(data) {
     const now = Date.parse(data.at);
     ui.counts.hidden = false;
-    ui.counts.textContent = `${count(data.count, "follower")} · ${fmt(data.active)} reporting now · ${count(data.reports, "report")}`;
+    ui.counts.textContent = `${count(data.count, "operator")} · ${fmt(data.active)} reporting now · ${count(data.reports, "report")}`;
     if (!data.list.length) {
       ui.box.hidden = true;
       ui.more.hidden = true;
-      return say("No follower has reported yet.");
+      return say("No operator has reported yet.");
     }
     ui.note.hidden = true;
     ui.note.textContent = "";
@@ -101,7 +101,7 @@
   async function load() {
     let res;
     try {
-      res = await fetch(`${BASE}/feed/followers/list`, { cache: "no-store" });
+      res = await fetch(`${BASE}/feed/operators/list`, { cache: "no-store" });
     } catch {
       res = null;
     }
@@ -118,7 +118,7 @@
     if (shown) return;
     ui.counts.hidden = true;
     if (res && res.status === 404) return say("Reports aren't being collected right now.");
-    if (LOCAL) return say(["Nothing answers at 127.0.0.1:4174. Start it with ", Object.assign(document.createElement("code"), { textContent: "npm run terminal -- --model smollm2-360m-instruct --keep-chain --followers" }), "."]);
+    if (LOCAL) return say(["Nothing answers at 127.0.0.1:4174. Start it with ", Object.assign(document.createElement("code"), { textContent: "npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators" }), "."]);
     say("The list didn't load. This page tries again every minute.");
   }
 

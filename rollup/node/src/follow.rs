@@ -50,10 +50,10 @@ use {
     tokio::io::AsyncWriteExt,
 };
 
-pub const KEY_FILE: &str = "follower-key.json";
-pub const STATE_FILE: &str = "follower.json";
+pub const KEY_FILE: &str = "operator-key.json";
+pub const STATE_FILE: &str = "operator.json";
 /// The first line of every report, so that what the key signs can't be taken for anything else.
-pub const REPORT_HEADING: &str = "Neuron Network: a follower's report";
+pub const REPORT_HEADING: &str = "Neuron Network: an operator's report";
 /// How long a request for blocks is held open at the tip.
 const TIP_WAIT: Duration = Duration::from_secs(5);
 const SOLANA_EVERY: Duration = Duration::from_secs(60);
@@ -230,8 +230,8 @@ impl Report {
 impl SignedReport {
     /// The report inside, if the text is one and the key it names signed it.
     pub fn verify(&self) -> Result<Report> {
-        let body = self.message.strip_prefix(REPORT_HEADING).and_then(|rest| rest.strip_prefix('\n')).context("not a follower's report")?;
-        let report: Report = serde_json::from_str(body).context("not a follower's report")?;
+        let body = self.message.strip_prefix(REPORT_HEADING).and_then(|rest| rest.strip_prefix('\n')).context("not an operator's report")?;
+        let report: Report = serde_json::from_str(body).context("not an operator's report")?;
         let key: solana_pubkey::Pubkey = report.key.parse().map_err(|_| anyhow!("the report's key isn't one"))?;
         let signature = unb64(&self.signature).ok().and_then(|bytes| solana_signature::Signature::try_from(bytes.as_slice()).ok());
         let signature = signature.context("the signature isn't one")?;
@@ -480,7 +480,7 @@ impl Follower {
         }
         let state = match state {
             Some(state) => state,
-            None => bail!("{} holds a chain but no {STATE_FILE}: it isn't a follower's data dir", data_dir.display()),
+            None => bail!("{} holds a chain but no {STATE_FILE}: it isn't an operator's data dir", data_dir.display()),
         };
 
         let key_path = options.key.clone().unwrap_or_else(|| data_dir.join(KEY_FILE));
@@ -489,7 +489,7 @@ impl Follower {
         } else {
             let key = Keypair::new();
             solana_keypair::write_keypair_file(&key, &key_path).map_err(|e| anyhow!("writing {}: {e}", key_path.display()))?;
-            info!("made this follower's key: {} ({})", key.pubkey(), key_path.display());
+            info!("made this operator's key: {} ({})", key.pubkey(), key_path.display());
             key
         };
 
@@ -853,14 +853,14 @@ mod tests {
             at: 1_797_000_600,
         };
         let signed = report.sign(&key);
-        // The exact text and signature: llm/followers.test.cjs checks the same pair, so what
+        // The exact text and signature: llm/operators.test.cjs checks the same pair, so what
         // this side signs is what the side that collects reports reads.
         assert_eq!(
             signed.message,
-            "Neuron Network: a follower's report\n{\"v\":1,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"solana\":1050,\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
+            "Neuron Network: an operator's report\n{\"v\":1,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"solana\":1050,\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
         );
-        assert_eq!(signed.signature, "cFxH7spgn+rK6EJUh+Up1t2JPgkxBtZNVPswyCkan9uzBN9qWYcxRx1YlljKk83cNqMlrh8B5MKr9bBZ12ggBg==");
-        assert!(signed.message.starts_with("Neuron Network: a follower's report\n{"));
+        assert_eq!(signed.signature, "3vC4pHkNnjjdbZe3qMpxeoarG24kkTOwD+XSl8asdLAc40MBoyjEpEECHPBETLlrVmvCWdi72Cf7I/ilPqa9DA==");
+        assert!(signed.message.starts_with("Neuron Network: an operator's report\n{"));
         assert_eq!(signed.verify().unwrap(), report);
 
         // Another key's signature, or a changed report, doesn't verify.

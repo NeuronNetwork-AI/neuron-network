@@ -111,7 +111,7 @@ struct FollowArgs {
     /// the followed node has.
     #[arg(long)]
     data_dir: PathBuf,
-    /// The keypair that signs this follower's reports. Default: follower-key.json in the
+    /// The keypair that signs this node's reports. Default: operator-key.json in the
     /// data dir, made on the first start.
     #[arg(long)]
     key: Option<PathBuf>,
@@ -126,7 +126,7 @@ struct FollowArgs {
     /// Don't compare with the checkpoints on Solana.
     #[arg(long)]
     no_solana: bool,
-    /// Where signed reports go. Default: /feed/followers at the address followed.
+    /// Where signed reports go. Default: /feed/operators at the address followed.
     #[arg(long)]
     report_to: Option<String>,
     /// Don't send reports.
@@ -330,7 +330,7 @@ fn follow(args: FollowArgs) -> Result<()> {
         key: args.key,
         solana: (!args.no_solana).then(|| SolanaOptions { rpc_url: args.solana_rpc, chain_id: args.chain_id }),
         report: (!args.no_report).then(|| ReportOptions {
-            to: args.report_to.unwrap_or_else(|| format!("{from}/feed/followers")),
+            to: args.report_to.unwrap_or_else(|| format!("{from}/feed/operators")),
             every: Duration::from_secs(args.report_every_secs.max(60)),
         }),
         max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),

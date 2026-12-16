@@ -131,7 +131,7 @@ async fn a_follower_starts_from_a_snapshot_and_ends_at_the_same_block() {
     assert_eq!(follower.state.from, 10);
     assert_eq!(follower.node.chain().slot(), 10);
     assert!(options.data_dir.join(KEY_FILE).exists());
-    for file in ["genesis.json", "programs", "snapshots", "follower.json"] {
+    for file in ["genesis.json", "programs", "snapshots", "operator.json"] {
         assert!(options.data_dir.join(file).exists(), "{file}");
     }
 
@@ -430,11 +430,11 @@ async fn reports_go_to_whoever_collects_them() {
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let collector = listener.local_addr().unwrap();
-    let app = Router::new().route("/feed/followers", post(take)).with_state(got.clone());
+    let app = Router::new().route("/feed/operators", post(take)).with_state(got.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
     let report = |to: String| Some(ReportOptions { to, every: Duration::from_secs(600) });
-    let options = FollowOptions { report: report(format!("http://{collector}/feed/followers")), ..follow_options(format!("http://{addr}"), &dir) };
+    let options = FollowOptions { report: report(format!("http://{collector}/feed/operators")), ..follow_options(format!("http://{addr}"), &dir) };
     let mut follower = Follower::open(&options).await.unwrap();
     follow_to(&mut follower, 3).await;
     follower.send_report(&follower.report(None)).await.unwrap();
@@ -444,7 +444,7 @@ async fn reports_go_to_whoever_collects_them() {
     drop(follower);
 
     // The node's own RPC address collects nothing: the follower says so and can carry on.
-    let options = FollowOptions { report: report(format!("http://{addr}/feed/followers")), data_dir: dir.join("follower-2"), ..follow_options(format!("http://{addr}"), &dir) };
+    let options = FollowOptions { report: report(format!("http://{addr}/feed/operators")), data_dir: dir.join("follower-2"), ..follow_options(format!("http://{addr}"), &dir) };
     let follower = Follower::open(&options).await.unwrap();
     let refused = follower.send_report(&follower.report(None)).await.err().expect("nobody collects there");
     assert!(refused.downcast_ref::<NobodyCollects>().is_some(), "{refused:#}");

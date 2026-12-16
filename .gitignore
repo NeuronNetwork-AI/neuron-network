@@ -20,5 +20,5 @@ llm/judge/data/train.tsv
 llm/judge/data/valid.tsv
 llm/judge/model/*.nllm
 
-# A follower's copy of a chain and its key (npm run rollup:follow)
-follower-data/
+# An operator's copy of a chain and its key (npm run rollup:follow)
+operator-data/

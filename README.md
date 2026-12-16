@@ -111,7 +111,7 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
-| Followers | A copy of the chain's software that makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists who has reported | Built. Tried on one computer against a local chain. The live chain doesn't serve followers yet | [rollup/](rollup/README.md#following-a-chain), [llm/followers.cjs](llm/followers.cjs), [site/followers](site/followers) |
+| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists who has reported | Built. Tried on one computer against a local chain. The live chain doesn't serve operators yet | [rollup/](rollup/README.md#following-a-chain), [llm/operators.cjs](llm/operators.cjs), [site/operators](site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [llm/scorecard](llm/scorecard/README.md) |
 
@@ -138,8 +138,8 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 ### Not yet
 
 - Only the model on Solana is on Solana's main network, and nothing has had an outside audit. Its program can still be upgraded by our deployer key until it's locked after open testing.
-- We run Neuron Network's only sequencer. Its blocks stay on our servers, so nobody outside can run the chain again and compare. The follower that does this is built, and the live chain doesn't serve it yet.
-- A follower's report shows which key signed it, not that the computer ran the blocks. The values in a report are public, so a follower could copy them. A follower can't stop a block either. It can only say one differs.
+- We run Neuron Network's only sequencer. Its blocks stay on our servers, so nobody outside can run the chain again and compare. The node that lets others do this is built, and the live chain doesn't serve it yet.
+- An operator's report shows which key signed it, not that the computer ran the blocks. The values in a report are public, so an operator could copy them. Operators can't stop a block either. They can only say one differs.
 - A checkpoint is our claim. Nobody can challenge one, because fraud proofs aren't built.
 - The chain doesn't check a reader's wallet signature. Our server does.
 - The check only runs when the app that signs adds it. It doesn't stop someone who has the wallet's key.

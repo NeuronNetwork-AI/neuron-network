@@ -1,6 +1,6 @@
-// Followers' reports.
+// Operators' reports.
 //
-// A follower is someone else's copy of the chain (`neuron-node follow`, rollup/node/src/follow.rs):
+// An operator runs a copy of the chain on their own computer (`neuron-node follow`, rollup/node/src/follow.rs):
 // it gets every block the chain makes, runs it again on its own machine and stops if the result
 // differs. Every so often it signs a short report with its own key: the newest block it reached,
 // that block's blockhash and state root, where it started and how many blocks it has run again.
@@ -9,7 +9,7 @@
 //
 // What a report proves: that the holder of the key said so, when. It doesn't prove the blocks
 // were run again. The blockhash and state root of a block are public as soon as the block is,
-// so a follower that copied them would send the same report. A report that disagrees is the
+// so an operator that copied them would send the same report. A report that disagrees is the
 // one that can't be copied from here.
 //
 // A line of the log carries the report as it was signed and the signature, so the line can be
@@ -18,13 +18,13 @@
 const crypto = require("crypto");
 const { walletBytes, verifySignature } = require("./asks.cjs");
 
-const HEADING = "Neuron Network: a follower's report";
+const HEADING = "Neuron Network: an operator's report";
 const MESSAGE_MAX = 4096;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const HEX32 = /^[0-9a-f]{64}$/;
 
-/** Something wrong with a report, worded for whoever runs the follower. */
-class FollowerError extends Error {
+/** Something wrong with a report, worded for the operator. */
+class OperatorError extends Error {
   constructor(code, message, extra = {}) {
     super(message);
     this.code = code;
@@ -60,19 +60,19 @@ function parseReport(message) {
 }
 
 const DEFAULT_LIMITS = {
-  gapMs: 4 * 60_000, // the least time between two reports of one key (a follower sends one every ten minutes)
+  gapMs: 4 * 60_000, // the least time between two reports of one key (an operator sends one every ten minutes)
   freshMs: 10 * 60_000, // how old a report may be
   aheadMs: 2 * 60_000, // and how far ahead of our clock
   aheadSlots: 5, // how far past our tip a report's block may be (it can't be: this is slack for a read that lags)
   newKeysPerDay: 5, // keys one address on the network may bring in 24 hours
-  maxKeys: 5000, // followers remembered
-  activeMs: 30 * 60_000, // a follower is running if it reported this recently
-  listMax: 500, // followers the page is given
+  maxKeys: 5000, // operators remembered
+  activeMs: 30 * 60_000, // an operator is running if it reported this recently
+  listMax: 500, // operators the page is given
 };
 
 const DAY = 24 * 3600_000;
 
-class Followers {
+class Operators {
   /** `chain`: the chain's genesis blockhash. `tip`: async () => our newest slot. `block`: async
    *  (slot) => { blockhash, stateRoot } of our block there, or null if we no longer hold it. */
   constructor({ chain, tip, block, limits = {}, now = Date.now }) {
@@ -125,35 +125,35 @@ class Followers {
    *  it. It counts once `taken` is told it's in the log. */
   async take({ message, signature }, client = "?") {
     const r = parseReport(message);
-    if (!r) throw new FollowerError("report", "That isn't a follower's report.");
-    if (r.genesis !== this.chain) throw new FollowerError("chain", "That report is for another chain than this one.");
+    if (!r) throw new OperatorError("report", "That isn't an operator's report.");
+    if (r.genesis !== this.chain) throw new OperatorError("chain", "That report is for another chain than this one.");
     const now = this.now();
-    if (!(r.at * 1000 >= now - this.limits.freshMs && r.at * 1000 <= now + this.limits.aheadMs)) throw new FollowerError("stale", "That report's time is too far from this clock's. Check the follower's clock.");
-    if (!verifySignature(message, signature, r.key)) throw new FollowerError("signature", "The signature isn't the report's key's.");
-    if (this.seen.has(signature)) throw new FollowerError("again", "That report was already sent.");
+    if (!(r.at * 1000 >= now - this.limits.freshMs && r.at * 1000 <= now + this.limits.aheadMs)) throw new OperatorError("stale", "That report's time is too far from this clock's. Check the operator's clock.");
+    if (!verifySignature(message, signature, r.key)) throw new OperatorError("signature", "The signature isn't the report's key's.");
+    if (this.seen.has(signature)) throw new OperatorError("again", "That report was already sent.");
 
     const known = this.byKey.get(r.key);
     if (known) {
-      // A follower that has just found a block that differs says so at once.
+      // An operator that has just found a block that differs says so at once.
       const news = r.disagrees && known.disagrees === null;
       const wait = Date.parse(known.last) + this.limits.gapMs - now;
-      if (wait > 0 && !news) throw new FollowerError("soon", "That key reported a moment ago.", { status: 429, retryIn: Math.ceil(wait / 1000) });
+      if (wait > 0 && !news) throw new OperatorError("soon", "That key reported a moment ago.", { status: 429, retryIn: Math.ceil(wait / 1000) });
     } else {
-      if (this.byKey.size >= this.limits.maxKeys) throw new FollowerError("full", "No new followers can be listed right now.", { status: 429 });
+      if (this.byKey.size >= this.limits.maxKeys) throw new OperatorError("full", "No new operators can be listed right now.", { status: 429 });
       const mine = (this.newKeys.get(client) || []).filter((t) => now - t < DAY);
-      if (mine.length >= this.limits.newKeysPerDay) throw new FollowerError("rate", "That's a lot of new followers from one place today.", { status: 429 });
+      if (mine.length >= this.limits.newKeysPerDay) throw new OperatorError("rate", "That's a lot of new operators from one place today.", { status: 429 });
       this.newKeys.set(client, [...mine, now]);
       if (this.newKeys.size > 20000) for (const [c, ts] of this.newKeys) if (!ts.some((t) => now - t < DAY)) this.newKeys.delete(c);
     }
 
     // One report of a key at a time: comparing it waits on the chain, and a second one
     // arriving meanwhile would get past the checks above.
-    if (this.busy.has(r.key)) throw new FollowerError("soon", "That key is reporting right now.", { status: 429, retryIn: 5 });
+    if (this.busy.has(r.key)) throw new OperatorError("soon", "That key is reporting right now.", { status: 429, retryIn: 5 });
     this.busy.add(r.key);
     let agrees;
     try {
       const tip = await this.tip();
-      if (r.slot > tip + this.limits.aheadSlots) throw new FollowerError("ahead", "That report's block is past this chain's newest block.");
+      if (r.slot > tip + this.limits.aheadSlots) throw new OperatorError("ahead", "That report's block is past this chain's newest block.");
       // Our block at that slot: the same, another, or one we no longer hold (null).
       const ours = r.slot <= tip ? await this.block(r.slot) : null;
       agrees = ours ? ours.blockhash === r.blockhash && ours.stateRoot === r.stateRoot : null;
@@ -183,30 +183,30 @@ class Followers {
     return f.chain === this.chain && now - Date.parse(f.last) < this.limits.activeMs;
   }
 
-  /** The counts: followers that have ever reported on this chain, those running now, and
+  /** The counts: operators that have ever reported on this chain, those running now, and
    *  reports taken. */
   info() {
     const now = this.now();
-    let followers = 0;
+    let operators = 0;
     let active = 0;
     for (const f of this.byKey.values()) {
       if (f.chain !== this.chain) continue;
-      followers += 1;
+      operators += 1;
       if (this.isActive(f, now)) active += 1;
     }
-    return { followers, active, reports: this.reports };
+    return { operators, active, reports: this.reports };
   }
 
-  /** What the page lists: this chain's followers, those running first, then the longest-running. */
+  /** What the page lists: this chain's operators, those running first, then the longest-running. */
   list() {
     const now = this.now();
     const rows = [...this.byKey.values()]
       .filter((f) => f.chain === this.chain)
       .map((f) => ({ key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, solana: f.solana, software: f.software }))
       .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(a.first) - Date.parse(b.first));
-    const { followers, active, reports } = this.info();
-    return { count: followers, active, reports, at: new Date(now).toISOString(), list: rows.slice(0, this.limits.listMax) };
+    const { operators, active, reports } = this.info();
+    return { count: operators, active, reports, at: new Date(now).toISOString(), list: rows.slice(0, this.limits.listMax) };
   }
 }
 
-module.exports = { Followers, FollowerError, parseReport, HEADING };
+module.exports = { Operators, OperatorError, parseReport, HEADING };
