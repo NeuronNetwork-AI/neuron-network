@@ -12,7 +12,7 @@ use {
     },
     serde_json::{json, Value},
     solana_commitment_config::CommitmentConfig,
-    solana_instruction::error::InstructionError,
+    solana_instruction_error::InstructionError,
     solana_keypair::Keypair,
     solana_message::Message,
     solana_pubkey::Pubkey,

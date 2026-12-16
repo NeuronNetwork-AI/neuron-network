@@ -1,6 +1,6 @@
 # Neuron rollup (sequencer v0)
 
-A single-sequencer SVM chain built on Anza's [`solana-svm`](https://docs.rs/solana-svm) (Agave v3.0.13), the same execution engine as Solana mainnet, packaged as a library. Solana programs run **unchanged**. The rollup adds **`sol_infer`** syscalls for deterministic inference. This is layer 1 ("Execution") in [docs/02-architecture.md](../docs/02-architecture.md) and the Q1 "fork the SVM rollup stack" milestone.
+A single-sequencer SVM chain built on Anza's [`solana-svm`](https://docs.rs/solana-svm) (Agave v4.4.2, with the runtime features of v3.0.13, which it ran on before; see below), the same execution engine as Solana mainnet, packaged as a library. Solana programs run **unchanged**. The rollup adds **`sol_infer`** syscalls for deterministic inference. This is layer 1 ("Execution") in [docs/02-architecture.md](../docs/02-architecture.md) and the Q1 "fork the SVM rollup stack" milestone.
 
 **Why `solana-svm` and not a full Agave fork or an existing rollup stack:** no open-source SVM rollup we found both settles to Solana and allows custom syscalls. MagicBlock's validator appears to be source-available with commercial restrictions, and SOON settles to Ethereum. `solana-svm` is Apache-2.0, battle-tested on mainnet, and lets us build the syscall registry ourselves, which is where `sol_infer` lives. Consensus, gossip and turbine aren't needed for a single sequencer.
 
@@ -9,6 +9,7 @@ A single-sequencer SVM chain built on Anza's [`solana-svm`](https://docs.rs/sola
 | Piece | Where |
 |---|---|
 | Executes Solana transactions with Agave's `TransactionBatchProcessor`: BPF loaders, System and Compute Budget builtins, full standard syscall set | `sequencer/src/rollup.rs` |
+| Runtime features: exactly Agave 3.0.13's set, which the chain ran on before 4.4, so every block already on a chain re-executes the same way. That means 4.4's newer features stay off (account data direct mapping among them), 3.0.13's rent sysvar is kept, and so are the stack frame gaps. Programs in sBPFv3, the format Solana's mainnet and devnet take now, load and run beside the older ones | `sequencer/src/features.rs` |
 | What a Solana Bank does around the SVM: admission checks (size and shape limits, sanitization, unique account keys, reserved sysvar/builtin accounts demoted to read-only, signature checks, a 150-block recent-blockhash window, duplicate rejection, compute-budget parsing), a per-block compute budget, fee-only rollback for failed transactions, and keeping the program cache in step with program accounts | `sequencer/src/rollup.rs` |
 | Per-block clock (timestamp recorded in the block, so re-execution sees the same time), a **state root** (Merkle over every account; each account's leaf is kept until the account is written again, so a block hashes only what it changed, on several threads when that's megabytes) and a chained blockhash that commits to the block's transactions | `rollup.rs`, `state_root.rs` |
 | `sol_infer_matmul_i8`: int8 × int8 → int32 matmul as a native syscall, charged in compute units, exact (no overflow within limits) | `sequencer/src/infer.rs` |
@@ -35,6 +36,10 @@ From `tests/sol_infer.rs`, the same int8 matmul via plain SBF bytecode (Solana t
 `MACS_PER_CU = 64` is a placeholder for the syscall's price. Calibrate it against real CPU throughput before anything depends on it.
 
 ## Build and test
+
+The rollup needs Rust 1.98.1 (Agave 4.4); `rollup/rust-toolchain.toml` selects it when cargo
+runs inside `rollup/`, which the npm scripts do. The rest of the repo stays on the root
+toolchain.
 
 ```bash
 anchor build                                    # neuron_allowance.so / neuron_settlement.so
@@ -132,7 +137,7 @@ A chain can be created with room for models of a billion parameters or more. It 
 big_models = true
 ```
 
-It takes a rule of its own because one layer of SmolLM2-1.7B is 67.3 MB, and the layer call reads a layer's weights in one piece. Solana's runtime (`solana-program-runtime` 3.0.13 here) never hands a program an account over 10 MiB, and a transaction on Solana may ask for 1.4M compute units and load 64 MiB of accounts. With `big_models`:
+It takes a rule of its own because one layer of SmolLM2-1.7B is 67.3 MB, and the layer call reads a layer's weights in one piece. Solana's runtime (`solana-program-runtime` 4.4.2 here) never hands a program an account over 10 MiB, and a transaction on Solana may ask for 1.4M compute units and load 64 MiB of accounts. With `big_models`:
 
 | | A chain without it | With `big_models` |
 |---|---|---|
@@ -143,7 +148,7 @@ It takes a rule of its own because one layer of SmolLM2-1.7B is 67.3 MB, and the
 | `sol_infer_classify_i8` | at most 2^26 multiply-adds | at most 2^28, as for a layer |
 | `sol_infer_account_read(key, offset, dst, len)` | not there | copies at most 1,024 bytes of one of the transaction's accounts: enough for a program to check a part's header |
 
-The block's budget stays 48M requested compute units, and a transaction still names at most 38 accounts.
+The block's budget stays 48M requested compute units, and a transaction still names at most 38 accounts. An account over 10 MiB can only be read: a transaction that names one as writable is refused before it runs (`InvalidWritableAccount`). The engine checks the rent of every writable account before a transaction runs, and since Agave 4.x that check panics over 10 MiB.
 
 The program's side is instruction `11`, StepInPlace (`programs/neuron_llm`, the rollup build). The layers it will read are in the transaction without being among the instruction's accounts: a client names them on the Compute Budget instruction, which ignores its accounts. The program reads each one's header with `sol_infer_account_read`, checks it against the model's own table of parts, and passes its address to the layer call. A part that isn't the model's is refused (`sequencer/tests/llm.rs`, `llm_in_place_parts_are_checked`).
 

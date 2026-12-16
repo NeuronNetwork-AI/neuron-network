@@ -270,7 +270,7 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  */
 async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = null, corsOrigins = [], txHistorySlots = null, models = [], keep = false, storage = null, settlement = null, postQuantumKeys = false, bigModels = false, wideModels = false }) {
   for (const [f, how] of [
-    [NODE_BIN, "cargo build --release --manifest-path rollup/Cargo.toml -p neuron-node"],
+    [NODE_BIN, "(cd rollup && cargo build --release -p neuron-node)"],
     [programSo, "npm run llm:build-programs"],
   ]) {
     if (!fs.existsSync(f)) throw new Error(`${f} not found: ${how}`);

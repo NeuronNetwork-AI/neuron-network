@@ -7,7 +7,7 @@ mod common;
 use {
     common::*,
     neuron_sequencer::{Rollup, RollupConfig, BIG_MODELS_MAX_COMPUTE_UNITS, BIG_MODELS_MAX_LOADED_ACCOUNTS_BYTES},
-    solana_account::AccountSharedData,
+    solana_account::{AccountSharedData, ReadableAccount},
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_instruction::{AccountMeta, Instruction},
     solana_keypair::Keypair,
@@ -15,6 +15,7 @@ use {
     solana_rent::Rent,
     solana_signer::Signer,
     solana_system_interface::instruction::{create_account, transfer},
+    solana_transaction_error::TransactionError,
 };
 
 const MIB: usize = 1024 * 1024;
@@ -108,7 +109,7 @@ fn loads(big_models: bool, n: usize, says: Option<u32>) -> Result<(), String> {
     let mut limit = ComputeBudgetInstruction::set_compute_unit_limit(200_000);
     for i in 0..n {
         let key = Pubkey::new_from_array([100 + i as u8; 32]);
-        rollup.set_account(key, AccountSharedData::new(Rent::default().minimum_balance(10 * MIB), 10 * MIB, &owner));
+        rollup.set_account(key, AccountSharedData::new_with_data(Rent::default().minimum_balance(10 * MIB), vec![0; 10 * MIB], &owner));
         limit.accounts.push(AccountMeta::new_readonly(key, false));
     }
     let mut ixs = vec![limit];
@@ -150,4 +151,28 @@ fn a_transaction_may_load_more_only_with_big_models() {
     let refused = loads(true, 2, Some(15 * MIB as u32)).unwrap_err();
     assert!(refused.contains("MaxLoadedAccountsDataSizeExceeded"), "{refused}");
     assert_eq!(loads(true, 2, Some(25 * MIB as u32)), Ok(()));
+}
+
+/// An account over 10 MiB (only genesis makes one, on a chain with big models) can be read but
+/// not named as writable: such a transaction is refused before it runs, in a block too, and
+/// pays nothing. The engine's rent check of writable accounts isn't defined over 10 MiB (Agave
+/// 4.x panics), so without the refusal one transaction would stop the chain.
+#[test]
+fn an_account_over_10_mib_can_only_be_read() {
+    let (mut rollup, payer) = chain(true);
+    let big = Pubkey::new_from_array([100; 32]);
+    let len = 12 * MIB;
+    rollup.set_account(big, AccountSharedData::new_with_data(neuron_sequencer::rent_exempt_minimum(len), vec![0; len], &Pubkey::new_from_array([42; 32])));
+    let send = |rollup: &mut Rollup, writable: bool| {
+        let mut limit = ComputeBudgetInstruction::set_compute_unit_limit(200_000);
+        limit.accounts.push(if writable { AccountMeta::new(big, false) } else { AccountMeta::new_readonly(big, false) });
+        let t = tx(rollup, &payer, &[limit, transfer(&payer.pubkey(), &keypair(1).pubkey(), SOL)], &[]);
+        let outcome = rollup.produce_block(vec![t]).transactions.remove(0);
+        (outcome.processed, outcome.status)
+    };
+    let before = rollup.get_account(&payer.pubkey()).unwrap().lamports();
+    assert_eq!(send(&mut rollup, true), (false, Err(TransactionError::InvalidWritableAccount)));
+    assert_eq!(rollup.get_account(&payer.pubkey()).unwrap().lamports(), before, "a refused transaction pays nothing");
+    assert_eq!(send(&mut rollup, false), (true, Ok(())));
+    assert_eq!(rollup.get_account(&big).unwrap().data().len(), len);
 }

@@ -84,7 +84,8 @@ use {
     ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa44, VerifyingKey},
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, ReadableAccount},
-    solana_instruction::{error::InstructionError, AccountMeta, Instruction},
+    solana_instruction::{AccountMeta, Instruction},
+    solana_instruction_error::InstructionError,
     solana_message::Message,
     solana_program_runtime::declare_process_instruction,
     solana_pubkey::Pubkey,
@@ -809,7 +810,7 @@ mod tests {
             }
             (instruction_context.get_instruction_data().to_vec(), accounts)
         };
-        invoke_context.native_invoke(Instruction { program_id: PROGRAM_ID, accounts, data }, &[])
+        invoke_context.native_invoke_signed(Instruction { program_id: PROGRAM_ID, accounts, data }, &[])
     });
 
     /// Admission only checks top-level instructions against the transaction's attestations,
@@ -821,7 +822,7 @@ mod tests {
             crate::rollup::{Rollup, RollupConfig},
             ml_dsa::{signature::Keypair as _, SigningKey},
             solana_keypair::Keypair,
-            solana_program_runtime::loaded_programs::ProgramCacheEntry,
+            solana_sbpf::program::BuiltinFunctionDefinition,
             solana_signer::Signer,
             solana_system_interface::instruction::create_account_with_seed,
             solana_transaction::Transaction,
@@ -829,7 +830,7 @@ mod tests {
         };
         let mut r = Rollup::with_config(1_790_000_000, RollupConfig { post_quantum_activation_slot: Some(0), big_models: false, wide_models: false });
         let proxy = Pubkey::new_from_array([0xC1; 32]);
-        r.add_builtin_for_tests(proxy, "proxy", ProgramCacheEntry::new_builtin(0, 5, Proxy::vm));
+        r.add_builtin_for_tests(proxy, "proxy", Proxy::register);
         let alice = Keypair::new_from_array([1; 32]);
         let me = alice.pubkey();
         r.airdrop(&me, 10_000_000_000);

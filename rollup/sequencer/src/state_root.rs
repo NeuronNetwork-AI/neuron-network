@@ -120,7 +120,7 @@ mod tests {
     fn root_changes_with_any_account_field() {
         let key = Pubkey::new_unique();
         let owner = Pubkey::new_unique();
-        let base = AccountSharedData::new(10, 4, &owner);
+        let base = AccountSharedData::new_with_data(10, vec![0; 4], &owner);
         let mut map = BTreeMap::from([(key, base.clone())]);
         let r0 = state_root(&map);
 
@@ -147,7 +147,7 @@ mod tests {
     /// proves withdrawals against this tree on Solana: the two must never drift.
     #[test]
     fn account_hash_matches_the_bridge_program() {
-        let mut account = AccountSharedData::new(1_234_567, 5, &Pubkey::new_from_array([9; 32]));
+        let mut account = AccountSharedData::new_with_data(1_234_567, vec![0; 5], &Pubkey::new_from_array([9; 32]));
         account.data_as_mut_slice().copy_from_slice(&[1, 2, 3, 4, 5]);
         let leaf = account_hash(&Pubkey::new_from_array([7; 32]), &account);
         assert_eq!(hex::encode(leaf), "f6de829df7285cbdc9ed709a874ea4114a15a6a9aa45212b81167f65748c7811");
@@ -157,7 +157,7 @@ mod tests {
     fn every_account_has_a_proof_to_the_state_root() {
         for n in 1..=13usize {
             let map: BTreeMap<Pubkey, AccountSharedData> =
-                (0..n).map(|i| (Pubkey::new_unique(), AccountSharedData::new(1 + i as u64, i, &Pubkey::default()))).collect();
+                (0..n).map(|i| (Pubkey::new_unique(), AccountSharedData::new_with_data(1 + i as u64, vec![0; i], &Pubkey::default()))).collect();
             let root = state_root(&map);
             let leaves: Vec<[u8; 32]> = state_leaves(&map).into_iter().map(|(_, l)| l).collect();
             assert_eq!(merkle_root(leaves.clone()), root);

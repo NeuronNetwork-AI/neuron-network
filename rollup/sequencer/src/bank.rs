@@ -2,7 +2,7 @@
 
 use {
     crate::state_root,
-    solana_account::{Account, AccountSharedData, ReadableAccount},
+    solana_account::{AccountSharedData, ReadableAccount},
     solana_clock::Slot,
     solana_program_runtime::loaded_programs::{BlockRelation, ForkGraph},
     solana_pubkey::Pubkey,
@@ -29,7 +29,7 @@ impl ForkGraph for LinearForkGraph {
 
 /// What execution reads from and commits to: the live accounts for a block, or a
 /// copy-on-write overlay for a simulation.
-pub trait AccountStore: TransactionProcessingCallback {
+pub trait AccountStore: TransactionProcessingCallback + InvokeContextCallback {
     fn get(&self, pubkey: &Pubkey) -> Option<AccountSharedData>;
     /// Zero-lamport accounts are deleted, as on Solana.
     fn store(&self, pubkey: Pubkey, account: AccountSharedData);
@@ -121,21 +121,8 @@ impl AccountStore for AccountsDb {
 impl InvokeContextCallback for AccountsDb {}
 
 impl TransactionProcessingCallback for AccountsDb {
-    fn get_account_shared_data(&self, pubkey: &Pubkey) -> Option<(AccountSharedData, Slot)> {
-        self.get(pubkey).map(|account| (account, 0))
-    }
-
-    fn add_builtin_account(&self, name: &str, program_id: &Pubkey) {
-        self.store(
-            *program_id,
-            AccountSharedData::from(Account {
-                lamports: 1,
-                data: name.as_bytes().to_vec(),
-                owner: solana_sdk_ids::native_loader::id(),
-                executable: true,
-                rent_epoch: 0,
-            }),
-        );
+    fn get_account_shared_data(&self, pubkey: &Pubkey) -> Option<AccountSharedData> {
+        self.get(pubkey)
     }
 }
 
@@ -171,8 +158,8 @@ impl AccountStore for OverlayAccounts<'_> {
 impl InvokeContextCallback for OverlayAccounts<'_> {}
 
 impl TransactionProcessingCallback for OverlayAccounts<'_> {
-    fn get_account_shared_data(&self, pubkey: &Pubkey) -> Option<(AccountSharedData, Slot)> {
-        self.get(pubkey).map(|account| (account, 0))
+    fn get_account_shared_data(&self, pubkey: &Pubkey) -> Option<AccountSharedData> {
+        self.get(pubkey)
     }
 }
 
@@ -184,15 +171,15 @@ mod tests {
     fn overlay_reads_through_and_keeps_writes_to_itself() {
         let base = AccountsDb::default();
         let (a, b) = (Pubkey::new_unique(), Pubkey::new_unique());
-        base.store(a, AccountSharedData::new(10, 0, &Pubkey::default()));
-        base.store(b, AccountSharedData::new(20, 0, &Pubkey::default()));
+        base.store(a, AccountSharedData::empty(10, &Pubkey::default()));
+        base.store(b, AccountSharedData::empty(20, &Pubkey::default()));
 
         let overlay = OverlayAccounts::new(&base);
         assert_eq!(AccountStore::get(&overlay, &a).unwrap().lamports(), 10);
         let mut more = AccountStore::get(&overlay, &a).unwrap();
         more.set_lamports(11);
         AccountStore::store(&overlay, a, more);
-        AccountStore::store(&overlay, b, AccountSharedData::new(0, 0, &Pubkey::default())); // deleted
+        AccountStore::store(&overlay, b, AccountSharedData::empty(0, &Pubkey::default())); // deleted
         assert_eq!(AccountStore::get(&overlay, &a).unwrap().lamports(), 11);
         assert!(AccountStore::get(&overlay, &b).is_none());
         // The base is untouched.
@@ -207,14 +194,14 @@ mod tests {
         let keys: Vec<Pubkey> = (0..6).map(|_| Pubkey::new_unique()).collect();
         let full = |db: &AccountsDb| db.with_all(state_root::state_leaves);
         for (i, k) in keys.iter().enumerate() {
-            db.store(*k, AccountSharedData::new(1 + i as u64, i, &Pubkey::default()));
+            db.store(*k, AccountSharedData::new_with_data(1 + i as u64, vec![0; i], &Pubkey::default()));
         }
         assert_eq!(db.state_leaves(), full(&db));
         let mut changed = db.get(&keys[2]).unwrap();
         changed.data_as_mut_slice()[0] = 7;
         db.store(keys[2], changed);
-        db.store(keys[4], AccountSharedData::new(0, 0, &Pubkey::default())); // deleted
-        db.store(Pubkey::new_unique(), AccountSharedData::new(9, 3, &Pubkey::default()));
+        db.store(keys[4], AccountSharedData::empty(0, &Pubkey::default())); // deleted
+        db.store(Pubkey::new_unique(), AccountSharedData::new_with_data(9, vec![0; 3], &Pubkey::default()));
         let leaves = db.state_leaves();
         assert_eq!(leaves, full(&db));
         assert_eq!(leaves.len(), 6);
@@ -226,7 +213,7 @@ mod tests {
     fn leaves_hashed_in_parallel_match() {
         let db = AccountsDb::default();
         for i in 0..11usize {
-            let mut a = AccountSharedData::new(1 + i as u64, (i % 4) * 700_000 + i, &Pubkey::new_unique());
+            let mut a = AccountSharedData::new_with_data(1 + i as u64, vec![0; (i % 4) * 700_000 + i], &Pubkey::new_unique());
             a.data_as_mut_slice().iter_mut().enumerate().for_each(|(j, b)| *b = (i * 31 + j) as u8);
             db.store(Pubkey::new_unique(), a);
         }

@@ -24,7 +24,12 @@ use {
     solana_hash::Hash,
     solana_loader_v3_interface::{get_program_data_address, state::UpgradeableLoaderState},
     solana_message::{inner_instruction::InnerInstructionsList, Message},
-    solana_program_runtime::loaded_programs::ProgramCacheEntry,
+    solana_program_runtime::{
+        invoke_context::BuiltinFunctionRegisterer,
+        loaded_programs::{ProgramRuntimeEnvironment, ProgramRuntimeEnvironments},
+        program_cache_entry::ProgramCacheEntry,
+    },
+    solana_sbpf::program::BuiltinFunctionDefinition,
     solana_pubkey::Pubkey,
     solana_rent::Rent,
     solana_sdk_ids::{bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable, compute_budget, system_program, sysvar},
@@ -38,7 +43,7 @@ use {
         },
     },
     solana_svm_feature_set::SVMFeatureSet,
-    solana_svm_transaction::svm_message::SVMMessage,
+    solana_svm_transaction::svm_message::{SVMMessage, SVMStaticMessage},
     solana_sysvar_id::SysvarId,
     solana_transaction::{sanitized::SanitizedTransaction, Transaction},
     solana_transaction_error::TransactionError,
@@ -186,7 +191,26 @@ impl Sanitized {
     }
 }
 
-static FEATURE_SET: LazyLock<FeatureSet> = LazyLock::new(FeatureSet::all_enabled);
+/// The runtime features every block runs with (see `features`): those of Agave 3.0.13, which
+/// the chain ran on before 4.4.
+static FEATURE_SET: LazyLock<FeatureSet> = LazyLock::new(crate::features::chain_feature_set);
+
+/// The rent the chain has used since genesis: Agave 3.x's defaults, 3,480 lamports per byte
+/// year and rent-exempt at two years (so 6,960 lamports per byte, with 128 bytes of overhead
+/// per account), 50% burned. The 4.x SDK's default gives the same minimum balances, but its
+/// Rent sysvar bytes differ (6,960 per byte at a threshold of 1.0), which would change the
+/// genesis state; the chain keeps these.
+#[allow(deprecated)]
+pub fn chain_rent() -> Rent {
+    Rent { lamports_per_byte: 3_480, exemption_threshold: 2.0f64.to_le_bytes(), burn_percent: 50 }
+}
+
+/// `chain_rent().minimum_balance(len)`, also for an account over 10 MiB (a big model's unit,
+/// placed at genesis), for which `Rent::minimum_balance` panics since solana-rent 4.5. It is
+/// the number 3.x's rent gave for every size: 2 × (128 + len) × 3,480.
+pub fn rent_exempt_minimum(len: usize) -> u64 {
+    chain_rent().minimum_balance_unchecked(len)
+}
 
 static RESERVED_ACCOUNT_KEYS: LazyLock<HashSet<Pubkey>> = LazyLock::new(|| {
     let mut keys = ReservedAccountKeys::default();
@@ -279,7 +303,7 @@ pub fn verify_signatures(tx: &Transaction) -> Result<(), Rejection> {
 /// `discriminator` (2: compute units, 4: account data to load). Solana's parser, which has
 /// already accepted the instructions, caps both at Solana's limits.
 fn compute_budget_request(tx: &SanitizedTransaction, discriminator: u8) -> Option<u32> {
-    SVMMessage::program_instructions_iter(tx)
+    SVMStaticMessage::program_instructions_iter(tx)
         .filter(|(id, _)| compute_budget::check_id(id))
         .find_map(|(_, ix)| match ix.data {
             [d, a, b, c, e] if *d == discriminator => Some(u32::from_le_bytes([*a, *b, *c, *e])),
@@ -306,13 +330,13 @@ fn sanitize(tx: Transaction, reserved: &HashSet<Pubkey>, big_models: bool) -> Re
     }
     let tx = SanitizedTransaction::try_from_legacy_transaction(tx, reserved)?;
     SanitizedTransaction::validate_account_locks(tx.message(), MAX_TX_ACCOUNT_LOCKS)?;
-    if let Some(i) = SVMMessage::program_instructions_iter(&tx).position(|(id, _)| bpf_loader_upgradeable::check_id(id)) {
+    if let Some(i) = SVMStaticMessage::program_instructions_iter(&tx).position(|(id, _)| bpf_loader_upgradeable::check_id(id)) {
         return Err(Rejection::with(
             InvalidProgramForExecution,
             format!("instruction {i} calls the upgradeable loader; deploys, upgrades and other loader-v3 instructions are disabled on the Neuron rollup (programs are deployed at genesis)"),
         ));
     }
-    let mut limits = process_compute_budget_instructions(SVMMessage::program_instructions_iter(&tx), &FEATURE_SET)?;
+    let mut limits = process_compute_budget_instructions(SVMStaticMessage::program_instructions_iter(&tx), &FEATURE_SET)?;
     if big_models {
         // A transaction that asks for more than Solana's limits gets it, up to this chain's.
         // One that doesn't say how much it loads may load as much as the chain allows, as on
@@ -346,6 +370,8 @@ pub struct Rollup {
     // The processor holds a Weak reference; keep the graph alive.
     _fork_graph: Arc<RwLock<LinearForkGraph>>,
     processor: TransactionBatchProcessor<LinearForkGraph>,
+    /// The features every block runs with (`features::chain_feature_set`), before any
+    /// slot-activated one.
     feature_set: SVMFeatureSet,
     config: RollupConfig,
     epoch_schedule: EpochSchedule,
@@ -428,15 +454,12 @@ impl Rollup {
 
     /// `new`, with the chain's configured rules.
     pub fn with_config(genesis_time: UnixTimestamp, config: RollupConfig) -> Self {
-        let feature_set = SVMFeatureSet::all_enabled();
+        let feature_set = FEATURE_SET.runtime_features();
         let fork_graph = Arc::new(RwLock::new(LinearForkGraph));
-        let processor = TransactionBatchProcessor::new(
-            0,
-            0,
-            Arc::downgrade(&fork_graph),
-            Some(Arc::new(infer::runtime_environment(&feature_set, config.big_models, config.wide_models))),
-            None,
-        );
+        // What `TransactionBatchProcessor::new` does (a test-only constructor since 4.x).
+        let mut processor = TransactionBatchProcessor::new_uninitialized(0, 0);
+        processor.global_program_cache.write().unwrap().set_fork_graph(Arc::downgrade(&fork_graph));
+        processor.program_runtime_environment = infer::runtime_environment(&feature_set, config.big_models, config.wide_models);
         let mut rollup = Self {
             accounts: AccountsDb::default(),
             _fork_graph: fork_graph,
@@ -494,29 +517,36 @@ impl Rollup {
     /// Add the post-quantum keys program: its account (so it is in the state root from
     /// here on) and its entry in the program cache. Storing the account again is harmless.
     fn register_post_quantum_builtin(&self) {
-        self.processor.add_builtin(
-            &self.accounts,
-            pq::PROGRAM_ID,
-            pq::PROGRAM_NAME,
-            ProgramCacheEntry::new_builtin(0, pq::PROGRAM_NAME.len(), pq::Entrypoint::vm),
+        self.add_builtin(pq::PROGRAM_ID, pq::PROGRAM_NAME, pq::Entrypoint::register);
+    }
+
+    /// Add a builtin program: its account and its entry in the program cache. The account is
+    /// what Agave 3.0's `add_builtin` stored through the bank's callback (native loader, one
+    /// lamport, its name as data); 4.x leaves it to the caller. Storing it again is harmless.
+    fn add_builtin(&self, id: Pubkey, name: &str, register: BuiltinFunctionRegisterer) {
+        self.accounts.store(
+            id,
+            AccountSharedData::from(solana_account::Account {
+                lamports: 1,
+                data: name.as_bytes().to_vec(),
+                owner: solana_sdk_ids::native_loader::id(),
+                executable: true,
+                rent_epoch: 0,
+            }),
         );
+        self.processor.add_builtin(id, ProgramCacheEntry::new_builtin(register));
     }
 
     fn register_builtins(&self) {
-        let builtins: [(Pubkey, &str, _); 5] = [
-            (bpf_loader_upgradeable::id(), "solana_bpf_loader_upgradeable_program", solana_bpf_loader_program::Entrypoint::vm as _),
-            (bpf_loader::id(), "solana_bpf_loader_program", solana_bpf_loader_program::Entrypoint::vm as _),
-            (bpf_loader_deprecated::id(), "solana_bpf_loader_deprecated_program", solana_bpf_loader_program::Entrypoint::vm as _),
-            (system_program::id(), "system_program", solana_system_program::system_processor::Entrypoint::vm as _),
-            (compute_budget::id(), "compute_budget_program", solana_compute_budget_program::Entrypoint::vm as _),
+        let builtins: [(Pubkey, &str, BuiltinFunctionRegisterer); 5] = [
+            (bpf_loader_upgradeable::id(), "solana_bpf_loader_upgradeable_program", solana_bpf_loader_program::Entrypoint::register),
+            (bpf_loader::id(), "solana_bpf_loader_program", solana_bpf_loader_program::Entrypoint::register),
+            (bpf_loader_deprecated::id(), "solana_bpf_loader_deprecated_program", solana_bpf_loader_program::Entrypoint::register),
+            (system_program::id(), "system_program", solana_system_program::system_processor::Entrypoint::register),
+            (compute_budget::id(), "compute_budget_program", solana_compute_budget_program::Entrypoint::register),
         ];
-        for (id, name, entrypoint) in builtins {
-            self.processor.add_builtin(
-                &self.accounts,
-                id,
-                name,
-                ProgramCacheEntry::new_builtin(0, name.len(), entrypoint),
-            );
+        for (id, name, register) in builtins {
+            self.add_builtin(id, name, register);
         }
     }
 
@@ -526,7 +556,7 @@ impl Rollup {
 
     fn store_sysvar<T: SysvarId + serde::Serialize>(&self, value: &T) {
         let data = bincode::serialize(value).expect("sysvar serializes");
-        let mut account = AccountSharedData::new(1, data.len(), &sysvar::id());
+        let mut account = AccountSharedData::new_with_data(1, vec![0; data.len()], &sysvar::id());
         account.set_data_from_slice(&data);
         self.accounts.store(T::id(), account);
     }
@@ -543,7 +573,7 @@ impl Rollup {
 
     fn write_sysvars(&self) {
         self.write_clock();
-        self.store_sysvar(&Rent::default());
+        self.store_sysvar(&chain_rent());
         self.store_sysvar(&self.epoch_schedule);
     }
 
@@ -697,6 +727,9 @@ impl Rollup {
     ) -> Result<Sanitized, Rejection> {
         let post_quantum = self.post_quantum_active_at(block_slot);
         let mut sanitized = sanitize(tx, reserved_keys(post_quantum), self.config.big_models)?;
+        if self.config.big_models {
+            self.refuse_writing_big_accounts(&sanitized)?;
+        }
         let refused = |refusal| match refusal {
             pq::Refusal::Malformed(detail) => Rejection::with(TransactionError::SanitizeFailure, detail),
             pq::Refusal::Unattested(detail) => Rejection::with(TransactionError::SignatureFailure, detail),
@@ -726,6 +759,28 @@ impl Rollup {
         Ok(sanitized)
     }
 
+    /// On a chain with big models, a transaction may not take an account over 10 MiB as
+    /// writable. Only genesis makes such accounts (a model's unit too big for an ordinary one),
+    /// and they are only ever read. Agave 4.x checks the rent of every writable account before
+    /// a transaction runs, and that check panics over 10 MiB: without this, one transaction
+    /// naming a layer as writable would stop the node. A chain without big models has no such
+    /// account, so this never refuses anything there.
+    fn refuse_writing_big_accounts(&self, sanitized: &Sanitized) -> Result<(), Rejection> {
+        let message = sanitized.tx.message();
+        for (i, key) in message.account_keys().iter().enumerate() {
+            if !message.is_writable(i) {
+                continue;
+            }
+            if let Some(len) = self.accounts.get(key).map(|a| a.data().len()).filter(|&len| len > crate::models::MAX_ACCOUNT) {
+                return Err(Rejection::with(
+                    TransactionError::InvalidWritableAccount,
+                    format!("{key} holds {len} bytes: an account over 10 MiB can only be read"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Execute `tx` against a copy-on-write view of the current state, as the next
     /// block would (same checks, minus signature verification unless
     /// `verify_signatures`), without committing anything.
@@ -751,7 +806,7 @@ impl Rollup {
     pub fn airdrop(&mut self, pubkey: &Pubkey, lamports: u64) {
         let mut account = self
             .get_account(pubkey)
-            .unwrap_or_else(|| AccountSharedData::new(0, 0, &system_program::id()));
+            .unwrap_or_else(|| AccountSharedData::empty(0, &system_program::id()));
         account.set_lamports(account.lamports() + lamports);
         self.set_account(*pubkey, account);
     }
@@ -782,12 +837,12 @@ impl Rollup {
     }
 
     fn store_program(&mut self, program_id: Pubkey, elf: &[u8], upgrade_authority_address: Option<Pubkey>) {
-        let rent = Rent::default();
+        let rent = chain_rent();
         let programdata_address = get_program_data_address(&program_id);
 
         let program_state = bincode::serialize(&UpgradeableLoaderState::Program { programdata_address })
             .expect("program state serializes");
-        let mut program = AccountSharedData::new(rent.minimum_balance(program_state.len()), 0, &bpf_loader_upgradeable::id());
+        let mut program = AccountSharedData::empty(rent.minimum_balance(program_state.len()), &bpf_loader_upgradeable::id());
         program.set_data_from_slice(&program_state);
         program.set_executable(true);
 
@@ -801,7 +856,7 @@ impl Rollup {
         programdata_bytes.resize(UpgradeableLoaderState::size_of_programdata_metadata(), 0);
         programdata_bytes.extend_from_slice(elf);
         let mut programdata =
-            AccountSharedData::new(rent.minimum_balance(programdata_bytes.len()), 0, &bpf_loader_upgradeable::id());
+            AccountSharedData::empty(rent.minimum_balance(programdata_bytes.len()), &bpf_loader_upgradeable::id());
         programdata.set_data_from_slice(&programdata_bytes);
 
         self.accounts.store(program_id, program);
@@ -1010,19 +1065,21 @@ impl Rollup {
     fn execute(&self, accounts: &impl AccountStore, admitted: Vec<Sanitized>, commit_programs: bool) -> Vec<TxOutcome> {
         let check_results: Vec<TransactionCheckResult> = admitted.iter().map(|s| self.check(s)).collect();
         let sanitized: Vec<SanitizedTransaction> = admitted.into_iter().map(|s| s.tx).collect();
+        let runtime = ProgramRuntimeEnvironment::clone(&self.processor.program_runtime_environment);
         let environment = TransactionProcessingEnvironment {
             blockhash: self.blockhash,
             blockhash_lamports_per_signature: LAMPORTS_PER_SIGNATURE,
-            feature_set: self.feature_set.clone(),
-            rent: Rent::default(),
-            ..TransactionProcessingEnvironment::default()
+            alpenglow_migration_succeeded: false,
+            epoch_total_stake: 0,
+            feature_set: self.feature_set,
+            program_runtime_environments: ProgramRuntimeEnvironments::new(ProgramRuntimeEnvironment::clone(&runtime), runtime),
+            rent: chain_rent(),
         };
+        // A cached program is only used if it's at least as new as its program account's
+        // deployment slot (always checked since Agave 4.x), so an upgrade or close takes
+        // effect even if the cache still holds the old entry, and cache eviction can't change
+        // what runs.
         let config = TransactionProcessingConfig {
-            // A cached program is only used if it is at least as new as its program
-            // account's deployment slot, so an upgrade or close takes effect even if
-            // the cache still holds the old entry, and random cache eviction can't
-            // change what runs.
-            check_program_modification_slot: true,
             recording_config: ExecutionRecordingConfig {
                 enable_log_recording: true,
                 enable_return_data_recording: true,
@@ -1031,6 +1088,9 @@ impl Rollup {
                 enable_cpi_recording: true,
                 enable_transaction_balance_recording: true,
             },
+            // A transaction whose fee payer or nonce fails validation is rejected, as before
+            // 4.x (only SIMD-0290 and SIMD-0297, both off here, make it a no-op that lands).
+            drop_noop_transactions: true,
             ..Default::default()
         };
         let output =
@@ -1103,6 +1163,8 @@ impl Rollup {
                         inner_instructions: Vec::new(),
                     }
                 }
+                // Not produced: `drop_noop_transactions` turns these into errors.
+                Ok(ProcessedTransaction::NoOp(no_op)) => rejected(accounts, signature, &keys, no_op.validation_error.clone().into()),
                 Err(e) => rejected(accounts, signature, &keys, e.into()),
             };
             outcome.post_balances = native_post.get(i).cloned().unwrap_or_else(|| balances(accounts, &keys));
@@ -1112,7 +1174,7 @@ impl Rollup {
         if !modified_programs.is_empty() {
             let mut cache = self.processor.global_program_cache.write().unwrap();
             for modified in &modified_programs {
-                cache.merge(modified);
+                cache.merge(&self.processor.program_runtime_environment, self.slot, modified);
             }
         }
         outcomes
@@ -1126,15 +1188,15 @@ impl Rollup {
             fee,
             self.feature_set.raise_cpi_nesting_limit_to_8,
         );
-        Ok(CheckedTransactionDetails::new(None, Ok(budget)))
+        Ok(CheckedTransactionDetails::new(None, budget))
     }
 }
 
 #[cfg(test)]
 impl Rollup {
     /// Tests only: add a builtin program, e.g. one that invokes another by CPI.
-    pub(crate) fn add_builtin_for_tests(&self, id: Pubkey, name: &str, entry: ProgramCacheEntry) {
-        self.processor.add_builtin(&self.accounts, id, name, entry);
+    pub(crate) fn add_builtin_for_tests(&self, id: Pubkey, name: &str, register: BuiltinFunctionRegisterer) {
+        self.add_builtin(id, name, register);
     }
 }
 

@@ -4,7 +4,8 @@
 # RAILWAY_DOCKERFILE_PATH=deploy/terminal/Dockerfile). The site proxies its feed at /feed.
 
 # ---- build: the rollup node, the model tool, the weights ----
-FROM rust:1.89-bookworm AS build
+# Rust 1.98.1: the node is built on Agave 4.4 (rollup/rust-toolchain.toml).
+FROM rust:1.98.1-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends clang && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY llm/Cargo.toml llm/Cargo.lock llm/

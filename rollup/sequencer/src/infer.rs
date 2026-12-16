@@ -39,21 +39,24 @@
 //! piece at a time, keeping the scores in the session until the last piece picks the token.
 
 use {
-    agave_syscalls::create_program_runtime_environment_v1,
     neuron_llm_core::{
         forward::{attend_head, classify_slices, layer_slices, logits_part_slices, ClassifyIn, Head, LayerIn, LayerKv, LogitsIn, Scratch},
         layout::{Config, Layout, MatView},
         matmul::Reference,
     },
     solana_account::ReadableAccount,
-    solana_program_runtime::{execution_budget::SVMTransactionExecutionBudget, invoke_context::InvokeContext},
+    solana_program_runtime::{
+        execution_budget::SVMTransactionExecutionBudget, invoke_context::InvokeContext, loaded_programs::ProgramRuntimeEnvironment,
+    },
     solana_pubkey::Pubkey,
     solana_sbpf::{
         declare_builtin_function,
-        memory_region::{AccessType, MemoryMapping},
+        error::EbpfError,
+        memory_region::{AccessType, HostBuffer, MemoryMapping},
         program::BuiltinProgram,
     },
     solana_svm_feature_set::SVMFeatureSet,
+    solana_syscalls::create_program_runtime_environment,
 };
 
 pub const SOL_INFER_MATMUL_I8: &str = "sol_infer_matmul_i8";
@@ -255,12 +258,27 @@ pub fn attn_cost(hs: u32, t_len: u32) -> u64 {
 
 type SyscallError = Box<dyn std::error::Error>;
 
+/// The host address of the readable VM range [vm_addr, vm_addr+len).
+fn load_host(memory_mapping: &MemoryMapping, vm_addr: u64, len: u64) -> Result<u64, SyscallError> {
+    let host = Result::<HostBuffer, EbpfError>::from(memory_mapping.map(AccessType::Load, vm_addr, len))?;
+    Ok(host.ptr() as *const u8 as u64)
+}
+
+/// The host address of the writable VM range [vm_addr, vm_addr+len). It goes through the
+/// access violation handler, as the runtime's own syscalls do for writes: with account data
+/// mapped directly, an account gets its own copy there before it's written (copy on write).
+/// So a syscall maps everything it writes before anything it reads in the same accounts.
+fn store_host(memory_mapping: &mut MemoryMapping, vm_addr: u64, len: u64) -> Result<u64, SyscallError> {
+    let host = Result::<HostBuffer, EbpfError>::from(memory_mapping.map_with_access_violation_handler(AccessType::Store, vm_addr, len))?;
+    Ok(host.ptr_mut() as *mut u8 as u64)
+}
+
 /// Copy `len` bytes out of VM memory.
 fn read_vm(memory_mapping: &MemoryMapping, vm_addr: u64, len: u64) -> Result<Vec<u8>, SyscallError> {
     if len == 0 {
         return Ok(Vec::new());
     }
-    let host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, vm_addr, len))?;
+    let host = load_host(memory_mapping, vm_addr, len)?;
     // SAFETY: `map` checked that [vm_addr, vm_addr+len) is a readable VM region and
     // returned its host address; we copy immediately.
     Ok(unsafe { std::slice::from_raw_parts(host as *const u8, len as usize) }.to_vec())
@@ -270,27 +288,27 @@ declare_builtin_function!(
     /// out[m×n] (i32) = a[m×k] (i8) · b[k×n] (i8); dims = [m, k, n] (u32 LE); flags = 0.
     SyscallInferMatmulI8,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         a_addr: u64,
         b_addr: u64,
         out_addr: u64,
         dims_addr: u64,
         flags: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
         check_flags(flags)?;
-        let dims = read_vm(memory_mapping, dims_addr, 12)?;
+        let dims = read_vm(invoke_context.memory_contexts.memory_mapping()?, dims_addr, 12)?;
         let dim = |i: usize| u32::from_le_bytes([dims[i], dims[i + 1], dims[i + 2], dims[i + 3]]);
         let (m, k, n) = (dim(0), dim(4), dim(8));
         let macs = check_dims(m, k, n)?;
         // Charge before doing the work.
         invoke_context.consume_checked(matmul_cost(macs))?;
+        let memory_mapping = invoke_context.memory_contexts.memory_mapping_mut()?;
 
         let (m, k, n) = (m as usize, k as usize, n as usize);
         // Map the output before allocating anything: a call whose output isn't
         // writable VM memory fails here, having cost only the copy of `dims`.
         let out_len = (m * n * 4) as u64;
-        let out_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, out_addr, out_len))?;
+        let out_host = store_host(memory_mapping, out_addr, out_len)?;
         // Inputs are copied out (they are VM memory already, so bounded by it), which
         // keeps overlapping input and output buffers well defined.
         let a: Vec<i8> = read_vm(memory_mapping, a_addr, (m * k) as u64)?.into_iter().map(|x| x as i8).collect();
@@ -312,22 +330,22 @@ declare_builtin_function!(
     /// One attention head of the Neuron LLM; see the argument layout above.
     SyscallInferAttnI8,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        let a = AttnArgs::parse(&read_vm(memory_mapping, args_addr, ATTN_ARGS_LEN)?);
+        let a = AttnArgs::parse(&read_vm(invoke_context.memory_contexts.memory_mapping()?, args_addr, ATTN_ARGS_LEN)?);
         a.check()?;
         // Charge before doing the work.
         invoke_context.consume_checked(attn_cost(a.hs, a.t_len))?;
+        let memory_mapping = invoke_context.memory_contexts.memory_mapping_mut()?;
 
         let (hs, ms, t) = (a.hs as u64, a.ms as u64, a.t_len as u64);
         // Map the output first: a call whose output isn't writable VM memory fails here.
-        let out_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.out, hs * 4))?;
+        let out_host = store_host(memory_mapping, a.out, hs * 4)?;
         // Inputs are copied out, so overlapping buffers stay well defined. Of the keys, only
         // the first t_len positions of each row are read (a compact hs × t_len copy).
         let q: Vec<i8> = read_vm(memory_mapping, a.q, hs)?.into_iter().map(|x| x as i8).collect();
@@ -468,15 +486,14 @@ declare_builtin_function!(
     /// A position's final norm, classifier and token pick; see the argument layout above.
     SyscallInferClassifyI8,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_classify(invoke_context, args_addr, memory_mapping, MAX_MACS)
+        infer_classify(invoke_context, args_addr, MAX_MACS)
     }
 );
 
@@ -485,32 +502,32 @@ declare_builtin_function!(
     /// a layer.
     SyscallInferClassifyI8Big,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_classify(invoke_context, args_addr, memory_mapping, MAX_CLASSIFY_MACS_BIG)
+        infer_classify(invoke_context, args_addr, MAX_CLASSIFY_MACS_BIG)
     }
 );
 
-fn infer_classify(invoke_context: &mut InvokeContext, args_addr: u64, memory_mapping: &mut MemoryMapping, max_macs: u64) -> Result<u64, SyscallError> {
+fn infer_classify(invoke_context: &mut InvokeContext<'_, '_>, args_addr: u64, max_macs: u64) -> Result<u64, SyscallError> {
     {
-        let mut a = ClassifyArgs::parse(&read_vm(memory_mapping, args_addr, CLASSIFY_ARGS_LEN)?);
+        let mut a = ClassifyArgs::parse(&read_vm(invoke_context.memory_contexts.memory_mapping()?, args_addr, CLASSIFY_ARGS_LEN)?);
         if a.flags & CLASSIFY_REPEAT != 0 {
-            a = ClassifyArgs::parse(&read_vm(memory_mapping, args_addr, CLASSIFY_ARGS_LEN_REPEAT)?);
+            a = ClassifyArgs::parse(&read_vm(invoke_context.memory_contexts.memory_mapping()?, args_addr, CLASSIFY_ARGS_LEN_REPEAT)?);
         }
         a.check_within(max_macs)?;
         // Charge before doing the work.
         invoke_context.consume_checked(classify_cost(a.dim, a.vocab) + repeat_cost(a.vocab, a.n_recent))?;
+        let memory_mapping = invoke_context.memory_contexts.memory_mapping_mut()?;
 
         let (dim, vocab) = (a.dim as u64, a.vocab as u64);
         // Map both outputs first: a call whose outputs aren't writable VM memory fails here.
-        let out_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.out, 4))?;
-        let rng_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.rng, 8))?;
+        let out_host = store_host(memory_mapping, a.out, 4)?;
+        let rng_host = store_host(memory_mapping, a.rng, 8)?;
         // The small inputs are copied out. The classifier (up to 64 MiB) is read in place:
         // nothing is written until the pick is done, so overlapping buffers can't change it.
         let x: Vec<i32> = read_vm(memory_mapping, a.x, dim * 4)?.chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
@@ -528,8 +545,8 @@ fn infer_classify(invoke_context: &mut InvokeContext, args_addr: u64, memory_map
         }
         let mut views = Vec::with_capacity(blocks.len());
         for &(w_a, m_a, cols) in &blocks {
-            let w_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, w_a, dim * cols))?;
-            let m_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, m_a, cols * 4))?;
+            let w_host = load_host(memory_mapping, w_a, dim * cols)?;
+            let m_host = load_host(memory_mapping, m_a, cols * 4)?;
             // SAFETY: `map` checked that both ranges are readable VM regions and returned their
             // host addresses; the VM doesn't run while the syscall does, and nothing below
             // writes VM memory until these borrows end.
@@ -706,15 +723,14 @@ declare_builtin_function!(
     /// One transformer layer of the Neuron LLM; see the argument layout above.
     SyscallInferLayerI8,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_layer(invoke_context, args_addr, memory_mapping, false, false)
+        infer_layer(invoke_context, args_addr, false, false)
     }
 );
 
@@ -723,15 +739,14 @@ declare_builtin_function!(
     /// from one of the transaction's accounts.
     SyscallInferLayerI8Big,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_layer(invoke_context, args_addr, memory_mapping, true, false)
+        infer_layer(invoke_context, args_addr, true, false)
     }
 );
 
@@ -740,42 +755,48 @@ declare_builtin_function!(
     /// shape (`LAYER_WIDE`).
     SyscallInferLayerI8Wide,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        infer_layer(invoke_context, args_addr, memory_mapping, true, true)
+        infer_layer(invoke_context, args_addr, true, true)
     }
 );
 
 /// The calling program's address.
-fn caller(invoke_context: &InvokeContext) -> Result<Pubkey, SyscallError> {
+fn caller(invoke_context: &InvokeContext<'_, '_>) -> Result<Pubkey, SyscallError> {
     Ok(*invoke_context.transaction_context.get_current_instruction_context()?.get_program_key()?)
 }
 
-fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mapping: &mut MemoryMapping, big_models: bool, wide_models: bool) -> Result<u64, SyscallError> {
+fn infer_layer(invoke_context: &mut InvokeContext<'_, '_>, args_addr: u64, big_models: bool, wide_models: bool) -> Result<u64, SyscallError> {
     {
-        let mut a = LayerArgs::parse(&read_vm(memory_mapping, args_addr, LAYER_ARGS_LEN)?);
+        let mut a = LayerArgs::parse(&read_vm(invoke_context.memory_contexts.memory_mapping()?, args_addr, LAYER_ARGS_LEN)?);
         if wide_models && a.flags & LAYER_WIDE != 0 {
-            a = LayerArgs::parse(&read_vm(memory_mapping, args_addr, LAYER_ARGS_LEN_WIDE)?);
+            a = LayerArgs::parse(&read_vm(invoke_context.memory_contexts.memory_mapping()?, args_addr, LAYER_ARGS_LEN_WIDE)?);
         }
         let cfg = a.config_with(big_models, wide_models)?;
         // Charge before doing the work.
         invoke_context.consume_checked(layer_cost(&cfg, a.pos))?;
+        // The calling program, read before the memory mapping is borrowed for the rest.
+        let program = caller(invoke_context)?;
+        let memory_mapping = invoke_context.memory_contexts.memory_mapping_mut()?;
 
         let (dim, hs, ms, kvh) = (cfg.dim as u64, cfg.head_size() as u64, a.max_seq as u64, cfg.n_kv_heads as u64);
         let stride = Layout::new(&cfg).layer_stride as u64;
         let rope_len = cfg.seq_len as u64 * (hs / 2) * 8;
         let [x_a, w_a, rope_a, kt_a, vc_a, ks_a, kam_a, va_a] = a.ptr;
         let (kvb, kvs) = (kvh * ms * hs, kvh * ms * 4);
-        // Map everything written first: a call whose outputs aren't writable fails here.
-        let x_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, x_a, dim * 4))?;
-        let w_host = |addr: u64, len: u64| Result::<u64, _>::from(memory_mapping.map(AccessType::Store, addr, len));
-        let (kt_h, vc_h, ks_h, kam_h, va_h) = (w_host(kt_a, kvb)?, w_host(vc_a, kvb)?, w_host(ks_a, kvs)?, w_host(kam_a, kvs)?, w_host(va_a, kvs)?);
+        // Map everything written first: a call whose outputs aren't writable fails here, and
+        // a directly mapped account gets its own copy before anything reads it.
+        let x_host = store_host(memory_mapping, x_a, dim * 4)?;
+        let kt_h = store_host(memory_mapping, kt_a, kvb)?;
+        let vc_h = store_host(memory_mapping, vc_a, kvb)?;
+        let ks_h = store_host(memory_mapping, ks_a, kvs)?;
+        let kam_h = store_host(memory_mapping, kam_a, kvs)?;
+        let va_h = store_host(memory_mapping, va_a, kvs)?;
         // The cache and the residual are copied in (the layer reads earlier positions and
         // rewrites this one); the weights and the RoPE table are read in place.
         // SAFETY: each `map` above checked its range is writable VM memory and returned its host
@@ -783,7 +804,7 @@ fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mappin
         let copy = |h: u64, len: u64| unsafe { std::slice::from_raw_parts(h as *const u8, len as usize) }.to_vec();
         let (mut kt, mut vc, mut ks, mut kam, mut va) = (copy(kt_h, kvb), copy(vc_h, kvb), copy(ks_h, kvs), copy(kam_h, kvs), copy(va_h, kvs));
         let x: Vec<i32> = copy(x_host, dim * 4).chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
-        let rl = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, rope_a, rope_len))?;
+        let rl = load_host(memory_mapping, rope_a, rope_len)?;
         // SAFETY: as above, for a readable range; nothing writes VM memory while it lives.
         let rope = unsafe { std::slice::from_raw_parts(rl as *const u8, rope_len as usize) };
         // The weights: in VM memory, or in one of the transaction's accounts, where they are
@@ -796,7 +817,6 @@ fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mappin
             let r = read_vm(memory_mapping, w_a, LAYER_WEIGHTS_REF_LEN)?;
             let key = Pubkey::new_from_array(r[..32].try_into().expect("32 bytes"));
             let offset = u64::from_le_bytes(r[32..40].try_into().expect("8 bytes"));
-            let program = caller(invoke_context)?;
             let index = invoke_context.transaction_context.find_index_of_account(&key).ok_or_else(|| InferError::NoSuchAccount(key.to_string()))?;
             held = accounts.try_borrow(index)?;
             if held.owner() != &program {
@@ -806,7 +826,7 @@ fn infer_layer(invoke_context: &mut InvokeContext, args_addr: u64, memory_mappin
             let end = offset.checked_add(stride).filter(|&e| e <= data.len() as u64).ok_or(InferError::OutOfAccount { offset, len: stride, have: data.len() as u64 })?;
             &data[offset as usize..end as usize]
         } else {
-            let wl = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, w_a, stride))?;
+            let wl = load_host(memory_mapping, w_a, stride)?;
             // SAFETY: as above, for a readable range; nothing writes VM memory while it lives.
             unsafe { std::slice::from_raw_parts(wl as *const u8, stride as usize) }
         };
@@ -966,21 +986,20 @@ declare_builtin_function!(
     /// layout above.
     SyscallInferLogitsI8,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         args_addr: u64,
         _arg2: u64,
         _arg3: u64,
         _arg4: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
-        let a = LogitsArgs::parse(&read_vm(memory_mapping, args_addr, LOGITS_ARGS_LEN)?);
+        let a = LogitsArgs::parse(&read_vm(invoke_context.memory_contexts.memory_mapping()?, args_addr, LOGITS_ARGS_LEN)?);
         if a.n_blocks as usize > neuron_llm_core::layout::MAX_EMB_BLOCKS || a.n_blocks == 0 {
             return Err(InferError::BadLogits { dim: a.dim, vocab: a.vocab, col0: a.col0, cols: 0, n_blocks: a.n_blocks, min_p: a.min_p_q16, flags: a.flags }.into());
         }
         // The table first (at most MAX_EMB_BLOCKS entries, covered by the base cost): the
         // piece's size is the sum of its blocks' columns.
-        let blocks: Vec<(u64, u64, u64)> = read_vm(memory_mapping, a.table, a.n_blocks as u64 * 24)?
+        let blocks: Vec<(u64, u64, u64)> = read_vm(invoke_context.memory_contexts.memory_mapping()?, a.table, a.n_blocks as u64 * 24)?
             .chunks_exact(24)
             .map(|e| (u64::from_le_bytes(e[0..8].try_into().unwrap()), u64::from_le_bytes(e[8..16].try_into().unwrap()), u32::from_le_bytes(e[16..20].try_into().unwrap()) as u64))
             .collect();
@@ -991,12 +1010,13 @@ declare_builtin_function!(
         }
         // Charge before doing the work.
         invoke_context.consume_checked(logits_cost(a.dim, a.vocab, cols, a.finish(), a.n_recent()))?;
+        let memory_mapping = invoke_context.memory_contexts.memory_mapping_mut()?;
 
         let (dim, vocab) = (a.dim as u64, a.vocab as u64);
         // Map everything written first: a call whose outputs aren't writable fails here.
-        let logits_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.logits, vocab * 4))?;
+        let logits_host = store_host(memory_mapping, a.logits, vocab * 4)?;
         let outs = if a.finish() {
-            Some((Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.out, 4))?, Result::<u64, _>::from(memory_mapping.map(AccessType::Store, a.rng, 8))?))
+            Some((store_host(memory_mapping, a.out, 4)?, store_host(memory_mapping, a.rng, 8)?))
         } else {
             None
         };
@@ -1012,8 +1032,8 @@ declare_builtin_function!(
         let token = {
             let mut views = Vec::with_capacity(blocks.len());
             for &(w_a, m_a, n) in &blocks {
-                let w_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, w_a, dim * n))?;
-                let m_host = Result::<u64, _>::from(memory_mapping.map(AccessType::Load, m_a, n * 4))?;
+                let w_host = load_host(memory_mapping, w_a, dim * n)?;
+                let m_host = load_host(memory_mapping, m_a, n * 4)?;
                 // SAFETY: `map` checked that both ranges are readable VM regions and returned
                 // their host addresses; the VM doesn't run while the syscall does, and nothing
                 // writes VM memory until these borrows end with this block.
@@ -1075,23 +1095,23 @@ declare_builtin_function!(
     /// Reads bytes of one of the transaction's accounts; see the layout above.
     SyscallInferAccountRead,
     fn rust(
-        invoke_context: &mut InvokeContext,
+        invoke_context: &mut InvokeContext<'_, '_>,
         key_addr: u64,
         offset: u64,
         dst_addr: u64,
         len: u64,
         _arg5: u64,
-        memory_mapping: &mut MemoryMapping,
     ) -> Result<u64, SyscallError> {
         if len > MAX_ACCOUNT_READ {
             return Err(InferError::ReadTooLarge(len).into());
         }
         // Charge before doing the work.
         invoke_context.consume_checked(account_read_cost(len))?;
-        let key = Pubkey::new_from_array(read_vm(memory_mapping, key_addr, 32)?.try_into().expect("32 bytes"));
-        // Map the output first: a call whose output isn't writable VM memory fails here.
-        let dst_host = if len == 0 { 0 } else { Result::<u64, _>::from(memory_mapping.map(AccessType::Store, dst_addr, len))? };
+        let key = Pubkey::new_from_array(read_vm(invoke_context.memory_contexts.memory_mapping()?, key_addr, 32)?.try_into().expect("32 bytes"));
         let program = caller(invoke_context)?;
+        let memory_mapping = invoke_context.memory_contexts.memory_mapping_mut()?;
+        // Map the output first: a call whose output isn't writable VM memory fails here.
+        let dst_host = if len == 0 { 0 } else { store_host(memory_mapping, dst_addr, len)? };
         let Some(index) = invoke_context.transaction_context.find_index_of_account(&key) else {
             return Ok(1);
         };
@@ -1114,36 +1134,38 @@ declare_builtin_function!(
 /// The standard Solana syscall set for this feature set, plus Neuron's `sol_infer` syscalls:
 /// with `big_models`, the ones a chain with room for big models has, and with `wide_models`
 /// (only with `big_models`) those of a chain with room for wide models too (see the module docs).
-pub fn runtime_environment(feature_set: &SVMFeatureSet, big_models: bool, wide_models: bool) -> BuiltinProgram<InvokeContext<'static>> {
+///
+/// The VM config is Agave's except for one thing: the stack frame gaps stay on. Agave 3.0
+/// always gave them, and 4.x drops them under SIMD-0460 (virtual address space adjustments),
+/// which the chain needs on for 3.0's account serialization (see `features`). Without the
+/// gaps, a program's stack addresses would differ from what blocks already on the chain saw.
+pub fn runtime_environment(feature_set: &SVMFeatureSet, big_models: bool, wide_models: bool) -> ProgramRuntimeEnvironment {
     assert!(big_models || !wide_models, "wide models need big models");
     let budget = SVMTransactionExecutionBudget::new_with_defaults(feature_set.raise_cpi_nesting_limit_to_8);
-    let mut env = create_program_runtime_environment_v1(feature_set, &budget, false, false)
-        .expect("standard syscalls register");
-    env.register_function(SOL_INFER_MATMUL_I8, SyscallInferMatmulI8::vm)
-        .expect("sol_infer_matmul_i8 registers");
-    env.register_function(SOL_INFER_ATTN_I8, SyscallInferAttnI8::vm)
-        .expect("sol_infer_attn_i8 registers");
-    if big_models {
-        env.register_function(SOL_INFER_CLASSIFY_I8, SyscallInferClassifyI8Big::vm)
-            .expect("sol_infer_classify_i8 registers");
-        if wide_models {
-            env.register_function(SOL_INFER_LAYER_I8, SyscallInferLayerI8Wide::vm)
-                .expect("sol_infer_layer_i8 registers");
-            env.register_function(SOL_INFER_LOGITS_I8, SyscallInferLogitsI8::vm)
-                .expect("sol_infer_logits_i8 registers");
-        } else {
-            env.register_function(SOL_INFER_LAYER_I8, SyscallInferLayerI8Big::vm)
-                .expect("sol_infer_layer_i8 registers");
-        }
-        env.register_function(SOL_INFER_ACCOUNT_READ, SyscallInferAccountRead::vm)
-            .expect("sol_infer_account_read registers");
-    } else {
-        env.register_function(SOL_INFER_CLASSIFY_I8, SyscallInferClassifyI8::vm)
-            .expect("sol_infer_classify_i8 registers");
-        env.register_function(SOL_INFER_LAYER_I8, SyscallInferLayerI8::vm)
-            .expect("sol_infer_layer_i8 registers");
+    let standard = create_program_runtime_environment(feature_set, &budget, false, false).expect("standard syscalls register");
+    let mut config = standard.get_config().clone();
+    config.enable_stack_frame_gaps = true;
+    let mut env = BuiltinProgram::new_loader(config);
+    for (_, (name, entry)) in standard.get_function_registry().iter() {
+        let name = std::str::from_utf8(name).expect("syscall names are UTF-8");
+        env.register_function(name, entry).expect("standard syscalls register");
     }
-    env
+    env.register_definition::<SyscallInferMatmulI8>(SOL_INFER_MATMUL_I8).expect("sol_infer_matmul_i8 registers");
+    env.register_definition::<SyscallInferAttnI8>(SOL_INFER_ATTN_I8).expect("sol_infer_attn_i8 registers");
+    if big_models {
+        env.register_definition::<SyscallInferClassifyI8Big>(SOL_INFER_CLASSIFY_I8).expect("sol_infer_classify_i8 registers");
+        if wide_models {
+            env.register_definition::<SyscallInferLayerI8Wide>(SOL_INFER_LAYER_I8).expect("sol_infer_layer_i8 registers");
+            env.register_definition::<SyscallInferLogitsI8>(SOL_INFER_LOGITS_I8).expect("sol_infer_logits_i8 registers");
+        } else {
+            env.register_definition::<SyscallInferLayerI8Big>(SOL_INFER_LAYER_I8).expect("sol_infer_layer_i8 registers");
+        }
+        env.register_definition::<SyscallInferAccountRead>(SOL_INFER_ACCOUNT_READ).expect("sol_infer_account_read registers");
+    } else {
+        env.register_definition::<SyscallInferClassifyI8>(SOL_INFER_CLASSIFY_I8).expect("sol_infer_classify_i8 registers");
+        env.register_definition::<SyscallInferLayerI8>(SOL_INFER_LAYER_I8).expect("sol_infer_layer_i8 registers");
+    }
+    ProgramRuntimeEnvironment::from(env)
 }
 
 #[cfg(test)]

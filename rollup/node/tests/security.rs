@@ -119,7 +119,9 @@ fn the_signature_count_must_match_the_header() {
     let (alice, bob) = (alice(), Keypair::new());
     let mut t = Transaction::new_signed_with_payer(&[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], Some(&alice.pubkey()), &[&alice], blockhash(&node));
     t.signatures.push(bob.sign_message(&t.message_data())); // a valid signature by key 1
-    assert!(t.verify().is_ok());
+    // The 4.x SDK's `verify` refuses a signature count that differs from the header; the node
+    // rejects it before verifying (sanitize) either way.
+    assert!(t.verify().is_err());
     let response = send_skip_preflight(&node, &t);
     assert_eq!(response["error"]["code"], -32013, "{response}");
     assert_eq!(node.mempool_len(), 0);

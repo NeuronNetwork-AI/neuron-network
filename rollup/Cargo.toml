@@ -1,4 +1,5 @@
-# The Neuron rollup: an SVM sequencer built on Anza's solana-svm (Agave v3.0.13).
+# The Neuron rollup: an SVM sequencer built on Anza's solana-svm (Agave v4.4.2, with v3.0.13's
+# runtime features; see sequencer/src/features.rs).
 # Separate from the root (Anchor) workspace, whose lockfile is pinned for the
 # Rust 1.84 SBF toolchain; this is a normal host build.
 [workspace]

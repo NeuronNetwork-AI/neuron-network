@@ -99,6 +99,7 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 |---|---|---|---|
 | The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15, and on devnet | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
+| Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Built. The live chain still runs 3.0.13 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
@@ -190,15 +191,15 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 124 | `anchor test` | No |
 | Solana programs, unit tests | `programs/` | 48 | `cargo test` | No |
-| The rollup's sequencer | `rollup/sequencer/` | 114 (7 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's sequencer | `rollup/sequencer/` | 116 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The terminal's driver | `llm/*.test.cjs` | 117 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **541** | | |
+| **All** | | **543** | | |
 <!-- tests:end -->
 
-Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. On 2026-12-15 the 16 tests of readers' own terminals (`llm/chats.test.cjs`), four of the sequencer's tests, two of the model's and three more of the terminal's were added, and all passed that day. The counts come from the code (`npm run readme:tests`).
+Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. On 2026-12-15 the 16 tests of readers' own terminals (`llm/chats.test.cjs`), four of the sequencer's tests, two of the model's and three more of the terminal's were added, and all passed that day. The same day the rollup moved to Agave 4.4.2; two of the sequencer's tests were added with it, and the rollup's, the model's and the terminal's suites all passed on it. The counts come from the code (`npm run readme:tests`).
 
 The rollup and model suites run the program files in `rollup/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run rollup:build-programs`, `npm run llm:build-programs`), or an old build fails tests the code would pass.
 

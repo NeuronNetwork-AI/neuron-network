@@ -47,7 +47,7 @@ fn rejects_replays_stale_blockhashes_and_forged_signatures() {
     let block = r.produce_block(vec![t]);
     assert_eq!(block.transactions[0].status, Err(TransactionError::AlreadyProcessed));
 
-    let stale = sign(Hash::new_unique(), &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
+    let stale = sign(Hash::new_from_array([0x5a; 32]), &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
     let mut forged = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), 2 * SOL)], &[]);
     forged.signatures[0] = Signature::from([7u8; 64]);
     let block = r.produce_block(vec![stale, forged]);

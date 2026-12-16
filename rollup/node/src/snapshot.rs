@@ -151,9 +151,11 @@ impl Snapshot {
             let executable = r.take(1)?[0] != 0;
             let rent_epoch = r.u64()?;
             let len = r.u64()? as usize;
-            let mut a = AccountSharedData::new(lamports, 0, &owner);
-            a.set_data_from_slice(r.take(len)?);
+            let mut a = AccountSharedData::new_with_data(lamports, r.take(len)?.to_vec(), &owner);
             a.set_executable(executable);
+            // Deprecated in solana-account 5.3 (programs always see u64::MAX now), but a
+            // snapshot gives back exactly what it saved.
+            #[allow(deprecated)]
             a.set_rent_epoch(rent_epoch);
             changed.push((key, a));
         }

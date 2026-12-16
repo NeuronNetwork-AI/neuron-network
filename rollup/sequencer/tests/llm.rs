@@ -761,7 +761,7 @@ fn llm_vocab_32k_classifier_cost() {
     data[16..48].copy_from_slice(payer.pubkey().as_ref());
     data[48..80].copy_from_slice(Sha256::digest(&blob).as_slice());
     data.extend_from_slice(&blob);
-    let mut acct = solana_account::AccountSharedData::new(Rent::default().minimum_balance(data.len()), data.len(), &program);
+    let mut acct = solana_account::AccountSharedData::new_with_data(Rent::default().minimum_balance(data.len()), vec![0; data.len()], &program);
     solana_account::WritableAccount::data_as_mut_slice(&mut acct).copy_from_slice(&data);
     rollup.set_account(model.pubkey(), acct);
     let mut e = Env { rollup, payer, program, model };

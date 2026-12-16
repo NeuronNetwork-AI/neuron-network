@@ -19,13 +19,15 @@ use {
     solana_hash::Hash,
     solana_message::{inner_instruction::InnerInstructionsList, Message, VersionedMessage},
     solana_pubkey::Pubkey,
-    solana_rent::Rent,
     solana_signature::Signature,
     solana_transaction::{versioned::VersionedTransaction, Transaction},
     solana_transaction_error::TransactionError,
     std::str::FromStr,
 };
 
+/// The node is built on Agave 4.4.2 but runs 3.0.13's runtime features (see
+/// `neuron_sequencer::features`), so it tells clients it is 3.0.13: that is the behaviour
+/// they get.
 pub const SOLANA_CORE_VERSION: &str = "3.0.13";
 /// Feature-set id reported by the Agave v3.0.13 CLI.
 pub const FEATURE_SET: u32 = 3_604_001_754;
@@ -161,7 +163,7 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
                     "Invalid param: data length {size} exceeds the maximum account size {MAX_ACCOUNT_DATA_LEN}"
                 )));
             }
-            Ok(json!(Rent::default().minimum_balance(size as usize)))
+            Ok(json!(neuron_sequencer::chain_rent().minimum_balance(size as usize)))
         }
         "getFeeForMessage" => get_fee_for_message(&node.chain(), p),
         "getRecentPrioritizationFees" => Ok(json!([])),
@@ -375,7 +377,7 @@ fn get_fee_for_message(chain: &Chain, p: Params) -> RpcResult {
         bincode::deserialize(&bytes).map_err(|e| RpcError::invalid_params(format!("invalid message: {e}")))?;
     let fee = match message {
         VersionedMessage::Legacy(m) => chain.rollup.fee_for_message(&m).ok(),
-        VersionedMessage::V0(_) => None,
+        VersionedMessage::V0(_) | VersionedMessage::V1(_) => None,
     };
     Ok(with_context(chain, json!(fee)))
 }
@@ -1031,7 +1033,7 @@ fn annotated_account_keys(m: &Message) -> Value {
                 json!({
                     "pubkey": k.to_string(),
                     "signer": m.is_signer(i),
-                    "writable": m.is_maybe_writable(i, Some(reserved_account_keys())),
+                    "writable": m.is_maybe_writable_with_reserved_addresses(i, Some(reserved_account_keys())),
                     "source": "transaction",
                 })
             })
@@ -1334,7 +1336,7 @@ mod tests {
 
     #[test]
     fn transaction_errors_use_solana_json() {
-        use solana_instruction::error::InstructionError;
+        use solana_instruction_error::InstructionError;
         let e = TransactionError::InstructionError(0, InstructionError::Custom(6002));
         assert_eq!(error_json(&e), json!({"InstructionError": [0, {"Custom": 6002}]}));
         assert_eq!(error_json(&TransactionError::BlockhashNotFound), json!("BlockhashNotFound"));

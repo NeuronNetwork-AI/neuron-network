@@ -11,7 +11,8 @@ use {
     },
     solana_account::{AccountSharedData, ReadableAccount},
     solana_hash::Hash,
-    solana_instruction::{error::InstructionError, Instruction},
+    solana_instruction::Instruction,
+    solana_instruction_error::InstructionError,
     solana_keypair::Keypair,
     solana_message::Message,
     solana_pubkey::Pubkey,
@@ -199,7 +200,13 @@ fn plain_chain(r: &mut Rollup) -> Vec<(Vec<Transaction>, Block)> {
     produce(r, txs);
     let owner = Pubkey::new_from_array([9; 32]);
     let seeded = Pubkey::create_with_seed(&alice.pubkey(), "pq", &owner).unwrap();
-    let create = create_account_with_seed(&alice.pubkey(), &seeded, &alice.pubkey(), "pq", SOL, 1386, &owner);
+    let mut create = create_account_with_seed(&alice.pubkey(), &seeded, &alice.pubkey(), "pq", SOL, 1386, &owner);
+    // As solana-system-interface 2.0 built it, when these hashes were pinned: the base is
+    // listed again even though it is the funder (3.x leaves it out then, which makes another
+    // transaction with the same effect).
+    if create.accounts.len() == 2 {
+        create.accounts.push(solana_instruction::AccountMeta::new_readonly(alice.pubkey(), true));
+    }
     let t = tx(r, &alice, &[create], &[]);
     produce(r, vec![t]);
     produce(r, vec![]);

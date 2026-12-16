@@ -135,7 +135,9 @@ fn extra_signatures_are_rejected() {
     r.produce_block(vec![]);
     let mut t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
     t.signatures.push(bob.sign_message(&t.message_data()));
-    assert!(t.verify().is_ok(), "every signature is valid");
+    // Each signature is valid, but since the 4.x SDK `verify` refuses a count that differs from
+    // the header too; the rollup's own check rejects it before verifying anyway.
+    assert!(t.verify().is_err(), "the 4.x SDK refuses extra signatures");
     let block = r.produce_block(vec![t]);
     assert_rejected(&block, 0, TransactionError::SanitizeFailure);
     assert_eq!(r.balance(&bob.pubkey()), 0);
@@ -167,7 +169,7 @@ fn a_redeployed_program_runs_its_new_code_from_the_next_block() {
     let (program, out) = (Pubkey::new_from_array([3; 32]), Pubkey::new_from_array([6; 32]));
     r.airdrop(&payer.pubkey(), 10 * SOL);
     r.deploy_program(program, &infer_demo());
-    r.set_account(out, AccountSharedData::new(Rent::default().minimum_balance(64), 64, &program));
+    r.set_account(out, AccountSharedData::new_with_data(Rent::default().minimum_balance(64), vec![0; 64], &program));
     let block = r.produce_block(vec![matmul_1x1(&r, &payer, &program, &out, 7, 7)]);
     assert_ok(&block, 0);
     assert_eq!(out_value(&r, &out), 49);
@@ -241,7 +243,7 @@ fn program_cache_eviction_cannot_change_results() {
         r.airdrop(&payer.pubkey(), 1_000 * SOL);
         let others: Vec<Pubkey> = (0..PROGRAMS).map(program_key).collect();
         r.deploy_programs(std::iter::once((p, v1.as_slice())).chain(others.iter().map(|k| (*k, v1.as_slice()))));
-        r.set_account(out, AccountSharedData::new(Rent::default().minimum_balance(64), 64, &p));
+        r.set_account(out, AccountSharedData::new_with_data(Rent::default().minimum_balance(64), vec![0; 64], &p));
         let block = r.produce_block(vec![matmul_1x1(&r, &payer, &p, &out, 7, 7)]);
         assert_ok(&block, 0);
 

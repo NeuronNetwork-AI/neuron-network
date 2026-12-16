@@ -12,9 +12,9 @@ use {
         layout::{Config, Model, MAX_PARTS},
     },
     sha2::{Digest, Sha256},
+    crate::rollup::rent_exempt_minimum,
     solana_account::{AccountSharedData, WritableAccount},
     solana_pubkey::Pubkey,
-    solana_rent::Rent,
 };
 
 pub const MODEL_HEADER: usize = 96;
@@ -99,7 +99,7 @@ pub fn model_accounts(program: &Pubkey, model: &Pubkey, authority: &Pubkey, blob
         if data.len() > max {
             return Err(format!("an account of {} bytes; at most {max}", data.len()));
         }
-        let mut a = AccountSharedData::new(Rent::default().minimum_balance(data.len()), data.len(), program);
+        let mut a = AccountSharedData::new_with_data(rent_exempt_minimum(data.len()), vec![0; data.len()], program);
         a.data_as_mut_slice().copy_from_slice(&data);
         Ok(a)
     };

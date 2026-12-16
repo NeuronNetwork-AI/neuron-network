@@ -32,6 +32,7 @@ use {
     solana_signer::Signer,
     solana_system_interface::instruction::{create_account, transfer},
     solana_transaction::Transaction,
+    solana_transaction_error::TransactionError,
     std::path::{Path, PathBuf},
 };
 
@@ -295,6 +296,20 @@ fn a_layer_too_big_for_an_account_needs_big_models_and_runs_in_place() {
     };
     assert!(!tokens.is_empty());
     assert_eq!(tokens, generate_int(&blob, &[1], max_seq, Sampling::GREEDY, &mut Reference).tokens);
+
+    // Named as writable, the layer's account is refused before anything runs (the runtime's
+    // rent check isn't defined over 10 MiB), when sent and when simulated, and the chain
+    // carries on.
+    let mut writable = ComputeBudgetInstruction::set_compute_unit_limit(200_000);
+    writable.accounts.push(AccountMeta::new(layer, false));
+    let bh = node.chain().rollup.latest_blockhash();
+    let t = Transaction::new_signed_with_payer(&[writable, transfer(&alice.pubkey(), &keypair(22).pubkey(), 1_000_000)], Some(&alice.pubkey()), &[&alice], bh);
+    let simulated = node.chain().rollup.simulate(&t, true).outcome;
+    assert!(!simulated.processed && simulated.status == Err(TransactionError::InvalidWritableAccount), "{simulated:?}");
+    let refused = node.submit(t).err().expect("refused").to_string();
+    assert!(refused.contains("over 10 MiB can only be read"), "{refused}");
+    let b = send(&node, &[transfer(&alice.pubkey(), &keypair(22).pubkey(), 1_000_000)]);
+    assert!(b.transactions[0].status.is_ok());
 
     // The data dir alone replays to the same chain (the blob comes from its copy).
     let before = tip(&node);

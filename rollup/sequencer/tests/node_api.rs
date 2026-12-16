@@ -48,7 +48,7 @@ fn simulation_matches_execution_and_commits_nothing() {
 
     // Same checks as a block: now a duplicate, and a stale blockhash is rejected.
     assert_eq!(r.simulate(&t, true).outcome.status, Err(TransactionError::AlreadyProcessed));
-    let stale = sign(Hash::new_unique(), &alice, &[transfer(&alice.pubkey(), &bob, 1)], &[]);
+    let stale = sign(Hash::new_from_array([0x5a; 32]), &alice, &[transfer(&alice.pubkey(), &bob, 1)], &[]);
     let sim = r.simulate(&stale, false);
     assert_eq!(sim.outcome.status, Err(TransactionError::BlockhashNotFound));
     assert!(!sim.outcome.processed);
@@ -142,5 +142,5 @@ fn fees_inner_instructions_and_account_scans() {
     expected.sort();
     assert_eq!(owned, expected);
     assert!(r.is_blockhash_valid(&r.latest_blockhash()));
-    assert!(!r.is_blockhash_valid(&Hash::new_unique()));
+    assert!(!r.is_blockhash_valid(&Hash::new_from_array([0x5a; 32])));
 }
