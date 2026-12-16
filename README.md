@@ -111,6 +111,7 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
+| Followers | A copy of the chain's software that makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists who has reported | Built. Tried on one computer against a local chain. The live chain doesn't serve followers yet | [rollup/](rollup/README.md#following-a-chain), [llm/followers.cjs](llm/followers.cjs), [site/followers](site/followers) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [llm/scorecard](llm/scorecard/README.md) |
 
@@ -137,7 +138,8 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 ### Not yet
 
 - Only the model on Solana is on Solana's main network, and nothing has had an outside audit. Its program can still be upgraded by our deployer key until it's locked after open testing.
-- We run Neuron Network's only sequencer. Its blocks stay on our servers, so nobody outside can run the chain again and compare.
+- We run Neuron Network's only sequencer. Its blocks stay on our servers, so nobody outside can run the chain again and compare. The follower that does this is built, and the live chain doesn't serve it yet.
+- A follower's report shows which key signed it, not that the computer ran the blocks. The values in a report are public, so a follower could copy them. A follower can't stop a block either. It can only say one differs.
 - A checkpoint is our claim. Nobody can challenge one, because fraud proofs aren't built.
 - The chain doesn't check a reader's wallet signature. Our server does.
 - The check only runs when the app that signs adds it. It doesn't stop someone who has the wallet's key.
@@ -197,11 +199,11 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | Solana programs and the agent plugin, on a local validator | `tests/` | 124 | `anchor test` | No |
 | Solana programs, unit tests | `programs/` | 48 | `cargo test` | No |
 | The rollup's sequencer | `rollup/sequencer/` | 116 (7 only run when asked for) | `npm run rollup:test` | No |
-| The rollup's node | `rollup/node/` | 80 (1 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's node | `rollup/node/` | 89 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 117 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 123 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **543** | | |
+| **All** | | **558** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, and on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2. The counts come from the code (`npm run readme:tests`).

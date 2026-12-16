@@ -1,0 +1,486 @@
+//! A node that follows another: it starts from that node's genesis files and newest snapshot,
+//! re-executes every block after it, ends at the same blockhash and state root, carries on
+//! across a restart, and stops at the first block that doesn't re-execute to its record.
+
+mod common;
+
+use {
+    axum::{
+        body::Bytes,
+        extract::{Request, State},
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+        routing::post,
+        Json, Router,
+    },
+    common::*,
+    neuron_node::{
+        config::StorageConfig,
+        follow::{compare_checkpoint, Checkpoint, FollowError, FollowOptions, Follower, NobodyCollects, ReportOptions, SignedReport, Step, KEY_FILE},
+        node::{RpcOptions, SubmitError},
+        restore_data_dir,
+        server::{self, Listeners},
+        settlement::{account_discriminator, RollupState},
+        store::BlockRecord,
+        sync::{Info, TIP_HEADER},
+        Node, NodeOptions,
+    },
+    serde_json::{json, Value},
+    solana_signer::Signer,
+    solana_system_interface::instruction::transfer,
+    solana_transaction::Transaction,
+    std::{
+        net::SocketAddr,
+        path::{Path, PathBuf},
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    },
+};
+
+const EVERY: u64 = 5;
+
+fn storage() -> StorageConfig {
+    StorageConfig { snapshot_every_slots: EVERY, snapshots_keep: 2, archive_max_bytes: 0 }
+}
+
+/// A node that makes blocks, served over HTTP.
+async fn producer(name: &str, f: impl FnOnce(&mut NodeOptions)) -> (PathBuf, Arc<Node>, SocketAddr) {
+    let dir = temp_dir(name);
+    let mut options = options(&dir);
+    f(&mut options);
+    let node = Arc::new(Node::open(options, Some(&genesis_config(&dir)), Some(faucet())).unwrap());
+    let addr = serve(node.clone()).await;
+    (dir, node, addr)
+}
+
+async fn serve(node: Arc<Node>) -> SocketAddr {
+    let mut listeners = None;
+    for _ in 0..20 {
+        if let Ok(l) = Listeners::bind("127.0.0.1:0".parse().unwrap()).await {
+            listeners = Some(l);
+            break;
+        }
+    }
+    let listeners = listeners.expect("bind RPC ports");
+    let addr = listeners.http.local_addr().unwrap();
+    tokio::spawn(server::serve(node, listeners, std::future::pending()));
+    addr
+}
+
+/// `n` more blocks, each with a transfer from alice.
+fn grow(node: &Node, n: u64) {
+    let alice = alice();
+    for _ in 0..n {
+        let slot = node.chain().slot() + 1;
+        let bh = node.chain().rollup.latest_blockhash();
+        let to = keypair(2).pubkey();
+        let pay = Transaction::new_signed_with_payer(&[transfer(&alice.pubkey(), &to, SOL / 10 + slot)], Some(&alice.pubkey()), &[&alice], bh);
+        node.submit(pay).unwrap();
+        node.produce_block(GENESIS + slot as i64);
+    }
+    node.wait_for_upkeep();
+}
+
+fn follow_options(from: String, dir: &Path) -> FollowOptions {
+    FollowOptions {
+        from,
+        token: None,
+        data_dir: dir.join("follower"),
+        key: None,
+        solana: None,
+        report: None,
+        max_download_bytes: 64 << 20,
+        storage: storage(),
+        tx_history_slots: Some(50),
+        rpc: RpcOptions::default(),
+    }
+}
+
+/// Step until the follower is at `slot`.
+async fn follow_to(follower: &mut Follower, slot: u64) {
+    let started = Instant::now();
+    while follower.node.chain().slot() < slot {
+        assert!(started.elapsed() < Duration::from_secs(30), "the follower is stuck at slot {}", follower.node.chain().slot());
+        follower.step(Duration::from_millis(100)).await.unwrap();
+    }
+}
+
+fn tip(node: &Node) -> (u64, String, String) {
+    let chain = node.chain();
+    let tip = chain.tip();
+    (tip.slot, tip.blockhash.to_string(), hex::encode(tip.state_root))
+}
+
+async fn get(addr: SocketAddr, path: &str) -> reqwest::Response {
+    reqwest::Client::new().get(format!("http://{addr}{path}")).send().await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_starts_from_a_snapshot_and_ends_at_the_same_block() {
+    // The producer keeps only its last 3 blocks in memory: older ones come from its log.
+    let (dir, node, addr) = producer("follow-snapshot", |o| {
+        o.storage = Some(storage());
+        o.tx_history_slots = Some(3);
+    })
+    .await;
+    grow(&node, 12);
+
+    let options = follow_options(format!("http://{addr}"), &dir);
+    let mut follower = Follower::open(&options).await.unwrap();
+    // It was given the newest snapshot (slot 10) and has re-executed nothing yet.
+    assert_eq!(follower.state.from, 10);
+    assert_eq!(follower.node.chain().slot(), 10);
+    assert!(options.data_dir.join(KEY_FILE).exists());
+    for file in ["genesis.json", "programs", "snapshots", "follower.json"] {
+        assert!(options.data_dir.join(file).exists(), "{file}");
+    }
+
+    assert_eq!(follower.step(Duration::ZERO).await.unwrap(), Step::Applied { blocks: 2, tip: 12, source_tip: 12 });
+    assert_eq!(tip(&follower.node), tip(&node));
+    assert_eq!(follower.step(Duration::ZERO).await.unwrap(), Step::AtTip);
+    assert_eq!(follower.applied, 2);
+
+    // The producer goes on past two more snapshots. Blocks 13..17 are no longer in its
+    // memory: the follower gets them from its archives, and the last ones from memory.
+    grow(&node, 8);
+    assert_eq!(node.chain().first_available_slot(), 17);
+    follow_to(&mut follower, 20).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+    assert_eq!(follower.applied, 10);
+
+    // What it reports: its tip, and that it re-executed every block after slot 10.
+    let report = follower.report(None).verify().unwrap();
+    assert_eq!((report.slot, report.from, report.checked), (20, 10, 10));
+    assert_eq!((report.blockhash.clone(), report.state_root.clone()), (tip(&node).1, tip(&node).2));
+    assert_eq!(report.key, follower.key().to_string());
+    assert_eq!(report.genesis, node.chain().genesis_hash().to_string());
+    assert!(report.solana.is_none() && report.disagrees.is_none());
+
+    // It takes no transactions of its own.
+    let alice = alice();
+    let bh = follower.node.chain().rollup.latest_blockhash();
+    let tx = Transaction::new_signed_with_payer(&[transfer(&alice.pubkey(), &keypair(3).pubkey(), SOL)], Some(&alice.pubkey()), &[&alice], bh);
+    assert!(matches!(follower.node.submit(tx), Err(SubmitError::Follower)));
+
+    // Its data dir is a chain's data dir: it restores to the same tip by itself, and a
+    // restarted follower carries on from there with the same key and the same start.
+    let key = follower.key();
+    let state = follower.state;
+    follower.node.save_snapshot().unwrap();
+    follower.node.wait_for_upkeep();
+    drop(follower);
+    let restored = restore_data_dir(&options.data_dir, None, None, |_| {}).unwrap();
+    assert_eq!((restored.chain.slot(), restored.chain.tip().blockhash.to_string()), (20, tip(&node).1));
+    drop(restored);
+
+    grow(&node, 3);
+    let mut follower = Follower::open(&options).await.unwrap();
+    assert_eq!((follower.key(), follower.state), (key, state));
+    assert_eq!(follower.node.chain().slot(), 20);
+    follow_to(&mut follower, 23).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+    assert_eq!(follower.report(None).verify().unwrap().checked, 13);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_of_a_chain_without_snapshots_starts_from_genesis() {
+    let (dir, node, addr) = producer("follow-genesis", |_| {}).await;
+    grow(&node, 6);
+    let options = follow_options(format!("http://{addr}/"), &dir);
+    let mut follower = Follower::open(&options).await.unwrap();
+    assert_eq!((follower.state.from, follower.node.chain().slot()), (0, 0));
+    follow_to(&mut follower, 6).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+
+    // Run it as the command does: it keeps up with new blocks and stops when told to.
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let follower_node = follower.node.clone();
+    let running = tokio::spawn(follower.run(async move {
+        let _ = stopped.await;
+    }));
+    grow(&node, 3);
+    let started = Instant::now();
+    while follower_node.chain().slot() < 9 {
+        assert!(started.elapsed() < Duration::from_secs(30), "the running follower is stuck at slot {}", follower_node.chain().slot());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(tip(&follower_node), tip(&node));
+    // Told to stop while it waits for the next block, it stops at once, not when the wait ends.
+    let asked = Instant::now();
+    stop.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(30), running).await.expect("the follower stops").unwrap().unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(3), "stopping took {:?}", asked.elapsed());
+    // It saved a snapshot on the way out (slot 9 isn't one of the regular ones).
+    assert_eq!(neuron_node::snapshot::list(&options.data_dir).unwrap().last().map(|(slot, _)| *slot), Some(9));
+
+    // A data dir that holds another chain is refused. (The same genesis config gives the
+    // same chain: this one differs by its genesis time.)
+    let dir2 = temp_dir("follow-other-chain");
+    let mut config = genesis_config(&dir2);
+    config.genesis_time = Some(GENESIS + 1);
+    let other = Arc::new(Node::open(common::options(&dir2), Some(&config), Some(faucet())).unwrap());
+    let other_addr = serve(other).await;
+    let wrong = FollowOptions { from: format!("http://{other_addr}"), ..options.clone() };
+    let refused = Follower::open(&wrong).await.err().expect("another chain is refused").to_string();
+    assert!(refused.contains("follow that one from another data dir"), "{refused}");
+}
+
+/// What the tampering proxy does to the blocks passing through it.
+type Tamper = Arc<dyn Fn(&mut BlockRecord) + Send + Sync>;
+
+/// A node between the follower and the producer that changes blocks on their way.
+async fn tampering(upstream: SocketAddr, tamper: Tamper) -> SocketAddr {
+    async fn pass(State((upstream, tamper)): State<(SocketAddr, Tamper)>, request: Request) -> Response {
+        let path = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default();
+        let response = reqwest::Client::new().get(format!("http://{upstream}{path}")).send().await.unwrap();
+        let status = StatusCode::from_u16(response.status().as_u16()).unwrap();
+        let tip = response.headers().get(TIP_HEADER).cloned();
+        let mut body = response.bytes().await.unwrap().to_vec();
+        if path.starts_with("/sync/blocks") && status.is_success() {
+            let mut out = Vec::new();
+            for line in body.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+                let mut record: BlockRecord = serde_json::from_slice(line).unwrap();
+                tamper(&mut record);
+                serde_json::to_writer(&mut out, &record).unwrap();
+                out.push(b'\n');
+            }
+            body = out;
+        }
+        let mut response = (status, body).into_response();
+        if let Some(tip) = tip {
+            response.headers_mut().insert(TIP_HEADER, tip.as_bytes().try_into().unwrap());
+        }
+        response
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new().fallback(pass).with_state((upstream, tamper));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_differs_stops_the_follower() {
+    let (dir, node, addr) = producer("follow-tamper", |_| {}).await;
+    grow(&node, 6);
+
+    // Block 4 arrives with another state root than the producer computed.
+    let lying = tampering(
+        addr,
+        Arc::new(|record| {
+            if record.slot == 4 {
+                record.state_root = "11".repeat(32);
+            }
+        }),
+    )
+    .await;
+    let options = follow_options(format!("http://{lying}"), &dir);
+    let mut follower = Follower::open(&options).await.unwrap();
+    let disagreement = match follower.step(Duration::ZERO).await {
+        Err(FollowError::Disagrees(d)) => d,
+        other => panic!("expected a disagreement, got {other:?}"),
+    };
+    assert_eq!(disagreement.slot, 4);
+    assert!(disagreement.details.iter().any(|d| d.starts_with("state_root: recorded 1111")), "{:?}", disagreement.details);
+    // Its report says what it last agreed with, and which block differed.
+    let report = follower.report(Some(&disagreement)).verify().unwrap();
+    assert_eq!((report.slot, report.checked), (3, 3));
+    assert_eq!(report.blockhash, node.chain().header(3).unwrap().blockhash.to_string());
+    assert_eq!(report.disagrees.as_ref().map(|d| d.slot), Some(4));
+    // Nothing of block 4 was kept: a restart is back at block 3.
+    drop(follower);
+    let honest = FollowOptions { from: format!("http://{addr}"), ..options.clone() };
+    let mut follower = Follower::open(&honest).await.unwrap();
+    assert_eq!(follower.node.chain().slot(), 3);
+    // From the producer itself the same blocks agree.
+    follow_to(&mut follower, 6).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+    drop(follower);
+
+    // A block with one of its transactions left out, or with a transaction's outcome changed.
+    for (name, tamper) in [
+        ("dropped", Arc::new(|record: &mut BlockRecord| {
+            if record.slot == 2 {
+                record.transactions.clear();
+            }
+        }) as Tamper),
+        ("fee", Arc::new(|record: &mut BlockRecord| {
+            if record.slot == 2 {
+                record.transactions[0].fee += 1;
+            }
+        }) as Tamper),
+    ] {
+        let lying = tampering(addr, tamper).await;
+        let options = FollowOptions { data_dir: dir.join(format!("follower-{name}")), ..follow_options(format!("http://{lying}"), &dir) };
+        let mut follower = Follower::open(&options).await.unwrap();
+        match follower.step(Duration::ZERO).await {
+            Err(FollowError::Disagrees(d)) => assert_eq!(d.slot, 2, "{name}"),
+            other => panic!("{name}: expected a disagreement, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_that_was_away_too_long_is_told_so() {
+    // The producer keeps 2 blocks in memory and so few archives that old blocks are gone.
+    let (dir, node, addr) = producer("follow-pruned", |o| {
+        o.storage = Some(StorageConfig { snapshot_every_slots: EVERY, snapshots_keep: 1, archive_max_bytes: 1 });
+        o.tx_history_slots = Some(2);
+    })
+    .await;
+    grow(&node, 6);
+    let options = follow_options(format!("http://{addr}"), &dir);
+    let mut follower = Follower::open(&options).await.unwrap();
+    follow_to(&mut follower, 6).await;
+    drop(follower);
+
+    grow(&node, 20);
+    let mut follower = Follower::open(&options).await.unwrap();
+    assert_eq!(follower.node.chain().slot(), 6);
+    match follower.step(Duration::ZERO).await {
+        Err(e @ FollowError::TooFarBehind { tip: 6, .. }) => assert!(e.to_string().contains("Start again in a new data dir"), "{e}"),
+        other => panic!("expected to be told it is too far behind, got {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sync_routes_give_only_what_the_chain_is_made_of() {
+    let (_dir, node, addr) = producer("follow-routes", |o| {
+        o.storage = Some(storage());
+        o.rpc.auth_token = Some("sync-test-token".into());
+    })
+    .await;
+    grow(&node, 7);
+    let client = reqwest::Client::new();
+    let ask = |path: &str| client.get(format!("http://{addr}{path}")).bearer_auth("sync-test-token").send();
+
+    // Behind the RPC's token, like the RPC.
+    for path in ["/sync", "/sync/genesis.json", "/sync/snapshot/5", "/sync/blocks?after=0"] {
+        assert_eq!(get(addr, path).await.status(), 401, "{path}");
+    }
+
+    let info: Info = ask("/sync").await.unwrap().json().await.unwrap();
+    assert_eq!(info.version, 1);
+    assert_eq!(info.genesis.blockhash, node.chain().genesis_hash().to_string());
+    assert_eq!(info.tip.slot, 7);
+    assert_eq!(info.snapshots.iter().map(|s| s.slot).collect::<Vec<_>>(), vec![5]);
+    assert!(info.snapshots[0].bytes > 0);
+    assert!(info.settlement.is_none() && !info.follows);
+
+    // A file the genesis names, by the name it gives; nothing else of the disk.
+    let genesis: Value = ask("/sync/genesis.json").await.unwrap().json().await.unwrap();
+    let file = genesis["programs"][0]["file"].as_str().unwrap().to_string();
+    let program = ask(&format!("/sync/file/{file}")).await.unwrap();
+    assert_eq!(program.status(), 200);
+    assert_eq!(program.bytes().await.unwrap().len() as u64, std::fs::metadata(node.data_dir().join(&file)).unwrap().len());
+    for path in ["/sync/file/genesis.json", "/sync/file/blocks.jsonl", "/sync/file/programs/nope.so", "/sync/file/programs/%2e%2e/genesis.json", "/sync/file/..%2ffaucet.json", "/sync/snapshot/6", "/sync/snapshot/x"] {
+        let status = ask(path).await.unwrap().status().as_u16();
+        assert!(status == 404 || status == 400, "{path}: {status}");
+    }
+    assert_eq!(ask("/sync/snapshot/5").await.unwrap().bytes().await.unwrap().len() as u64, info.snapshots[0].bytes);
+
+    // Blocks: in order, as the log has them; a limit; nothing past the tip.
+    let blocks = ask("/sync/blocks?after=2&limit=3").await.unwrap();
+    assert_eq!(blocks.headers().get(TIP_HEADER).unwrap(), "7");
+    let text = blocks.text().await.unwrap();
+    let records: Vec<BlockRecord> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(records.iter().map(|r| r.slot).collect::<Vec<_>>(), vec![3, 4, 5]);
+    assert_eq!(records[1].blockhash, node.chain().header(4).unwrap().blockhash.to_string());
+    assert_eq!(records[1].transactions.len(), 1);
+    let at_tip = ask("/sync/blocks?after=7").await.unwrap();
+    assert_eq!(at_tip.status(), 200);
+    assert!(at_tip.bytes().await.unwrap().is_empty());
+    assert_eq!(ask("/sync/blocks").await.unwrap().status(), 400);
+    assert_eq!(ask("/sync/blocks?after=x").await.unwrap().status(), 400);
+
+    // A request at the tip that waits is answered by the next block, not by the clock.
+    let waiting = {
+        let client = client.clone();
+        tokio::spawn(async move { client.get(format!("http://{addr}/sync/blocks?after=7&wait=20000")).bearer_auth("sync-test-token").send().await })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let started = Instant::now();
+    grow(&node, 1);
+    let answered = tokio::time::timeout(Duration::from_secs(10), waiting).await.expect("answered by the block").unwrap().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    let text = answered.text().await.unwrap();
+    assert_eq!(text.lines().count(), 1);
+    assert_eq!(serde_json::from_str::<BlockRecord>(text.lines().next().unwrap()).unwrap().slot, 8);
+
+    // A follower of it needs the token too.
+    let dir = temp_dir("follow-routes-follower");
+    let without = Follower::open(&follow_options(format!("http://{addr}"), &dir)).await.err().expect("no token, no following").to_string();
+    assert!(without.contains("401"), "{without}");
+    let options = FollowOptions { token: Some("sync-test-token".into()), ..follow_options(format!("http://{addr}"), &dir) };
+    let mut follower = Follower::open(&options).await.unwrap();
+    follow_to(&mut follower, 8).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reports_go_to_whoever_collects_them() {
+    let (dir, node, addr) = producer("follow-report", |_| {}).await;
+    grow(&node, 3);
+
+    // Something that takes reports, and something that doesn't.
+    let got: Arc<Mutex<Vec<SignedReport>>> = Arc::default();
+    async fn take(State(got): State<Arc<Mutex<Vec<SignedReport>>>>, _headers: HeaderMap, body: Bytes) -> Response {
+        got.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
+        Json(json!({"ok": true})).into_response()
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let collector = listener.local_addr().unwrap();
+    let app = Router::new().route("/feed/followers", post(take)).with_state(got.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let report = |to: String| Some(ReportOptions { to, every: Duration::from_secs(600) });
+    let options = FollowOptions { report: report(format!("http://{collector}/feed/followers")), ..follow_options(format!("http://{addr}"), &dir) };
+    let mut follower = Follower::open(&options).await.unwrap();
+    follow_to(&mut follower, 3).await;
+    follower.send_report(&follower.report(None)).await.unwrap();
+    let sent = got.lock().unwrap().pop().expect("a report arrived");
+    let report_in = sent.verify().unwrap();
+    assert_eq!((report_in.slot, report_in.key), (3, follower.key().to_string()));
+    drop(follower);
+
+    // The node's own RPC address collects nothing: the follower says so and can carry on.
+    let options = FollowOptions { report: report(format!("http://{addr}/feed/followers")), data_dir: dir.join("follower-2"), ..follow_options(format!("http://{addr}"), &dir) };
+    let follower = Follower::open(&options).await.unwrap();
+    let refused = follower.send_report(&follower.report(None)).await.err().expect("nobody collects there");
+    assert!(refused.downcast_ref::<NobodyCollects>().is_some(), "{refused:#}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checkpoint_on_solana_is_compared_with_the_block_here() {
+    let (_dir, node, _addr) = producer("follow-checkpoint", |o| o.tx_history_slots = Some(4)).await;
+    grow(&node, 10);
+    let chain = node.chain();
+    let genesis = chain.genesis_hash().to_bytes();
+    // The account as the settlement program lays it out.
+    let state = |genesis: [u8; 32], slot: u64, blockhash: [u8; 32], root: [u8; 32]| {
+        let mut data = vec![0u8; RollupState::MIN_LEN];
+        data[..8].copy_from_slice(&account_discriminator("RollupState"));
+        data[72..80].copy_from_slice(&1u64.to_le_bytes());
+        data[80..112].copy_from_slice(&genesis);
+        data[112..120].copy_from_slice(&slot.to_le_bytes());
+        data[120..152].copy_from_slice(&blockhash);
+        data[152..184].copy_from_slice(&root);
+        RollupState::parse(&data).unwrap()
+    };
+    let at = |slot: u64| {
+        let header = chain.header(slot).unwrap();
+        (header.blockhash.to_bytes(), header.state_root)
+    };
+
+    let (hash, root) = at(8);
+    assert_eq!(compare_checkpoint(&state(genesis, 8, hash, root), &chain).unwrap(), Checkpoint::Matches { slot: 8 });
+    // Another state root, or another blockhash, at a block this node has.
+    assert!(matches!(compare_checkpoint(&state(genesis, 8, hash, [9; 32]), &chain).unwrap(), Checkpoint::Differs { slot: 8, .. }));
+    assert!(matches!(compare_checkpoint(&state(genesis, 8, at(7).0, root), &chain).unwrap(), Checkpoint::Differs { slot: 8, .. }));
+    // A block this node hasn't reached, and one whose header it no longer holds.
+    assert_eq!(compare_checkpoint(&state(genesis, 11, hash, root), &chain).unwrap(), Checkpoint::OutOfReach { slot: 11 });
+    assert_eq!(compare_checkpoint(&state(genesis, 2, hash, root), &chain).unwrap(), Checkpoint::OutOfReach { slot: 2 });
+    // Registered for another chain.
+    let other = compare_checkpoint(&state([3; 32], 8, hash, root), &chain).unwrap_err().to_string();
+    assert!(other.contains("is registered for the chain with genesis"), "{other}");
+}

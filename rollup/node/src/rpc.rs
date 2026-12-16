@@ -817,6 +817,7 @@ fn send_transaction(node: &Node, p: Params) -> RpcResult {
     let signature = node.submit(tx).map_err(|e| match e {
         SubmitError::Rejected(r) => rejection_error(&r),
         e @ SubmitError::MempoolFull => RpcError::new(INTERNAL_ERROR, e.to_string()),
+        e @ SubmitError::Follower => RpcError::new(INVALID_REQUEST, e.to_string()),
     })?;
     Ok(json!(signature.to_string()))
 }

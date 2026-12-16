@@ -72,6 +72,8 @@ pub async fn serve(node: Arc<Node>, listeners: Listeners, shutdown: impl Future<
     let mut http = Router::new()
         .route("/", post(http_rpc).get(health))
         .route("/health", get(health))
+        // What a node that follows this one asks for (`crate::sync`).
+        .merge(crate::sync::routes())
         .fallback(post(http_rpc))
         .with_state(node.clone());
     if let Some(cors) = cors_layer(&node.options.rpc.cors_origins) {
@@ -123,7 +125,7 @@ fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
 }
 
 /// The request carries the configured token (`Authorization: Bearer`, or `?token=`).
-fn authorized(node: &Node, headers: &HeaderMap, uri: &Uri) -> bool {
+pub(crate) fn authorized(node: &Node, headers: &HeaderMap, uri: &Uri) -> bool {
     let Some(expected) = node.options.rpc.auth_token.as_deref() else { return true };
     let bearer = headers
         .get(header::AUTHORIZATION)
@@ -137,7 +139,7 @@ fn authorized(node: &Node, headers: &HeaderMap, uri: &Uri) -> bool {
     bearer.or_else(query).is_some_and(|token| constant_time_eq(token.as_bytes(), expected.as_bytes()))
 }
 
-fn unauthorized() -> Response {
+pub(crate) fn unauthorized() -> Response {
     let body = rpc::error_response(
         Value::Null,
         &RpcError::new(INVALID_REQUEST, "Unauthorized: this RPC requires `Authorization: Bearer <token>` (or ?token=<token>)"),

@@ -224,6 +224,11 @@ fn file_name(slot: Slot) -> String {
     format!("snapshot-{slot:012}.bin")
 }
 
+/// Where the snapshot at `slot` is, or would be.
+pub fn path(data_dir: &Path, slot: Slot) -> PathBuf {
+    snapshot_dir(data_dir).join(file_name(slot))
+}
+
 /// The snapshots in the data dir, oldest first: (slot, path). Unfinished `.tmp` files
 /// aren't snapshots.
 pub fn list(data_dir: &Path) -> Result<Vec<(Slot, PathBuf)>> {

@@ -40,8 +40,9 @@ futures-util = { version = "0.3", features = ["sink"] }
 # Settlement poster: talks to Solana (Agave v4.4.2 client set).
 solana-rpc-client = { version = "=4.4.2", features = ["agave-unstable-api"] }
 solana-rpc-client-api = { version = "=4.4.2", features = ["agave-unstable-api"] }
-# The same reqwest the RPC client uses: for extra headers (header-auth providers).
-reqwest = { version = "0.12", default-features = false }
+# The same reqwest the RPC client uses: for extra headers (header-auth providers), and for
+# following another node (its blocks arrive gzipped).
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls"] }
 # Parsing provider URLs to redact their credentials from logs.
 url = "2"
 
@@ -59,7 +60,9 @@ flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "fs", "io-util"] }
+# Files a follower downloads are streamed from disk, not read into memory.
+tokio-util = { version = "0.7", features = ["io"] }
 toml = "0.8"
 tower-http = { version = "0.6", features = ["cors"] }
 

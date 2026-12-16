@@ -1,10 +1,11 @@
 //! Neuron rollup node: the block loop, persistence and replay, a Solana-compatible
-//! JSON-RPC (HTTP + PubSub WebSocket), the settlement checkpoint poster, and the
-//! bridge's deposit relayer.
+//! JSON-RPC (HTTP + PubSub WebSocket), the settlement checkpoint poster, the
+//! bridge's deposit relayer, and following another node block by block.
 
 pub mod bridge;
 pub mod chain;
 pub mod config;
+pub mod follow;
 pub mod genesis;
 pub mod node;
 pub mod rpc;
@@ -12,6 +13,7 @@ pub mod server;
 pub mod settlement;
 pub mod snapshot;
 pub mod store;
+pub mod sync;
 pub mod util;
 
 pub use {

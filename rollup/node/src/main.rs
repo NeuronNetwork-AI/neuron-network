@@ -1,4 +1,5 @@
-//! `neuron-node`: run the Neuron rollup, replay it, inspect genesis, set up settlement.
+//! `neuron-node`: run the Neuron rollup, follow another node's, replay it, inspect genesis,
+//! set up settlement.
 
 use {
     anyhow::{bail, Context, Result},
@@ -7,7 +8,8 @@ use {
     neuron_node::{
         bridge,
         chain::ProofSnapshotOptions,
-        config::Config,
+        config::{Config, StorageConfig},
+        follow::{FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
         chain::replay_data_dir_from,
         replay_data_dir,
@@ -15,7 +17,7 @@ use {
         settlement::{self, rollup_pda, Settlement},
         snapshot::{self, Snapshot},
         store,
-        node::RpcOptions,
+        node::{RpcOptions, SettlementInfo},
         util::read_keypair,
         Mismatch, Node, NodeOptions,
     },
@@ -26,9 +28,12 @@ use {
         path::PathBuf,
         str::FromStr,
         sync::{atomic::AtomicBool, Arc},
-        time::Instant,
+        time::{Duration, Instant},
     },
 };
+
+/// Where the live chain's checkpoints are: Solana's devnet, through its public RPC.
+const DEFAULT_SOLANA_RPC: &str = "https://api.devnet.solana.com";
 
 #[derive(Parser)]
 #[command(name = "neuron-node", version, about = "Neuron rollup node", args_conflicts_with_subcommands = true)]
@@ -43,6 +48,9 @@ struct Cli {
 enum Command {
     /// Run the node (the default).
     Run(RunArgs),
+    /// Follow another node: get its blocks, re-execute every one here, and stop at the first
+    /// whose result differs from what that node recorded. Makes no blocks of its own.
+    Follow(FollowArgs),
     /// Re-execute every block from genesis with the recorded timestamps and check
     /// each blockhash and state root. Exits non-zero on the first mismatch.
     Replay {
@@ -95,6 +103,54 @@ struct RunArgs {
 }
 
 #[derive(Args)]
+struct FollowArgs {
+    /// The node to follow: its RPC address, or a site that passes /sync on to it.
+    #[arg(long)]
+    from: String,
+    /// This copy of the chain. A new one gets the chain's genesis and the newest snapshot
+    /// the followed node has.
+    #[arg(long)]
+    data_dir: PathBuf,
+    /// The keypair that signs this follower's reports. Default: follower-key.json in the
+    /// data dir, made on the first start.
+    #[arg(long)]
+    key: Option<PathBuf>,
+    /// The Solana RPC to read the chain's checkpoints from, when the followed node says it
+    /// posts them.
+    #[arg(long, default_value = DEFAULT_SOLANA_RPC)]
+    solana_rpc: String,
+    /// The chain id the chain is registered under on Solana. Default: what the followed
+    /// node says.
+    #[arg(long)]
+    chain_id: Option<u64>,
+    /// Don't compare with the checkpoints on Solana.
+    #[arg(long)]
+    no_solana: bool,
+    /// Where signed reports go. Default: /feed/followers at the address followed.
+    #[arg(long)]
+    report_to: Option<String>,
+    /// Don't send reports.
+    #[arg(long)]
+    no_report: bool,
+    #[arg(long, default_value_t = 600)]
+    report_every_secs: u64,
+    /// Serve this copy over JSON-RPC here (read-only: it takes no transactions). Another
+    /// node can follow it from this address.
+    #[arg(long)]
+    rpc_addr: Option<SocketAddr>,
+    /// The most a new data dir may download (genesis files and the first snapshot).
+    #[arg(long, default_value_t = 4096)]
+    max_download_mb: u64,
+    /// Archived blocks kept on disk; the oldest go first. 0 keeps every block.
+    #[arg(long, default_value_t = 1024)]
+    keep_blocks_mb: u64,
+    /// Blocks whose transactions are kept in memory, for lookups and for a node that
+    /// follows this one.
+    #[arg(long, default_value_t = 2000)]
+    history_slots: u64,
+}
+
+#[derive(Args)]
 struct ChainArgs {
     #[arg(long, short)]
     config: Option<PathBuf>,
@@ -120,6 +176,7 @@ fn main() {
     let result = match cli.command {
         None => run(cli.run),
         Some(Command::Run(args)) => run(args),
+        Some(Command::Follow(args)) => follow(args),
         Some(Command::Replay { data_dir }) => replay(data_dir),
         Some(Command::Info(args)) => print_info(args),
         Some(Command::InitSettlement { chain, admin, genesis_blockhash, genesis_state_root }) => {
@@ -166,6 +223,12 @@ fn run(args: RunArgs) -> Result<()> {
             .map(|s| ProofSnapshotOptions { every: s.every_blocks, keep: s.proof_snapshots }),
         storage: config.as_ref().and_then(|c| c.storage.clone()),
         upgrades: config.as_ref().map(|c| c.upgrades).unwrap_or_default(),
+        follows: false,
+        settlement: config
+            .as_ref()
+            .and_then(|c| c.settlement.as_ref())
+            .filter(|_| !args.no_settlement)
+            .map(|s| SettlementInfo { chain_id: s.chain_id, every_blocks: s.every_blocks }),
         rpc: RpcOptions {
             auth_token: config.as_ref().and_then(|c| c.rpc_auth_token.clone()),
             cors_origins: config.as_ref().map(|c| c.rpc_cors_origins.clone()).unwrap_or_default(),
@@ -229,17 +292,7 @@ fn run(args: RunArgs) -> Result<()> {
             tokio::spawn(bridge::run_relayer(settlement, bridge_config, relayer, node.clone()));
         }
 
-        // Ctrl-C or a kill (SIGTERM: what a host sends before stopping the process).
-        let shutdown = async {
-            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .expect("a SIGTERM handler");
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
-            }
-            info!("shutting down");
-        };
-        let served = server::serve(node.clone(), listeners, shutdown).await;
+        let served = server::serve(node.clone(), listeners, shutdown_signal()).await;
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let _ = tokio::task::spawn_blocking(move || block_loop.join()).await;
         // With snapshots on, stop at a snapshot: the next start re-executes nothing.
@@ -256,6 +309,59 @@ fn run(args: RunArgs) -> Result<()> {
         }
         info!("stopped at slot {}", node.chain().slot());
         served
+    })
+}
+
+/// Ctrl-C or a kill (SIGTERM: what a host sends before stopping the process).
+async fn shutdown_signal() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("a SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+    info!("shutting down");
+}
+
+fn follow(args: FollowArgs) -> Result<()> {
+    let from = args.from.trim_end_matches('/').to_string();
+    let options = FollowOptions {
+        token: std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty()),
+        data_dir: args.data_dir,
+        key: args.key,
+        solana: (!args.no_solana).then(|| SolanaOptions { rpc_url: args.solana_rpc, chain_id: args.chain_id }),
+        report: (!args.no_report).then(|| ReportOptions {
+            to: args.report_to.unwrap_or_else(|| format!("{from}/feed/followers")),
+            every: Duration::from_secs(args.report_every_secs.max(60)),
+        }),
+        max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+        storage: StorageConfig { snapshot_every_slots: 1_000, snapshots_keep: 3, archive_max_bytes: args.keep_blocks_mb.saturating_mul(1 << 20) },
+        tx_history_slots: Some(args.history_slots.max(1)),
+        rpc: RpcOptions::default(),
+        from,
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    runtime.block_on(async move {
+        let follower = Follower::open(&options).await?;
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            let _ = stop.send(true);
+        });
+        let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
+            let _ = stopped.wait_for(|stop| *stop).await;
+        };
+        let serving = match args.rpc_addr {
+            Some(addr) => {
+                let listeners = Listeners::bind(addr).await?;
+                Some(tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone()))))
+            }
+            None => None,
+        };
+        let outcome = follower.run(wait(stopped)).await;
+        if let Some(serving) = serving {
+            serving.abort();
+        }
+        outcome
     })
 }
 

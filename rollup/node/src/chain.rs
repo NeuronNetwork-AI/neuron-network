@@ -292,6 +292,23 @@ impl Chain {
         }
     }
 
+    /// The record of a held block, as the block log has it: `None` for genesis, a slot past
+    /// the tip or one older than `first_available_slot`.
+    pub fn record(&self, slot: Slot) -> Option<BlockRecord> {
+        if slot == 0 || slot < self.first_available_slot() {
+            return None;
+        }
+        let header = self.header(slot)?;
+        Some(BlockRecord {
+            slot,
+            unix_timestamp: header.unix_timestamp,
+            parent_blockhash: header.parent_blockhash.to_string(),
+            blockhash: header.blockhash.to_string(),
+            state_root: hex::encode(header.state_root),
+            transactions: self.block_transactions(slot).iter().map(|t| crate::store::TxRecord::new(&t.tx, &t.outcome)).collect(),
+        })
+    }
+
     /// Where a held landed transaction sits: (slot, position among the block's landed
     /// transactions).
     fn position(&self, signature: &Signature) -> Option<(Slot, u32)> {
@@ -527,12 +544,20 @@ impl Chain {
 
     /// Re-execute a recorded block and compare it with the record.
     pub fn replay(&mut self, record: &BlockRecord) -> Result<Block, Mismatch> {
+        self.replay_recorded(record).map(|(block, _)| block)
+    }
+
+    /// `replay`, also giving this node's own record of the block: what a node that follows
+    /// another writes to its log, so its data dir holds what it computed, not what it was told.
+    /// After a mismatch the chain has run the block its own way and is no longer the one the
+    /// record belongs to: the caller stops there.
+    pub fn replay_recorded(&mut self, record: &BlockRecord) -> Result<(Block, BlockRecord), Mismatch> {
         let mismatch = |details: Vec<String>| Mismatch { slot: record.slot, details };
         let txs = record.decode_transactions().map_err(|e| mismatch(vec![e.to_string()]))?;
         if record.slot != self.slot() + 1 {
             return Err(mismatch(vec![format!("recorded slot {} follows slot {}", record.slot, self.slot())]));
         }
-        let (block, _) = self.produce(txs, record.unix_timestamp);
+        let (block, own) = self.produce(txs, record.unix_timestamp);
 
         let mut details = Vec::new();
         let mut check = |field: &str, recorded: String, replayed: String| {
@@ -559,7 +584,7 @@ impl Chain {
             }
         }
         if details.is_empty() {
-            Ok(block)
+            Ok((block, own))
         } else {
             Err(mismatch(details))
         }

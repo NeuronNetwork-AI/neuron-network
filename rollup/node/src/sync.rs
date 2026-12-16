@@ -1,0 +1,343 @@
+//! What a node gives to a node that follows it (`crate::follow`): the chain's genesis files, a
+//! snapshot to start from, and the blocks after any slot. All of it is what the chain is made
+//! of and is public wherever the chain's RPC is; nothing else in the data dir is served.
+//!
+//! `GET` routes on the RPC address, behind the same token as the RPC when one is set:
+//!
+//! - `/sync`: which chain this is, its tip and the snapshots it has (`Info`).
+//! - `/sync/genesis.json`: the genesis file.
+//! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives.
+//! - `/sync/snapshot/<slot>`: a snapshot (`crate::snapshot`).
+//! - `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]`: the block records after `slot`, in
+//!   order, one JSON object a line, as in the block log. At most `limit` (200 by default,
+//!   1,000 at most) and about 8 MiB; `X-Neuron-Tip` is the tip's slot. With `wait`, a request
+//!   that is already at the tip is held until the next block or that long (20 s at most).
+//!   Recent blocks come from memory. Older ones are read from the block log and its archives;
+//!   once those are pruned the answer is 410 with the oldest slot it can still give.
+
+use {
+    crate::{
+        chain::{Header, IndexedTx},
+        genesis::{Genesis, GENESIS_FILE},
+        node::Node,
+        server::{authorized, unauthorized},
+        snapshot,
+        store::{for_each_block_after, BlockRecord, TxRecord},
+    },
+    axum::{
+        body::Body,
+        extract::{Path as UrlPath, Query, State},
+        http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
+        response::{IntoResponse, Response},
+        routing::get,
+        Json, Router,
+    },
+    flate2::{write::GzEncoder, Compression},
+    serde::{Deserialize, Serialize},
+    serde_json::json,
+    solana_clock::Slot,
+    std::{io::Write, path::PathBuf, sync::Arc, time::Duration},
+    tokio_util::io::ReaderStream,
+};
+
+/// The version of these routes and of `Info`.
+pub const VERSION: u32 = 1;
+pub const DEFAULT_BLOCKS: usize = 200;
+pub const MAX_BLOCKS: usize = 1_000;
+/// A batch of blocks stops growing past this many bytes (it always holds one block).
+pub const MAX_BATCH_BYTES: usize = 8 << 20;
+pub const MAX_WAIT_MS: u64 = 20_000;
+pub const TIP_HEADER: &str = "x-neuron-tip";
+
+/// `GET /sync`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    pub version: u32,
+    /// `neuron-node <version>`.
+    pub software: String,
+    pub genesis: GenesisInfo,
+    pub tip: TipInfo,
+    /// The snapshots it has, oldest first.
+    pub snapshots: Vec<SnapshotInfo>,
+    /// Where it posts checkpoints, when it does.
+    pub settlement: Option<SettlementInfo>,
+    /// It follows another node itself.
+    pub follows: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GenesisInfo {
+    /// Base58.
+    pub blockhash: String,
+    /// Hex.
+    pub state_root: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TipInfo {
+    pub slot: Slot,
+    pub blockhash: String,
+    pub state_root: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SnapshotInfo {
+    pub slot: Slot,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementInfo {
+    pub chain_id: u64,
+    pub every_blocks: u64,
+}
+
+pub fn software() -> String {
+    format!("neuron-node {}", env!("CARGO_PKG_VERSION"))
+}
+
+pub fn routes() -> Router<Arc<Node>> {
+    Router::new()
+        .route("/sync", get(info))
+        .route("/sync/genesis.json", get(genesis))
+        .route("/sync/file/{*path}", get(file))
+        .route("/sync/snapshot/{slot}", get(snapshot_file))
+        .route("/sync/blocks", get(blocks))
+}
+
+fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
+    (status, Json(json!({"error": error, "message": message.into()}))).into_response()
+}
+
+async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    let data_dir = node.data_dir().to_path_buf();
+    let snapshots = tokio::task::spawn_blocking(move || snapshot::list(&data_dir)).await;
+    let snapshots = match snapshots {
+        Ok(Ok(list)) => list
+            .into_iter()
+            .filter_map(|(slot, path)| Some(SnapshotInfo { slot, bytes: std::fs::metadata(path).ok()?.len() }))
+            .collect(),
+        _ => return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "The snapshots can't be listed right now."),
+    };
+    let chain = node.chain();
+    let tip = chain.tip();
+    Json(Info {
+        version: VERSION,
+        software: software(),
+        genesis: GenesisInfo { blockhash: chain.genesis.genesis_blockhash.clone(), state_root: chain.genesis.genesis_state_root.clone() },
+        tip: TipInfo { slot: tip.slot, blockhash: tip.blockhash.to_string(), state_root: hex::encode(tip.state_root) },
+        snapshots,
+        settlement: node.options.settlement.map(|s| SettlementInfo { chain_id: s.chain_id, every_blocks: s.every_blocks }),
+        follows: node.options.follows,
+    })
+    .into_response()
+}
+
+/// A file of the data dir, streamed.
+async fn send_file(path: PathBuf, content_type: &'static str) -> Response {
+    let Ok(file) = tokio::fs::File::open(&path).await else {
+        return refuse(StatusCode::NOT_FOUND, "none", "This node doesn't have that file.");
+    };
+    let len = file.metadata().await.ok().map(|m| m.len());
+    let mut response = Response::new(Body::from_stream(ReaderStream::with_capacity(file, 64 * 1024)));
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(len) = len {
+        response.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    }
+    response
+}
+
+async fn genesis(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    send_file(node.data_dir().join(GENESIS_FILE), "application/json").await
+}
+
+/// The files a genesis names (programs and models), by the paths it gives them.
+pub fn genesis_files(genesis: &Genesis) -> impl Iterator<Item = (&str, &str)> {
+    let programs = genesis.programs.iter().map(|p| (p.file.as_str(), p.sha256.as_str()));
+    programs.chain(genesis.models.iter().map(|m| (m.file.as_str(), m.sha256.as_str())))
+}
+
+async fn file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPath(path): UrlPath<String>) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    // Only a file the genesis names, spelled as it names it: never a path taken from the URL.
+    let named = genesis_files(&node.chain().genesis).find(|(file, _)| *file == path).map(|(file, _)| file.to_string());
+    match named {
+        Some(file) => send_file(node.data_dir().join(file), "application/octet-stream").await,
+        None => refuse(StatusCode::NOT_FOUND, "none", "The genesis of this chain names no such file."),
+    }
+}
+
+async fn snapshot_file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPath(slot): UrlPath<Slot>) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    send_file(snapshot::path(node.data_dir(), slot), "application/octet-stream").await
+}
+
+#[derive(Debug, Deserialize)]
+struct BlocksQuery {
+    after: Slot,
+    limit: Option<usize>,
+    wait: Option<u64>,
+}
+
+/// Blocks as the lines of a block log, and the tip when they were gathered.
+#[derive(Debug, Default)]
+pub struct Batch {
+    pub lines: Vec<u8>,
+    pub blocks: usize,
+    pub tip: Slot,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BatchError {
+    /// The block after the one asked for is gone; `from` is the oldest that can be given.
+    Pruned { from: Slot },
+    Busy,
+    Failed(String),
+}
+
+/// Stops a scan of the block log once a batch is full.
+#[derive(Debug)]
+struct Enough;
+
+impl std::fmt::Display for Enough {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the batch is full")
+    }
+}
+
+impl std::error::Error for Enough {}
+
+fn record_of(header: &Header, txs: &[Arc<IndexedTx>]) -> BlockRecord {
+    BlockRecord {
+        slot: header.slot,
+        unix_timestamp: header.unix_timestamp,
+        parent_blockhash: header.parent_blockhash.to_string(),
+        blockhash: header.blockhash.to_string(),
+        state_root: hex::encode(header.state_root),
+        transactions: txs.iter().map(|t| TxRecord::new(&t.tx, &t.outcome)).collect(),
+    }
+}
+
+/// The blocks after `after`, at most `limit` of them and about `MAX_BATCH_BYTES`.
+pub fn batch(node: &Node, after: Slot, limit: usize) -> Result<Batch, BatchError> {
+    let limit = limit.clamp(1, MAX_BLOCKS);
+    let mut out = Batch::default();
+    let push = |out: &mut Batch, record: &BlockRecord| -> bool {
+        serde_json::to_writer(&mut out.lines, record).expect("a block record serializes");
+        out.lines.push(b'\n');
+        out.blocks += 1;
+        out.blocks < limit && out.lines.len() < MAX_BATCH_BYTES
+    };
+    // Recent blocks are in memory. The chain is locked only to pick them up: turning them
+    // into records, the slow part, happens after, so a block being made doesn't wait for it.
+    let held = {
+        let chain = node.chain();
+        out.tip = chain.slot();
+        if after >= out.tip {
+            return Ok(out);
+        }
+        (after + 1 >= chain.first_available_slot().max(1)).then(|| {
+            (after + 1..=out.tip.min(after.saturating_add(limit as u64)))
+                .map_while(|slot| Some((chain.header(slot)?.clone(), chain.block_transactions(slot))))
+                .collect::<Vec<_>>()
+        })
+    };
+    if let Some(held) = held.filter(|held| !held.is_empty()) {
+        for (header, txs) in &held {
+            if !push(&mut out, &record_of(header, txs)) {
+                break;
+            }
+        }
+        return Ok(out);
+    }
+    // Older ones are on disk, in the block log and its archives.
+    let _permit = node.heavy_permit().map_err(|_| BatchError::Busy)?;
+    let mut first = None;
+    let scanned = for_each_block_after(node.data_dir(), after, |record| {
+        if *first.get_or_insert(record.slot) != after + 1 || !push(&mut out, &record) {
+            return Err(Enough.into());
+        }
+        Ok(())
+    });
+    match (scanned, first) {
+        (Err(e), _) if e.downcast_ref::<Enough>().is_none() => Err(BatchError::Failed(format!("{e:#}"))),
+        (_, Some(first)) if first != after + 1 => Err(BatchError::Pruned { from: first }),
+        // Nothing on disk after `after`, though the tip is past it: the blocks were pruned
+        // from memory and the log both (a short history and no archives).
+        (_, None) => Err(BatchError::Pruned { from: node.chain().first_available_slot().max(1) }),
+        _ => Ok(out),
+    }
+}
+
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|e| e.trim().split(';').next().is_some_and(|e| e.trim().eq_ignore_ascii_case("gzip"))))
+}
+
+async fn blocks(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, query: Result<Query<BlocksQuery>, axum::extract::rejection::QueryRejection>) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    let Ok(Query(query)) = query else {
+        return refuse(StatusCode::BAD_REQUEST, "query", "Ask with ?after=<slot>, and optionally &limit=<blocks> and &wait=<milliseconds>.");
+    };
+    // At the tip already: hold the request until the next block, if asked to.
+    let wait = Duration::from_millis(query.wait.unwrap_or(0).min(MAX_WAIT_MS));
+    if !wait.is_zero() {
+        let mut tip = node.subscribe_tip();
+        let _ = tokio::time::timeout(wait, tip.wait_for(|tip| tip.slot > query.after)).await;
+    }
+    let gzip = accepts_gzip(&headers);
+    let limit = query.limit.unwrap_or(DEFAULT_BLOCKS);
+    let gathered = tokio::task::spawn_blocking(move || {
+        let batch = batch(&node, query.after, limit)?;
+        if !gzip || batch.lines.len() < 1024 {
+            return Ok((batch.tip, batch.lines, false));
+        }
+        let mut encoder = GzEncoder::new(Vec::with_capacity(batch.lines.len() / 4), Compression::fast());
+        encoder.write_all(&batch.lines).and_then(|_| encoder.finish()).map(|zipped| (batch.tip, zipped, true)).map_err(|e| BatchError::Failed(e.to_string()))
+    })
+    .await;
+    match gathered {
+        Ok(Ok((tip, body, zipped))) => {
+            let mut response = Response::new(Body::from(body));
+            let h = response.headers_mut();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-ndjson"));
+            h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            h.insert(TIP_HEADER, HeaderValue::from(tip));
+            if zipped {
+                h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            }
+            response
+        }
+        Ok(Err(BatchError::Pruned { from })) => (
+            StatusCode::GONE,
+            Json(json!({"error": "pruned", "message": format!("This node no longer has the block after slot {}: its blocks start at slot {from}.", query.after), "from": from})),
+        )
+            .into_response(),
+        Ok(Err(BatchError::Busy)) => refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "Too many requests for old blocks at once; try again."),
+        Ok(Err(BatchError::Failed(why))) => {
+            // The log is being rolled over or compressed under the read: a retry finds it settled.
+            log::debug!("sync: blocks after {}: {why}", query.after);
+            refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "The block log is being rolled over; try again.")
+        }
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error"),
+    }
+}

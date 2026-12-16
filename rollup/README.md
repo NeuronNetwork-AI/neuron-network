@@ -57,6 +57,7 @@ npm run rollup:bridge-e2e                       # deposit → relay → withdraw
 npm run rollup:node                             # node/dev.toml: RPC http://127.0.0.1:8999, ws :9000
 neuron-node --config node/dev.toml [--data-dir D] [--rpc-addr A] [--block-time-ms N] [--no-settlement]
 neuron-node replay --data-dir D                 # re-execute from genesis, exit 1 on the first mismatch
+neuron-node follow --from URL --data-dir D      # follow another node: run its blocks again, make none (below)
 neuron-node info --config C                     # genesis blockhash + state root (hex, base58)
 neuron-node init-settlement --config C --admin <upgrade-authority keypair>
 ```
@@ -96,6 +97,41 @@ Point any Solana client at `http://127.0.0.1:8999` (`solana -u http://127.0.0.1:
   - `getAccountProof(pubkey, {slot?})` returns `{slot, stateRoot, leaf, leafIndex, leafCount, proof: [hex], account}` against that snapshot (the newest if `slot` is omitted).
   - The account is today's, and is only returned if it hasn't changed since that slot; otherwise prove it against a later snapshot. This is what `finalize_withdrawal` checks on Solana.
 - **Settlement:** with a `[settlement]` section, a background task posts `post_checkpoint(slot, blockhash, state_root, prev)` to `neuron_settlement` (`GkewMsEjtawJfjikMb3EajZFgfSQdZpLXBxxVKTv3yqu`, state PDA `["rollup", chain_id LE]`) every `every_blocks` blocks, always at a slot that is a multiple of `every_blocks` (where the proof snapshots are). It is off the block path: retries (resyncs included) back off from 1s up to 60s, it resyncs from `RollupState` on restart and on WrongParent/SlotNotIncreasing, it caps each checkpoint at a 1,000,000-slot gap, and it refuses to extend an on-chain checkpoint that isn't one of its own blocks. The node refuses to start if `sequencer_keypair` can't be read. `solana_rpc_url` is typically a private provider URL with an API key (`https://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY}`; `headers` for header-auth providers): every settlement log line and error is redacted (userinfo, query values, long path tokens and header values become `***`). Use separate keys for the faucet, the genesis funds and the sequencer.
+
+## Following a chain
+
+```bash
+npm run rollup:follow -- --from http://127.0.0.1:8999      # a release build; the copy goes in ./follower-data
+neuron-node follow --from URL --data-dir D [--rpc-addr A] [--no-solana] [--no-report]
+```
+
+A follower is a node that makes no blocks. It takes another node's blocks, runs every one again, and stops at the first whose result differs from what that node recorded. `--from` is the other node's RPC address, or a site that passes `/sync` on to it (the story's driver does, see [deploy/terminal](../deploy/terminal/README.md#followers)).
+
+- **Starting.** A new data dir downloads the chain's genesis file, the programs and models it names, and the newest snapshot the other node has (`--max-download-mb`, default 4096).
+  - Each program and model must have the sha256 the genesis file gives, and the genesis rebuilt from them must hash to the genesis blockhash.
+  - A snapshot's accounts must hash to its own state root. That says the file is whole. It doesn't say the file is the chain's state: the first checkpoint on Solana that matches after it settles that, because a block run from a wrong state gets another state root and so another blockhash.
+  - A node with no snapshot is followed from its first block.
+- **Following.** Blocks are run in order (`Node::apply`) and compared field by field: state root, blockhash, parent, timestamp, and each transaction's error, fee and whether it ran. What the follower writes to its block log is its own record of each block, so its data dir is a chain's data dir like any other. `neuron-node replay` checks it, and a restart carries on from the newest snapshot it saved. Snapshots are saved every 1,000 blocks and on the way out, and the newest three are kept. Archived blocks are kept up to `--keep-blocks-mb` (default 1024).
+- **A block that differs** stops the follower with the slot and every field that differs, and the process exits with an error. It can't stop the block or tell anyone but its own log and its report.
+- **Solana.** When the followed node says it posts checkpoints, the follower reads the newest one from Solana itself (`--solana-rpc`, default `https://api.devnet.solana.com`; `--chain-id` if the node's own answer shouldn't be trusted) and compares it with its own block at that slot, once a minute while it is caught up. A checkpoint that differs stops the follower like a block that differs. A checkpoint for a block before the follower's snapshot is out of its reach and is skipped. `--no-solana` turns the comparison off.
+- **Reports.** The follower makes a key of its own on the first start (`follower-key.json` in the data dir, or `--key`). Every ten minutes (`--report-every-secs`, 60 at least) it signs the block it has reached and posts `{message, signature}` to `--report-to` (default `/feed/followers` at the address followed). The story's driver takes one report a key every four minutes at most, except one that names a block that differs. The message is the line `Neuron Network: a follower's report` and then JSON: the chain's genesis blockhash, the key, the slot with its blockhash and state root, when and where this copy started, how many blocks it has run, the newest checkpoint on Solana that matched, the block that differed if one did, and the time. The signature is ed25519 over the message, in base64. If nothing at that address collects reports, the follower says so once and stops sending. `--no-report` sends none.
+  - A report is the follower's word. It shows which key signed it. It doesn't show the work was done: the values in it are public, so a follower could copy them.
+- **Its own RPC.** With `--rpc-addr` the follower serves its copy over JSON-RPC, read-only: sendTransaction and requestAirdrop are refused. Another node can follow it from that address.
+- **Away too long.** A follower that comes back after the followed node pruned the blocks it needs is told so and stops. Start again in a new data dir.
+- **A rule change.** A chain's rules are in its genesis file (`upgrades`). A follower keeps the genesis file it downloaded, so when the followed chain switches a rule on, the follower stops at the first block the rule changes. Start again in a new data dir.
+- `--history-slots` (default 2000) is how many blocks' transactions the follower holds in memory. A followed node with `rpc_auth_token` is given the token from the `NEURON_FOLLOW_TOKEN` environment variable.
+
+**What a node gives a follower.** `GET` routes on the RPC address, behind the RPC token when one is set. They serve what the chain is made of and nothing else in the data dir.
+
+| Route | Gives |
+|---|---|
+| `/sync` | The chain (genesis blockhash and state root), the tip, the snapshots it has with their sizes, whether it posts checkpoints (`chainId`, `everyBlocks`) and whether it is itself a follower |
+| `/sync/genesis.json` | The genesis file |
+| `/sync/file/<path>` | A program or model the genesis file names, by the path it gives. Any other path is 404 |
+| `/sync/snapshot/<slot>` | A snapshot |
+| `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]` | The block records after `slot`, in order, one JSON object a line, as in the block log. At most `limit` (200 by default, 1,000 at most) and about 8 MiB. `X-Neuron-Tip` is the tip's slot. With `wait`, a request already at the tip is held until the next block or that long (20 s at most). Gzipped when the client accepts it. Blocks the node has pruned get 410 with the oldest slot it can still give |
+
+Measured on one laptop (Apple M4 Pro) on Agave 4.4.2, following a local chain that writes the story with SmolLM2-360M-Instruct at about 4.5 blocks a second: one follower started from the first block and kept up. Stopped and started again 767 blocks behind, it caught up at about 7 blocks a second. A second one, started beside it, downloaded the 366 MB model and the 46 MB snapshot at slot 1,000 and caught up too. Both stopped at slot 3,009 on the chain's blockhash and state root, and `replay` passed on both data dirs.
 
 ## Admission checks and limits
 
@@ -228,6 +264,7 @@ Measured with Qwen3-4B-Instruct-2507 on a local chain (the same laptop):
     - The index surviving a restart, and `tx_history_slots` pruning blocks and the index, down to an empty index.
     - The response bound on full blocks.
   - The local explorer's origins from `node/dev.toml`: CORS preflight and response headers, the WebSocket origin check, and other origins refused (`private_rpc.rs`).
+  - Followers (`node/tests/follow.rs`): a follower started from a snapshot, and one started from the first block, end on the producer's blockhash and state root, and their data dirs pass `replay`; a changed state root, a dropped transaction and a changed fee each stop the follower at that block; a follower that was away past the pruned blocks is told so; the `/sync` routes give only the files the genesis names, keep to their limits and need the RPC token; a report reaches a collector with a signature that checks, and a node that collects none is noticed; a checkpoint is compared with the block here.
   - `settlement_e2e` (ignored by default): init (upgrade authority only), posting, restart and resync, and the program's WrongParent and SlotNotIncreasing errors.
 - **JS smoke** (`node/tests/smoke.cjs`): requestAirdrop + confirmTransaction, sendAndConfirmTransaction, createMint/getOrCreateAssociatedTokenAccount/mintTo/getAccount, getTransaction logs and inner instructions, a failing transfer's preflight logs, simulate, getProgramAccounts, onLogs, Anchor (`neuron_allowance` `.rpc()`, `AnchorError` NeedsApproval, `emit_cpi!` events), explorer calls (`getBlock`, `getParsedBlock`, `getBlockSignatures`, `getBlocks`, getBlocksWithLimit, `getSignaturesForAddress` with `before`/`until`, `getParsedTransaction`, the `neuron` field and an empty heartbeat block), then `replay`.
 

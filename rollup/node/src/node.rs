@@ -2,11 +2,11 @@
 
 use {
     crate::{
-        chain::{replay_data_dir_opts, restore_data_dir, Chain, IndexedTx, ProofSnapshotOptions},
+        chain::{replay_data_dir_opts, restore_data_dir, Chain, IndexedTx, Mismatch, ProofSnapshotOptions},
         config::{GenesisConfig, StorageConfig, UpgradesConfig, DEFAULT_AIRDROP_MAX_LAMPORTS, DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS},
         genesis::Genesis,
         snapshot,
-        store::{list_archives, tidy_archives, BlockLog},
+        store::{list_archives, tidy_archives, BlockLog, BlockRecord},
         util::now_unix,
     },
     anyhow::{bail, Result},
@@ -100,7 +100,20 @@ pub struct NodeOptions {
     /// Rule changes to switch on: from genesis on a new chain, from the next block on a
     /// chain that doesn't have them yet. What a chain already has stays, asked for or not.
     pub upgrades: UpgradesConfig,
+    /// This node follows another (`crate::follow`): it makes no blocks of its own, so it
+    /// takes no transactions and gives no airdrops.
+    pub follows: bool,
+    /// The checkpoints this node posts to Solana, for whoever follows it to compare with.
+    pub settlement: Option<SettlementInfo>,
     pub rpc: RpcOptions,
+}
+
+/// Where a chain's checkpoints go: the chain id it is registered under in the settlement
+/// program, and how many blocks apart they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettlementInfo {
+    pub chain_id: u64,
+    pub every_blocks: u64,
 }
 
 impl Default for NodeOptions {
@@ -114,6 +127,8 @@ impl Default for NodeOptions {
             proof_snapshots: None,
             storage: None,
             upgrades: UpgradesConfig::default(),
+            follows: false,
+            settlement: None,
             rpc: RpcOptions::default(),
         }
     }
@@ -159,6 +174,8 @@ pub enum SubmitError {
     MempoolFull,
     #[error("{0}")]
     Rejected(Rejection),
+    #[error("this node follows the chain and makes no blocks: send transactions to the node it follows")]
+    Follower,
 }
 
 /// Too many simulations / scans in flight.
@@ -457,6 +474,9 @@ impl Node {
     /// transaction already pending or already landed returns its signature without being
     /// queued again.
     pub fn submit(&self, tx: Transaction) -> Result<Signature, SubmitError> {
+        if self.options.follows {
+            return Err(SubmitError::Follower);
+        }
         let checked = sanitize_transaction(&tx).map_err(SubmitError::Rejected)?;
         let signature = checked.signature;
         let landed = match self.chain().rollup.check_age_and_status(&tx) {
@@ -515,10 +535,30 @@ impl Node {
 
         let mut chain = self.chain.write().unwrap();
         let (block, record) = chain.produce(txs, unix_timestamp);
+        self.commit(chain, &block, &record);
+        block
+    }
+
+    /// Take the next block from the node this one follows: re-execute it, compare the result
+    /// with `record` and, when they agree, persist and publish it like a block made here.
+    /// What goes into the log is this node's own record of the block.
+    ///
+    /// After a mismatch the chain in memory has run the block its own way: nothing of it is
+    /// persisted, and the caller stops the node (a restart is back at the last block that
+    /// agreed).
+    pub fn apply(&self, record: &BlockRecord) -> Result<Block, Mismatch> {
+        let mut chain = self.chain.write().unwrap();
+        let (block, own) = chain.replay_recorded(record)?;
+        self.commit(chain, &block, &own);
+        Ok(block)
+    }
+
+    /// Persist a block the chain has just run, then publish it.
+    fn commit(&self, chain: std::sync::RwLockWriteGuard<'_, Chain>, block: &Block, record: &BlockRecord) {
         let timings = chain.rollup.last_block_timings();
         // Persist before anyone can observe the block. If the block can't be written,
         // the in-memory state is ahead of the log: stop rather than diverge.
-        if let Err(e) = self.log.lock().unwrap().append(&record) {
+        if let Err(e) = self.log.lock().unwrap().append(record) {
             error!("FATAL: cannot persist block {}: {e:#}", block.slot);
             std::process::exit(70);
         }
@@ -541,7 +581,8 @@ impl Node {
         drop(chain);
         *self.last_block.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
 
-        if !block.transactions.is_empty() {
+        // A follower says how far it is every so often (`crate::follow`), not once a block.
+        if !block.transactions.is_empty() && !self.options.follows {
             let failed = block.transactions.iter().filter(|o| o.status.is_err()).count();
             info!(
                 "slot {} txs {} ({} failed) state root {} (ran in {} ms, root in {} ms)",
@@ -561,11 +602,13 @@ impl Node {
                 error!("snapshot at slot {} failed: {e:#}", block.slot);
             }
         }
-        block
     }
 
     /// A system transfer from the genesis-funded faucet, queued like any transaction.
     pub fn request_airdrop(&self, to: &Pubkey, lamports: u64) -> Result<Signature, AirdropError> {
+        if self.options.follows {
+            return Err(AirdropError::Submit(SubmitError::Follower));
+        }
         let faucet = self.faucet.as_ref().ok_or(AirdropError::NoFaucet)?;
         let max = self.options.airdrop_max_lamports;
         if max == 0 {

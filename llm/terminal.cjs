@@ -25,7 +25,8 @@
 // model and TERMINAL_STATE set (a file on a volume), the story survives restarts too: see
 // loadState. Beside that file the terminal keeps the whole story, line by line, for anyone to
 // read at /feed/story (see STORY_LOG), and readers can be dealt ten of its lines and sign their
-// picks on them (see READER_PICKS).
+// picks on them (see READER_PICKS). Other people's copies of the chain can follow it from here
+// and report what they find (see FOLLOWERS).
 
 const fs = require("fs");
 const http = require("http");
@@ -43,6 +44,7 @@ const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
+const { Followers, FollowerError } = require("./followers.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -211,6 +213,24 @@ function startPages() {
   return pages.start();
 }
 
+// Followers (FOLLOWERS=1 on the server, and only with a chain that carries on): someone else's
+// neuron-node can follow this chain from here. /sync passes its requests for the chain's
+// genesis files, a snapshot and the blocks on to the node (rollup/node/src/sync.rs), and the
+// follower re-executes every block on its own machine. Every ten minutes it signs a report of
+// the block it has reached and posts it to /feed/followers; each one is compared with our own
+// block and added to a log beside the story, kept like the others, each entry naming the hash
+// of the one before (followers.cjs). Anyone can read the log (GET /feed/followers) and the
+// list made from it (GET /feed/followers/list). Where no story is saved (a developer's own
+// computer), the log goes beside the chain it is about.
+const FOLLOWERS = arg("followers", null) !== null || process.env.FOLLOWERS === "1";
+const FOLLOWERS_LOG =
+  process.env.TERMINAL_FOLLOWERS ||
+  (STATE_FILE
+    ? path.join(path.dirname(STATE_FILE), "followers.jsonl")
+    : KEEP_CHAIN
+      ? path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "followers.jsonl")
+      : null);
+
 function loadState() {
   if (!STATE_FILE) return null;
   try {
@@ -327,12 +347,12 @@ async function proxyRpc(req, res, nodeUrl) {
 // What a page posts for a reader (a question, picks): a small JSON object. Gives back
 // { body }, or { status } when it's too long (413) or isn't one (400).
 const POST_MAX_BODY = 4096;
-async function postedObject(req) {
+async function postedObject(req, max = POST_MAX_BODY) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > POST_MAX_BODY) return { status: 413 };
+    if (size > max) return { status: 413 };
     chunks.push(c);
   }
   let body;
@@ -398,11 +418,70 @@ async function takeProfile(req, res, profile) {
   }
 }
 
+// A follower's signed report (see followers.cjs): { message, signature }. A signature is checked
+// and the chain is asked for a block for each one, so every post counts against the sender's
+// and everyone's allowance of calls, five calls each.
+async function takeReport(req, res, follow) {
+  if (!follow) return sendJson(res, 404, { error: "closed", message: "Nobody collects followers' reports here." });
+  if (!rpcAllowed(clientOf(req), 5)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." });
+  const { body, status } = await postedObject(req, 8192);
+  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't a follower's report." });
+  try {
+    sendJson(res, 200, await follow.take(body, clientOf(req)));
+  } catch (e) {
+    if (!(e instanceof FollowerError)) throw e;
+    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
+  }
+}
+
+// What a follower downloads: /sync and the routes under it are passed on to the node as they
+// are asked (rollup/node/src/sync.rs has what each one gives), and nothing else is. A request
+// for blocks counts as one call against the same allowance as /rpc. The big ones (a model, a
+// snapshot) count as twenty, and only SYNC_BIG_AT_ONCE of them run at a time.
+const SYNC_PATH = /^\/sync(?:\/genesis\.json|\/file\/(?:programs|models)\/[A-Za-z0-9._-]{1,128}|\/snapshot\/\d{1,20}|\/blocks)?$/;
+const SYNC_BIG = /^\/sync\/(?:file|snapshot)\//;
+const SYNC_BIG_AT_ONCE = 4;
+let syncBig = 0;
+function proxySync(req, res, nodeUrl) {
+  const [url, query = ""] = (req.url || "").split("?");
+  if (!SYNC_PATH.test(url)) return sendJson(res, 404, { error: "none", message: "There is nothing here to follow." });
+  const big = SYNC_BIG.test(url);
+  if (!rpcAllowed(clientOf(req), big ? 20 : 1)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+  if (big && syncBig >= SYNC_BIG_AT_ONCE) return sendJson(res, 429, { error: "busy", message: "Others are downloading right now; try again in a minute" });
+  // Only the three numbers a request for blocks takes are passed on.
+  const asked = new URLSearchParams(query);
+  const passed = new URLSearchParams();
+  if (url === "/sync/blocks") for (const k of ["after", "limit", "wait"]) if (/^\d{1,20}$/.test(asked.get(k) || "")) passed.set(k, asked.get(k));
+  const target = new URL(url + (passed.size ? `?${passed}` : ""), nodeUrl());
+  if (big) syncBig += 1;
+  let open = true;
+  const done = () => {
+    if (open && big) syncBig -= 1;
+    open = false;
+  };
+  const up = http.request(target, { method: "GET", headers: { "Accept-Encoding": req.headers["accept-encoding"] || "identity" } }, (r) => {
+    const headers = { "Cache-Control": "no-store" };
+    for (const h of ["content-type", "content-length", "content-encoding", "x-neuron-tip"]) if (r.headers[h]) headers[h] = r.headers[h];
+    res.writeHead(r.statusCode, headers);
+    r.pipe(res);
+  });
+  up.on("error", () => {
+    if (!res.headersSent) sendJson(res, 502, { error: "down", message: "The chain isn't answering right now" });
+    else res.destroy();
+  });
+  res.on("close", () => {
+    up.destroy();
+    done();
+  });
+  up.end();
+}
+
 // The terminal's logs, for anyone to read and check: readers' questions (GET /feed/ask), the
-// story (GET /feed/story), readers' picks (GET /feed/picks) and readers' profiles (GET
-// /feed/profiles). `?from=<byte>` gives whole lines from that offset, up to LOG_CHUNK, with
-// where the next read starts and the log's size in headers (X-Asks-Next and X-Asks-Size, or
-// X-Story-…, X-Picks-…, X-Profiles-…). A log only ever grows, so
+// story (GET /feed/story), readers' picks (GET /feed/picks), readers' profiles (GET
+// /feed/profiles) and followers' reports (GET /feed/followers). `?from=<byte>` gives whole
+// lines from that offset, up to LOG_CHUNK, with where the next read starts and the log's size in
+// headers (X-Asks-Next and X-Asks-Size, or X-Story-…, X-Picks-…, X-Profiles-…, X-Followers-…).
+// A log only ever grows, so
 // a copy is kept up to date by asking for what comes after the copy's own size
 // (llm/asks-backup.cjs, llm/story-backup.cjs, llm/picks-backup.cjs). Each "asked" line of the
 // questions and each sheet of picks carries the message and the wallet's signature of it; each
@@ -495,7 +574,7 @@ function serveChatEvents(req, res, chats) {
   });
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null) {
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   http
     .createServer((req, res) => {
@@ -545,6 +624,17 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveShared(req, res, share, SHARED.exec(url));
       } else if (req.method === "GET" && CARD.test(url)) {
         serveCard(req, res, share, CARD.exec(url)).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (url === "/feed/followers" && req.method === "GET") {
+        serveLog(req, res, follow ? FOLLOWERS_LOG : null, "Followers", "No follower has reported here.");
+      } else if (url === "/feed/followers" && req.method === "POST") {
+        takeReport(req, res, follow).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (url === "/feed/followers/list" && req.method === "GET") {
+        if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects followers' reports here." });
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else sendJson(res, 200, follow.list());
+      } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
+        if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to followers." });
+        else proxySync(req, res, rpc.url);
       } else if (url === "/rpc/info") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify(rpc.info()));
@@ -1195,6 +1285,50 @@ async function runChat() {
     },
     get: (wallet) => profileOf(wallet),
   };
+  // Followers, where they're switched on and the chain carries on (a chain that starts fresh
+  // every so often has nothing to follow for long). Their reports go in a log like the others.
+  let followers = null;
+  let followersLog = null;
+  if (FOLLOWERS && !(KEEP_CHAIN && FOLLOWERS_LOG)) console.error("followers aren't taken: that needs --keep-chain, a chain that carries on");
+  else if (FOLLOWERS) {
+    try {
+      followersLog = new Transcript(FOLLOWERS_LOG);
+      // What our own node has at a slot, asked the way the explorer asks.
+      const nodeCall = async (method, params) => {
+        const r = await fetch(chain.node.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(5_000) });
+        return (await r.json()).result;
+      };
+      followers = new Followers({
+        chain: chain.node.genesis.genesis_blockhash,
+        tip: () => nodeCall("getSlot", []),
+        block: async (slot) => {
+          const b = await nodeCall("getBlock", [slot, { transactionDetails: "none", rewards: false }]);
+          return b && b.neuron ? { blockhash: b.blockhash, stateRoot: b.neuron.stateRoot } : null;
+        },
+      });
+      if (fs.existsSync(FOLLOWERS_LOG)) each(FOLLOWERS_LOG, (e) => followers.addLogged(e));
+    } catch (e) {
+      followers = null;
+      console.error(`followers aren't taken: ${FOLLOWERS_LOG}: ${e.message}`);
+    }
+  }
+  const followApi = followers && {
+    take: async (body, client) => {
+      let entry;
+      try {
+        entry = await followers.take(body, client);
+      } catch (e) {
+        if (e instanceof FollowerError) throw e;
+        // The node didn't answer (it is restarting, say): the follower sends its next report anyway.
+        throw new FollowerError("down", "The chain isn't answering right now. The next report will do.", { status: 503 });
+      }
+      // Counted only once it's in the log: the log is what the reports are.
+      if (!followersLog.add(entry)) throw new FollowerError("down", "The report couldn't be saved just now. The next one will do.", { status: 503 });
+      followers.taken(entry);
+      return { ok: true, id: entry.id, agrees: entry.agrees, ...followers.info() };
+    },
+    list: () => followers.list(),
+  };
   const keep = (entry) => {
     if (!transcript) return false;
     const whole = { chain: chainNo, ...entry };
@@ -1275,6 +1409,9 @@ async function runChat() {
     // length and the hash of its last entry).
     // `pictures`: whether a shared visit gets a picture of its own here (card.cjs).
     guests: guests ? { profiles: profiles.count, waiting: guests.waiting, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
+    // Followers at /feed/followers: how many copies of this chain have reported, how many
+    // are running, the reports taken, and the log's length and the hash of its last entry.
+    followers: followers ? { ...followers.info(), record: followersLog.info() } : null,
     turns: recentTurns,
   });
   // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
@@ -1308,6 +1445,7 @@ async function runChat() {
     if (asks) asks.chain = chain.node.genesis.genesis_blockhash;
     if (picks) picks.reset(chain.node.genesis.genesis_blockhash);
     if (profiles) profiles.chain = chain.node.genesis.genesis_blockhash;
+    if (followers) followers.reset(chain.node.genesis.genesis_blockhash);
     for (const v of voices) v.chainLines = 0;
     recentTurns.length = 0;
     keepStart(turnNow);
@@ -1316,7 +1454,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats);
+  else serveFeed(hello, status, { url: () => chain.node.url, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];
