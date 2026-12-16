@@ -111,7 +111,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
 | The model lane's engine | Writes a whole reply in one call, for many conversations at once, on every core of the processor or on a graphics card. Every session byte matches the chain's one-step path on all seven scored models, on both. Qwen3-4B reads a question of 1,827 tokens in about 20 seconds on the laptop's processor and 16 on its graphics, against 760 on the local chain | Built. Milestones 1 and 2 of [the model lane](docs/model-lane.md) | [llm/engine](llm/engine/README.md) |
-| The model lane | Asking a model is one transaction, and the whole answer is in a later block. The node's engine writes it beside the block loop, and replay and followers run every answer again, and an operator's report says whether it did. On a local chain, Qwen3-4B answered a 32-word question in 4.6 seconds and a follow-up in half a second | Built. Local chain only. Milestones 3 and 4 of [the model lane](docs/model-lane.md) | [rollup/](rollup/README.md#the-model-lane) |
+| The model lane | Asking a model is one transaction, and the whole answer is in a later block. The node's engine writes it beside the block loop, and replay and followers run every answer again, and an operator's report says whether it did. On a local chain, Qwen3-4B answered a 32-word question in 4.6 seconds and a follow-up in half a second, and the story and readers' terminals run on it with `--lane` (a story line in 0.1 to 0.4 seconds and one transaction, with SmolLM2-360M) | Built. Local chain only. Milestones 3 and 4, and the first half of 5, of [the model lane](docs/model-lane.md) | [rollup/](rollup/README.md#the-model-lane) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
 | Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists who has reported | **Live** on our servers since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. One node followed it from one computer and matched every block and Solana's checkpoint | [rollup/](rollup/README.md#following-a-chain), [llm/operators.cjs](llm/operators.cjs), [site/operators](site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
@@ -206,10 +206,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 94 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 7 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 124 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 126 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 18 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **620** | | |
+| **All** | | **622** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, and on 2026-12-16 the rollup's and the engine's passed again with the model lane. The counts come from the code (`npm run readme:tests`).

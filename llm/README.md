@@ -192,6 +192,7 @@ NEURON_FETCH_SMOLLM2=1 sh llm/fetch.sh                        # SmolLM2-360M-Ins
 llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048
 npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for site/story
 npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record site/story/recorded.json   # the site's replay
+npm run terminal -- --model smollm2-360m-instruct --lane      # the same on the model lane (a new local chain)
 node llm/story-check.cjs                                      # a scripted story on chain, checked against the host
 ```
 
@@ -203,6 +204,16 @@ two blocks' worth in flight without waiting for each other, rewind what the line
 restarted each turn with the story so far, and the JS tokenizer in `chain.cjs`. Try prompts on
 the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.json`. See
 `site/docs/llm.html#terminal`.
+
+With `--lane` (or `MODEL_LANE=1`) the node's chain has the model lane
+([rollup/README.md](../rollup/README.md#the-model-lane)), and the story and readers' terminals are
+lane conversations (`lane.cjs`, which has the same calls as `story.cjs`'s session). A line is then
+one transaction, an Ask, and the node's engine writes the answer into a later block, streaming
+its words over `laneSubscribe` meanwhile. With SmolLM2-360M on an M4 Pro, a line took 0.1 to 0.4
+seconds in one transaction (283 to 966 Step transactions and 0.9 to 5.8 seconds on the Step path),
+and a reader's question 78 ms. Replaying that chain ran all 22 of its answers again and matched.
+Only a new chain has the lane: a kept chain without it is started again, and one with it is only
+carried on by runs with `--lane`. `LANE_GPU=1` runs the engine on the graphics card.
 
 ## Real clusters
 

@@ -17,6 +17,10 @@
 //   chainBackend(...)          what Chats asks of the chain: start, append, run a reply
 //   cleanMessage(raw)          a reader's message as it will be sent, or a ChatError
 //
+// On a chain with the model lane (terminal.cjs --lane) the sessions are lane conversations
+// (lane.cjs LaneSession), driven the same way: a message is one transaction, and the node
+// writes the reply into a later block.
+//
 // The HTTP side is in terminal.cjs: POST /feed/chat ({ text, chat? }) sends a message and
 // GET /feed/chat/events?chat=<id> streams the conversation (Server-Sent Events).
 "use strict";
@@ -303,7 +307,7 @@ class Chats {
           if (writing && turn.state === "reading") turn.state = "writing";
           if (this.now() - told < this.L.progressMs) return;
           told = this.now();
-          this.emit(chat, { type: "work", turn: turn.n, sent, writing });
+          this.emit(chat, { type: "work", turn: turn.n, sent, writing, lane: b.lane || undefined });
         },
       });
       const tail = decoder.decode();
@@ -313,6 +317,8 @@ class Chats {
       }
       chat.pos = out.nTokens;
       const stats = { tokens: out.tokens.length, steps: out.sent, slots: out.slots, ms: out.ms, ended: ENDED[out.done] || "ended", session: start.session, promptTx: start.tx };
+      // On the lane: the block the answer is in (`session` is then a conversation).
+      if (b.lane) stats.answerSlot = out.slots[1];
       chat.turns.push({ n: turn.n, text: turn.text, ids, replyIds: out.tokens, reply: turn.reply, stats });
       if (chat.turns.length > this.L.keepTurns) chat.turns.shift();
       this.served += 1;
@@ -345,9 +351,10 @@ class Chats {
  * The chain's side of Chats: readers' sessions on the chain `chain()` (the terminal's current
  * one, which a restart replaces), for the chat model `info` (chat-info at readers' context
  * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
- * addresses (null: none kept). Call `init()` before use.
+ * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
+ * the model lane. Call `init()` before use.
  */
-function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name }) {
+function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession }) {
   const vocab = info.vocab.map((b) => Buffer.from(b));
   let model = null; // ChatModel for readers' sessions on the current chain
   let modelOn = null;
@@ -376,6 +383,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
   const seed = () => crypto.randomBytes(6).readUIntLE(0, 6);
   const b = {
     model: { name },
+    lane: Session.onLane === true,
     maxSeq: info.max_seq,
     systemIds: null,
     /** Reattaches the sessions a run before this one made on the same chain. */
@@ -391,7 +399,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
       if (kept.genesis !== genesis() || kept.maxSeq !== info.max_seq) return;
       const m = await modelNow();
       for (const [i, address] of kept.sessions || []) {
-        const session = await StorySession.attach(chain().llm, m, new PublicKey(address));
+        const session = await Session.attach(chain().llm, m, new PublicKey(address));
         try {
           await session.read();
           handles.set(i, { genesis: genesis(), session });
@@ -414,7 +422,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
       let h = handle(slot);
       const s = { ...sampling, seed: seed() };
       if (!h) {
-        const session = await StorySession.create(chain().llm, m, { prompt, maxNew, sampling: s });
+        const session = await Session.create(chain().llm, m, { prompt, maxNew, sampling: s });
         h = { genesis: genesis(), session };
         handles.set(slot.i, h);
         save();
