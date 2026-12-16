@@ -51,6 +51,10 @@ export const receiptLogPda = (owner: PublicKey, agentId: Uint8Array, programId =
 export const rulesPda = (wallet: PublicKey, programId = CHECK_PROGRAM_ID) =>
   pda(programId, Buffer.from("rules"), wallet.toBuffer());
 
+/** A wallet's record for the check's judge: ["record", wallet]. */
+export const recordPda = (wallet: PublicKey, programId = CHECK_PROGRAM_ID) =>
+  pda(programId, Buffer.from("record"), wallet.toBuffer());
+
 /** Settlement state for one Neuron rollup: ["rollup", chain_id u64 LE]. */
 export const rollupStatePda = (chainId: number | bigint, programId = SETTLEMENT_PROGRAM_ID) => {
   const le = Buffer.alloc(8);

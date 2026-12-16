@@ -12,15 +12,26 @@
 //!   take from count as leaving too, up to what the delegate may take.
 //!
 //! An error here undoes every instruction before it, so nothing leaves.
+//!
+//! For a wallet with a record, the judge then reads the transaction (`judge`): what left over
+//! the last ten minutes, whether that is more than the wallet has moved before, how much the
+//! record holds, and whether an address new to the wallet gains. If the judge asks and the
+//! owner hasn't confirmed (`begin_confirmed`), the transaction is refused. A transaction that
+//! passes is added to the record.
 
 use anchor_lang::{prelude::*, solana_program::system_program, Discriminator};
 
 use crate::{
-    constants::{INSTRUCTIONS_SYSVAR, NATIVE_MINT, NATIVE_MINT_2022, RULES_SEED},
+    constants::{
+        INSTRUCTIONS_SYSVAR, NATIVE_MINT, NATIVE_MINT_2022, RECORD_TRANSACTIONS, RULES_SEED,
+        SIGNED_LIFE_SECONDS, WINDOW_SECONDS, WINDOW_TOKENS,
+    },
     error::CheckError,
-    events::Checked,
-    marks::{compare, Likeness},
-    state::WalletRules,
+    events::{Checked, Judged},
+    instructions::begin::shown_hash,
+    judge::{history_band, known, most_moved, pack_moved, per_mille, remember, share, Facts},
+    marks::{compare, Likeness, Mark},
+    state::{Before, WalletRecord, WalletRules, WindowToken},
     token,
     txn::Txn,
 };
@@ -43,7 +54,157 @@ pub struct End<'info> {
     /// CHECK: the address is fixed.
     #[account(address = INSTRUCTIONS_SYSVAR)]
     pub instructions: UncheckedAccount<'info>,
+
+    /// Where the wallet's record is, as `begin` was given it.
+    /// CHECK: `begin` worked out the address and made sure this step names the same account
+    /// (its own seeds check, done once). It is read as a record only if this program owns it.
+    #[account(mut)]
+    pub record: UncheckedAccount<'info>,
     // Then the same accounts `begin` was shown.
+}
+
+/// The judge's part of `end`. `tokens`: each token of which some left in this transaction,
+/// with how much and what the wallet held of it before.
+#[allow(clippy::too_many_arguments)]
+fn judge<'info>(
+    record: &mut WalletRecord,
+    contacts: &[Mark],
+    wallet: Pubkey,
+    shown: &[AccountInfo<'info>],
+    now: i64,
+    lamports_before: u64,
+    sol_out: u64,
+    tokens: &[(Pubkey, u64, u64)],
+) -> Result<()> {
+    require!(record.open, CheckError::NotBegun);
+    require!(
+        record.before.len() == shown.len() && record.shown == shown_hash(shown),
+        CheckError::ShownChanged
+    );
+
+    // Who gained: an account holding more SOL or more tokens than when the check began,
+    // counted as the wallet behind it if it is a token account. The wallet itself doesn't count.
+    let mut gainers: Vec<Pubkey> = Vec::new();
+    for (account, before) in shown.iter().zip(record.before.iter()) {
+        let data = account.try_borrow_data()?;
+        let now_tokens = token::read(account.owner, &data);
+        let more_sol = account.lamports() > before.lamports;
+        let more_tokens = match now_tokens {
+            Some(t) if before.amount == Before::NOT_TOKENS => t.amount > 0,
+            Some(t) => t.amount > before.amount,
+            None => false,
+        };
+        if !(more_sol || more_tokens) {
+            continue;
+        }
+        let who = now_tokens.map_or(*account.key, |t| t.owner);
+        if who != wallet && !gainers.contains(&who) {
+            gainers.push(who);
+        }
+    }
+    // A saved contact is known: the rules' authority chose it.
+    let new_gainers = gainers
+        .iter()
+        .filter(|g| !known(record, g, now) && compare(contacts, g) != Likeness::Contact)
+        .count();
+
+    // What left in the last ten minutes, this transaction included. They go on while
+    // outflows come closer together than a signed transaction stays valid.
+    if record.window_start == 0
+        || (now.saturating_sub(record.window_start) >= WINDOW_SECONDS
+            && now.saturating_sub(record.window_last) >= SIGNED_LIFE_SECONDS)
+    {
+        record.window_start = now;
+        record.window_sol_base = lamports_before;
+        record.window_sol_out = 0;
+        record.window_tokens.clear();
+    }
+    if sol_out > 0 || !tokens.is_empty() {
+        record.window_last = now;
+    }
+    record.window_sol_out = record.window_sol_out.saturating_add(sol_out);
+    // A token past what the ten minutes keep counts for this transaction alone.
+    let mut alone: Vec<(u64, u64)> = Vec::new();
+    for (mint, out, held) in tokens {
+        if let Some(w) = record.window_tokens.iter_mut().find(|w| w.mint == *mint) {
+            w.out = w.out.saturating_add(*out);
+        } else if record.window_tokens.len() < WINDOW_TOKENS as usize {
+            record.window_tokens.push(WindowToken {
+                mint: *mint,
+                base: *held,
+                out: *out,
+            });
+        } else {
+            alone.push((*out, *held));
+        }
+    }
+    let shares: Vec<(u64, u64)> = record
+        .window_tokens
+        .iter()
+        .filter(|w| w.out > 0)
+        .map(|w| (w.out, w.base))
+        .chain(alone)
+        .collect();
+    let max_pm = shares
+        .iter()
+        .map(|(o, b)| per_mille(*o, *b))
+        .max()
+        .unwrap_or(0);
+    let emptied = shares.iter().filter(|(o, b)| o >= b).count();
+    let sol = share(
+        record.window_sol_out as u128,
+        record.window_sol_base as u128,
+    );
+    let token_max = share(max_pm as u128, 1000);
+    let (past_sol, past_token, emptied_before) = most_moved(record);
+    let facts = Facts {
+        sol,
+        tokens: shares.len().min(3) as u8,
+        token_max,
+        emptied: emptied.min(2) as u8,
+        more: (sol > past_sol) as u8
+            + 2 * (token_max > past_token || (emptied > 0 && !emptied_before)) as u8,
+        history: history_band(record.count),
+        new: (new_gainers > 0) as u8,
+    };
+    let asks = facts.asks(record.mode);
+    // Before a refusal too: a wallet app trying the transaction out reads why in the logs.
+    emit!(Judged {
+        wallet,
+        facts: [
+            facts.sol,
+            facts.tokens,
+            facts.token_max,
+            facts.emptied,
+            facts.more,
+            facts.history,
+            facts.new
+        ],
+        mode: record.mode,
+        asks,
+        confirmed: record.confirmed,
+        gainers: gainers.len().min(255) as u8,
+        new_gainers: new_gainers.min(255) as u8,
+    });
+    require!(!asks || record.confirmed, CheckError::JudgeAsks);
+
+    // Recorded: what this transaction moved on its own, and who gained.
+    let alone_sol = share(sol_out as u128, lamports_before as u128);
+    let alone_pm = tokens
+        .iter()
+        .map(|(_, o, h)| per_mille(*o, *h))
+        .max()
+        .unwrap_or(0);
+    let alone_emptied = tokens.iter().any(|(_, o, h)| o >= h);
+    let slot = (record.count % RECORD_TRANSACTIONS) as usize;
+    record.moved[slot] = pack_moved(alone_sol, share(alone_pm as u128, 1000), alone_emptied);
+    remember(record, &gainers, now);
+    record.count += 1;
+    record.confirmations += record.confirmed as u64;
+    record.open = false;
+    record.confirmed = false;
+    record.before.clear();
+    Ok(())
 }
 
 pub fn handler(ctx: Context<End>) -> Result<()> {
@@ -121,6 +282,8 @@ pub fn handler(ctx: Context<End>) -> Result<()> {
     // What left each of the wallet's token accounts, added up by token, and the SOL the
     // wallet and those accounts still hold.
     let mut left: Vec<(Pubkey, i128)> = Vec::new();
+    // What the wallet held of each token when the check began, for the judge.
+    let mut held: Vec<(Pubkey, u64)> = Vec::new();
     let mut lamports = ctx.accounts.wallet.lamports();
     // Wrapped SOL moved within a delegate's reach.
     let mut sol_reached = 0u64;
@@ -189,6 +352,10 @@ pub fn handler(ctx: Context<End>) -> Result<()> {
         if wrapped {
             continue;
         }
+        match held.iter_mut().find(|(mint, _)| *mint == before.mint) {
+            Some(entry) => entry.1 = entry.1.saturating_add(before.amount),
+            None => held.push((before.mint, before.amount)),
+        }
         let change = before.amount as i128 - after as i128
             + reach_after.saturating_sub(reach_before) as i128;
         match left.iter_mut().find(|(mint, _)| *mint == before.mint) {
@@ -213,11 +380,14 @@ pub fn handler(ctx: Context<End>) -> Result<()> {
     rules.sol_spent = sol_spent;
 
     let mut tokens_out = 0u8;
+    let mut judged: Vec<(Pubkey, u64, u64)> = Vec::new();
     for (mint, change) in left {
         if change <= 0 {
             continue;
         }
         let amount = u64::try_from(change).map_err(|_| CheckError::Overflow)?;
+        let had = held.iter().find(|(m, _)| *m == mint).map_or(0, |(_, h)| *h);
+        judged.push((mint, amount, had));
         let token = rules
             .tokens
             .iter_mut()
@@ -232,10 +402,25 @@ pub fn handler(ctx: Context<End>) -> Result<()> {
         tokens_out += 1;
     }
 
+    let lamports_before = rules.lamports_before;
     let watched = rules.watched.len() as u8;
     rules.open = false;
     rules.watched.clear();
     rules.passed = rules.passed.saturating_add(1);
+
+    if let Some(mut record) = WalletRecord::load(&ctx.accounts.record)? {
+        judge(
+            &mut record,
+            &rules.contacts,
+            wallet,
+            shown,
+            now,
+            lamports_before,
+            sol_out,
+            &judged,
+        )?;
+        record.save(&ctx.accounts.record)?;
+    }
 
     emit!(Checked {
         wallet,

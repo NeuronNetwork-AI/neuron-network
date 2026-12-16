@@ -10,13 +10,21 @@
 //! the deposit each one keeps, and for wrapped SOL the balance itself. Closing an account
 //! sends all of that wherever the closer says, so only accounts that nobody but the wallet
 //! can close count. SOL moved into one that someone else can close has left.
+//!
+//! For a wallet with a record (the judge), `begin` also writes down the SOL and tokens of every
+//! account it was shown, so `end` can tell who gained, and refuses a transaction signed ahead
+//! of time. `begin_confirmed` is the same step for a transaction the owner confirmed after the
+//! judge asked; the rules' authority signs it too, if that is another key.
 
 use anchor_lang::{prelude::*, solana_program::system_program, Discriminator};
 
 use crate::{
-    constants::{COMPUTE_BUDGET_PROGRAM, INSTRUCTIONS_SYSVAR, MAX_WATCHED, RULES_SEED},
+    constants::{
+        COMPUTE_BUDGET_PROGRAM, INSTRUCTIONS_SYSVAR, MAX_SHOWN, MAX_WATCHED, RECORD_SEED,
+        RULES_SEED,
+    },
     error::CheckError,
-    state::{WalletRules, Watched},
+    state::{Before, WalletRecord, WalletRules, Watched},
     token,
     txn::{Ix, Txn},
 };
@@ -38,6 +46,12 @@ pub struct Begin<'info> {
     /// CHECK: the address is fixed.
     #[account(address = INSTRUCTIONS_SYSVAR)]
     pub instructions: UncheckedAccount<'info>,
+
+    /// Where the wallet's record is, whether or not it keeps one, so a transaction can't
+    /// leave the judge out. If the wallet keeps a record, the judge reads the transaction.
+    /// CHECK: the address is fixed, and it is read as a record only if this program owns it.
+    #[account(mut, seeds = [RECORD_SEED, wallet.key().as_ref()], bump)]
+    pub record: UncheckedAccount<'info>,
     // Then every account the rest of the transaction can change.
 }
 
@@ -45,17 +59,30 @@ pub struct Begin<'info> {
 /// start with. It moves no money.
 const ADVANCE_NONCE: [u8; 4] = [4, 0, 0, 0];
 
-/// Whether `ix` may come before `begin`.
-fn moves_nothing(ix: &Ix) -> bool {
-    ix.calls(&COMPUTE_BUDGET_PROGRAM)
-        || (ix.calls(&system_program::ID) && ix.data == &ADVANCE_NONCE[..])
+fn is_nonce(ix: &Ix) -> bool {
+    ix.calls(&system_program::ID) && ix.data == &ADVANCE_NONCE[..]
 }
 
-pub fn handler(ctx: Context<Begin>) -> Result<()> {
+/// Whether `ix` may come before `begin`.
+fn moves_nothing(ix: &Ix) -> bool {
+    ix.calls(&COMPUTE_BUDGET_PROGRAM) || is_nonce(ix)
+}
+
+/// The shown accounts' keys, hashed, so `end` can tell it was shown the same ones in order.
+pub fn shown_hash(shown: &[AccountInfo]) -> [u8; 32] {
+    let keys: Vec<&[u8]> = shown.iter().map(|a| a.key.as_ref()).collect();
+    solana_sha256_hasher::hashv(&keys).to_bytes()
+}
+
+pub fn handler(ctx: Context<Begin>, confirmed: bool) -> Result<()> {
     let wallet = ctx.accounts.wallet.key();
     let rules_key = ctx.accounts.rules.key();
     require!(!ctx.accounts.rules.open, CheckError::AlreadyBegun);
     let shown = ctx.remaining_accounts;
+    let record_key = ctx.accounts.record.key();
+    let mut record = WalletRecord::load(&ctx.accounts.record)?;
+    let has_record = record.is_some();
+    require!(!confirmed || has_record, CheckError::NoRecord);
 
     {
         let data = ctx.accounts.instructions.try_borrow_data()?;
@@ -66,16 +93,21 @@ pub fn handler(ctx: Context<Begin>) -> Result<()> {
             .ok_or(ProgramError::InvalidAccountData)?;
         // Named by the transaction itself. Called by another program, the instruction that
         // is running would be that program's.
+        let mine = if confirmed {
+            crate::instruction::BeginConfirmed::DISCRIMINATOR
+        } else {
+            crate::instruction::Begin::DISCRIMINATOR
+        };
         require!(
-            here.calls(&crate::ID)
-                && here
-                    .data
-                    .starts_with(crate::instruction::Begin::DISCRIMINATOR),
+            here.calls(&crate::ID) && here.data.starts_with(mine),
             CheckError::NotTopLevel
         );
         for i in 0..me {
             let ix = txn.instruction(i).ok_or(ProgramError::InvalidAccountData)?;
             require!(moves_nothing(&ix), CheckError::NotFirst);
+            // Signed ahead of time, a drainer could send its transactions hours apart, past
+            // the ten minutes the judge adds up and the ten an address takes to be known.
+            require!(!(has_record && is_nonce(&ix)), CheckError::NonceWithRecord);
         }
 
         let last = txn.count() - 1;
@@ -87,7 +119,8 @@ pub fn handler(ctx: Context<Begin>) -> Result<()> {
             end.calls(&crate::ID)
                 && end.data.starts_with(crate::instruction::End::DISCRIMINATOR)
                 && end.account(0) == Some(wallet.as_ref())
-                && end.account(1) == Some(rules_key.as_ref()),
+                && end.account(1) == Some(rules_key.as_ref())
+                && end.account(3) == Some(record_key.as_ref()),
             CheckError::NoEnd
         );
 
@@ -141,9 +174,36 @@ pub fn handler(ctx: Context<Begin>) -> Result<()> {
         });
     }
 
+    let authority = ctx.accounts.rules.authority;
     let rules = &mut ctx.accounts.rules;
     rules.open = true;
     rules.lamports_before = lamports;
     rules.watched = watched;
+
+    if let Some(record) = record.as_mut() {
+        require!(
+            shown.len() <= MAX_SHOWN as usize,
+            CheckError::TooManyAccounts
+        );
+        if confirmed {
+            require!(
+                authority == wallet || shown.iter().any(|a| *a.key == authority && a.is_signer),
+                CheckError::NotAuthority
+            );
+        }
+        let mut before = Vec::with_capacity(shown.len());
+        for account in shown.iter() {
+            let data = account.try_borrow_data()?;
+            before.push(Before {
+                lamports: account.lamports(),
+                amount: token::read(account.owner, &data).map_or(Before::NOT_TOKENS, |t| t.amount),
+            });
+        }
+        record.before = before;
+        record.shown = shown_hash(shown);
+        record.open = true;
+        record.confirmed = confirmed;
+        record.save(&ctx.accounts.record)?;
+    }
     Ok(())
 }

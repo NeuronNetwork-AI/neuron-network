@@ -102,6 +102,176 @@ export type NeuronCheck = {
             "The transaction's own instructions."
           ],
           "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "record",
+          "docs": [
+            "Where the wallet's record is, whether or not it keeps one, so a transaction can't",
+            "leave the judge out. If the wallet keeps a record, the judge reads the transaction."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "beginConfirmed",
+      "docs": [
+        "The first step for a transaction the owner confirmed after the judge asked. The rules'",
+        "authority signs it too, if that is a key other than the wallet's."
+      ],
+      "discriminator": [
+        80,
+        210,
+        141,
+        116,
+        76,
+        220,
+        179,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "wallet",
+          "docs": [
+            "The wallet the transaction spends from."
+          ],
+          "signer": true,
+          "relations": [
+            "rules"
+          ]
+        },
+        {
+          "name": "rules",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  108,
+                  101,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions",
+          "docs": [
+            "The transaction's own instructions."
+          ],
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "record",
+          "docs": [
+            "Where the wallet's record is, whether or not it keeps one, so a transaction can't",
+            "leave the judge out. If the wallet keeps a record, the judge reads the transaction."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "closeRecord",
+      "docs": [
+        "Authority closes the record and gets the rent back. The judge stops."
+      ],
+      "discriminator": [
+        111,
+        192,
+        122,
+        188,
+        38,
+        234,
+        242,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "rules"
+          ]
+        },
+        {
+          "name": "rules"
+        },
+        {
+          "name": "record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "rules.wallet",
+                "account": "walletRules"
+              }
+            ]
+          }
+        },
+        {
+          "name": "recipient",
+          "writable": true
         }
       ],
       "args": []
@@ -193,9 +363,105 @@ export type NeuronCheck = {
             "The transaction's own instructions."
           ],
           "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "record",
+          "docs": [
+            "Where the wallet's record is, as `begin` was given it.",
+            "(its own seeds check, done once). It is read as a record only if this program owns it."
+          ],
+          "writable": true
         }
       ],
       "args": []
+    },
+    {
+      "name": "initRecord",
+      "docs": [
+        "Wallet starts keeping a record of its checked transactions, and the judge reads each",
+        "one (`judge::STRICT` or `judge::FEWER_ASKS`)."
+      ],
+      "discriminator": [
+        222,
+        131,
+        107,
+        128,
+        18,
+        146,
+        125,
+        43
+      ],
+      "accounts": [
+        {
+          "name": "wallet",
+          "signer": true,
+          "relations": [
+            "rules"
+          ]
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the record's rent (the wallet itself, or anyone for it)."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "rules",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  108,
+                  101,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "wallet"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "mode",
+          "type": "u8"
+        }
+      ]
     },
     {
       "name": "initRules",
@@ -381,6 +647,64 @@ export type NeuronCheck = {
       ]
     },
     {
+      "name": "setRecordMode",
+      "docs": [
+        "Authority changes which answers the judge gives."
+      ],
+      "discriminator": [
+        194,
+        115,
+        173,
+        236,
+        131,
+        95,
+        9,
+        143
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "rules"
+          ]
+        },
+        {
+          "name": "rules"
+        },
+        {
+          "name": "record",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  99,
+                  111,
+                  114,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "rules.wallet",
+                "account": "walletRules"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "mode",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "setTokenLimit",
       "docs": [
         "Authority sets how much of a token may leave in a period, or takes the token off the list."
@@ -424,6 +748,19 @@ export type NeuronCheck = {
   ],
   "accounts": [
     {
+      "name": "walletRecord",
+      "discriminator": [
+        146,
+        10,
+        246,
+        18,
+        155,
+        66,
+        81,
+        49
+      ]
+    },
+    {
       "name": "walletRules",
       "discriminator": [
         50,
@@ -449,6 +786,32 @@ export type NeuronCheck = {
         227,
         82,
         102
+      ]
+    },
+    {
+      "name": "judged",
+      "discriminator": [
+        173,
+        105,
+        164,
+        5,
+        122,
+        160,
+        163,
+        232
+      ]
+    },
+    {
+      "name": "recordChanged",
+      "discriminator": [
+        102,
+        255,
+        50,
+        79,
+        141,
+        238,
+        163,
+        118
       ]
     },
     {
@@ -555,9 +918,61 @@ export type NeuronCheck = {
       "code": 6017,
       "name": "overflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6018,
+      "name": "judgeAsks",
+      "msg": "The judge asks the owner to confirm this transaction: half or more of something would leave to an address new to the wallet"
+    },
+    {
+      "code": 6019,
+      "name": "notAuthority",
+      "msg": "Only the rules' authority can confirm a transaction the judge asks about"
+    },
+    {
+      "code": 6020,
+      "name": "noRecord",
+      "msg": "A transaction can only be confirmed for a wallet with a record"
+    },
+    {
+      "code": 6021,
+      "name": "shownChanged",
+      "msg": "The check's closing step was shown other accounts than its first step"
+    },
+    {
+      "code": 6022,
+      "name": "nonceWithRecord",
+      "msg": "A wallet with a record can't sign transactions ahead of time (durable nonce): they could be sent hours apart"
+    },
+    {
+      "code": 6023,
+      "name": "invalidMode",
+      "msg": "Unknown judge mode"
     }
   ],
   "types": [
+    {
+      "name": "before",
+      "docs": [
+        "One account the transaction showed the check, as it was when the check began."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "lamports",
+            "type": "u64"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Its tokens, or `NOT_TOKENS` if it wasn't a token account."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
     {
       "name": "checked",
       "docs": [
@@ -602,6 +1017,76 @@ export type NeuronCheck = {
       }
     },
     {
+      "name": "judged",
+      "docs": [
+        "The judge read a transaction (emitted before a refusal too, so a wallet app trying it out",
+        "can show why)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "facts",
+            "docs": [
+              "sol, tokens, token_max, emptied, more, history, new (see `judge::Facts`)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                7
+              ]
+            }
+          },
+          {
+            "name": "mode",
+            "type": "u8"
+          },
+          {
+            "name": "asks",
+            "type": "bool"
+          },
+          {
+            "name": "confirmed",
+            "type": "bool"
+          },
+          {
+            "name": "gainers",
+            "docs": [
+              "Addresses that gained, and how many of them were new to the wallet."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "newGainers",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recordChanged",
+      "docs": [
+        "A wallet's record was made or its mode changed."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "mode",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "rulesChanged",
       "docs": [
         "A wallet's rules were made or changed."
@@ -637,6 +1122,35 @@ export type NeuronCheck = {
       }
     },
     {
+      "name": "seen",
+      "docs": [
+        "An address that gained something in one of the wallet's transactions."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "address",
+            "type": "pubkey"
+          },
+          {
+            "name": "first",
+            "docs": [
+              "When it first gained, counting from its first time back in the last 50 transactions."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "last",
+            "docs": [
+              "The number of the last recorded transaction it gained in."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "tokenLimit",
       "docs": [
         "How much of one token may leave the wallet in a period."
@@ -658,6 +1172,137 @@ export type NeuronCheck = {
           {
             "name": "spent",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "walletRecord",
+      "docs": [
+        "What the check remembers of a wallet's own transactions, for the judge (see `judge`):",
+        "who gained in them, how much each moved, and what left in the last ten minutes. Only",
+        "transactions that passed the check are recorded."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "wallet",
+            "type": "pubkey"
+          },
+          {
+            "name": "mode",
+            "docs": [
+              "Which answers apply: `judge::STRICT` or `judge::FEWER_ASKS`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "open",
+            "docs": [
+              "True from `begin` to `end`."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "confirmed",
+            "docs": [
+              "The owner confirmed this transaction (`begin_confirmed`)."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "shown",
+            "docs": [
+              "The accounts shown to `begin`, hashed, so `end` reads the same ones."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "before"
+                }
+              }
+            }
+          },
+          {
+            "name": "count",
+            "docs": [
+              "Transactions recorded."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "moved",
+            "docs": [
+              "For each of the last 50: the SOL share's band (bits 0-2), the largest token share's",
+              "band (bits 3-5), a token emptied (bit 6), and bit 7 set once used."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                50
+              ]
+            }
+          },
+          {
+            "name": "seen",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "seen"
+                }
+              }
+            }
+          },
+          {
+            "name": "windowStart",
+            "docs": [
+              "The last ten minutes: when they began, when something last left, the SOL then, what",
+              "has left since."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "windowLast",
+            "type": "i64"
+          },
+          {
+            "name": "windowSolBase",
+            "type": "u64"
+          },
+          {
+            "name": "windowSolOut",
+            "type": "u64"
+          },
+          {
+            "name": "windowTokens",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "windowToken"
+                }
+              }
+            }
+          },
+          {
+            "name": "confirmations",
+            "docs": [
+              "Transactions the owner confirmed after the judge asked."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -805,6 +1450,32 @@ export type NeuronCheck = {
               "Who else could close the account (the default key: nobody)."
             ],
             "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "windowToken",
+      "docs": [
+        "One token that left the wallet in the last ten minutes."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "base",
+            "docs": [
+              "What the wallet held of it before the first transaction it left in."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "out",
+            "type": "u64"
           }
         ]
       }

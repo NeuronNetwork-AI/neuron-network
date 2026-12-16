@@ -1,7 +1,9 @@
 use anchor_lang::prelude::*;
 
 use crate::{
-    constants::{MAX_CONTACTS, MAX_TOKENS, MAX_WATCHED},
+    constants::{
+        MAX_CONTACTS, MAX_SHOWN, MAX_TOKENS, MAX_WATCHED, RECORD_ADDRESSES, WINDOW_TOKENS,
+    },
     marks::MARK_LEN,
 };
 
@@ -55,6 +57,91 @@ pub struct WalletRules {
     /// Transactions that have passed the check.
     pub passed: u64,
     pub bump: u8,
+}
+
+/// An address that gained something in one of the wallet's transactions.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub address: Pubkey,
+    /// When it first gained, counting from its first time back in the last 50 transactions.
+    pub first: i64,
+    /// The number of the last recorded transaction it gained in.
+    pub last: u64,
+}
+
+/// One account the transaction showed the check, as it was when the check began.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Before {
+    pub lamports: u64,
+    /// Its tokens, or `NOT_TOKENS` if it wasn't a token account.
+    pub amount: u64,
+}
+
+impl Before {
+    pub const NOT_TOKENS: u64 = u64::MAX;
+}
+
+/// One token that left the wallet in the last ten minutes.
+#[derive(AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowToken {
+    pub mint: Pubkey,
+    /// What the wallet held of it before the first transaction it left in.
+    pub base: u64,
+    pub out: u64,
+}
+
+/// What the check remembers of a wallet's own transactions, for the judge (see `judge`):
+/// who gained in them, how much each moved, and what left in the last ten minutes. Only
+/// transactions that passed the check are recorded.
+#[account]
+#[derive(InitSpace)]
+pub struct WalletRecord {
+    pub wallet: Pubkey,
+    /// Which answers apply: `judge::STRICT` or `judge::FEWER_ASKS`.
+    pub mode: u8,
+    /// True from `begin` to `end`.
+    pub open: bool,
+    /// The owner confirmed this transaction (`begin_confirmed`).
+    pub confirmed: bool,
+    /// The accounts shown to `begin`, hashed, so `end` reads the same ones.
+    pub shown: [u8; 32],
+    #[max_len(MAX_SHOWN)]
+    pub before: Vec<Before>,
+    /// Transactions recorded.
+    pub count: u64,
+    /// For each of the last 50: the SOL share's band (bits 0-2), the largest token share's
+    /// band (bits 3-5), a token emptied (bit 6), and bit 7 set once used.
+    pub moved: [u8; 50],
+    #[max_len(RECORD_ADDRESSES)]
+    pub seen: Vec<Seen>,
+    /// The last ten minutes: when they began, when something last left, the SOL then, what
+    /// has left since.
+    pub window_start: i64,
+    pub window_last: i64,
+    pub window_sol_base: u64,
+    pub window_sol_out: u64,
+    #[max_len(WINDOW_TOKENS)]
+    pub window_tokens: Vec<WindowToken>,
+    /// Transactions the owner confirmed after the judge asked.
+    pub confirmations: u64,
+    pub bump: u8,
+}
+
+impl WalletRecord {
+    /// The wallet's record, if it keeps one: the account at the record's address, read only
+    /// if this program owns it (only `init_record` makes one there).
+    pub fn load(info: &AccountInfo) -> Result<Option<WalletRecord>> {
+        if info.owner != &crate::ID {
+            return Ok(None);
+        }
+        let data = info.try_borrow_data()?;
+        Ok(Some(WalletRecord::try_deserialize(&mut &data[..])?))
+    }
+
+    pub fn save(&self, info: &AccountInfo) -> Result<()> {
+        let mut data = info.try_borrow_mut_data()?;
+        self.try_serialize(&mut &mut data[..])
+    }
 }
 
 impl WalletRules {

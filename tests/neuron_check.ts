@@ -35,7 +35,13 @@ import {
 } from "@solana/web3.js";
 import { expect } from "chai";
 import { NeuronCheck } from "../target/types/neuron_check";
-import { checkedAccounts, priorityFee, rulesPda, withCheck } from "../sdk/src";
+import {
+  checkedAccounts,
+  priorityFee,
+  recordPda,
+  rulesPda,
+  withCheck,
+} from "../sdk/src";
 import { confirmedProvider, expectError } from "./helpers";
 
 const usd = (n: number) => Math.round(n * 1_000_000);
@@ -1258,6 +1264,7 @@ describe("neuron_check: a wallet's rules on its own transactions", () => {
       const accounts = {
         wallet: w.wallet.publicKey,
         rules,
+        record: recordPda(w.wallet.publicKey, program.programId),
         instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
       };
       const all = checkedAccounts(w.wallet.publicKey, rules, [pay]);

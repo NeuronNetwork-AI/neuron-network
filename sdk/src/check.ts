@@ -5,6 +5,11 @@
  * first, `end` last. `withCheck` does that for a list of instructions. Both steps are shown
  * every account the instructions in between can change, which is how the program knows
  * which of the wallet's token accounts to watch and which addresses could be paid.
+ *
+ * A wallet with a record (`init_record`) is also read by the check's judge, which refuses a
+ * transaction it asks about (`JudgeAsks`) until the owner confirms: `withCheck(..., {
+ * confirmed: true })` sends it with `begin_confirmed`, and the rules' authority signs too when
+ * that is a key other than the wallet's.
  */
 import { Program } from "@coral-xyz/anchor";
 import {
@@ -16,17 +21,18 @@ import {
   TransactionInstruction,
 } from "@solana/web3.js";
 import type { NeuronCheck } from "../idl/neuron_check";
-import { rulesPda } from "./accounts";
+import { recordPda, rulesPda } from "./accounts";
 
 /**
  * Compute to add when a transaction sets its own limit, for a check that is shown
- * `accounts` accounts. Measured on a wallet with 32 contacts, the two steps together use
- * about 20,000 units plus 4,100 for each account, or 6,800 for each token account that
- * belongs to someone else; this leaves room on top. Without a limit of its own a
- * transaction gets 200,000 units for each instruction, the check's two included.
+ * `accounts` accounts, with or without a record for the judge. Measured on a wallet with 32
+ * contacts (scripts/check-cost.ts), the two steps together use about 24,000 units for one SOL
+ * payment and 106,000 for twelve token payments, and with a full record 54,000 and 187,000;
+ * this leaves room on top. Without a limit of its own a transaction gets 200,000 units for
+ * each instruction, the check's two included.
  */
-export const checkComputeUnits = (accounts: number) =>
-  30_000 + 8_000 * accounts;
+export const checkComputeUnits = (accounts: number, record = false) =>
+  30_000 + 8_000 * accounts + (record ? 60_000 + 3_000 * accounts : 0);
 const MAX_COMPUTE_UNITS = 1_400_000;
 
 // ComputeBudget's SetComputeUnitLimit: one byte (2), then the units.
@@ -109,9 +115,24 @@ export async function withCheck(
   program: Program<NeuronCheck>,
   wallet: PublicKey,
   instructions: TransactionInstruction[],
-  opts: { maxPriorityFee?: bigint | number } = {}
+  opts: {
+    maxPriorityFee?: bigint | number;
+    /** Whether the wallet keeps a record for the judge. Looked up when not given. */
+    record?: boolean;
+    /** The owner confirmed after the judge asked. */
+    confirmed?: boolean;
+    /** The rules' authority, when it is another key: it signs a confirmed transaction too. */
+    authority?: PublicKey;
+  } = {}
 ): Promise<TransactionInstruction[]> {
   const rules = rulesPda(wallet, program.programId);
+  const record = recordPda(wallet, program.programId);
+  const hasRecord =
+    opts.record ??
+    (await program.provider.connection.getAccountInfo(record)) !== null;
+  if (opts.confirmed && !hasRecord) {
+    throw new Error("only a wallet with a record has a judge to confirm past");
+  }
   let lead = 0;
   while (lead < instructions.length && movesNothing(instructions[lead])) lead++;
   const body = instructions.slice(lead);
@@ -120,7 +141,25 @@ export async function withCheck(
       "a wallet's rules can't change inside a checked transaction"
     );
   }
+  if (
+    hasRecord &&
+    instructions
+      .slice(0, lead)
+      .some((ix) => ix.programId.equals(SystemProgram.programId))
+  ) {
+    throw new Error(
+      "a wallet with a record can't sign transactions ahead of time (durable nonce)"
+    );
+  }
   const shown = checkedAccounts(wallet, rules, body);
+  // The authority signs a confirmed transaction. Both steps are shown the same accounts.
+  if (
+    opts.confirmed &&
+    opts.authority &&
+    !opts.authority.equals(wallet)
+  ) {
+    shown.push({ pubkey: opts.authority, isSigner: true, isWritable: false });
+  }
   // A transaction that set its own compute limit needs room for the check too.
   const head = instructions.slice(0, lead).map((ix) => {
     if (
@@ -130,15 +169,25 @@ export async function withCheck(
       return ix;
     }
     const units =
-      Buffer.from(ix.data).readUInt32LE(1) + checkComputeUnits(shown.length);
+      Buffer.from(ix.data).readUInt32LE(1) +
+      checkComputeUnits(shown.length, hasRecord);
     return ComputeBudgetProgram.setComputeUnitLimit({
       units: Math.min(units, MAX_COMPUTE_UNITS),
     });
   });
 
-  const accounts = { wallet, rules, instructions: SYSVAR_INSTRUCTIONS_PUBKEY };
-  const begin = await program.methods
-    .begin()
+  const accounts = {
+    wallet,
+    rules,
+    instructions: SYSVAR_INSTRUCTIONS_PUBKEY,
+    // Always the record's address, whether or not the wallet keeps one: the program reads it
+    // as a record only if one is there, so a transaction can't leave the judge out.
+    record,
+  };
+  const begin = await (opts.confirmed
+    ? program.methods.beginConfirmed()
+    : program.methods.begin()
+  )
     .accountsStrict(accounts)
     .remainingAccounts(shown)
     .instruction();

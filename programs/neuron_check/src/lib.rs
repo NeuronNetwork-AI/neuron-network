@@ -15,6 +15,7 @@ pub mod constants;
 pub mod error;
 pub mod events;
 pub mod instructions;
+pub mod judge;
 pub mod marks;
 pub mod state;
 pub mod token;
@@ -81,9 +82,31 @@ pub mod neuron_check {
         rules::close_handler(ctx)
     }
 
+    /// Wallet starts keeping a record of its checked transactions, and the judge reads each
+    /// one (`judge::STRICT` or `judge::FEWER_ASKS`).
+    pub fn init_record(ctx: Context<InitRecord>, mode: u8) -> Result<()> {
+        record::init_handler(ctx, mode)
+    }
+
+    /// Authority changes which answers the judge gives.
+    pub fn set_record_mode(ctx: Context<ChangeRecord>, mode: u8) -> Result<()> {
+        record::set_mode_handler(ctx, mode)
+    }
+
+    /// Authority closes the record and gets the rent back. The judge stops.
+    pub fn close_record(ctx: Context<CloseRecord>) -> Result<()> {
+        record::close_handler(ctx)
+    }
+
     /// The check's first step, before everything else in the transaction.
     pub fn begin(ctx: Context<Begin>) -> Result<()> {
-        begin::handler(ctx)
+        begin::handler(ctx, false)
+    }
+
+    /// The first step for a transaction the owner confirmed after the judge asked. The rules'
+    /// authority signs it too, if that is a key other than the wallet's.
+    pub fn begin_confirmed(ctx: Context<Begin>) -> Result<()> {
+        begin::handler(ctx, true)
     }
 
     /// The check's last step. It fails, and the transaction with it, if a rule was broken.

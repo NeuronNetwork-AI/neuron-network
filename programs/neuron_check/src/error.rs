@@ -38,4 +38,16 @@ pub enum CheckError {
     InvalidPeriod,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("The judge asks the owner to confirm this transaction: half or more of something would leave to an address new to the wallet")]
+    JudgeAsks,
+    #[msg("Only the rules' authority can confirm a transaction the judge asks about")]
+    NotAuthority,
+    #[msg("A transaction can only be confirmed for a wallet with a record")]
+    NoRecord,
+    #[msg("The check's closing step was shown other accounts than its first step")]
+    ShownChanged,
+    #[msg("A wallet with a record can't sign transactions ahead of time (durable nonce): they could be sent hours apart")]
+    NonceWithRecord,
+    #[msg("Unknown judge mode")]
+    InvalidMode,
 }

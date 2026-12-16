@@ -133,6 +133,7 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 | Allowance | A spending vault with an owner's rules for an AI assistant. It refuses an address made to look like one of the owner's payees | **Live on devnet** since 2026-12-07 | [neuron_allowance](programs/neuron_allowance/README.md) |
 | Spend judge | A small model of our own that reads an assistant's payment request and answers approve, ask or block | On devnet, stored and locked. The allowance program there acts on its answer | [llm/judge](llm/judge/README.md) |
 | The check | Rules an ordinary wallet saves about its own transactions, such as a weekly limit and who its contacts are. The money stays in the wallet | **Live on devnet** since 2026-12-08. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md), [sdk/src/check.ts](sdk/src/check.ts) |
+| The check's judge | Asks the owner before half or more of a wallet's SOL or of a token goes to an address the wallet hasn't dealt with. Built from real drains on Solana mainnet | Built. Local validator only | [neuron_check](programs/neuron_check/README.md#the-judge), [llm/judge/transfers](llm/judge/transfers/README.md) |
 | Receipts | A record of what an assistant did that can be proven later | Built. Local validator only | [neuron_receipts](programs/neuron_receipts/README.md) |
 
 ### Not yet
@@ -196,14 +197,14 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 <!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->
 | Suite | Where | Tests | Run it with | In the push checks |
 |---|---|---|---|---|
-| Solana programs and the agent plugin, on a local validator | `tests/` | 124 | `anchor test` | No |
-| Solana programs, unit tests | `programs/` | 48 | `cargo test` | No |
+| Solana programs and the agent plugin, on a local validator | `tests/` | 137 | `anchor test` | No |
+| Solana programs, unit tests | `programs/` | 56 | `cargo test` | No |
 | The rollup's sequencer | `rollup/sequencer/` | 116 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 89 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The terminal's driver | `llm/*.test.cjs` | 123 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **558** | | |
+| **All** | | **579** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, and on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2. The counts come from the code (`npm run readme:tests`).

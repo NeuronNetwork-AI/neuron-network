@@ -6,7 +6,7 @@ A wallet app puts the check around a transaction before the owner signs it. If t
 
 This is the lighter of two kinds of protection. The other is [neuron_allowance](../neuron_allowance/README.md), a vault that holds the money itself and can't be gone around. The check protects a wallet from being tricked into signing. It does not protect a wallet whose key has been stolen (see [What it doesn't stop](#what-it-doesnt-stop)).
 
-**Status.** On Solana's test network (devnet) since 2026-12-08, with a [demo of two wallets](#on-devnet) there. Not on mainnet, and no wallet app adds it yet.
+**Status.** On Solana's test network (devnet) since 2026-12-08, with a [demo of two wallets](#on-devnet) there. Not on mainnet, and no wallet app adds it yet. [The judge](#the-judge) is built and tested on a local chain only. Devnet runs the version without it.
 
 ## How it works
 
@@ -57,15 +57,45 @@ Lookalikes use the same marks as the allowance's payee list: the first four and 
 - **Fees added up over many transactions.** Each transaction's priority fee is capped by `withCheck`, but fees aren't recorded against the limit: a refused transaction records nothing, and Solana has already taken its fee.
 - **Things it doesn't watch.** Stake accounts, positions held inside other programs, compressed NFTs and Token-2022 confidential balances.
 - **A token's own powers.** A Token-2022 mint with a permanent delegate can move its tokens with no transaction from the wallet at all.
-- **Payments inside the limits to a stranger.** A stranger's address is allowed. There is no list of known bad addresses yet, and the [Spend judge](../../llm/judge/README.md) isn't asked yet.
+- **Payments inside the limits to a stranger.** A stranger's address is allowed. There is no list of known bad addresses. A wallet with a record has [the judge](#the-judge) ask about half or more of its SOL or of a token going to an address new to it, and nothing smaller.
+
+## The judge
+
+A wallet can also keep a record (`init_record`). Then the check asks one more question about each transaction: does it send half or more of the wallet's SOL, or of one of its tokens, to an address the wallet hasn't dealt with before? If it does, the transaction is refused (`JudgeAsks`) until the owner confirms it. A wallet app tries the transaction out first, reads the judge's answer in the logs, and asks the owner before anything is sent.
+
+This is for the drain the limits let through: a wallet whose limits are generous, or a token whose limit is high. It reads only facts a drainer can't change. The evidence is in [the transfer judge's README](../../llm/judge/transfers/README.md), from real drains and ordinary transactions on Solana mainnet.
+
+**What the record keeps.** Who gained in each of the wallet's last 50 checked transactions (up to 64 addresses, the least recently seen dropped first), how much each transaction moved as a share of what the wallet held, and what has left in the last ten minutes. Only transactions that passed are recorded.
+
+**Known and new.** An address is known if it gained in one of those 50 transactions at least ten minutes ago, or if it is a saved contact. A token account counts as the wallet that owns it. The ten minutes are there because a drainer can put a small payment to itself first, in the same batch of transactions, to look known.
+
+**Ten minutes added up.** What leaves is added up over ten minutes, as a share of what the wallet held when they began. So a drain split into smaller transactions counts as one. The ten minutes go on while outflows come less than 150 seconds apart (longer than a signed transaction stays valid), so transactions signed together can't land on both sides of a new ten minutes.
+
+**The seven facts** it reads, each as a band: the share of SOL that left, how many tokens some left of, the largest share of one token, how many tokens were emptied, whether that is more than in any of the last 50 transactions, how many transactions the record holds, and whether a new address gains. The `Judged` event carries them, with the answer, in every judged transaction, refused ones too.
+
+**Two sets of answers**, chosen per wallet by the rules' authority (`set_record_mode`):
+
+| | Drains asked about, as sent | Drains stopped, against a drainer who knows the answers | Ordinary transactions asked about, 2024 wallets | Ordinary, recent wallets |
+|---|---|---|---|---|
+| Strict (the default): half or more of something to a new address | 96.5% | 100% | 8.5% to 13.6% | 25.4% to 40.1% |
+| Fewer asks: the transfer judge's answers for all 13,824 inputs | 98.2% | 30.8% | 4.2% to 11.0% | 13.2% to 24.8% |
+
+The answers are public, so the second column is what counts. A drainer who reads the strict answers still can't get half of anything to a new address without the owner being asked. Against the judge's table, a drainer who splits the drain per asset, takes 50-90% instead of everything, or leaves one unit of a token behind gets 69% of drains through. The ordinary figures run from each transaction alone to every outflow of the last ten minutes added up. The recent wallets are asked more because they buy and sell new tokens through pools new to them: selling all of a token through a new pool looks the same as a drain. The check doesn't know prices, so it can't tell the two apart.
+
+**Confirming.** The confirmed transaction starts with `begin_confirmed` in place of `begin` (`withCheck(..., { confirmed: true })`). When the rules' authority is a second key, that key signs too (`NotAuthority` otherwise), so someone holding only the wallet's key can't confirm past the judge.
+
+**It can't be left out.** Both steps always take the record's address, whether or not the wallet keeps one, and `begin` works it out from the wallet. If a record is there, it is read. A wallet with a record can't sign transactions ahead of time (`NonceWithRecord`): with a durable nonce a drainer could send them hours apart, past the ten minutes. The two steps must be shown the same accounts in the same order (`ShownChanged`), because gains are read against what `begin` wrote down.
+
+**What it doesn't stop.** A drainer taking less than half at a time: that is the limits' job. Value parked on the drainer's behalf in a program the wallet already uses (no such drain is in the data). And a new record knows no one but the saved contacts, so at first it asks about every payment of half or more to anyone else.
 
 ## Accounts
 
 | Account | Seeds | Purpose |
 |---|---|---|
 | `WalletRules` | `["rules", wallet]` | The limits, what has been spent this period, the contacts' marks, and what one transaction looked like when its check began. 2,758 bytes |
+| `WalletRecord` | `["record", wallet]` | For [the judge](#the-judge): which answers apply, who gained in the last 50 transactions, how much each moved, the last ten minutes, and what the accounts shown held when the check began. 5,050 bytes |
 
-The deposit for a rules account is about 0.02 SOL at Solana's standard rate, and `close_rules` gives it back.
+The deposit for a rules account is about 0.02 SOL at Solana's standard rate, and `close_rules` gives it back. A record's is about 0.036 SOL, and `close_record` gives it back.
 
 ## Instructions
 
@@ -76,22 +106,33 @@ The deposit for a rules account is about 0.02 SOL at Solana's standard rate, and
 | `set_token_limit(mint, limit)` | authority | `None` removes the limit, and the token can no longer leave. At most 8 tokens. |
 | `add_contact(address)` / `remove_contact(address)` | authority | At most 32. |
 | `set_authority(key)` / `close_rules` | authority | |
-| `begin` | wallet | First step. Takes every account the rest of the transaction can change as extra accounts. At most 12 of them can be the wallet's token accounts. |
-| `end` | none | Last step, with the same extra accounts. |
+| `init_record(mode)` | wallet (+ payer for the deposit) | Starts the judge. `mode`: 0 strict, 1 fewer asks. |
+| `set_record_mode(mode)` / `close_record` | authority | So the wallet's key alone can't make the judge ask less. |
+| `begin` | wallet | First step. Takes the record's address, then every account the rest of the transaction can change as extra accounts. At most 12 of them can be the wallet's token accounts, and with a record at most 64 in all. |
+| `begin_confirmed` | wallet (+ authority, if another key) | `begin` for a transaction the owner confirmed after the judge asked. |
+| `end` | none | Last step, with the same accounts. |
 
 ## Cost
 
-Measured on a local validator, both steps together, to the nearest hundred:
+Measured on a local validator with `scripts/check-cost.ts`, both steps together, to the nearest hundred:
 
 | Transaction | No contacts | 1 contact | 32 contacts |
 |---|---|---|---|
-| One SOL payment | 11,500 | 13,800 | 20,200 |
-| One token payment | 13,800 | 20,500 | 28,000 |
-| Twelve token payments to twelve addresses | 29,200 | 82,300 | 102,100 |
+| One SOL payment | 13,700 | 16,000 | 23,900 |
+| One token payment | 16,500 | 23,200 | 32,200 |
+| Twelve token payments to twelve addresses | 31,400 | 84,600 | 105,800 |
 
-These are compute units, with the regular build. A transaction's base fee doesn't depend on them, so the check adds nothing to it. `withCheck` raises a transaction's own compute limit by 30,000 units plus 8,000 for each account shown.
+With a record, empty and then full (64 addresses):
 
-The newer-format build, the one devnet takes, uses less. The test that sends twelve payments from a wallet with 32 contacts used about 158,000 units in all with the regular build and about 99,000 with the newer one.
+| Transaction | No contacts | 1 contact | 32 contacts |
+|---|---|---|---|
+| One SOL payment | 18,200 / 45,900 | 22,600 / 47,200 | 29,300 / 53,900 |
+| One token payment | 22,800 / 49,900 | 31,500 / 55,600 | 39,300 / 63,400 |
+| Twelve token payments to twelve addresses | 47,400 / 89,600 | 124,700 / 163,800 | 147,700 / 186,900 |
+
+These are compute units, with the regular build. A transaction's base fee doesn't depend on them, so the check adds nothing to it. `withCheck` raises a transaction's own compute limit by 30,000 units plus 8,000 for each account shown, and with a record by 60,000 plus 3,000 for each account more. `begin` works out the record's address from the wallet, which takes 1,500 units a try and a different number of tries for each wallet, so the same transaction from two wallets can differ by a few thousand units. Without a record that costs about 2,000 units more than before the judge was added.
+
+The newer-format build, the one devnet takes, uses less. Before the judge was added, the test that sends twelve payments from a wallet with 32 contacts used about 158,000 units in all with the regular build and about 99,000 with the newer one.
 
 ## Decisions worth knowing
 
@@ -103,6 +144,8 @@ The newer-format build, the one devnet takes, uses less. The test that sends twe
 6. **A lookalike is refused even inside the limits.** A payment to the contact itself or to a stranger goes through.
 7. **Periods stay aligned.** A weekly limit always resets on the same weekday, even after idle weeks.
 8. **A separate program from the vault.** `neuron_allowance` holds money. This program holds none, so it can change without touching the one that does.
+9. **The judge's answers are a fixed table, and strict is the default.** Anyone can read them on chain, so they have to hold against a drainer who has. The strict answers do; the trained judge's table asks less often and doesn't (see [The judge](#the-judge)).
+10. **The judge reads only what a drainer can't choose.** Which programs a transaction calls, who pays the fee and how many recipients it has are all the drainer's to set, and a judge that read them was fooled by changing one ([the evidence](../../llm/judge/transfers/README.md#the-judge-and-what-the-test-found)).
 
 ## On devnet
 
@@ -126,8 +169,10 @@ The build for devnet is the newer program format, made as [neuron_allowance's RE
 
 ## Tests and the demo
 
-- `cargo test -p neuron_check --lib`: addresses written as wallets show them (compared with Solana's own on 2,000 keys), the marks, reading token accounts and the instructions sysvar, and periods.
+- `cargo test -p neuron_check --lib`: addresses written as wallets show them (compared with Solana's own on 2,000 keys), the marks, reading token accounts and the instructions sysvar, periods, and the judge's bands, answers and record.
 - `tests/neuron_check.ts` (22 tests) on a local validator: what goes through, what is refused, and that the frame can't be bent. One test sends the same drainer's transaction from two wallets and only the one without the check is emptied. It covers Token-2022 accounts, wrapped SOL and transactions that name accounts through a lookup table.
+- `tests/neuron_check_judge.ts` (13 tests, and one more that waits ten minutes, run with `NEURON_CHECK_SLOW=1`): what the judge lets through and asks about, confirming, both sets of answers, a drain split in two, and that the judge can't be left out.
+- `npx ts-node scripts/check-cost.ts` measures the compute in [Cost](#cost).
 - `npx ts-node scripts/check-demo.ts` asks two wallets that hold the same money to sign the same five transactions, one of them with the check.
 
 Not tested on chain: another program calling `begin` or `end` (`NotTopLevel`), or changing the rules from inside a checked transaction. The code refuses both, and a test of either needs a helper program this repo doesn't have.
