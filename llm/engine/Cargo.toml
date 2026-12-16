@@ -1,0 +1,14 @@
+[package]
+name = "neuron-llm-engine"
+version = "0.1.0"
+description = "The model lane's engine: whole replies for many sessions at once, with the integer maths of neuron-llm-core"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+neuron-llm-core = { path = "../core" }
+rayon = "1"
+
+[dev-dependencies]
+neuron-llm-core = { path = "../core", features = ["host"] }

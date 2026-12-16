@@ -110,6 +110,7 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
+| The model lane's engine | Writes a whole reply in one call, for many conversations at once, on every core of the processor. Every session byte matches the chain's one-step path on all seven scored models. Qwen3-4B reads a question of 1,827 tokens in about 20 seconds, against 760 on the local chain | Built. Milestone 1 of [the model lane](docs/model-lane.md). Not used by any chain yet | [llm/engine](llm/engine/README.md) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
 | Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists who has reported | Built. Tried on one computer against a local chain. The live chain doesn't serve operators yet | [rollup/](rollup/README.md#following-a-chain), [llm/operators.cjs](llm/operators.cjs), [site/operators](site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
@@ -180,7 +181,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 
 | Folder | What's in it |
 |---|---|
-| [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
+| [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the engine that writes whole replies on every core (`engine/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
 | [rollup/](rollup/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`), and the programs in its first block, including `neuron_llm` |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [sdk/](sdk/README.md) | TypeScript clients for those programs |
@@ -201,9 +202,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's sequencer | `rollup/sequencer/` | 116 (7 only run when asked for) | `npm run rollup:test` | No |
 | The rollup's node | `rollup/node/` | 89 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
+| The model lane's engine | `llm/engine/` | 7 | `npm run llm:test` | No |
 | The terminal's driver | `llm/*.test.cjs` | 123 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **558** | | |
+| **All** | | **565** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, and on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2. The counts come from the code (`npm run readme:tests`).
