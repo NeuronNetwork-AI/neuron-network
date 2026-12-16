@@ -525,6 +525,17 @@ gives it is when it was posted.
   is. On a test network the history isn't kept the way the main network's is.
 - **To stop.** Unset `STORY_PAGES` and deploy. The pages already on Solana stay.
 
+## The model lane
+
+Not on the service. `MODEL_LANE=1` (or `--lane`) starts the chat model's chain with the model lane,
+and the story and readers' terminals become lane conversations (`llm/lane.cjs`;
+[llm/README.md](../../llm/README.md#agent-terminal)). Only a new chain can have it, so on a kept
+chain it starts a new one, and the story starts a new chapter on it; with `SETTLEMENT_RPC_URL`
+set it refuses instead, since a new chain needs registering on Solana. The node then needs the
+memory to hold the model twice over (its accounts and the engine's copy), and the engine's work
+is part of every block. What happens to the live story is decision 3 in
+[docs/model-lane.md](../../docs/model-lane.md), and where such a node runs is decision 4.
+
 ## Operators
 
 Set `OPERATORS=1` on the service and anyone can run a copy of the chain that follows this one

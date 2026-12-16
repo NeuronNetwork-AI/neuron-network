@@ -45,6 +45,7 @@ const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
+const { LaneSession } = require("./lane.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -965,6 +966,16 @@ const CHAT_ROOM = 220; // positions kept free for the next turn; less starts a n
 // them; nothing more is computed for it.
 const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 
+// The model lane (--lane, MODEL_LANE=1; rollup/README.md, "The model lane"): the chat model's
+// chain has the lane, and the story and readers' terminals are lane conversations (lane.cjs).
+// A turn is then one transaction, an Ask, and the node's engine writes the reply into a later
+// block instead of hundreds of Steps. Only a new chain can have the lane: a kept chain without
+// it is started again, and one with it is only carried on by runs with --lane. LANE_GPU=1 runs
+// the engine on the graphics card (a neuron-node built with --features gpu).
+const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
+if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
+const Session = LANE ? LaneSession : StorySession;
+
 /** A rollup chain with the model placed in its first block, already locked: a fresh one, or
  *  with KEEP_CHAIN the one in TERMINAL_WORK, carrying on. */
 async function bootChatChain(info) {
@@ -980,8 +991,10 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1" } : null,
   });
-  const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024 });
+  // On the lane a turn waits on one transaction, so its landing is looked for often.
+  const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
   const keys = await bootKeys(node, llm, work, [...CAST.map((c) => c.id), NARRATOR.id]);
   return { node, llm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
 }
@@ -1064,7 +1077,7 @@ async function bootKeys(node, llm, work, voiceIds) {
  *  short is finished first (a session can't be rewound mid-answer). Null if it's gone, or
  *  doesn't start with `systemIds` (the cast changed): a new one is made then. */
 async function reattachStory(chain, address, systemIds) {
-  const story = await StorySession.attach(chain.llm, chain.model, new PublicKey(address));
+  const story = await Session.attach(chain.llm, chain.model, new PublicKey(address));
   let st;
   try {
     st = await story.read();
@@ -1418,7 +1431,7 @@ async function runChat() {
   // shorter context than the story's (chats.cjs LIMITS.maxSeq), and follow it when it restarts.
   let chats = null;
   if (READER_TERMINAL) {
-    const backend = chainBackend({ chain: () => chain, info: chatInfo(MODEL, { maxSeq: CHAT_LIMITS.maxSeq }), enc, file: READER_SESSIONS });
+    const backend = chainBackend({ chain: () => chain, info: chatInfo(MODEL, { maxSeq: CHAT_LIMITS.maxSeq }), enc, file: READER_SESSIONS, Session });
     await backend.init();
     chats = new Chats(backend, { log: (m) => console.error(m) });
     setInterval(() => chats.sweep(), 60_000).unref();
@@ -1584,7 +1597,7 @@ async function runChat() {
       const prompt = await askIds(question);
       emit({ type: "turn", n, chapter, who: who.id, name, kind, seed, promptTokens: prompt.length, question, ask, guest });
       if (!story) {
-        story = await StorySession.create(chain.llm, chain.model, { prompt: [...systemIds, ...prompt], maxNew: CHAT_MAX_NEW, sampling: { ...CHAT_SAMPLING, seed }, cosigners: signersOf(who) });
+        story = await Session.create(chain.llm, chain.model, { prompt: [...systemIds, ...prompt], maxNew: CHAT_MAX_NEW, sampling: { ...CHAT_SAMPLING, seed }, cosigners: signersOf(who) });
         promptTx = story.lastTx;
       } else {
         if (starts) await story.rewind(systemIds.length);
@@ -1612,7 +1625,7 @@ async function runChat() {
           onProgress: ({ sent, writing }) => {
             if (Date.now() - workAt < 1000) return;
             workAt = Date.now();
-            emitLive({ type: "work", n, phase: writing ? "writing" : "reading", txs: steps + sent, again: attempt > 0 });
+            emitLive({ type: "work", n, phase: writing ? "writing" : "reading", txs: steps + sent, again: attempt > 0, lane: LANE || undefined });
           },
           onTokens: (ts) => {
             raw += decoder.decode(Buffer.concat(ts.map((t) => chain.model.vocab[t])), { stream: true });
@@ -1686,11 +1699,13 @@ async function runChat() {
       if (profiles) profiles.noteAsk({ type: "answered", id: asked.id, wallet: asked.wallet, n, line });
     }
     if (visit) guests.wrote({ n, who: narrate ? null : who.name, line });
-    emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest });
-    keep({ type: "line", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, line, raw: story.text(r.tokens.slice(0, kept)), seed, dropped: dropped.length ? dropped : undefined, tokens: kept, stepTxs: steps, slots, promptTx, session: sessionOf(), ms: r.ms, ask, guest });
+    // On the lane: the block the line's answer is in (its `session` is then a conversation).
+    const answerSlot = LANE ? r.slots[1] : undefined;
+    emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest });
+    keep({ type: "line", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, line, raw: story.text(r.tokens.slice(0, kept)), seed, dropped: dropped.length ? dropped : undefined, tokens: kept, stepTxs: steps, slots, answerSlot, promptTx, session: sessionOf(), ms: r.ms, ask, guest });
     recentTurns.unshift({ n, who: who.id, name: who.name, line, tokens: kept, stepTxs: steps, slots, session: sessionOf(), promptTx, ask });
     if (recentTurns.length > 12) recentTurns.pop();
-    console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} ${narrate ? line : `"${line}"`}   (${steps} Steps, ${(r.ms / 1000).toFixed(1)} s)`);
+    console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} ${narrate ? line : `"${line}"`}   (${LANE ? `on the lane, block ${r.slots[1]}` : `${steps} Steps`}, ${(r.ms / 1000).toFixed(1)} s)`);
     growLikes(n);
     if (narrate) lastNarration = line;
     const after = await story.read();
