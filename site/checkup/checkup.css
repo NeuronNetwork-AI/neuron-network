@@ -1,0 +1,114 @@
+/* Wallet check-up, in the site's own style (tokens.css, site.css): one column, flat cards on
+   Deep Black, Satoshi for words, JetBrains Mono for addresses and labels. Launch Orange marks
+   what needs doing now (a loss, an open permission, a fake); Solana Green what's done or clean.
+   The words always say it too, so colour is never the only sign. */
+
+.cu { max-width: 860px; margin: 0 auto; padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16) max(var(--space-4), env(safe-area-inset-right, 0px)); }
+@media (min-width: 720px) { .cu { padding-top: var(--space-16); padding-bottom: var(--space-24); } }
+
+.hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
+
+.cu__head { display: grid; gap: var(--space-4); margin-bottom: var(--space-8); }
+.cu__head h1 { font-size: clamp(34px, 5.4vw, 56px); }
+.cu__head .lead { max-width: 36em; }
+
+/* ----- The form ----- */
+.cu__form { display: grid; gap: var(--space-3); }
+.cu__label { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-faint); }
+.cu__row { display: flex; gap: var(--space-3); }
+.cu__row input {
+  flex: 1; min-width: 0; min-height: var(--target); padding: 0 var(--space-4);
+  background: var(--color-background); color: var(--color-text-primary);
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+  font: 15px/1 var(--font-mono);
+}
+.cu__row input::placeholder { color: var(--color-text-faint); font-family: var(--font-sans); font-size: 16px; }
+.cu__row input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.cu__row .btn { flex: none; min-width: 112px; }
+@media (max-width: 519px) {
+  .cu__row { flex-direction: column; }
+  .cu__row .btn { width: 100%; }
+}
+.cu__mine { font-size: 15px; }
+.cu__link { padding: 0; min-height: var(--target); background: none; border: 0; color: var(--color-primary); font: 500 15px/1.4 var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.cu__link:hover { color: var(--color-primary-hover); }
+.cu__pick { display: grid; gap: var(--space-3); font-size: 15px; color: var(--color-text-secondary); }
+.cu__pick[hidden] { display: none; }
+.cu__note { font-size: 13px; line-height: 1.5; color: var(--color-text-faint); }
+
+.cu__status { min-height: 1.6em; margin: var(--space-5) 0 0; font-size: 15px; color: var(--color-text-secondary); }
+.cu__status:empty { min-height: 0; margin: 0; }
+.cu__status.is-error { color: var(--color-action); }
+.cu__status.is-busy::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--space-2); border-radius: 50%; background: var(--color-primary); animation: cu-pulse 1s var(--ease) infinite alternate; transform: translateY(-1px); }
+@keyframes cu-pulse { from { opacity: 0.25; } to { opacity: 1; } }
+
+/* ----- Results ----- */
+.cu__results { display: grid; gap: var(--space-5); margin-top: var(--space-8); scroll-margin-top: 88px; }
+.cu__results[hidden] { display: none; }
+.cu__card { display: grid; gap: var(--space-4); align-content: start; }
+.cu__card > p { color: var(--color-text-secondary); font-size: 16px; line-height: 1.55; max-width: 44em; }
+.cu__h { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
+.cu__h:focus { outline: none; }
+.cu__sub { font-size: 15px; color: var(--color-text-secondary); }
+/* An address keeps its letters as they are: base58 tells capitals from small letters. */
+.cu__who { text-transform: none; letter-spacing: 0.02em; color: var(--color-text-primary); }
+.cu__summary { gap: var(--space-2); }
+.cu__summary.is-found .cu__h { color: var(--color-action); }
+.cu__summary.is-clean .cu__h { color: var(--color-accent); }
+.cu__card.is-danger { border-color: var(--color-action); background: linear-gradient(var(--color-action-soft), var(--color-action-soft)), var(--color-surface); }
+.cu__card.is-warn { border-color: rgba(255, 90, 60, 0.45); }
+.cu__tech { font-size: 14px !important; color: var(--color-text-faint) !important; }
+.cu__tech code { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.cu__fine { font-size: 14px !important; color: var(--color-text-faint) !important; }
+.cu__more { font-size: 14px !important; }
+
+/* An address in full. The first and last four characters, what a wallet shows, are marked;
+   where they match the address it's compared with they're marked in pink as the same. */
+.addr { display: block; font: 14px/1.5 var(--font-mono); color: var(--color-text-secondary); overflow-wrap: anywhere; word-break: break-all; }
+.addr__end { color: var(--color-text-primary); font-weight: 600; }
+.addr__end.is-same { color: var(--color-primary); background: var(--color-primary-soft); border-radius: 3px; padding: 0 1px; }
+
+/* A real address and its fakes, one above the other so the eye runs down the same columns. */
+.cu__groups { display: grid; gap: var(--space-4); justify-items: stretch; }
+.cu__groups dl[hidden] { display: none; }
+.cu__all { justify-self: start; }
+.cu__pair { display: grid; gap: 0; margin: 0; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.cu__side { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.cu__side + .cu__side { border-top: 1px solid var(--color-border); }
+.cu__side dd { margin: 0; display: grid; gap: var(--space-1); min-width: 0; }
+.cu__tag { font: 600 11px/1.9 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accent); }
+.cu__side.is-fake { background: rgba(255, 90, 60, 0.05); }
+.cu__side.is-fake .cu__tag { color: var(--color-action); }
+.cu__meta { font-size: 14px; line-height: 1.5; color: var(--color-text-faint); }
+.cu__meta .cu__ext { white-space: nowrap; }
+.cu__ext { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--color-border-strong); }
+.cu__ext:hover { color: var(--color-text-primary); }
+
+/* Permissions: one row each, with a box to keep it out of the fix. */
+.cu__perms { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border); }
+.cu__perm { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); align-items: start; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border); }
+.cu__perm > div:only-child { grid-column: 1 / -1; }
+.cu__perm-h { font-size: 15px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.cu__perm-h b { color: var(--color-text-primary); font-weight: 600; }
+.cu__perm.is-done .cu__perm-h { color: var(--color-text-faint); text-decoration: line-through; text-decoration-color: var(--color-text-faint); }
+.cu__done { color: var(--color-accent); text-decoration: none; }
+.cu__check { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; cursor: pointer; }
+.cu__check input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-primary); cursor: pointer; }
+@media (pointer: coarse) { .cu__check { width: var(--target); height: var(--target); margin: -8px 0 -8px -8px; } }
+.cu__fix { display: grid; gap: var(--space-3); justify-items: start; }
+.cu__fixnote { font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); max-width: 40em; }
+.cu__fixout:empty { display: none; }
+.cu__fixout { display: grid; gap: var(--space-3); font-size: 15px; color: var(--color-text-secondary); }
+.cu__fixout a { color: var(--color-primary); }
+.cu__ok { color: var(--color-accent); }
+.cu__ok .cu__ext { margin-left: var(--space-2); }
+.cu__choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.cu__choices img { border-radius: var(--radius-sm); }
+
+.cu__end { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+/* ----- About ----- */
+.about { display: grid; gap: var(--space-8); margin-top: var(--space-12); }
+@media (min-width: 720px) { .about { grid-template-columns: 1fr 1fr; gap: var(--space-12); } }
+.about h2 { margin-bottom: var(--space-4); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.facts { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.55; color: var(--color-text-secondary); }

@@ -293,6 +293,10 @@ html:not(.no-characters) [data-when="watch"], html.no-characters [data-when="joi
 }
 .sec--where { padding-block: var(--space-12) var(--space-16); }
 .sec--where .where { margin-top: 0; }
+/* The wallet check-up's strip sits right under the chain's, in Neuron Pink. */
+.sec--where:has(+ .sec--checkup) { padding-bottom: var(--space-5); }
+.sec--checkup { padding-top: 0; border-top: 0; }
+.where--checkup { border-left-color: var(--color-primary); }
 
 /* Focus moved to the headline after the entry screen is for screen readers: no ring. */
 .hero h1:focus { outline: none; }

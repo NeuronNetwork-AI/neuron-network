@@ -83,6 +83,13 @@ const suites = [
     run: "`npm run llm:replay:test`",
     push: true,
   },
+  {
+    name: "The wallet check-up",
+    where: "`checkup/checkup.test.cjs`",
+    ...{ tests: count([path.join(root, "checkup/checkup.test.cjs")], NODE_TEST), ignored: count([path.join(root, "checkup/checkup.test.cjs")], /^\s*test\([^\n]*skip:/gm) },
+    run: "`npm run checkup:test`",
+    push: true,
+  },
 ];
 
 function table() {

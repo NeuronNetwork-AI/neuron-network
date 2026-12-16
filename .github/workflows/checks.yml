@@ -1,5 +1,6 @@
 # The quick checks, on every push to main and every pull request: types, the terminal's tests,
-# the post-quantum key formats, and that the README's tests table matches the code.
+# the wallet check-up's tests, the post-quantum key formats, and that the README's tests table
+# matches the code.
 # The Rust suites and the validator suites aren't here yet (see README.md, "Tests").
 name: Checks
 
@@ -41,6 +42,10 @@ jobs:
       # Nothing is built here, so the tests that run a real story are skipped.
       - name: The story replay's tests
         run: npm run llm:replay:test
+      # The check-up's tests read real (made-up-address) fixtures; the one that needs a local
+      # validator is skipped.
+      - name: The wallet check-up's tests
+        run: npm run checkup:test
       - name: Post-quantum key formats
         run: node llm/pq.test.cjs
       - name: README tests table matches the code
