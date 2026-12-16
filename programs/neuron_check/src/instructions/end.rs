@@ -187,6 +187,14 @@ fn judge<'info>(
         new_gainers: new_gainers.min(255) as u8,
     });
     require!(!asks || record.confirmed, CheckError::JudgeAsks);
+    // The owner saw and approved what has left so far, so the ten minutes start again after it.
+    if record.confirmed {
+        record.window_start = now;
+        record.window_last = now;
+        record.window_sol_base = lamports_before.saturating_sub(sol_out);
+        record.window_sol_out = 0;
+        record.window_tokens.clear();
+    }
 
     // Recorded: what this transaction moved on its own, and who gained.
     let alone_sol = share(sol_out as u128, lamports_before as u128);

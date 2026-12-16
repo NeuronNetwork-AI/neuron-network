@@ -381,6 +381,15 @@ describe("neuron_check: the judge", () => {
         1, 1,
       ]);
       expect(r.confirmed).to.equal(false);
+
+      // What the owner confirmed doesn't count against the next payments: the ten minutes
+      // start again after it.
+      const next = await passes(
+        await checked(w, [payUsd(w, await strangerUsd(), 100)]),
+        [w.wallet]
+      );
+      expect(judged(next).facts.slice(0, 3)).to.deep.equal([0, 1, 3]);
+      expect(judged(next).asks).to.equal(false);
     });
 
     it("a confirmation needs the rules' authority when that is a second key", async () => {
