@@ -15,8 +15,8 @@ use {
     },
     common::*,
     neuron_node::{
-        config::StorageConfig,
-        follow::{compare_checkpoint, Checkpoint, FollowError, FollowOptions, Follower, NobodyCollects, ReportOptions, SignedReport, Step, KEY_FILE},
+        config::{LaneConfig, StorageConfig},
+        follow::{compare_checkpoint, AnswersChecked, Checkpoint, FollowError, FollowOptions, Follower, NobodyCollects, ReportOptions, SignedReport, Step, KEY_FILE},
         node::{RpcOptions, SubmitError},
         restore_data_dir,
         server::{self, Listeners},
@@ -156,6 +156,8 @@ async fn a_follower_starts_from_a_snapshot_and_ends_at_the_same_block() {
     assert_eq!(report.key, follower.key().to_string());
     assert_eq!(report.genesis, node.chain().genesis_hash().to_string());
     assert!(report.solana.is_none() && report.disagrees.is_none());
+    // A chain without the model lane: a version 1 report, with nothing about answers.
+    assert_eq!((report.v, report.answers), (1, None));
 
     // It takes no transactions of its own.
     let alice = alice();
@@ -526,6 +528,39 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     assert!(follower.node.chain().checks_answers());
     follow_to(&mut follower, t as u64 - GENESIS as u64).await;
     assert_eq!(tip(&follower.node), tip(&node));
+    let run = follower.node.chain().answers_run();
+    assert_eq!(run.answers, 1);
+    assert!(run.positions > 1, "{run:?}");
+    // Its report is version 2 and says it ran every answer from genesis on.
+    let report = follower.report(None).verify().unwrap();
+    assert_eq!((report.v, report.answers), (2, Some(AnswersChecked { checked: true, from: Some(0) })));
+    drop(follower);
+
+    // A follower that takes the answers as recorded reaches the same block, runs none, and its
+    // reports say so.
+    let trusting = |name: &str| FollowOptions {
+        lane: LaneConfig { trust_answers: true, ..Default::default() },
+        data_dir: dir.join(name),
+        ..follow_options(format!("http://{addr}"), &dir)
+    };
+    let mut follower = Follower::open(&trusting("follower-trusting")).await.unwrap();
+    assert!(!follower.node.chain().checks_answers());
+    follow_to(&mut follower, t as u64 - GENESIS as u64).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+    assert_eq!(follower.node.chain().answers_run().answers, 0);
+    let report = follower.report(None).verify().unwrap();
+    assert_eq!((report.v, report.answers), (2, Some(AnswersChecked { checked: false, from: None })));
+    drop(follower);
+
+    // Started again in the same data dir, running the answers: it can only speak for the
+    // answers after where it is now, and says so even after a restart.
+    let at = tip(&node).0;
+    let again = FollowOptions { lane: Default::default(), ..trusting("follower-trusting") };
+    let follower = Follower::open(&again).await.unwrap();
+    assert_eq!(follower.report(None).verify().unwrap().answers, Some(AnswersChecked { checked: true, from: Some(at) }));
+    drop(follower);
+    let follower = Follower::open(&again).await.unwrap();
+    assert_eq!(follower.report(None).verify().unwrap().answers, Some(AnswersChecked { checked: true, from: Some(at) }));
     drop(follower);
 
     // Through a node that changes one token of the answer: the follower stops at that block,
@@ -550,4 +585,35 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     };
     assert_eq!(disagreement.slot, answered);
     assert!(disagreement.details.iter().any(|d| d.contains("answer 0") && d.contains("first different token at 2")), "{:?}", disagreement.details);
+    // The report of it: the block before agreed, with every answer run again, and this one didn't.
+    let report = follower.report(Some(&disagreement)).verify().unwrap();
+    assert_eq!((report.v, report.slot), (2, answered - 1));
+    assert_eq!(report.answers, Some(AnswersChecked { checked: true, from: Some(0) }));
+    assert!(report.disagrees.unwrap().details.iter().any(|d| d.contains("first different token at 2")));
+    drop(follower);
+
+    // The same words with another fingerprint: the work under them differs, and that stops
+    // the follower too.
+    let lying = tampering(
+        addr,
+        Arc::new(move |record: &mut BlockRecord| {
+            if record.slot == answered {
+                let f = &mut record.answers[0].fingerprint;
+                let flipped = if f.starts_with('0') { "1" } else { "0" };
+                f.replace_range(0..1, flipped);
+            }
+        }),
+    )
+    .await;
+    let options = FollowOptions { data_dir: dir.join("follower-fingerprint"), ..follow_options(format!("http://{lying}"), &dir) };
+    let mut follower = Follower::open(&options).await.unwrap();
+    let disagreement = loop {
+        match follower.step(Duration::ZERO).await {
+            Err(FollowError::Disagrees(d)) => break d,
+            Ok(_) => assert!(follower.node.chain().slot() < answered, "went past the wrong fingerprint"),
+            Err(e) => panic!("{e}"),
+        }
+    };
+    assert_eq!(disagreement.slot, answered);
+    assert!(disagreement.details.iter().any(|d| d.contains("the same tokens, another fingerprint")), "{:?}", disagreement.details);
 }
