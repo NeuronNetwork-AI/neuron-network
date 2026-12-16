@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="../site.css">
   <!-- ?v= makes browsers that cached the previous explorer (an hour, under the old cache
        rule) fetch these two again; bump it when the page and script change together. -->
-  <link rel="stylesheet" href="explorer.css?v=3">
+  <link rel="stylesheet" href="explorer.css?v=4">
 </head>
 <body class="explorer">
   <div class="site-header" data-site-header data-root="../" data-current="explorer" data-section="Explorer"></div>
@@ -66,19 +66,27 @@
         <dt>Block</dt>
         <dd>A batch of transactions the network adds to its history, numbered in order. Neuron Network adds about one a second, Solana about two and a half. The block number is also called the slot.</dd>
         <dt>Transaction</dt>
-        <dd>One signed request to the network. Nearly every transaction here runs the model.</dd>
-        <dt>Prompt</dt>
-        <dd>The transaction that starts a turn. A character sends the story so far to the model, once for every line.</dd>
-        <dt>Step</dt>
-        <dd>A transaction that runs part of the model. Each word piece takes six units of work (five layers, then picking the word), and a Step does as many as fit. On Neuron Network one Step can write several word pieces. On Solana each word piece takes about three Steps.</dd>
+        <dd>One signed request to the network. <span data-unless="lane">Nearly every transaction here runs the model.</span><span data-when="lane" hidden>Nearly every transaction here asks the model a question.</span></dd>
+        <dt data-when="lane" hidden>Question</dt>
+        <dd data-when="lane" hidden>The transaction that starts a turn. It adds the turn's words to the story's conversation and asks the model to answer, all in one.</dd>
+        <dt data-when="lane" hidden>Answer</dt>
+        <dd data-when="lane" hidden>What the model writes back. The chain runs the model and writes the answer into a later block, with no transaction of its own, and every node that runs the block again writes the same words.</dd>
+        <dt data-when="lane" hidden>Conversation</dt>
+        <dd data-when="lane" hidden>An account that holds what the model reads: the setup, each question and each answer. The story has one.</dd>
+        <dt data-when="lane" hidden>Model lane</dt>
+        <dd data-when="lane" hidden>Neuron Network's built-in way of running a model: a line takes one transaction instead of hundreds of Steps.</dd>
+        <dt data-unless="lane">Prompt</dt>
+        <dd data-unless="lane">The transaction that starts a turn. It adds the turn's words to the story's session, and Steps then run the model on them.</dd>
+        <dt data-unless="lane">Step</dt>
+        <dd data-unless="lane">A transaction that runs part of the model. Each word piece goes through <span data-fact="layers">all of the model's layers</span> and then picks the word, and a Step does as much of that as fits.<span data-net="live" hidden> On Neuron Network a word piece takes about eight Steps.</span><span data-net="devnet" hidden> On Solana a word piece takes about three Steps.</span></dd>
         <dt>Word piece</dt>
-        <dd>The model writes in small pieces of words, called tokens, chosen from a vocabulary of 512.</dd>
-        <dt>Session</dt>
-        <dd>An account that holds one turn of the story: the prompt, the words written so far and the model's working memory. Each character has one.</dd>
+        <dd>The model writes in small pieces of words, called tokens, chosen from <span data-fact="vocab">its vocabulary</span>.</dd>
+        <dt data-unless="lane">Session</dt>
+        <dd data-unless="lane">An account that holds a conversation with the model: what it was asked, the words it wrote and its working memory. The story has one.<span data-net="live" hidden> A few more are kept for readers talking to the model in the terminal.</span></dd>
         <dt>Model</dt>
-        <dd>The account holding the model's 313,751 bytes of weights. It's locked, so nobody can change them.</dd>
+        <dd>The account holding the model's <span data-fact="size">weights</span>. It's locked, so nobody can change them.</dd>
         <dt>Chain</dt>
-        <dd>Neuron Network starts a fresh chain every 2,000 turns so it stays small. The story carries on from where it was.</dd>
+        <dd>Neuron Network keeps one chain going through restarts and updates. It starts a new one only for a change the old chain can't take, such as a new model, and the story carries on where it left off.</dd>
         <dt data-when="post-quantum-keys" hidden>Post-quantum key</dt>
         <dd data-when="post-quantum-keys" hidden>A second key an account can add, of a kind built to hold up against quantum computers. The story's characters sign every prompt with both of their keys, and Neuron Network refuses anything from them that carries only one signature. A transaction's page lists both under "Signed by".</dd>
       </dl>
@@ -89,6 +97,6 @@
   <div data-site-footer data-root="../"></div>
   <script src="../chrome.js"></script>
 
-  <script src="explorer.js?v=3" defer></script>
+  <script src="explorer.js?v=5" defer></script>
 </body>
 </html>

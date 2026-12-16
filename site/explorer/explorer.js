@@ -197,6 +197,10 @@
     sampling: "How it picks words", repetition: "Repeating itself", size: "Size", memory: "Memory", turn_limit: "Longest line", back_to: "Keeps", sha256: "Fingerprint (SHA-256)", prompt_tokens: "Prompt length",
     max_units: "Most units per Step", budget: "Compute budget", offset: "Offset", length: "Length",
     needed: "Needed to sign", key_fingerprint: "Key fingerprint", key_record: "Kept in",
+    // The model lane's instructions and accounts (decodeLaneIx, decodeLaneAccount).
+    room: "Room for", longest_answer: "Longest answer", most_it_pays: "Most it pays", model_terms: "Model's terms",
+    read_price: "Each word piece it reads", write_price: "Each word piece it writes", context: "Longest conversation",
+    owner: "Owner", answers_so_far: "Answers so far", balance: "Left to pay for answers", last_answer: "Last answer",
     lamports: "Amount (lamports)", space: "Space (bytes)", units: "Compute units", microLamports: "Priority fee (micro-lamports per unit)",
   };
   const human = (k) => FIELD[k] || String(k).replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
@@ -365,6 +369,91 @@
     return null;
   }
 
+  // ---------------------------------------------------------------- the model lane
+  // Built into Neuron Network's nodes on a chain that has it (rollup/README.md, "The model
+  // lane"). One transaction adds words to a conversation and asks the model; the node's engine
+  // runs the model and writes the answer into a later block, with no transaction of its own.
+  // getBlock lists a block's answers (neuron.answers), and getConversation reads one, decoded.
+  const LANE = "NeuronLane111111111111111111111111111111111";
+  LABELS[LANE] = "Model lane";
+  // Instruction = first byte (rollup/sequencer/src/lane.rs).
+  const LANE_IX = {
+    0: ["Open", "Open a conversation with the model", ["conversation", "owner", "model_terms", "system_program"]],
+    1: ["Add", "Add words to the conversation", ["conversation", "owner"]],
+    2: ["Ask", "Ask the model to answer", ["conversation", "owner", "model_terms", "system_program"]],
+    3: ["Cancel", "Call off a question before it's answered", ["conversation", "owner"]],
+    4: ["Rewind", "Take the conversation back to its first words", ["conversation", "owner"]],
+    5: ["Withdraw", "Take SOL back out of the conversation", ["conversation", "owner"]],
+    6: ["Close", "Close the conversation and return its deposit", ["conversation", "owner"]],
+  };
+  const NO_FEE_LIMIT = 0xffffffffffffffffn;
+  const q16 = (v) => (v / 65536).toFixed(2);
+  function decodeLaneIx(out, data, accountKeys) {
+    out.neuron = true;
+    out.lane = true;
+    const def = LANE_IX[data[0]];
+    if (!def) { out.name = `instruction ${data[0] ?? "?"}`; return out; }
+    [out.name, out.plain] = def;
+    out.accounts = accountKeys.map((key, i) => ({ key, name: def[2][i] }));
+    try {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (data[0] === 0) {
+        const temp = dv.getUint32(13, true), repeat = dv.getUint32(21, true);
+        out.args = {
+          conversation_number: dv.getBigUint64(1, true).toString(),
+          room: `${num(dv.getUint32(9, true))} word pieces`,
+          sampling: temp === 0 ? "Greedy: always the likeliest next word" : `Temperature ${q16(temp)}, min-p ${q16(dv.getUint32(17, true))}, seed ${dv.getBigUint64(29, true)}`,
+          repetition: repeat > 65536 ? `Recent words count ${q16(repeat)} times less (the last ${num(dv.getUint32(25, true))} word pieces)` : "No penalty",
+        };
+      }
+      if (data[0] === 1) {
+        out.prompt = Array.from({ length: Math.floor((data.length - 1) / 4) }, (_, i) => dv.getUint32(1 + i * 4, true));
+        out.args = { prompt_tokens: `${num(out.prompt.length)} word pieces` };
+      }
+      if (data[0] === 2) {
+        const fee = dv.getBigUint64(5, true);
+        out.args = { longest_answer: `${num(dv.getUint32(1, true))} word pieces`, most_it_pays: fee === NO_FEE_LIMIT ? "No limit set" : `${num(fee)} lamports` };
+      }
+      if (data[0] === 4) {
+        out.keep = dv.getUint32(1, true);
+        out.args = { back_to: out.keep === 0 ? "Nothing: it starts again" : `The first ${num(out.keep)} word pieces` };
+      }
+      if (data[0] === 5) out.args = { lamports: dv.getBigUint64(1, true) };
+    } catch { /* short data */ }
+    return out;
+  }
+  /** The lane's accounts, by their first four bytes: a conversation, a model's terms, the rules. */
+  function decodeLaneAccount(owner, data) {
+    if (owner !== LANE || data.length < 8) return null;
+    const magic = String.fromCharCode(...data.slice(0, 4));
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    if (magic === "NLC1") return { kind: "conversation" };
+    if (magic === "NLMD" && data.length >= 68) return { kind: "terms", fields: {
+      model: { pubkey: b58encode(data.slice(8, 40)) },
+      read_price: `${num(dv.getBigUint64(40, true))} lamports`,
+      write_price: `${num(dv.getBigUint64(48, true))} lamports`,
+      context: `${num(dv.getUint32(64, true))} word pieces`,
+      vocabulary: `${num(dv.getUint32(56, true))} word pieces`,
+    } };
+    if (magic === "NLRU" && data.length >= 24) return { kind: "rules", expiry: dv.getBigUint64(8, true), maxPositions: dv.getBigUint64(16, true) };
+    return null;
+  }
+  /** The instruction that matters for the model in one transaction: the language model
+   *  program's, or on the model lane its Ask, carrying the words an Add beside it put in (a
+   *  story turn on the lane is one transaction: Add, then Ask). */
+  function modelIx(ixs) {
+    const lane = ixs.filter((d) => d.lane && d.name !== "unknown");
+    if (!lane.length) return ixs.find((d) => llm.has(d.programId));
+    const main = lane.find((d) => d.name === "Ask") || lane.find((d) => d.name !== "Add") || lane[0];
+    const add = lane.find((d) => d.name === "Add");
+    return { ...main, prompt: add?.prompt ?? main.prompt, opened: lane.some((d) => d.name === "Open") };
+  }
+  /** The answer the chain wrote for a question asked in block `asked`, read from `block`. */
+  const answerIn = (block, conversation, asked) => (block?.neuron?.answers || []).find((a) => a.conversation === conversation && a.requestSlot === asked) || null;
+  const ENDED = { turn: "The model ended it.", limit: "It reached its length limit.", full: "The conversation ran out of room." };
+  const onLane = () => endpoint === LIVE && Boolean(live?.lane);
+  const LANE_ABOUT = "The model lane, built into Neuron Network's nodes rather than deployed as a program. A transaction adds words to a conversation and asks the model. The node's engine runs the model and writes the answer into a later block, and every node that runs the block again writes the same words.";
+
   /** Transactions -> what each one did, cached by signature so refreshes only fetch new ones.
    *  Old devnet transactions can be slow to fetch; a failure leaves the rows undecoded. */
   const txSummaries = new Map();
@@ -383,7 +472,7 @@
           if (!t) return; // not fetched this time; tried again on the next refresh
           const said = llmSaid(t.meta?.logMessages);
           const { keys } = txKeys(t);
-          const ix = t.transaction.message.instructions.map((x) => decodeIx(x, keys)).find((d) => llm.has(d.programId));
+          const ix = modelIx(t.transaction.message.instructions.map((x) => decodeIx(x, keys)));
           // On the live chain, whoever signs the prompts is the terminal that runs the story.
           if (endpoint === LIVE && ix?.name === "StartSession" && ix.accounts[2]) LABELS[ix.accounts[2].key] ||= "The terminal";
           txSummaries.set(chunk[j], { ix, said, err: t.meta?.err, time: t.blockTime, slot: t.slot });
@@ -404,6 +493,7 @@
     if (!sum) return { kind: "Loading", tone: "muted", html: '<span class="muted">Still loading (the network is busy). It fills in on the next refresh.</span>' };
     if (!sum.ix) return { kind: "Other", tone: "muted", html: '<span class="muted">Not a language model transaction</span>' };
     const { ix, said } = sum;
+    if (ix.lane) return describeLane(ix);
     switch (ix.name) {
       case "StartSession": {
         const text = promptText(ix);
@@ -426,6 +516,25 @@
       case "InitModel": return { kind: "Setup", tone: "muted", html: "Created the model account" };
       case "WriteModel": return { kind: "Upload", tone: "muted", html: "Uploaded part of the model" };
       case "FinalizeModel": return { kind: "Locked", tone: "ok", html: "Checked the model and locked it for good" };
+      default: return { kind: "Other", tone: "muted", html: esc(ix.plain || ix.name) };
+    }
+  }
+  /** The same for a transaction on the model lane. It never writes words itself: an answer is
+   *  in a later block, written by the chain. */
+  function describeLane(ix) {
+    switch (ix.name) {
+      case "Ask": {
+        const q = chatQuestion(promptText(ix));
+        const first = ix.opened ? "Opened a conversation and asked" : "Asked the model";
+        if (q) return { kind: "Asked", tone: "neuron", html: `${first} <span class="said">“${esc(q)}”</span>` };
+        return { kind: "Asked", tone: "neuron", html: ix.prompt ? `${first} the next question <span class="muted">(${plural(ix.prompt.length, "word piece")})</span>` : `${first} to answer` };
+      }
+      case "Add": return { kind: "Added", tone: "muted", html: `Added ${plural(ix.prompt?.length || 0, "word piece")} to the conversation` };
+      case "Open": return { kind: "Opened", tone: "muted", html: "Opened a conversation with the model" };
+      case "Cancel": return { kind: "Called off", tone: "muted", html: "Called off a question before it was answered" };
+      case "Rewind": return { kind: "Trimmed", tone: "muted", html: ix.keep === 0 ? "Cleared the conversation to start again" : `Took the conversation back to its first ${plural(ix.keep ?? 0, "word piece")}` };
+      case "Withdraw": return { kind: "Withdrew", tone: "muted", html: "Took SOL back out of the conversation" };
+      case "Close": return { kind: "Closed", tone: "muted", html: "Closed a conversation and returned its deposit" };
       default: return { kind: "Other", tone: "muted", html: esc(ix.plain || ix.name) };
     }
   }
@@ -572,6 +681,7 @@
     try { data = b58decode(ix.data || ""); } catch { data = new Uint8Array(); }
     const out = { programId, label: label(programId) || short(programId, 6), name: "unknown", accounts: accountKeys.map((key) => ({ key })) };
     if (llm.has(programId)) return decodeLlmIx(out, data, accountKeys);
+    if (programId === LANE) return decodeLaneIx(out, data, accountKeys);
     const p = programs.get(programId);
     if (p) {
       out.neuron = true;
@@ -795,9 +905,12 @@
     (info.parts || []).forEach((p, i) => { LABELS[p] = `Language model, part ${i + 2}`; });
     // One session per character, or (a chat model) one story session they all share.
     live.shared = Boolean(info.session);
+    // The story is a conversation on the model lane (a terminal from before says so only by its
+    // lines' answer blocks).
+    live.lane = Boolean(info.lane) || (info.turns || []).some((t) => t.answerSlot != null);
     live.bySession = live.shared ? new Map() : new Map(info.cast.map((c) => [c.session, c]));
     if (live.shared) {
-      LABELS[info.session] = "The story session";
+      LABELS[info.session] = live.lane ? "The story's conversation" : "The story session";
       (info.cacheParts || []).forEach((p, i) => { LABELS[p] = `The story's memory, part ${i + 1}`; });
     } else for (const c of info.cast) LABELS[c.session] = `${c.name}'s session`;
     // Where the chain has post-quantum keys, each voice co-signs its turns with a key of its
@@ -807,7 +920,13 @@
     for (const c of live.bySigner.values()) LABELS[c.signer] = `${c.name}'s key`;
     if (info.keys?.steps) LABELS[info.keys.steps] = "Pays for the model's Steps";
     // The sessions' authority is the terminal: it signs every prompt and pays every fee.
-    if (terminalChain !== info.chain && info.cast[0]) {
+    if (terminalChain !== info.chain && info.cast[0] && live.lane) {
+      // On the lane the conversation's owner is the terminal.
+      try {
+        const owner = (await rpc("getConversation", [info.session])).value?.owner;
+        if (owner) { LABELS[owner] = "The terminal"; terminalChain = info.chain; }
+      } catch { /* shown as an address */ }
+    } else if (terminalChain !== info.chain && info.cast[0]) {
       try {
         const head = b64bytes((await rpc("getAccountInfo", [info.cast[0].session, { encoding: "base64", dataSlice: { offset: 0, length: 32 } }])).value.data[0]);
         LABELS[b58encode(head)] = "The terminal";
@@ -836,7 +955,8 @@
     if (missing.length) {
       const got = await rpcBatch(missing.map((s) => ["getBlock", [s, { transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: MAX_TX_VERSION }]]));
       guard(my); // a newer view took over, maybe on another network: cache nothing
-      got.forEach((r, i) => { if (r.result) blockCache.set(missing[i], { slot: missing[i], time: r.result.blockTime, n: (r.result.signatures || []).length }); });
+      // `a`: the answers the chain wrote into the block, on a chain with the model lane.
+      got.forEach((r, i) => { if (r.result) blockCache.set(missing[i], { slot: missing[i], time: r.result.blockTime, n: (r.result.signatures || []).length, a: (r.result.neuron?.answers || []).length }); });
     }
     for (const k of blockCache.keys()) if (k < slot - 400) blockCache.delete(k);
     return slots.map((s) => blockCache.get(s)).filter(Boolean);
@@ -870,6 +990,7 @@
    *  was finished. Fetched once per turn, from the line's blocks. */
   const turnCache = new Map();
   async function turnPhases(t, my = gen) {
+    if (live?.lane) return lanePhases(t, my);
     const key = `${live.chain}:${t.n}`;
     if (turnCache.has(key)) return turnCache.get(key);
     const lastSlot = t.slots[1] + tail();
@@ -902,7 +1023,69 @@
     }
     return phases;
   }
+  /** The same on the model lane: the transaction that asked (one for each draw), the block the
+   *  chain wrote each answer into, and the trim after the line, which lands a block or two after
+   *  its answer. */
+  async function lanePhases(t, my = gen) {
+    const key = `${live.chain}:${t.n}`;
+    if (turnCache.has(key)) return turnCache.get(key);
+    const lastSlot = t.slots[1] + 2;
+    const slots = [];
+    for (let s = t.slots[0]; s <= lastSlot; s++) slots.push(s);
+    const [tipR, ...got] = await rpcBatch([
+      ["getSlot", [{ commitment: "confirmed" }]],
+      ...slots.map((s) => ["getBlock", [s, { encoding: "json", transactionDetails: "full", rewards: false, maxSupportedTransactionVersion: MAX_TX_VERSION }]]),
+    ]);
+    guard(my);
+    const phases = { lane: true, prompt: [], answered: [], trimmed: [] };
+    got.forEach((r, i) => {
+      for (const tx of r.result?.transactions || []) {
+        const { keys } = txKeys(tx);
+        const ix = modelIx(tx.transaction.message.instructions.map((x) => decodeIx(x, keys)));
+        if (!ix?.lane || ix.accounts?.[0]?.key !== t.session) continue;
+        const item = { sig: tx.transaction.signatures[0], slot: slots[i], ix };
+        if (ix.name === "Ask" && slots[i] <= t.slots[1]) phases.prompt.push(item);
+        else if (ix.name === "Rewind") phases.trimmed.push(item);
+      }
+    });
+    const asked = new Set(phases.prompt.map((x) => x.slot));
+    got.forEach((r, i) => {
+      for (const a of r.result?.neuron?.answers || []) if (a.conversation === t.session && asked.has(a.requestSlot)) phases.answered.push({ slot: slots[i], answer: a });
+    });
+    if (tipR.result >= lastSlot && got.every((r) => r.result)) {
+      turnCache.set(key, phases);
+      for (const k of [...turnCache.keys()].slice(0, -8)) turnCache.delete(k);
+    }
+    return phases;
+  }
+  /** An answer's words as the story shows them: up to the end of the model's turn. */
+  const answerText = (a) => String(a?.text || "").replace(/<\|im_end\|>[\s\S]*$/, "");
+  /** A full stop after a quote, unless what's quoted already ends a sentence. */
+  const stop = (text) => (/[.?!…]["”']?\s*$/.test(String(text || "")) ? "" : ".");
+  /** An answer as said: the model often writes its own quote marks, so it isn't quoted again. */
+  const sayAnswer = (text, max = 300) => (/^\s*["“]/.test(text) ? `<span class="said">${esc(text.length > max ? `${text.slice(0, max)}…` : text.trim())}</span>` : quote(text, max));
+  function lanePhasesTable(t, phases) {
+    const range = (items) => {
+      const a = items[0].slot, b = items[items.length - 1].slot;
+      return a === b ? blockLink(a) : `${blockLink(a)} to ${blockLink(b)}`;
+    };
+    const question = phases.prompt[0] ? chatQuestion(promptText(phases.prompt[0].ix)) : null;
+    const last = phases.answered[phases.answered.length - 1]?.answer;
+    const draws = phases.prompt.length;
+    const stages = [
+      ["Asked", "neuron", phases.prompt, `${question ? `Asked the model <span class="said">“${esc(question)}”</span>` : "Asked the model the next question"} ${draws > 1 ? `${esc(num(draws))} times, one transaction each: an answer that came out empty or repeated a line was drawn again.` : "in one transaction, which adds the question and asks for the answer."} The story before it is already in the conversation.`],
+      ["Answered", "ok", phases.answered, last ? `The chain ran the model and wrote ${esc(plural(last.tokens.length, "word piece"))} into the block${draws > 1 ? " (the last answer)" : ""}: ${sayAnswer(answerText(last), 400)}` : ""],
+      ["Trimmed", "muted", phases.trimmed, "Took back the words the line didn't use, so the story the model reads holds only what was shown."],
+    ].filter(([, , items]) => items.length);
+    const rows = stages.map(([kind, tone, items, what]) => {
+      const answers = kind === "Answered";
+      return `<tr>${td("Stage", `<span class="pill pill--${tone} kind">${kind}</span>`)}${td("Transactions", answers ? '<span class="muted">none</span>' : esc(num(items.length)), "num")}${td("Blocks", range(items))}${td("What happened", what, "wide")}${td("First one", answers ? '<span class="muted">part of the block</span>' : txLink(items[0].sig, 4))}</tr>`;
+    }).join("");
+    const note = phases.answered.length ? '<p class="fine panel__pad">An answer has no transaction of its own. It is part of the block, and every node that runs the block again writes the same words.</p>' : "";
+    return table(["Stage", { text: "Transactions", cls: "num" }, "Blocks", "What happened", "First one"], rows, "This line's transactions aren't available yet.") + note;
+  }
   function phasesTable(t, phases) {
+    if (phases.lane) return lanePhasesTable(t, phases);
     const range = (items) => {
       const a = items[0].slot, b = items[items.length - 1].slot;
       return a === b ? blockLink(a) : `${blockLink(a)} to ${blockLink(b)}`;
@@ -993,55 +1176,66 @@
     const span = timed.length > 1 ? timed[timed.length - 1].time - timed[0].time : 0;
     const perMin = (count) => (span > 0 ? `about ${num(Math.round((count / span) * 60))}` : "—");
     const txCount = blocks.slice(1).reduce((a, b) => a + b.n, 0);
-    const max = Math.max(1, ...blocks.map((b) => b.n));
+    // On the model lane a block can hold answers the chain wrote, with no transaction: those
+    // count too, and only a block with neither is the pause between lines.
+    const lane = live.lane;
+    const size = (b) => b.n + (lane ? b.a || 0 : 0);
+    const max = Math.max(1, ...blocks.map(size));
     const bars = blocks.map((b) => {
-      const t = b.n > 0 && turnAt(b.slot);
-      const cls = b.n === 0 ? "is-empty" : !t && isNowBlock(b) ? "is-now" : "";
-      const what = b.n === 0 ? "the pause between lines" : t ? `${t.name}'s line` : isNowBlock(b) ? (writer ? `${writer.name}, writing now` : "a new line, starting now") : "";
-      return `<a href="#/block/${esc(encodeURIComponent(b.slot))}" tabindex="-1" class="${cls}" style="--h:${Math.max(2, Math.round((b.n / max) * 100))}%" title="${esc(`Block ${num(b.slot)} · ${plural(b.n, "transaction")}${what ? ` · ${what}` : ""}`)}"></a>`;
+      const t = size(b) > 0 && turnAt(b.slot);
+      const answers = lane && b.a > 0;
+      const cls = size(b) === 0 ? "is-empty" : answers ? "is-answer" : !t && isNowBlock(b) ? "is-now" : "";
+      const what = size(b) === 0 ? "the pause between lines" : t ? (answers ? `the answer to ${t.name}'s line` : `${t.name}'s line`) : isNowBlock(b) ? (writer ? `${writer.name}, writing now` : "a new line, starting now") : "";
+      return `<a href="#/block/${esc(encodeURIComponent(b.slot))}" tabindex="-1" class="${cls}" style="--h:${Math.max(2, Math.round((size(b) / max) * 100))}%" title="${esc(`Block ${num(b.slot)} · ${plural(b.n, "transaction")}${lane ? ` · ${plural(b.a || 0, "answer")}` : ""}${what ? ` · ${what}` : ""}`)}"></a>`;
     }).join("");
     const pulse = `<dl class="stats-grid">
         ${stat("Latest block", esc(num(slot)), `chain #${esc(info.chain)}`)}
         ${stat("Blocks a minute", esc(perMin(blocks.length - 1)), "over the last 60 blocks")}
-        ${stat("Transactions a minute", esc(perMin(txCount)), "almost all of them run the model")}
+        ${stat("Transactions a minute", esc(perMin(txCount)), lane ? "a line takes one" : "almost all of them run the model")}
         ${linesStat}
       </dl>
       ${panel(`<div class="ex-chart">
         <div class="ex-chart__bars" role="img" aria-label="Transactions in each of the last ${blocks.length} blocks">${bars}</div>
         <div class="ex-chart__axis"><span>${blocks[0]?.time ? esc(ago(blocks[0].time)) : ""}</span><span>now</span></div>
-        <p class="ex-key"><span><i></i>Writing a line: a prompt, then Steps</span><span><i class="is-now"></i>A line starting right now</span><span><i class="is-empty"></i>Empty: the pause between lines</span></p>
+        <p class="ex-key">${lane ? '<span><i></i>A question: one transaction</span><span><i class="is-answer"></i>An answer, written by the chain</span>' : "<span><i></i>Writing a line: a prompt, then Steps</span>"}<span><i class="is-now"></i>A line starting right now</span><span><i class="is-empty"></i>Empty: the pause between lines</span></p>
       </div>`)}`;
 
     // Right now: the line being written, or the newest one.
     const lastTime = last?.slots ? blockCache.get(last.slots[1])?.time : null;
     const nowHtml = inProgress
       ? `<div class="now"><div class="now__head"><span class="pill pill--now">Now</span><strong>${esc(writer.name)} is writing</strong></div>
-          <p class="now__text">${now?.text.trim() ? esc(now.text.replace(/^\s+/, "")) : '<span class="muted">The story was just sent to the model. The first words are on their way.</span>'}</p>
+          <p class="now__text">${now?.text.trim() ? esc(now.text.replace(/^\s+/, "")) : `<span class="muted">${lane ? "The question was just sent. The chain writes the answer into one of the next blocks." : "The story was just sent to the model. The first words are on their way."}</span>`}</p>
           <p class="now__meta">${now ? `${esc(plural(Math.max(0, now.written), "word piece"))} so far, in ` : "In "}${addrLink(writer.session)}</p></div>`
       : last
         ? `<div class="now is-done"><div class="now__head"><span class="pill pill--ok">Just written</span><strong>${esc(last.name)}</strong>${lastTime ? `<span class="muted">${when(lastTime)}</span>` : ""}</div>
           <p class="now__text">${sayLine(last, 400)}</p>
-          <p class="now__meta">Turn ${esc(num(last.n))}, written in blocks ${blockLink(last.slots[0])} to ${blockLink(last.slots[1])}. The next character speaks in a moment.</p></div>`
+          <p class="now__meta">Turn ${esc(num(last.n))}, ${lane ? `asked in block ${blockLink(last.slots[0])} and answered in block ${blockLink(last.answerSlot ?? last.slots[1])}` : `written in blocks ${blockLink(last.slots[0])} to ${blockLink(last.slots[1])}`}. The next character speaks in a moment.</p></div>`
         : '<div class="now is-idle"><p class="now__text muted">The first line on this chain is about to be written.</p></div>';
 
     // The cast, each with their latest line.
     const cards = info.cast.map((c) => {
       const said = info.turns.find((t) => t.who === c.id);
-      return `<a class="ex-card" href="#/address/${encodeURIComponent(c.session)}"><span class="ex-card__k">${esc(c.name)}${writer?.id === c.id ? ' <span class="pill pill--now">writing</span>' : ""}</span><strong>${esc(castLines(c))}</strong>${said ? `<span class="ex-card__said">${esc(said.line)}</span>` : ""}<span class="mono">${live.shared ? "the story session" : "session"} ${esc(short(c.session, 4))}</span></a>`;
+      return `<a class="ex-card" href="#/address/${encodeURIComponent(c.session)}"><span class="ex-card__k">${esc(c.name)}${writer?.id === c.id ? ' <span class="pill pill--now">writing</span>' : ""}</span><strong>${esc(castLines(c))}</strong>${said ? `<span class="ex-card__said">${esc(said.line)}</span>` : ""}<span class="mono">${lane ? "the story's conversation" : live.shared ? "the story session" : "session"} ${esc(short(c.session, 4))}</span></a>`;
     }).join("");
 
     // The story, newest line first.
     const story = info.turns.slice(0, 6).map((t) => {
       const [a, b] = t.slots || [];
       const where = a === undefined ? "" : a === b ? ` · written in block ${blockLink(a)}` : ` · written in blocks ${blockLink(a)} to ${blockLink(b)}`;
+      // On the lane: the question's transaction and the block the chain wrote the answer into.
+      const meta = lane
+        ? `Turn ${esc(num(t.n))}${t.promptTx ? ` · question ${txLink(t.promptTx, 4)}` : ""}${a === undefined ? "" : ` · answered in block ${blockLink(t.answerSlot ?? b)}`}`
+        : `Turn ${esc(num(t.n))}${t.promptTx ? ` · prompt ${txLink(t.promptTx, 4)}` : ""}${where} · ${esc(plural(t.stepTxs, "Step"))}`;
       return `<li class="${mark.isNew(`turn${t.n}`)}"><span class="lines__who">${esc(t.name)}</span><p class="lines__line">${sayLine(t, 400)}</p>
-        <p class="lines__meta">Turn ${esc(num(t.n))}${t.promptTx ? ` · prompt ${txLink(t.promptTx, 4)}` : ""}${where} · ${esc(plural(t.stepTxs, "Step"))}</p></li>`;
+        <p class="lines__meta">${meta}</p></li>`;
     }).join("");
 
     // The newest blocks and the line each one worked on.
     const blockRows = blocks.slice(-8).reverse().map((b) => {
-      const t = b.n > 0 && turnAt(b.slot);
-      const what = b.n === 0 ? '<span class="muted">No transactions. The pause between lines.</span>'
+      const t = size(b) > 0 && turnAt(b.slot);
+      const what = size(b) === 0 ? '<span class="muted">No transactions. The pause between lines.</span>'
+        : lane && b.a > 0 && b.n === 0 ? (t ? `${esc(t.name)}'s line, written into this block by the chain: ${sayLine(t, 70)}` : "An answer, written into this block by the chain")
+        : lane && t && b.slot === t.slots[0] ? `The question for ${esc(t.name)}'s line`
         : t ? `${esc(t.name)}'s line ${sayLine(t, 70)}`
         : isNowBlock(b) ? `<span class="pill pill--now">Now</span> ${writer ? `${esc(writer.name)} is writing` : "A new line is starting"}`
         : '<span class="muted">—</span>';
@@ -1049,13 +1243,13 @@
     }).join("");
 
     render(`<div class="ex-title"><h1>Neuron Network</h1></div>
-      <p class="ex-lead">Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time, and every word is chosen on chain. This page reads the chain and updates every few seconds.</p>
-      ${section("Activity", "How busy the chain is. Each bar is one block, and taller bars hold more transactions.", pulse)}
-      ${section("Right now", "The newest line, read from the chain. While a character is mid-line, it shows here as it's written.", nowHtml)}
-      ${section("The cast", live.shared ? "Four characters share the story, and one session account holds all of it. Each turn, the terminal asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
-      ${section("Latest lines", "The story so far, newest first, with the prompt that started each line and the blocks that wrote it.", panel(story ? `<ol class="lines">${story}</ol>` : '<p class="empty">The first line on this chain is being written.</p>'))}
+      <p class="ex-lead">${lane ? "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time. Each line is one question to the model, and the chain writes the answer into a block." : "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time, and every word is chosen on chain."} This page reads the chain and updates every few seconds.</p>
+      ${section("Activity", lane ? "How busy the chain is. Each bar is one block, and taller bars hold more questions and answers." : "How busy the chain is. Each bar is one block, and taller bars hold more transactions.", pulse)}
+      ${section("Right now", lane ? "The newest line, read from the chain." : "The newest line, read from the chain. While a character is mid-line, it shows here as it's written.", nowHtml)}
+      ${section("The cast", lane ? "Four characters share the story, and one conversation on the model lane holds all of it. Each turn, the terminal asks the model what a character says next." : live.shared ? "Four characters share the story, and one session account holds all of it. Each turn, the terminal asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
+      ${section("Latest lines", lane ? "The story so far, newest first, with the question that started each line and the block its answer is in." : "The story so far, newest first, with the prompt that started each line and the blocks that wrote it.", panel(story ? `<ol class="lines">${story}</ol>` : '<p class="empty">The first line on this chain is being written.</p>'))}
       ${section("Latest blocks", "The newest blocks and the line each one worked on.", panel(table(["Block", "When", { text: "Transactions", cls: "num" }, "What it worked on"], blockRows, "No blocks yet.")))}
-      ${last && phases ? section("How the latest line was written", `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phasesTable(last, phases)), `<a class="ex-section__more" href="#/address/${encodeURIComponent(info.program)}">All transactions →</a>`) : ""}`);
+      ${last && phases ? section("How the latest line was written", lane ? `The question behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phasesTable(last, phases)), `<a class="ex-section__more" href="#/address/${encodeURIComponent(lane ? info.session : info.program)}">All transactions →</a>`) : ""}`);
     mark.done();
     scheduleRefresh();
   }
@@ -1194,18 +1388,36 @@
       const said = llmSaid(t.meta?.logMessages); // also recognizes the LLM program on a Neuron chain
       const { keys } = txKeys(t);
       const ixs = t.transaction.message.instructions.map((x) => decodeIx(x, keys));
-      return { t, said, ix: ixs.find((d) => llm.has(d.programId)), programs: [...new Set(ixs.map((d) => d.label))] };
+      return { t, said, ix: modelIx(ixs), programs: [...new Set(ixs.map((d) => d.label))] };
     });
     const written = decoded.map((d) => d.said?.text || "").join("");
     const prompt = decoded.find((d) => d.ix?.name === "StartSession");
     const whoKey = decoded.find((d) => d.ix)?.ix.accounts?.[0]?.key;
     const who = speaker(whoKey);
-    const turn = txs.length ? turnAt(slot) : null;
+    // On a chain with the model lane: the answers the chain wrote into this block.
+    const laneChain = b.neuron?.laneRoot !== undefined;
+    const answers = b.neuron?.answers || [];
+    const turn = txs.length || answers.length ? turnAt(slot) : null;
     const compute = txs.reduce((a, t) => a + (t.meta?.computeUnitsConsumed || 0), 0);
     const llmCount = decoded.filter((d) => d.ix).length;
 
     let text;
-    if (!txs.length) text = endpoint === LIVE ? "This block is empty. On Neuron Network that's the pause between two lines." : "This block has no transactions.";
+    if (!txs.length && !answers.length) text = endpoint === LIVE ? "This block is empty. On Neuron Network that's the pause between two lines." : "This block has no transactions.";
+    else if (laneChain && (answers.length || decoded.some((d) => d.ix?.lane))) {
+      const parts = [];
+      const asks = decoded.filter((d) => d.ix?.lane && d.ix.name === "Ask");
+      const q = asks.length === 1 ? chatQuestion(promptText(asks[0].ix)) : null;
+      const later = turn?.answerSlot != null && turn.answerSlot > slot ? `block ${blockLink(turn.answerSlot)}` : "a later block";
+      if (asks.length === 1) parts.push(`${q ? `The model was asked <span class="said">“${esc(q)}”</span>${stop(q)}` : "The model was asked a question."} The chain writes its answer into ${later}.`);
+      else if (asks.length > 1) parts.push(`The model was asked ${esc(num(asks.length))} questions. The chain writes their answers into later blocks.`);
+      const forStory = onLane() && answers.length === 1 && answers[0].conversation === live.session;
+      const whose = forStory ? (turn ? `the answer for ${esc(turn.name)}'s line` : "the answer for the story's next line") : "an answer";
+      if (answers.length === 1) parts.push(`The chain wrote ${whose} into this block, with no transaction: ${sayAnswer(answerText(answers[0]))}${stop(answerText(answers[0]))}`);
+      else if (answers.length > 1) parts.push(`The chain wrote ${esc(num(answers.length))} answers into this block, with no transaction.`);
+      const other = decoded.filter((d) => !d.ix?.lane).length;
+      if (other) parts.push(`${esc(plural(other, "other transaction"))} too.`);
+      text = parts.join(" ");
+    }
     else if (llmCount === 0) text = `${esc(plural(txs.length, "transaction"))}, none of them from the language model.`;
     else {
       const parts = [];
@@ -1240,7 +1452,8 @@
     guard(my);
     render(`${crumbs(`Block ${num(slot)}`)}
       <div class="ex-title"><h1>Block ${esc(num(slot))}</h1><span class="ex-title__nav">${slot > 0 ? `<a href="#/block/${slot - 1}">← ${esc(num(slot - 1))}</a>` : ""}<a href="#/block/${slot + 1}">${esc(num(slot + 1))} →</a></span></div>
-      ${summary(text, [["When", when(b.blockTime)], ["Transactions", esc(num(txs.length))], ["Compute used", esc(num(compute))], ...(turn ? [["Part of", `turn ${esc(num(turn.n))}, ${esc(turn.name)}'s line`]] : [])])}
+      ${summary(text, [["When", when(b.blockTime)], ["Transactions", esc(num(txs.length))], ...(laneChain ? [["Answers", esc(num(answers.length))]] : []), ["Compute used", esc(num(compute))], ...(turn ? [["Part of", `turn ${esc(num(turn.n))}, ${esc(turn.name)}'s line`]] : [])])}
+      ${answers.length ? section("Answers", "What the chain wrote into this block. An answer has no transaction of its own: the chain runs the model and writes it here, and every node that runs the block again writes the same words.", panel(table(["Conversation", "Asked in", { text: "Word pieces", cls: "num" }, "The answer", "How it ended"], answers.map((a) => `<tr>${td("Conversation", addrLink(a.conversation))}${td("Asked in", `block ${blockLink(a.requestSlot)}`)}${td("Word pieces", esc(num(a.tokens.length)), "num")}${td("The answer", sayAnswer(answerText(a), 200) || '<span class="muted">no words</span>', "wide")}${td("How it ended", esc(ENDED[a.ended] || "—"))}</tr>`).join(""), ""))) : ""}
       ${section("Transactions", groups.length < each.length ? "What this block's transactions did, in the order they ran. A run of the same thing is one row." : "Every transaction in this block, in the order they ran.", panel(table(heads, rows, "No transactions in this block.")))}
       ${everyOne}
       ${folded("Block details", null, `<dl class="kvs">
@@ -1249,6 +1462,7 @@
         <dt>Parent block</dt><dd>${blockLink(b.parentSlot)} <span class="mono muted">${esc(short(b.previousBlockhash, 8))}</span></dd>
         <dt>Block height</dt><dd>${esc(b.blockHeight ?? "—")}</dd>
         ${b.neuron ? `<dt>State root<span class="hint">a fingerprint of every account after this block</span></dt><dd class="mono">${esc(b.neuron.stateRoot)}</dd><dt>Transactions root<span class="hint">a fingerprint of this block's transactions</span></dt><dd class="mono">${esc(b.neuron.txRoot)}</dd>` : ""}
+        ${laneChain ? `<dt>Answers root<span class="hint">a fingerprint of the answers written into this block</span></dt><dd class="mono">${esc(b.neuron.laneRoot)}</dd>` : ""}
       </dl>`)}`);
   }
 
@@ -1292,7 +1506,7 @@
     const nSigners = msg.header.numRequiredSignatures;
     const innerBy = new Map((t.meta?.innerInstructions || []).map((g) => [g.index, g.instructions.map((ix) => decodeIx(ix, keys))]));
     const top = msg.instructions.map((ix, i) => ({ d: decodeIx(ix, keys), inner: innerBy.get(i) || [] }));
-    const ix = top.map((x) => x.d).find((d) => llm.has(d.programId));
+    const ix = modelIx(top.map((x) => x.d));
     // Signers that also signed with a post-quantum key (an Attest instruction each). Only
     // where the chain checked them: a transaction that succeeded ran the keys program, so it
     // passed that check, and so did every transaction in a block of the live chain from the
@@ -1311,9 +1525,10 @@
 
     // The opening sentence: what this transaction did, for someone who's never seen one.
     const turnOf = who ? `${esc(who.name)}'s turn. ` : "";
-    const lineOf = turn ? ` The line it led to, written in blocks ${blockLink(turn.slots[0])} to ${blockLink(turn.slots[1])}: ${turn.who === "narrator" ? `<span class="said">${esc(turn.line)}</span>` : quote(turn.line, 300)}` : "";
+    const lineOf = turn ? ` The line it led to${ix?.lane ? "" : `, written in blocks ${blockLink(turn.slots[0])} to ${blockLink(turn.slots[1])}`}: ${turn.who === "narrator" ? `<span class="said">${esc(turn.line)}</span>` : quote(turn.line, 300)}` : "";
     let text;
     let promptHtml = "";
+    let answerHtml = "";
     if (ix?.name === "StartSession") {
       let ptext = null;
       try { ptext = tokensText(ix.prompt || [], await llmVocab(ix.accounts[1].key)); } catch { /* shown as a count */ }
@@ -1324,6 +1539,20 @@
       else if (said?.done) text = `${turnOf}Nothing left to write. The session had already finished, so this Step did nothing.`;
       else text = `${turnOf}The model ran part of its layers. No new word came out of this transaction${endpoint === DEVNET ? "; on Solana each word piece takes about three Steps" : ""}.`;
       if (turn) text += ` Part of turn ${esc(num(turn.n))}.`;
+    } else if (ix?.lane && ix.name === "Ask") {
+      // The model lane: this transaction only asks. The chain runs the model and writes the
+      // answer into a later block.
+      let ptext = null;
+      try { if (onLane() && ix.prompt) ptext = tokensText(ix.prompt, await llmVocab(live.model)); } catch { /* shown as a count */ }
+      const q = chatQuestion(ptext);
+      const found = await laneAnswerOf(ix.accounts[0]?.key, t.slot, turn?.answerSlot, my);
+      const asked = q ? `asked the model <span class="said">“${esc(q)}”</span>${ix.opened ? " in a conversation it opened" : ""}${ix.opened ? "." : stop(q)}` : `asked the model ${ix.prompt ? `a question ${esc(plural(ix.prompt.length, "word piece"))} long` : "to answer"}${ix.opened ? " in a conversation it opened" : ""}.`;
+      const turnLine = turn ? `Turn ${esc(num(turn.n))}, ${esc(turn.name)}'s line. ` : "";
+      text = `${turnLine}This transaction ${asked} It doesn't run the model itself: the chain does, and writes the answer into ${found ? `block ${blockLink(found.slot)}` : "a later block"}.${turn ? lineOf : ""}`;
+      if (ptext !== null) promptHtml = section("What was asked", "The words this transaction added to the conversation.", panel(`<div class="panel__pad">${chatRows(ptext) || `<p class="story">${esc(ptext)}</p>`}<p class="fine">Read from this transaction's word pieces and the model's vocabulary.</p></div>`));
+      if (found) answerHtml = section("The answer", `What the chain wrote into block ${blockLink(found.slot)}, ${esc(plural(found.answer.tokens.length, "word piece"))}. ${esc(ENDED[found.answer.ended] || "")}`, panel(`<div class="panel__pad"><p class="story">${found.answer.text != null ? esc(answerText(found.answer)) : '<span class="muted">The node showing this hasn\'t read the model, so it can\'t turn the word pieces into text.</span>'}</p><p class="fine">An answer has no transaction of its own. It is part of the block, and every node that runs the block again writes the same words.</p></div>`));
+    } else if (ix?.lane) {
+      text = `${describeLane(ix).html}.`;
     } else if (ix?.name === "CloseSession" || ix?.name === "CloseModel") {
       const to = ix.accounts[2]?.key;
       text = `${ix.name === "CloseSession" ? "Closed a story session" : "Deleted an unfinished model upload"} and returned its deposit${to ? `, ${esc(sol(delta(to) + (to === keys[0] ? t.meta?.fee || 0 : 0)))}, to ${addrLink(to)}` : ""}.`;
@@ -1363,6 +1592,7 @@
       <p class="ex-id"><span class="mono">${esc(sig)}</span>${copyBtn(sig)}</p>
       ${summary(text, [["Result", status(t.meta?.err)], ["When", when(t.blockTime)], ["Block", blockLink(t.slot)], ["Fee", esc(sol(t.meta?.fee ?? 0))]], t.meta?.err ? "bad" : "")}
       ${promptHtml}
+      ${answerHtml}
       ${said && ix?.name === "Step" ? section("What the model wrote", "The word pieces this transaction added to the story.", panel(`<div class="panel__pad"><p class="story">${said.text ? esc(said.text) : '<span class="muted">No new words in this transaction. It ran the model’s inner layers.</span>'}</p><p class="fine">${esc(plural(said.tokens, "word piece"))} in this transaction.</p></div>`)) : ""}
       ${section("Details", "", panel(`<dl class="kvs">
         <dt>Result</dt><dd>${status(t.meta?.err)}${t.meta?.err ? ` <span class="mono muted">${esc(JSON.stringify(t.meta.err))}</span>` : ""}</dd>
@@ -1378,6 +1608,22 @@
       ${folded("Instructions", top.length, top.map((x) => renderIx(x.d, x.inner)).join(""))}
       ${folded("Accounts", keys.length, table(["Account", "Role", "SOL change"], accRows, "No accounts."))}
       ${folded("Program logs", (t.meta?.logMessages || []).length, `<pre class="logs">${esc((t.meta?.logMessages || []).join("\n"))}</pre>`)}`);
+  }
+
+  /** Where the chain wrote the answer to a question asked in block `asked`: block `hint` (a
+   *  line's answer block, from the terminal), or else the first of the next dozen blocks that
+   *  holds it. Null if none of them does (yet). */
+  async function laneAnswerOf(conversation, asked, hint, my = gen) {
+    if (!conversation) return null;
+    const slots = hint != null ? [hint] : Array.from({ length: 12 }, (_, i) => asked + 1 + i);
+    let got;
+    try { got = await rpcBatch(slots.map((s) => ["getBlock", [s, { transactionDetails: "none", rewards: false, maxSupportedTransactionVersion: MAX_TX_VERSION }]])); } catch { return null; }
+    guard(my);
+    for (let i = 0; i < got.length; i++) {
+      const a = answerIn(got[i].result, conversation, asked);
+      if (a) return { slot: slots[i], answer: a };
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------- accounts
@@ -1415,15 +1661,45 @@
     const data = b64bytes(info.data[0]);
     const neuron = decodeNeuronAccount(info.owner, data);
     const llmAcc = !neuron && decodeLlmAccount(info.owner, data);
+    const laneAcc = decodeLaneAccount(info.owner, data);
     const isLlmProgram = info.executable && llm.has(addr);
-    const related = Boolean(llmAcc || isLlmProgram);
+    const isLane = addr === LANE;
+    const related = Boolean(llmAcc || isLlmProgram || laneAcc || isLane);
     const who = llmAcc?.kind === "session" ? speaker(addr) : null;
 
     // The opening sentence: what this account is.
     let title = name || "Account";
     let text;
     let body = "";
-    if (llmAcc?.kind === "session") {
+    if (laneAcc?.kind === "conversation") {
+      let c = null;
+      try { c = (await rpc("getConversation", [addr])).value; } catch { /* described without it */ }
+      const story = onLane() && addr === live.session;
+      title = name || "Conversation";
+      const holds = c ? ` It holds ${esc(plural(c.tokens.length, "word piece"))} of the ${esc(num(c.capacity))} it has room for.` : "";
+      const state = !c ? "" : c.status === "waiting" ? ` A question asked in block ${blockLink(c.request.slot)} is waiting for its answer, which the chain writes into one of the next blocks.` : c.lastAnswerSlot ? ` Its last answer is in block ${blockLink(c.lastAnswerSlot)}.` : "";
+      text = `${story ? "The story's conversation on the model lane. Every turn, the terminal adds the next question here and asks the model, and the chain writes the answer into a block." : "A conversation on the model lane. Its owner adds words and asks the model, and the chain writes each answer into a block."}${holds}${state}`;
+      if (c?.text != null) body += conversationPanel(c.text, story);
+      if (c) body += section("Details", "", panel(fieldList({
+        status: c.status === "waiting" ? "Waiting for an answer" : "Ready for the next question",
+        holds: `${num(c.tokens.length)} word pieces`,
+        room: `${num(c.capacity)} word pieces`,
+        model: { pubkey: c.model },
+        owner: { pubkey: c.owner },
+        sampling: c.sampling.tempQ16 === 0 ? "Greedy: always the likeliest next word" : `Temperature ${q16(c.sampling.tempQ16)}, min-p ${q16(c.sampling.minPQ16)}, seeded`,
+        balance: sol(c.balance),
+      })));
+    } else if (laneAcc?.kind === "terms") {
+      title = name || "Model's terms";
+      text = "What the model lane charges for one model, and how long a conversation with it can be. The conversation that asks pays. They were set when the chain started.";
+      body += section("Details", "", panel(fieldList(laneAcc.fields)));
+    } else if (laneAcc?.kind === "rules") {
+      title = name || "Model lane rules";
+      text = `The model lane's rules. A question still waiting after ${esc(plural(laneAcc.expiry, "block"))} can be called off and refunded in full, and the answers in one block can read and write ${esc(num(laneAcc.maxPositions))} word pieces at most.`;
+    } else if (isLane) {
+      title = name || "Model lane";
+      text = LANE_ABOUT;
+    } else if (llmAcc?.kind === "session") {
       title = name || "Story session";
       const all = esc(plural(llmAcc.total, "word piece"));
       const state = llmAcc.done === 0 ? `Right now it has ${all}, and the model is writing the next answer: ${esc(num(llmAcc.written))} so far.`
@@ -1444,7 +1720,7 @@
       body += section("Details", "", panel(fieldList(llmAcc.fields)));
     } else if (isLlmProgram) {
       title = name || "Language model program";
-      text = "The language model's program, the code that runs the model. Every prompt and every Step transaction calls it.";
+      text = onLane() ? "The language model's program, which runs the model one Step at a time. On this chain the story runs on the model lane instead, so it doesn't call this program." : "The language model's program, the code that runs the model. Every prompt and every Step transaction calls it.";
     } else if (info.executable) {
       text = `A program: code that runs on ${esc(networkName())}.`;
     } else if (neuron) {
@@ -1478,10 +1754,10 @@
     }
     // On the live chain, a character's session or the program shows how its latest line was
     // written: the newest transactions alone are mostly Steps that found the line finished.
-    const latest = endpoint === LIVE && live ? (who ? live.turns.find((x) => x.who === who.id) : isLlmProgram ? live.turns[0] : null) : null;
+    const latest = endpoint === LIVE && live ? (who ? live.turns.find((x) => x.who === who.id) : (onLane() ? addr === live.session || isLane : isLlmProgram) ? live.turns[0] : null) : null;
     if (latest?.slots) {
       const phases = await turnPhases(latest, my).catch((e) => { if (e instanceof Stale) throw e; return null; });
-      if (phases) body += section(`How ${who ? `${esc(who.name)}'s` : "the"} latest line was written`, `Every transaction behind turn ${esc(num(latest.n))}${who ? "" : `, ${esc(latest.name)}'s line`}, grouped by what it did.`, panel(phasesTable(latest, phases)));
+      if (phases) body += section(`How ${who ? `${esc(who.name)}'s` : "the"} latest line was written`, phases.lane ? `The question behind turn ${esc(num(latest.n))}, ${esc(latest.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(latest.n))}${who ? "" : `, ${esc(latest.name)}'s line`}, grouped by what it did.`, panel(phasesTable(latest, phases)));
     }
     guard(my);
     render(`${head(title)}
@@ -1545,7 +1821,7 @@
     const tail = b64bytes((await rpc("getAccountInfo", [src, { encoding: "base64", dataSlice: { offset: at, length: blobLen - vocabOff } }])).value.data[0]);
     const tv = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
     const pieces = Array.from({ length: c.vocab }, (_, i) => tail.slice(piecesAt + tv.getUint32(i * 4, true), piecesAt + tv.getUint32(i * 4 + 4, true)));
-    const v = { cfg: c, pieces };
+    const v = { cfg: c, pieces, size: blobLen };
     vocabs.set(model, v);
     return v;
   }
@@ -1565,7 +1841,8 @@
   }
   /** The prompt a StartSession sent, as text, when the model's vocabulary is already loaded. */
   const promptText = (ix) => {
-    const v = ix?.prompt && vocabs.get(ix.accounts?.[1]?.key);
+    // A lane instruction doesn't name the model: on the live chain it's the story's.
+    const v = ix?.prompt && vocabs.get(ix.lane ? (onLane() ? live.model : null) : ix.accounts?.[1]?.key);
     return v ? tokensText(ix.prompt, v) : null;
   };
 
@@ -1605,6 +1882,23 @@
   }
   /** The question an Append (or StartSessionWith) asked, from its decoded tokens. */
   const chatQuestion = (text) => /user\n([\s\S]*?)<\|im_end\|>/.exec(text || "")?.[1] ?? null;
+  /** Chat-format text (a lane conversation, or the words one question added) as "Setup:",
+   *  "Asked:" and "Answered:" lines, leaving out empty ones; null if it isn't a chat. */
+  function chatRows(all) {
+    const chat = chatMessages(all.replace(/<\|im_start\|>/g, ""));
+    if (!chat) return null;
+    const who = { system: "Setup", user: "Asked", assistant: "Answered" };
+    return chat.filter(([role, t]) => who[role] && t.trim()).map(([role, t]) => `<p class="story"><span class="muted">${esc(who[role])}:</span> ${esc(t.trim())}</p>`).join("") || null;
+  }
+  /** A lane conversation's text (getConversation), shown like a story session's. */
+  function conversationPanel(all, story) {
+    const rows = chatRows(all);
+    const fine = '<p class="fine">Read with getConversation, which turns the conversation\'s word pieces into text with the model\'s vocabulary.</p>';
+    if (rows) {
+      return section("What this conversation holds", story ? "The story as the model reads it now: the setup, then each question the terminal asked and the answer the chain wrote. Only the part of an answer that made it into a line is kept." : "Everything in the conversation, as the model reads it: the setup, each message and each answer.", panel(`<div class="panel__pad">${rows}${fine}</div>`));
+    }
+    return section("What this conversation holds", "Everything in the conversation, as the model reads it.", panel(`<div class="panel__pad"><p class="story">${esc(all)}</p>${fine}</div>`));
+  }
   async function storyPanel(sess, model, isCharacter) {
     try {
       const { prompt, text } = await storyText(sess, model);
@@ -1746,7 +2040,33 @@
   function syncGlossary() {
     const there = endpoint === LIVE && live?.keysFrom != null;
     for (const el of $$('[data-when="post-quantum-keys"]')) el.hidden = !there;
+    // On the model lane, a line is a question and an answer, not a prompt and Steps.
+    for (const el of $$('[data-when="lane"]')) el.hidden = !onLane();
+    for (const el of $$('[data-unless="lane"]')) el.hidden = onLane();
+    for (const el of $$("[data-net]")) el.hidden = el.dataset.net !== (endpoint === LIVE ? "live" : endpoint === DEVNET ? "devnet" : "");
+    fillGlossaryFacts();
   }
+  // The glossary's numbers come from the model on the network in view, read when the glossary
+  // is open, so they stay true when the model changes. Elsewhere the words stay general.
+  const GLOSSARY_FACTS = {
+    layers: (v) => `all ${num(v.cfg.layers)} of the model's layers`,
+    vocab: (v) => `a vocabulary of ${num(v.cfg.vocab)}`,
+    size: (v) => `${num(v.size)} bytes of weights`,
+  };
+  async function fillGlossaryFacts() {
+    const at = endpoint;
+    const model = endpoint === LIVE ? live?.model : endpoint === DEVNET ? LLM_DEVNET_MODEL : null;
+    let v = null;
+    if (model && $(".ex-glossary")?.open) {
+      try { v = await llmVocab(model); } catch { /* the general words stay */ }
+    }
+    if (endpoint !== at) return;
+    for (const el of $$("[data-fact]")) {
+      el.dataset.general ??= el.textContent;
+      el.textContent = v ? GLOSSARY_FACTS[el.dataset.fact](v) : el.dataset.general;
+    }
+  }
+  $(".ex-glossary")?.addEventListener("toggle", fillGlossaryFacts);
 
   function syncEndpointUi() {
     syncGlossary();

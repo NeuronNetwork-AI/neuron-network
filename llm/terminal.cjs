@@ -282,6 +282,8 @@ const READ_METHODS = new Set([
   "getBlocksWithLimit", "getEpochInfo", "getFirstAvailableBlock", "getGenesisHash", "getHealth",
   "getMultipleAccounts", "getSignatureStatuses", "getSignaturesForAddress", "getSlot",
   "getTransaction", "getTransactionCount", "getVersion",
+  // The model lane's conversations, decoded (a chain without the lane answers with an error).
+  "getConversation",
 ]);
 const RPC_MAX_BODY = 64 * 1024;
 const RPC_MAX_BATCH = 25;
@@ -1400,6 +1402,8 @@ async function runChat() {
     parts: chain.model.parts.map((p) => p.toBase58()),
     sha256: info.fingerprint,
     session: sessionOf(),
+    // On a chain with the model lane, where the story is a lane conversation (absent otherwise).
+    lane: LANE || undefined,
     // The Step path's cache accounts; a lane conversation has none (its answers are in the
     // conversation's own account, `session`).
     cacheParts: story && story.kv ? story.kv.map((k) => k.toBase58()) : [],
@@ -1705,7 +1709,7 @@ async function runChat() {
     const answerSlot = LANE ? r.slots[1] : undefined;
     emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest });
     keep({ type: "line", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, line, raw: story.text(r.tokens.slice(0, kept)), seed, dropped: dropped.length ? dropped : undefined, tokens: kept, stepTxs: steps, slots, answerSlot, promptTx, session: sessionOf(), ms: r.ms, ask, guest });
-    recentTurns.unshift({ n, who: who.id, name: who.name, line, tokens: kept, stepTxs: steps, slots, session: sessionOf(), promptTx, ask });
+    recentTurns.unshift({ n, who: who.id, name: who.name, line, tokens: kept, stepTxs: steps, slots, answerSlot, session: sessionOf(), promptTx, ask });
     if (recentTurns.length > 12) recentTurns.pop();
     console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} ${narrate ? line : `"${line}"`}   (${LANE ? `on the lane, block ${r.slots[1]}` : `${steps} Steps`}, ${(r.ms / 1000).toFixed(1)} s)`);
     growLikes(n);
