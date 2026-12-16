@@ -17,15 +17,17 @@
   // Clean URLs: the homepage is "./" (or "../", "/"), never index.html.
   const home = root || "./";
 
-  // Order of importance, the one action (Connect) last (serial position); six links (Hick's law).
+  // Order of importance, the one action (Connect) last (serial position); seven links (Hick's law).
   // The roadmap (roadmap/) says what's done, what's being built now and what comes next.
   // The two places people go, the live story and the explorer, come first so they're seen first,
-  // then a reader's own terminal (terminal/), where they talk to the model themselves.
+  // then a reader's own terminal (terminal/), where they talk to the model themselves, and the
+  // operators (operators/), the people who run a node of the chain. The pages that explain follow.
   // The architecture page sits in the footer; the proof stays on the landing page (#proof).
   const LINKS = [
     ["story", "Live story", "story/"],
     ["explorer", "Explorer", "explorer/"],
     ["terminal", "Terminal", "terminal/"],
+    ["operators", "Operators", "operators/"],
     ["how", "How it works", "#how"],
     ["roadmap", "Roadmap", "roadmap/"],
     ["docs", "Docs", "docs/"],
@@ -35,6 +37,8 @@
     // A reader's own terminal: they talk to the model in a conversation of their own.
     ["Terminal", "terminal/"],
     ["Explorer", "explorer/"],
+    // The people who run a node of the chain, and what each one last reported.
+    ["Operators", "operators/"],
     ["Architecture", "architecture/"],
     ["Docs", "docs/"],
     // Third-party notices: SmolLM2 (Apache-2.0), the Llama 2 tokenizer (stories15M) and the MIT model weights.

@@ -570,7 +570,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   remembered. A report is at most 4,096 characters. Each post also counts as five calls
   against the `/rpc` allowance. The limits are in `llm/operators.cjs`.
 - **What it costs us.** Each new operator downloads the model once (366 MB) and a snapshot
-  (about 50 MB), then every block the chain makes. The live chain writes roughly 13 GB of
+  (115 MB on the live chain on 2026-12-16), then every block the chain makes. The live chain writes roughly 13 GB of
   blocks a day before compression. In a local trial 30 MB of blocks compressed to 3.6 MB, so
   expect something like 1.5 GB a day leaving the service for each operator. That hasn't been
   measured on the live chain.

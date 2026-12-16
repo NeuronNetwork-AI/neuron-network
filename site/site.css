@@ -97,7 +97,9 @@ b, strong { font-weight: 700; }
 .nav__menu a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--target); color: var(--color-text-secondary); text-decoration: none; font-weight: 500; font-size: 15px; border-bottom: 2px solid transparent; transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
 .nav__menu a:not(.btn):hover { color: var(--color-text-primary); }
 .nav__menu a[aria-current] { color: var(--color-text-primary); border-bottom-color: var(--color-primary); }
-@media (max-width: 1040px) {
+/* Below 1,161px the menu folds into its button: under that, a page's section name beside the
+   logo and the seven links don't fit on one line. Keep the two folds below at the same width. */
+@media (max-width: 1160px) {
   .nav__toggle { display: inline-flex; }
   .nav__menu { display: none; position: absolute; left: 0; right: 0; top: 100%; flex-direction: column; align-items: stretch; gap: 0;
     padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-4) max(var(--space-4), env(safe-area-inset-left, 0px));
@@ -119,7 +121,7 @@ b, strong { font-weight: 700; }
 .nav__menu .nav__pop a { display: inline; min-height: 0; border: 0; color: var(--color-primary); font-size: inherit; font-weight: 500; text-decoration: underline; }
 .nav__choice { justify-content: flex-start; gap: var(--space-2); width: 100%; }
 .nav__choice img { width: 20px; height: 20px; border-radius: var(--radius-sm); }
-@media (max-width: 1040px) {
+@media (max-width: 1160px) {
   .nav__wallet { flex-direction: column; }
   .nav__pop { position: static; width: auto; margin-top: var(--space-3); padding: 0; background: transparent; border: 0; font-size: 15px; }
   .nav__menu .nav__choice { margin-top: 0; }
