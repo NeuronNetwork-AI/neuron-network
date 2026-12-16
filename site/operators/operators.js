@@ -22,7 +22,7 @@
   };
   ui.logLink.href = `${BASE}/feed/operators`;
   // On your own computer the command follows the chain your terminal runs.
-  if (LOCAL) ui.cmd.textContent = `npm run rollup:follow -- --from ${BASE}`;
+  if (LOCAL) ui.cmd.textContent = ui.cmd.textContent.replace("https://neuronnetwork.dev", BASE);
 
   /** How long ago, in words. `ms` is measured on the server's clock, so a wrong clock here
    *  doesn't change it. */

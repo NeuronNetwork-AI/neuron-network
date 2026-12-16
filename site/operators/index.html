@@ -84,10 +84,12 @@
 
     <section class="run" aria-labelledby="run-h">
       <h2 id="run-h">Run a node</h2>
-      <p>You need the code, Rust and Node.js, as in the <a href="../docs/quickstart.html">quickstart</a>. Then, from the repository root:</p>
+      <p>The code is on <a href="https://github.com/louz514/neuron-network">GitHub</a>. You need Rust and Node.js, as in the <a href="../docs/quickstart.html">quickstart</a>. Then clone it and start a node:</p>
       <div class="cmd">
         <button type="button" class="copy" data-copy>Copy</button>
-        <pre><code data-cmd>npm run rollup:follow -- --from https://neuronnetwork.dev</code></pre>
+        <pre><code data-cmd>git clone https://github.com/louz514/neuron-network.git
+cd neuron-network
+npm run rollup:follow -- --from https://neuronnetwork.dev</code></pre>
       </div>
       <ul class="facts">
         <li>The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes. Each file is checked against the hash in the chain's genesis file.</li>
