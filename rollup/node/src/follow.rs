@@ -76,6 +76,9 @@ pub struct FollowOptions {
     pub max_download_bytes: u64,
     pub storage: StorageConfig,
     pub tx_history_slots: Option<u64>,
+    /// How the model lane's answers are checked, on a chain that has it: run again with the
+    /// engine (the default), or trusted (`trust_answers`).
+    pub lane: crate::config::LaneConfig,
     pub rpc: RpcOptions,
 }
 
@@ -498,6 +501,7 @@ impl Follower {
             tx_history_slots: options.tx_history_slots,
             storage: Some(options.storage.clone()),
             follows: true,
+            lane: options.lane,
             rpc: options.rpc.clone(),
             ..NodeOptions::default()
         };

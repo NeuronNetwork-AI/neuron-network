@@ -2,16 +2,17 @@
 
 use {
     crate::{
-        chain::{replay_data_dir_opts, restore_data_dir, Chain, IndexedTx, Mismatch, ProofSnapshotOptions},
-        config::{GenesisConfig, StorageConfig, UpgradesConfig, DEFAULT_AIRDROP_MAX_LAMPORTS, DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS},
+        chain::{replay_data_dir_checking, restore_data_dir_checking, Chain, IndexedTx, Mismatch, ProofSnapshotOptions},
+        config::{GenesisConfig, LaneConfig, StorageConfig, UpgradesConfig, DEFAULT_AIRDROP_MAX_LAMPORTS, DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS},
         genesis::Genesis,
+        lane::{Answers, Lane, Runner},
         snapshot,
         store::{list_archives, tidy_archives, BlockLog, BlockRecord},
         util::now_unix,
     },
     anyhow::{bail, Result},
     log::{error, info, warn},
-    neuron_sequencer::{sanitize_transaction, verify_signatures, Block, Rejection, Simulation, MAX_BLOCK_COMPUTE_UNITS},
+    neuron_sequencer::{lane::Conversation, sanitize_transaction, verify_signatures, Block, Rejection, Simulation, MAX_BLOCK_COMPUTE_UNITS},
     solana_clock::Slot,
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_hash::Hash,
@@ -105,6 +106,8 @@ pub struct NodeOptions {
     pub follows: bool,
     /// The checkpoints this node posts to Solana, for whoever follows it to compare with.
     pub settlement: Option<SettlementInfo>,
+    /// How this node runs the model lane, on a chain that has it.
+    pub lane: LaneConfig,
     pub rpc: RpcOptions,
 }
 
@@ -129,6 +132,7 @@ impl Default for NodeOptions {
             upgrades: UpgradesConfig::default(),
             follows: false,
             settlement: None,
+            lane: LaneConfig::default(),
             rpc: RpcOptions::default(),
         }
     }
@@ -233,7 +237,20 @@ pub struct Node {
     last_snapshot: Mutex<Slot>,
     /// Archives are being compressed or old files pruned (one pass at a time).
     maintaining: Arc<AtomicBool>,
+    /// The model lane's requests and engine, on a chain with the lane that this node makes
+    /// blocks for.
+    lane: Option<Arc<Lane>>,
+    /// The lane's engine, on a chain with the lane (a follower's too).
+    runner: Option<Arc<Runner>>,
     pub options: NodeOptions,
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        if let Some(lane) = &self.lane {
+            lane.stop();
+        }
+    }
 }
 
 impl Node {
@@ -253,13 +270,30 @@ impl Node {
             _ => {}
         }
 
+        if options.upgrades.model_lane && genesis.upgrades.model_lane.is_none() {
+            bail!(
+                "this chain was created without the model lane, and only a new chain can have it: its rules and prices \
+                 are part of the genesis state. Start a new data dir with [upgrades] model_lane = true, or take it out \
+                 of the config to carry this chain on"
+            );
+        }
+        // One engine for replaying recorded answers and for writing new ones.
+        let runner = match genesis.upgrades.model_lane {
+            Some(_) => Some(Arc::new(Runner::new(&genesis, &data_dir, options.lane)?)),
+            None => None,
+        };
+        let answers = runner.as_ref().map(|r| if options.lane.trust_answers { Answers::Trust } else { Answers::Run(r.clone()) });
+        if options.lane.trust_answers && runner.is_some() {
+            warn!("lane: recorded answers are applied without being run again (trust_answers): this node can't tell a wrong answer");
+        }
+
         let started = Instant::now();
         let replayed = if options.storage.is_some() {
             tidy_archives(&data_dir)?;
             snapshot::tidy(&data_dir)?;
-            restore_data_dir(&data_dir, options.tx_history_slots, options.proof_snapshots, |_| {})?
+            restore_data_dir_checking(&data_dir, options.tx_history_slots, options.proof_snapshots, answers, |_| {})?
         } else {
-            replay_data_dir_opts(&data_dir, options.tx_history_slots, options.proof_snapshots, |_| {})?
+            replay_data_dir_checking(&data_dir, options.tx_history_slots, options.proof_snapshots, answers, |_| {})?
         };
         if let Some(reason) = &replayed.torn_tail {
             warn!("dropping an incomplete last block record ({reason})");
@@ -313,6 +347,20 @@ impl Node {
             ),
             None => {}
         }
+        if chain.genesis.upgrades.model_lane.is_some() {
+            info!("model lane: part of this chain from genesis");
+        }
+        // A node that makes blocks runs the requests waiting on the chain; a follower takes
+        // answers from the blocks it follows.
+        let lane = match (&runner, &chain.genesis.lane) {
+            (Some(runner), Some(record)) if !options.follows => {
+                let lane = Lane::new(runner.clone(), record.rules());
+                lane.scan(&chain.rollup);
+                lane.spawn();
+                Some(lane)
+            }
+            _ => None,
+        };
         let tip = Tip { slot: chain.slot(), blockhash: chain.tip().blockhash, state_root: chain.tip().state_root };
         let (events, _) = broadcast::channel(1024);
         Ok(Node {
@@ -327,6 +375,8 @@ impl Node {
             ws_connections: AtomicUsize::new(0),
             last_snapshot: Mutex::new(last_snapshot),
             maintaining: Arc::new(AtomicBool::new(false)),
+            lane,
+            runner,
             options,
         })
         .inspect(|node| node.spawn_maintenance())
@@ -401,6 +451,16 @@ impl Node {
 
     pub fn data_dir(&self) -> &Path {
         &self.options.data_dir
+    }
+
+    /// The model lane's queue, on a chain with the lane that this node makes blocks for.
+    pub fn lane(&self) -> Option<&Arc<Lane>> {
+        self.lane.as_ref()
+    }
+
+    /// The model lane's engine, on a chain with the lane.
+    pub fn lane_runner(&self) -> Option<&Arc<Runner>> {
+        self.runner.as_ref()
     }
 
     pub fn chain(&self) -> RwLockReadGuard<'_, Chain> {
@@ -534,7 +594,29 @@ impl Node {
         };
 
         let mut chain = self.chain.write().unwrap();
-        let (block, record) = chain.produce(txs, unix_timestamp);
+        let Some(lane) = &self.lane else {
+            let (block, record) = chain.produce(txs, unix_timestamp);
+            self.commit(chain, &block, &record);
+            return block;
+        };
+        let work = lane.take_work(chain.slot() + 1);
+        let (block, record, refused) = chain.produce_with_lane(txs, unix_timestamp, work);
+        // The conversations the block's transactions wrote: an Ask (made directly or by a
+        // program) needs its conversation writable.
+        let mut keys = Vec::new();
+        for outcome in block.transactions.iter().filter(|o| o.processed && o.status.is_ok()) {
+            if let Some(t) = chain.get_transaction(&outcome.signature) {
+                let (h, n) = (&t.tx.message.header, t.tx.message.account_keys.len());
+                let signers = h.num_required_signatures as usize;
+                let writable = |i: usize| match i < signers {
+                    true => i < signers.saturating_sub(h.num_readonly_signed_accounts as usize),
+                    false => i < n.saturating_sub(h.num_readonly_unsigned_accounts as usize),
+                };
+                keys.extend(t.tx.message.account_keys.iter().enumerate().filter(|(i, _)| writable(*i)).map(|(_, k)| *k));
+            }
+        }
+        let rollup = &chain.rollup;
+        lane.after_block(&block, keys, &refused, |key| rollup.get_account(key).as_ref().and_then(Conversation::of));
         self.commit(chain, &block, &record);
         block
     }
@@ -672,7 +754,8 @@ impl Node {
                 }
                 while !stop.load(Ordering::Relaxed) {
                     std::thread::sleep(BLOCK_POLL);
-                    let due = node.mempool_len() > 0 && started.elapsed() >= tick && last.elapsed() >= BLOCK_GAP;
+                    let waiting = node.mempool_len() > 0 || node.lane.as_ref().is_some_and(|l| l.has_ready());
+                    let due = waiting && started.elapsed() >= tick && last.elapsed() >= BLOCK_GAP;
                     if due || last.elapsed() >= idle {
                         started = Instant::now();
                         produce(&node);

@@ -1,7 +1,7 @@
 # The Neuron LLM: the integer inference core shared by the host tools and the
 # on-chain program (rollup/programs/neuron_llm), plus host tools (convert, reference runs).
 [workspace]
-members = ["core", "cli"]
+members = ["core", "cli", "engine"]
 resolver = "2"
 
 [workspace.package]

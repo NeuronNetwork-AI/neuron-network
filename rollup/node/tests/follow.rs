@@ -83,6 +83,7 @@ fn grow(node: &Node, n: u64) {
 
 fn follow_options(from: String, dir: &Path) -> FollowOptions {
     FollowOptions {
+        lane: Default::default(),
         from,
         token: None,
         data_dir: dir.join("follower"),
@@ -483,4 +484,70 @@ async fn a_checkpoint_on_solana_is_compared_with_the_block_here() {
     // Registered for another chain.
     let other = compare_checkpoint(&state([3; 32], 8, hash, root), &chain).unwrap_err().to_string();
     assert!(other.contains("is registered for the chain with genesis"), "{other}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
+    use neuron_sequencer::lane::{conversation_address, instruction, Sampling};
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("follow-lane");
+    let config = lane_genesis_config(&dir, &blob, neuron_node::config::GenesisLane::default());
+    // No snapshots: the follower starts from genesis, so it replays the block with the answer.
+    let options = NodeOptions { upgrades: LANE, ..options(&dir) };
+    let node = Arc::new(Node::open(options, Some(&config), Some(faucet())).unwrap());
+    let addr = serve(node.clone()).await;
+    node.produce_block(GENESIS + 1);
+
+    // A question, and blocks until its answer is in one.
+    let alice = alice();
+    let (conv, _) = conversation_address(&alice.pubkey(), 1);
+    let ixs = [
+        instruction::open(&alice.pubkey(), &lane_model(), 1, 64, Sampling::default(), 0),
+        instruction::add(&alice.pubkey(), &conv, &[1]),
+        instruction::ask(&alice.pubkey(), &conv, &lane_model(), 20, u64::MAX),
+    ];
+    let bh = node.chain().rollup.latest_blockhash();
+    node.submit(Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh)).unwrap();
+    let mut t = GENESIS + 2;
+    let answered = loop {
+        let b = node.produce_block(t);
+        t += 1;
+        if !b.lane.answers.is_empty() {
+            break b.slot;
+        }
+        assert!(t < GENESIS + 2_000, "no answer");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    node.produce_block(t);
+    node.wait_for_upkeep();
+
+    // Followed directly, the follower runs the answer itself and ends at the same block.
+    let mut follower = Follower::open(&follow_options(format!("http://{addr}"), &dir)).await.unwrap();
+    assert!(follower.node.chain().checks_answers());
+    follow_to(&mut follower, t as u64 - GENESIS as u64).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+    drop(follower);
+
+    // Through a node that changes one token of the answer: the follower stops at that block,
+    // having run the answer and found another one.
+    let lying = tampering(
+        addr,
+        Arc::new(move |record: &mut BlockRecord| {
+            if record.slot == answered {
+                record.answers[0].tokens[2] ^= 1;
+            }
+        }),
+    )
+    .await;
+    let options = FollowOptions { data_dir: dir.join("follower-lied-to"), ..follow_options(format!("http://{lying}"), &dir) };
+    let mut follower = Follower::open(&options).await.unwrap();
+    let disagreement = loop {
+        match follower.step(Duration::ZERO).await {
+            Err(FollowError::Disagrees(d)) => break d,
+            Ok(_) => assert!(follower.node.chain().slot() < answered, "went past the wrong answer"),
+            Err(e) => panic!("{e}"),
+        }
+    };
+    assert_eq!(disagreement.slot, answered);
+    assert!(disagreement.details.iter().any(|d| d.contains("answer 0") && d.contains("first different token at 2")), "{:?}", disagreement.details);
 }

@@ -63,6 +63,37 @@ pub struct Config {
     /// Rule changes this chain takes on.
     #[serde(default)]
     pub upgrades: UpgradesConfig,
+    /// How this node runs the model lane's engine (a chain with `[upgrades] model_lane`).
+    #[serde(default)]
+    pub lane: LaneConfig,
+}
+
+/// How the node runs the model lane (`crate::lane`): where the engine runs, how much it keeps
+/// in memory, and whether recorded answers are run again when blocks are replayed. None of it
+/// is part of the chain's rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LaneConfig {
+    /// Run the engine on a graphics card (a neuron-node built with `--features gpu`).
+    #[serde(default)]
+    pub gpu: bool,
+    /// The most positions one engine round takes through the layers, over every reply running.
+    #[serde(default = "default_lane_max_rows")]
+    pub max_rows: usize,
+    /// Memory for conversations' working memory (their key/value caches) between turns, in MB.
+    /// A conversation whose cache was dropped is read again from its words.
+    #[serde(default = "default_lane_cache_mb")]
+    pub cache_mb: usize,
+    /// Apply recorded answers without running them again, when replaying or following. For a
+    /// node without the hardware: it then can't tell a wrong answer from a right one.
+    #[serde(default)]
+    pub trust_answers: bool,
+}
+
+impl Default for LaneConfig {
+    fn default() -> Self {
+        LaneConfig { gpu: false, max_rows: default_lane_max_rows(), cache_mb: default_lane_cache_mb(), trust_answers: false }
+    }
 }
 
 /// Rule changes to switch on. A chain created with one has it from genesis. A chain that
@@ -88,6 +119,12 @@ pub struct UpgradesConfig {
     /// work). Only a new chain can have it, as with big models.
     #[serde(default)]
     pub wide_models: bool,
+    /// The model lane (`neuron_sequencer::RollupConfig::model_lane`): conversations with the
+    /// models placed at genesis, whose answers the node's engine writes and its blocks record.
+    /// Only a new chain can have it: its rules and each model's prices are genesis accounts
+    /// (`[genesis.lane]`, and `read_price` and `write_price` for each model).
+    #[serde(default)]
+    pub model_lane: bool,
 }
 
 /// How a long-running chain keeps restarts quick and its disk bounded. Every
@@ -124,6 +161,28 @@ pub struct GenesisConfig {
     /// nothing is uploaded and the genesis state root commits to every weight.
     #[serde(default)]
     pub models: Vec<GenesisModel>,
+    /// The model lane's rules, on a chain with `[upgrades] model_lane` (defaults if absent).
+    #[serde(default)]
+    pub lane: Option<GenesisLane>,
+}
+
+/// The model lane's rules (`neuron_sequencer::lane::Rules`), part of the genesis state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenesisLane {
+    /// A request still waiting after this many slots is expired and refunded in full.
+    #[serde(default = "default_lane_expiry_slots")]
+    pub expiry_slots: u64,
+    /// The most positions (words read plus words written) one block's answers may hold. At
+    /// least every lane model's context, so any request fits in a block.
+    #[serde(default = "default_lane_max_positions")]
+    pub max_positions: u64,
+}
+
+impl Default for GenesisLane {
+    fn default() -> Self {
+        GenesisLane { expiry_slots: default_lane_expiry_slots(), max_positions: default_lane_max_positions() }
+    }
 }
 
 /// A model placed at genesis (see `neuron_sequencer::models`).
@@ -138,6 +197,12 @@ pub struct GenesisModel {
     pub program_id: String,
     /// Recorded as the model's authority (base58). A finalized model can't be changed by anyone.
     pub authority: String,
+    /// On a chain with the model lane: lamports per word a request reads and per word its
+    /// answer writes. Placeholders until fees are decided (docs/model-lane.md, decision 2).
+    #[serde(default)]
+    pub read_price: Option<u64>,
+    #[serde(default)]
+    pub write_price: Option<u64>,
 }
 
 /// A funded system account, given by pubkey or by a keypair file.
@@ -223,6 +288,25 @@ fn default_snapshot_every_slots() -> u64 {
 fn default_snapshots_keep() -> usize {
     3
 }
+fn default_lane_max_rows() -> usize {
+    256
+}
+fn default_lane_cache_mb() -> usize {
+    2_048
+}
+/// 3,000 slots: 20 minutes at a block every 400 ms.
+pub fn default_lane_expiry_slots() -> u64 {
+    3_000
+}
+/// 4,096: two answers that fill a 2,048-word context. Measured with Qwen3-4B on a laptop's
+/// processor (docs/model-lane.md, milestone 3), a block of 1,864 positions took 22.5 s to run
+/// again, so a full block takes under a minute there, and much less on a graphics card.
+pub fn default_lane_max_positions() -> u64 {
+    4_096
+}
+/// What a lane model's words cost when its genesis entry doesn't say (lamports per word).
+pub const DEFAULT_READ_PRICE: u64 = 100;
+pub const DEFAULT_WRITE_PRICE: u64 = 1_000;
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {
@@ -277,6 +361,9 @@ impl Config {
         for p in &mut self.genesis.programs {
             p.path = resolve_path(base, &p.path);
         }
+        for m in &mut self.genesis.models {
+            m.path = resolve_path(base, &m.path);
+        }
         if let Some(s) = &mut self.settlement {
             s.sequencer_keypair = resolve_path(base, &s.sequencer_keypair);
         }
@@ -288,6 +375,22 @@ impl Config {
     pub fn validate(&self) -> Result<()> {
         if self.upgrades.wide_models && !self.upgrades.big_models {
             bail!("[upgrades] wide_models needs big_models = true as well");
+        }
+        if !self.upgrades.model_lane {
+            if self.genesis.lane.is_some() {
+                bail!("[genesis.lane] is for a chain with the model lane: add model_lane = true to [upgrades]");
+            }
+            if self.genesis.models.iter().any(|m| m.read_price.is_some() || m.write_price.is_some()) {
+                bail!("a model's read_price and write_price are for a chain with the model lane: add model_lane = true to [upgrades]");
+            }
+        }
+        if let Some(lane) = &self.genesis.lane {
+            if lane.expiry_slots == 0 || lane.max_positions == 0 {
+                bail!("genesis.lane.expiry_slots and genesis.lane.max_positions must be > 0");
+            }
+        }
+        if self.lane.max_rows == 0 {
+            bail!("lane.max_rows must be > 0");
         }
         if self.block_time_ms == 0 {
             bail!("block_time_ms must be > 0");

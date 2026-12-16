@@ -96,7 +96,7 @@ Your wallet signs a character, a question or a set of picks as a message. That i
 
 ## Project status
 
-Checked on 2026-12-15. **Live** means it is running where the row says. **Built** means the code and its tests are in this repo, and it isn't deployed or switched on. What comes next is on the [Roadmap](https://neuronnetwork.dev/roadmap).
+Checked on 2026-12-16. **Live** means it is running where the row says. **Built** means the code and its tests are in this repo, and it isn't deployed or switched on. What comes next is on the [Roadmap](https://neuronnetwork.dev/roadmap).
 
 ### The model and the chain
 
@@ -110,6 +110,8 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
+| The model lane's engine | Writes a whole reply in one call, for many conversations at once, on every core of the processor or on a graphics card. Every session byte matches the chain's one-step path on all seven scored models, on both. Qwen3-4B reads a question of 1,827 tokens in about 20 seconds on the laptop's processor and 16 on its graphics, against 760 on the local chain | Built. Milestones 1 and 2 of [the model lane](docs/model-lane.md) | [llm/engine](llm/engine/README.md) |
+| The model lane | Asking a model is one transaction, and the whole answer is in a later block. The node's engine writes it beside the block loop, and replay and followers run every answer again. On a local chain, Qwen3-4B answered a 32-word question in 4.6 seconds and a follow-up in half a second | Built. Local chain only. Milestone 3 of [the model lane](docs/model-lane.md) | [rollup/](rollup/README.md#the-model-lane) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
 | Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists who has reported | Built. Tried on one computer against a local chain. The live chain doesn't serve operators yet | [rollup/](rollup/README.md#following-a-chain), [llm/operators.cjs](llm/operators.cjs), [site/operators](site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
@@ -181,7 +183,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 
 | Folder | What's in it |
 |---|---|
-| [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
+| [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the engine that writes whole replies on every core (`engine/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
 | [rollup/](rollup/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`), and the programs in its first block, including `neuron_llm` |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [sdk/](sdk/README.md) | TypeScript clients for those programs |
@@ -199,15 +201,16 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 137 | `anchor test` | No |
 | Solana programs, unit tests | `programs/` | 56 | `cargo test` | No |
-| The rollup's sequencer | `rollup/sequencer/` | 116 (7 only run when asked for) | `npm run rollup:test` | No |
-| The rollup's node | `rollup/node/` | 89 (1 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's sequencer | `rollup/sequencer/` | 126 (7 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's node | `rollup/node/` | 94 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
+| The model lane's engine | `llm/engine/` | 7 | `npm run llm:test` | No |
 | The terminal's driver | `llm/*.test.cjs` | 123 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| **All** | | **579** | | |
+| **All** | | **601** | | |
 <!-- tests:end -->
 
-Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, and on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2. The counts come from the code (`npm run readme:tests`).
+Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, and on 2026-12-16 the rollup's and the engine's passed again with the model lane. The counts come from the code (`npm run readme:tests`).
 
 The rollup and model suites run the program files in `rollup/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run rollup:build-programs`, `npm run llm:build-programs`), or an old build fails tests the code would pass.
 

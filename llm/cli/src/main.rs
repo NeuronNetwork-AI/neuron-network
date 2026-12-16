@@ -22,6 +22,10 @@
 //!   neuron-llm judge-verdicts --ckpt FILE --tok FILE --prompts FILE
 //!                                                           any judge's answers, integer and float,
 //!                                                           for prompts given as token ids
+//!   neuron-llm lane    --blob FILE [--check] [--bench] [--ask "Q1|Q2"] [--hf DIR] [--threads N]
+//!                                                           the model lane's engine (llm/engine) on
+//!                                                           a converted model: proved against the
+//!                                                           Step path, timed, or asked questions
 //!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
 //!                                                           a story's session run again from the
 //!                                                           model's bytes alone (see replay.rs;
@@ -400,6 +404,149 @@ fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
     }
 }
 
+#[cfg(feature = "gpu")]
+fn gpu_engine<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options) -> neuron_llm_engine::Engine<'a> {
+    neuron_llm_engine::Engine::new_gpu(model, opts).unwrap_or_else(|e| panic!("the GPU engine: {e:?}"))
+}
+
+#[cfg(not(feature = "gpu"))]
+fn gpu_engine<'a>(_: &'a Model<'a>, _: neuron_llm_engine::Options) -> neuron_llm_engine::Engine<'a> {
+    panic!("--gpu needs a build with --features gpu")
+}
+
+/// `lane --blob FILE`: the model lane's engine on a converted model (docs/model-lane.md).
+/// `--check` runs a spread of sessions through the Step path, one unit at a time as the program
+/// runs them, and through the engine, all together and each alone, and compares every byte of
+/// every session after every turn (llm/engine/src/check.rs). `--bench` times reading a long
+/// question, writing one reply, and writing several at once, beside the Step path on this
+/// machine. `--ask "Q1|Q2"` with `--hf DIR` (the model's tokenizer) answers each question as a
+/// chat model, all of them at once. `--threads N` caps the engine's threads. `--gpu` runs the
+/// layers on the GPU (built with `--features gpu`).
+fn lane(a: &Args) {
+    use neuron_llm_core::layout::{Session, SessionLayout, SessionShape};
+    use neuron_llm_engine::{check, Engine, Options};
+    if let Some(n) = a.get("--threads") {
+        neuron_llm_engine::use_threads(n.parse().expect("--threads N")).unwrap();
+    }
+    let path = weights(a.get("--blob").expect("--blob FILE"));
+    let blob = read(&path);
+    let model = Model::parse(&blob).expect("a converted model");
+    let cfg = model.cfg;
+    let t0 = Instant::now();
+    let opts = Options { max_rows: a.num("--max-rows", 256) };
+    let engine = if a.0.iter().any(|x| x == "--gpu") { gpu_engine(&model, opts) } else { Engine::new(&model, opts).expect("every layer is in the file") };
+    if let Some(name) = engine.device() {
+        println!("on the GPU: {name}");
+    }
+    println!(
+        "{}: {} layers, width {}, {} heads of {}, vocabulary {}, context {}; turned {:.2} GB of weights in {:.1} s",
+        path.display(),
+        cfg.n_layers,
+        cfg.dim,
+        cfg.n_heads,
+        cfg.head_size(),
+        cfg.vocab,
+        cfg.seq_len,
+        engine.weight_bytes() as f64 / 1e9,
+        t0.elapsed().as_secs_f64()
+    );
+    let flag = |f: &str| a.0.iter().any(|x| x == f);
+    let mut seed = 0xBE9C_u64;
+    let mut words = |n: usize| -> Vec<u32> {
+        let mut v = vec![cfg.bos];
+        while v.len() < n {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let t = ((seed >> 33) % cfg.vocab as u64) as u32;
+            if !cfg.ends(t) {
+                v.push(t);
+            }
+        }
+        v
+    };
+    let session = |prompt: &[u32], max_seq: usize, max_new: usize| -> Vec<u8> {
+        let lay = SessionLayout::new(&cfg, max_seq).unwrap();
+        let mut buf = vec![0u8; lay.len];
+        let shape = SessionShape { max_seq, part_layers: 0, max_new, repeat_q16: 0, repeat_window: 0 };
+        Session::init_with(cfg, &mut buf, shape, prompt, Sampling::GREEDY, &[0; 32]).unwrap();
+        buf
+    };
+    // Runs sessions through the engine; returns each token's (session, time since the start).
+    let timed = |bufs: &mut Vec<Vec<u8>>| -> (Vec<(usize, f64)>, f64) {
+        let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
+        let t = Instant::now();
+        let mut times = vec![];
+        engine.run_with(&mut slices, |s, _| times.push((s, t.elapsed().as_secs_f64()))).unwrap();
+        (times, t.elapsed().as_secs_f64())
+    };
+    if flag("--check") {
+        let t = Instant::now();
+        match check::compare_with(&engine, &check::specs(&model, 1)) {
+            Ok(c) => println!(
+                "check: the engine matches the Step path: {} sessions, {} turns, run together and each alone, {} tokens, {} session bytes compared ({:.1} s)",
+                c.sessions,
+                c.turns,
+                c.tokens,
+                c.bytes,
+                t.elapsed().as_secs_f64()
+            ),
+            Err(m) => {
+                println!("check FAILED: {m:?}");
+                std::process::exit(1);
+            }
+        }
+    }
+    if flag("--bench") {
+        let ctx = cfg.seq_len.min(2048);
+        // Reading: a question of up to 1,827 tokens and 12 new ones, the chain's long test.
+        let p = 1827.min(ctx - 13);
+        let mut bufs = vec![session(&words(p), ctx, 12)];
+        let (times, total) = timed(&mut bufs);
+        let first = times[0].1;
+        let write = if times.len() > 1 { (times.len() - 1) as f64 / (times.last().unwrap().1 - first) } else { 0.0 };
+        println!("read: a question of {p} tokens in {first:.2} s ({:.0} tokens/s), then {} written at {write:.1} tokens/s ({total:.2} s in all)", p as f64 / first, times.len());
+        // Writing one reply.
+        let mut bufs = vec![session(&words(16), 256, 64)];
+        let (times, _) = timed(&mut bufs);
+        let span = times.last().unwrap().1 - times[0].1;
+        println!("write: one reply, {} tokens at {:.1} tokens/s", times.len(), (times.len() - 1) as f64 / span);
+        // Writing several replies at once.
+        for n in [4usize, 16] {
+            let mut bufs: Vec<Vec<u8>> = (0..n).map(|i| session(&words(16 + i), 256, 64)).collect();
+            let (times, total) = timed(&mut bufs);
+            println!("write: {n} replies at once, {} tokens in {total:.2} s ({:.1} tokens/s in all)", times.len(), times.len() as f64 / total);
+        }
+        // The Step path on this machine, one unit at a time, for comparison.
+        let mut buf = session(&words(16), 256, 8);
+        let t = Instant::now();
+        let out = check::step_run(&model, &mut buf);
+        let s = t.elapsed().as_secs_f64();
+        println!("step path: 16 tokens read and {} written, one unit at a time, in {s:.2} s ({:.2} positions/s)", out.len(), (15 + out.len()) as f64 / s);
+    }
+    if let Some(asks) = a.get("--ask") {
+        let dir = a.get("--hf").expect("--ask needs --hf DIR for the tokenizer");
+        let tok = Bpe::parse(&read(&weights(dir).join("tokenizer.json")), cfg.bos).expect("tokenizer.json");
+        let (open, reply) = chat_format(dir, model.piece(cfg.bos));
+        let questions: Vec<&str> = asks.split('|').collect();
+        let mut bufs: Vec<Vec<u8>> = questions
+            .iter()
+            .map(|q| {
+                let ids = tok.encode(&format!("{open}You are a helpful assistant.<|im_end|>\n<|im_start|>user\n{q}<|im_end|>\n<|im_start|>assistant\n{reply}"), true);
+                session(&ids, 1024.min(cfg.seq_len), a.num("--max-new", 96))
+            })
+            .collect();
+        let mut out: Vec<Vec<u32>> = vec![vec![]; questions.len()];
+        let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
+        let t = Instant::now();
+        let stats = engine.run_with(&mut slices, |s, tok| out[s].push(tok)).unwrap();
+        let secs = t.elapsed().as_secs_f64();
+        for (q, toks) in questions.iter().zip(&out) {
+            let bytes: Vec<u8> = toks.iter().flat_map(|&t| tok.decoded_piece(t)).collect();
+            println!("Q: {q}\nA: {}\n", String::from_utf8_lossy(&bytes).trim());
+        }
+        println!("{} questions at once: {} tokens read and written in {} rounds, {} written, {secs:.2} s", questions.len(), stats.positions, stats.rounds, stats.written);
+    }
+}
+
 /// The two kinds of tokenizer: llama2.c's, and a Hugging Face byte-level BPE.
 enum Tok {
     Llama2c(Tokenizer),
@@ -541,6 +688,7 @@ fn main() {
         "chat-info" => return chat_info(&a),
         "encode" => return encode_lines(&a),
         "replay" => return replay::run(&a),
+        "lane" => return lane(&a),
         _ => {}
     }
     let is_judge = cmd.starts_with("judge");

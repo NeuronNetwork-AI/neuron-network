@@ -36,8 +36,8 @@ use {
     std::path::{Path, PathBuf},
 };
 
-const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: true, wide_models: false };
-const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false };
+const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: true, wide_models: false, model_lane: false };
+const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: false };
 const MAX_ACCOUNT: usize = 10 * 1024 * 1024;
 const SESSION_PREFIX: usize = 32;
 
@@ -211,7 +211,7 @@ fn a_layer_too_big_for_an_account_needs_big_models_and_runs_in_place() {
         std::fs::write(dir.join("big-layer.nllm"), &blob).unwrap();
         let mut config = genesis_config(dir);
         config.programs.push(GenesisProgram { program_id: program.to_string(), path: rollup_dir().join("target/deploy/neuron_llm_rollup.so"), upgrade_authority: None });
-        config.models.push(GenesisModel { path: dir.join("big-layer.nllm"), address: model.to_string(), program_id: program.to_string(), authority: alice().pubkey().to_string() });
+        config.models.push(GenesisModel { path: dir.join("big-layer.nllm"), address: model.to_string(), program_id: program.to_string(), authority: alice().pubkey().to_string(), read_price: None, write_price: None });
         config
     };
 

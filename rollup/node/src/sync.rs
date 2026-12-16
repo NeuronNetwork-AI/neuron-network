@@ -22,7 +22,7 @@ use {
         node::Node,
         server::{authorized, unauthorized},
         snapshot,
-        store::{for_each_block_after, BlockRecord, TxRecord},
+        store::{for_each_block_after, AnswerRecord, BlockRecord, ExpiredRecord, TxRecord},
     },
     axum::{
         body::Body,
@@ -33,6 +33,7 @@ use {
         Json, Router,
     },
     flate2::{write::GzEncoder, Compression},
+    neuron_sequencer::lane::LaneWork,
     serde::{Deserialize, Serialize},
     serde_json::json,
     solana_clock::Slot,
@@ -222,7 +223,7 @@ impl std::fmt::Display for Enough {
 
 impl std::error::Error for Enough {}
 
-fn record_of(header: &Header, txs: &[Arc<IndexedTx>]) -> BlockRecord {
+fn record_of(header: &Header, txs: &[Arc<IndexedTx>], lane: Option<&LaneWork>) -> BlockRecord {
     BlockRecord {
         slot: header.slot,
         unix_timestamp: header.unix_timestamp,
@@ -230,6 +231,8 @@ fn record_of(header: &Header, txs: &[Arc<IndexedTx>]) -> BlockRecord {
         blockhash: header.blockhash.to_string(),
         state_root: hex::encode(header.state_root),
         transactions: txs.iter().map(|t| TxRecord::new(&t.tx, &t.outcome)).collect(),
+        expired: lane.iter().flat_map(|w| w.expired.iter().map(ExpiredRecord::new)).collect(),
+        answers: lane.iter().flat_map(|w| w.answers.iter().map(AnswerRecord::new)).collect(),
     }
 }
 
@@ -253,13 +256,13 @@ pub fn batch(node: &Node, after: Slot, limit: usize) -> Result<Batch, BatchError
         }
         (after + 1 >= chain.first_available_slot().max(1)).then(|| {
             (after + 1..=out.tip.min(after.saturating_add(limit as u64)))
-                .map_while(|slot| Some((chain.header(slot)?.clone(), chain.block_transactions(slot))))
+                .map_while(|slot| Some((chain.header(slot)?.clone(), chain.block_transactions(slot), chain.block_lane(slot))))
                 .collect::<Vec<_>>()
         })
     };
     if let Some(held) = held.filter(|held| !held.is_empty()) {
-        for (header, txs) in &held {
-            if !push(&mut out, &record_of(header, txs)) {
+        for (header, txs, lane) in &held {
+            if !push(&mut out, &record_of(header, txs, lane.as_deref())) {
                 break;
             }
         }

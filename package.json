@@ -24,6 +24,7 @@
     "llm:chain": "node llm/run-chain.cjs",
     "llm:replay": "cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm && node llm/replay.cjs",
     "llm:replay:test": "node --test llm/replay.test.cjs",
+    "llm:lane-check": "cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm && for f in llm/weights/*.nllm; do llm/target/release/neuron-llm lane --blob \"$PWD/$f\" --check || exit 1; done",
     "llm:eval": "cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm && llm/target/release/neuron-llm eval && llm/target/release/neuron-llm eval --ckpt stories15M.bin --tok tokenizer.bin && node llm/scorecard.cjs",
     "llm:scorecard": "node llm/scorecard.cjs",
     "llm:judge": "cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm && llm/target/release/neuron-llm judge",

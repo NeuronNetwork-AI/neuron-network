@@ -3,7 +3,8 @@
 //!
 //! WebSocket methods: signatureSubscribe/Unsubscribe (what `confirmTransaction`
 //! uses), slotSubscribe/Unsubscribe and logsSubscribe/Unsubscribe (what Anchor's
-//! event listener uses).
+//! event listener uses), and on a chain with the model lane laneSubscribe/Unsubscribe
+//! (a conversation's answer: its tokens as they are written, then the block it lands in).
 //!
 //! Private by default: bind to 127.0.0.1, no CORS headers (browsers can't read
 //! responses from other origins) and browser WebSocket connections refused, unless
@@ -14,6 +15,7 @@
 
 use {
     crate::{
+        lane::LaneEvent,
         node::{BlockEvent, Node},
         rpc::{self, error_json, RpcError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR},
         util::constant_time_eq,
@@ -210,6 +212,7 @@ enum Subscription {
     Signature(Signature),
     Slot,
     Logs(LogsFilter),
+    Lane(Pubkey),
 }
 
 enum LogsFilter {
@@ -229,6 +232,7 @@ async fn ws_session(node: Arc<Node>, socket: WebSocket) {
     // Subscribe to blocks before handling any request, so a block produced between a
     // subscription's status check and its registration is still delivered.
     let mut events = node.subscribe_events();
+    let mut lane_events = node.lane().map(|l| l.subscribe());
     let (mut sink, mut stream) = socket.split();
     let mut subs: HashMap<u64, Subscription> = HashMap::new();
 
@@ -268,6 +272,18 @@ async fn ws_session(node: Arc<Node>, socket: WebSocket) {
                         out.extend(notes);
                     }
                     Err(_) => out.push(Message::text(rpc::error_response(Value::Null, &RpcError::new(PARSE_ERROR, "Parse error")).to_string())),
+                }
+            }
+            event = async {
+                match lane_events.as_mut() {
+                    Some(r) => r.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match event {
+                    Ok(event) => lane_notifications(&event, &subs, &mut out),
+                    Err(RecvError::Lagged(n)) => debug!("websocket lagged {n} lane events"),
+                    Err(RecvError::Closed) => lane_events = None,
                 }
             }
             event = events.recv() => {
@@ -356,7 +372,17 @@ fn ws_call(
             subs.insert(id, Subscription::Logs(filter));
             Ok(json!(id))
         }
-        "signatureUnsubscribe" | "slotUnsubscribe" | "logsUnsubscribe" => {
+        "laneSubscribe" => {
+            if node.lane().is_none() {
+                return Err(RpcError::new(METHOD_NOT_FOUND, "this node makes no blocks with the model lane"));
+            }
+            let s = param(0).and_then(Value::as_str).ok_or_else(|| RpcError::new(INVALID_PARAMS, "Invalid params: expected a conversation's address"))?;
+            let key = Pubkey::from_str(s).map_err(|_| RpcError::new(INVALID_PARAMS, format!("Invalid pubkey: {s}")))?;
+            let id = NEXT_SUBSCRIPTION.fetch_add(1, Ordering::Relaxed);
+            subs.insert(id, Subscription::Lane(key));
+            Ok(json!(id))
+        }
+        "signatureUnsubscribe" | "slotUnsubscribe" | "logsUnsubscribe" | "laneUnsubscribe" => {
             let id = param(0).and_then(Value::as_u64).ok_or_else(|| RpcError::new(INVALID_PARAMS, "Invalid params: expected a subscription id"))?;
             // A fired signature subscription is already gone; unsubscribing it is fine.
             subs.remove(&id);
@@ -400,10 +426,35 @@ fn block_notifications(event: &BlockEvent, subs: &mut HashMap<u64, Subscription>
                     }
                 }
             }
+            Subscription::Lane(_) => {}
         }
     }
     for id in fired {
         subs.remove(&id);
+    }
+}
+
+/// A conversation's answer as it goes: each token as it is written (`onChain: false`), then
+/// the answer in the block it lands in, or the request's expiry.
+fn lane_notifications(event: &LaneEvent, subs: &HashMap<u64, Subscription>, out: &mut Vec<Message>) {
+    let value = match event {
+        LaneEvent::Token { request_slot, index, token, .. } => {
+            json!({"kind": "token", "requestSlot": request_slot, "index": index, "token": token, "onChain": false})
+        }
+        LaneEvent::Answered { request_slot, slot, tokens, ended, .. } => {
+            let ended = match ended {
+                1 => "turn",
+                2 => "full",
+                _ => "limit",
+            };
+            json!({"kind": "answer", "requestSlot": request_slot, "slot": slot, "tokens": tokens, "ended": ended, "onChain": true})
+        }
+        LaneEvent::Expired { request_slot, slot, .. } => json!({"kind": "expired", "requestSlot": request_slot, "slot": slot, "onChain": true}),
+    };
+    for (&id, sub) in subs {
+        if matches!(sub, Subscription::Lane(key) if key == event.conversation()) {
+            out.push(notification("laneNotification", id, json!({"value": value, "conversation": event.conversation().to_string()})));
+        }
     }
 }
 

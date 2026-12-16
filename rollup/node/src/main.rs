@@ -8,11 +8,11 @@ use {
     neuron_node::{
         bridge,
         chain::ProofSnapshotOptions,
-        config::{Config, StorageConfig},
+        chain::{replay_data_dir_checking, replay_data_dir_from_checking},
+        config::{Config, LaneConfig, StorageConfig},
         follow::{FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
-        chain::replay_data_dir_from,
-        replay_data_dir,
+        lane::{Answers, Runner},
         server::{self, Listeners},
         settlement::{self, rollup_pda, Settlement},
         snapshot::{self, Snapshot},
@@ -56,6 +56,8 @@ enum Command {
     Replay {
         #[arg(long)]
         data_dir: PathBuf,
+        #[command(flatten)]
+        lane: LaneArgs,
     },
     /// Print the genesis blockhash and state root (creating the data dir's genesis
     /// from the config if it doesn't exist yet).
@@ -100,6 +102,28 @@ struct RunArgs {
     /// Don't start the bridge's deposit relayer even if the config has a bridge section.
     #[arg(long)]
     no_bridge: bool,
+    #[command(flatten)]
+    lane: LaneArgs,
+}
+
+/// The model lane's engine, on a chain with the lane (they override the config's `[lane]`).
+#[derive(Args, Default, Clone, Copy)]
+struct LaneArgs {
+    /// Apply the answers recorded in blocks without running them again. For a machine that
+    /// can't run the models: it then can't tell a wrong answer from a right one.
+    #[arg(long)]
+    trust_answers: bool,
+    /// Run the lane's engine on a graphics card (a neuron-node built with --features gpu).
+    #[arg(long)]
+    lane_gpu: bool,
+}
+
+impl LaneArgs {
+    fn apply(self, mut config: LaneConfig) -> LaneConfig {
+        config.trust_answers |= self.trust_answers;
+        config.gpu |= self.lane_gpu;
+        config
+    }
 }
 
 #[derive(Args)]
@@ -148,6 +172,8 @@ struct FollowArgs {
     /// follows this one.
     #[arg(long, default_value_t = 2000)]
     history_slots: u64,
+    #[command(flatten)]
+    lane: LaneArgs,
 }
 
 #[derive(Args)]
@@ -177,7 +203,7 @@ fn main() {
         None => run(cli.run),
         Some(Command::Run(args)) => run(args),
         Some(Command::Follow(args)) => follow(args),
-        Some(Command::Replay { data_dir }) => replay(data_dir),
+        Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
         Some(Command::Info(args)) => print_info(args),
         Some(Command::InitSettlement { chain, admin, genesis_blockhash, genesis_state_root }) => {
             init_settlement(chain, admin, genesis_blockhash.zip(genesis_state_root))
@@ -223,6 +249,7 @@ fn run(args: RunArgs) -> Result<()> {
             .map(|s| ProofSnapshotOptions { every: s.every_blocks, keep: s.proof_snapshots }),
         storage: config.as_ref().and_then(|c| c.storage.clone()),
         upgrades: config.as_ref().map(|c| c.upgrades).unwrap_or_default(),
+        lane: args.lane.apply(config.as_ref().map(|c| c.lane).unwrap_or_default()),
         follows: false,
         settlement: config
             .as_ref()
@@ -336,6 +363,7 @@ fn follow(args: FollowArgs) -> Result<()> {
         max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
         storage: StorageConfig { snapshot_every_slots: 1_000, snapshots_keep: 3, archive_max_bytes: args.keep_blocks_mb.saturating_mul(1 << 20) },
         tx_history_slots: Some(args.history_slots.max(1)),
+        lane: args.lane.apply(LaneConfig::default()),
         rpc: RpcOptions::default(),
         from,
     };
@@ -365,27 +393,52 @@ fn follow(args: FollowArgs) -> Result<()> {
     })
 }
 
-fn replay(data_dir: PathBuf) -> Result<()> {
+fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
     let started = Instant::now();
     let mut count = 0u64;
+    // The model lane's work: answers, the positions they read and wrote, the time their blocks
+    // took, and the slowest of those blocks.
+    let (mut answers, mut positions, mut answer_time, mut slowest) = (0usize, 0u64, Duration::ZERO, (Duration::ZERO, 0u64, 0u64));
+    let mut last = Instant::now();
     let progress = |block: &neuron_sequencer::Block| {
         count += 1;
+        let took = last.elapsed();
+        last = Instant::now();
+        if !block.lane.answers.is_empty() {
+            let p: u64 = block.lane.answers.iter().map(|a| a.positions()).sum();
+            answers += block.lane.answers.len();
+            positions += p;
+            answer_time += took;
+            if took > slowest.0 {
+                slowest = (took, block.slot, p);
+            }
+        }
         if count % 10_000 == 0 {
             eprintln!("  ... slot {}", block.slot);
         }
     };
+    // On a chain with the model lane, every recorded answer is run again on this machine's
+    // engine (or trusted, with --trust-answers).
+    let genesis = Genesis::load(&data_dir)?.ok_or_else(|| anyhow::anyhow!("{} has no genesis.json", data_dir.display()))?;
+    let config = lane.apply(LaneConfig::default());
+    let checking = match genesis.upgrades.model_lane {
+        Some(_) if config.trust_answers => Some(Answers::Trust),
+        Some(_) => Some(Answers::Run(Arc::new(Runner::new(&genesis, &data_dir, config)?))),
+        None => None,
+    };
+    let checked = matches!(checking, Some(Answers::Run(_)));
     // From genesis while the log has every block; once old blocks were pruned, from the
     // oldest snapshot (its accounts must hash to its state root) and every block after it.
     let first_logged = store::list_archives(&data_dir)?.first().map(|a| a.first);
     let result = match first_logged.filter(|&slot| slot > 1) {
-        None => replay_data_dir(&data_dir, progress),
+        None => replay_data_dir_checking(&data_dir, None, None, checking, progress),
         Some(first) => {
             let oldest = snapshot::list(&data_dir)?.into_iter().find(|(slot, _)| *slot + 1 >= first);
             let Some((slot, path)) = oldest else {
                 bail!("the block log starts at slot {first} (older blocks were pruned) and no snapshot covers them")
             };
             println!("the block log starts at slot {first}: replaying from the snapshot at slot {slot}");
-            replay_data_dir_from(&data_dir, Snapshot::read(&path)?, progress)
+            replay_data_dir_from_checking(&data_dir, Snapshot::read(&path)?, checking, progress)
         }
     };
     match result {
@@ -396,6 +449,16 @@ fn replay(data_dir: PathBuf) -> Result<()> {
                 replayed.blocks,
                 started.elapsed()
             );
+            if genesis.upgrades.model_lane.is_some() {
+                match checked {
+                    true => println!(
+                        "{answers} answers ({positions} positions read and written) were run again and every one matches: \
+                         {:.2?} in their blocks, the slowest slot {} ({} positions) in {:.2?}",
+                        answer_time, slowest.1, slowest.2, slowest.0
+                    ),
+                    false => println!("{answers} answers were applied as recorded, NOT run again (--trust-answers)"),
+                }
+            }
             println!("tip slot {} blockhash {} state root {}", tip.slot, tip.blockhash, hex::encode(tip.state_root));
             if let Some(reason) = replayed.torn_tail {
                 println!("note: the last line of blocks.jsonl is incomplete ({reason}); the node drops it on start");

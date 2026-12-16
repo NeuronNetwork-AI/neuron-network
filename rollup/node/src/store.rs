@@ -18,7 +18,7 @@ use {
     crate::util::{b64, unb64},
     anyhow::{anyhow, bail, Context, Result},
     flate2::{read::GzDecoder, write::GzEncoder, Compression},
-    neuron_sequencer::{Block, ReturnData, TxOutcome},
+    neuron_sequencer::{lane, Block, ReturnData, TxOutcome},
     serde::{Deserialize, Serialize},
     solana_clock::Slot,
     solana_message::{compiled_instruction::CompiledInstruction, inner_instruction::InnerInstruction},
@@ -47,6 +47,72 @@ pub struct BlockRecord {
     pub state_root: String,
     /// The transactions that landed, in block order.
     pub transactions: Vec<TxRecord>,
+    /// On a chain with the model lane: the requests the block expired, then the answers it
+    /// recorded, applied after its transactions in this order (absent: none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expired: Vec<ExpiredRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<AnswerRecord>,
+}
+
+/// A request a block expired (`neuron_sequencer::lane::Expired`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExpiredRecord {
+    pub conversation: String,
+    pub request_slot: u64,
+}
+
+/// An answer a block recorded (`neuron_sequencer::lane::Answer`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AnswerRecord {
+    pub conversation: String,
+    pub request_slot: u64,
+    pub tokens: Vec<u32>,
+    /// 1 end of turn, 2 full, 3 its limit.
+    pub ended: u8,
+    pub rng: u64,
+    /// The work fingerprint (`crate::lane`), hex.
+    pub fingerprint: String,
+    pub positions_read: u32,
+    pub positions_written: u32,
+}
+
+impl ExpiredRecord {
+    pub fn new(e: &lane::Expired) -> Self {
+        ExpiredRecord { conversation: e.conversation.to_string(), request_slot: e.request_slot }
+    }
+
+    pub fn decode(&self) -> Result<lane::Expired> {
+        Ok(lane::Expired { conversation: Pubkey::from_str(&self.conversation)?, request_slot: self.request_slot })
+    }
+}
+
+impl AnswerRecord {
+    pub fn new(a: &lane::Answer) -> Self {
+        AnswerRecord {
+            conversation: a.conversation.to_string(),
+            request_slot: a.request_slot,
+            tokens: a.tokens.clone(),
+            ended: a.ended,
+            rng: a.rng,
+            fingerprint: hex::encode(a.fingerprint),
+            positions_read: a.positions_read,
+            positions_written: a.positions_written,
+        }
+    }
+
+    pub fn decode(&self) -> Result<lane::Answer> {
+        Ok(lane::Answer {
+            conversation: Pubkey::from_str(&self.conversation)?,
+            request_slot: self.request_slot,
+            tokens: self.tokens.clone(),
+            ended: self.ended,
+            rng: self.rng,
+            fingerprint: crate::util::parse_hex32(&self.fingerprint)?,
+            positions_read: self.positions_read,
+            positions_written: self.positions_written,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -112,7 +178,17 @@ impl BlockRecord {
                 .filter(|(_, outcome)| outcome.processed)
                 .map(|(tx, outcome)| TxRecord::new(tx, outcome))
                 .collect(),
+            expired: block.lane.expired.iter().map(ExpiredRecord::new).collect(),
+            answers: block.lane.answers.iter().map(AnswerRecord::new).collect(),
         }
+    }
+
+    /// The model lane's work the block recorded.
+    pub fn lane_work(&self) -> Result<lane::LaneWork> {
+        Ok(lane::LaneWork {
+            expired: self.expired.iter().map(ExpiredRecord::decode).collect::<Result<_>>().with_context(|| format!("slot {}: an expiry", self.slot))?,
+            answers: self.answers.iter().map(AnswerRecord::decode).collect::<Result<_>>().with_context(|| format!("slot {}: an answer", self.slot))?,
+        })
     }
 
     pub fn decode_transactions(&self) -> Result<Vec<Transaction>> {
