@@ -16,6 +16,10 @@
 //! - **Reports.** Every so often the node signs what it has reached with its own key and
 //!   sends it to whoever collects reports. A report is this node's word: it says what the
 //!   node computed, and nothing in it proves the work was done.
+//! - **Answers.** On a chain with the model lane, re-executing a block runs its answers again
+//!   with the engine, unless the node takes them as recorded (`--trust-answers`, for a node
+//!   without the hardware). Its reports say which: from what block it has run every answer
+//!   again, or that it hasn't.
 
 use {
     crate::{
@@ -104,6 +108,11 @@ pub struct FollowerState {
     /// The slot it started from: the snapshot it was given, or 0 for genesis. It has
     /// re-executed every block after that, up to its tip.
     pub from: Slot,
+    /// On a chain with the model lane: it has run again every answer in the blocks after this
+    /// slot. `None` while it takes them as recorded (`--trust-answers`); a start that runs them
+    /// again after that counts from its tip then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers_from: Option<Slot>,
 }
 
 /// The other node recorded one thing for a block and this one computed another.
@@ -209,9 +218,29 @@ pub struct Report {
     /// A block whose result differs from what the followed node recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disagrees: Option<Disagreement>,
+    /// On a chain with the model lane (and only there, in a report of version 2): whether this
+    /// node runs the answers again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answers: Option<AnswersChecked>,
     pub software: String,
     /// Unix seconds.
     pub at: i64,
+}
+
+/// What a report on a chain with the model lane says of the answers in its blocks.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AnswersChecked {
+    /// Every answer in the blocks after `from`, up to the report's slot, was run again here
+    /// and came out as recorded. `false`: they were taken as recorded (`--trust-answers`).
+    pub checked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Slot>,
+}
+
+impl AnswersChecked {
+    fn of(answers_from: Option<Slot>) -> AnswersChecked {
+        AnswersChecked { checked: answers_from.is_some(), from: answers_from }
+    }
 }
 
 /// A report as it is sent: the text that was signed and the signature (base64, as in the
@@ -478,10 +507,12 @@ impl Follower {
                 given = Some(newest.slot);
             }
             // A new copy: it has re-executed nothing before where it starts.
-            state = Some(FollowerState { since: now_unix(), from: given.unwrap_or(0) });
+            let from = given.unwrap_or(0);
+            let answers_from = (genesis.lane.is_some() && !options.lane.trust_answers).then_some(from);
+            state = Some(FollowerState { since: now_unix(), from, answers_from });
             write_state(&data_dir, state.as_ref().expect("just set"))?;
         }
-        let state = match state {
+        let mut state = match state {
             Some(state) => state,
             None => bail!("{} holds a chain but no {STATE_FILE}: it isn't an operator's data dir", data_dir.display()),
         };
@@ -508,6 +539,17 @@ impl Follower {
         let node = tokio::task::spawn_blocking(move || Node::open(node_options, None, None)).await??;
         if let Some(slot) = given.filter(|&slot| node.chain().slot() < slot) {
             bail!("the snapshot at slot {slot} from the followed node didn't restore: its accounts don't hash to its state root");
+        }
+        // Whether the answers are run again can change from one start to the next: what this
+        // data dir can say of them is kept with it.
+        let answers_from = match (node.chain().has_lane(), node.chain().checks_answers()) {
+            (false, _) => None,
+            (true, false) => None,
+            (true, true) => Some(state.answers_from.unwrap_or_else(|| node.chain().slot())),
+        };
+        if answers_from != state.answers_from {
+            state.answers_from = answers_from;
+            write_state(&data_dir, &state)?;
         }
 
         let solana = match &options.solana {
@@ -625,7 +667,9 @@ impl Follower {
             None => chain.tip(),
         };
         Report {
-            v: 1,
+            // Version 2 says what was done with the answers: one that collects only version 1
+            // turns it down, rather than read it as a report that checked them.
+            v: if chain.has_lane() { 2 } else { 1 },
             genesis: chain.genesis_hash().to_string(),
             key: self.key.pubkey().to_string(),
             slot: header.slot,
@@ -637,6 +681,7 @@ impl Follower {
             solana: self.anchored,
             // Kept short: a report is a small thing.
             disagrees: disagreement.map(|d| Disagreement { slot: d.slot, details: d.details.iter().map(|s| s.chars().take(300).collect()).take(8).collect() }),
+            answers: chain.has_lane().then(|| AnswersChecked::of(self.state.answers_from)),
             software: sync::software(),
             at: now_unix(),
         }
@@ -679,13 +724,18 @@ impl Follower {
             let _ = stopping.send(true);
         });
         info!(
-            "following {} as {}: chain {}, at slot {} of {}, every block from slot {} re-executed here",
+            "following {} as {}: chain {}, at slot {} of {}, every block from slot {} re-executed here{}",
             self.source.base(),
             self.key.pubkey(),
             self.node.chain().genesis_hash(),
             self.node.chain().slot(),
             self.source_tip,
-            self.state.from + 1
+            self.state.from + 1,
+            match (self.node.chain().has_lane(), self.state.answers_from) {
+                (false, _) => String::new(),
+                (true, Some(from)) => format!(", and every answer from slot {} run again", from + 1),
+                (true, None) => ". Answers are taken as recorded, NOT run again (--trust-answers), and the reports say so".to_string(),
+            }
         );
         let started = Instant::now();
         let mut said = Instant::now();
@@ -773,10 +823,11 @@ impl Follower {
                 said = Instant::now();
                 let behind = self.source_tip.saturating_sub(tip);
                 info!(
-                    "slot {tip}{}: {} blocks re-executed in {:.0?}, all as recorded{}",
+                    "slot {tip}{}: {} blocks re-executed in {:.0?}{}, all as recorded{}",
                     if behind > 0 { format!(", {behind} behind") } else { String::new() },
                     self.applied,
                     started.elapsed(),
+                    self.answers_run(),
                     self.anchored.map_or(String::new(), |slot| format!("; Solana's checkpoint at slot {slot} matched"))
                 );
             }
@@ -789,9 +840,19 @@ impl Follower {
                 Ok(Err(e)) => warn!("couldn't save a snapshot on the way out: {e:#}"),
                 Err(e) => warn!("couldn't save a snapshot on the way out: {e}"),
             }
-            info!("stopped at slot {}: {} blocks re-executed since this start, all as recorded", self.node.chain().slot(), self.applied);
+            info!("stopped at slot {}: {} blocks re-executed since this start{}, all as recorded", self.node.chain().slot(), self.applied, self.answers_run());
         }
         outcome
+    }
+
+    /// For the log: the answers run again since this start, on a chain that runs them.
+    fn answers_run(&self) -> String {
+        let chain = self.node.chain();
+        if !chain.checks_answers() {
+            return String::new();
+        }
+        let run = chain.answers_run();
+        format!(" with {} answers ({} positions) run again", run.answers, run.positions)
     }
 
     /// After a disagreement: whether the followed chain has taken on a rule change this data
@@ -853,6 +914,7 @@ mod tests {
             checked: 200,
             solana: Some(1_050),
             disagrees: None,
+            answers: None,
             software: "neuron-node 0.1.0".into(),
             at: 1_797_000_600,
         };
@@ -875,5 +937,18 @@ mod tests {
         assert!(changed.verify().is_err());
         let bare = SignedReport { message: signed.message.trim_start_matches(REPORT_HEADING).trim_start().to_string(), signature: signed.signature };
         assert!(bare.verify().is_err());
+
+        // On a chain with the model lane: version 2, which says what was done with the answers.
+        // llm/operators.test.cjs checks this pair too.
+        let lane = Report { v: 2, solana: None, answers: Some(AnswersChecked::of(Some(1_100))), ..report.clone() };
+        let signed = lane.sign(&key);
+        assert_eq!(
+            signed.message,
+            "Neuron Network: an operator's report\n{\"v\":2,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"answers\":{\"checked\":true,\"from\":1100},\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
+        );
+        assert_eq!(signed.signature, "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==");
+        assert_eq!(signed.verify().unwrap(), lane);
+        let trusted = Report { answers: Some(AnswersChecked::of(None)), ..lane };
+        assert!(trusted.sign(&key).message.contains("\"answers\":{\"checked\":false},"));
     }
 }

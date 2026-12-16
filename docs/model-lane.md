@@ -189,7 +189,7 @@ The rest of the RPC stays as it is. These are new:
 ## Checking
 
 - `neuron-node replay` and followers re-run every answer from the state just before it and compare the tokens and the fingerprint. The first difference stops them, as a state root mismatch does today.
-- A node without the hardware can follow with `--trust-answers`. It applies the recorded answers without re-running them, and its health and its follower reports say "answers not checked".
+- A node without the hardware can follow with `--trust-answers`. It applies the recorded answers without re-running them, and its log and its reports say so. On a chain with the lane a report is version 2, with `answers`: run again from which block, or not run.
 - Replay takes longer the more model work a chain has done. Snapshots, already built, let a new follower start near the tip.
 - Until fraud proofs exist on Solana, this is still the day-one version: we make the blocks, and anyone can check them.
 
@@ -221,6 +221,8 @@ Each needs its own go.
 
    Built on 2026-12-16 ([rollup/README.md](../rollup/README.md#the-model-lane)). On a local chain with Qwen3-4B, on the laptop's processor, a 32-word question was answered in a block 4.6 seconds after its Ask landed, 3 of them spent reading the model the first time. A follow-up took 0.47 seconds, since the engine keeps a conversation's working memory between turns. A long question, 1,664 words read and 200 written, took 21.2 seconds. Three questions asked together ran as one batch and landed in one block. Replaying the chain ran all seven answers again and got the same words and fingerprints. Followers run answers again too, and stop at a changed one; their reports don't say so yet (milestone 4).
 4. **Followers check answers,** and their reports say whether they did.
+
+   Built on 2026-12-16. A report on a chain with the lane is version 2 and says either from which block the node has run every answer again or that it took them as recorded. The data dir keeps that between starts, so a node that trusted answers and then runs them only speaks for the answers after that. The story's driver, which collects reports, takes version 2 and lists what it said, and turns down a version 2 report that leaves it out. A report that disagrees names the answer and the first different word, or says the words were the same and the fingerprint wasn't. Followers already ran each answer again from milestone 3. The node's health check stays as Solana's, about making blocks.
 5. **Clients:** /cli/ and the story's driver move to the lane on a local chain. Then a test network on GPU hosting.
 6. **An agent-ready model:** the mixture-of-experts layer type (models like Qwen3-30B-A3B, which has 30 billion parameters and uses 3 billion of them for each word) and longer contexts. This needs a design of its own.
 

@@ -414,9 +414,16 @@ pub fn check_answers(runner: &Runner, recorded: &[Answer], mut conversation: imp
             Err(e) => details.push(format!("answer {i} ({}): can't run it: {e}", a.conversation)),
             Ok(w) if w.answer != *a => {
                 let ran = &w.answer;
-                let first = a.tokens.iter().zip(&ran.tokens).position(|(x, y)| x != y).unwrap_or(a.tokens.len().min(ran.tokens.len()));
+                let first = a.tokens.iter().zip(&ran.tokens).position(|(x, y)| x != y);
+                let first = match first {
+                    Some(k) => format!("first different token at {k}"),
+                    None if a.tokens.len() != ran.tokens.len() => format!("first different token at {}", a.tokens.len().min(ran.tokens.len())),
+                    // The same words: the arithmetic under them differs (see getAnswerTrace).
+                    None if a.ended == ran.ended && a.fingerprint != ran.fingerprint => "the same tokens, another fingerprint".to_string(),
+                    None => "the same tokens, recorded otherwise".to_string(),
+                };
                 details.push(format!(
-                    "answer {i} ({} at slot {}): recorded {} tokens ended {} fingerprint {}, ran {} tokens ended {} fingerprint {}; first different token at {first}",
+                    "answer {i} ({} at slot {}): recorded {} tokens ended {} fingerprint {}, ran {} tokens ended {} fingerprint {}; {first}",
                     a.conversation,
                     a.request_slot,
                     a.tokens.len(),
