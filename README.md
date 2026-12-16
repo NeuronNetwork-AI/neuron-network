@@ -135,7 +135,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 | Allowance | A spending vault with an owner's rules for an AI assistant. It refuses an address made to look like one of the owner's payees | **Live on devnet** since 2026-12-07 | [neuron_allowance](programs/neuron_allowance/README.md) |
 | Spend judge | A small model of our own that reads an assistant's payment request and answers approve, ask or block | On devnet, stored and locked. The allowance program there acts on its answer | [llm/judge](llm/judge/README.md) |
 | The check | Rules an ordinary wallet saves about its own transactions, such as a weekly limit and who its contacts are. The money stays in the wallet | **Live on devnet** since 2026-12-08. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md), [sdk/src/check.ts](sdk/src/check.ts) |
-| The check's judge | Asks the owner before half or more of a wallet's SOL or of a token goes to an address the wallet hasn't dealt with. Built from real drains on Solana mainnet | Built. Local validator only | [neuron_check](programs/neuron_check/README.md#the-judge), [llm/judge/transfers](llm/judge/transfers/README.md) |
+| The check's judge | Asks the owner before half or more of a wallet's SOL or of a token goes to an address the wallet hasn't dealt with. Built from real drains on Solana mainnet | **Live on devnet** since 2026-12-16. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md#the-judge), [llm/judge/transfers](llm/judge/transfers/README.md) |
 | Receipts | A record of what an assistant did that can be proven later | Built. Local validator only | [neuron_receipts](programs/neuron_receipts/README.md) |
 
 ### Not yet

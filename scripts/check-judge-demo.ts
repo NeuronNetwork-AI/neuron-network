@@ -342,7 +342,14 @@ async function main() {
   say(`\nThe demo cost the payer ${spent.toFixed(4)} SOL.`);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+main().then(
+  // Leave here: an open connection to a public RPC would keep the script running.
+  () => process.exit(0),
+  (e) => {
+    // The RPC address can hold a key: print the message only.
+    console.error(
+      String(e?.message || e).replace(/api-key=[A-Za-z0-9-]+/g, "api-key=…")
+    );
+    process.exit(1);
+  }
+);
