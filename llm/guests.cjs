@@ -306,6 +306,24 @@ class Guests {
     if (this.onLine) this.onLine({ wallet, name: e.guest.name, n, who, line });
   }
 
+  /** How many lines `wallet`'s character has said in the story (its welcome included). */
+  saidOf(wallet) {
+    const e = this.staying(wallet);
+    if (e) return e.said;
+    const v = this.visit;
+    return v && v.guest.wallet === wallet ? v.lines.filter((l) => l.who === v.guest.name).length : 0;
+  }
+
+  /** The readers' characters in the story, for the pages: the ones that stayed, with whether
+   *  they play in this chapter, and the one being welcomed (`arriving`). */
+  listing() {
+    const now = new Set(this.round ? this.round.wallets : []);
+    const out = this.present.map((e) => ({ name: e.guest.name, about: e.guest.about, by: e.guest.by || null, wallet: e.guest.wallet, lines: e.said, playing: now.has(e.guest.wallet) }));
+    const v = this.visit;
+    if (v) out.push({ name: v.guest.name, about: v.guest.about, by: v.guest.by || null, wallet: v.guest.wallet, lines: this.saidOf(v.guest.wallet), playing: true, arriving: true });
+    return out;
+  }
+
   // ---- across a restart -----------------------------------------------------------------
 
   toJSON() {

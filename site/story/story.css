@@ -28,6 +28,11 @@ body { overflow: hidden; }
 .who__traits span { padding: 1px 8px; border: 1px solid var(--color-border-strong); border-radius: 999px; font-size: 12px; color: var(--color-text-primary); }
 .who__meta { display: none; margin-top: var(--space-2); font: 12px/1.5 var(--font-mono); color: var(--color-text-faint); overflow-wrap: anywhere; }
 .show-details .who__meta { display: block; }
+/* A reader's character: whose it is, linked to their profile. */
+.who__by { margin-top: var(--space-2); font-size: 13px; line-height: 1.5; color: var(--color-text-faint); overflow-wrap: anywhere; }
+.who__by a { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
+.who__by a:hover { color: var(--color-text-primary); }
+.who.is-resting .who__traits span { border-color: var(--color-border); color: var(--color-text-faint); }
 /* Phones: the cast becomes one row of compact cards, so the story keeps the screen. */
 /* The cast row scrolls on narrow screens; a fade at the edge says there's more. */
 @media (max-width: 860px) {
@@ -38,7 +43,7 @@ body { overflow: hidden; }
   .cast > .hud, .cast__note { display: none; }
   .cast__list { grid-auto-flow: column; grid-auto-columns: minmax(150px, max-content); }
   .who { padding: var(--space-2) var(--space-3); }
-  .who__persona, .who__traits, .show-details .who__meta { display: none; }
+  .who__persona, .who__traits, .who__by, .show-details .who__meta { display: none; }
 }
 
 /* ----- Story ----- */

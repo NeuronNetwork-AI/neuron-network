@@ -9,6 +9,9 @@
   const LIVE_LABEL = LOCAL ? "Live on your computer" : "Live on Neuron Network";
   const log = $("[data-log]");
   const castEl = $("[data-cast]");
+  const readersEl = $("[data-readers]");
+  const readersHead = $("[data-readers-head]");
+  const readersNote = $("[data-readers-note]");
   const status = $("[data-status]");
   const statusLabel = $("[data-status-label]");
   const footModel = $("[data-foot-model]");
@@ -78,7 +81,67 @@
     const names = [...cast.values()].filter((c) => c.id !== "narrator").map((c) => c.handle.charAt(0).toUpperCase() + c.handle.slice(1));
     if (!el || !names.length) return;
     const all = cast.has("narrator") ? [...names, "a narrator"] : names;
+    // And the readers' characters in the story, counted.
+    if (readers.length) all.push(readers.length === 1 ? "a reader's character" : `${readers.length} readers' characters`);
     el.textContent = all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0];
+  }
+
+  /** The readers' characters in the story, as the feed lists them. The cards show the one coming
+   *  in first, then the ones in this chapter, then the ones in a later chapter. Each card says who
+   *  the character is, how many lines it has said, and whose it is. */
+  let readers = []; // [{ name, about, by, wallet, lines, playing, arriving, speaking }]
+  function setReaders(list) {
+    const was = new Map(readers.map((r) => [r.wallet, r]));
+    readers = (list || []).map((r) => ({ ...r, speaking: Boolean(was.get(r.wallet) && was.get(r.wallet).speaking && was.get(r.wallet).name === r.name) }));
+    renderReaders();
+    renderIntro();
+  }
+  /** A line of a reader's character began (`speaking`) or ended, with its count (`said`). */
+  function readerTurn(g, speaking, said) {
+    const r = readers.find((x) => x.wallet === g.wallet && x.name === g.name);
+    if (!r) return;
+    r.speaking = speaking;
+    if (typeof said === "number") r.lines = said;
+    renderReaders();
+  }
+  function renderReaders() {
+    if (!readersEl) return;
+    for (const el of [readersEl, readersHead, readersNote]) if (el) el.hidden = !readers.length;
+    // A steady order, so the cards don't jump about each turn: the one coming in, then this chapter's, then the rest.
+    const rank = (r) => (r.arriving ? 0 : r.playing ? 1 : 2);
+    const shown = readers.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map(({ r }) => r);
+    readersEl.replaceChildren(...shown.map((r) => {
+      const d = document.createElement("div");
+      d.className = `who is-reader${r.speaking ? " is-speaking" : ""}${!r.playing && !r.arriving ? " is-resting" : ""}`;
+      d.innerHTML = `
+        <div class="who__top"><span class="who__name c-guest"></span><span class="who__state"></span></div>
+        <p class="who__persona"></p>
+        <div class="who__traits"><span></span></div>
+        <p class="who__by"></p>`;
+      $(".who__name", d).textContent = r.name;
+      $(".who__state", d).textContent = r.speaking ? "writing…" : `${fmt(r.lines || 0)} line${r.lines === 1 ? "" : "s"}`;
+      $(".who__persona", d).textContent = `${r.name} is ${r.about}.`;
+      $(".who__traits span", d).textContent = r.arriving ? "coming in now" : r.playing ? "in this chapter" : "in a later chapter";
+      const mine = me && me.address === r.wallet;
+      const a = document.createElement("a");
+      a.href = `../profile/?wallet=${encodeURIComponent(r.wallet)}`;
+      a.textContent = mine ? "Your character" : `${r.by || short(r.wallet)}'s character`;
+      $(".who__by", d).append(a);
+      return d;
+    }));
+    // Where the cast is a row that scrolls (narrow screens), keep whoever is writing in view.
+    const speaking = readersEl.querySelector(".who.is-speaking");
+    if (castBox && speaking && castBox.scrollWidth > castBox.clientWidth + 4) {
+      const b = castBox.getBoundingClientRect();
+      const r = speaking.getBoundingClientRect();
+      if (r.left < b.left || r.right > b.right) castBox.scrollBy({ left: r.left < b.left ? r.left - b.left - 16 : r.right - b.right + 48, behavior: lessMotion ? "auto" : "smooth" });
+    } else if (castBox && speaking && castBox.scrollHeight > castBox.clientHeight + 4) {
+      // Where the cast is a column that scrolls (wide screens), bring a reader's character that starts writing below the fold into view.
+      const b = castBox.getBoundingClientRect();
+      const r = speaking.getBoundingClientRect();
+      if (r.bottom > b.bottom) castBox.scrollBy({ top: r.bottom - b.bottom + 24, behavior: lessMotion ? "auto" : "smooth" });
+    }
+    castEdge();
   }
 
   function renderCast() {
@@ -146,6 +209,7 @@
         setAsks(ev.asks || null);
         setPicks(Boolean(ev.picks));
         setGuests(ev.guests || null);
+        setReaders(ev.readers);
         sys(`Model ${ev.model.name ? `${ev.model.name} ` : ""}${ev.model.sha256.slice(0, 16)}… locked on chain (${fmt(ev.model.bytes)} bytes${ev.model.parts?.length ? ` in ${ev.model.parts.length + 1} accounts` : ""})`, "note note--tech");
         sys(ev.model.shared ? `${ev.cast.length - 1} characters online, sharing one story session; every word is chosen on chain` : `${ev.cast.length - 1} characters online, each a session account; every word is chosen on chain`, "note note--tech");
         break;
@@ -158,6 +222,10 @@
         // A reader's character joined the line.
         if (guests) guests.waiting = ev.waiting;
         break;
+      case "readers":
+        // The readers' characters in the story changed (one came in or left, or a new chapter).
+        setReaders(ev.readers);
+        break;
       case "turn": {
         const c = cast.get(ev.who);
         if (ev.ask) readerLine(ev, c);
@@ -166,8 +234,12 @@
         const story = ev.kind === "narration";
         p.className = `l${story ? " l--story c-dim" : ` c-${c ? c.color : ev.who === "guest" ? "guest" : "dim"}`}`;
         p.innerHTML = `<span class="l__who"></span><span class="l__body thinking"></span>`;
-        // A reader's character isn't one of the cast: its line carries its name.
+        // A reader's character isn't one of the cast: its line carries its name, and who it is.
         $(".l__who", p).textContent = story ? "Narrator" : ev.name || nameOf(c, ev.who);
+        if (!story && ev.guest && ev.who === "guest") {
+          $(".l__who", p).title = `${ev.guest.name}, ${ev.guest.about}`;
+          readerTurn(ev.guest, true);
+        }
         if (fresh()) p.classList.add("is-new");
         keepScrolled(() => log.append(p));
         turns.set(ev.n, { el: p, raw: "", kind: ev.kind, who: ev.who });
@@ -215,7 +287,10 @@
           turns.delete(ev.n);
         }
         if (ev.ask) askDone(ev, false);
-        if (ev.guest) checkGuest();
+        if (ev.guest) {
+          checkGuest();
+          readerTurn(ev.guest, false);
+        }
         const c = cast.get(ev.who);
         if (c) {
           c.speaking = false;
@@ -261,7 +336,10 @@
           c.tokens += ev.tokens;
           renderCast();
         }
-        if (ev.guest) checkGuest();
+        if (ev.guest) {
+          checkGuest();
+          readerTurn(ev.guest, false, ev.guest.said);
+        }
         totals.lines += 1;
         totals.tokens += ev.tokens;
         for (let s = ev.slots[0]; s <= ev.slots[1]; s++) totals.slots.add(s);
@@ -577,6 +655,8 @@
   }
 
   function renderBar() {
+    // A reader's own character says so in the cast ("Your character"), so the cast follows who is connected.
+    renderReaders();
     if (!B) return;
     const open = Boolean(guests || asks);
     bar.hidden = !open;

@@ -36,6 +36,10 @@
       <aside class="cast" aria-label="Characters">
         <p class="hud">Cast</p>
         <div class="cast__list" data-cast></div>
+        <!-- Readers' characters in the story (story.js, renderReaders): shown while there are any. -->
+        <p class="hud" data-readers-head hidden>Readers' characters</p>
+        <div class="cast__list" data-readers hidden></div>
+        <p class="cast__note" data-readers-note hidden>A reader's character stays in the story once it's in. Up to three play in each chapter, and when more are in the story they take turns.</p>
         <p class="cast__note">Every few turns, topics a character keeps bringing up become their likes, and no two characters share one. Each new chapter tells the model what everyone has come to like.</p>
       </aside>
       <section class="story" aria-label="The story">

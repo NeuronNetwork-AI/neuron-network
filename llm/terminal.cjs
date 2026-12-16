@@ -1322,6 +1322,7 @@ async function runChat() {
         // Changed and not sent in: the character in the story is no longer this reader's.
         guests.leave(entry.wallet, "changed");
       } else if (here) here.guest.by = p.name || null;
+      shareReaders();
       return { ok: true, id: entry.id, profile: profileOf(entry.wallet) };
     },
     get: (wallet) => profileOf(wallet),
@@ -1415,7 +1416,21 @@ async function runChat() {
     // Whether readers can make a profile and put a character of their own into the story:
     // the lists it is made from, how long a name may be, and how many wait.
     guests: guestsInfo(),
+    // The readers' characters in the story, for the cast beside it (guests.cjs, listing).
+    readers: guests ? guests.listing() : undefined,
   });
+  // The pages are told when the readers' characters in the story change: one comes in, is
+  // welcomed, leaves or is renamed by its reader, or a new chapter changes who plays. Their
+  // lines are counted on each line's own event (`guest.said`).
+  let readersSaid = "";
+  const shareReaders = () => {
+    if (!guests) return;
+    const readers = guests.listing();
+    const now = JSON.stringify(readers.map((r) => [r.wallet, r.name, r.by, r.playing, Boolean(r.arriving)]));
+    if (now === readersSaid) return;
+    readersSaid = now;
+    emit({ type: "readers", readers });
+  };
   const recentTurns = [];
   const rpcInfo = () => ({
     chain: chainNo,
@@ -1629,6 +1644,7 @@ async function runChat() {
     const theirs = visit ? visit.guest : who.guest || null;
     const guest = theirs ? { name: theirs.name, about: theirs.about, step: visit ? visit.step : "in", wallet: theirs.wallet, by: theirs.by || undefined } : undefined;
     const name = who.guest ? who.name : undefined;
+    shareReaders();
     // What a turn took, pause included, kept as a moving average for the wait a reader is told.
     const timed = () => { turnMs = turnMs ? turnMs * 0.8 + (Date.now() - began) * 0.2 : Date.now() - began; };
     const seed = (SEED_RUN * 1000003 + n * 7919) >>> 0;
@@ -1760,7 +1776,9 @@ async function runChat() {
     }
     // On the lane: the block the line's answer is in (its `session` is then a conversation).
     const answerSlot = LANE ? r.slots[1] : undefined;
-    emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest });
+    // A reader's character's line carries how many lines it has said, so a page that sees the
+    // event twice (a reconnect) still counts right.
+    emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest: guest && { ...guest, said: guests.saidOf(guest.wallet) } });
     keep({ type: "line", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, line, raw: story.text(r.tokens.slice(0, kept)), seed, dropped: dropped.length ? dropped : undefined, tokens: kept, stepTxs: steps, slots, answerSlot, promptTx, session: sessionOf(), ms: r.ms, ask, guest });
     recentTurns.unshift({ n, who: who.id, name: who.name, line, tokens: kept, stepTxs: steps, slots, answerSlot, session: sessionOf(), promptTx, ask });
     if (recentTurns.length > 12) recentTurns.pop();

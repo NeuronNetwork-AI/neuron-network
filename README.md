@@ -206,10 +206,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 94 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 7 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 131 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 132 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **628** | | |
+| **All** | | **629** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, and on 2026-12-16 the rollup's and the engine's passed again with the model lane. The counts come from the code (`npm run readme:tests`).

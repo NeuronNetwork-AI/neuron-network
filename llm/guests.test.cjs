@@ -212,6 +212,26 @@ test("a line said by or to a character in the story is kept for its reader", () 
   assert.deepEqual(said, [{ wallet: "wA", name: "Ann", n: 20, who: "Ann", line: "I love the moon!" }]);
 });
 
+test("the pages are told who is in the story, who plays in this chapter and who is coming in", () => {
+  const { guests } = make({ room: 1 });
+  welcome(guests, "wA", "Ann", 1, 1);
+  welcome(guests, "wB", "Bob", 1, 4);
+  guests.playing(2);
+  join(guests, "wC", "Cat");
+  guests.turn(2);
+  guests.wrote({ n: 7, line: "Cat came to play." });
+  guests.turn(2);
+  guests.wrote({ n: 8, who: "Cat", line: "Hi!" });
+  assert.deepEqual(guests.listing().map((r) => [r.name, r.wallet, r.lines, r.playing, Boolean(r.arriving)]), [
+    ["Ann", "wA", 1, true, false],
+    ["Bob", "wB", 1, false, false],
+    ["Cat", "wC", 1, true, true],
+  ]);
+  assert.deepEqual(guests.listing()[0].about, "a shy cat who loves the moon");
+  guests.noteLine("wA", { n: 9, who: "Ann", line: "Welcome, Cat!" });
+  assert.deepEqual([guests.saidOf("wA"), guests.saidOf("wB"), guests.saidOf("wC"), guests.saidOf("nobody")], [2, 1, 1, 0]);
+});
+
 test("the story holds so many characters; past that the one there longest leaves", () => {
   const { guests, left, clock } = make({ stayMax: 2 });
   welcome(guests, "wA", "Ann", 1, 1);
