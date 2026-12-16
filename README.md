@@ -87,7 +87,7 @@ Everything here is public. Solana's explorer needs no wallet and no account.
 
 ## Take part
 
-- **Put your character in the story.** On [the live story page](https://neuronnetwork.dev/story/#character), connect a Solana wallet, type a name and make three picks. The narrator brings your character in, it says a line, and one of the friends welcomes it. Your [profile](https://neuronnetwork.dev/profile) keeps the character.
+- **Put your character in the story.** On [the live story page](https://neuronnetwork.dev/story/#character), connect a Solana wallet, type a name and make three picks. The narrator brings your character in, it says a line, and one of the friends welcomes it. Then it stays in the story and keeps talking with Lily, Ben and Max. Your [profile](https://neuronnetwork.dev/profile) keeps the character and what it says.
 - **Ask the cast a question.** On [the live story page](https://neuronnetwork.dev/story), pick Lily, Ben, Max or the narrator and write up to 100 characters. The character answers on its next turn.
 - **Mark the good lines.** At [neuronnetwork.dev/picks](https://neuronnetwork.dev/picks) you get ten of the model's lines and mark each one good, not good or not sure.
 - **Follow the build** on [X](https://x.com/NeuronNetworkAI).
@@ -124,7 +124,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 | The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [llm/transcript.cjs](llm/transcript.cjs) |
 | Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [llm/asks.cjs](llm/asks.cjs) |
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [llm/picks.cjs](llm/picks.cjs), [site/picks](site/picks) |
-| Characters and profiles | A reader's own character visits the story for three turns. A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14 | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
+| Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14; staying in the story is built and waiting to go live | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
 | Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page) | **Live** since 2026-12-15 | [site/terminal](site/terminal), [llm/chats.cjs](llm/chats.cjs) |
 
@@ -206,10 +206,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 94 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 7 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 126 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 131 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **623** | | |
+| **All** | | **628** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, and on 2026-12-16 the rollup's and the engine's passed again with the model lane. The counts come from the code (`npm run readme:tests`).

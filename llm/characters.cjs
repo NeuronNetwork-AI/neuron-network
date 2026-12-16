@@ -128,13 +128,17 @@ function chatSystem(chars) {
 /** A chapter's first question: where it starts, and as an aside what the friends keep talking
  *  about ("Lily likes kites." on its own line makes a small model answer "I like ..."). With
  *  `sofar`, the narrator's last line of the chapter before comes first, so the story carries on
- *  from where it stopped and doesn't begin again. */
-function chapterAsk(chars, opening, sofar = null) {
+ *  from where it stopped and doesn't begin again. `guests`: readers' characters that play in
+ *  the chapter (guests.cjs), who come along ("with Mia the shy cat") and talk about what they
+ *  love: a new chapter starts from the system message, so this is where the story learns who
+ *  they are. */
+function chapterAsk(chars, opening, sofar = null, guests = []) {
   const n = NUMBERS[chars.length] || String(chars.length);
-  const keen = chars.filter((c) => c.likes.length).map((c, i) => (i === 0 ? `${c.name} keeps talking about ${list(c.likes)}` : `${c.name} about ${list(c.likes)}`));
+  const keen = [...chars.filter((c) => c.likes.length).map((c) => [c.name, list(c.likes)]), ...guests.map((g) => [g.name, g.love])].map(([name, what], i) => (i === 0 ? `${name} keeps talking about ${what}` : `${name} about ${what}`));
   const aside = keen.length ? ` (${keen.length > 1 ? `${keen.slice(0, -1).join(", ")}, and ${keen[keen.length - 1]}` : keen[0]}.)` : "";
-  if (sofar) return `The story so far: ${sofar} The story goes on: ${opening || "Later,"} the ${n} friends went out to play again.${aside} What happens next?`;
-  return `The story begins: ${opening || "Once upon a time,"} the ${n} friends went out to play.${aside} What happens first?`;
+  const along = guests.length ? ` with ${list(guests.map((g) => `${g.name} the ${g.trait} ${g.type}`))}` : "";
+  if (sofar) return `The story so far: ${sofar} The story goes on: ${opening || "Later,"} the ${n} friends went out to play again${along}.${aside} What happens next?`;
+  return `The story begins: ${opening || "Once upon a time,"} the ${n} friends went out to play${along}.${aside} What happens first?`;
 }
 
 /** The question for a turn: a line of speech from `who` to `to`, or for the narrator one of
@@ -170,6 +174,12 @@ function guestSays(g, to, again = false) {
  *  kindly whatever the story was doing. */
 function guestAnswered(who, g) {
   return `What does ${who.name} say to welcome ${g.name}?`;
+}
+
+/** The question for a reader's character's turn once it is in the story: like a friend's,
+ *  with what it is, which keeps a small model from mixing it up with the friends. */
+function guestTalks(g, to) {
+  return `What does ${g.name} the ${g.type} say to ${to.name}?`;
 }
 function sentenceEnd(t, max) {
   let n = 0;
@@ -259,4 +269,4 @@ function isEcho(line, recent) {
   });
 }
 
-module.exports = { loadCast, topicsIn, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, chatLine, isEcho };
+module.exports = { loadCast, topicsIn, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho };

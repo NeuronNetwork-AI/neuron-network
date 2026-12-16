@@ -2,8 +2,9 @@
 //
 // A reader who connects a Solana wallet on the site has a profile, named by the wallet's
 // address: a display name if they choose one, one character of their own (guests.cjs), and
-// what the wallet has done here: the lines its character said in the story, the questions it
-// asked the cast (asks.cjs) and the lines it marked (picks.cjs).
+// what the wallet has done here: the lines its character said in the story (at its welcome,
+// and since then while it stays), the questions it asked the cast (asks.cjs) and the lines it
+// marked (picks.cjs).
 //
 // The wallet signs its profile as a message, which costs nothing and moves no funds. The same
 // message says whether to send the character into the story, so making a character and
@@ -135,7 +136,7 @@ class Profiles {
   checkLimits(want, client) {
     const now = this.now();
     const have = this.byWallet.get(want.wallet);
-    if (want.visit) guarded(() => this.line.checkJoin(want.wallet));
+    if (want.visit) guarded(() => this.line.checkJoin(want.wallet, want.character));
     else {
       if (have && have.name === want.name && sameCharacter(have.character, want.character)) throw new ProfileError("same", "That is your profile already.");
       const last = this.lastChange.get(want.wallet);
@@ -230,6 +231,17 @@ class Profiles {
     }
   }
 
+  /** A line a wallet's character said while it stayed in the story, after its welcome:
+   *  { wallet, name, n, line, at }, where `at` is when its chapter began (a chapter's lines show
+   *  together on the profile). */
+  noteSaid({ wallet, name, n, line, at = null }) {
+    const p = this.byWallet.get(wallet);
+    if (!p || typeof line !== "string") return;
+    p.said += 1;
+    p.lines.push({ n, who: name, line, at });
+    if (p.lines.length > this.limits.linesKept) p.lines = p.lines.slice(-this.limits.linesKept);
+  }
+
   /** The visit of `wallet`'s character that holds turn `n` (its latest visit without one), as
    *  it was: { n, name, about, lines, at }, where `n` is the turn of its first line. Null if
    *  the wallet has no such visit among its latest. */
@@ -278,6 +290,7 @@ class Profiles {
     if (!e || typeof e.wallet !== "string") return;
     if (e.type === "profile" && e.character) this.apply(e, e.at);
     else if (e.type === "visit") this.noteVisit(e);
+    else if (e.type === "said") this.noteSaid(e);
   }
 
   /** A wallet's profile as the pages show it, or null for a wallet that has done nothing here. */

@@ -547,6 +547,9 @@
   const againIn = () => Math.max(0, Math.ceil((againAt - Date.now()) / 1000));
   const character = () => (profile && profile.character) || null;
   const visitOf = () => (profile && profile.visit) || { state: "idle" };
+  /** Whether saving the character sends it into the story: a new one, one that isn't there and
+   *  may go back, or a change to one that is there (the new one takes its place). */
+  const sendsIn = () => !character() || Boolean(visitOf().staying) || (visitOf().state === "idle" && againIn() === 0);
 
   /** Where my character is, in words. An error from the last try stays until the next one. */
   let trouble = null;
@@ -554,14 +557,17 @@
     const ch = character();
     if (!ch) return "";
     const v = visitOf();
-    if (v.state === "now") return `${ch.name} is in the story now.`;
+    if (v.state === "now" && !v.staying) return `${ch.name} is in the story now.`;
     if (v.state === "waiting") return !v.ahead ? `${ch.name} is next.` : `${v.ahead} ${v.ahead === 1 ? "character is" : "characters are"} ahead of ${ch.name}${v.wait ? `, ${waitText(v.wait)}` : ""}.`;
     const wait = againIn();
     const back = wait > 0 ? ` ${ch.name} can go back in ${wait < 90 ? "a minute" : `${Math.ceil(wait / 60)} minutes`}.` : "";
-    if (!v.lines) return `${ch.name} hasn't been in the story yet.`;
+    // Past its welcome it stays, and takes turns with the friends.
+    const said = v.staying && v.lines ? [...v.lines].reverse().find((l) => l.who === ch.name) : null;
+    const staying = v.staying ? (said ? `${ch.name} is still in the story. ${ch.name}'s latest line was "${said.line}"` : `${ch.name} is in the story and keeps talking with the friends.`) : null;
+    if (!staying && !v.lines) return `${ch.name} hasn't been in the story yet.`;
     const was = v.was || ch.name;
-    const own = v.lines.find((l) => l.who === was);
-    const news = own ? `${was} was in the story and said, "${own.line}"${back}` : `${was} came into the story and had nothing to say this time.${back}`;
+    const own = !staying && v.lines.find((l) => l.who === was);
+    const news = staying || (own ? `${was} was in the story and said, "${own.line}"${back}` : `${was} came into the story and had nothing to say this time.${back}`);
     // The visit can be shared: the link opens a picture of it and leads to the reader's profile.
     const to = shareOf(profile.share, FEED);
     if (!to) return news;
@@ -594,7 +600,8 @@
     B.meLink.textContent = (profile && profile.name) || short(me.address);
     if (guests) B.meLink.setAttribute("href", "../profile/");
     else B.meLink.removeAttribute("href");
-    B.change.hidden = !(mode === "character" && ch && !editing && visitOf().state === "idle");
+    // A character can be changed unless it's on its way in; one in the story is swapped for the new one.
+    B.change.hidden = !(mode === "character" && ch && !editing && (visitOf().state === "idle" || visitOf().staying));
     B.sw.hidden = !(guests && asks);
     B.sw.textContent = mode === "character" ? "Ask the cast a question" : ch ? `Back to ${ch.name}` : "Back to your character";
     if (form) {
@@ -607,17 +614,19 @@
       }
       B.name.maxLength = guests.nameMax;
       // A character that can't go in yet (it was just there) is saved for its next visit.
-      const goes = !ch || (visitOf().state === "idle" && againIn() === 0);
+      const goes = sendsIn();
       B.gLede.textContent = editing ? `Change ${ch.name}.` : "Put your own character in the story.";
       B.gSend.textContent = saving ? "Waiting for your wallet" : goes ? "Add to the story" : "Save";
       B.gSend.disabled = saving;
       B.gCancel.hidden = !editing;
       const size = `A name is ${guests.nameMin} to ${guests.nameMax} letters.`;
       B.gHint.textContent = !editing
-        ? `${size} Your wallet signs it, then the narrator brings your character in, it says a line, and one of the friends welcomes it.`
-        : goes
-          ? `${size} Your wallet signs the change, and your character goes into the story.`
-          : `${size} Your wallet signs the change, which is free.`;
+        ? `${size} Your wallet signs it, then the narrator brings your character in and one of the friends welcomes it. It stays in the story after that and keeps talking.`
+        : visitOf().staying
+          ? `${size} Your wallet signs the change, and the new character takes ${ch.name}'s place in the story.`
+          : goes
+            ? `${size} Your wallet signs the change, and your character goes into the story.`
+            : `${size} Your wallet signs the change, which is free.`;
     }
     if (!B.mine.hidden) {
       const name = document.createElement("b");
@@ -877,8 +886,7 @@
         trouble = "Give your character a name first.";
         return renderBar();
       }
-      const ch = character();
-      saveProfile({ name, trait: B.trait.value, type: B.type.value, love: B.love.value }, !ch || (visitOf().state === "idle" && againIn() === 0));
+      saveProfile({ name, trait: B.trait.value, type: B.type.value, love: B.love.value }, sendsIn());
     });
     B.change.addEventListener("click", () => {
       const ch = character();

@@ -77,7 +77,9 @@ test("a profile keeps its character's latest visits whole", () => {
   assert.equal(momentOf(profiles.visitAt(WALLET, 41)).line, "Hello!");
   assert.equal(profiles.visitAt(WALLET, 43), null);
   assert.equal(profiles.visitAt("11111111111111111111111111111111"), null);
-  // Only the latest are kept, and what the pages get doesn't carry them.
+  // Only the latest are kept, and what the pages get doesn't carry them. (Tom stays in the
+  // story after its welcome, so it is taken out before it comes in again.)
+  line.leave(WALLET, "changed");
   come({ name: "Tom", trait: "bold", type: "dog", love: "the moon" }, 140);
   assert.equal(profiles.visitAt(WALLET, 40), null);
   assert.equal(profiles.visitAt(WALLET, 91).n, 90);

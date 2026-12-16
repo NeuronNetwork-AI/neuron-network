@@ -33,13 +33,13 @@ const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
-const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, chatLine, isEcho } = require("./characters.cjs");
+const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 const { chatInfo, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
 const { Asks, AskError, TEXT_MAX, blocked } = require("./asks.cjs");
 const { Transcript, each } = require("./transcript.cjs");
 const { Picks, PickError } = require("./picks.cjs");
-const { Guests } = require("./guests.cjs");
+const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
@@ -1227,13 +1227,25 @@ async function runChat() {
     ? new Guests({
         cast: voices.map((v) => ({ id: v.id, name: v.name })),
         loves: Object.keys(CAST_FILE.topics),
-        // A visit that is over goes on its wallet's profile, and into the log.
+        // A character's welcome goes on its wallet's profile, and into the log. So does every
+        // line it says after that, while it stays in the story, and its leaving.
         onEnd: (v) => {
           profiles.noteVisit(v);
           if (profilesLog) profilesLog.add({ type: "visit", wallet: v.wallet, name: v.name, about: v.about, lines: v.lines, ended: v.ended, chain: chainNo });
         },
+        onLine: (l) => {
+          const said = { wallet: l.wallet, name: l.name, n: l.n, line: l.line, at: chapterAt };
+          profiles.noteSaid(said);
+          if (profilesLog) profilesLog.add({ type: "said", ...said, chain: chainNo });
+        },
+        onLeave: (l) => {
+          if (profilesLog) profilesLog.add({ type: "left", wallet: l.wallet, name: l.name, why: l.why, said: l.said, chain: chainNo });
+        },
       })
     : null;
+  // When the chapter being written began: a character's lines in one chapter show together on
+  // its reader's profile.
+  let chapterAt = new Date().toISOString();
   if (guests) {
     profiles = new Profiles({ line: guests, chain: chain.node.genesis.genesis_blockhash });
     try {
@@ -1247,7 +1259,16 @@ async function runChat() {
     } catch (e) {
       console.error(`the profiles' log couldn't be read: ${PROFILES_LOG}: ${e.message}`);
     }
-    if (saved) guests.restore(saved.guests);
+    // A state saved before characters stayed: the characters welcomed then come back into
+    // the story, the ones still on their reader's profile.
+    if (saved && !guests.restore(saved.guests)) {
+      const back = [];
+      for (const d of (saved.guests && saved.guests.done) || []) {
+        const p = profiles.get(d.wallet);
+        if (p && p.character && p.character.name === d.name && guests.stay(d.wallet, p.character, p.name, d.ended)) back.push(d.name);
+      }
+      if (back.length) console.error(`readers' characters stay in the story now: ${back.join(", ")} came back`);
+    }
   }
   // How long a turn has been taking, pause included, so a reader can be told about how long
   // the wait is. Unknown until a turn has been written.
@@ -1263,7 +1284,7 @@ async function runChat() {
     // server) and the words the post starts with.
     const latest = momentOf(profiles.visitAt(wallet));
     const share = latest ? { path: `/feed/share/${wallet}/${latest.n}`, text: postFor(latest) } : undefined;
-    return { ...p, share, visit: s && { state: s.state, ahead: s.ahead, wait: s.state === "waiting" ? waitFor(s.turns) : undefined, lines: s.state === "now" ? s.lines : s.last ? s.last.lines : undefined, was: s.last ? s.last.name : undefined, again: s.again } };
+    return { ...p, share, visit: s && { state: s.state, staying: s.staying, ahead: s.ahead, wait: s.state === "waiting" ? waitFor(s.turns) : undefined, lines: s.state === "now" ? s.lines : s.last ? s.last.lines : undefined, was: s.last ? s.last.name : undefined, again: s.again } };
   };
   // A visit, shared: the page a shared link opens and the picture it shows (card.cjs).
   const cards = guests ? new Cards({ log: (m) => console.error(m) }) : null;
@@ -1292,10 +1313,15 @@ async function runChat() {
       const entry = profiles.check(body, client);
       if (profilesLog && !profilesLog.add(entry)) throw new ProfileError("down", "Your profile couldn't be saved just now. Send it again in a minute.", { status: 503 });
       const p = profiles.apply(entry);
+      const here = guests.staying(entry.wallet);
       if (entry.visit) {
+        // Its character in the story, if it has one there, leaves: the new one comes in.
         guests.join(entry.wallet, p.character, p.name);
         emit({ type: "guest", waiting: guests.waiting });
-      }
+      } else if (here && !sameSheet(here.guest, p.character)) {
+        // Changed and not sent in: the character in the story is no longer this reader's.
+        guests.leave(entry.wallet, "changed");
+      } else if (here) here.guest.by = p.name || null;
       return { ok: true, id: entry.id, profile: profileOf(entry.wallet) };
     },
     get: (wallet) => profileOf(wallet),
@@ -1427,7 +1453,7 @@ async function runChat() {
     // for their visit and how many were sent in since the start, and the profiles' log (its
     // length and the hash of its last entry).
     // `pictures`: whether a shared visit gets a picture of its own here (card.cjs).
-    guests: guests ? { profiles: profiles.count, waiting: guests.waiting, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
+    guests: guests ? { profiles: profiles.count, waiting: guests.waiting, staying: guests.present.length, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
     // Operators at /feed/operators: how many copies of this chain have reported, how many
     // are running, the reports taken, and the log's length and the hash of its last entry.
     operators: operators ? { ...operators.info(), record: operatorsLog.info() } : null,
@@ -1492,6 +1518,7 @@ async function runChat() {
     lastNarration = null;
     chapter += 1;
     chapterTurn = 0;
+    chapterAt = new Date().toISOString();
     opening = chapterOpening(CAST_FILE.openings, chapter, SEED_RUN);
     emit({ type: "chapter", chapter, opening });
     keep({ type: "chapter", chapter, opening, sofar: (SO_FAR && sofar) || undefined });
@@ -1500,6 +1527,19 @@ async function runChat() {
     if (n % 6 !== 0) return;
     const changed = updateLikes(cast, CAST_FILE.topicOf);
     if (changed.length) emit({ type: "cast", changed, cast: hello().cast });
+  };
+  // A reader's character as a voice of the story: one for each character, kept while it is in
+  // the story, so whose turn comes next works for it as for the friends.
+  const guestVoices = new Map();
+  const voiceFor = (g) => {
+    let v = guestVoices.get(g.wallet);
+    if (!v || v.name !== g.name) {
+      v = { id: "guest", name: g.name, handle: g.name.toLowerCase(), color: "guest", likes: [], lines: [], tokens: 0, guest: g };
+      guestVoices.set(g.wallet, v);
+      if (guestVoices.size > 200) for (const w of [...guestVoices.keys()]) if (!guests.staying(w)) guestVoices.delete(w);
+    }
+    v.guest = g;
+    return v;
   };
   let failures = 0;
   let narrations = SEED_RUN; // which narrator question comes next
@@ -1552,35 +1592,43 @@ async function runChat() {
     turnNow = n;
     const began = Date.now();
     const starts = chapterTurn === 0 || !story;
-    // A reader's character, if one is in the story or next in line (never on the turn that
-    // opens a chapter): its visit takes the next turns. The narrator brings it in, it says a
-    // line, and a friend welcomes it (guests.cjs). A turn that fails and is written again gets
-    // the same step of the same visit.
+    // A reader's character being welcomed, if one is under way or next in line (never on the
+    // turn that opens a chapter): its welcome takes the next turns. The narrator brings it in,
+    // it says a line, and a friend welcomes it (guests.cjs). A turn that fails and is written
+    // again gets the same step of the same welcome.
     const visit = guests && !starts ? guests.turn(chapter) : null;
+    // The readers' characters that play in this chapter. Each has stayed since its welcome and
+    // takes turns like the friends, who talk to it too.
+    const playing = guests ? guests.playing(chapter).map((e) => voiceFor(e.guest)) : [];
+    const speakers = [...cast, ...playing];
     // The narrator opens each chapter and comes in every third turn of it.
     const narrate = starts || (visit ? visit.step === "arrives" : chapterTurn % 3 === 0);
-    const pool = cast.filter((c) => c !== last).sort((a, b) => (a.spokeAt ?? -1) - (b.spokeAt ?? -1) || ((n + SEED_RUN) % 2 ? 1 : -1));
+    // A welcome is the friends' to give, so while one is under way only they speak.
+    const pool = (visit ? cast : speakers).filter((c) => c !== last).sort((a, b) => (a.spokeAt ?? -1) - (b.spokeAt ?? -1) || ((n + SEED_RUN) % 2 ? 1 : -1));
     // A reader's question comes first, if one waits for someone who may speak now (the
     // narrator on a narrator's turn; never the turn that opens a chapter). It stays in line
     // until its turn ends, so a turn that fails and is written again asks it again.
-    const asked = asks && !starts && !visit ? asks.pick(narrate ? [NARRATOR.id] : pool.map((c) => c.id)) : null;
-    // The reader's character speaks for itself on its own turn: a voice for that one line.
-    const guestVoice = visit && visit.step === "speaks" ? { id: "guest", name: visit.guest.name, handle: visit.guest.name.toLowerCase(), color: "guest", likes: [], lines: [], tokens: 0 } : null;
+    const asked = asks && !starts && !visit ? asks.pick(narrate ? [NARRATOR.id] : pool.filter((c) => !c.guest).map((c) => c.id)) : null;
+    // The character being welcomed speaks for itself on its own turn.
+    const guestVoice = visit && visit.step === "speaks" ? voiceFor(visit.guest) : null;
     const who = narrate ? voices[voices.length - 1] : guestVoice || (asked ? pool.find((c) => c.id === asked.to) : pool[0]);
-    // A reader's character speaks to one of the friends, and the friend who answers speaks to it.
-    const to = visit && visit.step === "answered" ? { name: visit.guest.name } : last && last !== who && (!guestVoice || cast.includes(last)) ? last : cast.find((c) => c !== who);
+    // Whoever spoke last is spoken to, if they're still in the chapter. A character being
+    // welcomed speaks to one of the friends, and the friend who answers speaks to it.
+    const to = visit && visit.step === "answered" ? { name: visit.guest.name } : last && last !== who && (guestVoice ? cast : speakers).includes(last) ? last : cast.find((c) => c !== who);
     const kind = narrate ? "narration" : "speech";
     const question = starts
-      ? chapterAsk(cast, opening, SO_FAR ? sofar : null)
+      ? chapterAsk(cast, opening, SO_FAR ? sofar : null, playing.map((v) => v.guest))
       : visit
         ? visit.step === "arrives" ? guestArrives(visit.guest) : visit.step === "speaks" ? guestSays(visit.guest, to, visit.again) : guestAnswered(who, visit.guest)
-        : asked ? readerAsk(kind, who, asked.text) : turnAsk(kind, who, to, CAST_FILE.narration, narrations++);
+        : asked ? readerAsk(kind, who, asked.text) : who.guest ? guestTalks(who.guest, to) : turnAsk(kind, who, to, CAST_FILE.narration, narrations++);
     const ask = asked ? { id: asked.id, by: asked.wallet, text: asked.text } : undefined;
-    // On the events and in the record of a visit's turns: whose visit (the character, the
-    // wallet it belongs to and the name on that wallet's profile), and which step of it.
-    // `name` is the speaker's, on the character's own line (it isn't one of the cast).
-    const guest = visit ? { name: visit.guest.name, about: visit.guest.about, step: visit.step, wallet: visit.guest.wallet, by: visit.guest.by || undefined } : undefined;
-    const name = guestVoice ? guestVoice.name : undefined;
+    // On the events and in the record of a reader's character's turns: whose character (its
+    // name, the wallet it belongs to and the name on that wallet's profile), and which step of
+    // its welcome, or "in" once it has stayed. `name` is the speaker's, on a reader's
+    // character's own line (it isn't one of the cast).
+    const theirs = visit ? visit.guest : who.guest || null;
+    const guest = theirs ? { name: theirs.name, about: theirs.about, step: visit ? visit.step : "in", wallet: theirs.wallet, by: theirs.by || undefined } : undefined;
+    const name = who.guest ? who.name : undefined;
     // What a turn took, pause included, kept as a moving average for the wait a reader is told.
     const timed = () => { turnMs = turnMs ? turnMs * 0.8 + (Date.now() - began) * 0.2 : Date.now() - began; };
     const seed = (SEED_RUN * 1000003 + n * 7919) >>> 0;
@@ -1645,7 +1693,7 @@ async function runChat() {
         steps += r.sent;
         const res = chatLine(story.text(r.tokens), kind, who.name, r.done === DONE.ended);
         // An answer to a reader is held to what a reader may ask (the model repeats what it's told).
-        const why = !res.line ? "empty" : isEcho(res.line, recent) ? "echo" : (asked || visit) && blocked(res.line) ? "blocked" : null;
+        const why = !res.line ? "empty" : isEcho(res.line, recent) ? "echo" : (asked || visit || playing.length) && blocked(res.line) ? "blocked" : null;
         line = why ? "" : res.line;
         kept = tokensFor(story, r.tokens, res.keep);
         if (line) break;
@@ -1705,6 +1753,11 @@ async function runChat() {
       if (profiles) profiles.noteAsk({ type: "answered", id: asked.id, wallet: asked.wallet, n, line });
     }
     if (visit) guests.wrote({ n, who: narrate ? null : who.name, line });
+    else if (!narrate) {
+      // A line said by or to a reader's character in the story is kept for its reader.
+      if (who.guest) guests.noteLine(who.guest.wallet, { n, who: who.name, line });
+      if (to.guest && to !== who) guests.noteLine(to.guest.wallet, { n, who: who.name, line });
+    }
     // On the lane: the block the line's answer is in (its `session` is then a conversation).
     const answerSlot = LANE ? r.slots[1] : undefined;
     emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest });
@@ -1719,7 +1772,7 @@ async function runChat() {
     if (process.env.STORY_DEBUG) console.error(`---- the story the model reads (${used} tokens):\n${story.text(after.tokens)}\n----`);
     if (chapterTurn >= CHAPTER_TURNS || used > info.max_seq - CHAT_ROOM || (narrate && !starts && /happily ever after|\bthe end\b/i.test(line))) newChapter();
     if (lines.length > 400) lines.splice(0, lines.length - 200);
-    for (const c of voices) if (c.lines.length > 50) c.lines.splice(0, c.lines.length - 50);
+    for (const c of [...voices, ...guestVoices.values()]) if (c.lines.length > 50) c.lines.splice(0, c.lines.length - 50);
     if (!KEEP_CHAIN && turnsOnChain >= SEASON_TURNS) await rotate("scheduled fresh chain");
     next = n + 1;
     saveState(snapshot());

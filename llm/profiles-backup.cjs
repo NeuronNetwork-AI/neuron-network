@@ -13,9 +13,10 @@
 //  - every signed profile's message must say what its entry says (the wallet, the chain, the
 //    display name, the character and whether it was sent into the story), and carry that
 //    wallet's signature;
-//  - every visit must be of a character its wallet had signed by then;
-//  - with a copy of the story beside it (llm/story-backup.cjs), every line of a visit must be
-//    that turn's line in the story.
+//  - every visit (a character's welcome) and every line a character said while it stayed in
+//    the story must be of a character its wallet had signed by then;
+//  - with a copy of the story beside it (llm/story-backup.cjs), every such line must be that
+//    turn's line in the story.
 
 const crypto = require("crypto");
 const fs = require("fs");
@@ -54,12 +55,13 @@ function check(file, story = null) {
       if (!characters.has(e.wallet)) characters.set(e.wallet, new Set());
       characters.get(e.wallet).add(c.name);
       names.set(e.wallet, e.name || null);
-    } else if (e.type === "visit") {
-      const lines = Array.isArray(e.lines) ? e.lines : [];
-      if (!(characters.get(e.wallet) || new Set()).has(e.name)) return out.problems.push(`entry ${i}: a visit of ${e.name}, a character ${e.wallet} hadn't signed`);
-      out.visits += 1;
+    } else if (e.type === "visit" || e.type === "said") {
+      // A character's welcome (a visit), or a line it said while it stayed in the story.
+      const lines = e.type === "visit" ? (Array.isArray(e.lines) ? e.lines : []) : [{ n: e.n, line: e.line }];
+      if (!(characters.get(e.wallet) || new Set()).has(e.name)) return out.problems.push(`entry ${i}: ${e.type === "visit" ? "a visit" : "a line"} of ${e.name}, a character ${e.wallet} hadn't signed`);
+      if (e.type === "visit") out.visits += 1;
       for (const l of lines) {
-        if (said.has(l.n) && said.get(l.n) !== l.line) out.problems.push(`entry ${i}: turn ${l.n} is another line in an earlier visit`);
+        if (said.has(l.n) && said.get(l.n) !== l.line) out.problems.push(`entry ${i}: turn ${l.n} is another line in an earlier entry`);
         said.set(l.n, l.line);
       }
     }
@@ -75,7 +77,7 @@ function check(file, story = null) {
       if (e.type === "line" && e.line === said.get(e.n)) found.add(e.n);
       else other.add(e.n);
     });
-    for (const n of other) if (!found.has(n)) out.problems.push(`turn ${n} of a visit isn't that line in the story`);
+    for (const n of other) if (!found.has(n)) out.problems.push(`turn ${n} of a character's isn't that line in the story`);
     out.inStory = found.size;
   }
   return out;
@@ -94,8 +96,8 @@ async function main() {
   const same = live && live.bytes === c.bytes;
   if (same && live.head !== c.head) c.problems.push(`the server's fingerprint is ${live.head}, the copy's is ${c.head}`);
   console.log(`${OUT}: ${have - before} new bytes, ${have} in all`);
-  console.log(`${count(c.signed, "signed profile")} from ${count(c.wallets, "wallet")} (${c.named.toLocaleString("en-US")} with a display name), ${count(c.visits, "visit")} with ${count(c.lines, "line")}; every entry and signature ${c.problems.length ? "did NOT check out" : "checks out"}`);
-  if (c.inStory !== null && c.lines) console.log(c.inStory === c.lines ? `every line of a visit is in the copy of the story (${STORY})` : `${c.inStory.toLocaleString("en-US")} of the ${count(c.lines, "line")} of visits are in the copy of the story (${STORY}); bring that copy up to date to find the rest`);
+  console.log(`${count(c.signed, "signed profile")} from ${count(c.wallets, "wallet")} (${c.named.toLocaleString("en-US")} with a display name), ${count(c.visits, "visit")}, ${count(c.lines, "line")} of readers' characters; every entry and signature ${c.problems.length ? "did NOT check out" : "checks out"}`);
+  if (c.inStory !== null && c.lines) console.log(c.inStory === c.lines ? `every line of a reader's character is in the copy of the story (${STORY})` : `${c.inStory.toLocaleString("en-US")} of the ${count(c.lines, "line")} of readers' characters are in the copy of the story (${STORY}); bring that copy up to date to find the rest`);
   console.log(`fingerprint ${c.head}${same && live.head === c.head ? ", the same as the server's" : ""}`);
   for (const p of c.problems) console.error(`  ${p}`);
   if (c.problems.length) process.exit(1);

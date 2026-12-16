@@ -106,6 +106,7 @@
   /** Where the character is, in words. */
   function whereabouts(ch, v) {
     const mine = own();
+    if (v.state === "now" && v.staying) return mine ? `${ch.name} is in the story and keeps talking with the friends. You can change it on the story page.` : `${ch.name} is in the story and keeps talking with the friends.`;
     if (v.state === "now") return `${ch.name} is in the story now.`;
     if (v.state === "waiting") return !v.ahead ? `${ch.name} is next to go into the story.` : `${ch.name} is waiting to go into the story, with ${v.ahead} ahead.`;
     if (!profile.visits) return mine ? `${ch.name} hasn't been in the story yet. You send it in from the story page.` : `${ch.name} hasn't been in the story yet.`;

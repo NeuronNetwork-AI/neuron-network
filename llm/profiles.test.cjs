@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Guests } = require("./guests.cjs");
+const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError, cleanDisplay, buildMessage, parseMessage } = require("./profiles.cjs");
 const { loadCast } = require("./characters.cjs");
 
@@ -28,7 +28,14 @@ function site(limits = {}) {
   const clock = { t: Date.parse("2026-12-12T12:00:00.000Z") };
   const log = [];
   let profiles = null;
-  const line = new Guests({ cast: CAST, loves: LOVES, now: () => clock.t, onEnd: (v) => { profiles.noteVisit(v); log.push({ type: "visit", ...v }); } });
+  const line = new Guests({
+    cast: CAST,
+    loves: LOVES,
+    now: () => clock.t,
+    onEnd: (v) => { profiles.noteVisit(v); log.push({ type: "visit", ...v }); },
+    onLine: (l) => { const said = { wallet: l.wallet, name: l.name, n: l.n, line: l.line, at: new Date(clock.t).toISOString() }; profiles.noteSaid(said); log.push({ type: "said", ...said }); },
+    onLeave: (l) => log.push({ type: "left", wallet: l.wallet, name: l.name, why: l.why }),
+  });
   profiles = new Profiles({ line, chain: CHAIN, limits, now: () => clock.t });
   const save = (kp, sheet = {}, client = "1.1.1.1") => {
     const wallet = kp.publicKey.toBase58();
@@ -36,7 +43,10 @@ function site(limits = {}) {
     const entry = profiles.check({ message, signature: sign(kp, message) }, client);
     log.push({ at: new Date(clock.t).toISOString(), ...entry });
     const p = profiles.apply(entry);
+    const here = line.staying(wallet);
     if (entry.visit) line.join(wallet, p.character, p.name);
+    else if (here && !sameSheet(here.guest, p.character)) line.leave(wallet, "changed");
+    else if (here) here.guest.by = p.name || null;
     return entry;
   };
   /** The story writes the visit of whoever is next: it comes in, speaks, and is welcomed. */
@@ -91,8 +101,8 @@ test("one signature makes the profile and sends the character into the story", (
   assert.equal(profiles.count, 1);
 });
 
-test("a wallet has one character, which can be changed and can come back", () => {
-  const { profiles, line, clock, save, visit } = site();
+test("a wallet has one character, which stays in the story and can be changed", () => {
+  const { profiles, line, clock, save, visit, log } = site();
   const kp = Keypair.generate();
   const wallet = kp.publicKey.toBase58();
   save(kp);
@@ -100,19 +110,30 @@ test("a wallet has one character, which can be changed and can come back", () =>
   assert.equal(code(() => save(kp)), "busy");
   assert.equal(code(() => save(kp, { visit: false })), "same");
   visit();
-  assert.equal(code(() => save(kp)), "wait");
-  // The profile itself can change in the meantime, a minute after its last change.
+  // Welcomed, it stays: it is in the story, so it can't be sent in again.
+  assert.equal(code(() => save(kp)), "in");
+  assert.equal(line.status(wallet).staying, true);
+  // Its lines from then on go on the profile, and into the log.
+  line.noteLine(wallet, { n: 30, who: "Mia", line: "The moon is out!" });
+  line.noteLine(wallet, { n: 31, who: "Ben", line: "So it is, Mia." });
+  let p = profiles.get(wallet);
+  assert.deepEqual([p.visits, p.said, p.lines.map((l) => l.n)], [1, 2, [1, 2, 3, 30]]);
+  assert.deepEqual(log.filter((e) => e.type === "said").map((e) => [e.name, e.n, e.line]), [["Mia", 30, "The moon is out!"]]);
+  // A new display name keeps the same character in the story, a minute after the last change.
   clock.t += 61_000;
-  save(kp, { visit: false, name: "Zed", character: { ...MIA, name: "Tom", type: "robot" } });
-  assert.deepEqual([profiles.get(wallet).name, profiles.get(wallet).character.about], ["Zed", "a shy robot who loves the moon"]);
-  assert.equal(code(() => save(kp, { visit: false, name: "Zed2" })), "wait");
-  // Ten minutes after its visit ended, the wallet's character (Tom now) goes back in.
-  clock.t += 10 * 60_000;
+  save(kp, { visit: false, name: "Zed" });
+  assert.deepEqual([line.staying(wallet).guest.name, line.staying(wallet).guest.by], ["Mia", "Zed"]);
+  // A new character sent in takes Mia's place at once.
   save(kp, { name: "Zed", character: { ...MIA, name: "Tom", type: "robot" } });
-  assert.deepEqual([line.pending[0].name, line.pending[0].by, line.pending[0].wallet], ["Tom", "Zed", wallet]);
+  assert.deepEqual([line.staying(wallet), line.pending[0].name, line.pending[0].by, line.pending[0].wallet], [null, "Tom", "Zed", wallet]);
+  assert.deepEqual(log.filter((e) => e.type === "left").map((e) => [e.name, e.why]), [["Mia", "changed"]]);
   visit(50);
-  const p = profiles.get(wallet);
-  assert.deepEqual([p.visits, p.said, p.lines.length, p.lines[4].who], [2, 2, 6, "Tom"]);
+  p = profiles.get(wallet);
+  assert.deepEqual([p.visits, p.said, p.lines.length, p.lines[5].who], [2, 3, 7, "Tom"]);
+  // Changed without being sent in, the character in the story leaves it.
+  clock.t += 61_000;
+  save(kp, { visit: false, name: "Zed", character: { ...MIA, name: "Kit", type: "dragon" } });
+  assert.deepEqual([line.staying(wallet), line.status(wallet).state, line.againIn(wallet)], [null, "idle", 0]);
 });
 
 test("what a profile may not be", () => {
@@ -129,7 +150,9 @@ test("what a profile may not be", () => {
   save(kp, { name: "Zed" });
   const other = Keypair.generate();
   assert.equal(code(() => save(other, { name: "ZED" })), "taken");
-  save(other, { name: "Zed-2" });
+  // Nor can its character's name, while that is in the story or on its way.
+  assert.equal(code(() => save(other, { name: "Zed-2" })), "taken");
+  save(other, { name: "Zed-2", character: { ...MIA, name: "Tom" } });
   // The first wallet lets it go; the other can take it then.
   clock.t += 61_000;
   save(kp, { visit: false, name: "" });
@@ -159,14 +182,15 @@ test("a profile needs its own wallet's signature, fresh, once, for this chain", 
 
 test("one place can't make profiles without end", () => {
   const { save, clock } = site({ clientPer10Min: 2, clientPerDay: 3 });
-  save(Keypair.generate(), {}, "9.9.9.9");
-  save(Keypair.generate(), {}, "9.9.9.9");
-  assert.equal(code(() => save(Keypair.generate(), {}, "9.9.9.9")), "rate");
-  save(Keypair.generate(), {}, "8.8.8.8");
+  const kept = { visit: false };
+  save(Keypair.generate(), kept, "9.9.9.9");
+  save(Keypair.generate(), kept, "9.9.9.9");
+  assert.equal(code(() => save(Keypair.generate(), kept, "9.9.9.9")), "rate");
+  save(Keypair.generate(), kept, "8.8.8.8");
   clock.t += 11 * 60_000;
-  save(Keypair.generate(), {}, "9.9.9.9");
+  save(Keypair.generate(), kept, "9.9.9.9");
   clock.t += 11 * 60_000;
-  assert.equal(code(() => save(Keypair.generate(), {}, "9.9.9.9")), "rate");
+  assert.equal(code(() => save(Keypair.generate(), kept, "9.9.9.9")), "rate");
 });
 
 test("a profile shows what its wallet has done: questions and picks too", () => {
@@ -269,5 +293,33 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   // A story that holds another line under a visit's turn number.
   const other = new Transcript(path.join(dir, "other.jsonl"));
   for (const e of log) if (e.type === "visit") for (const l of e.lines) other.add({ chain: 2, type: "line", n: l.n, line: l.n === 14 ? "Something else." : l.line });
-  assert.deepStrictEqual(check(kept.file, other.file).problems, ["turn 14 of a visit isn't that line in the story"]);
+  assert.deepStrictEqual(check(kept.file, other.file).problems, ["turn 14 of a character's isn't that line in the story"]);
+});
+
+test("a copy of the log checks the lines a character said while it stayed in the story", (t) => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { Transcript } = require("./transcript.cjs");
+  const { check } = require("./profiles-backup.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-said-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { log, line, save, visit } = site();
+  const kp = Keypair.generate();
+  const wallet = kp.publicKey.toBase58();
+  save(kp, { character: { ...MIA, name: "Tom" } });
+  visit(10);
+  line.noteLine(wallet, { n: 20, who: "Tom", line: "Hello again!" });
+  line.noteLine(wallet, { n: 21, who: "Lily", line: "Hi, Tom." });
+  const kept = new Transcript(path.join(dir, "profiles.jsonl"));
+  for (const e of log) kept.add(e);
+  const story = new Transcript(path.join(dir, "story.jsonl"));
+  for (const e of log) for (const l of e.type === "visit" ? e.lines : e.type === "said" ? [e] : []) story.add({ chain: 2, type: "line", n: l.n, line: l.line });
+  const c = check(kept.file, story.file);
+  assert.deepStrictEqual([c.problems, c.visits, c.lines, c.inStory], [[], 1, 4, 4]);
+  // A line of a character its wallet never signed.
+  const raw = fs.readFileSync(kept.file, "utf8").split("\n").filter(Boolean);
+  const copy = path.join(dir, "copy.jsonl");
+  fs.writeFileSync(copy, `${raw.slice(0, 2).join("\n")}\n${JSON.stringify({ ...JSON.parse(raw[2]), name: "Rex" })}\n`);
+  assert.deepStrictEqual(check(copy).problems, [`entry 3: a line of Rex, a character ${wallet} hadn't signed`]);
 });
