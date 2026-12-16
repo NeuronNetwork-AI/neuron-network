@@ -190,8 +190,8 @@ transactions don't name a position, so a batch runs back to back in one block.
 ```bash
 NEURON_FETCH_SMOLLM2=1 sh llm/fetch.sh                        # SmolLM2-360M-Instruct, 724 MB
 llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048
-npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for site/terminal
-npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record site/terminal/recorded.json   # the site's replay
+npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for site/story
+npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record site/story/recorded.json   # the site's replay
 node llm/story-check.cjs                                      # a scripted story on chain, checked against the host
 ```
 

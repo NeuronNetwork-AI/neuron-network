@@ -20,20 +20,20 @@
   // Order of importance, the one action (Connect) last (serial position); six links (Hick's law).
   // The roadmap (roadmap/) says what's done, what's being built now and what comes next.
   // The two places people go, the live story and the explorer, come first so they're seen first,
-  // then a reader's own terminal (cli/), where they talk to the model themselves.
+  // then a reader's own terminal (terminal/), where they talk to the model themselves.
   // The architecture page sits in the footer; the proof stays on the landing page (#proof).
   const LINKS = [
-    ["terminal", "Live story", "terminal/"],
+    ["story", "Live story", "story/"],
     ["explorer", "Explorer", "explorer/"],
-    ["cli", "Terminal", "cli/"],
+    ["terminal", "Terminal", "terminal/"],
     ["how", "How it works", "#how"],
     ["roadmap", "Roadmap", "roadmap/"],
     ["docs", "Docs", "docs/"],
   ];
   const FOOT_LINKS = [
-    ["Live story", "terminal/"],
+    ["Live story", "story/"],
     // A reader's own terminal: they talk to the model in a conversation of their own.
-    ["Terminal", "cli/"],
+    ["Terminal", "terminal/"],
     ["Explorer", "explorer/"],
     ["Architecture", "architecture/"],
     ["Docs", "docs/"],

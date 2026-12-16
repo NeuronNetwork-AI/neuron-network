@@ -1,5 +1,5 @@
 // The Solana wallets this browser has, for the pages where a reader signs a message: a
-// profile and a character or a question for the cast (terminal/, profile/) and picks on the
+// profile and a character or a question for the cast (story/, profile/) and picks on the
 // story's lines (picks/). Signing a message costs nothing and moves no funds. Wallets are
 // found the Wallet Standard way, with Phantom's own object as a fallback.
 //

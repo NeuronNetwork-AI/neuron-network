@@ -1,6 +1,7 @@
-/* The live story, in the site's own style (tokens.css, site.css): the shared header, flat
-   surfaces on Deep Black, Satoshi for reading, JetBrains Mono for measured detail, Solana Green
-   for live, Solana Purple for a replay, one colour per character (the --cast-* tokens). */
+/* A reader's own terminal, in the site's style (tokens.css, site.css): the shared header, flat
+   surfaces on Deep Black, JetBrains Mono for the conversation the way a terminal sets it,
+   Neuron Pink for the reader's prompt, Solana Green for live and for the cursor while the
+   model writes, Launch Orange only for errors. */
 
 html, body { height: 100%; }
 body { overflow: hidden; }
@@ -9,185 +10,96 @@ body { overflow: hidden; }
 
 .hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
 
-.term { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 0; }
-@media (max-width: 860px) { .term { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } }
+.cli { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+/* The site's column (site.css .wrap), so the conversation and the prompt line up with the logo
+   above them; inside it, lines no longer than a terminal's reading width. */
+.col { max-width: 1160px; margin: 0 auto; padding-left: max(var(--space-4), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-4), env(safe-area-inset-right, 0px)); }
+@media (min-width: 720px) { .col { padding-left: max(var(--space-8), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-8), env(safe-area-inset-right, 0px)); } }
+.col > * { max-width: 50rem; }
 
-/* ----- Cast ----- */
-.cast { display: grid; align-content: start; gap: var(--space-4); padding: var(--space-6) var(--space-5); border-right: 1px solid var(--color-border); overflow: auto; }
-.cast__list { display: grid; gap: var(--space-3); }
-.cast__note { font-size: 14px; line-height: 1.55; color: var(--color-text-faint); }
-.who { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); transition: border-color var(--fast) var(--ease); }
-.who.is-speaking { border-color: rgba(20, 241, 149, 0.45); }
-.who__top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
-.who__name { font-size: 18px; font-weight: 700; }
-.who__state { font: 500 12px var(--font-mono); color: var(--color-text-faint); }
-.who.is-speaking .who__state { color: var(--color-accent); }
-.who__persona { margin-top: var(--space-2); font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
-.who__traits { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
-.who__traits:empty { display: none; }
-.who__traits span { padding: 1px 8px; border: 1px solid var(--color-border-strong); border-radius: 999px; font-size: 12px; color: var(--color-text-primary); }
-.who__meta { display: none; margin-top: var(--space-2); font: 12px/1.5 var(--font-mono); color: var(--color-text-faint); overflow-wrap: anywhere; }
-.show-details .who__meta { display: block; }
-/* Phones: the cast becomes one row of compact cards, so the story keeps the screen. */
-/* The cast row scrolls on narrow screens; a fade at the edge says there's more. */
-@media (max-width: 860px) {
-  .cast.has-more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
-}
-@media (max-width: 860px) {
-  .cast { grid-auto-flow: column; padding: var(--space-3) var(--space-4); border-right: 0; border-bottom: 1px solid var(--color-border); overflow-x: auto; overflow-y: hidden; }
-  .cast > .hud, .cast__note { display: none; }
-  .cast__list { grid-auto-flow: column; grid-auto-columns: minmax(150px, max-content); }
-  .who { padding: var(--space-2) var(--space-3); }
-  .who__persona, .who__traits, .show-details .who__meta { display: none; }
-}
+/* ----- The screen: the intro, then the conversation, in one column ----- */
+.screen { overflow-y: auto; overscroll-behavior: contain; }
+.screen__in { padding-top: var(--space-8); padding-bottom: var(--space-6); font: 15px/1.7 var(--font-mono); color: var(--color-text-primary); }
+@media (max-width: 860px) { .screen__in { padding-top: var(--space-5); padding-bottom: var(--space-4); font-size: 14px; } }
 
-/* ----- Story ----- */
-.story { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
-.story__bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3) var(--space-6); padding: var(--space-4) var(--space-8); border-bottom: 1px solid var(--color-border); }
-@media (max-width: 860px) { .story__bar { padding: var(--space-3) var(--space-4); } }
-.story__intro { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font-size: 15px; color: var(--color-text-secondary); max-width: 46em; }
-.story__intro b { color: var(--color-text-primary); font-weight: 500; }
-.story__intro a { color: var(--color-text-primary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
-.story__intro a:hover { text-decoration-color: var(--color-primary); }
-.story__tools { display: flex; align-items: center; gap: var(--space-4); }
+.intro { display: grid; gap: var(--space-3); padding-bottom: var(--space-6); margin-bottom: var(--space-6); border-bottom: 1px solid var(--color-border); }
+.intro__lede { font-size: 1.07em; color: var(--color-text-primary); }
+.intro__line { color: var(--color-text-secondary); }
+.intro__warn { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
+.intro__mark { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; margin-top: 0.1em; border: 1px solid var(--color-primary); border-radius: 4px; font-weight: 700; line-height: 1; color: var(--color-primary); }
+kbd { padding: 0 0.35em; border: 1px solid var(--color-border-strong); border-radius: 4px; font: inherit; color: var(--color-text-primary); }
 
-.pill { display: inline-flex; align-items: center; gap: var(--space-2); padding: 3px 10px 3px 8px; border: 1px solid var(--color-border-strong); border-radius: 999px; font: 500 13px/1.4 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; }
-.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--color-text-faint); }
-.pill.is-live { border-color: rgba(20, 241, 149, 0.45); color: var(--color-accent); }
-.pill.is-live i { background: var(--color-accent); animation: pulse 1.6s ease-in-out infinite; }
-.pill.is-replay { border-color: rgba(196, 160, 255, 0.45); color: var(--cast-ben); }
-.pill.is-replay i { background: var(--cast-ben); }
-@keyframes pulse { 50% { opacity: 0.35; } }
-
-/* The details switch: a real checkbox, styled (44px tall on touch). */
-.switch { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; font-size: 14px; color: var(--color-text-secondary); cursor: pointer; user-select: none; }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.switch__track { position: relative; width: 34px; height: 20px; border-radius: 999px; border: 1px solid var(--color-border-strong); background: var(--color-background); transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
-.switch__track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-text-secondary); transition: transform var(--fast) var(--ease), background-color var(--fast) var(--ease); }
-.switch input:checked + .switch__track { background: var(--color-primary-soft); border-color: var(--color-primary); }
-.switch input:checked + .switch__track::after { transform: translateX(14px); background: var(--color-primary); }
-.switch input:focus-visible + .switch__track { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.switch:hover { color: var(--color-text-primary); }
-@media (pointer: coarse) { .switch { min-height: var(--target); } }
-@media (max-width: 560px) { .story__tools .btn { display: none; } }
-/* On a phone the story gets the room: the live pill and the details switch share a row, with
-   the sentence under them, and the status line is one row (the counts give way to the links). */
-@media (max-width: 560px) {
-  .story__bar { flex-wrap: wrap; gap: 2px var(--space-3); }
-  .story__intro { display: contents; }
-  .story__intro > .pill { order: 1; flex: none; }
-  .story__tools { order: 2; flex: 1 1 0; min-width: 0; justify-content: flex-end; }
-  .story__intro > span:last-child { order: 3; flex: 1 1 100%; font-size: 14px; line-height: 1.45; }
-  .switch { font-size: 13px; line-height: 1.25; text-wrap: balance; }
-  .status { flex-wrap: nowrap; gap: var(--space-3); padding: 0 var(--space-4); }
-  [data-foot-stats] { display: block; flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-}
-
-/* The lines: name, then what they said, at a reading size. */
-.log { overflow-y: auto; padding: var(--space-6) var(--space-8) var(--space-12); }
-@media (max-width: 860px) { .log { padding: var(--space-4) var(--space-4) var(--space-12); } }
-.l { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); column-gap: var(--space-4); max-width: 60em; margin: 0 0 var(--space-4); font-size: clamp(17px, 1.4vw, 20px); line-height: 1.5; }
-.l__who { font: 600 12px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cast-story); padding-top: 0.5em; }
-.l__body { color: var(--color-text-primary); overflow-wrap: anywhere; }
-.l--story .l__body { color: var(--cast-story); font-style: italic; }
-.c-amber .l__who, .c-amber.who__name, .who__name.c-amber { color: var(--cast-lily); }
-.c-cyan .l__who, .who__name.c-cyan { color: var(--cast-ben); }
-.c-pink .l__who, .who__name.c-pink { color: var(--cast-max); }
-.c-dim .l__who, .who__name.c-dim { color: var(--cast-story); }
-.l__meta { display: none; grid-column: 2; margin-top: var(--space-1); font: 12px/1.6 var(--font-mono); color: var(--color-text-faint); }
-.show-details .l__meta { display: block; }
-.l__meta a { color: var(--color-text-secondary); text-decoration-color: var(--color-border-strong); text-underline-offset: 2px; }
-.l__meta a:hover { color: var(--color-text-primary); }
-.l__work { grid-column: 2; margin-top: var(--space-1); max-height: 4em; overflow: hidden; font: 12px/1.6 var(--font-mono); color: var(--color-text-faint); transition: max-height 0.3s ease, margin-top 0.3s ease, opacity 0.2s ease; }
-.l__work.is-gone { max-height: 0; margin-top: 0; opacity: 0; }
-.thinking::after { content: ""; display: inline-block; width: 0.09em; height: 1em; margin-left: 0.12em; vertical-align: -0.14em; background: var(--color-accent); animation: blink 1s steps(1) infinite; }
+/* ----- The conversation ----- */
+.log, .pane { display: grid; gap: var(--space-5); }
+.pane:empty { display: none; }
+.help { margin-top: var(--space-2); }
+.m { overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The reader's line: a pink caret, their words in Bone. */
+.m--you { display: grid; grid-template-columns: 1.5ch minmax(0, 1fr); column-gap: 1ch; color: var(--color-text-primary); }
+.m--you::before { content: "›"; color: var(--color-primary); font-weight: 700; }
+/* The model's reply, set in from the caret, with how it was made under it. */
+.m--model { margin-top: calc(-1 * var(--space-3)); padding-left: 2.5ch; }
+.m__text { color: var(--color-text-primary); }
+.m__text:empty::before { content: "\200b"; }
+.writing .m__text::after { content: ""; display: inline-block; width: 0.55em; height: 1.1em; margin-left: 0.1em; vertical-align: -0.2em; background: var(--color-accent); animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
-@media (max-width: 560px) {
-  .l { grid-template-columns: 1fr; row-gap: 2px; }
-  .l__who { padding-top: 0; }
-  .l__meta, .l__work { grid-column: 1; }
-}
-/* A reader's question, above the line that answers it: their wallet where a name goes. */
-.l--ask { margin-bottom: var(--space-2); }
-.l--ask .l__who { letter-spacing: 0; text-transform: none; color: var(--color-text-faint); overflow-wrap: anywhere; }
-.l--ask .l__who a { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
-.l--ask .l__who a:hover { color: var(--color-text-primary); }
-.l--ask .l__body { color: var(--color-text-secondary); }
-/* Notes from the story itself: a character's likes changing, a turn that came to nothing. */
-.note { max-width: 60em; margin: 0 0 var(--space-4) calc(6.5em + var(--space-4)); font-size: 14px; color: var(--color-text-faint); }
-@media (max-width: 560px) { .note { margin-left: 0; } }
-/* Technical notes (model upload, chain restarts) only with details on. */
-.note--tech { display: none; font-family: var(--font-mono); font-size: 12px; }
-.show-details .note--tech { display: block; }
-.chapter { display: flex; align-items: center; gap: var(--space-4); max-width: 60em; margin: var(--space-8) 0 var(--space-6); font: 500 12px/1 var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-text-secondary); }
-.chapter::before, .chapter::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+.m__work, .m__meta { margin-top: var(--space-1); font-size: 12px; line-height: 1.6; color: var(--color-text-faint); white-space: normal; }
+.m__work { color: var(--color-text-secondary); }
+.m__work::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 0.8ch; vertical-align: 0.15em; border-radius: 50%; background: var(--color-accent); animation: pulse 1.6s ease-in-out infinite; }
+.m__meta a { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 2px; }
+.m__meta a:hover { color: var(--color-text-primary); text-decoration-color: var(--color-primary); }
+.m__cut { color: var(--color-text-secondary); }
+/* What the terminal itself says: command output and notes. */
+.m--note { color: var(--color-text-secondary); }
+.m--note b { color: var(--color-text-primary); font-weight: 500; }
+.m--error { color: var(--color-action); }
+.m--rule { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-faint); white-space: nowrap; }
+.m--rule::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+.help { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 3ch; white-space: normal; }
+.help dt { color: var(--color-primary); }
+.help dd { margin: 0; color: var(--color-text-secondary); }
+.m.is-new { animation: arrive 280ms var(--ease); }
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
 
-/* ----- Taking part ----- */
-/* One bar under the story, one thing in it at a time: connect a wallet, make a character (the
-   form reads as the sentence it makes, "Mia is a shy cat who loves the moon."), send it into
-   the story, or ask the cast a question. Whatever shows holds the page's one filled button. */
-.bar { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-8) var(--space-3); border-top: 1px solid var(--color-border); background: var(--color-surface); }
-.bar[hidden], .bar__row[hidden], .bar__part[hidden], .bar__foot[hidden], .bar__link[hidden] { display: none; }
-@media (max-width: 860px) { .bar { padding: var(--space-3) var(--space-4); } }
-.bar__part { display: grid; gap: var(--space-2); }
-.bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); max-width: 64em; }
-.bar__say { flex: 1 1 18em; display: grid; gap: 2px; }
-.bar__lede { font-size: 17px; font-weight: 500; color: var(--color-text-primary); }
-.bar__who { flex: 0 1 auto; min-width: 0; font-weight: 400; }
-.bar__send { margin-left: auto; }
-.bar__who b { font-weight: 700; }
-.bar__hint { max-width: 64em; font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
-.bar__note { max-width: 64em; min-height: 1.5em; font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
-.bar__note:empty { display: none; }
-.bar__note.is-told { color: var(--color-text-primary); }
-.bar__note a, .bar__link { color: var(--color-text-secondary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
-.bar__note a:hover, .bar__link:hover { color: var(--color-text-primary); text-decoration-color: var(--color-primary); }
-.bar__link { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; cursor: pointer; }
-.bar__link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 2px; }
-.bar__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-5); max-width: 64em; font-size: 14px; }
-.bar__foot [data-bar-me] { color: var(--color-text-primary); }
-.bar .btn:disabled { opacity: 0.45; cursor: default; }
-.guest__go { display: inline-flex; align-items: center; gap: var(--space-4); }
-.guest__word { font-size: 15px; color: var(--color-text-secondary); white-space: nowrap; }
-.guest__name, .guest__pick, .ask__to, .ask__text { min-height: 40px; padding: 0 var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-background); color: var(--color-text-primary); font: 16px/1.4 var(--font-sans); }
-.guest__name { flex: 0 1 9.5em; min-width: 6em; }
-.ask__text { flex: 1 1 14em; min-width: 0; }
-.guest__name::placeholder, .ask__text::placeholder { color: var(--color-text-faint); }
-.guest__name:focus-visible, .guest__pick:focus-visible, .ask__to:focus-visible, .ask__text:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
-.bar__wallet { display: inline-flex; align-items: center; gap: var(--space-2); }
-.bar__wallet img { width: 20px; height: 20px; border-radius: 4px; }
-@media (pointer: coarse) {
-  .guest__name, .guest__pick, .ask__to, .ask__text, .bar__link { min-height: var(--target); }
-  .bar .btn--small { min-height: var(--target); }
-}
-/* On a phone each sentence wraps: the name on a row of its own, the button under it all
-   (with "Cancel" beside it while a character is being changed). */
+/* ----- The prompt line ----- */
+.prompt { border-top: 1px solid var(--color-border); background: var(--color-surface); padding: var(--space-3) 0 var(--space-2); }
+@media (max-width: 860px) { .prompt { padding: var(--space-2) 0 var(--space-1); } }
+.prompt__in { display: flex; align-items: center; gap: var(--space-3); }
+.prompt__caret { font: 700 18px/1 var(--font-mono); color: var(--color-primary); }
+.prompt__input { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-background); color: var(--color-text-primary); caret-color: var(--color-primary); font: 16px/1.4 var(--font-mono); }
+.prompt__input::placeholder { color: var(--color-text-faint); }
+.prompt__input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.prompt__input:disabled { opacity: 0.6; }
+.prompt__count { font: 12px var(--font-mono); color: var(--color-text-faint); }
+.prompt__count.is-over { color: var(--color-action); }
+.prompt__send { flex: none; min-height: 44px; }
+.prompt__hint { min-height: 1.6em; padding: var(--space-1) 0 0 calc(18px + var(--space-3)); font: 12px/1.6 var(--font-mono); color: var(--color-text-faint); }
+.prompt__hint.is-error { color: var(--color-action); }
+.prompt__hint a { color: var(--color-text-secondary); text-decoration-color: var(--color-border-strong); }
+.prompt__hint a:hover { color: var(--color-text-primary); text-decoration-color: var(--color-primary); }
 @media (max-width: 560px) {
-  .bar__lede { font-size: 16px; }
-  .guest__name { flex: 1 1 100%; }
-  .guest__pick { flex: 1 1 auto; }
-  .ask__text { flex-basis: 8em; }
-  .bar__row > .btn { flex: 1 1 100%; }
-  .bar__who { flex: 1 1 0; }
-  .guest__go { flex: 1 1 100%; }
-  .guest__go .btn { flex: 1 1 auto; }
+  .prompt__caret { display: none; }
+  .prompt__hint { padding-left: 0; }
 }
-/* A reader's character speaks in Bone, apart from the cast's own colours. */
-.c-guest .l__who { color: var(--color-text-primary); }
 
 /* ----- Status line ----- */
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-6); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--color-border); font: 12px/1.5 var(--font-mono); color: var(--color-text-faint); }
 .status__links { display: inline-flex; gap: var(--space-5); margin-left: auto; }
 .status a { display: inline-flex; align-items: center; min-height: 32px; color: var(--color-text-secondary); font-family: var(--font-sans); font-size: 13px; }
 @media (pointer: coarse) { .status a { min-height: var(--target); } }
-@media (max-width: 560px) { [data-foot-model] { display: none; } }
+@media (max-width: 560px) {
+  .status { flex-wrap: nowrap; gap: var(--space-3); padding: 0 var(--space-4); }
+  [data-foot-state] { display: none; }
+}
+.pill { display: inline-flex; align-items: center; gap: var(--space-2); padding: 1px 10px 1px 8px; border: 1px solid var(--color-border-strong); border-radius: 999px; font: 500 12px/1.4 var(--font-sans); color: var(--color-text-secondary); white-space: nowrap; }
+.pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-faint); }
+.pill.is-live { border-color: rgba(20, 241, 149, 0.45); color: var(--color-accent); }
+.pill.is-live i { background: var(--color-accent); animation: pulse 1.6s ease-in-out infinite; }
+.pill.is-down { border-color: rgba(255, 90, 60, 0.45); color: var(--color-action); }
+.pill.is-down i { background: var(--color-action); }
+@keyframes pulse { 50% { opacity: 0.35; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .thinking::after, .pill.is-live i { animation: none; }
-  .l__work { transition: none; }
+  .writing .m__text::after, .m__work::before, .pill.is-live i { animation: none; }
+  .m.is-new { animation: none; }
 }
-.l--pass .l__body { color: var(--color-text-faint); font-style: italic; }
-
-.l.is-new { animation: arrive 420ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-@keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
-@media (prefers-reduced-motion: reduce) { .l.is-new { animation: none; } }

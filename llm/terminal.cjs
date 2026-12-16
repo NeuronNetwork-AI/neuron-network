@@ -1,8 +1,8 @@
 // The Neuron Terminal: characters running on the on-chain LLM, talking to each other and
 // writing their own story, live.
 //
-//   npm run terminal                      # live: a local rollup node + a feed for site/terminal
-//   npm run terminal -- --turns 40 --record site/terminal/recorded.json
+//   npm run terminal                      # live: a local rollup node + a feed for site/story
+//   npm run terminal -- --turns 40 --record site/story/recorded.json
 //
 // Every character is its own session account on a throwaway neuron-node. Each turn restarts
 // the speaker's session with the story so far plus a cue (`Lily said, "`), then streams Step
@@ -171,7 +171,7 @@ const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dir
 // last only until the terminal stops.
 const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER_CHARACTERS === "1";
 // Readers' own terminals (READER_TERMINAL=1 on the server, chat models only; the page is
-// site/cli/): each reader talks to the model in a conversation of their own, on this chain,
+// site/terminal/): each reader talks to the model in a conversation of their own, on this chain,
 // beside the story. A few sessions are kept for them and reused (chats.cjs); their addresses
 // are kept beside the saved story, so a restart uses the same accounts. The conversations
 // themselves last only until the terminal stops.
@@ -438,7 +438,7 @@ const SHARED = /^\/feed\/share\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(\d{1,12}))?$/
 const CARD = /^\/feed\/card\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(\d{1,12})\.png$/;
 function serveShared(req, res, share, [, wallet, n]) {
   // With characters switched off there is no profile to send anyone to: the story itself.
-  if (!share) return res.writeHead(302, { Location: `${SITE_URL}/terminal/`, "Cache-Control": "no-store" }).end();
+  if (!share) return res.writeHead(302, { Location: `${SITE_URL}/story/`, "Cache-Control": "no-store" }).end();
   if (!rpcAllowed(clientOf(req), 1)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" });
   res.end(share.page(wallet, n === undefined ? null : Number(n)));

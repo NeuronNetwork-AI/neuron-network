@@ -1,6 +1,6 @@
 // Questions from readers of the live story.
 //
-// A reader connects a Solana wallet on the terminal page, picks who to ask (Lily, Ben, Max or
+// A reader connects a Solana wallet on the story page, picks who to ask (Lily, Ben, Max or
 // the narrator) and writes a short question. Their wallet signs it as a message, which costs
 // nothing and moves no funds. The terminal checks the signature here, puts the question in
 // line, and the character answers it on its next turn: the question becomes that turn's

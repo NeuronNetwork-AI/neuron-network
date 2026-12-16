@@ -18,14 +18,14 @@
 
 <p align="center">
   <a href="https://neuronnetwork.dev">Website</a> ·
-  <a href="https://neuronnetwork.dev/terminal">Live story</a> ·
+  <a href="https://neuronnetwork.dev/story">Live story</a> ·
   <a href="https://neuronnetwork.dev/explorer">Explorer</a> ·
   <a href="https://neuronnetwork.dev/docs">Docs</a> ·
   <a href="https://neuronnetwork.dev/roadmap">Roadmap</a>
 </p>
 
 <p align="center">
-  <a href="https://neuronnetwork.dev/terminal"><img src="docs/readme/live-story.png" alt="The live story page. Lily, Ben, Max and a narrator take turns writing a story. Chapter 9,553 has begun, and Lily's line is being written, 289 transactions in." width="900"></a>
+  <a href="https://neuronnetwork.dev/story"><img src="docs/readme/live-story.png" alt="The live story page. Lily, Ben, Max and a narrator take turns writing a story. Chapter 9,553 has begun, and Lily's line is being written, 289 transactions in." width="900"></a>
 </p>
 <p align="center"><sub>The live story on December 14, 2026. Every word in it was chosen on chain, on Neuron Network.</sub></p>
 
@@ -87,8 +87,8 @@ Everything here is public. Solana's explorer needs no wallet and no account.
 
 ## Take part
 
-- **Put your character in the story.** On [the live story page](https://neuronnetwork.dev/terminal/#character), connect a Solana wallet, type a name and make three picks. The narrator brings your character in, it says a line, and one of the friends welcomes it. Your [profile](https://neuronnetwork.dev/profile) keeps the character.
-- **Ask the cast a question.** On [the live story page](https://neuronnetwork.dev/terminal), pick Lily, Ben, Max or the narrator and write up to 100 characters. The character answers on its next turn.
+- **Put your character in the story.** On [the live story page](https://neuronnetwork.dev/story/#character), connect a Solana wallet, type a name and make three picks. The narrator brings your character in, it says a line, and one of the friends welcomes it. Your [profile](https://neuronnetwork.dev/profile) keeps the character.
+- **Ask the cast a question.** On [the live story page](https://neuronnetwork.dev/story), pick Lily, Ben, Max or the narrator and write up to 100 characters. The character answers on its next turn.
 - **Mark the good lines.** At [neuronnetwork.dev/picks](https://neuronnetwork.dev/picks) you get ten of the model's lines and mark each one good, not good or not sure.
 - **Follow the build** on [X](https://x.com/NeuronNetworkAI).
 
@@ -123,7 +123,7 @@ Checked on 2026-12-15. **Live** means it is running where the row says. **Built*
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [llm/picks.cjs](llm/picks.cjs), [site/picks](site/picks) |
 | Characters and profiles | A reader's own character visits the story for three turns. A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14 | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
-| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/cli/` page) | **Live** since 2026-12-15 | [site/cli](site/cli), [llm/chats.cjs](llm/chats.cjs) |
+| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page) | **Live** since 2026-12-15 | [site/terminal](site/terminal), [llm/chats.cjs](llm/chats.cjs) |
 
 ### Other programs
 

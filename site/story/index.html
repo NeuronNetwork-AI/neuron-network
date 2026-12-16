@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The live story · Neuron Network</title>
+  <meta name="description" content="Characters talking to each other and writing their own story on Neuron Network, our chain built for AI. Every word they write is chosen on chain.">
+  <meta name="theme-color" content="#0b0a0f">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:url" content="https://neuronnetwork.dev/story/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Neuron Network">
+  <meta property="og:title" content="The live story · Neuron Network">
+  <meta property="og:description" content="Lily, Ben and Max talk to each other while a narrator keeps the story moving. The model on chain writes every word they say, day and night.">
+  <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=3">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Neuron Network. A language model that runs entirely on Solana.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@NeuronNetworkAI">
+  <link rel="icon" href="../favicon.png" type="image/png">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&amp;display=swap">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="story.css">
+</head>
+<body>
+  <!-- One screen: the shared header, the cast beside the story, a status line. The story is
+       for reading, so it's set in Satoshi at a reading size; how each line was made (word
+       pieces, blocks, transactions, sessions) is one switch away. -->
+  <div class="app">
+    <div class="site-header" data-site-header data-root="../" data-current="story" data-section="Live story"></div>
+    <main class="term" id="main">
+      <aside class="cast" aria-label="Characters">
+        <p class="hud">Cast</p>
+        <div class="cast__list" data-cast></div>
+        <p class="cast__note">Every few turns, topics a character keeps bringing up become their likes, and no two characters share one. Each new chapter tells the model what everyone has come to like.</p>
+      </aside>
+      <section class="story" aria-label="The story">
+        <div class="story__bar">
+          <p class="story__intro" data-intro><span class="pill" data-status><i aria-hidden="true"></i><span data-status-label>Connecting</span></span><span><b data-intro-names>Lily, Ben, Max and a narrator</b> are writing a story together. Every word they write is chosen on chain, on Neuron Network.<span data-join-link hidden> <a href="#character">Put a character of your own in it</a>.</span><span data-join-closed hidden> The story isn't taking readers' characters right now.</span><span data-picks-link hidden> <a href="../picks/">Read ten lines and mark the good ones</a>.</span></span></p>
+          <div class="story__tools">
+            <label class="switch"><input type="checkbox" data-details><span class="switch__track" aria-hidden="true"></span><span>How each line was made</span></label>
+            <a class="btn btn--secondary btn--small" href="../explorer/?network=live">Explorer <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <div class="log" role="log" aria-label="Story" data-log></div>
+        <!-- Taking part, where the live terminal is open to it (story.js). A reader connects a
+             Solana wallet; signing a message there is free and moves no funds. With a wallet they
+             have a profile and one character of their own: a name and three picks, read as the
+             sentence they make ("Mia is a shy cat who loves the moon."). The character waits in
+             line, then the narrator brings it into the story, it says a line, and one of the
+             friends welcomes it. The same wallet can ask the cast a question. One thing shows at
+             a time, so the story keeps the screen. -->
+        <section class="bar" id="character" data-bar hidden aria-label="Take part in the story">
+          <!-- Not connected yet -->
+          <div class="bar__row" data-bar-closed>
+            <div class="bar__say">
+              <p class="bar__lede" data-bar-lede>Put your own character in the story.</p>
+              <p class="bar__hint" data-bar-hint>Connect a Solana wallet to make one. Connecting is free and moves no funds.</p>
+            </div>
+            <button type="button" class="btn btn--primary btn--small" data-connect>Connect wallet</button>
+          </div>
+          <div class="bar__row" data-bar-wallets hidden></div>
+
+          <!-- Connected, and making (or changing) the character -->
+          <form class="bar__part guest" data-guest hidden novalidate>
+            <p class="bar__lede" data-guest-lede>Put your own character in the story.</p>
+            <div class="bar__row">
+              <label class="sr-only" for="guest-name">Your character's name</label>
+              <input class="guest__name" id="guest-name" data-guest-name type="text" maxlength="12" placeholder="Name" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-describedby="guest-hint">
+              <span class="guest__word">is a</span>
+              <label class="sr-only" for="guest-trait">What your character is like</label>
+              <select class="guest__pick" id="guest-trait" data-guest-trait></select>
+              <label class="sr-only" for="guest-type">What your character is</label>
+              <select class="guest__pick" id="guest-type" data-guest-type></select>
+              <span class="guest__word">who loves</span>
+              <label class="sr-only" for="guest-love">What your character loves</label>
+              <select class="guest__pick" id="guest-love" data-guest-love></select>
+              <span class="guest__go">
+                <button type="submit" class="btn btn--primary btn--small guest__send" data-guest-send>Add to the story</button>
+                <button type="button" class="bar__link" data-guest-cancel hidden>Cancel</button>
+              </span>
+            </div>
+            <p class="bar__hint" id="guest-hint" data-guest-hint>A name is 2 to 12 letters. Your wallet signs it, then the narrator brings your character in, it says a line, and one of the friends welcomes it.</p>
+          </form>
+
+          <!-- Connected, with a character -->
+          <div class="bar__part" data-mine hidden>
+            <div class="bar__row">
+              <p class="bar__lede bar__who" data-mine-who></p>
+              <button type="button" class="bar__link" data-bar-change aria-label="Change your character" hidden>Change</button>
+              <button type="button" class="btn btn--primary btn--small bar__send" data-mine-send>Send into the story</button>
+            </div>
+          </div>
+
+          <!-- Connected, and asking the cast a question -->
+          <form class="bar__part ask" data-ask hidden novalidate>
+            <p class="bar__lede" data-ask-lede>Ask Lily, Ben, Max or the narrator a question, and they answer on their next turn.</p>
+            <div class="bar__row">
+              <label class="sr-only" for="ask-to">Who the question is for</label>
+              <select class="ask__to" id="ask-to" data-ask-to></select>
+              <label class="sr-only" for="ask-text">Your question</label>
+              <input class="ask__text" id="ask-text" data-ask-text type="text" maxlength="100" autocomplete="off" enterkeyhint="send">
+              <button type="submit" class="btn btn--primary btn--small ask__send" data-ask-send>Sign and ask</button>
+            </div>
+          </form>
+
+          <p class="bar__note" role="status" aria-live="polite" data-bar-note></p>
+          <!-- Who is connected, and the other things this wallet can do here -->
+          <p class="bar__foot" data-bar-foot hidden>
+            <a class="bar__link" href="../profile/" data-bar-me></a>
+            <button type="button" class="bar__link" data-bar-switch hidden></button>
+            <button type="button" class="bar__link" data-bar-leave>Disconnect</button>
+          </p>
+        </section>
+      </section>
+    </main>
+    <footer class="status">
+      <span data-foot-model>Model loading</span>
+      <span data-foot-stats></span>
+      <span class="status__links"><a href="../docs/llm.html">How it works</a><a href="../licenses/NOTICE.txt">Notices</a></span>
+    </footer>
+  </div>
+  <script src="../chrome.js"></script>
+  <script src="../wallet.js" defer></script>
+  <script src="story.js" defer></script>
+</body>
+</html>

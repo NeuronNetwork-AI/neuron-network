@@ -3,7 +3,7 @@
 // /feed/profile?wallet=<address>. Without a wallet in the link this is the reader's own: they
 // connect, and can give the profile a name, which the wallet signs. With ?wallet=<address> it
 // is that wallet's, for anyone to read. The character itself is made, changed and sent into
-// the story on the story page (../terminal/#character).
+// the story on the story page (../story/#character).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -79,8 +79,8 @@
     el.title.textContent = mine ? "Your profile" : "Reader profile";
     el.lead.replaceChildren(
       ...(mine
-        ? ["Your character in the ", link("live story", "../terminal/"), ", and what you have done there."]
-        : ["A reader's character in the ", link("live story", "../terminal/"), ", and what they have done there."])
+        ? ["Your character in the ", link("live story", "../story/"), ", and what you have done there."]
+        : ["A reader's character in the ", link("live story", "../story/"), ", and what they have done there."])
     );
   }
 
@@ -212,12 +212,12 @@
       el.charNote.textContent = whereabouts(ch, p.visit || { state: "idle" });
       const there = p.visit && p.visit.state !== "idle";
       el.charGo.textContent = there ? `Watch ${ch.name} in the story` : "Go to the story page";
-      el.charGo.setAttribute("href", there ? "../terminal/" : "../terminal/#character");
+      el.charGo.setAttribute("href", there ? "../story/" : "../story/#character");
     } else {
       el.char.textContent = mine ? "You haven't made a character yet." : "This reader hasn't made a character yet.";
       el.charNote.textContent = mine ? "It takes a name and three picks, and then it goes into the live story." : "";
       el.charGo.textContent = "Put your character in the story";
-      el.charGo.setAttribute("href", "../terminal/#character");
+      el.charGo.setAttribute("href", "../story/#character");
     }
     el.charRow.hidden = !mine;
     renderSaid(p.lines || []);

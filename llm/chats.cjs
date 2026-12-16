@@ -1,4 +1,4 @@
-// Readers' own terminals (site/cli/): each reader talks to the model in a conversation of
+// Readers' own terminals (site/terminal/): each reader talks to the model in a conversation of
 // their own, on the live story's chain. Every message they send and every word of every reply
 // is a transaction there, as public as the story itself, and the page says so.
 //

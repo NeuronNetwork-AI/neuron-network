@@ -36,7 +36,7 @@
     <header class="profile__head">
       <p class="hud">Profile</p>
       <h1 data-title>Your profile</h1>
-      <p class="lead" data-lead>Your character in the <a href="../terminal/">live story</a>, and what you have done there.</p>
+      <p class="lead" data-lead>Your character in the <a href="../story/">live story</a>, and what you have done there.</p>
     </header>
 
     <!-- No wallet yet: what a profile is, and the wallet. -->
@@ -49,7 +49,7 @@
       </ul>
       <div class="panel__row">
         <button type="button" class="btn btn--primary" data-connect>Connect wallet</button>
-        <a class="btn btn--secondary" href="../terminal/">Watch the story</a>
+        <a class="btn btn--secondary" href="../story/">Watch the story</a>
       </div>
       <div class="panel__row" data-wallets hidden></div>
       <p class="panel__note" role="status" aria-live="polite" data-note>Connecting a Solana wallet is free and moves no funds.</p>
@@ -59,7 +59,7 @@
     <section class="card panel" data-panel="wait" aria-live="polite">
       <p class="panel__lede" data-wait>Loading the profile…</p>
       <div class="panel__row" data-wait-row hidden>
-        <a class="btn btn--primary" href="../terminal/#character">Put your character in the story</a>
+        <a class="btn btn--primary" href="../story/#character">Put your character in the story</a>
       </div>
       <p class="panel__note" data-wait-me hidden>Connected as <code data-wait-wallet></code>. <button type="button" class="link" data-wait-leave>Disconnect</button></p>
     </section>
@@ -90,7 +90,7 @@
       <p class="char" data-char></p>
       <p class="panel__lede" data-char-note></p>
       <div class="panel__row" data-char-row hidden>
-        <a class="btn btn--primary" href="../terminal/#character" data-char-go>Go to the story</a>
+        <a class="btn btn--primary" href="../story/#character" data-char-go>Go to the story</a>
       </div>
       <div class="said" data-said-box hidden>
         <h3 class="hud">In the story</h3>
@@ -114,8 +114,8 @@
 
     <!-- The page ends on what to do next. -->
     <section class="next" data-panel="next" aria-label="What to do next" hidden>
-      <a class="btn btn--primary" href="../terminal/#character" data-next-join hidden>Put your own character in the story</a>
-      <a class="btn btn--secondary" href="../terminal/">Watch the story</a>
+      <a class="btn btn--primary" href="../story/#character" data-next-join hidden>Put your own character in the story</a>
+      <a class="btn btn--secondary" href="../story/">Watch the story</a>
       <a class="btn btn--secondary" href="../picks/" data-next-picks>Read ten lines and mark the good ones</a>
     </section>
     <p class="fine" data-fine hidden>Everything on a profile is public. Each change is signed by the wallet and kept in <a href="/feed/profiles" data-log-link>a log anyone can read and check</a>.</p>

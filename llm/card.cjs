@@ -210,7 +210,7 @@ async function painter() {
 
     c.textBaseline = "alphabetic";
     c.fillStyle = INK.secondary;
-    const site = "neuronnetwork.dev/terminal";
+    const site = "neuronnetwork.dev/story";
     c.fillText(site, W - PAD_X - c.measureText(site).width, H - PAD_Y);
   }
   const TOP = PAD_Y + 38 + 24; // under the mark

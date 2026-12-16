@@ -16,7 +16,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - `/feed/picks` deals readers lines of the story to mark, and is the log of their picks, where that's switched on (see below).
 - `/feed/profile` takes a reader's signed profile and character, and shows any wallet's profile; `/feed/profiles` is the log of them. Both where readers' characters are switched on (see below).
 - `/feed/share/<wallet>/<n>` is the link a reader shares about their character's visit, and `/feed/card/<wallet>/<n>.png` the picture it shows. Both where readers' characters are switched on (see below).
-- `site/terminal` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
+- `site/story` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
 - `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
 - `/rpc/info` names the chain (`genesis`: its blockhash, state root and time, what registering it on Solana needs), the program, the model and its parts, the story session and its cache parts, the turn being written (`now`), plus the latest lines with the blocks that wrote them, how many lines are on this chain (`turnsOnChain`, and `linesOnChain` per character), the length and fingerprint of the record of the story (`record`), and the counts and fingerprint of the log of readers' picks (`picks`, or null where they're off).
 
@@ -27,7 +27,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - In memory the node keeps the last 5,000 blocks' headers and transactions (about half an hour). A restart brings those back from the archives, so the explorer's links keep working through a deploy.
 - A failed turn restarts the node on the same chain and starts the chapter over. After five failures in a row the process exits and Railway restarts it.
 - A new chain is made only if the LLM program or the model in the image differs from the one the chain was made with (logged as `a new chain: …`). When the chain reports to Solana that's refused instead (see below): register the new chain first.
-- Every event has an id, so a viewer who reconnects gets only what they missed. The terminal page reconnects by itself, even after the site's proxy answers with an error while the terminal restarts, and a page that fell back to the recording switches to the live story once it's back.
+- Every event has an id, so a viewer who reconnects gets only what they missed. The story page reconnects by itself, even after the site's proxy answers with an error while the terminal restarts, and a page that fell back to the recording switches to the live story once it's back.
 
 **A deploy doesn't restart the story or the chain.** The driver saves where the story is (`TERMINAL_STATE`, on the volume) after every turn and when Railway stops it: the run, the feed's recent events, the turn number, the chapter, the story session, and everyone's likes and lines. On a stop it first tells viewers the characters are being updated, marks the unfinished turn, then stops the node, which saves a snapshot (the driver waits up to 25 s). The next process restores the chain, finishes the answer the stop cut short (a session can't be rewound mid-answer), opens a new chapter and writes that turn again; open pages carry on without reloading. Give Railway time for the snapshot: set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on the service.
 
@@ -128,7 +128,7 @@ without the keys, switches them on mid-story and checks every signature it reads
 
 ## Questions from readers
 
-Set `VISITOR_ASKS=1` on the service and the terminal page shows a form under the story: a reader
+Set `VISITOR_ASKS=1` on the service and the story page shows a form under the story: a reader
 connects a Solana wallet, picks Lily, Ben, Max or the narrator, and writes a short question. The
 character answers it on its next turn. The site has to pass `/feed/ask` through
 (`deploy/site/Caddyfile`), so deploy the site with it.
@@ -159,7 +159,7 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
   still in line are not asked.
 
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --asks` and
-`npm run site`, then open `http://localhost:4173/terminal/` in a browser with a wallet.
+`npm run site`, then open `http://localhost:4173/story/` in a browser with a wallet.
 
 ## The record of the story
 
@@ -237,7 +237,7 @@ To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct 
 Set `READER_PICKS=1` on the service and readers can say which of the model's lines are good. At
 `https://neuronnetwork.dev/picks/` a reader connects a Solana wallet, is given ten lines of the
 story, marks each one good, not good or not sure, and their wallet signs all ten picks at once.
-The terminal page links to it while it's on. It needs the record of the story (above), and the
+The story page links to it while it's on. It needs the record of the story (above), and the
 site has to pass `/feed/picks` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
 - **The reader doesn't choose the lines.** The driver (`llm/picks.cjs`) deals them. Lines that
@@ -275,7 +275,7 @@ site has to pass `/feed/picks` through (`deploy/site/Caddyfile`), so deploy the 
 - **What it's for.** Picks say which lines readers think are good, so a later version of the
   model can be trained on those. Nothing is paid for a pick, and the page doesn't say otherwise.
 - **Switching it off.** Unset the variable and deploy: the picks page says picks aren't open,
-  the terminal page drops its link, and the log stays where it is.
+  the story page drops its link, and the log stays where it is.
 
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --picks` and
 `npm run site`, then open `http://localhost:4173/picks/` in a browser with a wallet.
@@ -402,11 +402,11 @@ restart. Sharing was tried the same way: the link on both pages, the page it ope
 picture. How X shows the link can only be seen once it is live.
 
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --characters`
-and `npm run site`, then open `http://localhost:4173/terminal/` in a browser with a wallet.
+and `npm run site`, then open `http://localhost:4173/story/` in a browser with a wallet.
 
 ## Readers' own terminals
 
-Set `READER_TERMINAL=1` on the service (chat models only) and `https://neuronnetwork.dev/cli/`
+Set `READER_TERMINAL=1` on the service (chat models only) and `https://neuronnetwork.dev/terminal/`
 opens: a terminal where a reader talks to the model in a conversation of their own. They type,
 and the reply comes back word by word as the chain picks it, with the transactions and the
 session under it as links to the explorer. Each browser tab is its own conversation, and a
@@ -447,7 +447,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   and the sessions stay on the chain for the next time.
 
 To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --reader-terminal`
-and `npm run site`, then open `http://localhost:4173/cli/`.
+and `npm run site`, then open `http://localhost:4173/terminal/`.
 
 ## The story on Solana
 
