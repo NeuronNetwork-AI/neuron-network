@@ -101,9 +101,10 @@ It's built into the node at a fixed address, as Solana's System program is, not 
 | Open `{id, model, capacity, sampling, seed}` | anyone, who becomes the owner | creates the conversation; the owner pays the rent |
 | Add `{tokens}` | the owner, while idle | appends words. A long question takes several Adds, since a transaction holds 64 KiB |
 | Ask `{max_new, max_fee}` | the owner, while idle | holds the fee (read price × the words added since the last answer, plus write price × `max_new`), and sets the status to waiting |
-| Cancel | the owner, while waiting | refunds the held fee and sets the status back to idle |
+| Cancel | the owner, while waiting | moves the held fee back to the conversation's balance and sets the status back to idle |
 | Rewind `{n_tokens}` | the owner, while idle | keeps the first `n_tokens` words, as Rewind does today |
-| Close | the owner | returns the rent and any held fee |
+| Withdraw `{lamports}` | the owner | takes lamports from the conversation's balance (never its rent or a fee held) |
+| Close | the owner | returns the rent, the balance and any held fee |
 
 For a short question, Add and Ask go in one transaction.
 
@@ -112,14 +113,14 @@ For a short question, Add and Ask go in one transaction.
 A block record gets two new lists. They are applied after the block's transactions, in the order recorded:
 
 - `answers`: `{conversation, request_slot, tokens, ended (end of turn, limit, or full), fingerprint, positions_read, positions_written}`
-- `expired`: `{conversation, request_slot}`, for requests that waited longer than `lane_expiry_slots`. These are refunded in full.
+- `expired`: `{conversation, request_slot}`, for requests that waited longer than `lane_expiry_slots`. Their whole fee goes back to the conversation's balance.
 
 An answer applies only if the conversation is still waiting on that `request_slot`. A block holding any other answer is invalid. If an Ask was cancelled while its reply was being written, the reply is simply dropped. Applying an answer:
 
 1. appends the reply's words;
 2. sets the rng to its state after the last word drawn;
 3. charges read price × `positions_read` plus write price × `positions_written` (never more than the fee held);
-4. refunds the rest to the owner;
+4. leaves the rest of the fee held in the conversation's balance, which the next Ask spends first and Withdraw or Close returns (so applying an answer touches only the conversation);
 5. sets the status back to idle.
 
 The block hash gets a new version that commits to the lane's work:
@@ -132,7 +133,7 @@ Answers aren't transactions: they have no signer and no signature. They are part
 
 ### Work fingerprint
 
-For each written position, `h = sha256(h ‖ position ‖ token ‖ the final hidden state's bytes)`. It starts from `sha256(conversation ‖ request_slot)`. The block records the last `h`. The node serves each position's `h` over RPC for recent answers. When a checker's run disagrees, it can find the first position where the two differ, and a later challenge game can re-run just that one position. One hash of a few kilobytes per word costs almost nothing.
+For each pick of the classifier, `h = sha256(h ‖ position ‖ token ‖ the final hidden state's bytes)`: the words written, then the one that ended the turn, if one did. It starts from `sha256("neuron-lane-work-v1" ‖ conversation ‖ request_slot)`. The block records the last `h`. The node serves each position's `h` over RPC for recent answers. When a checker's run disagrees, it can find the first position where the two differ, and a later challenge game can re-run just that one position. One hash of a few kilobytes per word costs almost nothing.
 
 ## The engine
 
@@ -168,9 +169,9 @@ Chain rules, set at genesis:
 | Rule | What it does | Value |
 |---|---|---|
 | `model_lane` | turns the lane on | new chains only |
-| `read_price`, `write_price` (each model) | lamports per word read and per word written | to decide |
-| `lane_expiry_slots` | a request still waiting after this many slots is expired and refunded | to decide |
-| `lane_max_positions` | words read plus written that one block's answers may hold | to measure in milestone 3 |
+| `read_price`, `write_price` (each model) | lamports per word read and per word written | to decide. 100 and 1,000 hold the place until then |
+| `lane_expiry_slots` | a request still waiting after this many slots is expired and refunded | 3,000 by default: 20 minutes at a block every 400 ms |
+| `lane_max_positions` | words read plus written that one block's answers may hold | 4,096 by default, two answers that fill a 2,048-word context. Measured in milestone 3: a block of 1,864 positions took 22.5 seconds to run again on the laptop's processor |
 | capacity | words one conversation may hold | at most the model's context (2,048 for today's sessions) |
 
 Fees go where today's fees go, taken from the payer and paid to nobody, until decision 2.
@@ -183,7 +184,7 @@ The rest of the RPC stays as it is. These are new:
 - `laneSubscribe(conversation)`: the words as they're written (marked as not on chain), then the answer when it lands, with its slot.
 - `getLaneQueue`: the waiting requests, and each one's place in the queue.
 - `getAnswerTrace(conversation, request_slot)`: each position's fingerprint, for recent answers.
-- Helpers to turn text into tokens and back. These are only conveniences and aren't part of the chain.
+- The words as text, next to the tokens, in `getConversation` and `getBlock` (`laneSubscribe` sends tokens). Turning a question into tokens stays with the client ([rollup/node/examples/lane_ask.rs](../rollup/node/examples/lane_ask.rs) does it). The text is only a convenience and isn't part of the chain.
 
 ## Checking
 
@@ -217,6 +218,8 @@ Each needs its own go.
 
    Built on 2026-12-15 in the same crate (`--features gpu`, through wgpu: Metal on a Mac, Vulkan on Linux). Every layer of a round goes to the card in one trip, and the check passes on all seven models on the card, in all four ways. On the laptop's built-in graphics, Qwen3-4B reads the 1,827-token question in 15.6–16.2 seconds and writes one reply at 22.4–22.6 tokens a second. The rented-GPU test is next.
 3. **The lane on a local chain:** the `model_lane` rule, the built-in lane program, answers in blocks, block hash v3, replay that re-runs answers, fees, expiry and the RPC.
+
+   Built on 2026-12-16 ([rollup/README.md](../rollup/README.md#the-model-lane)). On a local chain with Qwen3-4B, on the laptop's processor, a 32-word question was answered in a block 4.6 seconds after its Ask landed, 3 of them spent reading the model the first time. A follow-up took 0.47 seconds, since the engine keeps a conversation's working memory between turns. A long question, 1,664 words read and 200 written, took 21.2 seconds. Three questions asked together ran as one batch and landed in one block. Replaying the chain ran all seven answers again and got the same words and fingerprints. Followers run answers again too, and stop at a changed one; their reports don't say so yet (milestone 4).
 4. **Followers check answers,** and their reports say whether they did.
 5. **Clients:** /cli/ and the story's driver move to the lane on a local chain. Then a test network on GPU hosting.
 6. **An agent-ready model:** the mixture-of-experts layer type (models like Qwen3-30B-A3B, which has 30 billion parameters and uses 3 billion of them for each word) and longer contexts. This needs a design of its own.

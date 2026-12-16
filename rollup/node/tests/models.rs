@@ -42,7 +42,7 @@ fn a_genesis_model_runs_without_an_upload_and_replays() {
     let model = keypair(20).pubkey();
     let mut config = genesis_config(&dir);
     config.programs.push(GenesisProgram { program_id: program.to_string(), path: rollup_dir().join("target/deploy/neuron_llm_rollup.so"), upgrade_authority: None });
-    config.models.push(GenesisModel { path: dir.join("stories260K.nllm"), address: model.to_string(), program_id: program.to_string(), authority: alice().pubkey().to_string() });
+    config.models.push(GenesisModel { path: dir.join("stories260K.nllm"), address: model.to_string(), program_id: program.to_string(), authority: alice().pubkey().to_string(), read_price: None, write_price: None });
     let node = Node::open(options(&dir), Some(&config), Some(faucet())).unwrap();
 
     // Slot 0 holds the finalized model, and the data dir its own copy of the blob.

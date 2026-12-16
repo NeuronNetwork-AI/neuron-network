@@ -10,7 +10,7 @@
 use {
     crate::{
         bank::{AccountStore, AccountsDb, LinearForkGraph, OverlayAccounts},
-        infer, pq, state_root,
+        infer, lane, pq, state_root,
     },
     agave_feature_set::FeatureSet,
     agave_reserved_account_keys::ReservedAccountKeys,
@@ -129,6 +129,11 @@ pub struct Block {
     /// Merkle root over the transactions that landed (signature and outcome).
     pub transactions_root: [u8; 32],
     pub transactions: Vec<TxOutcome>,
+    /// On a chain with the model lane: the requests this block expired and the answers it
+    /// recorded, applied after its transactions in this order (`lane`).
+    pub lane: lane::LaneWork,
+    /// Merkle root over `lane` (all zeros when it is empty, and on a chain without the lane).
+    pub lane_root: [u8; 32],
 }
 
 /// A transaction refused before execution: it changes nothing and pays no fee.
@@ -218,19 +223,23 @@ static RESERVED_ACCOUNT_KEYS: LazyLock<HashSet<Pubkey>> = LazyLock::new(|| {
     keys.active
 });
 
-/// The reserved set once post-quantum keys are active: their program is a builtin too.
-static RESERVED_ACCOUNT_KEYS_WITH_PQ: LazyLock<HashSet<Pubkey>> = LazyLock::new(|| {
-    let mut keys = RESERVED_ACCOUNT_KEYS.clone();
-    keys.insert(pq::PROGRAM_ID);
-    keys
+/// The reserved set with the builtins a chain's rules add: the post-quantum keys program once
+/// those are active, and the lane program on a chain with the model lane.
+static RESERVED_ACCOUNT_KEYS_WITH: LazyLock<[HashSet<Pubkey>; 4]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let mut keys = RESERVED_ACCOUNT_KEYS.clone();
+        if i & 1 != 0 {
+            keys.insert(pq::PROGRAM_ID);
+        }
+        if i & 2 != 0 {
+            keys.insert(lane::PROGRAM_ID);
+        }
+        keys
+    })
 });
 
-fn reserved_keys(post_quantum: bool) -> &'static HashSet<Pubkey> {
-    if post_quantum {
-        &RESERVED_ACCOUNT_KEYS_WITH_PQ
-    } else {
-        &RESERVED_ACCOUNT_KEYS
-    }
+fn reserved_keys(post_quantum: bool, lane: bool) -> &'static HashSet<Pubkey> {
+    &RESERVED_ACCOUNT_KEYS_WITH[post_quantum as usize | (lane as usize) << 1]
 }
 
 /// What a rollup is configured with besides its genesis time. Part of the chain's rules:
@@ -256,6 +265,12 @@ pub struct RollupConfig {
     /// transaction a piece at a time. `false`: the chain is exactly what it was before this
     /// existed.
     pub wide_models: bool,
+    /// The model lane (`lane`), from genesis: the lane program is a builtin, a block records the
+    /// answers the node's engine wrote and the requests it expired after its transactions, and
+    /// its hash commits to them (`neuron-block-v3`). The lane's rules and each model's terms
+    /// are genesis accounts (`lane::genesis_accounts`). `false`: the chain is exactly what it
+    /// was before this existed.
+    pub model_lane: bool,
 }
 
 /// Accounts transactions may not write-lock (sysvars, builtins, ...): Agave's active
@@ -271,7 +286,7 @@ pub fn reserved_account_keys() -> &'static HashSet<Pubkey> {
 /// The fee it reports doesn't count post-quantum attestations, which depend on whether they
 /// are active for the next block: `Rollup::check_transaction` and `Rollup::fee_for_message` do.
 pub fn sanitize_transaction(tx: &Transaction) -> Result<CheckedTransaction, Rejection> {
-    sanitize(tx.clone(), reserved_keys(false), false).map(|s| s.checked())
+    sanitize(tx.clone(), reserved_keys(false, false), false).map(|s| s.checked())
 }
 
 /// Which signatures admission verifies.
@@ -482,6 +497,9 @@ impl Rollup {
         if config.post_quantum_activation_slot == Some(0) {
             rollup.register_post_quantum_builtin();
         }
+        if config.model_lane {
+            rollup.add_builtin(lane::PROGRAM_ID, lane::PROGRAM_NAME, lane::Entrypoint::register);
+        }
         rollup.admin_changed();
         rollup
     }
@@ -659,7 +677,7 @@ impl Rollup {
             message: message.clone(),
         };
         let post_quantum = self.post_quantum_active_at(self.slot + 1);
-        let mut sanitized = sanitize(tx, reserved_keys(post_quantum), self.config.big_models).map_err(|r| r.error)?;
+        let mut sanitized = sanitize(tx, reserved_keys(post_quantum, self.config.model_lane), self.config.big_models).map_err(|r| r.error)?;
         if post_quantum {
             sanitized.attestations = pq::count_attestations(message);
         }
@@ -726,7 +744,7 @@ impl Rollup {
         block_slot: Slot,
     ) -> Result<Sanitized, Rejection> {
         let post_quantum = self.post_quantum_active_at(block_slot);
-        let mut sanitized = sanitize(tx, reserved_keys(post_quantum), self.config.big_models)?;
+        let mut sanitized = sanitize(tx, reserved_keys(post_quantum, self.config.model_lane), self.config.big_models)?;
         if self.config.big_models {
             self.refuse_writing_big_accounts(&sanitized)?;
         }
@@ -962,6 +980,19 @@ impl Rollup {
     /// Produce a block with an explicit timestamp (recorded in the block, so a
     /// re-execution sees the same clock). Never goes backwards.
     pub fn produce_block_at(&mut self, txs: Vec<Transaction>, unix_timestamp: UnixTimestamp) -> Block {
+        self.produce_block_with_lane(txs, unix_timestamp, lane::LaneWork::default()).0
+    }
+
+    /// `produce_block_at`, then the model lane's work (`lane`): the expiries and answers of
+    /// `work` that apply, in order, after the block's transactions. Those that don't are left
+    /// out of the block and returned with the reason: a producer drops them, and a node
+    /// re-running a recorded block takes any as a block that doesn't match its record.
+    pub fn produce_block_with_lane(
+        &mut self,
+        txs: Vec<Transaction>,
+        unix_timestamp: UnixTimestamp,
+        work: lane::LaneWork,
+    ) -> (Block, Vec<lane::Refused>) {
         let parent_blockhash = self.blockhash;
         self.timings = BlockTimings::default();
         self.slot += 1;
@@ -1027,19 +1058,32 @@ impl Rollup {
             }
         }
         let transactions: Vec<TxOutcome> = outcomes.into_iter().map(|o| o.expect("every tx has an outcome")).collect();
+        let (lane, refused) = self.apply_lane(work);
 
         let started = Instant::now();
         self.state_root = self.compute_state_root();
         self.timings.state_root = started.elapsed();
         let transactions_root = transactions_root(&transactions);
-        self.blockhash = Hash::new_from_array(sha256(&[
-            b"neuron-block-v2",
-            parent_blockhash.as_ref(),
-            &self.slot.to_le_bytes(),
-            &self.unix_timestamp.to_le_bytes(),
-            &self.state_root,
-            &transactions_root,
-        ]));
+        let lane_root = lane::lane_root(&lane);
+        self.blockhash = Hash::new_from_array(match self.config.model_lane {
+            false => sha256(&[
+                b"neuron-block-v2",
+                parent_blockhash.as_ref(),
+                &self.slot.to_le_bytes(),
+                &self.unix_timestamp.to_le_bytes(),
+                &self.state_root,
+                &transactions_root,
+            ]),
+            true => sha256(&[
+                b"neuron-block-v3",
+                parent_blockhash.as_ref(),
+                &self.slot.to_le_bytes(),
+                &self.unix_timestamp.to_le_bytes(),
+                &self.state_root,
+                &transactions_root,
+                &lane_root,
+            ]),
+        });
         self.recent_blockhashes.push_back(self.blockhash);
         while self.recent_blockhashes.len() > MAX_RECENT_BLOCKHASHES {
             if let Some(expired) = self.recent_blockhashes.pop_front() {
@@ -1047,7 +1091,7 @@ impl Rollup {
             }
         }
 
-        Block {
+        let block = Block {
             slot: self.slot,
             unix_timestamp: self.unix_timestamp,
             parent_blockhash,
@@ -1055,7 +1099,68 @@ impl Rollup {
             state_root: self.state_root,
             transactions_root,
             transactions,
+            lane,
+            lane_root,
+        };
+        (block, refused)
+    }
+
+    /// The model lane's work for the block at `self.slot`, after its transactions: each expiry
+    /// and answer that applies is applied and kept; the others are refused. A block's answers
+    /// hold at most the rules' `max_positions`.
+    fn apply_lane(&mut self, work: lane::LaneWork) -> (lane::LaneWork, Vec<lane::Refused>) {
+        let mut applied = lane::LaneWork::default();
+        let mut refused = Vec::new();
+        if work.is_empty() {
+            return (applied, refused);
         }
+        let refuse_all = |work: lane::LaneWork, reason: &str| -> Vec<lane::Refused> {
+            let named = work.expired.iter().map(|e| (e.conversation, e.request_slot));
+            let named = named.chain(work.answers.iter().map(|a| (a.conversation, a.request_slot)));
+            named.map(|(conversation, request_slot)| lane::Refused { conversation, request_slot, reason: reason.into() }).collect()
+        };
+        let rules = match self.config.model_lane {
+            false => return (applied, refuse_all(work, "this chain has no model lane")),
+            true => self.accounts.get(&lane::rules_address()).and_then(|a| lane::Rules::of(&a)),
+        };
+        let Some(rules) = rules else {
+            return (applied, refuse_all(work, "this chain has no lane rules"));
+        };
+        for e in work.expired {
+            match lane::apply_expired(&e, self.accounts.get(&e.conversation), &rules, self.slot) {
+                Ok(account) => {
+                    self.accounts.store(e.conversation, account);
+                    applied.expired.push(e);
+                }
+                Err(r) => refused.push(r),
+            }
+        }
+        let mut positions = 0u64;
+        for a in work.answers {
+            if positions + a.positions() > rules.max_positions {
+                refused.push(lane::Refused {
+                    conversation: a.conversation,
+                    request_slot: a.request_slot,
+                    reason: format!("{} positions over the block's {} left of {}", a.positions(), rules.max_positions - positions, rules.max_positions),
+                });
+                continue;
+            }
+            let account = self.accounts.get(&a.conversation);
+            let model = account.as_ref().and_then(lane::Conversation::of).map(|c| c.model);
+            let terms = model.and_then(|m| {
+                let key = lane::model_terms_address(&m);
+                self.accounts.get(&key).and_then(|t| lane::ModelTerms::at(&key, t.owner(), t.data()))
+            });
+            match lane::apply_answer(&a, account, terms.as_ref(), self.slot) {
+                Ok(account) => {
+                    self.accounts.store(a.conversation, account);
+                    positions += a.positions();
+                    applied.answers.push(a);
+                }
+                Err(r) => refused.push(r),
+            }
+        }
+        (applied, refused)
     }
 
     /// Run admitted transactions through the SVM in order, committing each result to

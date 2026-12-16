@@ -13,8 +13,15 @@ path = "src/lib.rs"
 name = "neuron-node"
 path = "src/main.rs"
 
+[features]
+# The model lane's engine on a graphics card (`[lane] gpu = true`): Metal on a Mac, Vulkan on Linux.
+gpu = ["neuron-llm-engine/gpu"]
+
 [dependencies]
 neuron-sequencer = { path = "../sequencer" }
+# The model lane: the engine that writes answers, and the model and session layouts it runs.
+neuron-llm-core = { path = "../../llm/core", features = ["host"] }
+neuron-llm-engine = { path = "../../llm/engine" }
 
 # Solana component crates at the versions Agave v4.4.2 uses (same as the sequencer).
 solana-account = "5.0.0"
@@ -71,5 +78,3 @@ tokio-tungstenite = "0.29"
 # Post-quantum tests sign attestations; the node itself only verifies, through the sequencer
 # (same pin).
 ml-dsa = { version = "=0.1.2", default-features = false, features = ["alloc"] }
-# A model at genesis (tests/models.rs): converting stories260K and the host reference.
-neuron-llm-core = { path = "../../llm/core", features = ["host"] }

@@ -15,7 +15,7 @@
 //! "NSNP" u32 version
 //! [32] genesis blockhash
 //! u64 slot  i64 unix_timestamp  [32] blockhash  [32] state_root  [32] parent_blockhash
-//! [32] transactions_root  u64 transaction_count
+//! [32] transactions_root  ([32] lane_root, version 2 only)  u64 transaction_count
 //! u32 n × [32]                                   recent blockhashes, oldest first
 //! u32 n × ([32] blockhash, u32 m × [64])          signatures seen, by blockhash
 //! u32 n × [32]                                   genesis accounts deleted since
@@ -23,6 +23,9 @@
 //!          u64 len, len bytes)                   accounts that differ from genesis
 //! [32] sha256 of all of the above
 //! ```
+//!
+//! Version 2 is version 1 with the tip's lane root (a chain with the model lane). It is written
+//! only when that root isn't all zeros, so every other snapshot stays what it was.
 
 use {
     crate::{chain::Header, genesis::sync_dir},
@@ -43,6 +46,8 @@ use {
 pub const SNAPSHOT_DIR: &str = "snapshots";
 const MAGIC: &[u8; 4] = b"NSNP";
 const VERSION: u32 = 1;
+/// Version 1 with the tip's lane root.
+const VERSION_LANE: u32 = 2;
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -70,8 +75,9 @@ impl Snapshot {
 
     pub fn encode(&self) -> Vec<u8> {
         let mut b = Vec::with_capacity(1024 + self.data_bytes() + self.changed.len() * 128);
+        let lane = self.tip.lane_root != [0; 32];
         b.extend_from_slice(MAGIC);
-        b.extend_from_slice(&VERSION.to_le_bytes());
+        b.extend_from_slice(&(if lane { VERSION_LANE } else { VERSION }).to_le_bytes());
         b.extend_from_slice(self.genesis_blockhash.as_ref());
         let m = &self.meta;
         b.extend_from_slice(&m.slot.to_le_bytes());
@@ -80,6 +86,9 @@ impl Snapshot {
         b.extend_from_slice(&m.state_root);
         b.extend_from_slice(self.tip.parent_blockhash.as_ref());
         b.extend_from_slice(&self.tip.transactions_root);
+        if lane {
+            b.extend_from_slice(&self.tip.lane_root);
+        }
         b.extend_from_slice(&self.transaction_count.to_le_bytes());
         b.extend_from_slice(&(m.recent_blockhashes.len() as u32).to_le_bytes());
         for h in &m.recent_blockhashes {
@@ -122,8 +131,8 @@ impl Snapshot {
         }
         let mut r = Reader { b: body, at: 4 };
         let version = r.u32()?;
-        if version != VERSION {
-            bail!("snapshot version {version}, this node reads version {VERSION}");
+        if version != VERSION && version != VERSION_LANE {
+            bail!("snapshot version {version}, this node reads versions {VERSION} and {VERSION_LANE}");
         }
         let genesis_blockhash = r.hash()?;
         let slot = r.u64()?;
@@ -132,6 +141,7 @@ impl Snapshot {
         let state_root = r.array32()?;
         let parent_blockhash = r.hash()?;
         let transactions_root = r.array32()?;
+        let lane_root = if version == VERSION_LANE { r.array32()? } else { [0; 32] };
         let transaction_count = r.u64()?;
         let recent_blockhashes = (0..r.u32()?).map(|_| r.hash()).collect::<Result<Vec<_>>>()?;
         let mut seen_signatures = Vec::new();
@@ -163,7 +173,7 @@ impl Snapshot {
             bail!("{} unread bytes at the end", body.len() - r.at);
         }
         let meta = RollupMeta { slot, unix_timestamp, blockhash, state_root, recent_blockhashes, seen_signatures };
-        let tip = Header { slot, unix_timestamp, parent_blockhash, blockhash, state_root, transactions_root };
+        let tip = Header { slot, unix_timestamp, parent_blockhash, blockhash, state_root, transactions_root, lane_root };
         Ok(Snapshot { genesis_blockhash, meta, tip, transaction_count, changed, deleted })
     }
 

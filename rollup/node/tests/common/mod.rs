@@ -2,7 +2,7 @@
 
 use {
     neuron_node::{
-        config::{GenesisAccount, GenesisConfig, GenesisProgram},
+        config::{GenesisAccount, GenesisConfig, GenesisLane, GenesisModel, GenesisProgram, UpgradesConfig},
         rpc, Node, NodeOptions,
     },
     serde_json::{json, Value},
@@ -64,6 +64,7 @@ pub fn genesis_config(dir: &PathBuf) -> GenesisConfig {
         ],
         faucet_keypair: Some(faucet_path),
         models: vec![],
+        lane: None,
     }
 }
 
@@ -133,4 +134,47 @@ pub fn token_transfer(source: &Pubkey, dest: &Pubkey, owner: &Pubkey, amount: u6
         &data,
         vec![AccountMeta::new(*source, false), AccountMeta::new(*dest, false), AccountMeta::new_readonly(*owner, true)],
     )
+}
+
+
+// ---------- the model lane ----------
+
+pub const LANE: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: true };
+pub const READ_PRICE: u64 = 100;
+pub const WRITE_PRICE: u64 = 1_000;
+
+/// stories260K as a blob, or `None` without the weights (llm/fetch.sh).
+pub fn stories260k() -> Option<Vec<u8>> {
+    use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
+    let weights = rollup_dir().join("../llm/weights");
+    let (Ok(ck), Ok(tk)) = (std::fs::read(weights.join("stories260K.bin")), std::fs::read(weights.join("tok512.bin"))) else {
+        eprintln!("no weights; skipped");
+        return None;
+    };
+    let ck = Checkpoint::parse(&ck).unwrap();
+    Some(convert(&ck, &Tokenizer::parse(&tk, ck.shape.vocab).unwrap()))
+}
+
+/// The address stories260K is placed at.
+pub fn lane_model() -> Pubkey {
+    keypair(20).pubkey()
+}
+
+/// Genesis with the model lane: `blob` at genesis (owned by the rollup build of the LLM
+/// program), priced at READ_PRICE and WRITE_PRICE, with `lane`'s rules.
+pub fn lane_genesis_config(dir: &PathBuf, blob: &[u8], lane: GenesisLane) -> GenesisConfig {
+    std::fs::write(dir.join("stories260K.nllm"), blob).unwrap();
+    let program = Pubkey::new_from_array([77; 32]);
+    let mut config = genesis_config(dir);
+    config.programs.push(GenesisProgram { program_id: program.to_string(), path: rollup_dir().join("target/deploy/neuron_llm_rollup.so"), upgrade_authority: None });
+    config.models.push(GenesisModel {
+        path: dir.join("stories260K.nllm"),
+        address: lane_model().to_string(),
+        program_id: program.to_string(),
+        authority: alice().pubkey().to_string(),
+        read_price: Some(READ_PRICE),
+        write_price: Some(WRITE_PRICE),
+    });
+    config.lane = Some(lane);
+    config
 }

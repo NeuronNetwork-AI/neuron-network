@@ -13,7 +13,7 @@ mod engine;
 pub mod gpu;
 pub mod kernel;
 
-pub use engine::{Engine, EngineError, Options, Stats};
+pub use engine::{Engine, EngineError, Options, Pick, Stats};
 
 /// Runs the engine's work on `n` threads instead of one per core. Call it once, before the
 /// first engine starts.

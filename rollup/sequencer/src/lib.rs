@@ -8,6 +8,7 @@
 pub mod bank;
 pub mod features;
 pub mod infer;
+pub mod lane;
 pub mod models;
 pub mod pq;
 pub mod rollup;

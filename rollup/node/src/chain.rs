@@ -13,13 +13,17 @@
 use {
     crate::{
         genesis::Genesis,
+        lane::{check_answers, Answers, Runner},
         snapshot::Snapshot,
         store::{for_each_block_after, BlockRecord},
         util::parse_hex32,
     },
     anyhow::{anyhow, bail, Result},
     log::{info, warn},
-    neuron_sequencer::{transactions_root, Block, Rollup, TxOutcome, MAX_RECENT_BLOCKHASHES},
+    neuron_sequencer::{
+        lane::{lane_root, Conversation, LaneWork, Refused},
+        transactions_root, Block, Rollup, TxOutcome, MAX_RECENT_BLOCKHASHES,
+    },
     std::str::FromStr,
     solana_clock::Slot,
     solana_hash::Hash,
@@ -50,6 +54,9 @@ pub struct Header {
     pub state_root: [u8; 32],
     /// Merkle root over the block's landed transactions (all zeros when there are none).
     pub transactions_root: [u8; 32],
+    /// Merkle root over the model lane's work in the block (all zeros when there is none, and
+    /// on a chain without the lane).
+    pub lane_root: [u8; 32],
 }
 
 /// A transaction that landed in a block.
@@ -138,6 +145,11 @@ pub struct Chain {
     proof_options: Option<ProofSnapshotOptions>,
     /// Oldest first.
     proof_snapshots: VecDeque<Arc<ProofSnapshot>>,
+    /// The model lane's work by slot, oldest first (slots without any have no entry). Pruned
+    /// with `landed_by_slot`.
+    lane_by_slot: VecDeque<(Slot, Arc<LaneWork>)>,
+    /// On a chain with the model lane: what replaying a block does with its recorded answers.
+    answers: Option<Answers>,
 }
 
 /// A block whose re-execution doesn't match what was recorded.
@@ -165,6 +177,13 @@ impl Chain {
             blockhash: rollup.latest_blockhash(),
             state_root: rollup.state_root(),
             transactions_root: [0; 32],
+            lane_root: [0; 32],
+        };
+        // Answers are run again unless the node is told otherwise (`set_answers`): on the
+        // processor, with the engine's defaults, the model read the first time one needs it.
+        let answers = match genesis.upgrades.model_lane {
+            Some(_) => Some(Answers::Run(Arc::new(Runner::new(&genesis, data_dir, Default::default())?))),
+            None => None,
         };
         let genesis_leaves = rollup.state_leaves().into_iter().collect();
         Ok(Chain {
@@ -183,7 +202,27 @@ impl Chain {
             transaction_count: 0,
             proof_options: None,
             proof_snapshots: VecDeque::new(),
+            lane_by_slot: VecDeque::new(),
+            answers,
         })
+    }
+
+    /// What replaying a block does with its recorded answers (a chain with the model lane).
+    pub fn set_answers(&mut self, answers: Answers) {
+        if self.answers.is_some() {
+            self.answers = Some(answers);
+        }
+    }
+
+    /// Whether replayed answers are run again (`false` without the lane, or when trusted).
+    pub fn checks_answers(&self) -> bool {
+        matches!(self.answers, Some(Answers::Run(_)))
+    }
+
+    /// The model lane's work in `slot`'s block, while held (`None` for a block without any).
+    pub fn block_lane(&self, slot: Slot) -> Option<Arc<LaneWork>> {
+        let i = self.lane_by_slot.binary_search_by_key(&slot, |(s, _)| *s).ok()?;
+        Some(self.lane_by_slot[i].1.clone())
     }
 
     /// Switch post-quantum keys on from this chain's next block, for a chain that has been
@@ -299,6 +338,7 @@ impl Chain {
             return None;
         }
         let header = self.header(slot)?;
+        let lane = self.block_lane(slot);
         Some(BlockRecord {
             slot,
             unix_timestamp: header.unix_timestamp,
@@ -306,6 +346,8 @@ impl Chain {
             blockhash: header.blockhash.to_string(),
             state_root: hex::encode(header.state_root),
             transactions: self.block_transactions(slot).iter().map(|t| crate::store::TxRecord::new(&t.tx, &t.outcome)).collect(),
+            expired: lane.iter().flat_map(|w| w.expired.iter().map(crate::store::ExpiredRecord::new)).collect(),
+            answers: lane.iter().flat_map(|w| w.answers.iter().map(crate::store::AnswerRecord::new)).collect(),
         })
     }
 
@@ -370,10 +412,17 @@ impl Chain {
 
     /// Execute the next block and index it. Returns the block and its log record.
     pub fn produce(&mut self, txs: Vec<Transaction>, unix_timestamp: i64) -> (Block, BlockRecord) {
-        let block = self.rollup.produce_block_at(txs.clone(), unix_timestamp);
+        let (block, record, _) = self.produce_with_lane(txs, unix_timestamp, LaneWork::default());
+        (block, record)
+    }
+
+    /// `produce`, with the model lane's work after the transactions: what of it applies is in
+    /// the block, and the rest is returned with the reason.
+    pub fn produce_with_lane(&mut self, txs: Vec<Transaction>, unix_timestamp: i64, work: LaneWork) -> (Block, BlockRecord, Vec<Refused>) {
+        let (block, refused) = self.rollup.produce_block_with_lane(txs.clone(), unix_timestamp, work);
         let record = BlockRecord::new(&block, &txs);
         self.index(&block, txs);
-        (block, record)
+        (block, record, refused)
     }
 
     fn index(&mut self, block: &Block, txs: Vec<Transaction>) {
@@ -384,7 +433,11 @@ impl Chain {
             blockhash: block.blockhash,
             state_root: block.state_root,
             transactions_root: block.transactions_root,
+            lane_root: block.lane_root,
         });
+        if !block.lane.is_empty() {
+            self.lane_by_slot.push_back((block.slot, Arc::new(block.lane.clone())));
+        }
         self.snapshot_if_due(block.slot, block.state_root);
         self.index_transactions(block.slot, block.unix_timestamp, txs, &block.transactions, true);
         self.prune_rejected(block.slot);
@@ -480,7 +533,7 @@ impl Chain {
             warn!("history is only for a chain just restored from the same snapshot");
             return 0;
         }
-        let History { headers, blocks, .. } = history;
+        let History { headers, blocks, lane, .. } = history;
         let joins = headers.back().is_some_and(|h| h.slot == tip.slot && h.blockhash == tip.blockhash && h.state_root == tip.state_root);
         if !joins {
             if !headers.is_empty() {
@@ -494,6 +547,7 @@ impl Chain {
         for (slot, block_time, txs, outcomes) in blocks {
             self.index_transactions(slot, block_time, txs, &outcomes, false);
         }
+        self.lane_by_slot = lane;
         self.prune_landed();
         n
     }
@@ -519,6 +573,9 @@ impl Chain {
         while self.headers.len() > 1 && self.headers_start < oldest {
             self.headers.pop_front();
             self.headers_start += 1;
+        }
+        while self.lane_by_slot.front().is_some_and(|(slot, _)| *slot < oldest) {
+            self.lane_by_slot.pop_front();
         }
         while let Some((slot, _)) = self.landed_by_slot.front() {
             if *slot >= oldest {
@@ -554,12 +611,25 @@ impl Chain {
     pub fn replay_recorded(&mut self, record: &BlockRecord) -> Result<(Block, BlockRecord), Mismatch> {
         let mismatch = |details: Vec<String>| Mismatch { slot: record.slot, details };
         let txs = record.decode_transactions().map_err(|e| mismatch(vec![e.to_string()]))?;
+        let work = record.lane_work().map_err(|e| mismatch(vec![format!("{e:#}")]))?;
         if record.slot != self.slot() + 1 {
             return Err(mismatch(vec![format!("recorded slot {} follows slot {}", record.slot, self.slot())]));
         }
-        let (block, own) = self.produce(txs, record.unix_timestamp);
+        // Each answer is run again before the block, from its conversation as it waits: the
+        // block's transactions can't change what it asks (see `crate::lane`).
+        if let (Some(Answers::Run(runner)), false) = (&self.answers, work.answers.is_empty()) {
+            let rollup = &self.rollup;
+            let details = check_answers(runner, &work.answers, |key| rollup.get_account(key).as_ref().and_then(Conversation::of));
+            if !details.is_empty() {
+                return Err(mismatch(details));
+            }
+        }
+        let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
 
-        let mut details = Vec::new();
+        let mut details: Vec<String> = refused
+            .iter()
+            .map(|r| format!("the lane's work for {} at slot {} doesn't apply: {}", r.conversation, r.request_slot, r.reason))
+            .collect();
         let mut check = |field: &str, recorded: String, replayed: String| {
             if recorded != replayed {
                 details.push(format!("{field}: recorded {recorded}, replayed {replayed}"));
@@ -600,12 +670,13 @@ pub struct History {
     keep: Option<u64>,
     headers: VecDeque<Header>,
     blocks: VecDeque<(Slot, i64, Vec<Transaction>, Vec<TxOutcome>)>,
+    lane: VecDeque<(Slot, Arc<LaneWork>)>,
 }
 
 impl History {
     /// For `chain`, just restored from a snapshot.
     pub fn new(chain: &Chain) -> Self {
-        History { tip: chain.tip().clone(), keep: chain.tx_history_slots, headers: VecDeque::new(), blocks: VecDeque::new() }
+        History { tip: chain.tip().clone(), keep: chain.tx_history_slots, headers: VecDeque::new(), blocks: VecDeque::new(), lane: VecDeque::new() }
     }
 
     /// The first slot worth reading.
@@ -624,8 +695,10 @@ impl History {
             // A gap: only what follows it can join up with the tip.
             self.headers.clear();
             self.blocks.clear();
+            self.lane.clear();
         }
         let outcomes = record.transactions.iter().map(|t| t.outcome()).collect::<Result<Vec<_>>>()?;
+        let lane = record.lane_work()?;
         self.headers.push_back(Header {
             slot: record.slot,
             unix_timestamp: record.unix_timestamp,
@@ -633,7 +706,11 @@ impl History {
             blockhash: Hash::from_str(&record.blockhash)?,
             state_root: parse_hex32(&record.state_root)?,
             transactions_root: transactions_root(&outcomes),
+            lane_root: lane_root(&lane),
         });
+        if !lane.is_empty() {
+            self.lane.push_back((record.slot, Arc::new(lane)));
+        }
         self.blocks.push_back((record.slot, record.unix_timestamp, record.decode_transactions()?, outcomes));
         Ok(())
     }
@@ -686,8 +763,23 @@ pub fn replay_data_dir_opts(
     proof_snapshots: Option<ProofSnapshotOptions>,
     on_block: impl FnMut(&Block),
 ) -> Result<Replayed> {
+    replay_data_dir_checking(data_dir, tx_history_slots, proof_snapshots, None, on_block)
+}
+
+/// `replay_data_dir_opts`, with recorded answers handled as `answers` says (`None`: run
+/// again on the processor, the default).
+pub fn replay_data_dir_checking(
+    data_dir: &Path,
+    tx_history_slots: Option<u64>,
+    proof_snapshots: Option<ProofSnapshotOptions>,
+    answers: Option<Answers>,
+    on_block: impl FnMut(&Block),
+) -> Result<Replayed> {
     let genesis = load_genesis(data_dir)?;
-    let chain = Chain::new(genesis, data_dir)?;
+    let mut chain = Chain::new(genesis, data_dir)?;
+    if let Some(a) = answers {
+        chain.set_answers(a);
+    }
     replay_after(chain, data_dir, tx_history_slots, proof_snapshots, false, on_block)
 }
 
@@ -701,24 +793,47 @@ pub fn restore_data_dir(
     proof_snapshots: Option<ProofSnapshotOptions>,
     on_block: impl FnMut(&Block),
 ) -> Result<Replayed> {
+    restore_data_dir_checking(data_dir, tx_history_slots, proof_snapshots, None, on_block)
+}
+
+/// `restore_data_dir`, with recorded answers handled as `answers` says (`None`: the default).
+pub fn restore_data_dir_checking(
+    data_dir: &Path,
+    tx_history_slots: Option<u64>,
+    proof_snapshots: Option<ProofSnapshotOptions>,
+    answers: Option<Answers>,
+    on_block: impl FnMut(&Block),
+) -> Result<Replayed> {
     for (slot, path) in crate::snapshot::list(data_dir)?.into_iter().rev() {
         let started = std::time::Instant::now();
         let restored = Snapshot::read(&path).and_then(|s| Chain::restore(load_genesis(data_dir)?, data_dir, s));
         match restored {
-            Ok(chain) => {
+            Ok(mut chain) => {
                 info!("restored the snapshot at slot {slot} in {:.1?}", started.elapsed());
+                if let Some(a) = answers {
+                    chain.set_answers(a);
+                }
                 return replay_after(chain, data_dir, tx_history_slots, proof_snapshots, true, on_block);
             }
             Err(e) => warn!("skipping the snapshot at slot {slot}: {e:#}"),
         }
     }
-    replay_data_dir_opts(data_dir, tx_history_slots, proof_snapshots, on_block)
+    replay_data_dir_checking(data_dir, tx_history_slots, proof_snapshots, answers, on_block)
 }
 
 /// Rebuild from `snapshot` (restored and checked against its state root) and re-execute every
 /// block recorded after it.
 pub fn replay_data_dir_from(data_dir: &Path, snapshot: Snapshot, on_block: impl FnMut(&Block)) -> Result<Replayed> {
-    let chain = Chain::restore(load_genesis(data_dir)?, data_dir, snapshot)?;
+    replay_data_dir_from_checking(data_dir, snapshot, None, on_block)
+}
+
+/// `replay_data_dir_from`, with recorded answers handled as `answers` says (`None`: the
+/// default).
+pub fn replay_data_dir_from_checking(data_dir: &Path, snapshot: Snapshot, answers: Option<Answers>, on_block: impl FnMut(&Block)) -> Result<Replayed> {
+    let mut chain = Chain::restore(load_genesis(data_dir)?, data_dir, snapshot)?;
+    if let Some(a) = answers {
+        chain.set_answers(a);
+    }
     replay_after(chain, data_dir, None, None, false, on_block)
 }
 

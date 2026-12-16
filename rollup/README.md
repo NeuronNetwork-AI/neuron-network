@@ -245,6 +245,49 @@ Measured with Qwen3-4B-Instruct-2507 on a local chain (the same laptop):
 | Speed | about 2.7 positions a second at the start of a text and 1.7 near the end of its context, 16 transactions to a full block |
 | A long text | a prompt of 1,827 tokens and 12 new ones: 66,216 transactions in 760 seconds, none failed, and the reply the same as the host's token for token |
 
+## The model lane
+
+On a chain with the model lane, asking a model is one transaction and the whole answer arrives in a later block. The node's engine ([`llm/engine`](../llm/engine/README.md)) writes the answer away from the block loop, and blocks keep coming while it does. The design is in [docs/model-lane.md](../docs/model-lane.md). Only a new chain can have it:
+
+```toml
+[upgrades]
+big_models = true    # for Qwen3, with wide_models
+wide_models = true
+model_lane = true
+
+[genesis.lane]       # the chain's rules (these are the defaults)
+expiry_slots = 3000  # a request still waiting after this many slots is refunded in full
+max_positions = 4096 # words read plus words written that one block's answers may hold
+
+[[genesis.models]]
+# path, address, program_id and authority as for any model at genesis, then:
+read_price = 100     # lamports per word a request reads (placeholders until fees are decided)
+write_price = 1000   # lamports per word its answer writes
+
+[lane]               # how this node runs the engine: not part of the chain's rules
+gpu = false          # a neuron-node built with --features gpu
+cache_mb = 2048      # conversations' working memory kept between turns
+trust_answers = false
+```
+
+**The lane program** is built into the node at `NeuronLane111111111111111111111111111111111`, as the System program is. It keeps conversations, each at an address made from its owner and an id, and does nothing else: Open, Add (words), Ask (holds the fee), Cancel, Rewind, Withdraw and Close. A wallet calls it directly and a program calls it by CPI. The accounts' bytes and the instructions are listed in [`sequencer/src/lane.rs`](sequencer/src/lane.rs).
+
+**Answers in blocks.** A block lists the requests it expires and the answers it records, after its transactions. Each must apply to a conversation waiting on that request, or the block is invalid. An answer charges read price × the words since the last answer plus write price × the words written, and what the Ask held beyond that stays in the conversation's balance for the next Ask (Withdraw or Close returns it). Charges are burned, as transaction fees are. The block hash commits to them: `sha256("neuron-block-v3" ‖ parent ‖ slot ‖ time ‖ stateRoot ‖ txRoot ‖ laneRoot)`.
+
+**Checking.** `neuron-node replay`, a restart and a following node run every recorded answer again from its conversation and compare the words, how it ended, the sampling state and the work fingerprint (each pick's position, word and hidden state, hashed in turn; see [`node/src/lane.rs`](node/src/lane.rs)). The first difference stops them. `--trust-answers` applies them as recorded instead, for a machine that can't run the models, and `replay` then says the answers weren't run again.
+
+**RPC.** `getConversation(address)` (the words, and their text once the node has read the model), `getLaneQueue` (requests waiting, in order), `getAnswerTrace(conversation, requestSlot)` (every pick's fingerprint, for recent answers), and getBlock's `neuron` field gains `laneRoot`, `answers` and `expired`. Over the WebSocket, `laneSubscribe(conversation)` sends each word as the engine writes it (`onChain: false`), then the answer with the block it landed in. `cargo run --release --example lane_ask` asks a question this way and times it.
+
+Measured with Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor (the same laptop as above):
+
+| | |
+|---|---|
+| A short question (32 words read, 7 written) | in a block 4.6 s after the Ask landed. 3 s of that was reading the model and preparing the engine, once |
+| A second turn (17 more words, 8 written) | 0.47 s: the engine kept the conversation's working memory |
+| A long question (1,664 words read, 200 written) | 21.2 s. The one-step path took 760 s to read 1,827 words |
+| Four questions at once | the first ran alone (24 words in 1.5 s), the other three together (183 words in 4.5 s) and landed in the same block |
+| Replaying that chain | 41 blocks in 55 s, 7 answers (2,241 positions) run again and all the same. The slowest block (1,864 positions) took 22.5 s. 8.4 GB of memory at most |
+
 ## Tests
 
 - **Basics:** transfers and fees; rejects replays, stale blockhashes and forged signatures; failed transactions pay only the fee; the clock never goes backwards; two sequencers fed the same inputs produce identical blockhashes and state roots.
@@ -265,6 +308,7 @@ Measured with Qwen3-4B-Instruct-2507 on a local chain (the same laptop):
     - The response bound on full blocks.
   - The local explorer's origins from `node/dev.toml`: CORS preflight and response headers, the WebSocket origin check, and other origins refused (`private_rpc.rs`).
   - Following (`node/tests/follow.rs`): a following node started from a snapshot, and one started from the first block, end on the producer's blockhash and state root, and their data dirs pass `replay`; a changed state root, a dropped transaction and a changed fee each stop the node at that block; a following node that was away past the pruned blocks is told so; the `/sync` routes give only the files the genesis names, keep to their limits and need the RPC token; a report reaches a collector with a signature that checks, and a node that collects none is noticed; a checkpoint is compared with the block here.
+  - The model lane (`node/tests/lane.rs`, with stories260K): answers equal the one-step path's for a first turn, a second turn that carries on the kept session and a sampled conversation; fees and balances; the RPC methods and `laneSubscribe`; a restart finds waiting requests; a stalled request expires refunded; a snapshot keeps the tip's lane root; replay runs every answer again and catches a changed word or fingerprint, which a node that trusts answers catches only by the block hash; a follower stops at a changed answer (`node/tests/follow.rs`). The lane program and answers in blocks on their own: `sequencer/tests/lane.rs`.
   - `settlement_e2e` (ignored by default): init (upgrade authority only), posting, restart and resync, and the program's WrongParent and SlotNotIncreasing errors.
 - **JS smoke** (`node/tests/smoke.cjs`): requestAirdrop + confirmTransaction, sendAndConfirmTransaction, createMint/getOrCreateAssociatedTokenAccount/mintTo/getAccount, getTransaction logs and inner instructions, a failing transfer's preflight logs, simulate, getProgramAccounts, onLogs, Anchor (`neuron_allowance` `.rpc()`, `AnchorError` NeedsApproval, `emit_cpi!` events), explorer calls (`getBlock`, `getParsedBlock`, `getBlockSignatures`, `getBlocks`, getBlocksWithLimit, `getSignaturesForAddress` with `before`/`until`, `getParsedTransaction`, the `neuron` field and an empty heartbeat block), then `replay`.
 

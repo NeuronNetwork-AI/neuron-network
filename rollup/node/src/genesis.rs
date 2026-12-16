@@ -6,11 +6,11 @@
 
 use {
     crate::{
-        config::{GenesisConfig, UpgradesConfig},
+        config::{GenesisConfig, GenesisLane, UpgradesConfig, DEFAULT_READ_PRICE, DEFAULT_WRITE_PRICE},
         util::{now_unix, read_keypair},
     },
     anyhow::{bail, Context, Result},
-    neuron_sequencer::{Rollup, RollupConfig},
+    neuron_sequencer::{lane, Rollup, RollupConfig},
     serde::{Deserialize, Serialize},
     sha2::{Digest, Sha256},
     solana_hash::Hash,
@@ -64,6 +64,23 @@ pub struct Genesis {
     /// Rule changes this chain has taken on, and from which slot. Absent: none.
     #[serde(default, skip_serializing_if = "Upgrades::is_empty")]
     pub upgrades: Upgrades,
+    /// The model lane's rules, on a chain with the model lane (and only there).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<LaneRecord>,
+}
+
+/// The model lane's rules as genesis recorded them (`neuron_sequencer::lane::Rules`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LaneRecord {
+    pub expiry_slots: u64,
+    pub max_positions: u64,
+}
+
+impl LaneRecord {
+    pub fn rules(&self) -> lane::Rules {
+        lane::Rules { expiry_slots: self.expiry_slots, max_positions: self.max_positions }
+    }
 }
 
 /// The rule changes a chain has taken on, each with the slot whose block is the first under
@@ -86,6 +103,10 @@ pub struct Upgrades {
     /// only. Always 0, like big models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wide_models: Option<u64>,
+    /// The model lane (`neuron_sequencer::RollupConfig::model_lane`). Always 0: its rules and
+    /// prices are genesis accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_lane: Option<u64>,
 }
 
 impl Upgrades {
@@ -95,11 +116,21 @@ impl Upgrades {
 
     /// What a new chain starts with: everything asked for, from genesis.
     fn from_genesis(config: UpgradesConfig) -> Upgrades {
-        Upgrades { post_quantum_keys: config.post_quantum_keys.then_some(0), big_models: config.big_models.then_some(0), wide_models: config.wide_models.then_some(0) }
+        Upgrades {
+            post_quantum_keys: config.post_quantum_keys.then_some(0),
+            big_models: config.big_models.then_some(0),
+            wide_models: config.wide_models.then_some(0),
+            model_lane: config.model_lane.then_some(0),
+        }
     }
 
     fn rollup_config(&self) -> RollupConfig {
-        RollupConfig { post_quantum_activation_slot: self.post_quantum_keys, big_models: self.big_models.is_some(), wide_models: self.wide_models.is_some() }
+        RollupConfig {
+            post_quantum_activation_slot: self.post_quantum_keys,
+            big_models: self.big_models.is_some(),
+            wide_models: self.wide_models.is_some(),
+            model_lane: self.model_lane.is_some(),
+        }
     }
 }
 
@@ -115,6 +146,30 @@ pub struct ModelRecord {
     pub sha256: String,
     /// Each part's length (the first is in the model account itself).
     pub parts: Vec<usize>,
+    /// On a chain with the model lane: lamports per word read and per word written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_price: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_price: Option<u64>,
+}
+
+impl ModelRecord {
+    /// The model's terms on the lane: its prices, and what the lane program checks words
+    /// against, from the blob's header.
+    pub fn terms(&self, blob: &[u8]) -> Result<lane::ModelTerms> {
+        let cfg = neuron_llm_core::layout::Config::read(blob).map_err(|e| anyhow::anyhow!("model {}: {e:?}", self.address))?;
+        let (Some(read_price), Some(write_price)) = (self.read_price, self.write_price) else {
+            bail!("model {} has no prices for the model lane", self.address);
+        };
+        Ok(lane::ModelTerms {
+            model: Pubkey::from_str(&self.address)?,
+            read_price,
+            write_price,
+            vocab: cfg.vocab as u32,
+            bos: cfg.bos,
+            context: cfg.seq_len as u32,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -174,6 +229,20 @@ impl Genesis {
         if genesis.upgrades.wide_models.is_some() && genesis.upgrades.big_models.is_none() {
             bail!("{} has wide models without big models: wide models need both", path.display());
         }
+        if let Some(slot) = genesis.upgrades.model_lane.filter(|&slot| slot != 0) {
+            bail!("{} says the model lane starts at slot {slot}: a chain has it from genesis (slot 0) or not at all", path.display());
+        }
+        let priced = genesis.models.iter().all(|m| m.read_price.is_some() && m.write_price.is_some());
+        let unpriced = genesis.models.iter().all(|m| m.read_price.is_none() && m.write_price.is_none());
+        match genesis.upgrades.model_lane {
+            Some(_) if genesis.lane.is_none() || !priced => {
+                bail!("{} has the model lane without its rules or every model's prices", path.display())
+            }
+            None if genesis.lane.is_some() || !unpriced => {
+                bail!("{} has the model lane's rules or prices without the model lane", path.display())
+            }
+            _ => {}
+        }
         if genesis.version != genesis.version_for_upgrades() {
             bail!(
                 "{} says version {} but {}: the file was edited, or written by something else",
@@ -212,6 +281,13 @@ impl Genesis {
         if upgrades.wide_models && !upgrades.big_models {
             bail!("[upgrades] wide_models needs big_models = true as well");
         }
+        if !upgrades.model_lane && (config.lane.is_some() || config.models.iter().any(|m| m.read_price.is_some() || m.write_price.is_some())) {
+            bail!("[genesis.lane] and models' prices are for a chain with the model lane: add model_lane = true to [upgrades]");
+        }
+        let lane = upgrades.model_lane.then(|| {
+            let GenesisLane { expiry_slots, max_positions } = config.lane.unwrap_or_default();
+            LaneRecord { expiry_slots, max_positions }
+        });
         let blocks = crate::store::blocks_path(data_dir);
         if blocks.exists() {
             bail!(
@@ -279,6 +355,17 @@ impl Genesis {
             if neuron_sequencer::models::needs_wide_models(&blob) && !upgrades.wide_models {
                 bail!("model {}: a model of Qwen3's shape needs a chain with wide models: [upgrades] big_models = true and wide_models = true", m.path.display());
             }
+            if let Some(lane) = &lane {
+                let context = neuron_llm_core::layout::Config::read(&blob).map_err(|e| anyhow::anyhow!("model {}: {e:?}", m.path.display()))?.seq_len;
+                if (context as u64) > lane.max_positions {
+                    bail!(
+                        "model {}: its context of {context} words is more than one block's answers may hold \
+                         (genesis.lane.max_positions = {}), so a long request could never be answered",
+                        m.path.display(),
+                        lane.max_positions
+                    );
+                }
+            }
             std::fs::create_dir_all(data_dir.join(MODELS_DIR))?;
             let file = format!("{MODELS_DIR}/{address}.nllm");
             write_synced(&data_dir.join(&file), &blob)?;
@@ -290,6 +377,8 @@ impl Genesis {
                 file,
                 sha256: hex::encode(Sha256::digest(&blob)),
                 parts,
+                read_price: lane.map(|_| m.read_price.unwrap_or(DEFAULT_READ_PRICE)),
+                write_price: lane.map(|_| m.write_price.unwrap_or(DEFAULT_WRITE_PRICE)),
             });
         }
         if !models.is_empty() {
@@ -306,6 +395,7 @@ impl Genesis {
             genesis_state_root: String::new(),
             models,
             upgrades: Upgrades::from_genesis(upgrades),
+            lane,
         };
         genesis.version = genesis.version_for_upgrades();
         let rollup = genesis.build(data_dir)?;
@@ -365,6 +455,7 @@ impl Genesis {
         for a in &self.accounts {
             rollup.airdrop(&Pubkey::from_str(&a.pubkey)?, a.lamports);
         }
+        let mut terms = Vec::new();
         for m in &self.models {
             let path = data_dir.join(&m.file);
             let blob = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
@@ -375,8 +466,16 @@ impl Genesis {
             let (program, address, authority) = (Pubkey::from_str(&m.program_id)?, Pubkey::from_str(&m.address)?, Pubkey::from_str(&m.authority)?);
             let accounts = neuron_sequencer::models::model_accounts(&program, &address, &authority, &blob, &m.parts, self.upgrades.big_models.is_some())
                 .map_err(|e| anyhow::anyhow!("model {address}: {e}"))?;
+            if self.lane.is_some() {
+                terms.push(m.terms(&blob)?);
+            }
             drop(blob);
             for (key, account) in accounts {
+                rollup.set_account(key, account);
+            }
+        }
+        if let Some(lane) = &self.lane {
+            for (key, account) in lane::genesis_accounts(&lane.rules(), &terms) {
                 rollup.set_account(key, account);
             }
         }

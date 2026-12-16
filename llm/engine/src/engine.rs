@@ -61,6 +61,22 @@ pub struct Stats {
     pub written: usize,
 }
 
+/// One pick of the classifier: what [`Engine::run_picks`] reports for each.
+#[derive(Debug, Clone, Copy)]
+pub struct Pick<'r> {
+    /// The session's index in the run.
+    pub session: usize,
+    /// The position the classifier ran on: the token picked follows it.
+    pub pos: usize,
+    /// The token picked.
+    pub token: u32,
+    /// Whether it was written: false for the end of a turn and for a full context, where the
+    /// session stops without keeping it.
+    pub written: bool,
+    /// The residual the pick came from: the last layer's output at `pos`, before the final norm.
+    pub residual: &'r [i32],
+}
+
 /// One layer's weights, ready for the engine.
 struct LayerW<'a> {
     rms_att: &'a [u8],
@@ -190,15 +206,26 @@ impl<'a> Engine<'a> {
     }
 
     /// [`Engine::run`], calling `on_token(session, token)` for each token as it is written.
-    pub fn run_with(&self, sessions: &mut [&mut [u8]], on_token: impl FnMut(usize, u32) + Send) -> Result<Stats, EngineError> {
+    pub fn run_with(&self, sessions: &mut [&mut [u8]], mut on_token: impl FnMut(usize, u32) + Send) -> Result<Stats, EngineError> {
+        self.run_picks(sessions, |p| {
+            if p.written {
+                on_token(p.session, p.token)
+            }
+        })
+    }
+
+    /// [`Engine::run`], calling `on_pick` for every pick of the classifier, in order for each
+    /// session: the tokens written, then the one that ended the turn or found the context full,
+    /// if one did. A session that stops at its token limit ends on a token written.
+    pub fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: impl FnMut(Pick) + Send) -> Result<Stats, EngineError> {
         // The whole run happens on one of the pool's threads. A parallel step started from
         // there is shared out by the pool's own scheduling, and a small one runs in place;
         // started from outside the pool, each step would wait for the pool to wake and hand
         // it back, a few hundred times a token.
-        rayon::scope(|_| self.run_in_pool(sessions, on_token))
+        rayon::scope(|_| self.run_in_pool(sessions, on_pick))
     }
 
-    fn run_in_pool(&self, sessions: &mut [&mut [u8]], mut on_token: impl FnMut(usize, u32)) -> Result<Stats, EngineError> {
+    fn run_in_pool(&self, sessions: &mut [&mut [u8]], mut on_pick: impl FnMut(Pick)) -> Result<Stats, EngineError> {
         let cfg = self.model.cfg;
         let mut lays = Vec::with_capacity(sessions.len());
         for (i, buf) in sessions.iter_mut().enumerate() {
@@ -264,7 +291,7 @@ impl<'a> Engine<'a> {
                 ss.load_x(&mut xr);
                 pick_rows.push((s, ss.pos(), xr));
             }
-            stats.written += self.classify(&pick_rows, sessions, &mut on_token);
+            stats.written += self.classify(&pick_rows, sessions, &mut on_pick);
         }
     }
 
@@ -509,7 +536,7 @@ impl<'a> Engine<'a> {
     /// The final norm and the classifier for each `(session, position, residual)`, all in one
     /// product, then each session's pick, exactly as the Step path's last unit makes it.
     /// Returns how many tokens were written.
-    fn classify(&self, picks: &[(usize, usize, Vec<i32>)], sessions: &mut [&mut [u8]], on_token: &mut impl FnMut(usize, u32)) -> usize {
+    fn classify(&self, picks: &[(usize, usize, Vec<i32>)], sessions: &mut [&mut [u8]], on_pick: &mut impl FnMut(Pick)) -> usize {
         if picks.is_empty() {
             return 0;
         }
@@ -533,7 +560,9 @@ impl<'a> Engine<'a> {
             })
             .collect();
         let mut written = 0;
-        for (i, &(s, pos, _)) in picks.iter().enumerate() {
+        for (i, (s, pos, residual)) in picks.iter().enumerate() {
+            let (s, pos) = (*s, *pos);
+            let pick = |token: u32, written: bool| Pick { session: s, pos, token, written, residual };
             let mut ss = Session::open(c, &mut *sessions[s]).expect("checked");
             debug_assert_eq!(ss.pos(), pos);
             let row = &mut logits[i * vocab..(i + 1) * vocab];
@@ -555,10 +584,12 @@ impl<'a> Engine<'a> {
             ss.set_layer(c.n_layers + c.classifier_units() - 1);
             if c.ends(next) {
                 ss.set_done(DONE_EOS);
+                on_pick(pick(next, false));
                 continue;
             }
             if pos + 1 >= ss.max_seq() {
                 ss.set_done(DONE_FULL);
+                on_pick(pick(next, false));
                 continue;
             }
             ss.set_token(pos + 1, next);
@@ -569,7 +600,7 @@ impl<'a> Engine<'a> {
             ss.set_pos(pos + 1);
             ss.set_layer(0);
             written += 1;
-            on_token(s, next);
+            on_pick(pick(next, true));
         }
         written
     }

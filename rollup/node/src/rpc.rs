@@ -12,6 +12,7 @@ use {
         util::{b64, unb64},
     },
     neuron_sequencer::{
+        lane::{Answer, Conversation, Expired},
         reserved_account_keys, sanitize_transaction, Rejection, Simulation, MAX_RECENT_BLOCKHASHES, MAX_TRANSACTION_SIZE,
     },
     serde_json::{json, Value},
@@ -246,6 +247,11 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
             Ok(json!(snapshots))
         }
         "getAccountProof" => get_account_proof(node, p),
+
+        // the model lane (non-standard): conversations, the queue, and answers' work
+        "getConversation" => get_conversation(node, p),
+        "getLaneQueue" => get_lane_queue(node),
+        "getAnswerTrace" => get_answer_trace(node, p),
 
         _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {method}"))),
     }
@@ -1105,7 +1111,7 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
     let rewards = config.get("rewards").and_then(Value::as_bool).unwrap_or(true);
 
     // Take what's needed under the chain lock; encode after releasing it.
-    let (header, txs) = {
+    let (header, txs, lane) = {
         let chain = node.chain();
         if slot > chain.slot() {
             return Err(RpcError::new(BLOCK_NOT_AVAILABLE, format!("Block not available for slot {slot}")));
@@ -1116,7 +1122,8 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
         }
         let header = chain.header(slot).cloned().expect("a header for every slot up to the tip");
         let txs = if details == TransactionDetails::None { Vec::new() } else { chain.block_transactions(slot) };
-        (header, txs)
+        let lane = chain.genesis.upgrades.model_lane.map(|_| chain.block_lane(slot).map(|w| (*w).clone()).unwrap_or_default());
+        (header, txs, lane)
     };
 
     let mut block = json!({
@@ -1130,6 +1137,12 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
             "txRoot": hex::encode(header.transactions_root),
         },
     });
+    if let Some(work) = lane {
+        // A chain with the model lane: what the block's hash commits to besides its transactions.
+        block["neuron"]["laneRoot"] = json!(hex::encode(header.lane_root));
+        block["neuron"]["expired"] = Value::Array(work.expired.iter().map(expired_json).collect());
+        block["neuron"]["answers"] = Value::Array(work.answers.iter().map(|a| answer_json(node, a)).collect());
+    }
     match details {
         TransactionDetails::Full => {
             // A block can hold 2,000 transactions of up to 64 KiB each: bound the response.
@@ -1287,6 +1300,118 @@ fn request_airdrop(node: &Node, p: Params) -> RpcResult {
         Err(e @ (AirdropError::Failed(..) | AirdropError::Busy)) => Err(RpcError::new(INTERNAL_ERROR, e.to_string())),
         Err(e) => Err(RpcError::new(INVALID_REQUEST, e.to_string())),
     }
+}
+
+// ---------- the model lane ----------
+
+fn no_lane() -> RpcError {
+    RpcError::new(METHOD_NOT_FOUND, "this chain has no model lane")
+}
+
+fn expired_json(e: &Expired) -> Value {
+    json!({"conversation": e.conversation.to_string(), "requestSlot": e.request_slot})
+}
+
+fn answer_json(node: &Node, a: &Answer) -> Value {
+    json!({
+        "conversation": a.conversation.to_string(),
+        "requestSlot": a.request_slot,
+        "tokens": a.tokens,
+        "ended": ended_name(a.ended),
+        "rng": a.rng.to_string(),
+        "fingerprint": hex::encode(a.fingerprint),
+        "positionsRead": a.positions_read,
+        "positionsWritten": a.positions_written,
+        "text": node.chain().rollup.get_account(&a.conversation).as_ref().and_then(Conversation::of).and_then(|c| decode(node, &c.model, &a.tokens)),
+    })
+}
+
+fn ended_name(ended: u8) -> Value {
+    match ended {
+        1 => json!("turn"),
+        2 => json!("full"),
+        3 => json!("limit"),
+        _ => Value::Null,
+    }
+}
+
+/// The text of `tokens`, once this node's engine has read the model.
+fn decode(node: &Node, model: &Pubkey, tokens: &[u32]) -> Option<String> {
+    node.lane_runner()?.decode(model, tokens)
+}
+
+/// `getConversation(address)`: the conversation, decoded, or null.
+fn get_conversation(node: &Node, p: Params) -> RpcResult {
+    let key = p.pubkey_at(0)?;
+    let (account, context) = {
+        let chain = node.chain();
+        if chain.genesis.upgrades.model_lane.is_none() {
+            return Err(no_lane());
+        }
+        (chain.rollup.get_account(&key), context(&chain))
+    };
+    let value = match account.as_ref().and_then(|a| Conversation::of(a).map(|c| (c, a.lamports(), a.data().len()))) {
+        None => Value::Null,
+        Some((c, lamports, len)) => json!({
+            "owner": c.owner.to_string(),
+            "model": c.model.to_string(),
+            "id": c.id,
+            "capacity": c.capacity,
+            "tokens": c.tokens,
+            "answered": c.answered,
+            "text": decode(node, &c.model, &c.tokens),
+            "status": if c.waiting { "waiting" } else { "idle" },
+            "request": c.waiting.then(|| json!({"slot": c.request_slot, "maxNew": c.max_new, "read": c.read, "held": c.held})),
+            "sampling": {"tempQ16": c.temp_q16, "minPQ16": c.min_p_q16, "repeatQ16": c.repeat_q16, "repeatWindow": c.repeat_window},
+            "rng": c.rng.to_string(),
+            "lastEnded": ended_name(c.last_ended),
+            "lastAnswerSlot": c.last_answer_slot,
+            "lastFingerprint": hex::encode(c.last_fingerprint),
+            "lamports": lamports,
+            "balance": c.balance(lamports, len),
+        }),
+    };
+    Ok(json!({"context": context, "value": value}))
+}
+
+/// `getLaneQueue`: the requests waiting, in the order they run and land.
+fn get_lane_queue(node: &Node) -> RpcResult {
+    let lane = node.lane().ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, "this node makes no blocks with the model lane"))?;
+    let entries: Vec<Value> = lane
+        .entries()
+        .into_iter()
+        .enumerate()
+        .map(|(place, e)| {
+            json!({"conversation": e.conversation.to_string(), "requestSlot": e.request_slot, "status": e.status, "positions": e.positions, "place": place})
+        })
+        .collect();
+    let rules = lane.rules();
+    Ok(json!({
+        "context": context(&node.chain()),
+        "value": entries,
+        "rules": {"expirySlots": rules.expiry_slots, "maxPositions": rules.max_positions},
+    }))
+}
+
+/// `getAnswerTrace(conversation, requestSlot)`: each pick of a recent answer this node wrote,
+/// with the work fingerprint after it, or null.
+fn get_answer_trace(node: &Node, p: Params) -> RpcResult {
+    let key = p.pubkey_at(0)?;
+    let request_slot = p.u64_at(1)?;
+    let lane = node.lane().ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, "this node makes no blocks with the model lane"))?;
+    Ok(match lane.trace(&key, request_slot) {
+        None => Value::Null,
+        Some(trace) => {
+            let start = crate::lane::fingerprint_start(&key, request_slot);
+            json!({
+                "start": hex::encode(start),
+                "steps": trace
+                    .iter()
+                    .map(|s| json!({"pos": s.pos, "token": s.token, "written": s.written, "fingerprint": hex::encode(s.fingerprint)}))
+                    .collect::<Vec<_>>(),
+            })
+        }
+    })
 }
 
 #[cfg(test)]
