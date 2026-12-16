@@ -98,7 +98,7 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
           <tr><td>Per token</td><td>2.07M CU, 1.8 transactions; about 30 tokens a second, 17 per block</td></tr>
         </tbody>
       </table>
-      <p>Most of a token's cost is the per-element work between the matrix multiplies (rescaling, normalizing, activations), which runs in bytecode across vectors of 288 and 768. Moving it into native operations is the next speedup. It can't run on Solana as it is: picking a token from 32,000 takes more compute than one transaction allows there, and its deposit would be about 111 SOL. The model for Solana's main network will be our own (see <a href="#next">Next</a>).</p>
+      <p>Most of a token's cost is the per-element work between the matrix multiplies (rescaling, normalizing, activations), which runs in bytecode across vectors of 288 and 768. Moving it into native operations is the next speedup. It can't run on Solana as it is: picking a token from 32,000 takes more compute than one transaction allows there, and its deposit would be about 41 SOL at the rent on 2026-12-16 (2,575 lamports a byte). The model for Solana's main network will be our own (see <a href="#next">Next</a>).</p>
 
       <h3 id="smollm2">v2: SmolLM2-360M-Instruct, on Neuron Network</h3>
       <p><a href="https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct">SmolLM2-360M-Instruct</a> is Hugging Face's small chat model (Apache 2.0, <a href="../licenses/NOTICE.txt">notice</a>), trained on general text and tuned to follow instructions. It's 24 times bigger than stories15M and knows far more than children's stories. It's what the live characters run on.</p>
