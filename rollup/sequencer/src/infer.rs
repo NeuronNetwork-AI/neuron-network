@@ -1,6 +1,6 @@
 //! `sol_infer`: inference syscalls that only exist on the Neuron rollup.
 //!
-//! v0 has one primitive, the Tier 2 building block from docs/03-llm-on-solana.md:
+//! v0 has one primitive, the Tier 2 building block from docs/planning/03-llm-on-solana.md:
 //!
 //! ```text
 //! sol_infer_matmul_i8(a, b, out, dims, flags) -> 0

@@ -1,5 +1,8 @@
 # 05 · User flow for normal people
 
+> [!NOTE]
+> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+
 Rule: no crypto words, everything in dollars, safe defaults. *(Italics = what happens underneath.)*
 
 ## 1. Find it

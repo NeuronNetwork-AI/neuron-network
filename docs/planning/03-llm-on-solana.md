@@ -1,5 +1,8 @@
 # 03 · Running an LLM on Solana
 
+> [!NOTE]
+> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+
 ## Starting point: SLM (chatslm-io/solana-language-model)
 
 - Weights stored in Solana accounts, inference executed by an on-chain Solana program.

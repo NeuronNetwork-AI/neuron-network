@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<!--
+  The architecture diagram in the root README (docs/readme/architecture.png).
+  Brand values from site/tokens.css. To render it again after a change:
+    node docs/readme/render.mjs
+  It shows what runs today. Keep it in step with the README's "Architecture" section.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Neuron Network architecture</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=block">
+<style>
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("../../site/fonts/jetbrains-mono.woff2") format("woff2");
+    font-weight: 100 800;
+    font-display: block;
+  }
+  :root {
+    --pink: #e88ccb;
+    --purple: #9945ff;
+    --green: #14f195;
+    --orange: #ff5a3c;
+    --bone: #faf7f2;
+    --bg: #0b0a0f;
+    --surface: #121016;
+    --surface-2: #18151d;
+    --border: #2a2230;
+    --muted: #aba5ad;
+    --faint: #867f89;
+    --sans: "Satoshi", "Inter", ui-sans-serif, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: transparent; }
+  body { width: 1000px; font-family: var(--sans); color: var(--bone); -webkit-font-smoothing: antialiased; }
+
+  .card {
+    position: relative;
+    width: 1000px;
+    padding: 26px 28px 28px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute; inset: 0 0 auto 0; height: 3px;
+    background: linear-gradient(90deg, #9945ff 0%, #e88ccb 38%, #ff5a3c 66%, #14f195 100%);
+  }
+
+  .eyebrow {
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .head { display: flex; justify-content: space-between; margin-bottom: 22px; }
+
+  .grid { display: grid; grid-template-columns: 392px 1fr 392px; }
+  .people { margin-bottom: 48px; }
+
+  .box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 15px 14px;
+  }
+  .box h3 {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    font: 700 15px/1.2 var(--sans);
+    letter-spacing: -0.005em;
+  }
+  .box h3 code, .tag {
+    font: 400 11px/1 var(--mono);
+    color: var(--faint);
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  .box p { margin-top: 6px; font: 400 13px/1.42 var(--sans); color: var(--muted); }
+  .box p code { font: 400 12px/1 var(--mono); color: var(--bone); white-space: nowrap; }
+  .box .kicker { font: 500 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 8px; }
+
+  .people .box { background: transparent; border-style: dashed; border-color: #3a3140; }
+
+  .frame {
+    position: relative;
+    border: 1px dashed #3a3140;
+    border-radius: 16px;
+    padding: 36px 15px 15px;
+  }
+  .frame > .eyebrow { position: absolute; top: 15px; left: 16px; }
+  .frame.solana { border-color: rgba(232, 140, 203, 0.32); }
+  .frame.solana > .eyebrow { color: var(--pink); }
+  .stack { display: flex; flex-direction: column; }
+
+  .chain {
+    background: rgba(20, 241, 149, 0.035);
+    border: 1px solid rgba(20, 241, 149, 0.45);
+    border-radius: 14px;
+    padding: 14px 15px 15px;
+  }
+  .chain > .eyebrow { color: var(--green); margin-bottom: 12px; display: block; }
+  .row { padding: 2px 0 12px; }
+  .row + .row { border-top: 1px solid var(--border); padding-top: 12px; }
+  .row h3 { display: flex; align-items: baseline; justify-content: space-between; font: 700 15px/1.2 var(--sans); }
+  .row p { margin-top: 5px; font: 400 13px/1.42 var(--sans); color: var(--muted); }
+  .chain .program { margin-top: 4px; border-color: rgba(20, 241, 149, 0.45); background: var(--surface); }
+  .chain .program .kicker { color: var(--green); }
+
+  .left { position: relative; }
+  .left .box { position: absolute; left: 15px; right: 15px; }
+  .left .kicker { color: var(--pink); }
+  .model { border-color: rgba(232, 140, 203, 0.55); }
+
+  .core {
+    margin-top: 36px;
+    display: grid; grid-template-columns: 230px 1fr; align-items: center; gap: 24px;
+    padding: 16px 18px;
+    background: var(--surface-2);
+    border: 1px solid #3a3140;
+    border-radius: 12px;
+  }
+  .core h3 { font: 700 17px/1.2 var(--sans); }
+  .core h3 + .tag { display: block; margin-top: 6px; }
+  .core p { font: 400 13px/1.45 var(--sans); color: var(--muted); }
+
+  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .wire { fill: none; stroke: #6e6276; stroke-width: 1.4; }
+  .wire.green { stroke: var(--green); }
+  .wire.pink { stroke: var(--pink); }
+  .wire.dash { stroke-dasharray: 5 5; }
+  .label { font: 400 11px var(--mono); fill: var(--faint); }
+  .label.green { fill: var(--green); }
+  .label.pink { fill: var(--pink); }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="head">
+    <span class="eyebrow">Neuron Network · architecture</span>
+    <span class="eyebrow">What runs today · December 2026</span>
+  </div>
+
+  <div class="grid people">
+    <div class="box" id="checkers">
+      <h3>Anyone checking</h3>
+      <p>Solana's explorer shows every account. Run a story again yourself with <code>npm run llm:replay</code>.</p>
+    </div>
+    <div></div>
+    <div class="box" id="readers">
+      <h3>Readers <code>neuronnetwork.dev</code></h3>
+      <p>The live story, your own terminal, the explorer and picks. A Solana wallet signs messages and pays nothing.</p>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="frame solana left" id="solana">
+      <span class="eyebrow">Solana</span>
+      <div class="box" id="record">
+        <div class="kicker">Devnet</div>
+        <h3>neuron_record <code>programs/</code></h3>
+        <p>The live story's new lines, in one unbroken line.</p>
+      </div>
+      <div class="box" id="settlement">
+        <div class="kicker">Devnet</div>
+        <h3>neuron_settlement <code>programs/</code></h3>
+        <p>Neuron Network's fingerprint (state root).</p>
+      </div>
+      <div class="box model" id="model">
+        <div class="kicker">Mainnet · also on devnet</div>
+        <h3>neuron_llm <code>bytecode build</code></h3>
+        <p>stories260K, 260,000 parameters, locked in one account. A word takes a few transactions.</p>
+      </div>
+    </div>
+    <div></div>
+    <div class="frame" id="servers">
+      <span class="eyebrow">Our servers</span>
+      <div class="stack">
+        <div class="box" id="driver">
+          <h3>Story driver <code>llm/terminal.cjs</code></h3>
+          <p>Lily, Ben, Max and a narrator take turns. Readers' questions, characters and chats join in.</p>
+        </div>
+        <div class="chain" id="chain" style="margin-top: 40px">
+          <span class="eyebrow">Neuron Network · our chain</span>
+          <div class="row" id="node">
+            <h3>neuron-node <code class="tag">rollup/node</code></h3>
+            <p>A block every 400 ms. Solana's RPC, a block log, snapshots, and replay from the first block.</p>
+          </div>
+          <div class="row" id="sequencer">
+            <h3>Sequencer <code class="tag">rollup/sequencer</code></h3>
+            <p>Anza's solana-svm on Agave 3.0.13, with <code>sol_infer</code> calls that run the model's math natively.</p>
+          </div>
+          <div class="box program" id="program">
+            <div class="kicker">In the first block</div>
+            <h3>neuron_llm <code>sol_infer build</code></h3>
+            <p>SmolLM2-360M-Instruct, 362 million parameters.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="core" id="core">
+    <div>
+      <h3>neuron-llm-core</h3>
+      <span class="tag">llm/core</span>
+    </div>
+    <p>The model's math in whole numbers, written once in Rust and compiled into both builds of <code style="font:400 12px var(--mono);color:var(--bone)">neuron_llm</code>, the chain's <code style="font:400 12px var(--mono);color:var(--bone)">sol_infer</code> calls and the replay tool. The same model writes the same words on any computer.</p>
+  </div>
+
+  <svg class="wires" id="wires" aria-hidden="true">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6e6276"/></marker>
+      <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#14f195"/></marker>
+      <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#e88ccb"/></marker>
+    </defs>
+  </svg>
+</div>
+
+<script>
+  // Lay the Solana boxes out against the rows they talk to, then draw the wires.
+  const card = document.getElementById("card");
+  const $ = (id) => document.getElementById(id);
+  const box = (el) => {
+    const c = card.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height,
+             get r() { return this.x + this.w; }, get b() { return this.y + this.h; },
+             get cx() { return this.x + this.w / 2; }, get cy() { return this.y + this.h / 2; } };
+  };
+
+  function place() {
+    const left = $("solana"), lt = box(left).y;
+    const set = (el, y) => { el.style.top = (y - lt) + "px"; };
+    // neuron_record faces the driver, neuron_settlement faces the node, the model faces its twin.
+    set($("record"), box($("driver")).y);
+    const node = box($("node"));
+    set($("settlement"), node.cy - $("settlement").offsetHeight / 2);
+    const prog = box($("program"));
+    set($("model"), prog.b - $("model").offsetHeight);
+  }
+
+  function draw() {
+    const svg = $("wires");
+    const add = (tag, attrs, text) => {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      if (text) el.textContent = text;
+      svg.appendChild(el);
+      return el;
+    };
+    const wire = (d, cls = "", marker = "a", both = false) =>
+      add("path", { d, class: "wire " + cls, "marker-end": `url(#${marker})`, ...(both ? { "marker-start": `url(#${marker})` } : {}) });
+    const label = (x, y, text, cls = "", anchor = "start") => add("text", { x, y, class: "label " + cls, "text-anchor": anchor }, text);
+
+    const checkers = box($("checkers")), readers = box($("readers")), servers = box($("servers"));
+    const driver = box($("driver")), chain = box($("chain"));
+    const node = box($("node")), program = box($("program"));
+    const record = box($("record")), settlement = box($("settlement")), model = box($("model"));
+    const solana = box($("solana")), core = box($("core"));
+
+    // People to the system.
+    wire(`M${checkers.cx} ${checkers.b + 2} V${solana.y - 3}`);
+    label(checkers.cx + 10, (checkers.b + solana.y) / 2 + 4, "reads accounts");
+    const x1 = driver.cx - 50, x2 = driver.cx + 50;
+    wire(`M${x1} ${readers.b + 2} V${driver.y - 3}`);
+    label(x1 - 10, (readers.b + servers.y) / 2 + 4, "questions, chats", "", "end");
+    wire(`M${x2} ${driver.y - 3} V${readers.b + 3}`);
+    label(x2 + 10, (readers.b + servers.y) / 2 + 4, "the story, answers");
+
+    // The driver to the chain.
+    wire(`M${x1} ${driver.b + 2} V${chain.y - 3}`, "green", "ag");
+    label(x1 - 10, (driver.b + chain.y) / 2 + 4, "transactions", "green", "end");
+    wire(`M${x2} ${chain.y - 3} V${driver.b + 3}`, "green", "ag");
+    label(x2 + 10, (driver.b + chain.y) / 2 + 4, "words", "green");
+
+    // Our servers to Solana's devnet.
+    const gx1 = solana.r, gx2 = driver.x;
+    const mid = (gx1 + gx2) / 2;
+    wire(`M${driver.x - 2} ${record.cy} H${record.r + 3}`, "pink", "ap");
+    label(mid, record.cy - 9, "every hour", "pink", "middle");
+    wire(`M${chain.x - 2} ${settlement.cy} H${settlement.r + 3}`, "pink", "ap");
+    label(mid, settlement.cy - 9, "every 150 blocks", "pink", "middle");
+
+    // The same program in two places.
+    const py = model.y + model.h * 0.42;
+    wire(`M${program.x - 2} ${py} H${model.r + 3}`, "dash", "a", true);
+    label(mid, py - 22, "same program,", "", "middle");
+    label(mid, py - 9, "two builds", "", "middle");
+
+    // Both builds come from the core.
+    wire(`M${model.cx} ${model.b + 2} V${core.y - 3}`);
+    wire(`M${program.cx} ${chain.b + 2} V${core.y - 3}`);
+    label(model.cx + 10, (solana.b + core.y) / 2 + 4, "compiled in");
+    label(program.cx + 10, (solana.b + core.y) / 2 + 4, "compiled in");
+  }
+
+  document.fonts.ready.then(() => {
+    place();
+    // The left frame is as tall as the right one, and its last box ends where the program does.
+    draw();
+    document.body.dataset.ready = "1";
+  });
+</script>
+</body>
+</html>

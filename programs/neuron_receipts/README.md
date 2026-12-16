@@ -2,7 +2,7 @@
 
 The "Verified" checkmark. Every model call and tool call an assistant makes becomes a receipt. Receipts are batched into a Merkle tree, and only the root goes on chain. Anyone can later prove a single receipt was in a posted batch, and prove that no batch was dropped or edited.
 
-Covers the Phase 1 receipt hook from [docs/04-agent-runtime.md](../../docs/04-agent-runtime.md) and the receipts part of layer 7 in [docs/02-architecture.md](../../docs/02-architecture.md).
+Covers the Phase 1 receipt hook from [docs/planning/04-agent-runtime.md](../../docs/planning/04-agent-runtime.md) and the receipts part of layer 7 in [docs/planning/02-architecture.md](../../docs/planning/02-architecture.md).
 
 ## Why one account per assistant
 
@@ -42,7 +42,7 @@ A **model receipt** records provider, model, `requestHash` (exactly what was sen
 
 ## Trust model (Phase 1)
 
-A receipt proves what the runtime *says* happened, and that the record hasn't changed since it was posted. It doesn't yet prove the model really produced that output. That's the job of the later verification layer (staked operators, re-execution, slashing) in [docs/03-llm-on-solana.md](../../docs/03-llm-on-solana.md). The batch file should be published (via `data_hash`) so receipts stay checkable if the runtime disappears.
+A receipt proves what the runtime *says* happened, and that the record hasn't changed since it was posted. It doesn't yet prove the model really produced that output. That's the job of the later verification layer (staked operators, re-execution, slashing) in [docs/planning/03-llm-on-solana.md](../../docs/planning/03-llm-on-solana.md). The batch file should be published (via `data_hash`) so receipts stay checkable if the runtime disappears.
 
 ## Tests
 

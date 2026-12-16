@@ -1,5 +1,8 @@
 # 09 · Research and sources
 
+> [!NOTE]
+> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+
 ## Inspiration projects
 
 ### NVDA CHAIN (https://nvdachain.com/)

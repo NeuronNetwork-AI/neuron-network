@@ -1,5 +1,8 @@
 # 07 · Roadmap (year one)
 
+> [!NOTE]
+> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+
 ## Strategy: don't boil the ocean
 
 Earn in month three instead of waiting a year for a chain. Everything is SVM, so Phase 1 and 2 programs move onto the rollup with no rewrite.

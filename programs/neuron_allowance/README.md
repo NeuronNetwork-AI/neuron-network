@@ -2,7 +2,7 @@
 
 "Give your AI an allowance." Each assistant gets a USDC vault it can spend from with its own session key, but only inside rules the owner sets. Anything outside the rules becomes a request the owner approves or declines.
 
-Covers base-layer items 3 (wallets and permissions) and 6 (payments) from [docs/02-architecture.md](../../docs/02-architecture.md).
+Covers base-layer items 3 (wallets and permissions) and 6 (payments) from [the November plan](../../docs/planning/02-architecture.md).
 
 ## What users see vs what the program does
 

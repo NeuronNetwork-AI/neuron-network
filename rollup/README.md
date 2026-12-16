@@ -1,6 +1,6 @@
 # Neuron rollup (sequencer v0)
 
-A single-sequencer SVM chain built on Anza's [`solana-svm`](https://docs.rs/solana-svm) (Agave v4.4.2, with the runtime features of v3.0.13, which it ran on before; see below), the same execution engine as Solana mainnet, packaged as a library. Solana programs run **unchanged**. The rollup adds **`sol_infer`** syscalls for deterministic inference. This is layer 1 ("Execution") in [docs/02-architecture.md](../docs/02-architecture.md) and the Q1 "fork the SVM rollup stack" milestone.
+A single-sequencer SVM chain built on Anza's [`solana-svm`](https://docs.rs/solana-svm) (Agave v4.4.2, with the runtime features of v3.0.13, which it ran on before; see below), the same execution engine as Solana mainnet, packaged as a library. Solana programs run **unchanged**. The rollup adds **`sol_infer`** syscalls for deterministic inference. Where it sits among the other parts is in the [root README's architecture](../README.md#architecture).
 
 **Why `solana-svm` and not a full Agave fork or an existing rollup stack:** no open-source SVM rollup we found both settles to Solana and allows custom syscalls. MagicBlock's validator appears to be source-available with commercial restrictions, and SOON settles to Ethereum. `solana-svm` is Apache-2.0, battle-tested on mainnet, and lets us build the syscall registry ourselves, which is where `sol_infer` lives. Consensus, gossip and turbine aren't needed for a single sequencer.
 
@@ -31,7 +31,7 @@ From `tests/sol_infer.rs`, the same int8 matmul via plain SBF bytecode (Solana t
 
 (Both include transaction overhead: account creation and parsing.)
 
-**What this means for [docs/03-llm-on-solana.md](../docs/03-llm-on-solana.md):** a naive int8 loop on mainnet costs about 23 CU per multiply-add, so one 1.4M CU transaction does roughly 60k multiply-adds. An 8M-parameter model needs about 8M multiply-adds per token, so **~140 transactions per token** at this rate. That's above the doc's 4–100 estimate. Hand-optimized kernels (unrolling, packing four int8 values per register) should cut it by a few times, but Tier 1 will be measured in tens of transactions per token, not single digits. On the rollup, the same token is **one transaction** (~130k CU).
+**What this means for [docs/planning/03-llm-on-solana.md](../docs/planning/03-llm-on-solana.md):** a naive int8 loop on mainnet costs about 23 CU per multiply-add, so one 1.4M CU transaction does roughly 60k multiply-adds. An 8M-parameter model needs about 8M multiply-adds per token, so **~140 transactions per token** at this rate. That's above the doc's 4–100 estimate. Hand-optimized kernels (unrolling, packing four int8 values per register) should cut it by a few times, but Tier 1 will be measured in tens of transactions per token, not single digits. On the rollup, the same token is **one transaction** (~130k CU).
 
 `MACS_PER_CU = 64` is a placeholder for the syscall's price. Calibrate it against real CPU throughput before anything depends on it.
 

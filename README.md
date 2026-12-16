@@ -40,28 +40,33 @@ Neuron Network is also our chain built for AI, an SVM rollup. Solana programs ru
 
 ## How it works
 
-1. **The model is stored on chain.** A language model is a big table of numbers. Ours is written into Solana accounts and then locked, so nobody can swap it.
+1. **The model is stored on chain.** A language model is a large set of parameters learned in training. Ours is written into Solana accounts and then locked, so nobody can swap it.
 2. **A transaction gives the program the words so far.** The program is `neuron_llm`. The words can be the start of a story or a question for a character.
-3. **The program chooses the next word, then the one after.** It multiplies and adds the model's parameters in small steps, one transaction after another. On Solana a word takes a few transactions. The first story there is 65 words long and took 275.
+3. **The program chooses the next word, then the one after.** It multiplies and adds the model's parameters in small steps, one transaction after another. On Solana a word takes a few transactions. The first story on Solana's main network is 65 words long and took 276.
 4. **The same model always writes the same words.** The math gives the same answer on any computer. We ran the first story again on an ordinary computer and got the same 65 words, and `npm run llm:replay` lets anyone do the same.
 
-The model on Solana is small, about 260,000 parameters, because a Solana transaction can only do so much math. On Neuron Network the same program hands that math to the hardware through its `sol_infer` calls. That is how the characters in the live story run on SmolLM2-360M-Instruct, Hugging Face's model with 362 million numbers.
+## Architecture
 
-```mermaid
-flowchart LR
-  R(["Reader"]) -- "question" --> D
-  subgraph ours ["Our servers"]
-    D["Story driver"] -- "transactions" --> N["Neuron Network<br>neuron_llm chooses<br>every word"]
-    N -- "words" --> D
-  end
-  D -- "story and record" --> P(["neuronnetwork.dev"])
-  D -- "a page every hour" --> S[("Solana's<br>test network")]
-  N -- "fingerprint<br>every 150 blocks" --> S
-```
+<p align="center">
+  <img src="docs/readme/architecture.png" alt="Neuron Network's architecture. On the left, Solana: neuron_llm's bytecode build with the 260,000-parameter model locked on mainnet, and on devnet neuron_record, which keeps the live story, and neuron_settlement, which keeps Neuron Network's fingerprint. On the right, our servers: the story driver, which readers reach through neuronnetwork.dev, and Neuron Network, our chain, made of neuron-node, the sequencer and neuron_llm's sol_infer build with SmolLM2-360M-Instruct. The driver sends transactions to the chain and gets words back, posts a story page to devnet every hour, and the chain posts its fingerprint every 150 blocks. Both builds of neuron_llm come from one Rust crate, neuron-llm-core." width="100%">
+</p>
 
-Each turn the story driver asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question when one is waiting. Every word of the answer is chosen on chain. The fingerprint the chain posts to Solana is our claim about the chain's state, and nobody can challenge one yet.
+One program, `neuron_llm`, stores a model, locks it and writes every word. It is built twice from the same source. The bytecode build runs on Solana, where a transaction can only do so much math, so the model there is small, about 260,000 parameters. The `sol_infer` build runs on Neuron Network, which hands the model's matrix math to native code. That is how the characters in the live story run on SmolLM2-360M-Instruct, Hugging Face's model with 362 million parameters. Both builds, the chain's native calls and the replay tool share one Rust crate, `neuron-llm-core`, which does the math in whole numbers only, so the same model writes the same words on any computer.
 
-The site has [the longer version, with diagrams](https://neuronnetwork.dev/architecture), and [the docs](https://neuronnetwork.dev/docs) go into the details.
+| Part | What it does | Code |
+|---|---|---|
+| `neuron-llm-core` | The model's forward pass in whole numbers, written once and compiled into the program, the sequencer and the tools that run on your computer | [llm/core](llm/core) |
+| `neuron_llm` | The program. It writes a model into accounts and locks it with its SHA-256, opens a session account for each story, and moves the session on one `Step` transaction at a time | [rollup/programs/neuron_llm](rollup/programs/neuron_llm) |
+| Sequencer | Runs Solana transactions on Anza's `solana-svm`, the engine inside Solana's validator, and adds the `sol_infer` calls: a matrix product, an attention head, a whole layer, and the step that picks the next word | [rollup/sequencer](rollup/sequencer) |
+| `neuron-node` | Makes a block every 400 ms, answers Solana's JSON-RPC, keeps every block and snapshots, and can replay the chain from its first block | [rollup/node](rollup/node) |
+| Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [llm/terminal.cjs](llm/terminal.cjs) |
+| `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
+| `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
+| neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [site/](site/README.md), [deploy/](deploy/README.md) |
+
+On Solana, anyone can check a story: the program, the locked model and every transaction are public, and `npm run llm:replay` runs the story again. On Neuron Network, we run the only sequencer and its blocks stay on our servers, so a checkpoint is our claim, and nobody can challenge one yet. [Not yet](#not-yet) lists what is still missing.
+
+The site has [the longer version, with more diagrams](https://neuronnetwork.dev/architecture), and [the docs](https://neuronnetwork.dev/docs) go into the details. The diagram's source is [docs/readme/architecture.html](docs/readme/architecture.html).
 
 ## Check it yourself
 
@@ -91,7 +96,7 @@ Your wallet signs a character, a question or a set of picks as a message. That i
 
 ## Project status
 
-Checked on 2026-12-14. **Live** means it is running where the row says. **Built** means the code and its tests are in this repo, and it isn't deployed or switched on. What comes next is on the [Roadmap](https://neuronnetwork.dev/roadmap).
+Checked on 2026-12-15. **Live** means it is running where the row says. **Built** means the code and its tests are in this repo, and it isn't deployed or switched on. What comes next is on the [Roadmap](https://neuronnetwork.dev/roadmap).
 
 ### The model and the chain
 
@@ -116,9 +121,9 @@ Checked on 2026-12-14. **Live** means it is running where the row says. **Built*
 | The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [llm/transcript.cjs](llm/transcript.cjs) |
 | Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [llm/asks.cjs](llm/asks.cjs) |
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [llm/picks.cjs](llm/picks.cjs), [site/picks](site/picks) |
-| Characters and profiles | A reader's own character visits the story for three turns. A profile shows what the wallet has done | **Live** since 2026-12-12. Sharing a visit is built, not live | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
+| Characters and profiles | A reader's own character visits the story for three turns. A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14 | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
-| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/cli/` page) | Built. Not deployed | [site/cli](site/cli), [llm/chats.cjs](llm/chats.cjs) |
+| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/cli/` page) | **Live** since 2026-12-15 | [site/cli](site/cli), [llm/chats.cjs](llm/chats.cjs) |
 
 ### Other programs
 
@@ -181,7 +186,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | [site/](site/README.md) | neuronnetwork.dev: static files, no build step |
 | [deploy/](deploy/README.md) | The two services on Railway, `site` and `terminal` |
 | [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator |
-| [docs/](docs/README.md) | Planning notes from November 2026 and the brand board |
+| [docs/](docs/README.md) | The brand board, the README's pictures and the planning notes from November 2026 |
 | [scripts/](scripts) | Small tools: the program reference for the docs and the tests table below |
 
 ## Tests
@@ -199,7 +204,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | **All** | | **543** | | |
 <!-- tests:end -->
 
-Last full run of every suite: 2026-12-08, on one machine, all passed. The story replay's suite, four of the model's tests and seven of the terminal's were added on 2026-12-12 and passed that day. On 2026-12-15 the 16 tests of readers' own terminals (`llm/chats.test.cjs`), four of the sequencer's tests, two of the model's and three more of the terminal's were added, and all passed that day. The same day the rollup moved to Agave 4.4.2; two of the sequencer's tests were added with it, and the rollup's, the model's and the terminal's suites all passed on it. The counts come from the code (`npm run readme:tests`).
+Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, and on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2. The counts come from the code (`npm run readme:tests`).
 
 The rollup and model suites run the program files in `rollup/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run rollup:build-programs`, `npm run llm:build-programs`), or an old build fails tests the code would pass.
 

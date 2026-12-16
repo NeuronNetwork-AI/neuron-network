@@ -1,20 +1,28 @@
 # docs
 
-Planning notes and the brand board.
+The brand board, the pictures in the root README, and the planning notes from the project's first days.
 
-The numbered notes were written in the project's first days, 2026-11-20 to 2026-11-22. They describe the plan as it stood then, with the assistant product in front. Parts of it are still undecided, and parts have changed. For what is built and running today, read the [root README](../README.md). The docs people outside read are in [`site/docs`](../site/docs).
+For what is built and running today, read the [root README](../README.md), which has the [architecture](../README.md#architecture). The docs written for people outside are on the site, from [`site/docs`](../site/docs).
+
+| Folder | What's in it |
+|---|---|
+| [brand/](brand/README.md) | The brand board and the design rules every page follows |
+| [readme/](readme) | The pictures in the root README: our banner (made from [the brand background](brand/neuron-background-3000x1000.png)), the live story, taken 2026-12-14, and the architecture diagram, drawn from [architecture.html](readme/architecture.html) by `node docs/readme/render.mjs`. Also the repo's social preview ([social-preview.png](readme/social-preview.png), 1280 × 640), which GitHub only takes as an upload in the repo's settings |
+| [planning/](planning) | The numbered notes below |
+
+## Planning notes
+
+Written 2026-11-20 to 2026-11-22. They describe the plan as it stood then, with the assistant product in front. Parts of it are still undecided, and parts have changed.
 
 | File | What's in it |
 |---|---|
-| [01-vision.md](01-vision.md) | Product concept, how it makes money, why it wins |
-| [02-architecture.md](02-architecture.md) | The full layer stack, what lives on and off chain, a diagram |
-| [03-llm-on-solana.md](03-llm-on-solana.md) | How to run a language model on Solana (three tiers), small models reviewed, determinism |
-| [04-agent-runtime.md](04-agent-runtime.md) | The agent runtime, Neuron Agent (from OpenHermit): its stack and the integration plan |
-| [05-user-flow.md](05-user-flow.md) | A top-down checklist for people new to this, and a translation sheet |
-| [06-apps-and-work-agents.md](06-apps-and-work-agents.md) | App categories, and a closer look at work agents |
-| [07-roadmap.md](07-roadmap.md) | Year-one phases and quarterly milestones |
-| [08-naming.md](08-naming.md) | The name decision, conflicts found, tagline options |
-| [09-research-and-sources.md](09-research-and-sources.md) | Projects that inspired this, papers, links |
-| [10-open-questions.md](10-open-questions.md) | Decisions still open, and next steps |
-| [brand/](brand/README.md) | The brand board and the design rules every page follows |
-| [readme/](readme) | The pictures in the root README: our banner (made from [the brand background](brand/neuron-background-3000x1000.png)) and the live story, taken 2026-12-14 |
+| [01-vision.md](planning/01-vision.md) | Product concept, how it makes money, why it wins |
+| [02-architecture.md](planning/02-architecture.md) | The layer stack as first planned, what was to live on and off chain, a diagram. The architecture as built is in the [root README](../README.md#architecture) |
+| [03-llm-on-solana.md](planning/03-llm-on-solana.md) | How to run a language model on Solana (three tiers), small models reviewed, determinism |
+| [04-agent-runtime.md](planning/04-agent-runtime.md) | The agent runtime, Neuron Agent (from OpenHermit): its stack and the integration plan |
+| [05-user-flow.md](planning/05-user-flow.md) | A top-down checklist for people new to this, and a translation sheet |
+| [06-apps-and-work-agents.md](planning/06-apps-and-work-agents.md) | App categories, and a closer look at work agents |
+| [07-roadmap.md](planning/07-roadmap.md) | Year-one phases and quarterly milestones |
+| [08-naming.md](planning/08-naming.md) | The name decision, conflicts found, tagline options |
+| [09-research-and-sources.md](planning/09-research-and-sources.md) | Projects that inspired this, papers, links |
+| [10-open-questions.md](planning/10-open-questions.md) | Decisions still open, and next steps |
