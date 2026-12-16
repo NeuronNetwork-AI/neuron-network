@@ -35,10 +35,12 @@
     return `${Math.floor(h / 24)} days ago`;
   }
 
-  /** What an operator's last report came to: the words, which way it went, and the block. */
+  /** What an operator's last report came to: the words, which way it went, and the block.
+   *  Nothing checks a result that differs (a key can send one on purpose): it is the
+   *  operator's word, and says so. */
   function result(f) {
-    if (f.disagrees !== null) return { text: "Differs", kind: "differs", block: f.disagrees };
-    if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot };
+    if (f.disagrees !== null) return { text: "Says it differs", kind: "differs", block: f.disagrees, claim: true };
+    if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot, claim: true };
     if (f.agrees === true) return { text: "Same as ours", kind: "same", block: f.slot };
     return { text: "Not compared", kind: "none", block: f.slot };
   }
@@ -51,14 +53,15 @@
   }
 
   /** A result: a dot and the words, with the block it is about on a line of its own. */
-  function mark(text, kind, block) {
+  function mark(text, kind, block, claim = false) {
     const span = document.createElement("span");
     span.className = `res${kind === "same" ? " is-same" : kind === "differs" ? " is-differs" : ""}`;
     const dot = document.createElement("i");
     dot.setAttribute("aria-hidden", "true");
     span.append(dot, text);
     if (block === undefined) return [span];
-    return [span, Object.assign(document.createElement("span"), { className: "res__at", textContent: `at block ${fmt(block)}` })];
+    const line = (text) => Object.assign(document.createElement("span"), { className: "res__at", textContent: text });
+    return claim ? [span, line(`at block ${fmt(block)}`), line("not confirmed")] : [span, line(`at block ${fmt(block)}`)];
   }
 
   function row(f, now) {
@@ -71,7 +74,7 @@
     blocks.classList.add("num");
     const r = result(f);
     const solana = f.solana === null ? mark("Not compared", "none") : mark("Matches", "same", f.solana);
-    tr.append(cell("Operator", key), cell("Reporting since", first), cell("Last report", last), blocks, cell("Its result", ...mark(r.text, r.kind, r.block)), cell("Solana", ...solana));
+    tr.append(cell("Operator", key), cell("Reporting since", first), cell("Last report", last), blocks, cell("Its result", ...mark(r.text, r.kind, r.block, r.claim)), cell("Solana", ...solana));
     return tr;
   }
 
@@ -87,7 +90,7 @@
     if (!data.list.length) {
       ui.box.hidden = true;
       ui.more.hidden = true;
-      return say("No operator has reported yet.");
+      return say("No operator is listed yet. A new one shows up here after three reports that match our blocks.");
     }
     ui.note.hidden = true;
     ui.note.textContent = "";

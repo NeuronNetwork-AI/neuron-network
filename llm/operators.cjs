@@ -16,6 +16,13 @@
 // the model's answers again, and from which block (`answers`), or took them as recorded
 // (`--trust-answers`, for a computer that can't run the model). That too is the operator's word.
 //
+// Nothing here can check a report that says a block differs, or one that names a block that
+// isn't ours: a key can send either on purpose. So a new key goes on the list only once three of
+// its reports have matched our blocks, at least 15 minutes from the first to the last (an
+// operator reports every ten minutes, so about 20 minutes after it catches up), and the page
+// marks a result that differs as the operator's word, not confirmed. Every report is in the log
+// from the first, listed or not. Reports from all keys together are capped by the hour.
+//
 // A line of the log carries the report as it was signed and the signature, so the line can be
 // checked by anyone with nothing but the line.
 
@@ -83,9 +90,13 @@ const DEFAULT_LIMITS = {
   maxKeys: 5000, // operators remembered
   activeMs: 30 * 60_000, // an operator is running if it reported this recently
   listMax: 500, // operators the page is given
+  listAfter: 3, // reports that matched our blocks before a new key is listed
+  listSpanMs: 15 * 60_000, // and how far apart the first and last of them must be
+  perHour: 1200, // reports taken in an hour from all keys together
 };
 
 const DAY = 24 * 3600_000;
+const HOUR = 3600_000;
 
 class Operators {
   /** `chain`: the chain's genesis blockhash. `tip`: async () => our newest slot. `block`: async
@@ -100,7 +111,13 @@ class Operators {
     this.seen = new Set(); // signatures taken, so one can't be sent twice
     this.newKeys = new Map(); // client -> when it brought its recent new keys
     this.busy = new Set(); // keys with a report being compared right now
-    this.reports = 0;
+    this.recent = []; // when the reports of about the last hour were taken, oldest first
+  }
+
+  /** Reports taken in the hour before `now`. */
+  lastHour(now) {
+    while (this.recent.length && now - this.recent[0] >= HOUR) this.recent.shift();
+    return this.recent.length;
   }
 
   /** A report already in the log (when the terminal starts): `entry` as the log holds it. */
@@ -113,9 +130,18 @@ class Operators {
   }
 
   count(r, entry) {
-    this.reports += 1;
-    const f = this.byKey.get(r.key) || { key: r.key, first: entry.at, reports: 0, disagreed: 0 };
+    const at = Date.parse(entry.at);
+    if (!this.recent.length || at >= this.recent[this.recent.length - 1]) this.recent.push(at);
+    // A key that turns up on another chain starts over there.
+    const old = this.byKey.get(r.key);
+    const f = old && old.chain === r.genesis ? old : { key: r.key, first: entry.at, reports: 0, disagreed: 0, matched: 0, matchedFirst: null, listed: false };
     f.reports += 1;
+    // Matched our block, and said nothing differs: what puts a new key on the list.
+    if (entry.agrees === true && !r.disagrees) {
+      f.matched += 1;
+      if (f.matchedFirst === null) f.matchedFirst = at;
+      if (f.matched >= this.limits.listAfter && at - f.matchedFirst >= this.limits.listSpanMs) f.listed = true;
+    }
     f.last = entry.at;
     f.slot = r.slot;
     f.from = r.from;
@@ -149,9 +175,14 @@ class Operators {
     if (this.seen.has(signature)) throw new OperatorError("again", "That report was already sent.");
 
     const known = this.byKey.get(r.key);
+    // An operator that has just found a block that differs says so at once.
+    const news = Boolean(known && r.disagrees && known.disagrees === null);
+    // So many reports an hour from all keys together, so that new keys can't fill the log; a
+    // listed operator's news gets through anyway.
+    if (!(news && known.listed) && this.lastHour(now) >= this.limits.perHour) {
+      throw new OperatorError("hour", "This server has taken all the reports it takes in an hour. The next one will do.", { status: 429, retryIn: Math.ceil((this.recent[0] + HOUR - now) / 1000) });
+    }
     if (known) {
-      // An operator that has just found a block that differs says so at once.
-      const news = r.disagrees && known.disagrees === null;
       const wait = Date.parse(known.last) + this.limits.gapMs - now;
       if (wait > 0 && !news) throw new OperatorError("soon", "That key reported a moment ago.", { status: 429, retryIn: Math.ceil(wait / 1000) });
     } else {
@@ -195,29 +226,36 @@ class Operators {
     this.count(parseReport(entry.message), entry);
   }
 
-  isActive(f, now = this.now()) {
-    return f.chain === this.chain && now - Date.parse(f.last) < this.limits.activeMs;
+  /** On this chain's list: its reports have matched our blocks for long enough. */
+  isListed(f) {
+    return f.chain === this.chain && f.listed;
   }
 
-  /** The counts: operators that have ever reported on this chain, those running now, and
-   *  reports taken. */
+  isActive(f, now = this.now()) {
+    return this.isListed(f) && now - Date.parse(f.last) < this.limits.activeMs;
+  }
+
+  /** The counts: this chain's listed operators, those running now, and their reports. */
   info() {
     const now = this.now();
     let operators = 0;
     let active = 0;
+    let reports = 0;
     for (const f of this.byKey.values()) {
-      if (f.chain !== this.chain) continue;
+      if (!this.isListed(f)) continue;
       operators += 1;
+      reports += f.reports;
       if (this.isActive(f, now)) active += 1;
     }
-    return { operators, active, reports: this.reports };
+    return { operators, active, reports };
   }
 
-  /** What the page lists: this chain's operators, those running first, then the longest-running. */
+  /** What the page lists: this chain's listed operators, those running first, then the
+   *  longest-running. */
   list() {
     const now = this.now();
     const rows = [...this.byKey.values()]
-      .filter((f) => f.chain === this.chain)
+      .filter((f) => this.isListed(f))
       .map((f) => ({ key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, solana: f.solana, answers: f.answers, software: f.software }))
       .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(a.first) - Date.parse(b.first));
     const { operators, active, reports } = this.info();

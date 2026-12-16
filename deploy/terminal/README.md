@@ -542,7 +542,7 @@ Set `OPERATORS=1` on the service and anyone can run a copy of the chain that fol
 (`neuron-node follow --from https://neuronnetwork.dev`, see
 [rollup/README.md](../../rollup/README.md#following-a-chain)). An operator's node downloads the
 chain's files, runs every block again on their computer, and signs a report of the block it has
-reached every ten minutes. `https://neuronnetwork.dev/operators/` lists who has reported. It
+reached every ten minutes. `https://neuronnetwork.dev/operators/` lists the operators. It
 needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
 `/feed/operators/list` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
@@ -563,22 +563,28 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   block.
 - **What a report doesn't prove.** That the blocks were run again. A block's blockhash and
   state root are public as soon as the block is, so an operator that copied them would send the
-  same report. The page says so. A report that differs is the one that can't be copied from
-  here.
+  same report. The page says so. A report that differs can't be copied from here, but it can
+  be made up: a key can say a block differs when it doesn't, or send a block that isn't ours.
+  Nothing here can check either, so the page marks a result that differs as not confirmed.
 - **The log.** Every report is added to `/data/operators.jsonl`, beside `TERMINAL_STATE` (or
   the file `TERMINAL_OPERATORS` names), and counts only once it's written there. Anyone can
   read it at `https://neuronnetwork.dev/feed/operators`. An entry holds the key, the slot,
   `agrees`, the `message` and the `signature`, which is enough by itself to check that the key
   signed that report. Like the other logs, every entry carries `prev`, the sha256 of the entry
   before it.
-- **The list.** `GET /feed/operators/list` gives one row for each key: when it first and last
+- **The list.** A new key is listed once three of its reports have matched our blocks, the
+  first and last at least 15 minutes apart (about 20 minutes after an operator's node catches
+  up). Until then its reports are in the log and nowhere else, and they aren't in the counts.
+  `GET /feed/operators/list` gives one row for each listed key: when it first and last
   reported, the block it reached, how many blocks it has run again, `agrees`, the block it
   says differs, and the checkpoint on Solana it matched. An operator counts as reporting now if
   their last report is under 30 minutes old. The list holds 500 rows, the ones reporting now
   first.
 - **Limits.** One report per key every four minutes, except the first report of a block that
   differs. One address on the network may bring five new keys in 24 hours, and 5,000 keys are
-  remembered. A report is at most 4,096 characters. Each post also counts as five calls
+  remembered. All keys together get 1,200 reports an hour (a listed operator's first report of a
+  block that differs gets through anyway). A report is at most 4,096 characters, and the log
+  takes none once it reaches 1 GiB (`TERMINAL_OPERATORS_MAX_MB`). Each post also counts as five calls
   against the `/rpc` allowance. The limits are in `llm/operators.cjs`.
 - **What it costs us.** Each new operator downloads the model once (366 MB) and a snapshot
   (115 MB on the live chain on 2026-12-16), then every block the chain makes. The live chain writes roughly 13 GB of

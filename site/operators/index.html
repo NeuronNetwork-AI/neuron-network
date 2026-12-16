@@ -68,7 +68,8 @@
         <ul class="facts">
           <li>Every ten minutes an operator's node signs the block it has reached and what it got for it. Reports go into a public log. Anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature.</li>
           <li><b>Same as ours</b> means the block hash and state root in the report are the ones our server has for that block.</li>
-          <li>A node stops at the first block where it gets something else, and its next report names that block.</li>
+          <li>A new operator is listed once three of its reports have matched our blocks, at least 15 minutes apart. The log has every report from the first.</li>
+          <li>A node stops at the first block where it gets something else, and its next report names that block. The list shows that as <b>Says it differs</b>.</li>
           <li><b>Solana</b> is the newest checkpoint on Solana devnet that the node found to match its own copy.</li>
         </ul>
       </div>
@@ -76,6 +77,7 @@
         <h2>What it doesn't show</h2>
         <ul class="facts">
           <li>A signature shows which key sent a report. It can't show that the computer did the work. The values in a report are public, so an operator could copy them. We haven't built a check for that.</li>
+          <li>A key can also say a block differs when it doesn't. We can't check that from here, so a result that differs is marked <b>not confirmed</b>.</li>
           <li>Operators can't stop a block. They can only say it differs.</li>
           <li>Nothing is paid for running a node.</li>
         </ul>

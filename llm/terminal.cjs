@@ -231,6 +231,11 @@ const OPERATORS_LOG =
     : KEEP_CHAIN
       ? path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "operators.jsonl")
       : null);
+// The log of reports stops growing here: past it, reports are turned down (the chain goes on).
+// A report is about 800 bytes in the log: ten operators reporting every ten minutes add about
+// 33 MB a month. The hourly cap (operators.cjs) keeps a flood of new keys to about 23 MB a day,
+// or 130 MB with every report at its largest: a week at least before a flood fills the log.
+const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) * 1024 * 1024;
 
 function loadState() {
   if (!STATE_FILE) return null;
@@ -1356,6 +1361,7 @@ async function runChat() {
   }
   const followApi = operators && {
     take: async (body, client) => {
+      if (operatorsLog.bytes >= OPERATORS_LOG_MAX) throw new OperatorError("log", "This server's log of reports is full. Reports aren't taken for now.", { status: 503 });
       let entry;
       try {
         entry = await operators.take(body, client);

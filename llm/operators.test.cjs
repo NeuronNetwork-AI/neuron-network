@@ -43,6 +43,14 @@ async function send(operators, signed, client = "1.1.1.1") {
   return entry;
 }
 
+/** Three reports that match our blocks, ten minutes apart: what puts a new key on the list. */
+async function listed(operators, clock, kp, client = "1.1.1.1") {
+  for (let i = 0; i < 3; i++) {
+    if (i) clock.t += 10 * 60_000;
+    await send(operators, report(kp, clock, 4980 + i), client);
+  }
+}
+
 test("a report signed by neuron-node reads here as the same report", () => {
   // The pair rollup/node/src/follow.rs checks in its own test.
   const message = 'Neuron Network: an operator\'s report\n{"v":1,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"solana":1050,"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
@@ -85,46 +93,117 @@ test("a report from a chain with the model lane says what was done with the answ
   // Taken and listed, with what it said.
   const { operators, clock } = setup();
   const kp = Keypair.generate();
+  await listed(operators, clock, kp);
+  clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 4990, { v: 2, answers: { checked: true, from: 4500 } }));
   assert.deepStrictEqual(operators.list().list[0].answers, { checked: true, from: 4500 });
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000, { v: 2, answers: { checked: false } }));
   assert.deepStrictEqual(operators.list().list[0].answers, { checked: false, from: null });
   const other = Keypair.generate();
-  await send(operators, report(other, clock, 5000));
+  await listed(operators, clock, other, "2.2.2.2");
   assert.strictEqual(operators.list().list.find((f) => f.key === other.publicKey.toBase58()).answers, null);
 });
 
 test("a report is taken, compared with our block and listed", async () => {
   const { operators, clock } = setup();
   const kp = Keypair.generate();
-  const entry = await send(operators, report(kp, clock, 4990, { solana: 4950 }));
+  const entry = await send(operators, report(kp, clock, 4980, { solana: 4950 }));
   assert.strictEqual(entry.type, "report");
   assert.strictEqual(entry.key, kp.publicKey.toBase58());
   assert.strictEqual(entry.agrees, true);
-  assert.deepStrictEqual(operators.info(), { operators: 1, active: 1, reports: 1 });
+  // A new key isn't listed after one report, nor after two.
+  assert.deepStrictEqual(operators.info(), { operators: 0, active: 0, reports: 0 });
+  clock.t += 10 * 60_000;
+  await send(operators, report(kp, clock, 4985));
+  assert.strictEqual(operators.list().count, 0);
+  // The third that matches, twenty minutes after the first, lists it.
+  clock.t += 10 * 60_000;
+  await send(operators, report(kp, clock, 4990, { solana: 4950 }));
+  assert.deepStrictEqual(operators.info(), { operators: 1, active: 1, reports: 3 });
   const { count, list } = operators.list();
   assert.strictEqual(count, 1);
   assert.deepStrictEqual(
     { key: list[0].key, active: list[0].active, slot: list[0].slot, from: list[0].from, checked: list[0].checked, agrees: list[0].agrees, solana: list[0].solana, reports: list[0].reports },
-    { key: kp.publicKey.toBase58(), active: true, slot: 4990, from: 4000, checked: 990, agrees: true, solana: 4950, reports: 1 }
+    { key: kp.publicKey.toBase58(), active: true, slot: 4990, from: 4000, checked: 990, agrees: true, solana: 4950, reports: 3 }
   );
 
   // Ten minutes on it reports again; half an hour after its last report it isn't running.
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000));
-  assert.strictEqual(operators.list().list[0].reports, 2);
+  assert.strictEqual(operators.list().list[0].reports, 4);
   clock.t += 31 * 60_000;
-  assert.deepStrictEqual(operators.info(), { operators: 1, active: 0, reports: 2 });
+  assert.deepStrictEqual(operators.info(), { operators: 1, active: 0, reports: 4 });
   assert.strictEqual(operators.list().list[0].active, false);
+});
+
+test("a new key is listed only after its reports have matched our blocks for a while", async () => {
+  const { operators, clock } = setup();
+  const keyOf = (kp) => kp.publicKey.toBase58();
+  const row = (kp) => operators.list().list.find((f) => f.key === keyOf(kp));
+
+  // A key that says a block differs from its first report isn't listed: nothing here can check
+  // that, and anyone can send it. Nor is one whose block isn't ours, or one we can't compare.
+  const loud = Keypair.generate();
+  await send(operators, report(loud, clock, 4990, { disagrees: { slot: 4991, details: ["anything at all"] } }), "1.0.0.1");
+  const wrong = Keypair.generate();
+  await send(operators, report(wrong, clock, 4990, { stateRoot: "11".repeat(32) }), "1.0.0.2");
+  const old = Keypair.generate();
+  await send(operators, report(old, clock, 2500, { from: 2000 }), "1.0.0.3");
+  // Three that match, but sent as fast as the gap allows (eight minutes in all): not yet.
+  const quick = Keypair.generate();
+  for (let i = 0; i < 3; i++) {
+    if (i) clock.t += 4 * 60_000;
+    await send(operators, report(quick, clock, 4980 + i), "1.0.0.4");
+  }
+  assert.strictEqual(operators.list().count, 0);
+  // Its next matching report is past the fifteen minutes: listed.
+  clock.t += 8 * 60_000;
+  await send(operators, report(quick, clock, 4990), "1.0.0.4");
+  assert.ok(row(quick));
+
+  // Reports that differ don't count towards it.
+  const mixed = Keypair.generate();
+  await send(operators, report(mixed, clock, 4980), "1.0.0.5");
+  clock.t += 10 * 60_000;
+  await send(operators, report(mixed, clock, 4985, { blockhash: hashOf(1) }), "1.0.0.5");
+  clock.t += 10 * 60_000;
+  await send(operators, report(mixed, clock, 4990), "1.0.0.5");
+  assert.strictEqual(row(mixed), undefined);
+  clock.t += 10 * 60_000;
+  await send(operators, report(mixed, clock, 4995), "1.0.0.5");
+  assert.ok(row(mixed));
+  // Once listed, a key that says a block differs stays listed and shows what it said.
+  clock.t += 10 * 60_000;
+  await send(operators, report(mixed, clock, 4999, { disagrees: { slot: 5000, details: ["state_root: recorded aa, replayed bb"] } }), "1.0.0.5");
+  assert.deepStrictEqual([row(mixed).agrees, row(mixed).disagrees], [true, 5000]);
+  // The unlisted keys' reports are not in the counts (and `quick`, quiet for 50 minutes, isn't running).
+  assert.deepStrictEqual(operators.info(), { operators: 2, active: 1, reports: 9 });
+});
+
+test("reports from all keys together are capped by the hour", async () => {
+  const { operators, clock } = setup({ perHour: 4 });
+  const a = Keypair.generate();
+  await listed(operators, clock, a);
+  // Ten minutes on: three reports this hour from `a`, room for one more.
+  clock.t += 10 * 60_000;
+  await send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.1");
+  await assert.rejects(send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.2"), (e) => code("hour")(e) && e.status === 429 && e.retryIn > 0);
+  // A listed operator that has just found a block that differs still gets through.
+  await send(operators, report(a, clock, 4995, { disagrees: { slot: 4996, details: ["blockhash: recorded x, replayed y"] } }));
+  // An hour after the first reports, there's room again.
+  clock.t += 41 * 60_000;
+  await send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.3");
 });
 
 test("a block that isn't ours is kept as a report that differs, and one we no longer hold as unknown", async () => {
   const { operators, clock } = setup();
   const a = Keypair.generate();
+  await listed(operators, clock, a);
+  clock.t += 10 * 60_000;
   const differs = await send(operators, report(a, clock, 4990, { stateRoot: "11".repeat(32) }));
   assert.strictEqual(differs.agrees, false);
-  assert.strictEqual(operators.list().list[0].disagreed, 1);
+  assert.deepStrictEqual([operators.list().list[0].agrees, operators.list().list[0].disagreed], [false, 1]);
 
   const b = Keypair.generate();
   const old = await send(operators, report(b, clock, 2500, { from: 2000 }), "2.2.2.2");
@@ -132,6 +211,8 @@ test("a block that isn't ours is kept as a report that differs, and one we no lo
 
   // An operator that found a block that differs says which, and may say so at once.
   const c = Keypair.generate();
+  await listed(operators, clock, c, "3.3.3.3");
+  clock.t += 10 * 60_000;
   await send(operators, report(c, clock, 4990), "3.3.3.3");
   clock.t += 30_000;
   await assert.rejects(send(operators, report(c, clock, 4995), "3.3.3.3"), code("soon"));
@@ -188,7 +269,7 @@ test("what isn't a report, or isn't this chain's or this key's, is turned down",
   // The same report twice.
   await send(operators, good);
   await assert.rejects(operators.take(good), code("again"));
-  assert.strictEqual(operators.info().reports, 1);
+  assert.strictEqual(operators.byKey.get(kp.publicKey.toBase58()).reports, 1);
 });
 
 test("one place can't fill the list with new keys, and the list has an end", async () => {
@@ -202,7 +283,7 @@ test("one place can't fill the list with new keys, and the list has an end", asy
   // A day later the first place may bring more, were there room.
   clock.t += 24 * 3600_000 + 1;
   await assert.rejects(send(operators, report(Keypair.generate(), clock, 4990), "9.9.9.9"), code("full"));
-  assert.strictEqual(operators.info().operators, 5);
+  assert.strictEqual(operators.byKey.size, 5);
 });
 
 test("the log is enough to bring the list back, and each line checks by itself", async () => {
@@ -211,18 +292,22 @@ test("the log is enough to bring the list back, and each line checks by itself",
   const { operators, clock } = setup();
   const log = new Transcript(file, () => clock.t);
   const keys = [Keypair.generate(), Keypair.generate()];
-  for (const [i, kp] of keys.entries()) {
-    const entry = await operators.take(report(kp, clock, 4980 + i), `1.1.1.${i}`);
+  const logged = async (kp, slot, client) => {
+    const entry = await operators.take(report(kp, clock, slot), client);
     assert.ok(log.add(entry));
     operators.taken(entry);
+  };
+  // The first key reports three times, twenty minutes from first to last, and is listed; the
+  // second once, and isn't yet.
+  for (const [i, kp] of keys.entries()) await logged(kp, 4980 + i, `1.1.1.${i}`);
+  for (const slot of [4990, 5000]) {
+    clock.t += 10 * 60_000;
+    await logged(keys[0], slot, "1.1.1.0");
   }
-  clock.t += 10 * 60_000;
-  const entry = await operators.take(report(keys[0], clock, 5000), "1.1.1.0");
-  assert.ok(log.add(entry));
-  operators.taken(entry);
+  assert.deepStrictEqual(operators.list().list.map((f) => f.key), [keys[0].publicKey.toBase58()]);
 
   // Every entry names the one before it.
-  assert.strictEqual(check(file).entries, 3);
+  assert.strictEqual(check(file).entries, 4);
   // A terminal that starts with this log has the same list, and won't take a logged report again.
   const again = setup().operators;
   again.now = () => clock.t;
@@ -235,7 +320,7 @@ test("the log is enough to bring the list back, and each line checks by itself",
 
   // On a new chain the old chain's operators are off the list; their reports stay in the log.
   again.reset("FufvACgv838yuZbvuF3NtLRG4Wp8WZbSfQVL5XkJSnba");
-  assert.deepStrictEqual(again.info(), { operators: 0, active: 0, reports: 3 });
+  assert.deepStrictEqual(again.info(), { operators: 0, active: 0, reports: 0 });
   assert.strictEqual(again.list().list.length, 0);
   fs.rmSync(dir, { recursive: true });
 });
