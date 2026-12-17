@@ -99,6 +99,7 @@ npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1</code></p
         <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>operator-data</code>, about 2 GB at most.</li>
         <li>It makes a key of its own in that folder the first time. The key signs reports and nothing else, and holds no funds.</li>
         <li>Stop it with Ctrl-C. Started again, it carries on from where it was.</li>
+        <li>To update a node, stop it, run <code>git pull</code> in the <code>neuron-network</code> folder, and start it again with the command above. It builds the new version first, then carries on with the same copy and key.</li>
       </ul>
     </section>
   </main>
