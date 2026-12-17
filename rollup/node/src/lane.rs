@@ -58,6 +58,9 @@ pub const MAX_BATCH: usize = 16;
 /// Recent answers whose work trace is kept for `getAnswerTrace`.
 pub const TRACES_KEPT: usize = 1_024;
 
+/// How an answer ended, as the RPC names it.
+pub const ENDED_NAMES: [(u8, &str); 3] = [(ENDED_TURN, "turn"), (ENDED_FULL, "full"), (ENDED_LIMIT, "limit")];
+
 /// The fingerprint before the first pick of `request_slot`'s answer in `conversation`.
 pub fn fingerprint_start(conversation: &Pubkey, request_slot: Slot) -> [u8; 32] {
     let mut h = Sha256::new();

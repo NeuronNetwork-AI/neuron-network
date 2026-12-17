@@ -95,11 +95,24 @@ pub struct LaneConfig {
     /// node without the hardware: it then can't tell a wrong answer from a right one.
     #[serde(default)]
     pub trust_answers: bool,
+    /// For how many blocks an answer can still be proven (getAnswerProof), and so checked with
+    /// `neuron-node check-answer`. The block headers it takes are held for as long, however soon
+    /// `tx_history_slots` drops the transactions. Proofs don't outlast a restart, but for the
+    /// blocks after the snapshot it starts from.
+    #[serde(default = "default_lane_proof_slots")]
+    pub proof_slots: u64,
 }
 
 impl Default for LaneConfig {
     fn default() -> Self {
-        LaneConfig { gpu: false, cards: None, max_rows: default_lane_max_rows(), cache_mb: default_lane_cache_mb(), trust_answers: false }
+        LaneConfig {
+            gpu: false,
+            cards: None,
+            max_rows: default_lane_max_rows(),
+            cache_mb: default_lane_cache_mb(),
+            trust_answers: false,
+            proof_slots: default_lane_proof_slots(),
+        }
     }
 }
 
@@ -266,6 +279,20 @@ pub struct SettlementConfig {
     pub proof_snapshots: usize,
 }
 
+impl SettlementConfig {
+    /// For a node that only reads the chain's checkpoints.
+    pub fn reading(solana_rpc_url: &str, chain_id: u64) -> SettlementConfig {
+        SettlementConfig {
+            solana_rpc_url: solana_rpc_url.to_string(),
+            chain_id,
+            sequencer_keypair: PathBuf::new(),
+            every_blocks: 0,
+            headers: BTreeMap::new(),
+            proof_snapshots: 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BridgeConfig {
@@ -307,6 +334,9 @@ fn default_snapshots_keep() -> usize {
 }
 fn default_lane_max_rows() -> usize {
     256
+}
+fn default_lane_proof_slots() -> u64 {
+    crate::chain::PROOF_SLOTS
 }
 fn default_lane_cache_mb() -> usize {
     2_048

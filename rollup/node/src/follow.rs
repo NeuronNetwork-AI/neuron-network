@@ -418,7 +418,7 @@ impl Source {
 
     /// Download `path` to `dest` (through a `.part` file), spending `budget`. Returns the
     /// sha256 of what was written.
-    async fn download(&self, path: &str, dest: &Path, budget: &mut u64) -> Result<String> {
+    pub(crate) async fn download(&self, path: &str, dest: &Path, budget: &mut u64) -> Result<String> {
         let mut response = self.ok(path).await?;
         if response.content_length().is_some_and(|len| len > *budget) {
             bail!("{}{path} is {} MB, more than is left of the download limit", self.base, response.content_length().unwrap_or(0) / 1_000_000);
@@ -435,6 +435,26 @@ impl Source {
         drop(file);
         tokio::fs::rename(&part, dest).await.with_context(|| format!("moving {} into place", part.display()))?;
         Ok(hex::encode(sha.finalize()))
+    }
+
+    /// One JSON-RPC call to the node, at `/rpc`: a site that passes it on has it there, and a node
+    /// takes it at any path. Its answer may be `max` bytes.
+    pub(crate) async fn rpc(&self, method: &str, params: serde_json::Value, max: usize) -> Result<serde_json::Value> {
+        let mut request = self.http.post(format!("{}/rpc", self.base)).json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        let response = request.send().await.with_context(|| format!("asking {}/rpc", self.base))?;
+        let status = response.status();
+        let said = body(response, max).await.with_context(|| format!("{}/rpc", self.base))?;
+        let mut said: serde_json::Value = serde_json::from_slice(&said).map_err(|_| anyhow!("{}/rpc answered {status}, and not as a neuron-node's RPC does", self.base))?;
+        if let Some(message) = said.pointer("/error/message").and_then(|m| m.as_str()) {
+            bail!("{} answered {method} with: {}", self.base, message.chars().filter(|c| !c.is_control()).take(300).collect::<String>());
+        }
+        match said.get_mut("result") {
+            Some(result) if status.is_success() => Ok(result.take()),
+            _ => bail!("{}/rpc answered {status}, and not as a neuron-node's RPC does", self.base),
+        }
     }
 
     async fn blocks(&self, after: Slot, wait: Duration) -> Result<Blocks> {
@@ -489,7 +509,7 @@ async fn note(mut response: reqwest::Response) -> Vec<u8> {
 
 /// A path the genesis file may name: `programs/<name>` or `models/<name>`, nothing that
 /// leaves the data dir.
-fn safe_genesis_path(file: &str) -> bool {
+pub(crate) fn safe_genesis_path(file: &str) -> bool {
     let name = file.strip_prefix("programs/").or_else(|| file.strip_prefix("models/"));
     name.is_some_and(|n| !n.is_empty() && n != "." && n != ".." && n.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
 }
@@ -546,7 +566,7 @@ fn sha256_file(path: &Path) -> Option<String> {
 
 /// The genesis file the followed node has now: the one it started with, and the rule changes the
 /// chain has taken on since.
-async fn their_genesis(source: &Source) -> Result<Genesis> {
+pub(crate) async fn their_genesis(source: &Source) -> Result<Genesis> {
     serde_json::from_slice(&source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?).context("the followed node's genesis file doesn't read as one")
 }
 
@@ -780,14 +800,7 @@ impl Follower {
 
         let solana = match &options.solana {
             Some(solana) => match solana.chain_id.or(info.settlement.map(|s| s.chain_id)) {
-                Some(chain_id) => Some(Settlement::new(&SettlementConfig {
-                    solana_rpc_url: solana.rpc_url.clone(),
-                    chain_id,
-                    sequencer_keypair: PathBuf::new(),
-                    every_blocks: info.settlement.map_or(0, |s| s.every_blocks),
-                    headers: BTreeMap::new(),
-                    proof_snapshots: 0,
-                })),
+                Some(chain_id) => Some(Settlement::new(&SettlementConfig::reading(&solana.rpc_url, chain_id))),
                 None => {
                     info!("{} doesn't post checkpoints to Solana: there is nothing there to compare with", source.base());
                     None

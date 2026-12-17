@@ -119,7 +119,7 @@ cargo run --release --manifest-path llm/Cargo.toml -p neuron-llm-engine --exampl
 /usr/bin/time -l llm/target/release/examples/reread check FILE.nllm answer.txt    # time and memory, a layer at a time
 ```
 
-No node uses it yet. What it is for is in [docs/checking-answers.md](../../docs/checking-answers.md).
+`neuron-node check-answer` uses it to check one answer of a chain ([rollup/README.md](../../rollup/README.md#checking-one-answer)). Nodes that follow a chain don't yet: they write every answer again. The plan is in [docs/checking-answers.md](../../docs/checking-answers.md).
 
 ## On a graphics card
 

@@ -107,8 +107,16 @@ pub fn post_checkpoint_ix(
     }
 }
 
-/// The fields of the on-chain `RollupState` the poster uses, at fixed offsets
-/// (8..233). Later fields are appended, so the account may be longer.
+/// A checkpoint posted on Solana: a block's hash and state root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Posted {
+    pub slot: u64,
+    pub blockhash: [u8; 32],
+    pub state_root: [u8; 32],
+}
+
+/// The fields of the on-chain `RollupState` the node uses, at fixed offsets (8..233, then the
+/// recent checkpoints). Later fields are appended, so the account may be longer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RollupState {
     pub admin: Pubkey,
@@ -122,7 +130,14 @@ pub struct RollupState {
     pub chain: [u8; 32],
     pub last_posted_at: i64,
     pub paused: bool,
+    /// The last few checkpoints that stand (the program keeps `RECENT`), by slot.
+    pub recent: Vec<Posted>,
 }
+
+/// Checkpoints in the program's recent list, and the bytes each takes there: slot, blockhash,
+/// state root, when it was posted (0: an empty place) and whether it was invalidated.
+const RECENT: usize = 8;
+const RECENT_LEN: usize = 81;
 
 impl RollupState {
     pub const MIN_LEN: usize = 233;
@@ -136,6 +151,12 @@ impl RollupState {
         }
         let b32 = |r: std::ops::Range<usize>| -> [u8; 32] { data[r].try_into().unwrap() };
         let u64_at = |o: usize| u64::from_le_bytes(data[o..o + 8].try_into().unwrap());
+        let mut recent: Vec<Posted> = (0..RECENT)
+            .map(|i| 233 + i * RECENT_LEN)
+            .filter(|at| data.len() >= at + RECENT_LEN && u64_at(at + 72) != 0 && data[at + 80] == 0)
+            .map(|at| Posted { slot: u64_at(at), blockhash: b32(at + 8..at + 40), state_root: b32(at + 40..at + 72) })
+            .collect();
+        recent.sort_by_key(|c| c.slot);
         Ok(RollupState {
             admin: Pubkey::new_from_array(b32(8..40)),
             sequencer: Pubkey::new_from_array(b32(40..72)),
@@ -148,6 +169,7 @@ impl RollupState {
             chain: b32(192..224),
             last_posted_at: u64_at(224) as i64,
             paused: data[232] != 0,
+            recent,
         })
     }
 }
@@ -501,7 +523,7 @@ mod tests {
 
     #[test]
     fn parses_rollup_state_at_the_documented_offsets() {
-        let mut data = vec![0u8; 8 + 233 + 8 * 80];
+        let mut data = vec![0u8; 233 + 8 * 81 + 41];
         data[..8].copy_from_slice(&account_discriminator("RollupState"));
         data[8..40].fill(1);
         data[40..72].fill(2);
@@ -514,6 +536,15 @@ mod tests {
         data[192..224].fill(6);
         data[224..232].copy_from_slice(&1_790_000_000i64.to_le_bytes());
         data[232] = 1;
+        // Three in the recent list, as a ring leaves them: the newest first, and one invalidated.
+        for (i, (slot, tag, invalidated)) in [(120u64, 4u8, 0u8), (100, 7, 1), (110, 8, 0)].into_iter().enumerate() {
+            let at = 233 + 81 * i;
+            data[at..at + 8].copy_from_slice(&slot.to_le_bytes());
+            data[at + 8..at + 40].fill(tag);
+            data[at + 40..at + 72].fill(tag + 1);
+            data[at + 72..at + 80].copy_from_slice(&1_790_000_000i64.to_le_bytes());
+            data[at + 80] = invalidated;
+        }
         let s = RollupState::parse(&data).unwrap();
         assert_eq!(s.admin, Pubkey::new_from_array([1; 32]));
         assert_eq!(s.sequencer, Pubkey::new_from_array([2; 32]));
@@ -526,6 +557,8 @@ mod tests {
         assert_eq!(s.chain, [6; 32]);
         assert_eq!(s.last_posted_at, 1_790_000_000);
         assert!(s.paused);
+        let posted = |slot, tag| Posted { slot, blockhash: [tag; 32], state_root: [tag + 1; 32] };
+        assert_eq!(s.recent, [posted(110, 8), posted(120, 4)], "those that stand, by slot");
 
         data[0] ^= 1;
         assert!(RollupState::parse(&data).is_err());

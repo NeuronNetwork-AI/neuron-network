@@ -5,7 +5,8 @@
 //! Memory: block headers (144 bytes each, for getBlockTime, getBlocks and the settlement
 //! poster), landed transactions and the address index over them (getSignaturesForAddress:
 //! 16 bytes per account key of each landed transaction) are kept for `tx_history_slots`
-//! (all of them by default); statuses of rejected transactions for 150 slots.
+//! (all of them by default); statuses of rejected transactions for 150 slots. Where the model
+//! lane's answers are proven from (`answer_proof`), headers are kept for `proof_slots`.
 //!
 //! A chain can also start from a snapshot (`Chain::restore`) instead of genesis; its recent
 //! history then comes back from the block log (`index_history`), without re-executing.
@@ -16,6 +17,7 @@ use {
         config::GenesisConfig,
         lane::{check_answers, Answers, Runner},
         models::{self, ModelFile, ModelNeeded},
+        proof::{AnswerProof, Asked, AskedBefore},
         snapshot::Snapshot,
         store::{for_each_block_after, BlockRecord},
         util::parse_hex32,
@@ -45,6 +47,10 @@ use {
 /// A rejected transaction's status is reported for this many slots (after that its
 /// blockhash has expired, so it can't land and nobody is waiting on it).
 pub const REJECTED_RETENTION_SLOTS: u64 = MAX_RECENT_BLOCKHASHES as u64;
+/// For how many slots a chain with the model lane can prove an answer, unless
+/// [`Chain::set_proof_slots`] says otherwise: a day of 400 ms blocks. That takes their headers,
+/// 31 MB, and up to 64 MB of questions (`AskedBefore`).
+pub const PROOF_SLOTS: u64 = 216_000;
 /// At most this many rejected statuses are kept, however recent.
 pub const MAX_REJECTED: usize = 100_000;
 
@@ -127,7 +133,8 @@ pub struct Chain {
     data_dir: PathBuf,
     genesis_header: Header,
     /// Every slot's header from `headers_start` to the tip, in order (pruned with
-    /// `tx_history_slots`, and after a restore only as far back as the log allowed).
+    /// `tx_history_slots`, except those an answer in `asked` is proven with, and after a
+    /// restore only as far back as the log allowed).
     headers: VecDeque<Header>,
     headers_start: Slot,
     /// Each genesis account's state-root leaf: a snapshot holds only accounts that differ.
@@ -150,8 +157,13 @@ pub struct Chain {
     /// Oldest first.
     proof_snapshots: VecDeque<Arc<ProofSnapshot>>,
     /// The model lane's work by slot, oldest first (slots without any have no entry). Pruned
-    /// with `landed_by_slot`.
+    /// with `headers`.
     lane_by_slot: VecDeque<(Slot, Arc<LaneWork>)>,
+    /// The questions those answers are to, proven in the state before each block: those of the
+    /// blocks run since the chain was opened, for `proof_slots` (or `tx_history_slots`, when
+    /// that is longer), and at most so many bytes of them.
+    asked: AskedBefore,
+    proof_slots: u64,
     /// On a chain with the model lane: what replaying a block does with its recorded answers.
     answers: Option<Answers>,
     /// Answers run again by this chain since it was opened, and the positions they read and wrote.
@@ -223,6 +235,8 @@ impl Chain {
             proof_options: None,
             proof_snapshots: VecDeque::new(),
             lane_by_slot: VecDeque::new(),
+            asked: AskedBefore::default(),
+            proof_slots: PROOF_SLOTS,
             answers,
             answers_run: AnswersRun::default(),
         })
@@ -359,6 +373,12 @@ impl Chain {
         self.prune_landed();
     }
 
+    /// Keep what proves an answer (`answer_proof`) for this many slots, `PROOF_SLOTS` unless set.
+    pub fn set_proof_slots(&mut self, slots: u64) {
+        self.proof_slots = slots;
+        self.prune_landed();
+    }
+
     pub fn slot(&self) -> Slot {
         self.rollup.slot()
     }
@@ -373,6 +393,12 @@ impl Chain {
             return Some(&self.genesis_header);
         }
         self.headers.get(slot.checked_sub(self.headers_start)? as usize)
+    }
+
+    /// The oldest block whose header is still held. That can be well before
+    /// `first_available_slot`, when an answer is still proven from there.
+    pub fn first_header_slot(&self) -> Slot {
+        self.headers_start.max(1)
     }
 
     pub fn tip(&self) -> &Header {
@@ -496,10 +522,26 @@ impl Chain {
     /// `produce`, with the model lane's work after the transactions: what of it applies is in
     /// the block, and the rest is returned with the reason.
     pub fn produce_with_lane(&mut self, txs: Vec<Transaction>, unix_timestamp: i64, work: LaneWork) -> (Block, BlockRecord, Vec<Refused>) {
+        // What an answer's question was has to be proven before the answer is in.
+        let asked = (!work.answers.is_empty()).then(|| Asked::before(&self.rollup, &work));
         let (block, refused) = self.rollup.produce_block_with_lane(txs.clone(), unix_timestamp, work);
         let record = BlockRecord::new(&block, &txs);
+        if let Some(asked) = asked.filter(|_| !block.lane.answers.is_empty()) {
+            self.asked.push(block.slot, asked);
+        }
         self.index(&block, txs);
         (block, record, refused)
+    }
+
+    /// The proof of an answer of `conversation`'s: the one in the block at `slot`, or to the
+    /// question in that block, or the newest. `None` when no held block has it, and the slot of its
+    /// block as the error when one does and its proof isn't kept.
+    pub fn answer_proof(&self, conversation: &Pubkey, slot: Option<Slot>) -> Result<Option<AnswerProof>, Slot> {
+        let wanted = |at: Slot, work: &LaneWork| {
+            work.answers.iter().any(|a| a.conversation == *conversation && slot.is_none_or(|s| s == at || s == a.request_slot))
+        };
+        let Some((at, work)) = self.lane_by_slot.iter().rev().find(|(at, work)| wanted(*at, work)) else { return Ok(None) };
+        self.asked.get(*at).and_then(|asked| asked.proof(*at, work, conversation)).map(Some).ok_or(*at)
     }
 
     fn index(&mut self, block: &Block, txs: Vec<Transaction>) {
@@ -667,12 +709,16 @@ impl Chain {
     fn prune_landed(&mut self) {
         let Some(keep) = self.tx_history_slots else { return };
         let oldest = self.slot().saturating_sub(keep);
-        // Headers go with their blocks' transactions (genesis is kept apart, always).
-        while self.headers.len() > 1 && self.headers_start < oldest {
+        // An answer can be proven for longer than its block is held. That takes every header
+        // from the block before the answer's on.
+        self.asked.drop_to(self.slot().saturating_sub(keep.max(self.proof_slots)));
+        let proven = self.asked.oldest().map_or(oldest, |slot| oldest.min(slot - 1));
+        // Otherwise headers go with their blocks' transactions (genesis is kept apart, always).
+        while self.headers.len() > 1 && self.headers_start < proven {
             self.headers.pop_front();
             self.headers_start += 1;
         }
-        while self.lane_by_slot.front().is_some_and(|(slot, _)| *slot < oldest) {
+        while self.lane_by_slot.front().is_some_and(|(slot, _)| *slot < proven) {
             self.lane_by_slot.pop_front();
         }
         while let Some((slot, _)) = self.landed_by_slot.front() {

@@ -444,6 +444,16 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// A block's hash (slot 0 has its own, `genesis_blockhash`). `lane_root`: on a chain with the model
+/// lane at that slot, the root of the block's lane work, zeros when it has none.
+pub fn block_hash(parent: &Hash, slot: Slot, unix_timestamp: UnixTimestamp, state_root: &[u8; 32], transactions_root: &[u8; 32], lane_root: Option<&[u8; 32]>) -> Hash {
+    let (slot, time) = (slot.to_le_bytes(), unix_timestamp.to_le_bytes());
+    Hash::new_from_array(match lane_root {
+        None => sha256(&[b"neuron-block-v2", parent.as_ref(), &slot, &time, state_root, transactions_root]),
+        Some(lane_root) => sha256(&[b"neuron-block-v3", parent.as_ref(), &slot, &time, state_root, transactions_root, lane_root]),
+    })
+}
+
 /// Slot 0's blockhash: commits to the genesis time and the whole genesis state.
 fn genesis_blockhash(genesis_time: UnixTimestamp, state_root: &[u8; 32]) -> Hash {
     Hash::new_from_array(sha256(&[b"neuron-genesis-v2", &genesis_time.to_le_bytes(), state_root]))
@@ -1196,25 +1206,8 @@ impl Rollup {
         self.timings.state_root = started.elapsed();
         let transactions_root = transactions_root(&transactions);
         let lane_root = lane::lane_root(&lane);
-        self.blockhash = Hash::new_from_array(match self.model_lane_active_at(self.slot) {
-            false => sha256(&[
-                b"neuron-block-v2",
-                parent_blockhash.as_ref(),
-                &self.slot.to_le_bytes(),
-                &self.unix_timestamp.to_le_bytes(),
-                &self.state_root,
-                &transactions_root,
-            ]),
-            true => sha256(&[
-                b"neuron-block-v3",
-                parent_blockhash.as_ref(),
-                &self.slot.to_le_bytes(),
-                &self.unix_timestamp.to_le_bytes(),
-                &self.state_root,
-                &transactions_root,
-                &lane_root,
-            ]),
-        });
+        let lane_root_in_hash = self.model_lane_active_at(self.slot).then_some(&lane_root);
+        self.blockhash = block_hash(&parent_blockhash, self.slot, self.unix_timestamp, &self.state_root, &transactions_root, lane_root_in_hash);
         self.recent_blockhashes.push_back(self.blockhash);
         while self.recent_blockhashes.len() > MAX_RECENT_BLOCKHASHES {
             if let Some(expired) = self.recent_blockhashes.pop_front() {
@@ -1462,5 +1455,19 @@ fn rejected(accounts: &impl AccountStore, signature: Signature, keys: &[Pubkey],
         post_balances: balances,
         return_data: None,
         inner_instructions: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Worked out by hand (Python's hashlib): every block there is was hashed this way, and
+    /// anyone checking one from outside has to come to the same.
+    #[test]
+    fn a_blocks_hash_is_made_as_it_always_was() {
+        let hash = |lane_root| block_hash(&Hash::new_from_array([1; 32]), 7, 1_790_000_000, &[2; 32], &[3; 32], lane_root);
+        assert_eq!(hex::encode(hash(None)), "c9eebfa47cd9d181fac27500a4de9a6132aada86affab39e6d585fc1ffc4dc70");
+        assert_eq!(hex::encode(hash(Some(&[4; 32]))), "165af560a8ad36a3f9c82abde3562359785153bfd37004ae06b6e328838354eb");
     }
 }

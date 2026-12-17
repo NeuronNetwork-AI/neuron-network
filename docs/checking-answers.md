@@ -1,6 +1,6 @@
 # Checking answers without a rig (design draft)
 
-Status: draft, written 2026-12-17. Step 1, the one-pass check in the engine, is built ([llm/engine](../llm/engine/README.md#checking-an-answer-in-one-pass)). Nothing else here is. The timings marked "measured" are from one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
+Status: draft, written 2026-12-17. Steps 1 and 2 are built: the one-pass check in the engine ([llm/engine](../llm/engine/README.md#checking-an-answer-in-one-pass)) and the `check-answer` command ([rollup](../rollup/README.md#checking-one-answer)). They have run on local chains only. The rest is a plan. The timings marked "measured" are from one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
 
 ## In plain words
 
@@ -53,21 +53,33 @@ For a 32 billion parameter model, about eight times the work, the same laptop sh
 
 ## 1. Check one answer
 
+Built on 2026-12-17.
+
 ```
-neuron-node check-answer --from https://neuronnetwork.dev/rpc <conversation> <request slot>
+neuron-node check-answer --from https://neuronnetwork.dev <conversation> [<slot>]
 ```
 
-It downloads the model once and checks it against the hash the chain records, fetches the conversation, runs the pass, and says whether the model writes that answer. No copy of the chain is needed.
+That address will work once the live chain has the model lane. Until then it runs against a local chain.
 
-To be worth something, it also has to show that this is the answer the chain recorded, and not just one our server sent. A new RPC call, `getAnswerProof(conversation, request_slot)`, returns:
+It fetches the model once, reads the answer through it, and says whether the model writes that answer. No copy of the chain is needed. To be worth something, it also has to show that this is the answer the chain recorded, and not just one our server sent. So it checks a line of hashes that ends on Solana:
 
-- the answer, and its path to the block's `laneRoot`;
-- the block headers from there to the next checkpoint on Solana, 150 at most, about 21 KB;
-- the conversation's account, with its path to the state root of that checkpoint.
+| What | How it is shown |
+|---|---|
+| The answer is in block B | Its path to the block's `laneRoot` |
+| What was asked, of which model, with which sampling | The conversation's account as it waited, with its path to the state root of block B − 1 |
+| Which file is the model | Its fingerprint, in the model's account in that same state. A model added later has an address made from its file's hash |
+| Block B is part of the chain on Solana | The headers from B − 1 to the next checkpoint, each naming the one before by its hash. The checkpoint is read from Solana itself |
 
-The checker follows the hashes from the answer to the checkpoint and reads the checkpoint from Solana itself. The sampling state before the answer comes from the answer before it, or from the conversation's Open.
+The conversation has to be shown from before the answer. Once the answer is in, the account no longer says how long the answer could be, or where the sampling stood when it began. So a node makes this proof as it makes the block, and keeps it.
 
-Proofs of accounts are kept only for recent checkpoints today, so an old answer may need a longer history kept, or the blocks themselves.
+Measured with Qwen3-4B on the laptop, on a local chain: 26 seconds the first time, with fetching the 4 GB file from a node on the same laptop, and just under 4 seconds after that. About 1.5 seconds of those go on hashing the file, which is done every time.
+
+What limits it:
+
+- **A day.** A node keeps these proofs for 216,000 blocks, about a day (`[lane] proof_slots`). After a restart it has only those of the blocks it ran again. Someone who wants to check an answer later has to keep the proof, and the command can't save one yet.
+- **Old answers cost headers.** Solana lists a chain's newest eight checkpoints, so the headers have to reach one of those. That is about 3 MB for an answer an hour old and 75 MB for one a day old.
+- **A new answer waits for its checkpoint.** At one every 150 blocks that is up to a minute. Until then the check says the answer is right and that nothing on Solana shows the chain recorded it.
+- **Which chain.** Anyone can register a chain on our settlement program. `--chain-id` says which one is meant.
 
 ## 2. Nodes that check what they can
 
@@ -151,11 +163,11 @@ A dispute settled by a program on Solana would need the same commitments, taken 
 Each needs its own go.
 
 1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught. Built on 2026-12-17.
-2. **`check-answer`** and `getAnswerProof`.
+2. **`check-answer`**, with `getAnswerProof` and `getBlockHeaders`. Built on 2026-12-17.
 3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page.
 4. **The second look,** on a node with several cards.
 
-Steps 1 to 3 don't need a graphics card, and can be tested on a local chain with the models already converted.
+Step 3 doesn't need a graphics card, and can be tested on a local chain with the models already converted.
 
 ## Decisions for you
 

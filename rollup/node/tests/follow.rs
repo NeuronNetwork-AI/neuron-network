@@ -22,11 +22,9 @@ use {
         },
         node::{RpcOptions, SubmitError},
         restore_data_dir,
-        server::{self, Listeners},
         settlement::{account_discriminator, RollupState},
         store::BlockRecord,
         sync::{Info, TIP_HEADER},
-        util::b64,
         Node, NodeOptions,
     },
     serde_json::{json, Value},
@@ -55,20 +53,6 @@ async fn producer(name: &str, f: impl FnOnce(&mut NodeOptions)) -> (PathBuf, Arc
     let node = Arc::new(Node::open(options, Some(&genesis_config(&dir)), Some(faucet())).unwrap());
     let addr = serve(node.clone()).await;
     (dir, node, addr)
-}
-
-async fn serve(node: Arc<Node>) -> SocketAddr {
-    let mut listeners = None;
-    for _ in 0..20 {
-        if let Ok(l) = Listeners::bind("127.0.0.1:0".parse().unwrap()).await {
-            listeners = Some(l);
-            break;
-        }
-    }
-    let listeners = listeners.expect("bind RPC ports");
-    let addr = listeners.http.local_addr().unwrap();
-    tokio::spawn(server::serve(node, listeners, std::future::pending()));
-    addr
 }
 
 /// `n` more blocks, each with a transfer from alice.
@@ -633,22 +617,6 @@ fn rollup_state(genesis: [u8; 32], slot: u64, blockhash: [u8; 32], root: [u8; 32
     data[120..152].copy_from_slice(&blockhash);
     data[152..184].copy_from_slice(&root);
     data
-}
-
-/// A stand-in for Solana's RPC: every call is answered with `account`, as `getAccountInfo` would.
-async fn fake_solana(account: Arc<Mutex<Vec<u8>>>) -> SocketAddr {
-    async fn rpc(State(account): State<Arc<Mutex<Vec<u8>>>>, Json(call): Json<Value>) -> Json<Value> {
-        let data = account.lock().unwrap().clone();
-        Json(json!({"jsonrpc": "2.0", "id": call["id"], "result": {"context": {"slot": 1}, "value": {
-            "data": [b64(&data), "base64"], "executable": false, "lamports": 1_000_000_000u64,
-            "owner": "11111111111111111111111111111111", "rentEpoch": 0, "space": data.len()
-        }}}))
-    }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let app = Router::new().route("/", post(rpc)).with_state(account);
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    addr
 }
 
 #[tokio::test(flavor = "multi_thread")]

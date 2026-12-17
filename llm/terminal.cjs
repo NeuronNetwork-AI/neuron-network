@@ -291,6 +291,8 @@ const READ_METHODS = new Set([
   "getTransaction", "getTransactionCount", "getVersion",
   // The model lane's conversations, decoded (a chain without the lane answers with an error).
   "getConversation",
+  // What `neuron-node check-answer` reads to check one answer (docs/checking-answers.md).
+  "getAnswerProof", "getBlockHeaders",
 ]);
 const RPC_MAX_BODY = 64 * 1024;
 const RPC_MAX_BATCH = 25;

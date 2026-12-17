@@ -314,6 +314,7 @@ impl Node {
         let log = BlockLog::open(&data_dir, replayed.valid_len, replayed.active_first, replayed.active_last)?;
         let last_snapshot = snapshot::list(&data_dir)?.last().map_or(0, |(slot, _)| *slot);
         let mut chain = replayed.chain;
+        chain.set_proof_slots(options.lane.proof_slots);
         // An upgrade asked for that this chain doesn't have yet starts with its next block.
         // The block log is settled by now (an incomplete last record is gone), so the tip is
         // the tip, and nothing is waiting to go into a block.

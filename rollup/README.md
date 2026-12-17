@@ -58,6 +58,7 @@ npm run rollup:node                             # node/dev.toml: RPC http://127.
 neuron-node --config node/dev.toml [--data-dir D] [--rpc-addr A] [--block-time-ms N] [--no-settlement]
 neuron-node replay --data-dir D                 # re-execute from genesis, exit 1 on the first mismatch
 neuron-node follow --from URL --data-dir D      # follow another node: run its blocks again, make none (below)
+neuron-node check-answer --from URL <conversation> [<slot>]   # check one answer, without a copy of the chain (below)
 neuron-node info --config C                     # genesis blockhash + state root (hex, base58)
 neuron-node init-settlement --config C --admin <upgrade-authority keypair>
 ```
@@ -272,6 +273,7 @@ write_price = 1000   # lamports per word its answer writes
 gpu = false          # a neuron-node built with --features gpu
 # cards = "all"      # several cards (below); unset, gpu = true uses the first one
 cache_mb = 2048      # conversations' working memory kept between turns
+proof_slots = 216000 # how many blocks back an answer can still be proven ("Checking one answer" below)
 trust_answers = false
 ```
 
@@ -287,7 +289,33 @@ trust_answers = false
 - A card that fails hands its batch to another, and the node doesn't use it again until it restarts. With none left, requests wait until they expire and are refunded.
 - It was tested on one laptop, with its card opened twice beside the processor. How much faster several real cards are hasn't been measured.
 
-**RPC.** `getConversation(address)` (the words, and their text once the node has read the model), `getLaneQueue` (requests waiting, in order), `getAnswerTrace(conversation, requestSlot)` (every pick's fingerprint, for recent answers), `getLaneModels` (the models, live and announced), and getBlock's `neuron` field gains `laneRoot`, `added`, `answers` and `expired`. Over the WebSocket, `laneSubscribe(conversation)` sends each word as the engine writes it (`onChain: false`), then the answer with the block it landed in. `cargo run --release --example lane_ask` asks a question this way and times it.
+**RPC.** `getConversation(address)` (the words, and their text once the node has read the model), `getLaneQueue` (requests waiting, in order), `getAnswerTrace(conversation, requestSlot)` (every pick's fingerprint, for recent answers), `getAnswerProof(conversation, {slot?})` and `getBlockHeaders(slot, {limit?})` (what shows an answer is the chain's, see "Checking one answer"), `getLaneModels` (the models, live and announced), and getBlock's `neuron` field gains `laneRoot`, `added`, `answers` and `expired`. Over the WebSocket, `laneSubscribe(conversation)` sends each word as the engine writes it (`onChain: false`), then the answer with the block it landed in. `cargo run --release --example lane_ask` asks a question this way and times it.
+
+### Checking one answer
+
+```bash
+neuron-node check-answer --from http://127.0.0.1:8999 <conversation> [<slot>]
+```
+
+This checks one recorded answer completely, with no copy of the chain and no graphics card. `--from` is any node of the chain, or a site that passes `/rpc` and `/sync` on to one. `<slot>` is the block of the answer or of its question, and without it the conversation's newest answer is checked. The node isn't believed. What it gives has to show four things:
+
+- **The chain recorded this answer to this question.** `getAnswerProof` gives the answer with its path to its block's `laneRoot`, and the conversation as it waited, with its path to the `stateRoot` of the block before. The conversation says what was asked, of which model, and where the sampling stood.
+- **The chain is the one on Solana.** `getBlockHeaders` gives the headers from there to the first checkpoint after the answer that Solana still lists (the newest eight). Each header names the one before by its hash. The checkpoint is read from Solana itself (`--solana-rpc`, devnet by default). Give `--chain-id` to say which chain you mean. Without it the node's word is taken for that, and anyone can register a chain of their own.
+- **The file is the model that was asked.** It is fetched from the node the first time and kept in `~/.cache/neuron/models` (`--models-dir`, `--max-download-mb`), or `--model` names one that is here. Before any of it is run it has to have the fingerprint in the model's account, which is proven in the same state as the conversation. A model added later needs no proof, because its address is made from its file's hash.
+- **The model writes this answer.** The text goes through the model once, a layer at a time from the file ([how](../llm/engine/README.md#checking-an-answer-in-one-pass)). Every word has to be the one the model picks, with the recorded ending, sampling state and work fingerprint.
+
+It prints the question, the answer, what they were tied to, and `RIGHT`, or `WRONG` with the first difference. It exits with
+
+| Code | When |
+|---|---|
+| 0 | The answer is right. With `--no-solana`, that the chain recorded it is the node's word |
+| 1 | The answer is wrong, or what the node gave doesn't hold together |
+| 2 | It couldn't be checked: no such answer, no connection, another model's file |
+| 3 | The answer is right, and Solana has no checkpoint after it yet |
+
+Measured on a laptop (Apple M4 Pro) with Qwen3-4B on a local chain and checkpoints on a local Solana validator. The first check took 26 seconds with fetching the 4 GB file from a node on the same laptop. With the file kept, conversations of 143 and 241 words took just under 4 seconds each, hashing the whole file included, with 0.55 GB of the checker's own memory. When the laptop was short of memory beside the node, it took 6 to 18 seconds. A model has to be read from the disk once for the hash, so a slow disk makes it slower.
+
+A node keeps what proves an answer for `proof_slots` blocks, a day unless set otherwise, and at most 64 MB of questions. The oldest go first. After a restart it can prove only the answers in blocks after the snapshot it started from. A proof in a conversation with room for 2,048 words is about 17 KB of JSON. A header is about 350 bytes, so an answer an hour old takes about 3 MB of headers, and one a day old about 75 MB.
 
 ### Starting the lane on a running chain
 
@@ -371,6 +399,7 @@ With Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor (the sam
   - The local explorer's origins from `node/dev.toml`: CORS preflight and response headers, the WebSocket origin check, and other origins refused (`private_rpc.rs`).
   - Following (`node/tests/follow.rs`): a following node started from a snapshot, and one started from the first block, end on the producer's blockhash and state root, and their data dirs pass `replay`; a changed state root, a dropped transaction and a changed fee each stop the node at that block; a following node that was away past the pruned blocks is told so; the `/sync` routes give only the files the genesis names, keep to their limits and need the RPC token; a report reaches a collector with a signature that checks, and a node that collects none is noticed; a checkpoint is compared with the block here, and a chain id registered on Solana for another chain stops the node; a `/sync` bigger than a neuron-node sends, and blocks that unzip to 100 MiB, are refused with nothing applied. On a chain with the model lane: a following node runs each answer again and its report says so from the first block; one that trusts answers reaches the same block, runs none and says so; started again running them, it counts from where it was, across restarts; a changed word and a changed fingerprint each stop it at the answer's block, and its report names the answer.
   - The model lane (`node/tests/lane.rs`, with stories260K): answers equal the one-step path's for a first turn, a second turn that carries on the kept session and a sampled conversation; fees and balances; the RPC methods and `laneSubscribe`; a restart finds waiting requests; a stalled request expires refunded; a snapshot keeps the tip's lane root; replay runs every answer again and catches a changed word or fingerprint, which a node that trusts answers catches only by the block hash; a follower stops at a changed answer (`node/tests/follow.rs`). The lane program and answers in blocks on their own: `sequencer/tests/lane.rs`.
+  - Checking one answer (`node/tests/check_answer.rs`, with stories260K, and stories15M for a model in several accounts): right answers are found right, by their own block and by their question's, and tied to the checkpoint they lead to; a producer that records a changed word, a shorter answer, another sampling state or another fingerprint is found wrong, though every hash in its chain is right; a node that changes any part of a proof or a header, leaves a header out, or gives another answer's proof, another conversation's or another file for the model is caught; a checkpoint of another chain, none yet, and a chain nobody registered; proofs outlast their blocks' transactions and come back for the blocks run again after a restart. Twenty-three deliberate bugs put into the proofs and the check were all caught.
   - Changing a running chain (`node/tests/upgrade.rs`, with stories260K): a chain made without the lane takes it on from a set slot with its genesis and earlier blocks unchanged, across restarts; a slot that has been, and a block too small for a model's context, are refused with the genesis file untouched; a model is announced, waits for its file, ignores a wrong one, goes live and answers as its own weights do; replay, a snapshot and a restart carry both, and a missing file is named; an announcement is taken back; a following node stops before a rule it doesn't have, takes it on with `--accept-upgrades` (while running, too), gets the new model ahead of time or when a block needs it, and refuses a block that adds a model nobody announced. The rules on their own: `sequencer/tests/added.rs`. From JavaScript, with the `model` commands: `llm/lane.test.cjs`.
   - `settlement_e2e` (ignored by default): init (upgrade authority only), posting, restart and resync, and the program's WrongParent and SlotNotIncreasing errors.
 - **JS smoke** (`node/tests/smoke.cjs`): requestAirdrop + confirmTransaction, sendAndConfirmTransaction, createMint/getOrCreateAssociatedTokenAccount/mintTo/getAccount, getTransaction logs and inner instructions, a failing transfer's preflight logs, simulate, getProgramAccounts, onLogs, Anchor (`neuron_allowance` `.rpc()`, `AnchorError` NeedsApproval, `emit_cpi!` events), explorer calls (`getBlock`, `getParsedBlock`, `getBlockSignatures`, `getBlocks`, getBlocksWithLimit, `getSignaturesForAddress` with `before`/`until`, `getParsedTransaction`, the `neuron` field and an empty heartbeat block), then `replay`.
