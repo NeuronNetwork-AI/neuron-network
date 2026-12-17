@@ -76,6 +76,8 @@ pub async fn serve(node: Arc<Node>, listeners: Listeners, shutdown: impl Future<
         .route("/health", get(health))
         // What a node that follows this one asks for (`crate::sync`).
         .merge(crate::sync::routes())
+        // Models' files, from the key that adds models (`crate::upload`).
+        .merge(crate::upload::routes())
         .fallback(post(http_rpc))
         .with_state(node.clone());
     if let Some(cors) = cors_layer(&node.options.rpc.cors_origins) {

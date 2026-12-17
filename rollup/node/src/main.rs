@@ -18,18 +18,20 @@ use {
         settlement::{self, rollup_pda, Settlement},
         snapshot::{self, Snapshot},
         store,
+        upload,
         node::{RpcOptions, SettlementInfo},
         util::{read_keypair, Redactor},
         Mismatch, Node, NodeOptions,
     },
     neuron_sequencer::{
         added::{Announcement, Inspected},
-        lane::instruction,
+        lane::{instruction, rules_address, Rules},
     },
     solana_hash::Hash,
     solana_instruction::Instruction,
     solana_pubkey::Pubkey,
     solana_rpc_client::nonblocking::rpc_client::RpcClient,
+    solana_rpc_client_api::client_error::Error as ClientError,
     solana_signer::Signer,
     solana_transaction::Transaction,
     std::{
@@ -120,6 +122,18 @@ enum ModelCommand {
         from_slot: u64,
         #[command(flatten)]
         send: SendArgs,
+    },
+    /// Send an announced model's file to the node that makes the blocks, over the web: for a node on
+    /// a machine you can't put it on with `place`. Run again, it carries on where it stopped.
+    Upload {
+        file: PathBuf,
+        /// The lane's authority keypair, which signs each piece. It stays on this machine.
+        #[arg(long)]
+        authority: PathBuf,
+        /// The node's RPC address, or a site that passes /sync on to it (https://neuronnetwork.dev).
+        /// An RPC token goes in the environment, as NEURON_FOLLOW_TOKEN.
+        #[arg(long)]
+        to: String,
     },
     /// Take back the announcement of a model that isn't live yet.
     Retract {
@@ -504,13 +518,26 @@ fn model(command: ModelCommand) -> Result<()> {
             let (file, seen, _) = models::read(&file)?;
             show(&file, &seen);
             let announcement = Announcement { sha256: file.sha256, length: file.length, read_price, write_price, from_slot };
-            send.send(|authority| instruction::announce(authority, &announcement))?;
+            send.send(Some(&seen), |authority| instruction::announce(authority, &announcement))?;
             println!("announced   from slot {from_slot}, at {read_price} lamports a word read and {write_price} a word written");
+            Ok(())
+        }
+        ModelCommand::Upload { file, authority, to } => {
+            let authority = read_keypair(&authority).context("--authority")?;
+            let (file, seen, blob) = models::read(&file)?;
+            show(&file, &seen);
+            let token = std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty());
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            let there = runtime.block_on(upload::send(&to, token, &authority, &file, &blob, upload::MAX_PIECE, |line| println!("{line}")))?;
+            match there.status.as_str() {
+                "live" => println!("live        on the chain already"),
+                _ => println!("ready       the node has checked it: it goes live from slot {}", there.from_slot),
+            }
             Ok(())
         }
         ModelCommand::Retract { model, send } => {
             let model = Pubkey::from_str(&model).map_err(|_| anyhow::anyhow!("{model} isn't an address"))?;
-            send.send(|authority| instruction::retract(authority, &model))?;
+            send.send(None, |authority| instruction::retract(authority, &model))?;
             println!("taken back  {model}");
             Ok(())
         }
@@ -518,21 +545,45 @@ fn model(command: ModelCommand) -> Result<()> {
 }
 
 impl SendArgs {
-    /// Sign and send one of the authority's instructions, and wait for the block it is in.
-    fn send(&self, ix: impl Fn(&Pubkey) -> Instruction) -> Result<()> {
+    /// Sign and send one of the authority's instructions, and wait for the block it is in. `adds`:
+    /// the model it brings, which has to fit the chain's rules.
+    fn send(&self, adds: Option<&Inspected>, ix: impl Fn(&Pubkey) -> Instruction) -> Result<()> {
         let authority = read_keypair(&self.authority).context("--authority")?;
         // The address may carry a key, as a provider's does.
         let redactor = Redactor::new([self.rpc.as_str()], []);
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
         let signature = runtime.block_on(async {
             let client = RpcClient::new(self.rpc.clone());
+            let rules = client.get_account_with_commitment(&rules_address(), client.commitment()).await?.value.map(|a| Rules::of(&a.into()));
+            if let Err(why) = may_send(rules, &authority.pubkey(), adds) {
+                return Ok(Err(why));
+            }
             let blockhash = client.get_latest_blockhash().await?;
             let tx = Transaction::new_signed_with_payer(&[ix(&authority.pubkey())], Some(&authority.pubkey()), &[&authority], blockhash);
-            client.send_and_confirm_transaction(&tx).await
+            client.send_and_confirm_transaction(&tx).await.map(Ok)
         });
-        let signature = signature.map_err(|e| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?;
+        let signature = signature.map_err(|e: ClientError| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?.map_err(|why| anyhow::anyhow!(why))?;
         println!("signature   {signature}");
         Ok(())
+    }
+}
+
+/// Why `authority` can't announce `adds`, or take an announcement back, on a chain whose lane has
+/// these rules (`None`: it has no lane). What the chain would refuse anyway, or would never use.
+fn may_send(rules: Option<Option<Rules>>, authority: &Pubkey, adds: Option<&Inspected>) -> std::result::Result<(), String> {
+    let rules = rules.flatten().ok_or("that chain doesn't have the model lane yet")?;
+    match rules.authority {
+        None => return Err("no key can add models to that chain: its lane started without one, or it was given up".into()),
+        Some(key) if key != *authority => return Err(format!("the key that adds models to that chain is {key}, and --authority is {authority}")),
+        Some(_) => {}
+    }
+    match adds {
+        Some(file) if file.context as u64 > rules.max_positions => Err(format!(
+            "its context of {} tokens is more than one block's answers may hold on that chain ({}), so it could never go live: convert it \
+             again with a shorter one (neuron-llm convert --ctx {})",
+            file.context, rules.max_positions, rules.max_positions
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -718,4 +769,27 @@ fn init_settlement(args: ChainArgs, admin: PathBuf, given: Option<(String, Strin
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_announcement_that_could_not_work_is_refused_before_it_is_sent() {
+        let (key, other) = (Pubkey::new_unique(), Pubkey::new_unique());
+        let rules = |authority| Some(Some(Rules { expiry_slots: 1, max_positions: 4_096, authority }));
+        let file = |context| Inspected { sha256: [0; 32], length: 1, vocab: 1, bos: 0, context };
+        assert_eq!(may_send(rules(Some(key)), &key, None), Ok(()));
+        assert_eq!(may_send(rules(Some(key)), &key, Some(&file(4_096))), Ok(()));
+        for (refused, says) in [
+            (may_send(None, &key, None), "doesn't have the model lane"),
+            (may_send(Some(None), &key, None), "doesn't have the model lane"),
+            (may_send(rules(None), &key, None), "no key can add models"),
+            (may_send(rules(Some(key)), &other, None), "the key that adds models to that chain is"),
+            (may_send(rules(Some(key)), &key, Some(&file(4_097))), "could never go live"),
+        ] {
+            assert!(refused.as_ref().is_err_and(|e| e.contains(says)), "{refused:?}");
+        }
+    }
 }

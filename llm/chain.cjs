@@ -264,8 +264,10 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * it from genesis, and a kept chain takes it on from its next block and keeps it for good,
  * whatever later runs ask for (the Step path goes on working beside it). `{ gpu: true }` runs
  * the engine on the graphics card (a neuron-node built with `--features gpu`), and
- * `{ authority }` (an address) names the key that may add models to the running chain: it is
- * read once, when the lane starts. `laneFrom` in the result is the slot the lane starts at
+ * `{ authority }` (an address) names the key that may add models to the running chain and
+ * `{ maxPositions }` how many words (read plus written) one block's answers may hold, which no
+ * model's context can be longer than (the node's default: 4,096). Both are read once, when the
+ * lane starts. `laneFrom` in the result is the slot the lane starts at
  * (null: this chain has none), and the chain has reached it when this returns.
  *
  * `postQuantumKeys` asks the node for post-quantum keys (`[upgrades]`): a new chain has them
@@ -323,7 +325,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...(lane ? { model_lane: true } : {}) } } : {}),
     ...(lane && lane.gpu ? { lane: { gpu: true } } : {}),
     genesis: {
-      ...(lane && lane.authority ? { lane: { authority: new PublicKey(lane.authority).toBase58() } } : {}),
+      ...(lane && (lane.authority || lane.maxPositions) ? { lane: { ...(lane.authority ? { authority: new PublicKey(lane.authority).toBase58() } : {}), ...(lane.maxPositions ? { max_positions: lane.maxPositions } : {}) } } : {}),
       accounts: [
         { keypair: path.join(work, "payer.json"), lamports: 100_000 * LAMPORTS_PER_SOL },
         { keypair: path.join(work, "faucet.json"), lamports: 1000 * LAMPORTS_PER_SOL },

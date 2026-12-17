@@ -36,6 +36,11 @@ const OVERVIEW = {
 };
 const align8 = (n) => (n + 7) & ~7;
 
+// An account that pays no rent says so with the largest number there is, which JavaScript rounds
+// up to one that no longer fits; a Rust client then can't read the account at all.
+const ROUNDED = `"rentEpoch":${JSON.stringify(Number(2n ** 64n - 1n))}`;
+const WHOLE = `"rentEpoch":${2n ** 64n - 1n}`;
+
 class Reads {
   /** `ask(calls)`: JSON-RPC calls to the node, its answers in the calls' order.
    *  `node()`: the node being read, compared by identity. `info()`: what /rpc/info says. */
@@ -117,7 +122,7 @@ class Reads {
     const got = await this.ask(calls.map(([method, params], id) => ({ jsonrpc: "2.0", id, method, params })));
     return calls.map((_, i) => {
       const r = got[i];
-      return !r ? { error: { code: -32603, message: "No answer" } } : r.error ? { error: r.error } : { json: JSON.stringify(r.result ?? null) };
+      return !r ? { error: { code: -32603, message: "No answer" } } : r.error ? { error: r.error } : { json: JSON.stringify(r.result ?? null).replaceAll(ROUNDED, WHOLE) };
     });
   }
 

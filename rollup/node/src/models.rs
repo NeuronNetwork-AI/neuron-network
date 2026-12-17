@@ -2,8 +2,8 @@
 //! are, and getting them ready before the block that needs them.
 //!
 //! A model's file is `data_dir/models/<address>.nllm`, the same place a genesis model's is. The
-//! operator puts it there ([`place`], `neuron-node model place`); a node that follows another
-//! downloads it. Its address follows from its SHA-256, and the chain says the hash and the length,
+//! operator puts it there ([`place`], `neuron-node model place`), or whoever may add models sends
+//! it (`crate::upload`); a node that follows another downloads it. Its address follows from its SHA-256, and the chain says the hash and the length,
 //! so a file is never taken on trust: one that isn't the announced model is left alone and said so.
 //!
 //! [`Upcoming`] keeps the models announced and not live yet, and a thread of its own that prepares
@@ -149,7 +149,7 @@ pub fn read(from: &Path) -> Result<(ModelFile, Inspected, Vec<u8>)> {
 /// Where an announced model is on this node.
 enum Status {
     /// Its file isn't ready. With what came of the last try, if there was one.
-    Waiting(Option<Tried>),
+    Waiting(Option<Miss>),
     Preparing,
     Ready(Box<Prepared>),
     /// The rollup holds it: it goes into the first block from its slot on.
@@ -157,6 +157,11 @@ enum Status {
 }
 
 /// A file that was there and didn't do.
+struct Miss {
+    why: String,
+    again: Tried,
+}
+
 enum Tried {
     /// It isn't the model: tried again once it has been written again (this is when it was).
     Written(SystemTime),
@@ -173,12 +178,14 @@ struct Entry {
 }
 
 /// An announced model, as `getLaneModels` shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpcomingModel {
     pub file: ModelFile,
     pub from_slot: Slot,
     /// "no file", "preparing" or "ready", on this node.
     pub status: &'static str,
+    /// What was wrong with the file that was here.
+    pub why: Option<String>,
 }
 
 struct Inner {
@@ -202,6 +209,7 @@ impl Upcoming {
                 upcoming.note(*key, ModelRecord::of(account));
             }
         });
+        crate::upload::tidy(data_dir, |model| upcoming.inner().models.get(model).map(|e| e.file.length));
         let runs = upcoming.clone();
         std::thread::Builder::new().name("models".into()).spawn(move || runs.run()).context("starting the models thread")?;
         Ok(upcoming)
@@ -238,6 +246,8 @@ impl Upcoming {
                 if record.is_none() {
                     info!("the announcement of model {key} was taken back");
                 }
+                // What was sent of its file has no more use (it goes by another name when whole).
+                let _ = std::fs::remove_file(crate::upload::partial(&self.data_dir, &key));
                 matches!(e.status, Status::Held)
             }),
         }
@@ -293,6 +303,14 @@ impl Upcoming {
         prepare(&self.data_dir, file)
     }
 
+    /// A file was put in `model`'s place: look at it now, whatever was there before.
+    pub fn arrived(&self, model: &Pubkey) {
+        if let Some(e) = self.inner().models.get_mut(model).filter(|e| matches!(e.status, Status::Waiting(_))) {
+            e.status = Status::Waiting(None);
+        }
+        self.changed.notify_all();
+    }
+
     /// The models whose files aren't here, with the slot each was announced for.
     pub fn missing(&self) -> Vec<(ModelFile, Slot)> {
         self.inner().models.values().filter(|e| matches!(e.status, Status::Waiting(_))).map(|e| (e.file, e.from_slot)).collect()
@@ -305,7 +323,11 @@ impl Upcoming {
             Status::Preparing => "preparing",
             Status::Ready(_) | Status::Held => "ready",
         };
-        inner.models.values().map(|e| UpcomingModel { file: e.file, from_slot: e.from_slot, status: status(&e.status) }).collect()
+        let why = |s: &Status| match s {
+            Status::Waiting(Some(miss)) => Some(miss.why.clone()),
+            _ => None,
+        };
+        inner.models.values().map(|e| UpcomingModel { file: e.file, from_slot: e.from_slot, status: status(&e.status), why: why(&e.status) }).collect()
     }
 
     /// Stop the thread (after the file it is preparing).
@@ -321,9 +343,9 @@ impl Upcoming {
                 return;
             }
             let next = inner.models.values_mut().find_map(|e| {
-                let Status::Waiting(tried) = &e.status else { return None };
+                let Status::Waiting(miss) = &e.status else { return None };
                 let written = std::fs::metadata(path(&self.data_dir, &e.file.model)).ok()?.modified().ok()?;
-                let again = match tried {
+                let again = match miss.as_ref().map(|m| &m.again) {
                     None => true,
                     Some(Tried::Written(then)) => *then != written,
                     Some(Tried::Until(then)) => *then <= Instant::now(),
@@ -349,10 +371,11 @@ impl Upcoming {
                 }
                 Err(e) => {
                     warn!("model {}: {e}. It stays announced until its file is at {}", file.model, path(&self.data_dir, &file.model).display());
-                    Status::Waiting(Some(match e {
+                    let again = match e {
                         NotReady::NotThis(_) => Tried::Written(written),
                         NotReady::NotNow(_) => Tried::Until(Instant::now() + RETRY_AFTER),
-                    }))
+                    };
+                    Status::Waiting(Some(Miss { why: e.to_string(), again }))
                 }
             };
             // It may have been taken back meanwhile.

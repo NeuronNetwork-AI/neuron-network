@@ -26,7 +26,7 @@ use {
         snapshot::{self, Snapshot},
         store::BlockRecord,
         sync::TIP_HEADER,
-        Node, NodeOptions,
+        upload, Node, NodeOptions,
     },
     neuron_sequencer::{
         added::{Announcement, ModelRecord},
@@ -572,6 +572,10 @@ async fn a_running_follower_hears_of_the_change_and_fetches_models_ahead() {
     }
     assert_eq!(std::fs::read(models::path(&copy, &model)).unwrap(), second);
     assert!(node.chain().rollup.added_models().is_empty(), "ready isn't live");
+    // It takes files from the node it follows, and from nobody else.
+    let genesis = node.chain().genesis.genesis_blockhash.clone();
+    let (status, said) = piece(serve(node.clone()).await, &genesis, &model, &authority(), 0, &hex::encode(Sha256::digest(b"x")), b"x").await;
+    assert_eq!((status, said["error"].as_str().unwrap()), (403, "follows"));
     stop.send(()).unwrap();
     assert_eq!(running.await.unwrap().unwrap(), Ended::Stopped);
 }
@@ -1019,4 +1023,147 @@ async fn a_copy_that_takes_the_change_on_lets_go_of_what_it_was() {
     }
     program.terminate();
     assert!(program.ended(Duration::from_secs(20)).await.expect("it stops").success());
+}
+
+// ----- a model's file, sent to the node -----
+
+/// A chain with the lane and a model announced on it, whose file isn't there.
+fn with_an_announced_model(dir: &PathBuf, blob: &[u8], storage: bool) -> (Chain, NodeOptions, models::ModelFile, Vec<u8>) {
+    let (config, upgrades) = lane_later(dir, blob, None);
+    let storage = storage.then_some(StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 3, archive_max_bytes: 0 });
+    let options = NodeOptions { upgrades, storage, ..options(dir) };
+    let chain = open(&options, Some(&config));
+    chain.to(2);
+    let second = second_model(blob);
+    let model = chain.announce(&second, chain.slot() + 3);
+    let file = models::ModelFile { model, sha256: Sha256::digest(&second).into(), length: second.len() as u64 };
+    (chain, options, file, second)
+}
+
+/// One piece, signed by `key` as if it had `sha256`. The answer's status and body.
+async fn piece(addr: SocketAddr, genesis: &str, model: &Pubkey, key: &Keypair, at: u64, sha256: &str, bytes: &[u8]) -> (u16, serde_json::Value) {
+    let signature = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, key.sign_message(upload::message(genesis, model, at, sha256).as_bytes()).as_ref());
+    let sent = reqwest::Client::new()
+        .post(format!("http://{addr}/sync/upload/{model}?at={at}"))
+        .header(upload::SHA_HEADER, sha256)
+        .header(upload::SIGNATURE_HEADER, signature)
+        .body(bytes.to_vec())
+        .send()
+        .await
+        .unwrap();
+    (sent.status().as_u16(), sent.json().await.unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_models_file_is_sent_to_the_node_by_the_key_that_adds_models() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload");
+    let (chain, _, file, second) = with_an_announced_model(&dir, &blob, false);
+    let addr = serve(chain.node.clone()).await;
+    let to = format!("http://{addr}");
+    let mut said = Vec::new();
+    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| said.push(l.to_string())).await.unwrap();
+    assert_eq!((there.status.as_str(), there.have, there.from_slot), ("ready", file.length, chain.slot() + 2), "{said:?}");
+    assert_eq!(std::fs::read(models::path(chain.node.data_dir(), &file.model)).unwrap(), second);
+    assert!(!upload::partial(chain.node.data_dir(), &file.model).exists());
+    // It goes live from there and answers as its own weights do.
+    let chain = tokio::task::spawn_blocking(move || {
+        chain.until_live(&file.model);
+        chain.ask(1, &file.model, &second);
+        // Sent again, there is nothing to send.
+        (chain, second)
+    });
+    let (chain, second) = chain.await.unwrap();
+    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| panic!("{l}")).await.unwrap();
+    assert_eq!(there.status, "live");
+    drop(chain);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_else_can_send_a_models_file_and_pieces_go_in_order() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload-refused");
+    let (chain, _, file, second) = with_an_announced_model(&dir, &blob, false);
+    let addr = serve(chain.node.clone()).await;
+    let genesis = chain.node.chain().genesis.genesis_blockhash.clone();
+    let part = upload::partial(chain.node.data_dir(), &file.model);
+    let first = &second[..1000];
+    let sha = |b: &[u8]| hex::encode(Sha256::digest(b));
+    let (key, stranger) = (authority(), keypair(9));
+    let no = |got: (u16, serde_json::Value), status: u16, error: &str| assert_eq!((got.0, got.1["error"].as_str()), (status, Some(error)), "{}", got.1);
+
+    // Another key's signature; this key's for another place, another piece and another chain.
+    no(piece(addr, &genesis, &file.model, &stranger, 0, &sha(first), first).await, 403, "signature");
+    no(piece(addr, &Pubkey::new_unique().to_string(), &file.model, &key, 0, &sha(first), first).await, 403, "signature");
+    let moved = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, key.sign_message(upload::message(&genesis, &file.model, 1000, &sha(first)).as_bytes()).as_ref());
+    let sent = reqwest::Client::new().post(format!("http://{addr}/sync/upload/{}?at=0", file.model)).header(upload::SHA_HEADER, sha(first)).header(upload::SIGNATURE_HEADER, moved).body(first.to_vec());
+    assert_eq!(sent.send().await.unwrap().status(), 403);
+    assert_eq!(reqwest::Client::new().post(format!("http://{addr}/sync/upload/{}?at=0", file.model)).body(first.to_vec()).send().await.unwrap().status(), 403);
+    // Bytes that aren't the ones signed for, and more than the file has.
+    no(piece(addr, &genesis, &file.model, &key, 0, &sha(first), &second[1..1001]).await, 400, "piece");
+    let long = [&second[..], b"more"].concat();
+    no(piece(addr, &genesis, &file.model, &key, 0, &sha(&long), &long).await, 413, "size");
+    // A model nobody announced, and one from genesis.
+    no(piece(addr, &genesis, &Pubkey::new_unique(), &key, 0, &sha(first), first).await, 404, "none");
+    no(piece(addr, &genesis, &lane_model(), &key, 0, &sha(first), first).await, 404, "none");
+    // None of that stored a byte.
+    assert!(!part.exists());
+
+    // In order, and told where the next one goes.
+    no(piece(addr, &genesis, &file.model, &key, 1000, &sha(first), first).await, 409, "at");
+    let (status, got) = piece(addr, &genesis, &file.model, &key, 0, &sha(first), first).await;
+    assert_eq!((status, got["have"].as_u64(), got["status"].as_str()), (200, Some(1000), Some("no file")), "{got}");
+    let again = piece(addr, &genesis, &file.model, &key, 0, &sha(first), first).await;
+    assert_eq!((again.0, again.1["have"].as_u64()), (409, Some(1000)));
+    assert_eq!(std::fs::read(&part).unwrap(), first);
+
+    // Taken back: what had arrived goes too.
+    chain.send(&[instruction::retract(&key.pubkey(), &file.model)]);
+    assert!(!part.exists());
+    no(piece(addr, &genesis, &file.model, &key, 1000, &sha(first), first).await, 404, "none");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be_sent_over() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload-again");
+    let (chain, options, file, second) = with_an_announced_model(&dir, &blob, true);
+    let genesis = chain.node.chain().genesis.genesis_blockhash.clone();
+    let (data_dir, part) = (chain.node.data_dir().to_path_buf(), upload::partial(chain.node.data_dir(), &file.model));
+    let sha = |b: &[u8]| hex::encode(Sha256::digest(b));
+    let restart = |chain: Chain| {
+        chain.node.save_snapshot().unwrap();
+        drop(chain);
+        open(&NodeOptions { upgrades: UpgradesConfig::default(), ..options.clone() }, None)
+    };
+
+    // Cut off part of the way: the node still has it after a restart, and the rest is sent.
+    let addr = serve(chain.node.clone()).await;
+    assert_eq!(piece(addr, &genesis, &file.model, &authority(), 0, &sha(&second[..70_000]), &second[..70_000]).await.0, 200);
+    std::fs::write(data_dir.join("models").join(format!("{}.nllm.upload", Pubkey::new_unique())), b"of a model nobody announced").unwrap();
+    let chain = restart(chain);
+    assert_eq!(std::fs::read_dir(data_dir.join("models")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|e| e == "upload")).count(), 1);
+    let addr = serve(chain.node.clone()).await;
+    let mut said = Vec::new();
+
+    // The bytes sent turn out wrong (here: the sender's file changed on its disk): the node says so,
+    // and takes the file from the start.
+    let mut wrong = second.clone();
+    wrong[200_000] ^= 1;
+    let e = upload::send(&format!("http://{addr}"), None, &authority(), &file, &wrong, 50_000, |l| said.push(l.to_string())).await.unwrap_err();
+    assert!(format!("{e}").contains("can't use the file: the file here has sha256"), "{e}");
+    assert_eq!(said[0], "0.1 MB of it are there already");
+    assert!(!part.exists());
+    let there = upload::send(&format!("http://{addr}"), None, &authority(), &file, &second, 50_000, |_| ()).await.unwrap();
+    assert_eq!(there.status, "ready");
+
+    // Whole, and stopped before it was put in its place: the next start does that.
+    std::fs::rename(models::path(&data_dir, &file.model), &part).unwrap();
+    let chain = restart(chain);
+    assert!(!part.exists());
+    let chain = tokio::task::spawn_blocking(move || {
+        chain.until_live(&file.model);
+        chain
+    });
+    drop(chain.await.unwrap());
 }

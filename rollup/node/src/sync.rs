@@ -112,7 +112,7 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/blocks", get(blocks))
 }
 
-fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
+pub(crate) fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
     (status, Json(json!({"error": error, "message": message.into()}))).into_response()
 }
 

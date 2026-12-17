@@ -127,6 +127,7 @@ The weights of a model are gigabytes, so they can't go through transactions (64 
 - **The block loop never waits.** A node prepares the file (checks it, cuts it into 10 MiB accounts and hashes each one) beside the block loop. The model goes live in the first block at or after its slot whose maker has it ready.
 - **The address comes from the hash,** and so do the addresses of the weights' accounts. The accounts belong to the model's own address, which no program or key can sign for, and a transaction that names one as writable is refused. So a live model can't be changed by anyone, the authority included.
 - **The block says so.** A block record gets a third list, `added`, applied before the expiries and answers. It is part of `laneRoot`.
+- **The key stays home.** Whoever holds the authority's key announces the model and sends its file over the chain's public address, from any computer. Each piece is signed by that key. The node that makes the blocks never holds it.
 - **Snapshots and followers.** A snapshot names the added models and leaves out their weights, which are in the files. A following node gets the files from the node it follows and checks them against the hashes in its own state.
 - **Who may do it.** One key to start with. It can be handed to a shared key or to a program later, or given up.
 
@@ -200,7 +201,7 @@ Chain rules, set when the lane starts:
 | `authority` | the key that may add models | none by default, and then no model can ever be added |
 | `read_price`, `write_price` (each model) | lamports per word read and per word written | to decide. 100 and 1,000 hold the place until then |
 | `lane_expiry_slots` | a request still waiting after this many slots is expired and refunded | 3,000 by default: 20 minutes at a block every 400 ms |
-| `lane_max_positions` | words read plus written that one block's answers may hold. No model with a longer context than this can be added | 4,096 by default, two answers that fill a 2,048-word context. Measured in milestone 3: a block of 1,864 positions took 22.5 seconds to run again on the laptop's processor |
+| `lane_max_positions` | words read plus written that one block's answers may hold. No model with a longer context than this can be added | 4,096 by default, two answers that fill a 2,048-word context. Measured in milestone 3: a block of 1,864 positions took 22.5 seconds to run again on the laptop's processor. It can't be changed once the lane has started. Room for longer contexts later costs slower worst blocks: every node runs them again |
 | capacity | words one conversation may hold | at most the model's context (2,048 for today's sessions) |
 
 Fees go where today's fees go, taken from the payer and paid to nobody, until decision 2.
