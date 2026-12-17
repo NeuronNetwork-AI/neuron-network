@@ -919,7 +919,14 @@
     live.bySigner = new Map(info.cast.filter((c) => c.signer).map((c) => [c.signer, c]));
     for (const c of live.bySigner.values()) LABELS[c.signer] = `${c.name}'s key`;
     if (info.keys?.steps) LABELS[info.keys.steps] = "Pays for the model's Steps";
-    // The sessions' authority is the terminal: it signs every prompt and pays every fee.
+    naming = nameServer(info);
+    return info;
+  }
+  /** The sessions' authority is the terminal: it signs every prompt and pays every fee. Its name
+   *  comes from the chain, which can take a second or two to answer, so the overview doesn't wait
+   *  for it; the pages that show the address do (go() awaits `naming`). Never fails. */
+  let naming = null;
+  async function nameServer(info) {
     if (terminalChain !== info.chain && info.cast[0] && live.lane) {
       // On the lane the conversation's owner is the terminal.
       try {
@@ -933,7 +940,6 @@
         terminalChain = info.chain;
       } catch { /* shown as an address */ }
     }
-    return info;
   }
   let terminalChain = null;
   const speaker = (key) => (endpoint === LIVE ? live?.bySession.get(key) : null);
@@ -1135,31 +1141,57 @@
     return table(heads, rows, "No transactions yet.");
   }
 
+  /** The live chain's overview. The terminal's own answer (`info`: the lines, the cast, the count)
+   *  comes at once, but the chain's node answers a read only between the model's Steps, which can
+   *  take a second or two each. So when the page opens it draws what it has, and draws again as
+   *  each read arrives; a refresh draws once, when everything is in. */
   async function viewLive(my = gen) {
     const info = live || (await loadLive());
+    guard(my);
+    const opening = view.querySelector("[data-live]")?.dataset.live !== String(info.chain);
+    const read = {}; // what the chain has answered so far: slot, lastSlots, blocks, now, phases
+    const arrived = (part) => (value) => { read[part] = value; if (opening) drawLive(info, read, my); };
+    if (opening) drawLive(info, read, my);
+    const vocab = llmVocab(info.model).catch(() => null); // without it, prompts are shown as counts
     const [slotR, headsR, ...lastR] = await rpcBatch([
       ["getSlot", [{ commitment: "confirmed" }]],
       ["getMultipleAccounts", [info.cast.map((c) => c.session), HEAD]],
       // Each session's newest transaction: whoever was written to last is speaking now, or spoke last.
       ...info.cast.map((c) => ["getSignaturesForAddress", [c.session, { limit: 1 }]]),
     ]);
+    guard(my);
     if (slotR.error) throw slotR.error;
-    const slot = slotR.result;
-    try { await llmVocab(info.model); } catch { /* prompts shown as counts */ }
+    read.slot = slotR.result;
+    read.lastSlots = lastR.map((r) => r.result?.[0]?.slot ?? -1);
+    if (opening) connected();
+    const { last, active, inProgress } = whoseTurn(info, read.lastSlots);
+    await Promise.all([
+      recentBlocks(read.slot, 60, my).then(arrived("blocks")),
+      inProgress ? vocab.then(() => nowWriting(info, headsR.result?.value, active)).then(arrived("now")) : null,
+      last?.slots ? turnPhases(last, my).catch((e) => { if (e instanceof Stale) throw e; return null; }).then(arrived("phases")) : null,
+      vocab,
+    ]);
+    drawLive(info, read, my, true);
+    scheduleRefresh();
+  }
+  /** The newest line, and who is writing the next one if it has begun. */
+  function whoseTurn(info, lastSlots = []) {
     const last = info.turns[0];
     const lastEnd = last?.slots ? last.slots[1] + tail() : -1;
-    const lastSlots = lastR.map((r) => r.result?.[0]?.slot ?? -1);
     // One story session: the terminal says whose turn it is. One per character: whoever's session
     // was written to after the last published line is mid-line.
     const active = live.shared ? info.cast.findIndex((c) => c.id === info.now?.who) : lastSlots.indexOf(Math.max(...lastSlots));
     const inProgress = active >= 0 && (live.shared ? info.now.n > (last?.n ?? 0) : lastSlots[active] > lastEnd);
-    const [blocks, now, phases] = await Promise.all([
-      recentBlocks(slot, 60, my),
-      inProgress ? nowWriting(info, headsR.result?.value, active) : null,
-      last?.slots ? turnPhases(last, my).catch((e) => { if (e instanceof Stale) throw e; return null; }) : null,
-    ]);
+    return { last, lastEnd, active, inProgress };
+  }
+  /** Draws the overview from what has been read so far. What is still on its way says so. */
+  function drawLive(info, { slot, lastSlots, blocks: read, now, phases }, my, whole = false) {
     guard(my);
-    const mark = freshness(`live:${info.chain}`);
+    const { last, lastEnd, active, inProgress } = whoseTurn(info, lastSlots);
+    const blocks = read || [];
+    const coming = '<span class="muted">…</span>';
+    // New rows flash once, on the finished page, not again at each step of the first one.
+    const mark = whole ? freshness(`live:${info.chain}`) : { isNew: () => "", done() {} };
     // Lines on this chain come from the terminal (they restart at 0 only on a new chain). An
     // older terminal only reports totals since it started, so say that instead.
     const perChain = info.turnsOnChain !== undefined;
@@ -1174,7 +1206,7 @@
     // Activity: the numbers, and one bar per block.
     const timed = blocks.filter((b) => b.time);
     const span = timed.length > 1 ? timed[timed.length - 1].time - timed[0].time : 0;
-    const perMin = (count) => (span > 0 ? `about ${num(Math.round((count / span) * 60))}` : "—");
+    const perMin = (count) => (!read ? coming : span > 0 ? esc(`about ${num(Math.round((count / span) * 60))}`) : "—");
     const txCount = blocks.slice(1).reduce((a, b) => a + b.n, 0);
     // On the model lane a block can hold answers the chain wrote, with no transaction: those
     // count too, and only a block with neither is the pause between lines.
@@ -1189,14 +1221,14 @@
       return `<a href="#/block/${esc(encodeURIComponent(b.slot))}" tabindex="-1" class="${cls}" style="--h:${Math.max(2, Math.round((size(b) / max) * 100))}%" title="${esc(`Block ${num(b.slot)} · ${plural(b.n, "transaction")}${lane ? ` · ${plural(b.a || 0, "answer")}` : ""}${what ? ` · ${what}` : ""}`)}"></a>`;
     }).join("");
     const pulse = `<dl class="stats-grid">
-        ${stat("Latest block", esc(num(slot)), `chain #${esc(info.chain)}`)}
-        ${stat("Blocks a minute", esc(perMin(blocks.length - 1)), "over the last 60 blocks")}
-        ${stat("Transactions a minute", esc(perMin(txCount)), lane ? "a line takes one" : "almost all of them run the model")}
+        ${stat("Latest block", slot === undefined ? coming : esc(num(slot)), `chain #${esc(info.chain)}`)}
+        ${stat("Blocks a minute", perMin(blocks.length - 1), "over the last 60 blocks")}
+        ${stat("Transactions a minute", perMin(txCount), lane ? "a line takes one" : "almost all of them run the model")}
         ${linesStat}
       </dl>
       ${panel(`<div class="ex-chart">
-        <div class="ex-chart__bars" role="img" aria-label="Transactions in each of the last ${blocks.length} blocks">${bars}</div>
-        <div class="ex-chart__axis"><span>${blocks[0]?.time ? esc(ago(blocks[0].time)) : ""}</span><span>now</span></div>
+        <div class="ex-chart__bars" role="img" aria-label="${read ? `Transactions in each of the last ${blocks.length} blocks` : "Loading the last 60 blocks"}">${bars}</div>
+        <div class="ex-chart__axis"><span>${!read ? "Reading the last 60 blocks…" : blocks[0]?.time ? esc(ago(blocks[0].time)) : ""}</span><span>now</span></div>
         <p class="ex-key">${lane ? '<span><i></i>A question: one transaction</span><span><i class="is-answer"></i>An answer, written by the chain</span>' : "<span><i></i>Writing a line: a prompt, then Steps</span>"}<span><i class="is-now"></i>A line starting right now</span><span><i class="is-empty"></i>Empty: the pause between lines</span></p>
       </div>`)}`;
 
@@ -1204,7 +1236,7 @@
     const lastTime = last?.slots ? blockCache.get(last.slots[1])?.time : null;
     const nowHtml = inProgress
       ? `<div class="now"><div class="now__head"><span class="pill pill--now">Now</span><strong>${esc(writer.name)} is writing</strong></div>
-          <p class="now__text">${now?.text.trim() ? esc(now.text.replace(/^\s+/, "")) : `<span class="muted">${lane ? "The question was just sent. The chain writes the answer into one of the next blocks." : "The story was just sent to the model. The first words are on their way."}</span>`}</p>
+          <p class="now__text">${now?.text.trim() ? esc(now.text.replace(/^\s+/, "")) : `<span class="muted">${now === undefined ? "Reading the line from the chain…" : lane ? "The question was just sent. The chain writes the answer into one of the next blocks." : "The story was just sent to the model. The first words are on their way."}</span>`}</p>
           <p class="now__meta">${now ? `${esc(plural(Math.max(0, now.written), "word piece"))} so far, in ` : "In "}${addrLink(writer.session)}</p></div>`
       : last
         ? `<div class="now is-done"><div class="now__head"><span class="pill pill--ok">Just written</span><strong>${esc(last.name)}</strong>${lastTime ? `<span class="muted">${when(lastTime)}</span>` : ""}</div>
@@ -1242,16 +1274,15 @@
       return `<tr class="${mark.isNew(`block${b.slot}`)}">${td("Block", blockLink(b.slot))}${td("When", when(b.time))}${td("Transactions", esc(num(b.n)), "num")}${td("What it worked on", what, "wide")}</tr>`;
     }).join("");
 
-    render(`<div class="ex-title"><h1>Neuron Network</h1></div>
+    render(`<div class="ex-title" data-live="${esc(info.chain)}"><h1>Neuron Network</h1></div>
       <p class="ex-lead">${lane ? "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time. Each line is one question to the model, and the chain writes the answer into a block." : "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time, and every word is chosen on chain."} This page reads the chain and updates every few seconds.</p>
       ${section("Activity", lane ? "How busy the chain is. Each bar is one block, and taller bars hold more questions and answers." : "How busy the chain is. Each bar is one block, and taller bars hold more transactions.", pulse)}
       ${section("Right now", lane ? "The newest line, read from the chain." : "The newest line, read from the chain. While a character is mid-line, it shows here as it's written.", nowHtml)}
       ${section("The cast", lane ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one conversation on the model lane holds all of it. Each turn, our server asks the model what a character says next." : live.shared ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one session account holds all of it. Each turn, our server asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
       ${section("Latest lines", lane ? "The story so far, newest first, with the question that started each line and the block its answer is in." : "The story so far, newest first, with the prompt that started each line and the blocks that wrote it.", panel(story ? `<ol class="lines">${story}</ol>` : '<p class="empty">The first line on this chain is being written.</p>'))}
-      ${section("Latest blocks", "The newest blocks and the line each one worked on.", panel(table(["Block", "When", { text: "Transactions", cls: "num" }, "What it worked on"], blockRows, "No blocks yet.")))}
-      ${last && phases ? section("How the latest line was written", lane ? `The question behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phasesTable(last, phases)), `<a class="ex-section__more" href="#/address/${encodeURIComponent(lane ? info.session : info.program)}">All transactions →</a>`) : ""}`);
+      ${section("Latest blocks", "The newest blocks and the line each one worked on.", panel(table(["Block", "When", { text: "Transactions", cls: "num" }, "What it worked on"], blockRows, read ? "No blocks yet." : "Reading the newest blocks…")))}
+      ${last?.slots && phases !== null ? section("How the latest line was written", lane ? `The question behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phases ? phasesTable(last, phases) : '<p class="empty">Reading the line\'s transactions…</p>'), `<a class="ex-section__more" href="#/address/${encodeURIComponent(lane ? info.session : info.program)}">All transactions →</a>`) : ""}`);
     mark.done();
-    scheduleRefresh();
   }
 
   // ---------------------------------------------------------------- Solana devnet and other networks
@@ -1948,6 +1979,7 @@
         try {
           await loadLive();
           syncGlossary();
+          if (r.name !== "home") await naming;
         } catch {
           guard(my);
           // Nobody picked the live chain, it was just the default: show devnet instead of an error.
