@@ -5,8 +5,14 @@
 //!   conversation, many at once. It writes the answers the block producer records, and it is
 //!   what replay and followers use to run recorded answers again ([`Answers`]).
 //! * [`Lane`] keeps the requests waiting on this chain, in the order their Asks landed, runs
-//!   them on a thread of its own, and gives the block producer what is ready ([`Lane::take_work`]).
+//!   them on threads of its own, and gives the block producer what is ready ([`Lane::take_work`]).
 //!   The block loop never waits for the engine.
+//!
+//! A node can keep a copy of each model on several cards (`[lane] cards`). There is a thread
+//! for each copy, and each takes its own batch from the queue, so a long answer on one card
+//! holds up nobody on another. Which card ran a request changes nothing about its answer. A
+//! card that fails hands its batch to another and isn't used again until the node restarts
+//! (`neuron_llm_engine::pool`).
 //!
 //! # The work fingerprint
 //!
@@ -27,7 +33,10 @@ use {
     anyhow::{bail, Result},
     log::{info, warn},
     neuron_llm_core::layout::{Config, Model, Sampling, Session, SessionLayout, SessionShape, DONE_EOS, DONE_FULL, DONE_LIMIT},
-    neuron_llm_engine::{Engine, Options},
+    neuron_llm_engine::{
+        pool::{self, Place},
+        Options, Pool,
+    },
     neuron_sequencer::lane::{self, Answer, Conversation, Expired, LaneWork, Named, Refused, Rules, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
     sha2::{Digest, Sha256},
     solana_account::ReadableAccount,
@@ -44,7 +53,7 @@ use {
     tokio::sync::broadcast,
 };
 
-/// The most requests the engine runs at once.
+/// The most requests one copy of a model runs at once.
 pub const MAX_BATCH: usize = 16;
 /// Recent answers whose work trace is kept for `getAnswerTrace`.
 pub const TRACES_KEPT: usize = 1_024;
@@ -137,15 +146,20 @@ impl SessionCache {
     }
 }
 
-/// A model's blob and the parsed model, kept for the life of the node (an engine borrows them).
+/// A model read for the node's life, and its copies.
 struct Loaded {
     model: &'static Model<'static>,
-    engine: Option<Engine<'static>>,
+    pool: Pool<'static>,
+    /// How many copies have been reported lost in the log.
+    lost: Mutex<usize>,
 }
 
-struct Engines {
-    loaded: HashMap<Pubkey, Loaded>,
-    cache: SessionCache,
+/// A model's place in the runner: empty until a request needs it. Whoever comes first loads it
+/// with this locked, and only requests for the same model wait.
+type ModelSlot = Arc<Mutex<Option<Arc<Loaded>>>>;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Runs requests through the engine. Models are read from the data dir the first time a
@@ -158,7 +172,12 @@ pub struct Runner {
     /// its file there.
     data_dir: PathBuf,
     config: LaneConfig,
-    engines: Mutex<Engines>,
+    /// Where each model's copies run: at least one place.
+    places: Vec<Place>,
+    /// Each lock here is held only for a moment, except a model's own while it loads: batches
+    /// run on different copies at the same time.
+    loaded: Mutex<HashMap<Pubkey, ModelSlot>>,
+    cache: Mutex<SessionCache>,
     /// The models read so far, for decoding: locked only to look one up, never while a
     /// request runs.
     parsed: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
@@ -173,6 +192,12 @@ impl Runner {
         if config.gpu && !cfg!(feature = "gpu") {
             bail!("[lane] gpu = true needs a neuron-node built with --features gpu");
         }
+        // Cards that aren't there stop the node here, not its first request.
+        let places = match &config.cards {
+            Some(list) => pool::places_here(list).map_err(|e| anyhow::anyhow!("[lane] cards = {list:?}: {e}"))?,
+            None if config.gpu => pool::places_here("all").map_err(|e| anyhow::anyhow!("[lane] gpu = true: {e}"))?.into_iter().take(1).collect(),
+            None => vec![Place::Processor],
+        };
         let mut models = HashMap::new();
         for m in &genesis.models {
             models.insert(Pubkey::from_str(&m.address)?, data_dir.join(&m.file));
@@ -181,41 +206,65 @@ impl Runner {
             models,
             data_dir: data_dir.to_path_buf(),
             config,
-            engines: Mutex::new(Engines { loaded: HashMap::new(), cache: SessionCache::default() }),
+            places,
+            loaded: Mutex::new(HashMap::new()),
+            cache: Mutex::new(SessionCache::default()),
             parsed: Mutex::new(HashMap::new()),
             carried: Default::default(),
             fresh: Default::default(),
         })
     }
 
-    fn engines(&self) -> MutexGuard<'_, Engines> {
-        self.engines.lock().unwrap_or_else(|e| e.into_inner())
+    /// How many copies of a model the node is set up to run: batches that can run at once.
+    pub fn copies(&self) -> usize {
+        self.places.len()
     }
 
-    fn load<'e>(&self, loaded: &'e mut HashMap<Pubkey, Loaded>, model: &Pubkey, with_engine: bool) -> Result<&'e mut Loaded, String> {
-        if !loaded.contains_key(model) {
-            let path = self.models.get(model).cloned().unwrap_or_else(|| crate::models::path(&self.data_dir, model));
-            let started = Instant::now();
-            let blob = std::fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-            let blob: &'static [u8] = Box::leak(blob.into_boxed_slice());
-            let parsed = Model::parse_final(blob).map_err(|e| format!("model {model}: {e:?}"))?;
-            info!("lane: read model {model} ({:.1} MB) in {:.1?}", blob.len() as f64 / 1e6, started.elapsed());
-            let parsed: &'static Model<'static> = Box::leak(Box::new(parsed));
-            self.parsed.lock().unwrap_or_else(|e| e.into_inner()).insert(*model, parsed);
-            loaded.insert(*model, Loaded { model: parsed, engine: None });
+    /// How many requests each copy of `model` has run, for the copies that started. `None` until
+    /// a request needs the model.
+    pub fn ran(&self, model: &Pubkey) -> Option<Vec<u64>> {
+        let slot = lock(&self.loaded).get(model)?.clone();
+        let loaded = lock(&slot).clone()?;
+        Some(loaded.pool.ran())
+    }
+
+    /// `model` and its copies, read and set up if this is the first request for it.
+    fn load(&self, model: &Pubkey) -> Result<Arc<Loaded>, String> {
+        let slot = lock(&self.loaded).entry(*model).or_default().clone();
+        let mut slot = lock(&slot);
+        if let Some(l) = &*slot {
+            return Ok(l.clone());
         }
-        let loaded = loaded.get_mut(model).expect("just loaded");
-        if with_engine && loaded.engine.is_none() {
-            let started = Instant::now();
-            let opts = Options { max_rows: self.config.max_rows };
-            let engine = if self.config.gpu { new_gpu(loaded.model, opts)? } else { Engine::new(loaded.model, opts).map_err(|e| format!("{e:?}"))? };
-            info!(
-                "lane: engine for model {model} ready in {:.1?}{}",
-                started.elapsed(),
-                engine.device().map(|d| format!(" on {d}")).unwrap_or_default()
-            );
-            loaded.engine = Some(engine);
+        // A model that was read but whose copies didn't start is kept for the next try.
+        let known = lock(&self.parsed).get(model).copied();
+        let parsed = match known {
+            Some(m) => m,
+            None => {
+                let path = self.models.get(model).cloned().unwrap_or_else(|| crate::models::path(&self.data_dir, model));
+                let started = Instant::now();
+                let blob = std::fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+                let parsed = Model::parse_final(Box::leak(blob.into_boxed_slice())).map_err(|e| format!("model {model}: {e:?}"))?;
+                let parsed: &'static Model<'static> = Box::leak(Box::new(parsed));
+                info!("lane: read model {model} in {:.1?}", started.elapsed());
+                lock(&self.parsed).insert(*model, parsed);
+                parsed
+            }
+        };
+        let started = Instant::now();
+        let (engines, failed) = pool::open(parsed, Options { max_rows: self.config.max_rows }, &self.places);
+        for (place, why) in &failed {
+            warn!("lane: no copy of model {model} on {place}: {why}");
         }
+        if engines.is_empty() {
+            return Err(format!("no copy of model {model} started: {}", failed.iter().map(|(p, why)| format!("{p}: {why}")).collect::<Vec<_>>().join("; ")));
+        }
+        info!(
+            "lane: model {model} ready in {:.1?}, on {}",
+            started.elapsed(),
+            engines.iter().map(|e| e.device().unwrap_or("the processor")).collect::<Vec<_>>().join(", ")
+        );
+        let loaded = Arc::new(Loaded { model: parsed, pool: Pool::new(engines, MAX_BATCH), lost: Mutex::new(0) });
+        *slot = Some(loaded.clone());
         Ok(loaded)
     }
 
@@ -235,19 +284,28 @@ impl Runner {
         Some(String::from_utf8_lossy(&neuron_llm_core::host::decode(m, 0, tokens)).into_owned())
     }
 
-    /// Runs every request to its answer. `on_token(i, token)` hears each token of request `i`
-    /// as it is written. A request that can't run gets the reason.
-    pub fn run(&self, requests: &[Request], mut on_token: impl FnMut(usize, u32) + Send) -> Vec<Result<Written, String>> {
+    /// Runs every request to its answer, spread over the copies of its model. `on_token(i,
+    /// token)` hears each token of request `i` as it is written. A request that can't run gets
+    /// the reason.
+    pub fn run(&self, requests: &[Request], on_token: impl FnMut(usize, u32) + Send) -> Vec<Result<Written, String>> {
+        self.run_on(requests, on_token, true)
+    }
+
+    /// [`Runner::run`] with the requests for one model kept together on one copy: the lane's
+    /// threads each bring a batch of their own.
+    pub fn run_batch(&self, requests: &[Request], on_token: impl FnMut(usize, u32) + Send) -> Vec<Result<Written, String>> {
+        self.run_on(requests, on_token, false)
+    }
+
+    fn run_on(&self, requests: &[Request], mut on_token: impl FnMut(usize, u32) + Send, spread: bool) -> Vec<Result<Written, String>> {
         let mut out: Vec<Option<Result<Written, String>>> = (0..requests.len()).map(|_| None).collect();
         let mut by_model: BTreeMap<Pubkey, Vec<usize>> = BTreeMap::new();
         for (i, r) in requests.iter().enumerate() {
             by_model.entry(r.state.model).or_default().push(i);
         }
-        let mut guard = self.engines();
-        let Engines { loaded, cache } = &mut *guard;
         let cache_limit = self.config.cache_mb.saturating_mul(1 << 20);
         for (model, indices) in by_model {
-            let loaded = match self.load(loaded, &model, true) {
+            let loaded = match self.load(&model) {
                 Ok(l) => l,
                 Err(e) => {
                     for i in indices {
@@ -257,12 +315,11 @@ impl Runner {
                 }
             };
             let cfg = loaded.model.cfg;
-            let engine = loaded.engine.as_ref().expect("loaded with its engine");
             // Sessions: from the cache when it holds the conversation, otherwise new.
             let mut runs = Vec::new();
             for i in indices {
                 let r = &requests[i];
-                let cached = cache.take(&r.conversation).filter(|c| c.model == model).map(|c| c.buf);
+                let cached = lock(&self.cache).take(&r.conversation).filter(|c| c.model == model).map(|c| c.buf);
                 match session_for(cfg, r, cached) {
                     Ok((buf, carried)) => {
                         let count = if carried { &self.carried } else { &self.fresh };
@@ -281,7 +338,7 @@ impl Runner {
             let order: Vec<usize> = runs.iter().map(|(i, _)| *i).collect();
             let result = {
                 let mut bufs: Vec<&mut [u8]> = runs.iter_mut().map(|(_, b)| b.as_mut_slice()).collect();
-                engine.run_picks(&mut bufs, |p| {
+                let on_pick = |p: neuron_llm_engine::Pick| {
                     let h = fingerprint_step(&fingerprints[p.session], p.pos, p.token, p.residual);
                     fingerprints[p.session] = h;
                     traces[p.session].push(TraceStep { pos: p.pos as u32, token: p.token, written: p.written, fingerprint: h });
@@ -289,8 +346,10 @@ impl Runner {
                         written[p.session].push(p.token);
                         on_token(order[p.session], p.token);
                     }
-                })
+                };
+                if spread { loaded.pool.run_picks(&mut bufs, on_pick) } else { loaded.pool.run_on_one(&mut bufs, on_pick) }
             };
+            loaded.report_lost();
             if let Err(e) = result {
                 for (i, _) in runs {
                     out[i] = Some(Err(format!("the engine: {e:?}")));
@@ -322,21 +381,24 @@ impl Runner {
                     fingerprint: fingerprints[k],
                 };
                 out[i] = Some(Ok(Written { answer, trace: std::mem::take(&mut traces[k]) }));
-                cache.put(r.conversation, model, buf, cache_limit);
+                lock(&self.cache).put(r.conversation, model, buf, cache_limit);
             }
         }
         out.into_iter().map(|o| o.expect("every request has a result")).collect()
     }
 }
 
-#[cfg(feature = "gpu")]
-fn new_gpu(model: &'static Model<'static>, opts: Options) -> Result<Engine<'static>, String> {
-    Engine::new_gpu(model, opts).map_err(|e| format!("the GPU engine: {e:?}"))
-}
-
-#[cfg(not(feature = "gpu"))]
-fn new_gpu(_: &'static Model<'static>, _: Options) -> Result<Engine<'static>, String> {
-    Err("this neuron-node was built without the gpu feature".into())
+impl Loaded {
+    /// Says in the log, once for each, which copies have failed since the last run.
+    fn report_lost(&self) {
+        let mut said = lock(&self.lost);
+        let lost = self.pool.lost();
+        if lost.len() > *said {
+            *said = lost.len();
+            let whys: Vec<String> = lost.into_iter().map(|(_, why)| why).collect();
+            warn!("lane: {} of {} copies have failed and aren't used until the node restarts: {}", whys.len(), self.pool.engines().len(), whys.join("; "));
+        }
+    }
 }
 
 /// The session `r` runs in: `cached` carried on (rewound to what it shares with the
@@ -495,10 +557,19 @@ struct Queue {
     /// Each conversation's waiting request.
     by_conversation: HashMap<Pubkey, Slot>,
     traces: VecDeque<(RequestKey, Arc<Vec<TraceStep>>)>,
+    /// Threads looking for work.
+    idle: usize,
     stop: bool,
 }
 
-/// The requests waiting on this chain, and the thread that runs them.
+/// How many of `queued` requests a thread takes when `idle` threads, itself included, are
+/// looking for work: an even share, so that a few questions asked together don't pile onto one
+/// card beside idle ones.
+fn share(queued: usize, idle: usize) -> usize {
+    queued.div_ceil(idle.max(1)).min(MAX_BATCH)
+}
+
+/// The requests waiting on this chain, and the threads that run them.
 pub struct Lane {
     runner: Arc<Runner>,
     rules: Rules,
@@ -512,7 +583,7 @@ impl Lane {
         Arc::new(Lane {
             runner,
             rules,
-            queue: Mutex::new(Queue { waiting: BTreeMap::new(), by_conversation: HashMap::new(), traces: VecDeque::new(), stop: false }),
+            queue: Mutex::new(Queue { waiting: BTreeMap::new(), by_conversation: HashMap::new(), traces: VecDeque::new(), idle: 0, stop: false }),
             work: Condvar::new(),
             events: broadcast::channel(4_096).0,
         })
@@ -655,41 +726,61 @@ impl Lane {
         self.queue().traces.iter().rev().find(|(k, _)| *k == (*conversation, request_slot)).map(|(_, t)| t.clone())
     }
 
-    /// Stop the engine thread (after the request it is running).
+    /// Stop the engine's threads (each after the batch it is running).
     pub fn stop(&self) {
         self.queue().stop = true;
         self.work.notify_all();
     }
 
-    /// The thread that runs queued requests, up to `MAX_BATCH` at a time, oldest first.
-    pub fn spawn(self: &Arc<Self>) -> JoinHandle<()> {
-        let lane = self.clone();
-        std::thread::Builder::new()
-            .name("lane".into())
-            .spawn(move || loop {
-                let batch: Vec<Request> = {
-                    let mut q = lane.queue();
-                    while !q.stop && !q.waiting.values().any(|s| matches!(s, Status::Queued(_))) {
-                        q = lane.work.wait(q).unwrap_or_else(|e| e.into_inner());
-                    }
-                    if q.stop {
-                        return;
-                    }
-                    let mut batch = Vec::new();
-                    for (&(_, conversation), status) in q.waiting.iter_mut() {
-                        if batch.len() == MAX_BATCH {
-                            break;
+    /// The threads that run queued requests, one for each copy of a model the node runs, each
+    /// taking its share of the oldest, up to `MAX_BATCH`.
+    pub fn spawn(self: &Arc<Self>) -> Vec<JoinHandle<()>> {
+        (0..self.runner.copies())
+            .map(|i| {
+                let lane = self.clone();
+                std::thread::Builder::new()
+                    .name(format!("lane-{i}"))
+                    .spawn(move || {
+                        while let Some(batch) = lane.next_batch() {
+                            lane.run_batch(batch);
                         }
-                        if matches!(status, Status::Queued(_)) {
-                            let Status::Queued(c) = std::mem::replace(status, Status::Running) else { unreachable!() };
-                            batch.push(Request { conversation, state: c });
-                        }
-                    }
-                    batch
-                };
-                lane.run_batch(batch);
+                    })
+                    .expect("spawn a lane thread")
             })
-            .expect("spawn the lane thread")
+            .collect()
+    }
+
+    /// Waits for requests and takes a share of them. `None` once the lane is stopped.
+    fn next_batch(&self) -> Option<Vec<Request>> {
+        let mut q = self.queue();
+        q.idle += 1;
+        let queued = loop {
+            if q.stop {
+                q.idle -= 1;
+                return None;
+            }
+            let queued = q.waiting.values().filter(|s| matches!(s, Status::Queued(_))).count();
+            if queued > 0 {
+                break queued;
+            }
+            q = self.work.wait(q).unwrap_or_else(|e| e.into_inner());
+        };
+        let take = share(queued, q.idle);
+        q.idle -= 1;
+        let mut batch = Vec::with_capacity(take);
+        for (&(_, conversation), status) in q.waiting.iter_mut() {
+            if batch.len() == take {
+                break;
+            }
+            if matches!(status, Status::Queued(_)) {
+                let Status::Queued(c) = std::mem::replace(status, Status::Running) else { unreachable!() };
+                batch.push(Request { conversation, state: c });
+            }
+        }
+        if queued > take {
+            self.work.notify_one();
+        }
+        Some(batch)
     }
 
     fn run_batch(&self, batch: Vec<Request>) {
@@ -697,7 +788,7 @@ impl Lane {
         let events = &self.events;
         let mut counts = vec![0u32; batch.len()];
         let keys: Vec<(Pubkey, Slot)> = batch.iter().map(|r| (r.conversation, r.state.request_slot)).collect();
-        let results = self.runner.run(&batch, |i, token| {
+        let results = self.runner.run_batch(&batch, |i, token| {
             let (conversation, request_slot) = keys[i];
             let _ = events.send(Arc::new(LaneEvent::Token { conversation, request_slot, index: counts[i], token }));
             counts[i] += 1;
@@ -725,5 +816,19 @@ impl Lane {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_threads_share_what_is_queued() {
+        assert_eq!(share(1, 11), 1);
+        assert_eq!(share(22, 11), 2);
+        assert_eq!(share(23, 11), 3);
+        assert_eq!(share(5, 1), 5);
+        assert_eq!(share(500, 11), MAX_BATCH, "never more than a copy runs at once");
     }
 }

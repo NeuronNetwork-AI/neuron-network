@@ -9,8 +9,8 @@ use {
     common::*,
     neuron_llm_core::{host::generate_int, layout::Sampling as CoreSampling, matmul::Reference},
     neuron_node::{
-        config::{GenesisConfig, GenesisLane, StorageConfig},
-        lane::Answers,
+        config::{GenesisConfig, GenesisLane, LaneConfig, StorageConfig},
+        lane::{Answers, LaneEvent, Runner},
         chain::replay_data_dir_checking,
         replay_data_dir, Node, NodeOptions,
     },
@@ -366,4 +366,102 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
     assert_eq!((v["kind"].as_str(), v["onChain"].as_bool(), v["slot"].as_u64(), v["requestSlot"].as_u64()), (Some("answer"), Some(true), Some(block.slot), Some(ask.slot)));
     assert_eq!(v["tokens"], json!(streamed));
     assert_eq!(block.lane.answers[0].tokens, streamed);
+}
+
+/// Opens `node` on a new chain where the lane keeps the copies `cards` names, asks `n` questions
+/// in one block, and waits for every answer.
+fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>) {
+    let dir = temp_dir(name);
+    let config = lane_config(&dir, blob, GenesisLane { expiry_slots: 100_000, max_positions: 4_096, authority: None });
+    let options = NodeOptions { lane: LaneConfig { cards: Some(cards.into()), ..Default::default() }, ..lane_options(&dir) };
+    let node = Node::open(options, Some(&config), Some(faucet())).unwrap();
+    let mut chain = Chain { node, t: GENESIS + 1 };
+    chain.block();
+    let alice = alice();
+    let mut events = chain.node.lane().unwrap().subscribe();
+    let warm = Sampling { temp_q16: 60_000, min_p_q16: 2_000, repeat_q16: 0, repeat_window: 0 };
+    let bh = chain.node.chain().rollup.latest_blockhash();
+    let mut keys = vec![];
+    for i in 0..n {
+        let (conv, _) = conversation_address(&alice.pubkey(), i);
+        let ixs = [
+            instruction::open(&alice.pubkey(), &model(), i, CAPACITY, warm, 1_000 + i),
+            instruction::add(&alice.pubkey(), &conv, &[1, 300 + i as u32]),
+            instruction::ask(&alice.pubkey(), &conv, &model(), 20 + (i as u32 * 7) % 40, u64::MAX),
+        ];
+        chain.node.submit(Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh)).unwrap();
+        keys.push(conv);
+    }
+    let block = chain.block();
+    assert!(block.transactions.len() == n as usize && block.transactions.iter().all(|t| t.status.is_ok()));
+    let mut answers = std::collections::HashMap::new();
+    while answers.len() < n as usize {
+        for a in chain.until_answered().lane.answers {
+            answers.insert(a.conversation, a);
+        }
+    }
+    let mut streamed = std::collections::HashMap::<Pubkey, Vec<u32>>::new();
+    while let Ok(e) = events.try_recv() {
+        if let LaneEvent::Token { conversation, index, token, .. } = &*e {
+            let words = streamed.entry(*conversation).or_default();
+            assert_eq!(*index as usize, words.len(), "a word of {conversation} out of turn");
+            words.push(*token);
+        }
+    }
+    // Whichever copy wrote it, an answer is the Step path's, and its words were streamed to its
+    // own conversation.
+    for (i, key) in keys.iter().enumerate() {
+        let sampling = CoreSampling { temp_q16: warm.temp_q16, min_p_q16: warm.min_p_q16, seed: 1_000 + i as u64 };
+        let want = generate_int(blob, &[1, 300 + i as u32], CAPACITY as usize, sampling, &mut Reference).tokens;
+        let got = &answers[key].tokens;
+        assert!(got[..] == want[..got.len()] && !got.is_empty(), "answer {i}");
+        assert_eq!(&streamed[key], got, "answer {i} as it was streamed");
+    }
+    let ran = chain.node.lane_runner().unwrap().ran(&model()).unwrap();
+    (dir, ran)
+}
+
+/// A copy of the model on each of three places. They share the questions, and a node that
+/// replays the chain checks the same answers with one copy or with several.
+#[test]
+fn several_copies_answer_at_once_and_replay_the_same() {
+    let Some(blob) = blob() else { return };
+    let (dir, ran) = ask_many("lane-copies", &blob, "processor,processor,processor", 60);
+    assert_eq!((ran.len(), ran.iter().sum::<u64>()), (3, 60), "{ran:?}");
+    assert!(ran.iter().filter(|&&n| n > 0).count() >= 2, "one copy ran everything: {ran:?}");
+    let one = replay_data_dir(&dir.join("data"), |_| {}).unwrap();
+    assert_eq!(one.chain.answers_run().answers, 60);
+    let genesis = neuron_node::genesis::Genesis::load(&dir.join("data")).unwrap().unwrap();
+    let config = LaneConfig { cards: Some("processor,processor".into()), ..Default::default() };
+    let runner = std::sync::Arc::new(Runner::new(&genesis, &dir.join("data"), config).unwrap());
+    let two = replay_data_dir_checking(&dir.join("data"), None, None, Some(Answers::Run(runner.clone())), |_| {}).unwrap();
+    assert_eq!(two.chain.tip().blockhash, one.chain.tip().blockhash);
+    assert_eq!(runner.ran(&model()).unwrap().iter().sum::<u64>(), 60);
+}
+
+/// Cards that aren't there stop the node when it starts, not when someone asks.
+#[test]
+fn a_list_of_cards_that_are_not_there_is_refused() {
+    let Some(blob) = blob() else { return };
+    for cards in ["99", "gpu", "processor,"] {
+        let dir = temp_dir("lane-cards");
+        let config = lane_config(&dir, &blob, GenesisLane::default());
+        let options = NodeOptions { lane: LaneConfig { cards: Some(cards.into()), ..Default::default() }, ..lane_options(&dir) };
+        let err = Node::open(options, Some(&config), Some(faucet())).err().expect("refused").to_string();
+        assert!(err.contains(&format!("cards = {cards:?}")), "{err}");
+    }
+}
+
+/// The machine's card twice beside the processor: two kinds of hardware writing one chain's
+/// answers. Skipped without a card.
+#[cfg(feature = "gpu")]
+#[test]
+fn cards_and_the_processor_write_one_chain() {
+    let Some(blob) = blob() else { return };
+    if neuron_llm_engine::pool::places_here("all").is_err() {
+        return eprintln!("no graphics card; skipped");
+    }
+    let (dir, ran) = ask_many("lane-gpus", &blob, "0,0,processor", 60);
+    assert_eq!((ran.len(), ran.iter().sum::<u64>()), (3, 60), "{ran:?}");
+    assert_eq!(replay_data_dir(&dir.join("data"), |_| {}).unwrap().chain.answers_run().answers, 60);
 }

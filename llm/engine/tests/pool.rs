@@ -118,7 +118,11 @@ fn a_bad_session_is_named_by_its_place() {
 #[cfg(feature = "gpu")]
 mod cards {
     use super::*;
-    use neuron_llm_engine::{check::compare_by, gpu, pool::open_cards};
+    use neuron_llm_engine::{
+        check::compare_by,
+        gpu,
+        pool::{open, places_here, Place},
+    };
 
     /// The first card the engine can use, if this machine has one.
     fn card() -> Option<usize> {
@@ -135,7 +139,7 @@ mod cards {
         let Some(blob) = stories260k() else { return eprintln!("no weights; skipped") };
         let Some(c) = card() else { return };
         let model = Model::parse(&blob).unwrap();
-        let (mut engines, failed) = open_cards(&model, Options::default(), &[vec![c], vec![c]]);
+        let (mut engines, failed) = open(&model, Options::default(), &[Place::Cards(vec![c]), Place::Cards(vec![c])]);
         assert_eq!((engines.len(), &failed), (2, &vec![]));
         engines.push(Engine::new(&model, Options::default()).unwrap());
         let pool = Pool::new(engines, 4);
@@ -150,7 +154,7 @@ mod cards {
         let Some(blob) = stories260k() else { return eprintln!("no weights; skipped") };
         let Some(c) = card() else { return };
         let model = Model::parse(&blob).unwrap();
-        let (engines, _) = open_cards(&model, Options::default(), &[vec![c], vec![c]]);
+        let (engines, _) = open(&model, Options::default(), &[Place::Cards(vec![c]), Place::Cards(vec![c])]);
         let pool = Pool::new(engines, 4);
         spread(&pool, &model, &many(&model, 20), |written| {
             if written == 30 {
@@ -180,7 +184,7 @@ mod cards {
             compare_by(&model, &specs(&model, 2), |opts| Engine::new_split(&model, opts, &vec![c; k]).unwrap()).unwrap_or_else(|m| panic!("over {k} cards: {m:?}"));
         }
         assert!(matches!(Engine::new_split(&model, Options::default(), &[c; 6]), Err(EngineError::Gpu(_))), "more cards than layers");
-        let (engines, failed) = open_cards(&model, Options::default(), &[vec![c, c], vec![c, c, c]]);
+        let (engines, failed) = open(&model, Options::default(), &[Place::Cards(vec![c, c]), Place::Cards(vec![c, c, c])]);
         assert!(failed.is_empty(), "{failed:?}");
         let pool = Pool::new(engines, 4);
         spread(&pool, &model, &many(&model, 20), |written| {
@@ -195,8 +199,9 @@ mod cards {
     fn a_card_that_is_not_there_is_reported() {
         let Some(blob) = stories260k() else { return eprintln!("no weights; skipped") };
         let model = Model::parse(&blob).unwrap();
-        let (engines, failed) = open_cards(&model, Options::default(), &[vec![99]]);
+        let (engines, failed) = open(&model, Options::default(), &[Place::Cards(vec![99])]);
         assert!(engines.is_empty());
-        assert!(failed.len() == 1 && failed[0].0 == [99] && failed[0].1.starts_with("no GPU 99"), "{failed:?}");
+        assert!(failed.len() == 1 && failed[0].0 == Place::Cards(vec![99]) && failed[0].1.starts_with("no GPU 99"), "{failed:?}");
+        assert!(places_here("99").unwrap_err().starts_with("no card 99"));
     }
 }

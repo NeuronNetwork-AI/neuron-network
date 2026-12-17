@@ -758,7 +758,7 @@ impl Follower {
             tx_history_slots: options.tx_history_slots,
             storage: Some(options.storage.clone()),
             follows: true,
-            lane: options.lane,
+            lane: options.lane.clone(),
             rpc: options.rpc.clone(),
             ..NodeOptions::default()
         };

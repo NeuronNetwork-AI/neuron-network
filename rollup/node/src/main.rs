@@ -167,7 +167,7 @@ struct RunArgs {
 }
 
 /// The model lane's engine, on a chain with the lane (they override the config's `[lane]`).
-#[derive(Args, Default, Clone, Copy)]
+#[derive(Args, Default, Clone)]
 struct LaneArgs {
     /// Apply the answers recorded in blocks without running them again. For a machine that
     /// can't run the models: it then can't tell a wrong answer from a right one.
@@ -176,12 +176,17 @@ struct LaneArgs {
     /// Run the lane's engine on a graphics card (a neuron-node built with --features gpu).
     #[arg(long)]
     lane_gpu: bool,
+    /// Run it on several cards: `all`, or a list such as `0,2` (`neuron-llm cards` shows them).
+    /// `0+1` splits a model over two.
+    #[arg(long, value_name = "LIST")]
+    lane_cards: Option<String>,
 }
 
 impl LaneArgs {
     fn apply(self, mut config: LaneConfig) -> LaneConfig {
         config.trust_answers |= self.trust_answers;
         config.gpu |= self.lane_gpu;
+        config.cards = self.lane_cards.or(config.cards);
         config
     }
 }
@@ -316,7 +321,7 @@ fn run(args: RunArgs) -> Result<()> {
             .map(|s| ProofSnapshotOptions { every: s.every_blocks, keep: s.proof_snapshots }),
         storage: config.as_ref().and_then(|c| c.storage.clone()),
         upgrades: config.as_ref().map(|c| c.upgrades).unwrap_or_default(),
-        lane: args.lane.apply(config.as_ref().map(|c| c.lane).unwrap_or_default()),
+        lane: args.lane.apply(config.as_ref().map(|c| c.lane.clone()).unwrap_or_default()),
         follows: false,
         settlement: config
             .as_ref()

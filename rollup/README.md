@@ -270,6 +270,7 @@ write_price = 1000   # lamports per word its answer writes
 
 [lane]               # how this node runs the engine: not part of the chain's rules
 gpu = false          # a neuron-node built with --features gpu
+# cards = "all"      # several cards (below); unset, gpu = true uses the first one
 cache_mb = 2048      # conversations' working memory kept between turns
 trust_answers = false
 ```
@@ -279,6 +280,12 @@ trust_answers = false
 **Answers in blocks.** A block lists the models it adds, the requests it expires and the answers it records, after its transactions. Each must apply to a conversation waiting on that request, or the block is invalid. An answer charges read price × the words since the last answer plus write price × the words written, and what the Ask held beyond that stays in the conversation's balance for the next Ask (Withdraw or Close returns it). Charges are burned, as transaction fees are. The block hash commits to them: `sha256("neuron-block-v3" ‖ parent ‖ slot ‖ time ‖ stateRoot ‖ txRoot ‖ laneRoot)`.
 
 **Checking.** `neuron-node replay`, a restart and a following node run every recorded answer again from its conversation and compare the words, how it ended, the sampling state and the work fingerprint (each pick's position, word and hidden state, hashed in turn; see [`node/src/lane.rs`](node/src/lane.rs)). The first difference stops them, and its line says what differed: the first different word, or the same words with another fingerprint. `--trust-answers` applies them as recorded instead, for a machine that can't run the models. `replay` then says the answers weren't run again, and a following node's log and reports say so too (see "Reports" under following a chain). A following node's log counts the answers it has run again since it started.
+
+**Several cards.** `cards` (or `--lane-cards`) names the places that each keep a copy of a model: `"all"` is every graphics card, `"0,2"` two of them, `"0+1,2+3"` two copies split over two cards each, and `"processor"` a copy on the processor, which can stand beside cards. `neuron-llm cards` lists what the machine has, and a card that isn't there stops the node when it starts. Each copy has its own thread and takes its own batch of up to 16 requests from one queue, oldest first, so a long answer on one card holds up nobody on another. Within a batch, the answers go to the next block together once the longest is done. Replay and following nodes spread the answers they run again over the same places. Which card wrote an answer can't be told from it, because the bytes are the same.
+
+- A model is put on every place in the list when it gets its first request, and stays there. A card without room for it is left out for that model, and the log says so. A card that runs several models needs room for all of them.
+- A card that fails hands its batch to another, and the node doesn't use it again until it restarts. With none left, requests wait until they expire and are refunded.
+- It was tested on one laptop, with its card opened twice beside the processor. How much faster several real cards are hasn't been measured.
 
 **RPC.** `getConversation(address)` (the words, and their text once the node has read the model), `getLaneQueue` (requests waiting, in order), `getAnswerTrace(conversation, requestSlot)` (every pick's fingerprint, for recent answers), `getLaneModels` (the models, live and announced), and getBlock's `neuron` field gains `laneRoot`, `added`, `answers` and `expired`. Over the WebSocket, `laneSubscribe(conversation)` sends each word as the engine writes it (`onChain: false`), then the answer with the block it landed in. `cargo run --release --example lane_ask` asks a question this way and times it.
 

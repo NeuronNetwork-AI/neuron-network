@@ -440,33 +440,23 @@ fn list_cards() {
     panic!("cards needs a build with --features gpu")
 }
 
-/// The engines `--cards LIST` asks for (`all`, or indices from `cards`; one named twice gets
-/// two). `0+1` splits the model over two cards, for one too big for either. Cards that don't
-/// start are reported, and the rest go on without them.
-#[cfg(feature = "gpu")]
+/// The engines `--cards LIST` asks for: one for each place it names (`pool::places`). Cards that
+/// don't start are reported, and the rest go on without them.
 fn card_engines<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options, list: &str) -> Vec<neuron_llm_engine::Engine<'a>> {
-    let cards = neuron_llm_engine::gpu::cards();
-    let index = |i: &str| i.trim().parse().unwrap_or_else(|_| panic!("--cards all, or indices such as 0,1 or 0+1,2+3"));
-    let want: Vec<Vec<usize>> = match list {
-        "all" => neuron_llm_engine::gpu::usable(&cards).into_iter().map(|i| vec![i]).collect(),
-        l => l.split(',').map(|group| group.split('+').map(index).collect()).collect(),
-    };
-    let named = |group: &[usize]| group.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("+");
-    let (engines, failed) = neuron_llm_engine::pool::open_cards(model, opts, &want);
-    for (group, why) in &failed {
-        println!("card {} didn't start: {why}", named(group));
+    let want = neuron_llm_engine::pool::places_here(list).unwrap_or_else(|e| {
+        println!("--cards {list}: {e}");
+        std::process::exit(1);
+    });
+    let (engines, failed) = neuron_llm_engine::pool::open(model, opts, &want);
+    for (place, why) in &failed {
+        println!("card {place} didn't start: {why}");
     }
     if engines.is_empty() {
         println!("no card started");
         std::process::exit(1);
     }
-    println!("{} of {} started: --cards {}", engines.len(), want.len(), want.iter().map(|g| named(g)).collect::<Vec<_>>().join(","));
+    println!("{} of {} started: --cards {}", engines.len(), want.len(), want.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(","));
     engines
-}
-
-#[cfg(not(feature = "gpu"))]
-fn card_engines<'a>(_: &'a Model<'a>, _: neuron_llm_engine::Options, _: &str) -> Vec<neuron_llm_engine::Engine<'a>> {
-    panic!("--cards needs a build with --features gpu")
 }
 
 /// `lane --blob FILE`: the model lane's engine on a converted model (docs/model-lane.md).

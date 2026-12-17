@@ -13,13 +13,16 @@
 //! words already reported are not reported twice. If the second card's words differ from them,
 //! the first card was writing wrong words before it failed, and the run is an error.
 
-use crate::{engine::EngineError, Engine, Pick, Stats};
-use neuron_llm_core::layout::Session;
+use crate::{engine::EngineError, Engine, Options, Pick, Stats};
+use neuron_llm_core::layout::{Model, Session};
 use std::{
     collections::VecDeque,
     hash::{DefaultHasher, Hash, Hasher},
     panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
-    sync::{Condvar, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Condvar, Mutex, MutexGuard,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,9 +32,69 @@ enum State {
     Lost(String),
 }
 
+/// Where one copy of a model runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    Processor,
+    /// Indices in `gpu::cards`: one card that holds the whole model, or several it is split over
+    /// ([`Engine::new_split`]).
+    Cards(Vec<usize>),
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Place::Processor => f.write_str("processor"),
+            Place::Cards(c) => f.write_str(&c.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("+")),
+        }
+    }
+}
+
+/// The places a list names, one copy of the model each: `0,2` is a copy on card 0 and one on
+/// card 2, `0+1,2+3` two copies split over two cards each, `processor` a copy on the processor,
+/// and `all` every card in `usable`. A card named twice gets two copies. `found` is how many
+/// cards the machine has.
+pub fn places(list: &str, usable: &[usize], found: usize) -> Result<Vec<Place>, String> {
+    let mut out = Vec::new();
+    for name in list.split(',').map(str::trim) {
+        match name {
+            "all" if usable.is_empty() => return Err(format!("no graphics card the engine can use ({found} found)")),
+            "all" => out.extend(usable.iter().map(|&i| Place::Cards(vec![i]))),
+            "processor" => out.push(Place::Processor),
+            _ => {
+                let cards: Result<Vec<usize>, _> = name.split('+').map(|i| i.trim().parse::<usize>()).collect();
+                let cards = cards.map_err(|_| format!("{name:?} isn't a card: name them as all, 0,1 or 0+1,2+3"))?;
+                if let Some(i) = cards.iter().find(|&&i| i >= found) {
+                    return Err(format!("no card {i}: this machine has {found}"));
+                }
+                out.push(Place::Cards(cards));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// [`places`] on this machine.
+#[cfg(feature = "gpu")]
+pub fn places_here(list: &str) -> Result<Vec<Place>, String> {
+    let cards = crate::gpu::cards();
+    places(list, &crate::gpu::usable(&cards), cards.len())
+}
+
+/// [`places`] in a build without `--features gpu`: the processor is all there is.
+#[cfg(not(feature = "gpu"))]
+pub fn places_here(list: &str) -> Result<Vec<Place>, String> {
+    if list.split(',').any(|name| name.trim() != "processor") {
+        return Err("this was built without --features gpu, so it can't use a graphics card".into());
+    }
+    places(list, &[], 0)
+}
+
 /// Engines for the same model, and which of them are free.
 pub struct Pool<'a> {
     engines: Vec<Engine<'a>>,
+    /// Sessions each has run to their end.
+    ran: Vec<AtomicU64>,
     states: Mutex<Vec<State>>,
     freed: Condvar,
     /// The most sessions a card runs at once.
@@ -87,12 +150,18 @@ impl<'a> Pool<'a> {
         assert!(!engines.is_empty(), "a pool has at least one engine");
         assert!(engines.iter().all(|e| std::ptr::eq(e.model(), engines[0].model())), "a pool's engines run one model");
         let states = Mutex::new(vec![State::Free; engines.len()]);
-        Pool { engines, states, freed: Condvar::new(), batch: batch.max(1) }
+        let ran = engines.iter().map(|_| AtomicU64::new(0)).collect();
+        Pool { engines, ran, states, freed: Condvar::new(), batch: batch.max(1) }
     }
 
     /// The engines, lost ones included.
     pub fn engines(&self) -> &[Engine<'a>] {
         &self.engines
+    }
+
+    /// How many sessions each engine has run, in the order of [`Pool::engines`].
+    pub fn ran(&self) -> Vec<u64> {
+        self.ran.iter().map(|n| n.load(Relaxed)).collect()
     }
 
     /// How many engines still run.
@@ -170,6 +239,9 @@ impl<'a> Pool<'a> {
                     }
                     if let Some((s, pos)) = wrong {
                         return Err(EngineError::Gpu(format!("a card that failed had written other words for session {s} (seen at {pos})")));
+                    }
+                    if r.is_ok() {
+                        self.ran[lease.i].fetch_add(sessions.len() as u64, Relaxed);
                     }
                     return r;
                 }
@@ -251,27 +323,58 @@ impl<'a> Pool<'a> {
     }
 }
 
-/// An engine for each of `groups`, set up at the same time: a group of one card holds the whole
-/// model, and one of several splits it ([`Engine::new_split`]). Cards are indices in
-/// [`crate::gpu::cards`]; one named twice is used twice. Gives the engines that started, and
+/// An engine in each of `places`, set up at the same time. Gives the engines that started, and
 /// what stopped the others.
-#[cfg(feature = "gpu")]
-pub fn open_cards<'a>(model: &'a neuron_llm_core::layout::Model<'a>, opts: crate::Options, groups: &[Vec<usize>]) -> (Vec<Engine<'a>>, Vec<(Vec<usize>, String)>) {
-    let opened: Vec<(&Vec<usize>, Result<Engine<'a>, String>)> = std::thread::scope(|scope| {
-        let open = |group: &[usize]| {
-            catch_unwind(AssertUnwindSafe(|| Engine::new_split(model, opts, group)))
-                .map_err(|_| "it failed while the model was loaded".to_string())
-                .and_then(|r| r.map_err(|e| if let EngineError::Gpu(e) = e { e } else { format!("{e:?}") }))
-        };
-        let started: Vec<_> = groups.iter().map(|g| (g, scope.spawn(move || open(g)))).collect();
-        started.into_iter().map(|(c, t)| (c, t.join().expect("panics are caught inside"))).collect()
+pub fn open<'a>(model: &'a Model<'a>, opts: Options, places: &[Place]) -> (Vec<Engine<'a>>, Vec<(Place, String)>) {
+    let opened: Vec<(&Place, Result<Engine<'a>, String>)> = std::thread::scope(|scope| {
+        let started: Vec<_> = places
+            .iter()
+            .map(|place| {
+                let open = move || {
+                    catch_unwind(AssertUnwindSafe(|| open_one(model, opts, place)))
+                        .map_err(|_| "it failed while the model was loaded".to_string())
+                        .and_then(|r| r.map_err(|e| if let EngineError::Gpu(e) = e { e } else { format!("{e:?}") }))
+                };
+                (place, scope.spawn(open))
+            })
+            .collect();
+        started.into_iter().map(|(p, t)| (p, t.join().expect("panics are caught inside"))).collect()
     });
     let (mut engines, mut failed) = (vec![], vec![]);
-    for (group, r) in opened {
+    for (place, r) in opened {
         match r {
             Ok(e) => engines.push(e),
-            Err(why) => failed.push((group.clone(), why)),
+            Err(why) => failed.push((place.clone(), why)),
         }
     }
     (engines, failed)
+}
+
+fn open_one<'a>(model: &'a Model<'a>, opts: Options, place: &Place) -> Result<Engine<'a>, EngineError> {
+    match place {
+        Place::Processor => Engine::new(model, opts),
+        #[cfg(feature = "gpu")]
+        Place::Cards(cards) => Engine::new_split(model, opts, cards),
+        #[cfg(not(feature = "gpu"))]
+        Place::Cards(_) => Err(EngineError::Gpu("this was built without --features gpu".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_of_cards_names_places() {
+        let named = |list: &str| places(list, &[0, 1, 3], 4).map(|p| p.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+        assert_eq!(named("all").unwrap(), ["0", "1", "3"]);
+        assert_eq!(named("0, 2").unwrap(), ["0", "2"]);
+        assert_eq!(named("0+1,2+3").unwrap(), ["0+1", "2+3"]);
+        assert_eq!(named("all,processor").unwrap(), ["0", "1", "3", "processor"]);
+        assert_eq!(named("4").unwrap_err(), "no card 4: this machine has 4");
+        for bad in ["", "0,", "gpu", "0+", "-1"] {
+            assert!(named(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(places("all", &[], 1).unwrap_err(), "no graphics card the engine can use (1 found)");
+    }
 }
