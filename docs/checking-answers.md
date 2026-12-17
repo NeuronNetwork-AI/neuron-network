@@ -1,0 +1,175 @@
+# Checking answers without a rig (design draft)
+
+Status: draft, written 2026-12-17. Nothing here is built. The timings marked "measured" come from a throwaway prototype on one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
+
+## In plain words
+
+When you ask a model on Neuron Network a question, the answer is recorded in a block. Today a node that checks the chain writes every answer again and compares. That works while there are few answers. With 30 graphics cards writing at once, a checker would need about 30 cards too, and "anyone can check" would stop being true.
+
+This design keeps it true in two ways:
+
+- **Anyone can check any one answer completely, on an ordinary laptop.** The prototype checked a Qwen3-4B answer of 300 words in 2.2 seconds, with no graphics card and under 1 GB of working memory.
+- **A node checks as many answers as its computer can keep up with,** picked in secret. We can't know which ones will be looked at, so we can't write only those honestly.
+
+It also has us check answers on a second card before they go into a block, because a card that adds wrong would otherwise put a wrong answer on chain for good.
+
+None of this changes the chain's rules.
+
+## What can go wrong
+
+| | What happens | Who should catch it |
+|---|---|---|
+| A faulty card | It adds wrong now and then, and an answer comes out different | Us, before the block |
+| A cheaper model | We run a smaller model and say it was the big one. Nearly every answer is wrong | Any node that checks a few |
+| One changed answer | We alter what one person was told | That person, or a node that happens to pick it |
+| An answer never given | A request is ignored | Already handled: it expires on chain and the fee goes back |
+
+The model's maths uses whole numbers only, so everyone who runs an answer again gets the same bytes. There is never a judgement call about whether two results are close enough. Projects that use ordinary floating-point maths have to build around that (see "Where this comes from").
+
+## Reading an answer instead of writing it
+
+Writing has to go one word at a time, because each word depends on the one before. Checking doesn't. The answer is already known, so the whole text goes through the model in one pass, and at each place where a word was picked the checker asks whether the model would pick that word. If every pick matches, so do the answer, the sampling and the fingerprint.
+
+Measured with Qwen3-4B on a laptop (Apple M4 Pro). Answers are 200 words, or tokens, after a question of 100.
+
+| | Writing | Checking in one pass |
+|---|---|---|
+| One answer, on the graphics card | 10.3 s | 2.2 s |
+| 4 at once, on the card | 15.2 s | 8.9 s |
+| 16 at once, on the card | 40.3 s | 33.7 s |
+| One answer, on the processor, a layer at a time | | 2.2 s |
+| The same with 1,600 words of conversation before it | | 17.7 s |
+
+Every pick matched in every run, and changing one word of an answer was caught each time.
+
+Two things follow:
+
+- **One pass alone isn't enough.** It is nearly five times quicker than writing a single answer, but a busy card writes 16 at once, and against that it saves only a sixth. A checker still can't keep up with 30 cards, so nodes have to pick.
+- **The model doesn't have to fit in memory.** The whole text goes through layer 1, then all of it through layer 2, so a checker loads one layer, uses it and drops it. The prototype needed 0.7 to 1.0 GB of its own memory for a model of 4 GB, and was about as quick as with the whole model loaded.
+
+The model was already in the laptop's file cache for these runs. The first check after a restart also waits for 4 GB to come off the disk. A computer with little memory reads it each time, which hasn't been tested.
+
+For a 32 billion parameter model, about eight times the work, the same laptop should take around 17 seconds for the short answer and 2 to 3 minutes for the long one. It would need 32 GB of disk and 2 to 3 GB of memory. These are estimates.
+
+## 1. Check one answer
+
+```
+neuron-node check-answer --from https://neuronnetwork.dev/rpc <conversation> <request slot>
+```
+
+It downloads the model once and checks it against the hash the chain records, fetches the conversation, runs the pass, and says whether the model writes that answer. No copy of the chain is needed.
+
+To be worth something, it also has to show that this is the answer the chain recorded, and not just one our server sent. A new RPC call, `getAnswerProof(conversation, request_slot)`, returns:
+
+- the answer, and its path to the block's `laneRoot`;
+- the block headers from there to the next checkpoint on Solana, 150 at most, about 21 KB;
+- the conversation's account, with its path to the state root of that checkpoint.
+
+The checker follows the hashes from the answer to the checkpoint and reads the checkpoint from Solana itself. The sampling state before the answer comes from the answer before it, or from the conversation's Open.
+
+Proofs of accounts are kept only for recent checkpoints today, so an old answer may need a longer history kept, or the blocks themselves.
+
+## 2. Nodes that check what they can
+
+`neuron-node follow` gets `--check-answers`:
+
+| Value | What the node does |
+|---|---|
+| `auto` (the new default) | every answer while it keeps up, otherwise as many as it can |
+| `all` | every answer, or it falls behind (today's behaviour) |
+| `1/20` | one in twenty |
+| `none` | takes answers as recorded (today's `--trust-answers`) |
+
+Whatever the setting, the node still runs every transaction of every block and compares every state root.
+
+**What it picks.** The node makes a secret when it starts and keeps it to itself. It picks a conversation when `sha256(secret ‖ conversation)` falls under a threshold that moves with how far behind it is. Nothing about the choice is public, so we can't avoid it. A choice worked out from public data, such as the block's hash, would be open to us: we make the blocks, and could try again until the wrong answer wasn't picked.
+
+**Whole conversations.** One pass over a finished conversation checks every answer in it. The node waits until a picked conversation is closed or has been quiet for ten minutes, or for an hour at most, then checks all of it at once. A conversation of ten turns costs one pass over its final text, not ten growing ones. A Rewind starts a new branch, and each branch is a pass.
+
+**When one is wrong.** The node stops, as it does today, and its report names the answer and the first word that differs. Anyone can then run `check-answer` on that one answer and see for themselves within seconds. Nobody has to take the reporter's word for it, or ours.
+
+**Reports** become version 3, and say how many answers the node has seen and how many it ran:
+
+```
+"answers": { "mode": "picked", "from": 120400, "seen": 81200, "run": 4060 }
+```
+
+The Operators page shows that as "checked 1 in 20 answers". Today it says an operator's node runs every block again, "the language model included". That sentence has to change before a chain with sampling goes live.
+
+### How likely is a wrong answer to be caught?
+
+By at least one checker, when each picks on its own:
+
+| Each node checks | Nodes | 1 wrong answer | 10 | 100 |
+|---|---|---|---|---|
+| 1 in 20 | 1 | 5% | 40% | 99.4% |
+| 1 in 20 | 10 | 40% | 99.4% | over 99.9% |
+| 1 in 20 | 50 | 92% | over 99.9% | over 99.9% |
+| 1 in 100 | 1 | 1% | 10% | 63% |
+| 1 in 100 | 10 | 10% | 63% | over 99.9% |
+| 1 in 100 | 50 | 39% | 99.3% | over 99.9% |
+
+This counts wrong answers in different conversations. Running a cheaper model is caught almost at once. A single altered answer may slip past every node, and that is what `check-answer` is for: the person who asked can always check their own.
+
+One laptop that did nothing else could check about 39,000 short answers a day. At 800,000 answers a day, our estimate for 30 cards at the laptop's speed, that is about 1 in 20. Faster cards would write more, and the same laptop would cover a smaller share.
+
+## 3. A second look before the block
+
+An answer in a block can't be taken back, and a consumer graphics card can make a mistake without noticing. So an answer is checked on a different card from the one that wrote it before it is handed to the block.
+
+- **While cards are idle,** every answer is checked. It costs nothing but power, and adds about 2 seconds to a short answer on the laptop's card.
+- **When every card is busy,** one in ten. Checking all of them would cut what the rig can write to a little over half.
+- **If one is wrong,** it isn't recorded. The request runs again, the card that wrote it is taken out, and its other finished answers are checked before they are used.
+
+This needs a node that runs several cards, which it can ("Several cards" in [rollup/README.md](../rollup/README.md#the-model-lane)).
+
+## Later: checking one layer
+
+A model that doesn't fit on a checker's disk, or a check in a phone or a browser, needs something smaller. Each answer could also commit to the numbers passed from every layer to the next. A checker would then take a single layer, download what went into it, and see whether the committed output comes out.
+
+Measured on the laptop's processor for Qwen3-4B, the layer check took 0.04 seconds for 300 words, with a 3.1 MB download and 101 MB of the model.
+
+It isn't in the first version, for three reasons:
+
+- It changes what a block records, so it needs a chain upgrade.
+- The numbers between layers come to 114 MB for a 300-word answer, too much to keep. We would have to run the answer again to serve them, so light checkers would cost us work.
+- To bound that cost, everyone would check the same few layers. They'd have to be chosen after the block by something we don't control, such as the hash of a later Solana block.
+
+A dispute settled by a program on Solana would need the same commitments, taken further down to single products. That belongs with fraud proofs, which are parked.
+
+[model-lane.md](model-lane.md) says a later challenge "can re-run just that one position". That's only true with these commitments. Without them, one position needs the working memory of every position before it, so checking it means reading the text up to there.
+
+## What this doesn't give
+
+- **Payment or punishment.** A node that finds a wrong answer can show it to everyone, and nothing on chain happens to us. This is still the day-one version, where we make the blocks and anyone can check them.
+- **Proof that an operator did the work.** A report can still be copied. If operators are ever paid, each should also hash its own key into the fingerprint as it runs, which can't be copied from the block and can be checked by running the answer again.
+- **Privacy.** Every question and answer stays public.
+- **A true answer.** A check shows the model wrote it, not that it's right.
+
+## Steps
+
+Each needs its own go.
+
+1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught.
+2. **`check-answer`** and `getAnswerProof`.
+3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page.
+4. **The second look,** on a node with several cards.
+
+Steps 1 to 3 don't need a graphics card, and can be tested on a local chain with the models already converted.
+
+## Decisions for you
+
+1. **What operators promise.** On a busy chain a node checks a share of the answers and says how many (recommended). The other choice is to keep "every answer", which only someone with a rig like ours could do.
+2. **If a wrong answer gets into a block.** While this is a test network: stop, go back to the block before, and say so publicly (recommended). The node has no command for going back yet. Mainnet needs a written rule, since programs may have acted on the answer.
+3. **The second look.** Every answer while cards are idle and one in ten when they're busy (recommended), or every answer always, for about half the capacity.
+
+## Where this comes from
+
+Other projects work on the same problem. These are from their own papers and pages, and we haven't tested them.
+
+- [Ambient's Proof of Logits](https://ambient.xyz/docs/learn/proof-of-logits): a validator re-runs one random token of an answer and compares hashes. The page doesn't say what reading the text before that token costs.
+- [Verde](https://arxiv.org/abs/2502.19405) (Gensyn): when two parties disagree, find the first operation where they differ and settle only that one. It makes floating-point maths repeatable across cards, which whole numbers give us already.
+- [TOPLOC](https://arxiv.org/abs/2501.16007) (Prime Intellect): short fingerprints of a model's inner values, compared within a tolerance because floating-point results vary.
+- [Seal, Then Sample](https://arxiv.org/abs/2609.27367): commit to every stretch of layers first, then prove a few picked afterwards. The abstract warns that a choice made from the commitments alone can be ground until it's favourable, which is why the picks here are secret. We have read only the abstract.
+
+A mathematical proof of every answer (a ZK proof) was ruled out for now. Verde's authors put the cost of cryptographic proofs at about four orders of magnitude over running the model.
