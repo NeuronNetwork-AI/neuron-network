@@ -296,7 +296,7 @@
     let r;
     let body = {};
     try {
-      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(chat ? { chat, text } : { text }) });
+      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(chat ? { chat, text } : { text }), signal: AbortSignal.timeout?.(20_000) });
       body = await r.json().catch(() => ({}));
     } catch (_) {
       r = null;
@@ -391,10 +391,11 @@
     hint.append(...[].concat(text));
     hint.classList.toggle("is-error", isError);
   }
+  let checked = false; // whether the terminal has been asked yet
   function update() {
     input.disabled = !open;
     sendBtn.disabled = !open || busy || !input.value.trim() || input.value.length > textMax;
-    input.placeholder = !open ? "Not open right now" : busy ? "The model is answering…" : "Ask the model something";
+    input.placeholder = !open && checked ? "Not open right now" : busy ? "The model is answering…" : "Ask the model something";
     const n = input.value.length;
     count.textContent = n > textMax - 100 ? `${n}/${textMax}` : "";
     count.classList.toggle("is-over", n > textMax);
@@ -448,6 +449,8 @@
   function setOpen(isOpen, state) {
     const was = open;
     open = isOpen;
+    checked = true;
+    if (!isOpen) bringing(false);
     pill.classList.toggle("is-live", isOpen);
     pill.classList.toggle("is-down", state === "down");
     pillLabel.textContent = isOpen ? "Live" : state === "down" ? "Can't reach it" : "Closed";
@@ -455,15 +458,36 @@
       const story = document.createElement("a");
       story.href = "../story/";
       story.textContent = "live story";
-      tell(state === "down" ? "The terminal can't be reached right now. This page keeps trying." : ["The terminal isn't open right now. The ", story, " is still running."], state === "down");
+      const again = document.createElement("button");
+      again.type = "button";
+      again.className = "again";
+      again.textContent = "Try again";
+      again.addEventListener("click", () => {
+        tell(waiting("Connecting to the model…"));
+        check();
+      });
+      tell(state === "down" ? ["The terminal can't be reached right now. This page keeps trying. ", again] : ["The terminal isn't open right now. The ", story, " is still running."], state === "down");
     }
     else if (!was) tell("");
     update();
     if (isOpen && !was && matchMedia("(pointer: fine)").matches) input.focus();
   }
+  const waiting = (text) => Object.assign(document.createElement("span"), { className: "wait", textContent: text });
+  // A conversation from before is on its way back: one line where it will be, for ten seconds
+  // at most. Its hello draws over it (redraw).
+  let back10 = null;
+  function bringing(on) {
+    clearTimeout(back10);
+    if (!on) return pane.querySelector(".m--back")?.remove();
+    const el = note(waiting("Bringing back your conversation…"));
+    el.classList.add("m--back");
+    back10 = setTimeout(() => {
+      if (el.isConnected) el.textContent = "Your last conversation didn't load. It may have ended.";
+    }, 10_000);
+  }
   async function check() {
     try {
-      const r = await fetch(API, { cache: "no-store" });
+      const r = await fetch(API, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
       const body = await r.json().catch(() => ({}));
       if (r.ok) {
         setOpen(true);
@@ -480,6 +504,7 @@
   }
 
   footState.textContent = `${MODEL} on Neuron Network`;
+  if (chat) bringing(true);
   check().then(() => { if (chat) connect(); });
   setInterval(() => { if (!document.hidden) check(); }, 20_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });

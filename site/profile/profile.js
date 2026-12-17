@@ -18,7 +18,7 @@
   const el = {
     title: $("[data-title]"), lead: $("[data-lead]"),
     connect: $("[data-connect]"), wallets: $("[data-wallets]"), note: $("[data-note]"),
-    wait: $("[data-wait]"), waitRow: $("[data-wait-row]"), waitMe: $("[data-wait-me]"), waitWallet: $("[data-wait-wallet]"), waitLeave: $("[data-wait-leave]"),
+    wait: $("[data-wait]"), waitAgainRow: $("[data-wait-again-row]"), waitAgain: $("[data-wait-again]"), waitRow: $("[data-wait-row]"), waitMe: $("[data-wait-me]"), waitWallet: $("[data-wait-wallet]"), waitLeave: $("[data-wait-leave]"),
     name: $("[data-name]"), wallet: $("[data-wallet]"), copy: $("[data-copy]"), since: $("[data-since]"), leave: $("[data-leave]"),
     namer: $("[data-namer]"), display: $("[data-display]"), saveName: $("[data-save-name]"), namerNote: $("[data-namer-note]"),
     char: $("[data-char]"), charNote: $("[data-char-note]"), charRow: $("[data-char-row]"), charGo: $("[data-char-go]"), saidBox: $("[data-said-box]"), said: $("[data-said]"),
@@ -33,6 +33,10 @@
   /** The wallet whose profile this page shows, and whether it is the reader's own. */
   const shown = () => theirs || (me && me.address) || null;
   const own = () => Boolean(me && me.address === shown());
+  // The wallet this reader last connected here (wallet.js keeps it), until it has connected
+  // again or didn't: their own link is titled as theirs meanwhile.
+  let expected = null;
+  try { expected = localStorage.getItem("neuron.wallet.address"); } catch (_) {}
 
   const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
   const count = (n, one, many) => `${one && n === 1 ? one : many}`;
@@ -75,7 +79,7 @@
   const NAME_HELP = "2 to 20 letters or numbers. Your wallet signs the change, which is free.";
 
   function head() {
-    const mine = !theirs || own();
+    const mine = !theirs || own() || (!me && theirs === expected);
     el.title.textContent = mine ? "Your profile" : "Reader profile";
     el.lead.replaceChildren(
       ...(mine
@@ -90,10 +94,16 @@
     head();
     show("start");
   }
-  /** One sentence in place of a profile: it's loading, there is none, or it can't be had. */
-  function renderWait(text, { join = false, next = true } = {}) {
+  /** The profile is on its way: its cards, with grey blocks where the words go. */
+  function renderLoading() {
+    head();
+    show("loading");
+  }
+  /** One sentence in place of a profile: there is none, or it can't be had. */
+  function renderWait(text, { join = false, next = true, again = false } = {}) {
     head();
     el.wait.textContent = text;
+    el.waitAgainRow.hidden = !again;
     el.waitRow.hidden = !join;
     // With a wallet connected and no profile to show, the page still says which wallet it is.
     el.waitMe.hidden = !(me && !theirs);
@@ -249,11 +259,11 @@
     const wallet = shown();
     if (!wallet || loading) return;
     loading = true;
-    if (!quiet) renderWait("Loading the profile…", { next: false });
+    if (!quiet) renderLoading();
     let status = 0;
     let body = null;
     try {
-      const r = await fetch(`${FEED}/profile?wallet=${encodeURIComponent(wallet)}`, { cache: "no-store" });
+      const r = await fetch(`${FEED}/profile?wallet=${encodeURIComponent(wallet)}`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
       status = r.status;
       body = await r.json().catch(() => null);
     } catch (_) {}
@@ -272,7 +282,7 @@
         : renderWait("That wallet has no profile here yet.");
     }
     if (status === 404) return renderWait("Profiles aren't open right now. The story itself is still running.");
-    renderWait("The profile didn't load. Check your connection, then reload this page.");
+    renderWait("The profile didn't load, because the server didn't answer.", { again: true, next: false });
   }
 
   // ---- the wallet ----------------------------------------------------------------------------
@@ -326,6 +336,7 @@
   }
   el.leave.addEventListener("click", leave);
   el.waitLeave.addEventListener("click", leave);
+  el.waitAgain.addEventListener("click", () => load());
   el.copy.addEventListener("click", () => {
     if (!navigator.clipboard || !el.copy.dataset.copy) return;
     navigator.clipboard.writeText(el.copy.dataset.copy).then(() => {
@@ -336,7 +347,7 @@
 
   // ---- the profile's name --------------------------------------------------------------------
   async function post(body) {
-    const r = await fetch(`${FEED}/profile`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(`${FEED}/profile`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
     try {
       return await r.json();
     } catch (_) {
@@ -397,19 +408,24 @@
     if (me.address === theirs && profile) renderProfile();
   });
 
+  // A wallet that neither connects nor says no is left after ten seconds.
+  const resumed = () => Promise.race([W.resume(), new Promise((r) => setTimeout(() => r(null), 10_000))]);
+
   if (asked && !theirs) {
     renderWait("That link doesn't hold a Solana wallet address.");
   } else if (theirs) {
     load();
     // If it's the reader's own, it opens as theirs once their wallet is back.
-    W.resume().then((w) => {
-      if (!w || me) return;
+    resumed().then((w) => {
+      expected = null;
+      if (me) return;
+      if (!w) return head();
       me = w;
       if (me.address === theirs && profile) renderProfile();
     });
   } else {
     // A wallet connected on an earlier visit, or on another page, connects again by itself.
-    W.resume().then((w) => {
+    resumed().then((w) => {
       if (me) return;
       if (!w) return renderStart();
       me = w;

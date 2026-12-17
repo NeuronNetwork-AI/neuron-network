@@ -149,6 +149,9 @@ b, strong { font-weight: 700; }
    so and offers to try again. */
 .wait::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--space-2); border-radius: 50%; background: var(--color-primary); transform: translateY(-1px); animation: wait 1s var(--ease) infinite alternate; }
 .sk { display: inline-block; max-width: 100%; height: 0.72em; border-radius: 4px; background: var(--color-border); animation: sk 1.1s ease-in-out infinite alternate; }
+.again { padding: 0; border: 0; background: none; color: var(--color-primary); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.again:hover { color: var(--color-text-primary); }
+@media (pointer: coarse) { .again { padding: 12px 0; margin: -12px 0; } } /* a finger's worth of room, without moving the line it's in */
 @keyframes wait { from { opacity: 0.25; } to { opacity: 1; } }
 @keyframes sk { from { opacity: 1; } to { opacity: 0.45; } }
 

@@ -80,13 +80,15 @@
   let busy = false;
   let last = null; // the last scan, for the fix
 
-  async function api(path, body) {
-    const r = await fetch(`/checkup/${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  async function api(path, body, seconds = 60) {
+    const signal = AbortSignal.timeout?.(seconds * 1000);
+    let r = null;
     let j = null;
     try {
+      r = await fetch(`/checkup/${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal } : { signal });
       j = await r.json();
     } catch (_) {}
-    if (!r.ok) throw new Error((j && j.error) || "The check-up didn't answer. Try again in a moment.");
+    if (!r || !j || !r.ok) throw new Error((j && j.error) || "The check-up didn't answer. Try again in a moment.");
     return j;
   }
 
@@ -103,6 +105,7 @@
     results.hidden = true;
     results.replaceChildren();
     say("Reading the last 500 transactions…", "busy");
+    const slow = setTimeout(() => say("Still reading the last 500 transactions. A busy wallet takes longer.", "busy"), 10_000);
     try {
       const r = await api("scan", { address: addr });
       last = r;
@@ -111,6 +114,7 @@
     } catch (e) {
       say(e.message, "error");
     } finally {
+      clearTimeout(slow);
       busy = false;
       submit.disabled = false;
     }
@@ -409,7 +413,7 @@
       if (!w) return;
       if (!w.send) return tell(`${w.name} can't send a transaction from a web page. Open this page in Phantom or Solflare and try again.`);
       tell("Getting the transaction ready…");
-      const { blockhash } = await api("blockhash");
+      const { blockhash } = await api("blockhash", null, 20);
       const txs = F.revokeTransactions(r.address, chosen.map((d) => ({ account: d.account, program: d.program })), blockhash);
       // The page checks what it built before the wallet sees it: Revokes, by this wallet, on
       // exactly the accounts chosen.

@@ -56,11 +56,11 @@
           <div class="prompt__in">
             <span class="prompt__caret" aria-hidden="true">›</span>
             <label class="sr-only" for="cli-input">Message to the model, or a command</label>
-            <input class="prompt__input" id="cli-input" data-input type="text" maxlength="500" autocomplete="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" placeholder="Connecting…" disabled aria-describedby="cli-hint">
+            <input class="prompt__input" id="cli-input" data-input type="text" maxlength="500" autocomplete="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" placeholder="Ask the model something" disabled aria-describedby="cli-hint">
             <span class="prompt__count" data-count aria-hidden="true"></span>
             <button class="btn btn--primary btn--small prompt__send" type="submit" data-send disabled>Send</button>
           </div>
-          <p class="prompt__hint" id="cli-hint" role="status" aria-live="polite" data-hint></p>
+          <p class="prompt__hint" id="cli-hint" role="status" aria-live="polite" data-hint><span class="wait">Connecting to the model…</span></p>
         </div>
       </form>
     </main>

@@ -73,7 +73,7 @@
 
   async function post(body) {
     try {
-      const r = await fetch(`${BASE}/feed/picks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch(`${BASE}/feed/picks`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
       return await r.json();
     } catch (_) {
       return { error: "down", message: "Picks aren't being taken right now. Try again in a minute." };
@@ -106,12 +106,23 @@
     say(ui.note, [`Picking as ${short(me.address)}. `, leave]);
   }
   let opened = false; // the terminal has said whether picks are open
+  const waitFor = (text) => Object.assign(document.createElement("span"), { className: "wait", textContent: text });
   async function open() {
+    let answered = false;
     try {
-      const r = await fetch(`${BASE}/rpc/info`, { cache: "no-store" });
+      const r = await fetch(`${BASE}/rpc/info`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
       info = r.ok ? (await r.json()).picks || null : null;
+      answered = r.ok;
     } catch (_) {
       info = null;
+    }
+    if (!answered) {
+      const again = Object.assign(document.createElement("button"), { type: "button", className: "again", textContent: "Try again" });
+      again.addEventListener("click", () => {
+        say(ui.note, waitFor("Checking whether picks are open…"));
+        open();
+      });
+      return say(ui.note, ["The server didn't answer, so picks can't start yet. ", again], true);
     }
     opened = true;
     showCounts();
@@ -139,7 +150,7 @@
     if (busy || !me) return;
     busy = true;
     ui.connect.disabled = ui.more.disabled = true;
-    say(noteEl, "Getting ten lines…", true);
+    say(noteEl, waitFor("Getting ten lines…"), true);
     const r = await post({ wallet: me.address });
     busy = false;
     ui.more.disabled = false;

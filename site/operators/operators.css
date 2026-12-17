@@ -16,7 +16,9 @@
 /* ----- The list ----- */
 .panel { display: grid; align-content: start; gap: var(--space-5); }
 /* Room for the first operator before the list arrives, so what's under the card stays put. */
-@media (min-width: 980px) { .panel { min-height: 232px; } }
+@media (min-width: 980px) { .panel { min-height: 242px; } }
+@media (max-width: 559px) { .panel { min-height: 184px; } }
+@media (max-width: 979px) { .rows.is-waiting { display: none; } }
 .panel__top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-5); }
 .panel__h { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
 .panel__note { font-size: 15px; line-height: 1.5; color: var(--color-text-secondary); }

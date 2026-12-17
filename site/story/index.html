@@ -37,7 +37,13 @@
       <h1 class="sr-only">The live story</h1>
       <aside class="cast" aria-label="Characters">
         <p class="hud">Cast</p>
-        <div class="cast__list" data-cast></div>
+        <div class="cast__list" data-cast>
+          <!-- The four, until the live feed says what each is like (.sk: site.css). -->
+          <div class="who"><div class="who__top"><span class="who__name c-amber">Lily</span><span class="who__state"><i class="sk" style="width:6ch"></i></span></div><p class="who__persona"><i class="sk" style="width:92%"></i> <i class="sk" style="width:60%"></i></p></div>
+          <div class="who"><div class="who__top"><span class="who__name c-cyan">Ben</span><span class="who__state"><i class="sk" style="width:6ch"></i></span></div><p class="who__persona"><i class="sk" style="width:92%"></i> <i class="sk" style="width:60%"></i></p></div>
+          <div class="who"><div class="who__top"><span class="who__name c-pink">Max</span><span class="who__state"><i class="sk" style="width:6ch"></i></span></div><p class="who__persona"><i class="sk" style="width:92%"></i> <i class="sk" style="width:60%"></i></p></div>
+          <div class="who"><div class="who__top"><span class="who__name c-dim">Narrator</span><span class="who__state"><i class="sk" style="width:6ch"></i></span></div><p class="who__persona"><i class="sk" style="width:92%"></i> <i class="sk" style="width:60%"></i></p></div>
+        </div>
         <!-- Readers' characters in the story (story.js, renderReaders): shown while there are any. -->
         <p class="hud" data-readers-head hidden>Readers' characters</p>
         <div class="cast__list" data-readers hidden></div>
@@ -52,7 +58,15 @@
             <a class="btn btn--secondary btn--small" href="../explorer/?network=live">Explorer <span aria-hidden="true">↗</span></a>
           </div>
         </div>
-        <div class="log" role="log" aria-label="Story" tabindex="0" data-log></div>
+        <div class="log" role="log" aria-label="Story" tabindex="0" data-log>
+          <p class="note note--wait"><span class="wait">Connecting to the live story…</span></p>
+          <div class="l"><span class="l__who"><i class="sk" style="width:5ch"></i></span><span class="l__body"><i class="sk" style="width:74%"></i></span></div>
+          <div class="l"><span class="l__who"><i class="sk" style="width:5ch"></i></span><span class="l__body"><i class="sk" style="width:92%"></i> <i class="sk" style="width:38%"></i></span></div>
+          <div class="l"><span class="l__who"><i class="sk" style="width:5ch"></i></span><span class="l__body"><i class="sk" style="width:66%"></i></span></div>
+          <div class="l"><span class="l__who"><i class="sk" style="width:5ch"></i></span><span class="l__body"><i class="sk" style="width:88%"></i></span></div>
+          <div class="l"><span class="l__who"><i class="sk" style="width:5ch"></i></span><span class="l__body"><i class="sk" style="width:94%"></i> <i class="sk" style="width:52%"></i></span></div>
+          <div class="l"><span class="l__who"><i class="sk" style="width:5ch"></i></span><span class="l__body"><i class="sk" style="width:70%"></i></span></div>
+        </div>
         <!-- Taking part, where the live terminal is open to it (story.js). A reader connects a
              Solana wallet; signing a message there is free and moves no funds. With a wallet they
              have a profile and one character of their own: a name and three picks, read as the

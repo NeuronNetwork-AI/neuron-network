@@ -460,7 +460,7 @@
   function watchForLive() {
     const timer = setInterval(async () => {
       try {
-        const r = await fetch(`${FEED}/health`, { cache: "no-store" });
+        const r = await fetch(`${FEED}/health`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
         if (r.ok && (await r.json()).status === "ok") {
           clearInterval(timer);
           replaying = false;
@@ -478,10 +478,12 @@
     watchForLive();
     let data;
     try {
-      data = await (await fetch("recorded.json", { cache: "no-cache" })).json();
+      data = await (await fetch("recorded.json", { cache: "no-cache", signal: AbortSignal.timeout?.(20_000) })).json();
     } catch (_) {
       setMode(null, "Offline");
-      sys(LOCAL ? "No live feed and no recording found (run npm run terminal)." : "The live feed is unavailable right now, and the recording didn't load.");
+      reset();
+      castEl.textContent = "";
+      sys(LOCAL ? "No live feed and no recording found (run npm run terminal)." : "The live feed is unavailable right now, and the recording didn't load. This page keeps trying.");
       return;
     }
     const day = new Date(data.recorded).toISOString().slice(0, 10);
@@ -737,7 +739,7 @@
     loading = true;
     const wallet = me.address;
     try {
-      const r = await fetch(`${FEED}/profile?wallet=${encodeURIComponent(wallet)}`, { cache: "no-store" });
+      const r = await fetch(`${FEED}/profile?wallet=${encodeURIComponent(wallet)}`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
       // A wallet with no profile yet is `{ none: true }` (a 404 from a terminal before that).
       const body = r.ok ? await r.json() : null;
       if (me && me.address === wallet && (body || r.status === 404)) {
@@ -781,7 +783,7 @@
   }
 
   async function postProfile(body) {
-    const r = await fetch(`${FEED}/profile`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(`${FEED}/profile`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
     try {
       return await r.json();
     } catch (_) {
@@ -887,7 +889,7 @@
   }
 
   async function postAsk(body) {
-    const r = await fetch(`${FEED}/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(`${FEED}/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
     try {
       return await r.json();
     } catch (_) {

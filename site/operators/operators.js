@@ -94,6 +94,7 @@
       return say("No operator is listed yet. A new one shows up here after three reports that match our blocks.");
     }
     ui.note.hidden = true;
+    ui.box.classList.remove("is-waiting");
     ui.note.textContent = "";
     ui.rows.replaceChildren(...data.list.map((f) => row(f, now)));
     ui.box.hidden = false;
@@ -105,7 +106,7 @@
   async function load() {
     let res;
     try {
-      res = await fetch(`${BASE}/feed/operators/list`, { cache: "no-store" });
+      res = await fetch(`${BASE}/feed/operators/list`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
     } catch {
       res = null;
     }
@@ -121,9 +122,15 @@
     // The list on the page stays while a refresh fails; it says how old each report is.
     if (shown) return;
     ui.counts.hidden = true;
+    ui.box.hidden = true;
     if (res && res.status === 404) return say("Reports aren't being collected right now.");
     if (LOCAL) return say(["Nothing answers at 127.0.0.1:4174. Start it with ", Object.assign(document.createElement("code"), { textContent: "npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators" }), "."]);
-    say("The list didn't load. This page tries again every minute.");
+    const again = Object.assign(document.createElement("button"), { type: "button", className: "again", textContent: "Try again" });
+    again.addEventListener("click", () => {
+      say(Object.assign(document.createElement("span"), { className: "wait", textContent: "Loading the list…" }));
+      load();
+    });
+    say(["The list didn't load. This page tries again every minute. ", again]);
   }
 
   load();

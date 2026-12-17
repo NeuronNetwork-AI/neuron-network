@@ -20,7 +20,7 @@ body { overflow: hidden; }
 .who.is-speaking { border-color: rgba(20, 241, 149, 0.45); }
 .who__top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
 .who__name { font-size: 18px; font-weight: 700; }
-.who__state { font: 500 12px var(--font-mono); color: var(--color-text-faint); }
+.who__state { white-space: nowrap; font: 500 12px var(--font-mono); color: var(--color-text-faint); }
 .who.is-speaking .who__state { color: var(--color-accent); }
 .who__persona { margin-top: var(--space-2); font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
 .who__traits { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
@@ -56,6 +56,7 @@ body { overflow: hidden; }
 /* Room for the sentence as it reads once the feed answers (readers' characters counted, and the
    two links), so the story under it doesn't jump when they arrive. */
 @media (min-width: 561px) { .story__intro > span:last-child { min-height: 4.8em; } }
+@media (max-width: 560px) { .story__intro > span:last-child { min-height: 5.8em; } }
 .story__intro b { color: var(--color-text-primary); font-weight: 500; }
 .story__intro a { color: var(--color-text-primary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
 .story__intro a:hover { text-decoration-color: var(--color-primary); }

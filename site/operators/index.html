@@ -44,8 +44,7 @@
         <h2 class="panel__h" id="list-h">Operators</h2>
         <p class="hud" data-counts hidden></p>
       </div>
-      <p class="panel__note" role="status" aria-live="polite" data-note>Loading the list…</p>
-      <div class="rows" data-table-box hidden>
+      <div class="rows is-waiting" data-table-box>
         <table class="rows__t">
           <thead>
             <tr>
@@ -57,9 +56,13 @@
               <th scope="col">Solana</th>
             </tr>
           </thead>
-          <tbody data-rows></tbody>
+          <tbody data-rows>
+            <!-- Where the first operator goes, until the list is here (.sk: site.css). -->
+            <tr><td data-label="Operator"><i class="sk" style="width:12ch"></i></td><td data-label="Reporting since"><i class="sk" style="width:9ch"></i></td><td data-label="Last report"><i class="sk" style="width:8ch"></i></td><td data-label="Blocks run again" class="num"><i class="sk" style="width:6ch"></i></td><td data-label="Its result"><i class="sk" style="width:11ch"></i></td><td data-label="Solana"><i class="sk" style="width:8ch"></i></td></tr>
+          </tbody>
         </table>
       </div>
+      <p class="panel__note" role="status" aria-live="polite" data-note><span class="wait">Loading the list…</span></p>
       <p class="panel__fine" data-more hidden></p>
     </section>
 

@@ -38,6 +38,17 @@
       <p class="hud">Profile</p>
       <h1 data-title>Your profile</h1>
       <p class="lead" data-lead>Your character in the <a href="../story/">live story</a>, and what you have done there.</p>
+      <!-- A link to someone else's profile says so from the first paint (profile.js, head). -->
+      <script>
+        (() => {
+          const wallet = new URLSearchParams(location.search).get("wallet");
+          let mine = null;
+          try { mine = localStorage.getItem("neuron.wallet.address"); } catch (_) {}
+          if (!wallet || wallet === mine) return;
+          document.querySelector("[data-title]").textContent = "Reader profile";
+          document.querySelector("[data-lead]").innerHTML = "A reader's character in the <a href=\"../story/\">live story</a>, and what they have done there.";
+        })();
+      </script>
     </header>
 
     <!-- No wallet yet: what a profile is, and the wallet. -->
@@ -57,8 +68,27 @@
     </section>
 
     <!-- While the profile is on its way, or when there is none to show. -->
-    <section class="card panel" data-panel="wait" aria-live="polite">
-      <p class="panel__lede" data-wait>Loading the profile…</p>
+    <div class="onway" data-panel="loading">
+      <section class="card panel">
+        <p class="who__name"><i class="sk" style="width:9ch"></i></p>
+        <p class="panel__note" role="status"><span class="wait">Loading the profile…</span></p>
+      </section>
+      <section class="card panel">
+        <p class="hud">Character</p>
+        <p class="char"><i class="sk" style="width:86%"></i> <i class="sk" style="width:48%"></i></p>
+      </section>
+      <section class="stats">
+        <div class="card stat"><p class="stat__n"><i class="sk" style="width:2ch"></i></p><p class="stat__l">visits to the story</p></div>
+        <div class="card stat"><p class="stat__n"><i class="sk" style="width:2ch"></i></p><p class="stat__l">lines its character said</p></div>
+        <div class="card stat"><p class="stat__n"><i class="sk" style="width:2ch"></i></p><p class="stat__l">questions asked</p></div>
+        <div class="card stat"><p class="stat__n"><i class="sk" style="width:2ch"></i></p><p class="stat__l">lines marked</p></div>
+      </section>
+    </div>
+    <section class="card panel" data-panel="wait" aria-live="polite" hidden>
+      <p class="panel__lede" data-wait></p>
+      <div class="panel__row" data-wait-again-row hidden>
+        <button type="button" class="btn btn--primary" data-wait-again>Try again</button>
+      </div>
       <div class="panel__row" data-wait-row hidden>
         <a class="btn btn--primary" href="../story/#character">Put your character in the story</a>
       </div>

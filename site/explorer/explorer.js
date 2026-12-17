@@ -892,7 +892,11 @@
     return notice(`<p><strong>${esc(e.message || String(e))}</strong></p>${actions(`<a class="btn btn--small btn--secondary" href="#/">Back to ${esc(networkName())}</a>`)}`);
   }
   view.addEventListener("click", (e) => {
-    if (e.target.closest("[data-retry]")) go();
+    if (e.target.closest("[data-retry]")) {
+      const stuck = e.target.closest(".ex-stuck");
+      if (stuck) stuck.outerHTML = wait("Reading the last 60 blocks…");
+      go();
+    }
     else if (e.target.closest("[data-use-devnet]")) useEndpoint(DEVNET, "");
   });
   document.addEventListener("click", (e) => {
