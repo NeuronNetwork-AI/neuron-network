@@ -224,7 +224,7 @@ struct FollowArgs {
     rpc_addr: Option<SocketAddr>,
     /// The most a new data dir may download (genesis files, the first snapshot, and models added
     /// since genesis), and the largest file of a model added later that is fetched.
-    #[arg(long, default_value_t = 4096)]
+    #[arg(long, default_value_t = 8192)]
     max_download_mb: u64,
     /// Take on the rule changes the followed chain has scheduled (post-quantum keys, the model
     /// lane), now and while following. Without it this node stops before the first block under
@@ -435,36 +435,49 @@ fn follow(args: FollowArgs) -> Result<()> {
         rpc: RpcOptions::default(),
         from,
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    runtime.block_on(async move {
-        let (stop, stopped) = tokio::sync::watch::channel(false);
-        tokio::spawn(async move {
-            shutdown_signal().await;
-            let _ = stop.send(true);
-        });
-        let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
-        };
-        loop {
-            let follower = Follower::open(&options).await?;
-            let serving = match args.rpc_addr {
-                Some(addr) => {
-                    let listeners = Listeners::bind(addr).await?;
-                    Some(tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone()))))
-                }
-                None => None,
-            };
-            let outcome = follower.run(wait(stopped.clone())).await;
-            if let Some(serving) = serving {
-                serving.abort();
-                let _ = serving.await;
+    // Heard for as long as the process runs, whatever it is doing: a first start can spend an
+    // hour on its downloads.
+    let signals = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?;
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    signals.spawn(async move {
+        shutdown_signal().await;
+        let _ = stop.send(true);
+    });
+    loop {
+        // One runtime for each time the chain is opened. When the copy takes on a rule change,
+        // everything that held the chain as it was goes with it, down to the connections its RPC
+        // had open: that one may have run a block by the old rules.
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let ended = runtime.block_on(follow_once(&options, args.rpc_addr, stopped.clone()));
+        match ended {
+            Ok(Ended::TakeOn(change)) => {
+                info!("the followed chain has {} from slot {}: taking it on", change.what, change.slot);
+                runtime.shutdown_timeout(Duration::from_secs(60));
             }
-            match outcome? {
-                Ended::Stopped => return Ok(()),
-                Ended::TakeOn(change) => info!("the followed chain has {} from slot {}: taking it on", change.what, change.slot),
+            ended => {
+                // Nothing left running here is worth waiting for: what has to be on disk is.
+                runtime.shutdown_background();
+                return ended.map(|_| ());
             }
         }
-    })
+    }
+}
+
+/// Open the copy and follow until it is asked to stop, can't go on, or has a rule change to take
+/// on, which takes opening it again.
+async fn follow_once(options: &FollowOptions, rpc_addr: Option<SocketAddr>, stopped: tokio::sync::watch::Receiver<bool>) -> Result<Ended> {
+    let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
+        let _ = stopped.wait_for(|stop| *stop).await;
+    };
+    let follower = tokio::select! {
+        opened = Follower::open(options) => opened?,
+        _ = wait(stopped.clone()) => return Ok(Ended::Stopped),
+    };
+    if let Some(addr) = rpc_addr {
+        let listeners = Listeners::bind(addr).await?;
+        tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone())));
+    }
+    follower.run(wait(stopped)).await
 }
 
 fn model(command: ModelCommand) -> Result<()> {

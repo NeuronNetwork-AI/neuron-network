@@ -32,7 +32,7 @@ use {
         chain::Chain,
         config::{SettlementConfig, StorageConfig},
         genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
-        models::{self, ModelFile, ModelNeeded},
+        models::{self, ModelFile, ModelNeeded, NotReady},
         node::{Node, NodeOptions, RpcOptions},
         settlement::{RollupState, Settlement},
         snapshot::{self, Snapshot},
@@ -47,6 +47,7 @@ use {
     solana_clock::Slot,
     solana_hash::Hash,
     solana_keypair::Keypair,
+    solana_pubkey::Pubkey,
     solana_signer::Signer,
     std::{
         collections::{BTreeMap, BTreeSet},
@@ -335,7 +336,7 @@ impl SignedReport {
     pub fn verify(&self) -> Result<Report> {
         let body = self.message.strip_prefix(REPORT_HEADING).and_then(|rest| rest.strip_prefix('\n')).context("not an operator's report")?;
         let report: Report = serde_json::from_str(body).context("not an operator's report")?;
-        let key: solana_pubkey::Pubkey = report.key.parse().map_err(|_| anyhow!("the report's key isn't one"))?;
+        let key: Pubkey = report.key.parse().map_err(|_| anyhow!("the report's key isn't one"))?;
         let signature = unb64(&self.signature).ok().and_then(|bytes| solana_signature::Signature::try_from(bytes.as_slice()).ok());
         let signature = signature.context("the signature isn't one")?;
         if !signature.verify(key.as_ref(), self.message.as_bytes()) {
@@ -502,6 +503,7 @@ async fn fetch_genesis(source: &Source, info: &Info, data_dir: &Path, budget: &m
     if genesis.genesis_blockhash != info.genesis.blockhash {
         bail!("the followed node's genesis file is for {}, and it says its chain is {}", genesis.genesis_blockhash, info.genesis.blockhash);
     }
+    genesis.check("the followed node's genesis file")?;
     tokio::fs::create_dir_all(data_dir).await.with_context(|| format!("creating {}", data_dir.display()))?;
     for (file, sha256) in genesis_files(&genesis) {
         if !safe_genesis_path(file) {
@@ -602,7 +604,7 @@ impl ModelFiles {
     /// as long as it is polled.
     async fn keep_getting(&self, node: &Node) {
         let Some(upcoming) = node.upcoming() else { return std::future::pending().await };
-        let mut left: BTreeMap<solana_pubkey::Pubkey, (Instant, String)> = BTreeMap::new();
+        let mut left: BTreeMap<Pubkey, (Instant, String)> = BTreeMap::new();
         let mut got = BTreeSet::new();
         loop {
             for (file, from_slot) in upcoming.missing() {
@@ -690,8 +692,7 @@ impl Follower {
                 tokio::task::spawn_blocking(move || store::last_slot(&data_dir)).await??
             };
             if let Some(taken_on) = genesis.taking_on(&theirs, tip).context("taking on the followed chain's rule changes")? {
-                taken_on.replace(&data_dir)?;
-                // Read back as any start reads it, so a file that doesn't hold together stops here.
+                taken_on.replace(&data_dir).context("taking on the followed chain's rule changes")?;
                 genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
                 warn!("this copy has taken on {} from slot {}, as the followed chain has: it is recorded in {} for good", c.what, c.slot, Genesis::path(&data_dir).display());
             }
@@ -699,29 +700,30 @@ impl Follower {
         let mut given = None;
         if is_new(&data_dir)? {
             if let Some(newest) = info.snapshots.last() {
-                let dest = snapshot::path(&data_dir, newest.slot);
-                tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
+                // Under another name until everything that goes with it is here: a data dir with a
+                // snapshot isn't new any more, and the next start would not get the rest.
+                let incoming = snapshot::incoming(&data_dir);
+                tokio::fs::create_dir_all(incoming.parent().expect("a path in a folder")).await?;
                 let started = Instant::now();
-                source.download(&format!("/sync/snapshot/{}", newest.slot), &dest, &mut budget).await?;
+                source.download(&format!("/sync/snapshot/{}", newest.slot), &incoming, &mut budget).await?;
                 let checked = {
-                    let dest = dest.clone();
-                    tokio::task::spawn_blocking(move || Snapshot::read(&dest)).await?
+                    let incoming = incoming.clone();
+                    tokio::task::spawn_blocking(move || Snapshot::read(&incoming)).await?
                 };
-                match checked {
-                    Ok(s) if s.genesis_blockhash.to_string() == genesis.genesis_blockhash && s.slot() == newest.slot => {
-                        for file in &s.models {
-                            files.get(file, &mut budget).await?;
-                        }
-                    }
+                let models = match checked {
+                    Ok(s) if s.genesis_blockhash.to_string() == genesis.genesis_blockhash && s.slot() == newest.slot => s.models,
                     other => {
-                        let _ = tokio::fs::remove_file(&dest).await;
+                        let _ = tokio::fs::remove_file(&incoming).await;
                         match other {
                             Ok(_) => bail!("the snapshot from the followed node is of another chain or slot than it said"),
                             Err(e) => return Err(e.context("the snapshot from the followed node")),
                         }
                     }
-                }
+                };
                 info!("got the snapshot at slot {}: {:.1} MB in {:.1?}", newest.slot, newest.bytes as f64 / 1e6, started.elapsed());
+                for file in &models {
+                    files.get(file, &mut budget).await?;
+                }
                 given = Some(newest.slot);
             }
             // A new copy: it has re-executed nothing before where it starts.
@@ -729,6 +731,12 @@ impl Follower {
             let answers_from = (genesis.lane.is_some() && !options.lane.trust_answers).then_some(from);
             state = Some(FollowerState { since: now_unix(), from, answers_from });
             write_state(&data_dir, state.as_ref().expect("just set"))?;
+            if let Some(slot) = given {
+                let dest = snapshot::path(&data_dir, slot);
+                tokio::fs::rename(snapshot::incoming(&data_dir), &dest).await.with_context(|| format!("moving {} into place", dest.display()))?;
+                let dir = dest.parent().expect("a path in a folder").to_path_buf();
+                tokio::task::spawn_blocking(move || sync_dir(&dir)).await??;
+            }
         }
         let mut state = match state {
             Some(state) => state,
@@ -805,7 +813,7 @@ impl Follower {
         })
     }
 
-    pub fn key(&self) -> solana_pubkey::Pubkey {
+    pub fn key(&self) -> Pubkey {
         self.key.pubkey()
     }
 
@@ -846,6 +854,7 @@ impl Follower {
             }
         }
         let mut blocks = 0;
+        let mut got: Option<Pubkey> = None;
         loop {
             let (node, stop) = (self.node.clone(), self.stop.clone());
             let (rest, ran) = tokio::task::spawn_blocking(move || {
@@ -869,9 +878,22 @@ impl Follower {
                 // Its file wasn't here in time. What it must be is in this copy's own state, so
                 // it may come from the followed node like any other.
                 Err((_, NotRun::Needs(needed))) => {
+                    let model = needed.file.model;
+                    if got == Some(model) {
+                        // The file is the one the chain says, and it still isn't held: getting it
+                        // again would change nothing.
+                        return Err(match &needed.why {
+                            NotReady::NotThis(why) => FollowError::Fatal(anyhow!(
+                                "block {} adds model {model}, which this neuron-node can't run ({why}): update neuron-node and start again",
+                                needed.slot
+                            )),
+                            NotReady::NotNow(_) => FollowError::Source(anyhow!("{needed}")),
+                        });
+                    }
                     warn!("{needed}. Getting it from the followed node");
-                    let got = self.files.get(&needed.file, &mut self.files.max_bytes.clone()).await;
-                    got.with_context(|| format!("block {} can't be run without model {}", needed.slot, needed.file.model)).map_err(FollowError::Source)?;
+                    let fetched = self.files.get(&needed.file, &mut self.files.max_bytes.clone()).await;
+                    fetched.with_context(|| format!("block {} can't be run without model {model}", needed.slot)).map_err(FollowError::Source)?;
+                    got = Some(model);
                 }
             }
         }
@@ -959,13 +981,20 @@ impl Follower {
     }
 
     /// Follow until `shutdown` resolves, a block disagrees, or the followed node can no
-    /// longer give the next block. Saves a snapshot on the way out.
+    /// longer give the next block. Saves a snapshot on the way out. After `Ended::TakeOn` the
+    /// data dir can be opened again, but whatever else holds this `node` (a server) has to let
+    /// go of it: the chain in its memory may have run a block by the old rules.
     pub async fn run(mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<Ended> {
         let (files, node) = (self.files.clone(), self.node.clone());
-        tokio::select! {
+        let ended = tokio::select! {
             ended = self.follow(shutdown) => ended,
             _ = files.keep_getting(&node) => unreachable!("it doesn't end"),
+        };
+        if matches!(ended, Ok(Ended::TakeOn(_))) {
+            // The data dir is about to be opened again: nothing may still be at work in it.
+            tokio::task::spawn_blocking(move || node.wait_for_upkeep()).await?;
         }
+        ended
     }
 
     async fn follow(&mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<Ended> {

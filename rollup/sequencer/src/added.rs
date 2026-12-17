@@ -293,24 +293,28 @@ impl Announcement {
     }
 }
 
-/// The authority (instruction account `signer`), checked against the rules (account `rules`).
+/// Instruction account `rules` is the lane's rules, and they have a place for an authority
+/// (whether or not it has been given up).
+pub(crate) fn can_add(ctx: &InvokeContext, rules: u16) -> bool {
+    let Ok(ic) = ctx.transaction_context.get_current_instruction_context() else { return false };
+    let Ok(account) = ic.try_borrow_instruction_account(rules) else { return false };
+    *account.get_key() == lane::rules_address() && *account.get_owner() == PROGRAM_ID && account.get_data().len() == lane::RULES_LEN_AUTHORITY
+}
+
+/// The authority (instruction account `signer`), checked against the rules (account `rules`,
+/// which `can_add` has looked at).
 fn authority(ctx: &InvokeContext, signer: u16, rules: u16) -> Result<Pubkey, InstructionError> {
     let ic = ctx.transaction_context.get_current_instruction_context()?;
     let key = *ic.get_key_of_instruction_account(signer)?;
-    let account = ic.try_borrow_instruction_account(rules)?;
-    let named = (*account.get_key() == lane::rules_address() && *account.get_owner() == PROGRAM_ID).then(|| Rules::unpack(account.get_data())).flatten();
-    match named.map(|r| r.authority) {
-        Some(Some(a)) if a == key && ic.is_instruction_account_signer(signer)? => Ok(key),
-        Some(Some(a)) => {
+    let named = Rules::unpack(ic.try_borrow_instruction_account(rules)?.get_data()).and_then(|r| r.authority);
+    match named {
+        Some(a) if a == key && ic.is_instruction_account_signer(signer)? => Ok(key),
+        Some(a) => {
             ic_msg!(ctx, "Model lane: only the lane's authority ({}) adds models, and it must sign", a);
             Err(LaneError::NotAuthority.into())
         }
-        Some(None) => {
-            ic_msg!(ctx, "Model lane: this chain's lane has no authority: no models can be added");
-            Err(LaneError::NotAuthority.into())
-        }
         None => {
-            ic_msg!(ctx, "Model lane: {} isn't the lane's rules", account.get_key());
+            ic_msg!(ctx, "Model lane: this lane's authority was given up: no models can be added");
             Err(LaneError::NotAuthority.into())
         }
     }

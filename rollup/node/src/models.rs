@@ -18,6 +18,7 @@ use {
         added::{inspect, model_address, Inspected, ModelRecord, Prepared},
         lane, Rollup,
     },
+    sha2::{Digest, Sha256},
     solana_account::ReadableAccount,
     solana_clock::Slot,
     solana_pubkey::Pubkey,
@@ -32,6 +33,8 @@ use {
 
 /// How often the thread looks for files that weren't there.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How long a file that couldn't be read is left before it is tried again.
+const RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// A model added after genesis, by its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,22 +74,45 @@ pub struct ModelNeeded {
     pub slot: Slot,
     pub file: ModelFile,
     pub path: PathBuf,
-    pub why: String,
+    pub why: NotReady,
 }
 
-/// Reads `file` from the data dir and gets it ready for the block that adds it. `Err`: why not.
-pub fn prepare(data_dir: &Path, file: &ModelFile) -> Result<Prepared, String> {
+/// Why a model's file isn't ready here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotReady {
+    /// There is no file, or it couldn't be read just then: the same file may do later.
+    NotNow(String),
+    /// What is there isn't the model, or isn't one this neuron-node can run.
+    NotThis(String),
+}
+
+impl std::fmt::Display for NotReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (NotReady::NotNow(why) | NotReady::NotThis(why)) = self;
+        f.write_str(why)
+    }
+}
+
+/// Reads `file` from the data dir and gets it ready for the block that adds it.
+pub fn prepare(data_dir: &Path, file: &ModelFile) -> Result<Prepared, NotReady> {
     let path = path(data_dir, &file.model);
-    let len = std::fs::metadata(&path).map_err(|_| "its file isn't here".to_string())?.len();
+    let unread = |e: std::io::Error| {
+        NotReady::NotNow(match e.kind() {
+            std::io::ErrorKind::NotFound => "its file isn't here".into(),
+            _ => format!("its file can't be read: {e}"),
+        })
+    };
+    let len = std::fs::metadata(&path).map_err(unread)?.len();
     if len != file.length {
-        return Err(format!("the file here is {len} bytes, and the model's is {}", file.length));
+        return Err(NotReady::NotThis(format!("the file here is {len} bytes, and the model's is {}", file.length)));
     }
-    let blob = std::fs::read(&path).map_err(|e| format!("its file can't be read: {e}"))?;
-    let prepared = Prepared::from_blob(&blob)?;
-    if prepared.sha256() != file.sha256 {
-        return Err(format!("the file here has sha256 {}", hex::encode(prepared.sha256())));
+    let blob = std::fs::read(&path).map_err(unread)?;
+    // The hash first: a file that isn't the announced one is that, whatever else is wrong with it.
+    let sha256: [u8; 32] = Sha256::digest(&blob).into();
+    if sha256 != file.sha256 {
+        return Err(NotReady::NotThis(format!("the file here has sha256 {}", hex::encode(sha256))));
     }
-    Ok(prepared)
+    Prepared::from_blob(&blob).map_err(NotReady::NotThis)
 }
 
 /// Copies the model file at `from` to its place in `data_dir`, whole or not at all, after checking
@@ -122,12 +148,20 @@ pub fn read(from: &Path) -> Result<(ModelFile, Inspected, Vec<u8>)> {
 
 /// Where an announced model is on this node.
 enum Status {
-    /// Its file isn't here, or (with when that file was written) isn't the model.
-    Waiting(Option<SystemTime>),
+    /// Its file isn't ready. With what came of the last try, if there was one.
+    Waiting(Option<Tried>),
     Preparing,
     Ready(Box<Prepared>),
     /// The rollup holds it: it goes into the first block from its slot on.
     Held,
+}
+
+/// A file that was there and didn't do.
+enum Tried {
+    /// It isn't the model: tried again once it has been written again (this is when it was).
+    Written(SystemTime),
+    /// It couldn't be read: tried again from then on.
+    Until(Instant),
 }
 
 struct Entry {
@@ -243,7 +277,7 @@ impl Upcoming {
 
     /// `model`'s file, ready: waits while it is being prepared, and prepares it here if nothing
     /// has begun to. For a node that runs another's block.
-    pub fn get(&self, file: &ModelFile) -> Result<Prepared, String> {
+    pub fn get(&self, file: &ModelFile) -> Result<Prepared, NotReady> {
         let mut inner = self.inner();
         loop {
             match inner.models.get_mut(&file.model) {
@@ -286,11 +320,15 @@ impl Upcoming {
             if inner.stop {
                 return;
             }
-            // A file that wasn't the model is tried again once it has been written again.
             let next = inner.models.values_mut().find_map(|e| {
-                let Status::Waiting(tried) = e.status else { return None };
+                let Status::Waiting(tried) = &e.status else { return None };
                 let written = std::fs::metadata(path(&self.data_dir, &e.file.model)).ok()?.modified().ok()?;
-                (tried != Some(written)).then(|| {
+                let again = match tried {
+                    None => true,
+                    Some(Tried::Written(then)) => *then != written,
+                    Some(Tried::Until(then)) => *then <= Instant::now(),
+                };
+                again.then(|| {
                     e.status = Status::Preparing;
                     (e.file, written)
                 })
@@ -302,7 +340,7 @@ impl Upcoming {
             drop(inner);
             let started = Instant::now();
             // A panic here would leave whoever waits for the file waiting for good.
-            let prepared = std::panic::catch_unwind(|| prepare(&self.data_dir, &file)).unwrap_or_else(|_| Err("preparing it panicked".into()));
+            let prepared = std::panic::catch_unwind(|| prepare(&self.data_dir, &file)).unwrap_or_else(|_| Err(NotReady::NotThis("preparing it panicked".into())));
             inner = self.inner();
             let status = match prepared {
                 Ok(p) => {
@@ -311,7 +349,10 @@ impl Upcoming {
                 }
                 Err(e) => {
                     warn!("model {}: {e}. It stays announced until its file is at {}", file.model, path(&self.data_dir, &file.model).display());
-                    Status::Waiting(Some(written))
+                    Status::Waiting(Some(match e {
+                        NotReady::NotThis(_) => Tried::Written(written),
+                        NotReady::NotNow(_) => Tried::Until(Instant::now() + RETRY_AFTER),
+                    }))
                 }
             };
             // It may have been taken back meanwhile.

@@ -666,6 +666,17 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
             }
         }
     };
+    // A lane made before models could be added has rules without a place for an authority, and
+    // there these are still what they were: not instructions at all.
+    let rules = match parsed {
+        Parsed::Announce(_) | Parsed::Retract => Some(2),
+        Parsed::SetAuthority { .. } => Some(0),
+        _ => None,
+    };
+    if let Some(i) = rules.filter(|&i| !added::can_add(ctx, i)) {
+        ic_msg!(ctx, "Model lane: account {} isn't the rules of a lane that models can be added to", i);
+        return Err(LaneError::Malformed.into());
+    }
     match parsed {
         Parsed::Open { id, capacity, sampling, seed } => open(ctx, id, capacity, sampling, seed),
         Parsed::Add { tokens } => {

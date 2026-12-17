@@ -291,12 +291,17 @@ pub fn list(data_dir: &Path) -> Result<Vec<(Slot, PathBuf)>> {
     Ok(out)
 }
 
-/// Remove what an interrupted write left behind (`.tmp` files). Only before the node starts
-/// writing snapshots: a `.tmp` may be one being written.
+/// Where a snapshot from another node is put until it has been checked (`crate::follow`).
+pub fn incoming(data_dir: &Path) -> PathBuf {
+    snapshot_dir(data_dir).join("incoming.tmp")
+}
+
+/// Remove what an interrupted write or download left behind (`.tmp` and `.part` files). Only
+/// before the node starts writing snapshots: a `.tmp` may be one being written.
 pub fn tidy(data_dir: &Path) -> Result<()> {
     if let Ok(entries) = std::fs::read_dir(snapshot_dir(data_dir)) {
         for entry in entries.flatten() {
-            if entry.path().extension().is_some_and(|e| e == "tmp") {
+            if entry.path().extension().is_some_and(|e| e == "tmp" || e == "part") {
                 std::fs::remove_file(entry.path())?;
             }
         }

@@ -238,6 +238,7 @@ pub struct Node {
     last_snapshot: Mutex<Slot>,
     /// Archives are being compressed or old files pruned (one pass at a time).
     maintaining: Arc<AtomicBool>,
+    disagreed: AtomicBool,
     /// The model lane's requests and engine, on a chain with the lane that this node makes
     /// blocks for.
     lane: Option<Arc<Lane>>,
@@ -401,6 +402,7 @@ impl Node {
             ws_connections: AtomicUsize::new(0),
             last_snapshot: Mutex::new(last_snapshot),
             maintaining: Arc::new(AtomicBool::new(false)),
+            disagreed: AtomicBool::new(false),
             lane,
             runner,
             upcoming,
@@ -423,7 +425,7 @@ impl Node {
         let snapshot = {
             let chain = self.chain();
             let slot = chain.slot();
-            if slot == 0 || slot <= *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) {
+            if self.disagreed() || slot == 0 || slot <= *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) {
                 return Ok(None);
             }
             chain.snapshot()
@@ -445,6 +447,12 @@ impl Node {
         );
         self.spawn_maintenance();
         Ok(Some(slot))
+    }
+
+    /// A block didn't re-execute to its record (`apply`): the chain in memory isn't the chain.
+    /// Set before the chain is unlocked, so read it with the chain locked.
+    pub fn disagreed(&self) -> bool {
+        self.disagreed.load(Ordering::Acquire)
     }
 
     /// Wait for a background storage pass (compressing, pruning) to finish.
@@ -661,11 +669,11 @@ impl Node {
     /// What goes into the log is this node's own record of the block.
     ///
     /// After a mismatch the chain in memory has run the block its own way: nothing of it is
-    /// persisted, and the caller stops the node (a restart is back at the last block that
-    /// agreed).
+    /// persisted or given to a node that follows this one, and the caller stops the node (a
+    /// restart is back at the last block that agreed).
     pub fn apply(&self, record: &BlockRecord) -> Result<Block, Mismatch> {
         let mut chain = self.chain.write().unwrap();
-        let (block, own) = chain.replay_recorded(record)?;
+        let (block, own) = chain.replay_recorded(record).inspect_err(|_| self.disagreed.store(true, Ordering::Release))?;
         if self.upcoming.is_some() {
             let keys = written_keys(&chain, &block);
             self.note_models(&mut chain, &block, &keys);

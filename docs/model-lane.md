@@ -116,6 +116,8 @@ Three more are for the key that may add models, the `authority` in the lane's ru
 | Retract | the authority, before the model is live | takes an announcement back |
 | SetAuthority `{new or none}` | the authority, and the new key | hands the authority over, or gives it up for good |
 
+A lane made before these three existed has rules without a place for an authority. There they are still unknown instructions and fail as such, so its blocks replay to the same hashes.
+
 ## Adding a model
 
 Built on 2026-12-17. Before it, a new model meant a new chain.
@@ -159,7 +161,7 @@ Answers aren't transactions: they have no signer and no signature. They are part
 
 ### Work fingerprint
 
-For each pick of the classifier, `h = sha256(h ‖ position ‖ token ‖ the final hidden state's bytes)`: the words written, then the one that ended the turn, if one did. It starts from `sha256("neuron-lane-work-v1" ‖ conversation ‖ request_slot)`. The block records the last `h`. The node serves each position's `h` over RPC for recent answers. When a checker's run disagrees, it can find the first position where the two differ, and a later challenge game can re-run just that one position. One hash of a few kilobytes per word costs almost nothing.
+For each pick of the classifier, `h = sha256(h ‖ position ‖ token ‖ the final hidden state's bytes)`: the words written, then the one that ended the turn, if one did. It starts from `sha256("neuron-lane-work-v1" ‖ conversation ‖ request_slot)`. The block records the last `h`. The node serves each position's `h` over RPC for recent answers. When a checker's run disagrees, it can find the first position where the two differ. Settling who is right there takes the key/value cache of every position before it, so the conversation up to that position has to be read again: one position can't be run by itself unless a block also commits to what went into it, and today none does. One hash of a few kilobytes per word costs almost nothing.
 
 ## The engine
 

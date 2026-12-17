@@ -261,35 +261,44 @@ impl Genesis {
             );
         }
         let genesis: Genesis = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-        if let Some(slot) = genesis.upgrades.big_models.filter(|&slot| slot != 0) {
-            bail!("{} says big models start at slot {slot}: a chain has them from genesis (slot 0) or not at all", path.display());
+        genesis.check(&path.display().to_string())?;
+        Ok(Some(genesis))
+    }
+
+    /// Whether the parts of this genesis file (`what`, for the error) hold together.
+    pub fn check(&self, what: &str) -> Result<()> {
+        if let Some(slot) = self.upgrades.big_models.filter(|&slot| slot != 0) {
+            bail!("{} says big models start at slot {slot}: a chain has them from genesis (slot 0) or not at all", what);
         }
-        if let Some(slot) = genesis.upgrades.wide_models.filter(|&slot| slot != 0) {
-            bail!("{} says wide models start at slot {slot}: a chain has them from genesis (slot 0) or not at all", path.display());
+        if let Some(slot) = self.upgrades.wide_models.filter(|&slot| slot != 0) {
+            bail!("{} says wide models start at slot {slot}: a chain has them from genesis (slot 0) or not at all", what);
         }
-        if genesis.upgrades.wide_models.is_some() && genesis.upgrades.big_models.is_none() {
-            bail!("{} has wide models without big models: wide models need both", path.display());
+        if self.upgrades.wide_models.is_some() && self.upgrades.big_models.is_none() {
+            bail!("{} has wide models without big models: wide models need both", what);
         }
-        let priced = genesis.models.iter().all(|m| m.read_price.is_some() && m.write_price.is_some());
-        let unpriced = genesis.models.iter().all(|m| m.read_price.is_none() && m.write_price.is_none());
-        match genesis.upgrades.model_lane {
-            Some(_) if genesis.lane.is_none() || !priced => {
-                bail!("{} has the model lane without its rules or every model's prices", path.display())
+        let priced = self.models.iter().all(|m| m.read_price.is_some() && m.write_price.is_some());
+        let unpriced = self.models.iter().all(|m| m.read_price.is_none() && m.write_price.is_none());
+        match self.upgrades.model_lane {
+            Some(_) if self.lane.is_none() || !priced => {
+                bail!("{} has the model lane without its rules or every model's prices", what)
             }
-            None if genesis.lane.is_some() || !unpriced => {
-                bail!("{} has the model lane's rules or prices without the model lane", path.display())
+            None if self.lane.is_some() || !unpriced => {
+                bail!("{} has the model lane's rules or prices without the model lane", what)
             }
             _ => {}
         }
-        if genesis.version != genesis.version_for_upgrades() {
+        if self.version != self.version_for_upgrades() {
             bail!(
                 "{} says version {} but {}: the file was edited, or written by something else",
-                path.display(),
-                genesis.version,
-                if genesis.upgrades.is_empty() { "lists no upgrades (that is version 2)" } else { "lists upgrades (that is version 3)" }
+                what,
+                self.version,
+                if self.upgrades.is_empty() { "lists no upgrades (that is version 2)" } else { "lists upgrades (that is version 3)" }
             );
         }
-        Ok(Some(genesis))
+        if let Some(lane) = &self.lane {
+            lane.rules().with_context(|| what.to_string())?;
+        }
+        Ok(())
     }
 
     /// The version a genesis with these upgrades is written as.
@@ -554,8 +563,10 @@ impl Genesis {
     }
 
     /// Write this genesis over the data dir's: a follower takes on the rule changes of the chain
-    /// it follows (`taking_on`).
+    /// it follows (`taking_on`). It is one the data dir opens with, or the old one stays.
     pub fn replace(&self, data_dir: &Path) -> Result<()> {
+        self.check("the new genesis file")?;
+        self.lane_start(data_dir)?;
         self.write(data_dir)
     }
 

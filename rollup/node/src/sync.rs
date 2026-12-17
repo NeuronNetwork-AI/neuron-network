@@ -116,6 +116,12 @@ fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Respon
     (status, Json(json!({"error": error, "message": message.into()}))).into_response()
 }
 
+/// To whoever follows this node, once it has run a block to another result than the one recorded:
+/// nothing it holds from there on is the chain, and it is about to stop.
+fn disagreed() -> Response {
+    refuse(StatusCode::SERVICE_UNAVAILABLE, "disagreed", "This node ran a block to another result than the one it was given, and is stopping.")
+}
+
 async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Response {
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
@@ -130,6 +136,9 @@ async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Re
         _ => return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "The snapshots can't be listed right now."),
     };
     let chain = node.chain();
+    if node.disagreed() {
+        return disagreed();
+    }
     let tip = chain.tip();
     Json(Info {
         version: VERSION,
@@ -215,6 +224,8 @@ pub enum BatchError {
     /// The block after the one asked for is gone; `from` is the oldest that can be given.
     Pruned { from: Slot },
     Busy,
+    /// This node ran a block its own way (`Node::disagreed`): what it has isn't the chain.
+    Disagreed,
     Failed(String),
 }
 
@@ -258,6 +269,9 @@ pub fn batch(node: &Node, after: Slot, limit: usize) -> Result<Batch, BatchError
     // into records, the slow part, happens after, so a block being made doesn't wait for it.
     let held = {
         let chain = node.chain();
+        if node.disagreed() {
+            return Err(BatchError::Disagreed);
+        }
         out.tip = chain.slot();
         if after >= out.tip {
             return Ok(out);
@@ -344,6 +358,7 @@ async fn blocks(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, que
         )
             .into_response(),
         Ok(Err(BatchError::Busy)) => refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "Too many requests for old blocks at once; try again."),
+        Ok(Err(BatchError::Disagreed)) => disagreed(),
         Ok(Err(BatchError::Failed(why))) => {
             // The log is being rolled over or compressed under the read: a retry finds it settled.
             log::debug!("sync: blocks after {}: {why}", query.after);

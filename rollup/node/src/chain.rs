@@ -35,7 +35,7 @@ use {
     solana_transaction::Transaction,
     solana_transaction_error::TransactionError,
     std::{
-        collections::{HashMap, HashSet, VecDeque},
+        collections::{BTreeSet, HashMap, HashSet, VecDeque},
         fmt,
         path::{Path, PathBuf},
         sync::Arc,
@@ -302,7 +302,8 @@ impl Chain {
     pub fn models_needed(&self, record: &BlockRecord) -> Vec<ModelFile> {
         // A model the chain never announced has no file to get: the block will be refused.
         let announced = |m: &Pubkey| self.rollup.get_account(m).as_ref().and_then(ModelRecord::of).filter(|r| !r.live);
-        let added = record.added_models().unwrap_or_default();
+        // Each once, however often the record names it (the block will be refused for that).
+        let added: BTreeSet<Pubkey> = record.added_models().unwrap_or_default().into_iter().collect();
         added.iter().filter(|m| !self.rollup.holds_model(m)).filter_map(announced).map(|r| ModelFile::of(&r)).collect()
     }
 

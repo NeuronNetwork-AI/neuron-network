@@ -24,7 +24,7 @@ use {
     solana_signature::Signature,
     solana_transaction::{versioned::VersionedTransaction, Transaction},
     solana_transaction_error::TransactionError,
-    std::str::FromStr,
+    std::{collections::HashMap, str::FromStr},
 };
 
 /// The node is built on Agave 4.4.2 but runs 3.0.13's runtime features (see
@@ -1403,41 +1403,50 @@ fn get_lane_models(node: &Node) -> RpcResult {
     let upcoming = node.upcoming().map(|u| u.list()).unwrap_or_default();
     let chain = node.chain();
     let Some(from) = chain.genesis.upgrades.model_lane else { return Err(no_lane()) };
-    let (mut live, mut announced, mut rules) = (Vec::new(), Vec::new(), None);
-    // Every account of the lane's is small; a model's weights belong to the model's address.
+    // Every account of the lane's is small; a model's weights belong to the model's address. The
+    // accounts are locked while they are scanned, so nothing else of them is read until after.
+    let (mut terms, mut records, mut rules) = (Vec::new(), HashMap::new(), None);
     chain.rollup.scan_accounts(|key, account| {
         if *account.owner() != lane::PROGRAM_ID {
             return;
         }
         if let Some(t) = ModelTerms::at(key, account.owner(), account.data()) {
-            let added = chain.rollup.get_account(&t.model).as_ref().and_then(ModelRecord::of);
-            live.push(json!({
-                "model": t.model.to_string(),
-                "readPrice": t.read_price,
-                "writePrice": t.write_price,
-                "vocab": t.vocab,
-                "bos": t.bos,
-                "context": t.context,
-                "liveSlot": added.map_or(from, |r| r.live_slot),
-                // A model placed at genesis has its file's hash in the genesis file.
-                "sha256": added.map(|r| hex::encode(r.sha256)),
-                "length": added.map(|r| r.length),
-            }));
-        } else if let Some(r) = ModelRecord::unpack(account.data()).filter(|r| !r.live) {
-            announced.push(json!({
-                "model": key.to_string(),
-                "sha256": hex::encode(r.sha256),
-                "length": r.length,
-                "readPrice": r.read_price,
-                "writePrice": r.write_price,
-                "fromSlot": r.from_slot,
-                "announcedSlot": r.announced_slot,
-                "here": upcoming.iter().find(|u| u.file.model == *key).map(|u| u.status),
-            }));
+            terms.push(t);
+        } else if let Some(r) = ModelRecord::unpack(account.data()) {
+            records.insert(*key, r);
         } else if *key == lane::rules_address() {
             rules = Rules::unpack(account.data());
         }
     });
+    let live = terms.iter().map(|t| {
+        let added = records.get(&t.model);
+        json!({
+            "model": t.model.to_string(),
+            "readPrice": t.read_price,
+            "writePrice": t.write_price,
+            "vocab": t.vocab,
+            "bos": t.bos,
+            "context": t.context,
+            "liveSlot": added.map_or(from, |r| r.live_slot),
+            // A model placed at genesis has its file's hash in the genesis file.
+            "sha256": added.map(|r| hex::encode(r.sha256)),
+            "length": added.map(|r| r.length),
+        })
+    });
+    let live: Vec<Value> = live.collect();
+    let announced = records.iter().filter(|(_, r)| !r.live).map(|(key, r)| {
+        json!({
+            "model": key.to_string(),
+            "sha256": hex::encode(r.sha256),
+            "length": r.length,
+            "readPrice": r.read_price,
+            "writePrice": r.write_price,
+            "fromSlot": r.from_slot,
+            "announcedSlot": r.announced_slot,
+            "here": upcoming.iter().find(|u| u.file.model == *key).map(|u| u.status),
+        })
+    });
+    let announced: Vec<Value> = announced.collect();
     Ok(json!({
         "context": context(&chain),
         "value": {

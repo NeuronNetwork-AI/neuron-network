@@ -263,7 +263,7 @@ fn only_the_authority_announces_and_only_for_later() {
     // Not with other rules than the chain's: the account at the rules' place must be the rules.
     let mut forged = instruction::announce(&alice.pubkey(), &good);
     forged.accounts[2].pubkey = lane::model_terms_address(&old_terms().model);
-    assert_eq!(run(&mut r, &alice, &[forged], &[]), custom(LaneError::NotAuthority));
+    assert_eq!(run(&mut r, &alice, &[forged], &[]), custom(LaneError::Malformed));
     // Not at another address, of no length, too long, or for this slot or an earlier one.
     let mut elsewhere = announce(&good);
     elsewhere.accounts[0].pubkey = model_address(&[9; 32]);
@@ -334,12 +334,23 @@ fn the_authority_is_handed_over_and_given_up() {
         assert_eq!(run(&mut r, k, &[set(k, Some(k))], &[]), custom(LaneError::NotAuthority));
     }
 
-    // A lane that never had one (every lane made before authorities existed) can't get one.
+    // A lane that never had one (every lane made before authorities existed) can't get one, and
+    // whatever is sent fails there as it did then, when these weren't instructions: how a
+    // transaction failed is part of its block.
     let mut none = plain();
     none.schedule_model_lane(1, &Rules { authority: None, ..rules() }, &[old_terms()]).unwrap();
     none.produce_block(vec![]);
-    assert_eq!(run(&mut none, &boss, &[set(&boss, Some(&boss))], &[]), custom(LaneError::NotAuthority));
-    assert_eq!(run(&mut none, &boss, &[instruction::announce(&boss.pubkey(), &a)], &[]), custom(LaneError::NotAuthority));
+    assert_eq!(run(&mut none, &boss, &[set(&boss, Some(&boss))], &[]), custom(LaneError::Malformed));
+    let announce = instruction::announce(&boss.pubkey(), &a);
+    let retract = instruction::retract(&boss.pubkey(), &model_address(&a.sha256));
+    for ix in [&announce, &retract] {
+        assert_eq!(run(&mut none, &boss, &[ix.clone()], &[]), custom(LaneError::Malformed));
+        for keep in 0..ix.accounts.len() {
+            let mut short = ix.clone();
+            short.accounts.truncate(keep);
+            assert_eq!(run(&mut none, &boss, &[short], &[]), custom(LaneError::Malformed), "{keep} accounts");
+        }
+    }
 }
 
 // ----- the block that adds it -----
