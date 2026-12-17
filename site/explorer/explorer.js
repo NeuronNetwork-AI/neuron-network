@@ -110,6 +110,8 @@
     constructor(message, code) { super(message); this.code = code; }
   }
   class Unreachable extends Error {}
+  /** The network gave no answer or refused the request (an HTTP error, such as too many at once). */
+  const unanswered = (e) => e instanceof Unreachable || (e instanceof RpcError && (e.code > 0 || e.code === -1));
   /** The network answered, but has no such thing to show; `to` is a block worth offering instead. */
   class Missing extends Error {
     constructor(message, to) { super(message); this.to = to; }
@@ -1169,7 +1171,8 @@
     try {
       await readLive(info, read, opening, my);
     } catch (e) {
-      if (!opening || !(e instanceof Unreachable)) throw e;
+      // Reads still on their way must not draw over what is said about this one.
+      if (!opening || !unanswered(e)) { read.over = true; throw e; }
       // The story is on the page, and the chain's own numbers are not coming: say so there.
       guard(my);
       read.failed = true;
@@ -1181,7 +1184,7 @@
     return true;
   }
   async function readLive(info, read, opening, my) {
-    const arrived = (part) => (value) => { read[part] = value; if (opening) drawLive(info, read, my); };
+    const arrived = (part) => (value) => { read[part] = value; if (opening && !read.over) drawLive(info, read, my); };
     if (opening) drawLive(info, read, my);
     const vocab = llmVocab(info.model).catch(() => null); // without it, prompts are shown as counts
     const [slotR, headsR, ...lastR] = await rpcBatch([
@@ -2105,7 +2108,7 @@
       if (e instanceof Stale || my !== gen) return;
       // The network failed or refused the request (no answer, or an HTTP error); an error inside
       // its answer (a block it no longer keeps, a bad search) means it's reachable.
-      if (e instanceof Unreachable || (e instanceof RpcError && (e.code > 0 || e.code === -1))) setConn("bad");
+      if (unanswered(e)) setConn("bad");
       else connected();
       render(`${r.name === "home" ? "" : crumbs(titleOf(r))}<div class="ex-title"><h1>${esc(titleOf(r))}</h1></div>${failure(e)}`);
       releaseHeight();
