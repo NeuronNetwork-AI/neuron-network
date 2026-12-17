@@ -47,8 +47,9 @@ ends), so the matches aren't chance.
 | `GET /checkup/blockhash` | A recent mainnet blockhash, for the page's transaction |
 | `GET /checkup/health` | Scans today and the cap |
 
-- **Privacy.** The address goes in the body, so Railway's request log (paths only) never holds
-  it, and the server writes no address or IP anywhere. It logs one line an hour with counts.
+- **Privacy.** The address goes in the body, so Railway's request log never holds it. That log
+  does hold each visitor's IP address and the path. The server itself writes no address or IP
+  anywhere: it logs one line an hour with counts.
 - **Cost.** About 50 Helius credits a scan (getTransactionsForAddress, about 10 per 100
   transactions), plus a few for the other reads and, where a scan names tokens we don't know,
   one call for their names.
