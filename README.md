@@ -233,7 +233,7 @@ The push checks are the type check, the terminal's tests, the story replay's tes
 
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/louz514/neuron-network/issues). [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commit messages, what to run before a pull request and when to update the tables above.
+Bug reports and ideas are welcome in [Issues](https://github.com/NeuronNetwork-AI/neuron-network/issues). [CONTRIBUTING.md](CONTRIBUTING.md) covers branches, commit messages, what to run before a pull request and when to update the tables above.
 
 Please report a security problem privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 

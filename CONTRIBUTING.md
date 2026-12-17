@@ -2,7 +2,7 @@
 
 Thanks for helping with Neuron Network.
 
-- **Found a bug or have an idea?** Open an [issue](https://github.com/louz514/neuron-network/issues/new/choose).
+- **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
 - **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo, make your change on a branch, run the checks below and open a pull request.
 

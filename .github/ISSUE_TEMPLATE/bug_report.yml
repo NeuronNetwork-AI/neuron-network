@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. If it's a security problem, please don't use this form. [SECURITY.md](https://github.com/louz514/neuron-network/blob/main/SECURITY.md) says how to report it privately.
+        Thanks for reporting. If it's a security problem, please don't use this form. [SECURITY.md](https://github.com/NeuronNetwork-AI/neuron-network/blob/main/SECURITY.md) says how to report it privately.
   - type: dropdown
     id: area
     attributes:
