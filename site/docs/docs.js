@@ -40,6 +40,7 @@
 
   const side = document.querySelector("[data-docs-nav]");
   if (side) {
+    side.setAttribute("aria-label", "Docs pages");
     const groups = PAGES.map((g) => `
       <p class="docs__group">${g.group}</p>
       <ul>${g.items.map(([label, href]) => `<li><a href="${href}"${href === here ? ' aria-current="page"' : ""}>${label}</a></li>`).join("")}</ul>`).join("");

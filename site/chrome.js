@@ -66,7 +66,7 @@
       <a class="skip" href="#main">Skip to content</a>
       <header class="nav" data-nav>
         <div class="wrap nav__in">
-          <a class="brand" href="${home}" aria-label="Neuron Network home">${mark}<span>Neuron Network</span>${section ? `<span class="brand__sub">${section}</span>` : ""}</a>
+          <a class="brand" href="${home}" aria-label="Neuron Network${section ? ` ${section}` : ""}, home page">${mark}<span>Neuron Network</span>${section ? ` <span class="brand__sub">${section}</span>` : ""}</a>
           <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="menu" data-nav-toggle>
             <span class="sr-only">Menu</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
@@ -129,6 +129,19 @@
   else swipeHints();
   let swipeTimer = 0;
   window.addEventListener("resize", () => { clearTimeout(swipeTimer); swipeTimer = setTimeout(swipeHints, 150); });
+
+  // A code block or table that scrolls sideways can be reached and scrolled with the keyboard.
+  let scrollTimer = 0;
+  const scrollers = () => {
+    for (const box of document.querySelectorAll("main pre, main table, .table, .scroll, .diagram__scroll, .prose .diagram")) {
+      const scrolls = box.scrollWidth > box.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(box).overflowX);
+      if (scrolls && !box.hasAttribute("tabindex")) { box.tabIndex = 0; box.dataset.scroller = ""; }
+      else if (!scrolls && "scroller" in box.dataset) { box.removeAttribute("tabindex"); delete box.dataset.scroller; }
+    }
+  };
+  if (document.readyState === "complete") scrollers();
+  else window.addEventListener("load", scrollers);
+  window.addEventListener("resize", () => { clearTimeout(scrollTimer); scrollTimer = setTimeout(scrollers, 150); });
 
   // The Connect button's script, on a page that doesn't load it itself.
   const wallet = () => {

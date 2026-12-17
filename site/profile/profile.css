@@ -3,6 +3,8 @@
    colour per character (the --cast-* tokens). One filled pink button per view. */
 
 .profile { display: grid; gap: var(--space-5); max-width: 820px; margin: 0 auto; padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16) max(var(--space-4), env(safe-area-inset-right, 0px)); }
+/* At least a screen tall, so the footer doesn't move as one panel gives way to the next. */
+.profile { min-height: calc(100vh - 65px); align-content: start; }
 @media (min-width: 720px) { .profile { padding-top: var(--space-16); padding-bottom: var(--space-24); } }
 
 .hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }

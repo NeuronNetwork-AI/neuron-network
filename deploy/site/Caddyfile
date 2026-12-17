@@ -12,6 +12,13 @@
 	# downloads (/sync), which the chain's node compresses itself where that helps.
 	@compress not path /feed /feed/chat/events /sync /sync/*
 	encode @compress zstd gzip
+	# The homepage's block of points is a binary file, which the line above leaves alone; gzip
+	# takes a quarter off it. (neuron-points.bin barely shrinks, so it goes as it is.)
+	@points path /brand/blocks-points.bin
+	encode @points {
+		gzip
+		match header Content-Type application/octet-stream*
+	}
 
 	# The terminal's live feed: the always-on driver (deploy/terminal), reached over
 	# Railway's private network. Flushed as it arrives so every word shows at once.
@@ -79,13 +86,13 @@
 	}
 
 	# Pages, scripts, styles and data always revalidate (a 304 when unchanged), so a deploy
-	# shows up at once and a new page never runs against an old cached script. Images cache
-	# for an hour; the self-hosted font never changes.
+	# shows up at once and a new page never runs against an old cached script. Images and the
+	# homepage's 3D points cache for an hour; the self-hosted font never changes.
 	@pages path / *.html */
 	header @pages Cache-Control "no-cache"
-	@code path *.css *.js *.json
+	@code path *.css *.js *.json *.txt *.xml
 	header @code Cache-Control "no-cache"
-	@assets path *.png *.svg *.ico
+	@assets path *.png *.svg *.ico *.webp /brand/*.bin
 	header @assets Cache-Control "public, max-age=3600, must-revalidate"
 	header /fonts/* Cache-Control "public, max-age=31536000, immutable"
 

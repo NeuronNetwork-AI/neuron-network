@@ -39,6 +39,8 @@ body { overflow: hidden; }
   .cast.has-more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
 }
 @media (max-width: 860px) {
+  /* One card tall from the start, so the story doesn't move down when the cast arrives. */
+  .cast { min-height: 72px; }
   .cast { grid-auto-flow: column; padding: var(--space-3) var(--space-4); border-right: 0; border-bottom: 1px solid var(--color-border); overflow-x: auto; overflow-y: hidden; }
   .cast > .hud, .cast__note { display: none; }
   .cast__list { grid-auto-flow: column; grid-auto-columns: minmax(150px, max-content); }
@@ -51,6 +53,9 @@ body { overflow: hidden; }
 .story__bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3) var(--space-6); padding: var(--space-4) var(--space-8); border-bottom: 1px solid var(--color-border); }
 @media (max-width: 860px) { .story__bar { padding: var(--space-3) var(--space-4); } }
 .story__intro { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font-size: 15px; color: var(--color-text-secondary); max-width: 46em; }
+/* Room for the sentence as it reads once the feed answers (readers' characters counted, and the
+   two links), so the story under it doesn't jump when they arrive. */
+@media (min-width: 561px) { .story__intro > span:last-child { min-height: 4.8em; } }
 .story__intro b { color: var(--color-text-primary); font-weight: 500; }
 .story__intro a { color: var(--color-text-primary); text-decoration: underline; text-decoration-color: var(--color-border-strong); text-underline-offset: 3px; }
 .story__intro a:hover { text-decoration-color: var(--color-primary); }
@@ -182,6 +187,9 @@ body { overflow: hidden; }
 
 /* ----- Status line ----- */
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-6); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--color-border); font: 12px/1.5 var(--font-mono); color: var(--color-text-faint); }
+/* Two rows' room where the model's line and the counts push the links onto a second one. */
+@media (min-width: 861px) and (max-width: 1560px) { .status { min-height: 71px; } }
+@media (min-width: 561px) and (max-width: 860px) { .status { min-height: 89px; } }
 .status__links { display: inline-flex; gap: var(--space-5); margin-left: auto; }
 .status a { display: inline-flex; align-items: center; min-height: 32px; color: var(--color-text-secondary); font-family: var(--font-sans); font-size: 13px; }
 @media (pointer: coarse) { .status a { min-height: var(--target); } }
