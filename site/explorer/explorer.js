@@ -103,6 +103,9 @@
   let token = session.get("neuron-explorer-token") || "";
   let nextId = 1;
 
+  // No read waits for good: a server that hasn't answered in ten seconds counts as unreachable.
+  const limit = () => AbortSignal.timeout?.(10_000);
+
   class RpcError extends Error {
     constructor(message, code) { super(message); this.code = code; }
   }
@@ -129,13 +132,14 @@
       if (token) headers.Authorization = `Bearer ${token}`;
       let res;
       try {
-        res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(chunk.length === 1 ? chunk[0] : chunk) });
+        res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(chunk.length === 1 ? chunk[0] : chunk), signal: limit() });
       } catch {
         throw new Unreachable();
       }
       if (res.status === 401) throw new RpcError("This network needs an access token (401). Add it under Other….", 401);
       if (!res.ok) throw new RpcError(`The network answered HTTP ${res.status}.`, res.status);
-      const json = await res.json();
+      let json;
+      try { json = await res.json(); } catch { throw new Unreachable(); } // cut off halfway, or not an RPC's answer
       const byId = new Map((Array.isArray(json) ? json : [json]).map((r) => [r.id, r]));
       for (const req of chunk) {
         const r = byId.get(req.id);
@@ -176,10 +180,11 @@
   };
   const NICE = { neuron_allowance: "Neuron Allowance", neuron_bridge: "Neuron Bridge", neuron_receipts: "Neuron Receipts", neuron_settlement: "Neuron Settlement" };
 
+  let idls = null; // settles when they are in, or can't be had
   async function loadIdls() {
     await Promise.all(Object.keys(NICE).map(async (name) => {
       try {
-        const idl = await (await fetch(`idl/${name}.json`)).json();
+        const idl = await (await fetch(`idl/${name}.json`, { signal: limit() })).json();
         const types = new Map((idl.types || []).map((t) => [t.name, t]));
         const byDisc = (list) => new Map((list || []).map((x) => [hex(x.discriminator), x]));
         programs.set(idl.address, { name, label: NICE[name], idl, types, ix: byDisc(idl.instructions), acc: byDisc(idl.accounts), ev: byDisc(idl.events) });
@@ -832,6 +837,13 @@
   };
   const panel = (body) => `<div class="panel">${body}</div>`;
   const folded = (title, count, body) => `<details class="panel"><summary>${title}${count !== null ? ` <span class="muted">(${esc(count)})</span>` : ""}</summary>${body}</details>`;
+  // While something is on its way: grey blocks in its place, and one line that says what it is.
+  const sk = (w) => `<i class="sk" style="width:${w}" aria-hidden="true"></i>`;
+  const wait = (text) => `<span class="wait">${text}</span>`;
+  const skRows = (heads, n) => table(heads, Array.from({ length: n }, (_, i) => `<tr>${heads.map((h) => {
+    const name = typeof h === "string" ? h : h.text;
+    return /^What/.test(name) ? td(name, sk(["82%", "64%", "74%"][i % 3]), "wide") : td(name, sk(h.cls === "num" ? "3ch" : "8ch"), h.cls || "");
+  }).join("")}</tr>`).join(""), "");
   const stat = (k, v, hint = "", small = false) => `<div class="stat"><dt>${k}</dt><dd${small ? ' class="small"' : ""}>${v}${hint ? `<span class="stat__hint">${hint}</span>` : ""}</dd></div>`;
   const status = (err) => (err ? `<span class="pill pill--bad" title="${esc(JSON.stringify(err))}">Failed</span>` : '<span class="pill pill--ok">Success</span>');
   const notice = (html) => `<div class="notice">${html}</div>`;
@@ -897,7 +909,7 @@
   // character's session, from the terminal server. Loaded before any view on that network.
   let live = null;
   async function loadLive() {
-    const info = await (await fetch(`${LIVE}/info`, { cache: "no-store" })).json();
+    const info = await (await fetch(`${LIVE}/info`, { cache: "no-store", signal: limit() })).json();
     if (live?.chain !== info.chain) { txSummaries.clear(); blockCache.clear(); } // a fresh chain: new addresses
     live = info;
     learnLlm(info.program);
@@ -1148,8 +1160,23 @@
   async function viewLive(my = gen) {
     const info = live || (await loadLive());
     guard(my);
-    const opening = view.querySelector("[data-live]")?.dataset.live !== String(info.chain);
     const read = {}; // what the chain has answered so far: slot, lastSlots, blocks, now, phases
+    const opening = view.querySelector("[data-live]")?.dataset.live !== String(info.chain);
+    try {
+      await readLive(info, read, opening, my);
+    } catch (e) {
+      if (!opening || !(e instanceof Unreachable)) throw e;
+      // The story is on the page, and the chain's own numbers are not coming: say so there.
+      guard(my);
+      read.failed = true;
+      drawLive(info, read, my);
+      setConn("bad");
+      scheduleRefresh();
+      return false;
+    }
+    return true;
+  }
+  async function readLive(info, read, opening, my) {
     const arrived = (part) => (value) => { read[part] = value; if (opening) drawLive(info, read, my); };
     if (opening) drawLive(info, read, my);
     const vocab = llmVocab(info.model).catch(() => null); // without it, prompts are shown as counts
@@ -1184,12 +1211,32 @@
     const inProgress = active >= 0 && (live.shared ? info.now.n > (last?.n ?? 0) : lastSlots[active] > lastEnd);
     return { last, lastEnd, active, inProgress };
   }
-  /** Draws the overview from what has been read so far. What is still on its way says so. */
-  function drawLive(info, { slot, lastSlots, blocks: read, now, phases }, my, whole = false) {
+  const BLOCK_HEADS = ["Block", "When", { text: "Transactions", cls: "num" }, "What it worked on"];
+  /** The overview's page: its titles and what each part shows, around the parts themselves. */
+  function livePage({ chain, lane, shared, pulse, now, cards, story, blocks, made }) {
+    return `<div class="ex-title" data-live="${esc(chain)}"><h1>Neuron Network</h1></div>
+      <p class="ex-lead">${lane ? "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time. Each line is one question to the model, and the chain writes the answer into a block." : "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time, and every word is chosen on chain."} This page reads the chain and updates every few seconds.</p>
+      ${section("Activity", lane ? "How busy the chain is. Each bar is one block, and taller bars hold more questions and answers." : "How busy the chain is. Each bar is one block, and taller bars hold more transactions.", pulse)}
+      ${section("Right now", lane ? "The newest line, read from the chain." : "The newest line, read from the chain. While a character is mid-line, it shows here as it's written.", now)}
+      ${section("The cast", lane ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one conversation on the model lane holds all of it. Each turn, our server asks the model what a character says next." : shared ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one session account holds all of it. Each turn, our server asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
+      ${section("Latest lines", lane ? "The story so far, newest first, with the question that started each line and the block its answer is in." : "The story so far, newest first, with the prompt that started each line and the blocks that wrote it.", panel(story))}
+      ${section("Latest blocks", "The newest blocks and the line each one worked on.", panel(blocks))}
+      ${made}`;
+  }
+  /** The chart of the last 60 blocks: its bars, the line under them and the key. */
+  const chart = (bars, text, axis, lane) => panel(`<div class="ex-chart">
+        <div class="ex-chart__bars" role="img" aria-label="${text}">${bars}</div>
+        <div class="ex-chart__axis"><span>${axis}</span><span>now</span></div>
+        <p class="ex-key">${lane ? '<span><i></i>A question: one transaction</span><span><i class="is-answer"></i>An answer, written by the chain</span>' : "<span><i></i>Writing a line: a prompt, then Steps</span>"}<span><i class="is-now"></i>A line starting right now</span><span><i class="is-empty"></i>Empty: the pause between lines</span></p>
+      </div>`);
+  const skBars = '<i class="sk"></i>'.repeat(60);
+  /** Draws the overview from what has been read so far, with grey blocks for what is on its way.
+   *  `failed`: the chain stopped answering before everything was in. */
+  function drawLive(info, { slot, lastSlots, blocks: read, now, phases, failed }, my, whole = false) {
     guard(my);
     const { last, lastEnd, active, inProgress } = whoseTurn(info, lastSlots);
     const blocks = read || [];
-    const coming = '<span class="muted">…</span>';
+    const coming = failed ? '<span class="muted">—</span>' : sk("5ch");
     // New rows flash once, on the finished page, not again at each step of the first one.
     const mark = whole ? freshness(`live:${info.chain}`) : { isNew: () => "", done() {} };
     // Lines on this chain come from the terminal (they restart at 0 only on a new chain). An
@@ -1226,17 +1273,18 @@
         ${stat("Transactions a minute", perMin(txCount), lane ? "a line takes one" : "almost all of them run the model")}
         ${linesStat}
       </dl>
-      ${panel(`<div class="ex-chart">
-        <div class="ex-chart__bars" role="img" aria-label="${read ? `Transactions in each of the last ${blocks.length} blocks` : "Loading the last 60 blocks"}">${bars}</div>
-        <div class="ex-chart__axis"><span>${!read ? "Reading the last 60 blocks…" : blocks[0]?.time ? esc(ago(blocks[0].time)) : ""}</span><span>now</span></div>
-        <p class="ex-key">${lane ? '<span><i></i>A question: one transaction</span><span><i class="is-answer"></i>An answer, written by the chain</span>' : "<span><i></i>Writing a line: a prompt, then Steps</span>"}<span><i class="is-now"></i>A line starting right now</span><span><i class="is-empty"></i>Empty: the pause between lines</span></p>
-      </div>`)}`;
+      ${chart(
+        read ? bars : failed ? "" : skBars,
+        read ? `Transactions in each of the last ${blocks.length} blocks` : "The last 60 blocks, not here yet",
+        read ? (blocks[0]?.time ? esc(ago(blocks[0].time)) : "") : failed ? `<span class="ex-stuck">The chain didn't answer. <button type="button" class="linklike" data-retry>Try again</button></span>` : wait("Reading the last 60 blocks…"),
+        lane
+      )}`;
 
     // Right now: the line being written, or the newest one.
     const lastTime = last?.slots ? blockCache.get(last.slots[1])?.time : null;
     const nowHtml = inProgress
       ? `<div class="now"><div class="now__head"><span class="pill pill--now">Now</span><strong>${esc(writer.name)} is writing</strong></div>
-          <p class="now__text">${now?.text.trim() ? esc(now.text.replace(/^\s+/, "")) : `<span class="muted">${now === undefined ? "Reading the line from the chain…" : lane ? "The question was just sent. The chain writes the answer into one of the next blocks." : "The story was just sent to the model. The first words are on their way."}</span>`}</p>
+          <p class="now__text">${now?.text.trim() ? esc(now.text.replace(/^\s+/, "")) : now === undefined && !failed ? `${sk("92%")} ${sk("58%")}` : `<span class="muted">${failed ? "The line didn't arrive from the chain." : lane ? "The question was just sent. The chain writes the answer into one of the next blocks." : "The story was just sent to the model. The first words are on their way."}</span>`}</p>
           <p class="now__meta">${now ? `${esc(plural(Math.max(0, now.written), "word piece"))} so far, in ` : "In "}${addrLink(writer.session)}</p></div>`
       : last
         ? `<div class="now is-done"><div class="now__head"><span class="pill pill--ok">Just written</span><strong>${esc(last.name)}</strong>${lastTime ? `<span class="muted">${when(lastTime)}</span>` : ""}</div>
@@ -1274,18 +1322,26 @@
       return `<tr class="${mark.isNew(`block${b.slot}`)}">${td("Block", blockLink(b.slot))}${td("When", when(b.time))}${td("Transactions", esc(num(b.n)), "num")}${td("What it worked on", what, "wide")}</tr>`;
     }).join("");
 
-    render(`<div class="ex-title" data-live="${esc(info.chain)}"><h1>Neuron Network</h1></div>
-      <p class="ex-lead">${lane ? "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time. Each line is one question to the model, and the chain writes the answer into a block." : "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time, and every word is chosen on chain."} This page reads the chain and updates every few seconds.</p>
-      ${section("Activity", lane ? "How busy the chain is. Each bar is one block, and taller bars hold more questions and answers." : "How busy the chain is. Each bar is one block, and taller bars hold more transactions.", pulse)}
-      ${section("Right now", lane ? "The newest line, read from the chain." : "The newest line, read from the chain. While a character is mid-line, it shows here as it's written.", nowHtml)}
-      ${section("The cast", lane ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one conversation on the model lane holds all of it. Each turn, our server asks the model what a character says next." : live.shared ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one session account holds all of it. Each turn, our server asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
-      ${section("Latest lines", lane ? "The story so far, newest first, with the question that started each line and the block its answer is in." : "The story so far, newest first, with the prompt that started each line and the blocks that wrote it.", panel(story ? `<ol class="lines">${story}</ol>` : '<p class="empty">The first line on this chain is being written.</p>'))}
-      ${section("Latest blocks", "The newest blocks and the line each one worked on.", panel(table(["Block", "When", { text: "Transactions", cls: "num" }, "What it worked on"], blockRows, read ? "No blocks yet." : "Reading the newest blocks…")))}
-      ${last?.slots && phases !== null ? section("How the latest line was written", lane ? `The question behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phases ? phasesTable(last, phases) : '<p class="empty">Reading the line\'s transactions…</p>'), `<a class="ex-section__more" href="#/address/${encodeURIComponent(lane ? info.session : info.program)}">All transactions →</a>`) : ""}`);
+    render(livePage({
+      chain: failed ? "" : info.chain,
+      lane,
+      shared: live.shared,
+      pulse,
+      now: nowHtml,
+      cards,
+      story: story ? `<ol class="lines">${story}</ol>` : '<p class="empty">The first line on this chain is being written.</p>',
+      blocks: read || failed ? table(BLOCK_HEADS, blockRows, read ? "No blocks yet." : "The newest blocks didn't arrive.") : skRows(BLOCK_HEADS, 8),
+      made: last?.slots && phases !== null && !(failed && !phases)
+        ? section("How the latest line was written", lane ? `The question behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phases ? phasesTable(last, phases) : skRows(["Stage", { text: "Transactions", cls: "num" }, "Blocks", "What happened", "First one"], 3)), `<a class="ex-section__more" href="#/address/${encodeURIComponent(lane ? info.session : info.program)}">All transactions →</a>`)
+        : "",
+    }));
     mark.done();
   }
 
   // ---------------------------------------------------------------- Solana devnet and other networks
+  const MODEL_LEAD = "The language model runs here as an ordinary Solana program. Its weights sit in one account, and every word of its stories is written by the transactions below.";
+  const DEVNET_LEAD = `Solana devnet is Solana's public test network. ${MODEL_LEAD}`;
+  const OTHER_LEAD = "A Solana-compatible network. The language model isn't deployed at the address the explorer knows, so this page shows the network itself.";
   async function viewHome(my = gen) {
     const [slotR, heightR, countR, healthR, versionR, genesisR, llmAccR, llmSigsR] = await rpcBatch([
       ["getSlot", [{ commitment: "confirmed" }]],
@@ -1323,7 +1379,7 @@
       const storyDesc = story ? "Written here and checked word for word against a run off chain." : "The first story's account isn't on this network.";
       guard(my);
       render(`<div class="ex-title"><h1>${onDevnet ? "The language model on Solana devnet" : "The language model on this network"}</h1></div>
-        <p class="ex-lead">${onDevnet ? "Solana devnet is Solana's public test network. " : ""}The language model runs here as an ordinary Solana program. Its weights sit in one account, and every word of its stories is written by the transactions below.</p>
+        <p class="ex-lead">${onDevnet ? DEVNET_LEAD : MODEL_LEAD}</p>
         ${section("Status", `The network right now, and when the model's program last did something on it.`, `<dl class="stats-grid">
           ${stat("Latest block", esc(num(slot)), heightR.error ? "" : `height ${esc(num(heightR.result))}`)}
           ${stat("Network", health, countR.error ? "" : `${esc(num(countR.result))} transactions so far`, true)}
@@ -1357,7 +1413,7 @@
     }
     guard(my);
     render(`<div class="ex-title"><h1>${esc(labelFor(endpoint))}</h1></div>
-      <p class="ex-lead">A Solana-compatible network. The language model isn't deployed at the address the explorer knows, so this page shows the network itself.</p>
+      <p class="ex-lead">${OTHER_LEAD}</p>
       ${section("Status", "The network right now.", `<dl class="stats-grid">
         ${stat("Latest block", esc(num(slot)))}
         ${stat("Block height", heightR.error ? "—" : esc(num(heightR.result)))}
@@ -1964,6 +2020,41 @@
     if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
   }
 
+  /** A page on its way: its own title and sections, with grey blocks where the content goes. */
+  function waiting(r) {
+    const from = esc(networkName());
+    const stats = (names) => `<dl class="stats-grid">${names.map((k) => stat(k, sk("5ch"), sk("16ch"))).join("")}</dl>`;
+    const sentence = `${sk("94%")} ${sk("62%")}`;
+    const detail = (title, what, id = "") => `${crumbs(title)}<div class="ex-title"><h1>${esc(title)}</h1></div>${id ? `<p class="ex-id"><span class="mono">${esc(id)}</span></p>` : ""}
+      ${summary(`${sentence}<span class="ex-waitline">${wait(`Reading the ${what} from ${from}…`)}</span>`, [])}
+      ${r.name === "tx"
+        ? section("Details", "", panel(`<dl class="kvs">${["Result", "Block", "Time", "Fee", "Compute used", "Paid by", "Signed by"].map((k, i) => `<dt>${k}</dt><dd>${sk(["8ch", "10ch", "24ch", "12ch", "14ch", "20ch", "28ch"][i])}</dd>`).join("")}</dl>`))
+        : section("Transactions", "", panel(skRows(r.name === "block" ? ["#", "What it did", { text: "Compute used", cls: "num" }, "Transaction"] : ["When", "What it did", "Transaction"], 5)))}`;
+    if (r.name === "block") return detail(/^\d{1,15}$/.test(r.arg) ? `Block ${num(r.arg)}` : "Block", "block");
+    if (r.name === "tx") return detail("Transaction", "transaction", r.arg);
+    if (r.name === "address") return detail(label(r.arg) || "Address", "address", r.arg);
+    if (endpoint === LIVE) {
+      const said = ["88%", "72%", "80%", "64%", "90%", "70%"];
+      return livePage({
+        chain: "", lane: false, shared: true,
+        pulse: `${stats(["Latest block", "Blocks a minute", "Transactions a minute", "Lines on this chain"])}${chart(skBars, "The last 60 blocks, not here yet", wait(`Connecting to ${from}…`), false)}`,
+        now: `<div class="now is-idle"><div class="now__head">${sk("9ch")}</div><p class="now__text">${sentence}</p></div>`,
+        cards: `<div class="ex-card"><span class="ex-card__k">${sk("7ch")}</span><strong>${sk("16ch")}</strong><span class="ex-card__said">${sentence}</span></div>`.repeat(4),
+        story: `<ol class="lines">${said.map((w) => `<li><span class="lines__who">${sk("6ch")}</span><p class="lines__line">${sk(w)}</p><p class="lines__meta">${sk("30ch")}</p></li>`).join("")}</ol>`,
+        blocks: skRows(BLOCK_HEADS, 8),
+        made: "",
+      });
+    }
+    const devnet = endpoint === DEVNET;
+    return `<div class="ex-title"><h1>${devnet ? "The language model on Solana devnet" : from}</h1></div>
+      <p class="ex-lead">${devnet ? DEVNET_LEAD : "A Solana-compatible network."}</p>
+      ${section("Status", wait(`Reading ${from}…`), stats(devnet ? ["Latest block", "Network", "Program last active", "Model"] : ["Latest block", "Block height", "Transactions so far", "Network"]))}
+      ${devnet
+        ? `${section("What's here", "The three accounts that make up the language model on this network.", `<div class="ex-cards ex-cards--3">${["The model", "The program", "The first story"].map((k) => `<div class="ex-card"><span class="ex-card__k">${k}</span><strong>${sk("14ch")}</strong><span class="ex-card__desc">${sentence}</span></div>`).join("")}</div>`)}
+      ${section("Latest language model transactions", "What the program's newest transactions did. A run of the same thing is folded into one row.", panel(skRows(["When", "What it did", "Transaction"], 8)))}`
+        : section("Latest blocks", "The newest blocks on this network.", panel(skRows(["Block", "When", { text: "Transactions", cls: "num" }, "Block hash"], 8)))}`;
+  }
+
   async function go() {
     const r = route();
     const my = ++gen;
@@ -1971,7 +2062,7 @@
     sectionN = 0;
     if (r.name !== "home" || !view.innerHTML.trim() || view.querySelector(".notice")) {
       holdHeight();
-      render('<p class="loading">Loading…</p>');
+      render(waiting(r));
     }
     if (!lastOk) setConn("wait");
     try {
@@ -1987,16 +2078,21 @@
           fellBack = true;
           endpoint = DEVNET;
           syncEndpointUi();
+          render(waiting(r));
         }
       }
+      // The overview of the live chain needs none of the programs' descriptions; the rest do.
+      if (endpoint !== LIVE || r.name !== "home") await idls;
+      guard(my);
+      let whole = true;
       if (r.name === "block") await viewBlock(r.arg, my);
       else if (r.name === "tx") await viewTx(r.arg, my);
       else if (r.name === "address") await viewAddress(r.arg, my);
-      else if (endpoint === LIVE) await viewLive(my);
+      else if (endpoint === LIVE) whole = await viewLive(my);
       else await viewHome(my);
       if (my !== gen) return;
       releaseHeight();
-      connected(true);
+      if (whole) connected(true);
       focusHeading();
     } catch (e) {
       // A newer navigation took over: it draws its own page.
@@ -2152,7 +2248,7 @@
     blockCache.clear();
     turnCache.clear();
     holdHeight();
-    render('<p class="loading">Loading…</p>');
+    render(waiting({ name: "home" }));
     if (hasCredentials(endpoint)) {
       session.set("neuron-explorer-endpoint", endpoint);
       local.set("neuron-explorer-endpoint", "");
@@ -2173,5 +2269,6 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden && route().name === "home") scheduleRefresh(); });
 
   syncEndpointUi();
-  loadIdls().then(go);
+  idls = loadIdls();
+  go();
 })();

@@ -71,7 +71,9 @@
 .panel + .panel { margin-top: var(--space-3); }
 .panel__pad { padding: var(--space-4) var(--space-5); }
 .empty { color: var(--muted); padding: var(--space-4) var(--space-5); margin: 0; }
-.loading { color: var(--muted); }
+/* On its way (.sk and .wait are the site's own, in site.css). */
+.ex-waitline { display: block; margin-top: var(--space-3); font-size: 14px; color: var(--muted); }
+.ex-stuck { font-size: 14px; color: var(--text); }
 
 /* The one sentence at the top of every detail page: what this thing is, or what it did. */
 .summary { display: grid; gap: var(--space-3); padding: var(--space-5); margin-bottom: var(--space-8); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--surface); }
@@ -98,6 +100,7 @@
 .ex-chart__bars { display: flex; align-items: flex-end; gap: 2px; height: 96px; border-bottom: 1px solid var(--border); }
 .ex-chart__bars a { flex: 1 1 0; min-width: 2px; height: var(--h); min-height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); opacity: 0.75; transition: opacity var(--fast) var(--ease); }
 .ex-chart__bars a:hover { opacity: 1; }
+.ex-chart__bars .sk { flex: 1 1 0; min-width: 2px; height: 34%; border-radius: 2px 2px 0 0; }
 .ex-chart__bars a.is-empty { background: var(--border-strong); opacity: 0.5; }
 .ex-chart__bars a.is-now { background: var(--danger); opacity: 1; }
 .ex-chart__bars a.is-answer { background: var(--brand); }
