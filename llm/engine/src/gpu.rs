@@ -652,7 +652,19 @@ impl Gpu {
 
     /// The run's session caches to the card.
     pub fn begin(&self, sessions: &[&mut [u8]], lays: &[SessionLayout]) -> Result<(), String> {
-        let mut at = Vec::with_capacity(sessions.len());
+        self.begin_empty(lays, sessions.len())?;
+        let run = self.run.lock().unwrap();
+        let rs = run.as_ref().expect("just begun");
+        for (s, l) in lays.iter().enumerate() {
+            self.queue.write_buffer(&rs.cache, rs.at[s].0 as u64, &sessions[s][self.caches(l)]);
+        }
+        Ok(())
+    }
+
+    /// Room on the card for caches of these layouts with nothing in them, and for the logits of
+    /// `picks` rows at a time.
+    pub fn begin_empty(&self, lays: &[SessionLayout], picks: usize) -> Result<(), String> {
+        let mut at = Vec::with_capacity(lays.len());
         let mut off = 0usize;
         for l in lays {
             if l.max_seq > MAX_SEQ {
@@ -676,14 +688,11 @@ impl Gpu {
         if pollster::block_on(memory.pop()).is_some() {
             return Err(format!("{off} bytes of caches don't fit on {}: run fewer sessions at once", self.name));
         }
-        for (s, l) in lays.iter().enumerate() {
-            self.queue.write_buffer(&cache, at[s].0 as u64, &sessions[s][self.caches(l)]);
-        }
         let b = &self.b;
         let kvw = self.layers.iter().map(|lg| group(&self.device, &self.lay.kvw, &[&b.rd, &lg.lu, &b.rows, &b.kv, &cache])).collect();
         let attn = self.layers.iter().map(|lg| group(&self.device, &self.lay.attn, &[&b.rd, &lg.lu, &b.rows, &b.q, &cache, &b.att])).collect();
         let cls = self.cls.as_ref().map(|(cls_w, cls_m)| {
-            let picks = sessions.len().min(self.max_rows).max(1);
+            let picks = picks.min(self.max_rows).max(1);
             let lbytes = (picks * self.d.vocab * 4) as u64;
             let logits = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: lbytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
             let logits_read = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: lbytes, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -703,6 +712,11 @@ impl Gpu {
             cls,
         });
         Ok(())
+    }
+
+    /// Ends a run whose caches nobody needs.
+    pub fn forget(&self) {
+        self.run.lock().unwrap().take();
     }
 
     /// The run's caches back into the sessions.

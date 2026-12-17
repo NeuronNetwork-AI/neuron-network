@@ -1,6 +1,6 @@
 # Checking answers without a rig (design draft)
 
-Status: draft, written 2026-12-17. Nothing here is built. The timings marked "measured" come from a throwaway prototype on one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
+Status: draft, written 2026-12-17. Step 1, the one-pass check in the engine, is built ([llm/engine](../llm/engine/README.md#checking-an-answer-in-one-pass)). Nothing else here is. The timings marked "measured" are from one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
 
 ## In plain words
 
@@ -8,7 +8,7 @@ When you ask a model on Neuron Network a question, the answer is recorded in a b
 
 This design keeps it true in two ways:
 
-- **Anyone can check any one answer completely, on an ordinary laptop.** The prototype checked a Qwen3-4B answer of 300 words in 2.2 seconds, with no graphics card and under 1 GB of working memory.
+- **Anyone can check any one answer completely, on an ordinary laptop.** The engine checks a Qwen3-4B answer of 200 words to a question of 100 in about 2.5 seconds, with no graphics card and 0.6 GB of working memory.
 - **A node checks as many answers as its computer can keep up with,** picked in secret. We can't know which ones will be looked at, so we can't write only those honestly.
 
 It also has us check answers on a second card before they go into a block, because a card that adds wrong would otherwise put a wrong answer on chain for good.
@@ -34,22 +34,22 @@ Measured with Qwen3-4B on a laptop (Apple M4 Pro). Answers are 200 words, or tok
 
 | | Writing | Checking in one pass |
 |---|---|---|
-| One answer, on the graphics card | 10.3 s | 2.2 s |
-| 4 at once, on the card | 15.2 s | 8.9 s |
-| 16 at once, on the card | 40.3 s | 33.7 s |
-| One answer, on the processor, a layer at a time | | 2.2 s |
-| The same with 1,600 words of conversation before it | | 17.7 s |
+| One answer, on the graphics card | 10.2 s | 2.2 s |
+| 4 at once, on the card | 15.1 s | 8.7 s |
+| 16 at once, on the card | 40.5 s | 34.5 s |
+| One answer, on the processor, a layer at a time | 10.5 s with the whole model loaded | 2.1 to 2.6 s |
+| The same after 1,600 words of conversation | | 18 to 20 s |
 
 Every pick matched in every run, and changing one word of an answer was caught each time.
 
 Two things follow:
 
 - **One pass alone isn't enough.** It is nearly five times quicker than writing a single answer, but a busy card writes 16 at once, and against that it saves only a sixth. A checker still can't keep up with 30 cards, so nodes have to pick.
-- **The model doesn't have to fit in memory.** The whole text goes through layer 1, then all of it through layer 2, so a checker loads one layer, uses it and drops it. The prototype needed 0.7 to 1.0 GB of its own memory for a model of 4 GB, and was about as quick as with the whole model loaded.
+- **The model doesn't have to fit in memory.** The whole text goes through layer 1, then all of it through layer 2, so a checker loads one layer, uses it and drops it. It needs 0.55 to 0.58 GB of its own memory for a model of 4 GB. With the whole model loaded, the short answer takes 1.8 seconds.
 
 The model was already in the laptop's file cache for these runs. The first check after a restart also waits for 4 GB to come off the disk. A computer with little memory reads it each time, which hasn't been tested.
 
-For a 32 billion parameter model, about eight times the work, the same laptop should take around 17 seconds for the short answer and 2 to 3 minutes for the long one. It would need 32 GB of disk and 2 to 3 GB of memory. These are estimates.
+For a 32 billion parameter model, about eight times the work, the same laptop should take around 17 seconds for the short answer and 2 to 3 minutes for the long one. It would need 32 GB of disk and 1 to 2 GB of memory. These are estimates.
 
 ## 1. Check one answer
 
@@ -111,7 +111,7 @@ By at least one checker, when each picks on its own:
 
 This counts wrong answers in different conversations. Running a cheaper model is caught almost at once. A single altered answer may slip past every node, and that is what `check-answer` is for: the person who asked can always check their own.
 
-One laptop that did nothing else could check about 39,000 short answers a day. At 800,000 answers a day, our estimate for 30 cards at the laptop's speed, that is about 1 in 20. Faster cards would write more, and the same laptop would cover a smaller share.
+One laptop that did nothing else could check about 35,000 short answers a day. At 800,000 answers a day, our estimate for 30 cards at the laptop's speed, that is about 1 in 23. Faster cards would write more, and the same laptop would cover a smaller share.
 
 ## 3. A second look before the block
 
@@ -127,7 +127,7 @@ This needs a node that runs several cards, which it can ("Several cards" in [rol
 
 A model that doesn't fit on a checker's disk, or a check in a phone or a browser, needs something smaller. Each answer could also commit to the numbers passed from every layer to the next. A checker would then take a single layer, download what went into it, and see whether the committed output comes out.
 
-Measured on the laptop's processor for Qwen3-4B, the layer check took 0.04 seconds for 300 words, with a 3.1 MB download and 101 MB of the model.
+Measured with a prototype on the laptop's processor for Qwen3-4B, the layer check took 0.04 seconds for 300 words, with a 3.1 MB download and 101 MB of the model.
 
 It isn't in the first version, for three reasons:
 
@@ -150,7 +150,7 @@ A dispute settled by a program on Solana would need the same commitments, taken 
 
 Each needs its own go.
 
-1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught.
+1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught. Built on 2026-12-17.
 2. **`check-answer`** and `getAnswerProof`.
 3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page.
 4. **The second look,** on a node with several cards.

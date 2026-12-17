@@ -6,6 +6,9 @@
 //! A question is read in one pass: every word of it goes through a layer together, so each
 //! weight is read once for all of them. And the sessions running at the same time share their
 //! passes too. The int8 products are spread over the processor's cores (see `kernel`).
+//!
+//! An answer that is already written can be checked in one pass, on far less than it took to
+//! write it (see `reread`).
 
 pub mod check;
 mod engine;
@@ -13,9 +16,11 @@ mod engine;
 pub mod gpu;
 pub mod kernel;
 pub mod pool;
+pub mod reread;
 
 pub use engine::{Engine, EngineError, Options, Pick, Stats};
 pub use pool::Pool;
+pub use reread::{reread_by_layer, Claim, Next, Reread, Text, Wrong};
 
 /// Runs the engine's work on `n` threads instead of one per core. Call it once, before the
 /// first engine starts.

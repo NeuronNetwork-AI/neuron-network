@@ -18,6 +18,8 @@ gpu = ["dep:wgpu", "dep:pollster"]
 
 [dev-dependencies]
 neuron-llm-core = { path = "../core", features = ["host"] }
+# The reread example maps the model instead of reading it.
+memmap2 = "0.9"
 
 [[example]]
 name = "gpu-probe"

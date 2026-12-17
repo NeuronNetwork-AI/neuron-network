@@ -49,6 +49,7 @@ The tests (`cargo test --release -p neuron-llm-engine`, part of `npm run llm:tes
 
 - the kernel against `Reference`, including the longest row at its extremes;
 - the check on stories260K and stories15M (skipped without llm/weights);
+- checking answers in one pass, below;
 - the check on any models named in `NEURON_LANE_MODELS`.
 
 Deliberate bugs put into the engine, each a one-line change, were caught. They were a bit flipped in a key's sum, one position left out of one head's attention, the sampling generator nudged at one position, a changed `min_p` at one position, and a large change to one feed-forward value. A one-bit change to a feed-forward value wasn't, because rounding to 8 bits erased it and the session came out the same.
@@ -87,6 +88,38 @@ Peak memory, which is the turned weights plus the sessions, was 8.6–8.8 GB for
 With one reply, the engine's speed is set by how fast it can read the weights from memory. One product of 2,560 by 19,456 (Qwen3-4B's feed-forward) takes 0.26 ms with one row, about 195 GB/s of weights, and 3.6 ms with 64 rows (881 billion multiply-adds a second). With every product at that rate, one word of Qwen3-4B would take about 21 ms, or about 48 tokens a second. It takes about 50 ms.
 
 A profile of one long reply (`cargo run --release -p neuron-llm-engine --example decode -- FILE.nllm 300`) shows the cores waiting about half the time. A word makes about 180 short parallel steps, each 50–300 µs. Between them, rayon's worker threads go to sleep and have to be woken. A thread pool that keeps its workers spinning between steps, as llama.cpp does, is the next thing to try. It would change only when each step runs, and the check above would still decide whether it's right.
+
+## Checking an answer in one pass
+
+Writing goes a word at a time, because each word depends on the one before. Once an answer is written, the whole text can go through the model in one pass, the way a question does. [`src/reread.rs`](src/reread.rs) does that. At each place where a word was picked it runs the classifier, with the sampling generator where the writer's stood, and the pick has to be the word in the text. If every pick is, the model writes that answer. It also checks why the answer stopped and the generator's state afterwards. When something differs, it names the first place and what the model does there.
+
+- `Engine::reread` takes any number of conversations, each with all its answers, on the processor or on cards.
+- `reread_by_layer` needs no loaded model. The whole text goes through one layer, then the next, so it holds one layer's weights at a time. The model's file can be mapped into memory and read as it's used.
+
+Both report every pick with the hidden state it came from, as `run_picks` does, so the node's work fingerprint can be worked out from them.
+
+Measured with Qwen3-4B on the laptop, with answers of 200 words to questions of 100:
+
+| | Writing | Checking |
+|---|---|---|
+| One answer, on the processor | 10.5 s | 1.8 s |
+| 16 at once, on the processor | 44.0 s | 29.5 s |
+| One answer, on the card | 10.2 s | 2.2 s |
+| 16 at once, on the card | 40.5 s | 34.5 s |
+| One answer, a layer at a time | | 2.1–2.6 s, with 0.55 GB of memory |
+| One answer after 1,600 words, a layer at a time | | 18–20 s, with 0.58 GB |
+
+Sixteen at once already share their passes when they are written, so checking them saves little. The model was in the system's file cache for the layer-at-a-time runs.
+
+**The proof.** The check has to say what writing the answer again says. `compare_reread` in [`src/check.rs`](src/check.rs) takes every answer of the check's sessions as it was written, where all must pass with the writer's own picks. Then it alters them: a word, the answer's length, why it ended, its limit, the generator before and after, the sampling and the penalty. For each it writes the answer again, and the two must name the same first difference. [`tests/reread.rs`](tests/reread.rs) adds long answers with a changed word, changed weights, texts that can't be read, and cards. `lane --check` runs the proof on a model of any size, with fewer alterations. Nine deliberate bugs put into the check were all caught.
+
+```bash
+llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --bench    # ends with checking beside writing
+cargo run --release --manifest-path llm/Cargo.toml -p neuron-llm-engine --example reread -- write FILE.nllm 100 200 answer.txt
+/usr/bin/time -l llm/target/release/examples/reread check FILE.nllm answer.txt    # time and memory, a layer at a time
+```
+
+No node uses it yet. What it is for is in [docs/checking-answers.md](../../docs/checking-answers.md).
 
 ## On a graphics card
 

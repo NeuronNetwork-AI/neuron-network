@@ -440,6 +440,19 @@ fn list_cards() {
     panic!("cards needs a build with --features gpu")
 }
 
+/// What `--check` says about checking answers in one pass.
+fn reread_line(c: &neuron_llm_engine::check::Checked) -> String {
+    format!("check: read again in one pass, {} answers were found to be the model's, with the same picks, and {} altered ones were found out as writing them again does", c.reread, c.altered)
+}
+
+/// A greedy session that has stopped, as a text whose one answer begins after `read` words.
+fn finished(cfg: neuron_llm_core::layout::Config, buf: &mut [u8], read: usize, max_new: usize) -> neuron_llm_engine::Text {
+    let ss = neuron_llm_core::layout::Session::open(cfg, buf).unwrap();
+    let tokens: Vec<u32> = (0..ss.n_tokens()).map(|i| ss.token(i)).collect();
+    let claim = neuron_llm_engine::Claim { from: read, len: tokens.len() - read, max_new, ended: ss.done(), rng: ss.rng(), rng_after: ss.rng() };
+    neuron_llm_engine::Text { tokens, max_seq: ss.max_seq(), temp_q16: 0, min_p_q16: 0, repeat_q16: 0, repeat_window: 0, claims: vec![claim] }
+}
+
 /// The engines `--cards LIST` asks for: one for each place it names (`pool::places`). Cards that
 /// don't start are reported, and the rest go on without them.
 fn card_engines<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options, list: &str) -> Vec<neuron_llm_engine::Engine<'a>> {
@@ -462,9 +475,9 @@ fn card_engines<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options, list
 /// `lane --blob FILE`: the model lane's engine on a converted model (docs/model-lane.md).
 /// `--check` runs a spread of sessions through the Step path, one unit at a time as the program
 /// runs them, and through the engine, all together and each alone, and compares every byte of
-/// every session after every turn (llm/engine/src/check.rs). `--bench` times reading a long
-/// question, writing one reply, and writing several at once, beside the Step path on this
-/// machine. `--ask "Q1|Q2"` with `--hf DIR` (the model's tokenizer) answers each question as a
+/// every session after every turn (llm/engine/src/check.rs). It then checks the answers again in
+/// one pass, as they are and altered. `--bench` times reading a long question, writing one reply
+/// and several at once, and checking answers in one pass, beside the Step path on this machine. `--ask "Q1|Q2"` with `--hf DIR` (the model's tokenizer) answers each question as a
 /// chat model, all of them at once. `--threads N` caps the engine's threads. `--gpu` runs the
 /// layers on the GPU (built with `--features gpu`). `--cards all`, or `--cards 0,2`, loads the
 /// model on several cards, and `0+1` splits it over two: `--check` then proves every copy on its
@@ -472,7 +485,7 @@ fn card_engines<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options, list
 /// spreads the questions over them.
 fn lane(a: &Args) {
     use neuron_llm_core::layout::{Session, SessionLayout, SessionShape};
-    use neuron_llm_engine::{check, Engine, Options, Pool};
+    use neuron_llm_engine::{check, Engine, Options, Pool, Text};
     if let Some(n) = a.get("--threads") {
         neuron_llm_engine::use_threads(n.parse().expect("--threads N")).unwrap();
     }
@@ -539,16 +552,19 @@ fn lane(a: &Args) {
     if flag("--check") && copies > 1 {
         let t = Instant::now();
         match check::compare_pool(&pool, &check::specs(&model, 1)) {
-            Ok(c) => println!(
-                "check: all {} copies match the Step path, each on its own and with the sessions spread over them: {} sessions, {} turns, {} tokens, {} session bytes compared {} ways ({:.1} s)",
-                pool.working(),
-                c.sessions,
-                c.turns,
-                c.tokens,
-                c.bytes,
-                c.ways,
-                t.elapsed().as_secs_f64()
-            ),
+            Ok(c) => {
+                println!(
+                    "check: all {} copies match the Step path, each on its own and with the sessions spread over them: {} sessions, {} turns, {} tokens, {} session bytes compared {} ways ({:.1} s)",
+                    pool.working(),
+                    c.sessions,
+                    c.turns,
+                    c.tokens,
+                    c.bytes,
+                    c.ways,
+                    t.elapsed().as_secs_f64()
+                );
+                println!("{}", reread_line(&c));
+            }
             Err(m) => {
                 println!("check FAILED: {m:?}");
                 std::process::exit(1);
@@ -557,14 +573,17 @@ fn lane(a: &Args) {
     } else if flag("--check") {
         let t = Instant::now();
         match check::compare_with(engine, &check::specs(&model, 1)) {
-            Ok(c) => println!(
-                "check: the engine matches the Step path: {} sessions, {} turns, run together and each alone, {} tokens, {} session bytes compared ({:.1} s)",
-                c.sessions,
-                c.turns,
-                c.tokens,
-                c.bytes,
-                t.elapsed().as_secs_f64()
-            ),
+            Ok(c) => {
+                println!(
+                    "check: the engine matches the Step path: {} sessions, {} turns, run together and each alone, {} tokens, {} session bytes compared ({:.1} s)",
+                    c.sessions,
+                    c.turns,
+                    c.tokens,
+                    c.bytes,
+                    t.elapsed().as_secs_f64()
+                );
+                println!("{}", reread_line(&c));
+            }
             Err(m) => {
                 println!("check FAILED: {m:?}");
                 std::process::exit(1);
@@ -594,6 +613,19 @@ fn lane(a: &Args) {
                 let mut bufs: Vec<Vec<u8>> = (0..n).map(|i| session(&words(16 + i), 256, 64)).collect();
                 let (times, total) = timed(engine, &mut bufs);
                 println!("write: {n} replies at once, {} tokens in {total:.2} s ({:.1} tokens/s in all)", times.len(), times.len() as f64 / total);
+            }
+            // Checking answers by reading them, beside writing the same ones: 200 words after a
+            // question of 100.
+            for n in [1usize, 4, 16] {
+                let (read, write) = (100.min(ctx / 4), 200.min(ctx / 2));
+                let mut bufs: Vec<Vec<u8>> = (0..n).map(|_| session(&words(read), read + write + 8, write)).collect();
+                let (times, wrote) = timed(engine, &mut bufs);
+                let texts: Vec<Text> = bufs.iter_mut().map(|b| finished(cfg, b, read, write)).collect();
+                let t = Instant::now();
+                let found = engine.reread(&texts, |_, _| {}).unwrap();
+                let checked = t.elapsed().as_secs_f64();
+                assert!(found.all_right(), "the engine doesn't agree with itself: {:?}", found.claims);
+                println!("reread: {n} answers, {} tokens written in {wrote:.2} s, checked in one pass in {checked:.2} s ({:.1} times quicker)", times.len(), wrote / checked);
             }
         }
         if copies > 1 {

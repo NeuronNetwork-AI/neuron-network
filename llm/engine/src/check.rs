@@ -5,7 +5,7 @@
 //! same: its tokens, sampling generator, place, residual and every byte of its key/value cache.
 //! So must the tokens each run wrote.
 
-use crate::{Engine, EngineError, Options, Pool, Stats};
+use crate::{reread_by_layer, Claim, Engine, EngineError, Next, Options, Pick, Pool, Reread, Stats, Text, Wrong};
 use neuron_llm_core::{
     forward::{step, Scratch, Step},
     layout::{Model, Sampling, Session, SessionLayout, SessionShape},
@@ -146,6 +146,10 @@ pub struct Checked {
     pub ways: usize,
     pub tokens: usize,
     pub bytes: usize,
+    /// Answers read again in one pass (`reread`) and found to be the model's, and altered ones
+    /// found out.
+    pub reread: usize,
+    pub altered: usize,
 }
 
 /// Runs `specs` by the Step path and by the engine in several ways (all together with rounds
@@ -167,10 +171,11 @@ pub fn compare_by<'a>(model: &'a Model<'a>, specs: &[Spec], make: impl Fn(Option
         ("each alone".into(), 256, alone),
     ];
     let mut checked = Checked { sessions: specs.len(), turns: turns(specs), ways: ways.len(), ..Default::default() };
-    for (name, max_rows, groups) in &ways {
+    for (i, (name, max_rows, groups)) in ways.iter().enumerate() {
         let engine = make(Options { max_rows: *max_rows });
         let got = by_engine(&engine, specs, groups);
         compare_runs(&want, &got, name)?;
+        compare_reread(&engine, specs, i == 0, &mut checked).map_err(|m| Mismatch { how: format!("{name}: {}", m.how), ..m })?;
     }
     checked.tokens = want.tokens.iter().flatten().map(Vec::len).sum();
     checked.bytes = want.bufs.iter().flatten().map(Vec::len).sum();
@@ -186,13 +191,16 @@ pub fn compare_with(engine: &Engine, specs: &[Spec]) -> Result<Checked, Mismatch
     let alone: Vec<Vec<usize>> = all.iter().map(|&i| vec![i]).collect();
     compare_runs(&want, &by_engine(engine, specs, &[all]), "together")?;
     compare_runs(&want, &by_engine(engine, specs, &alone), "each alone")?;
-    Ok(Checked {
+    let mut checked = Checked {
         sessions: specs.len(),
         turns: turns(specs),
         ways: 2,
         tokens: want.tokens.iter().flatten().map(Vec::len).sum(),
         bytes: want.bufs.iter().flatten().map(Vec::len).sum(),
-    })
+        ..Default::default()
+    };
+    compare_reread(engine, specs, false, &mut checked)?;
+    Ok(checked)
 }
 
 /// [`compare_with`] for every engine of a pool, then the sessions spread over all of them. The
@@ -204,10 +212,12 @@ pub fn compare_pool(pool: &Pool, specs: &[Spec]) -> Result<Checked, Mismatch> {
     let all: Vec<usize> = (0..specs.len()).collect();
     let alone: Vec<Vec<usize>> = all.iter().map(|&i| vec![i]).collect();
     let failed = pool.lost();
+    let mut checked = Checked::default();
     for (i, engine) in pool.engines().iter().enumerate().filter(|(i, _)| !failed.iter().any(|(f, _)| f == i)) {
         let name = format!("engine {i} ({})", engine.device().unwrap_or("the processor"));
         compare_runs(&want, &by_engine(engine, specs, std::slice::from_ref(&all)), &format!("{name}, together"))?;
         compare_runs(&want, &by_engine(engine, specs, &alone), &format!("{name}, each alone"))?;
+        compare_reread(engine, specs, false, &mut checked).map_err(|m| Mismatch { how: format!("{name}: {}", m.how), ..m })?;
     }
     let spread = by_calls(model, specs, &[all], |slices, on_token| pool.run_with(slices, on_token));
     compare_runs(&want, &spread, "spread over the engines")?;
@@ -217,6 +227,7 @@ pub fn compare_pool(pool: &Pool, specs: &[Spec]) -> Result<Checked, Mismatch> {
         ways: 2 * pool.working() + 1,
         tokens: want.tokens.iter().flatten().map(Vec::len).sum(),
         bytes: want.bufs.iter().flatten().map(Vec::len).sum(),
+        ..checked
     })
 }
 
@@ -232,6 +243,202 @@ fn compare_runs(want: &Run, got: &Run, name: &str) -> Result<(), Mismatch> {
         }
     }
     Ok(())
+}
+
+/// A pick as it was reported, with its residual.
+pub type Heard = (usize, u32, bool, Vec<i32>);
+
+fn heard(p: &Pick) -> Heard {
+    (p.pos, p.token, p.written, p.residual.to_vec())
+}
+
+/// Finished conversations and their answers, as `engine` writes them.
+#[derive(Debug, Clone, Default)]
+pub struct Answered {
+    pub texts: Vec<Text>,
+    /// The picks behind each claim of each text.
+    pub picks: Vec<Vec<Vec<Heard>>>,
+    /// The session each text is from.
+    pub session: Vec<usize>,
+}
+
+/// Runs `specs` and keeps every answer with the text it stands in. A conversation that was
+/// rewound is two texts: up to where it stopped, and the one that went on from the rewind.
+pub fn answered(engine: &Engine, specs: &[Spec]) -> Answered {
+    let cfg = engine.model().cfg;
+    let mut out = Answered::default();
+    for (i, spec) in specs.iter().enumerate() {
+        let mut buf = new_session(engine.model(), spec);
+        let mut text = Text {
+            tokens: vec![],
+            max_seq: spec.max_seq,
+            temp_q16: spec.sampling.temp_q16,
+            min_p_q16: spec.sampling.min_p_q16,
+            repeat_q16: spec.repeat_q16,
+            repeat_window: spec.repeat_window,
+            claims: vec![],
+        };
+        let mut picks: Vec<Vec<Heard>> = vec![];
+        let mut keep = |text: &Text, picks: &[Vec<Heard>]| {
+            out.texts.push(text.clone());
+            out.picks.push(picks.to_vec());
+            out.session.push(i);
+        };
+        for t in 0..=spec.turns.len() {
+            let mut max_new = spec.max_new;
+            if let Some(turn) = t.checked_sub(1).map(|t| &spec.turns[t]) {
+                let mut ss = Session::open(cfg, &mut buf).expect("a session");
+                let (Turn::Append(tokens, new) | Turn::RewindAppend(_, tokens, new)) = turn;
+                max_new = *new;
+                if let Turn::RewindAppend(n, ..) = turn {
+                    if ss.rewind(*n).is_err() {
+                        continue;
+                    }
+                    keep(&text, &picks);
+                    let whole = text.claims.iter().take_while(|c| c.from + c.len <= *n).count();
+                    text.claims.truncate(whole);
+                    picks.truncate(whole);
+                }
+                if ss.append(tokens, max_new).is_err() {
+                    continue;
+                }
+            }
+            let ss = Session::open(cfg, &mut buf).expect("a session");
+            let (from, rng) = (ss.n_tokens(), ss.rng());
+            let mut turn = vec![];
+            engine.run_picks(&mut [&mut buf[..]], |p| turn.push(heard(&p))).expect("the engine runs it");
+            let ss = Session::open(cfg, &mut buf).expect("a session");
+            text.tokens = (0..ss.n_tokens()).map(|i| ss.token(i)).collect();
+            text.claims.push(Claim { from, len: ss.n_tokens() - from, max_new, ended: ss.done(), rng, rng_after: ss.rng() });
+            picks.push(turn);
+        }
+        keep(&text, &picks);
+    }
+    out
+}
+
+/// What a check of each claim has to say, worked out by writing every answer again from the words
+/// before it.
+fn verdicts(engine: &Engine, texts: &[Text]) -> Vec<Vec<Option<Wrong>>> {
+    let cfg = engine.model().cfg;
+    let claims: Vec<(&Text, &Claim)> = texts.iter().flat_map(|t| t.claims.iter().map(move |c| (t, c))).collect();
+    let mut bufs: Vec<Vec<u8>> = claims
+        .iter()
+        .map(|(t, c)| {
+            let mut buf = vec![0u8; SessionLayout::new(&cfg, t.max_seq).expect("fits").len];
+            let shape = SessionShape { max_seq: t.max_seq, part_layers: 0, max_new: c.max_new, repeat_q16: t.repeat_q16, repeat_window: t.repeat_window };
+            let sampling = Sampling { temp_q16: t.temp_q16, min_p_q16: t.min_p_q16, seed: 1 };
+            Session::init_with(cfg, &mut buf, shape, &t.tokens[..c.from], sampling, &[0; 32]).expect("a question").set_rng(c.rng);
+            buf
+        })
+        .collect();
+    let mut model: Vec<Vec<Next>> = vec![vec![]; claims.len()];
+    let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
+    engine.run_with(&mut slices, |s, t| model[s].push(Next::Word(t))).expect("the engine runs these");
+    let mut found = claims.iter().zip(&mut bufs).zip(&mut model).map(|(((t, c), buf), model)| {
+        let ss = Session::open(cfg, buf).expect("a session");
+        model.push(Next::End(ss.done()));
+        let words = t.tokens[c.from..c.from + c.len].iter().map(|&t| Next::Word(t));
+        let claimed: Vec<Next> = words.chain([Next::End(c.ended)]).collect();
+        match claimed.iter().zip(&*model).position(|(a, b)| a != b) {
+            Some(word) => Some(Wrong::At { word, claimed: claimed[word], model: model[word] }),
+            None => (c.rng_after != ss.rng()).then(|| Wrong::Rng { claimed: c.rng_after, model: ss.rng() }),
+        }
+    });
+    texts.iter().map(|t| t.claims.iter().map(|_| found.next().expect("one for each claim")).collect()).collect()
+}
+
+/// Every answer of `specs` read again in one pass, by `engine` and a layer at a time. As they
+/// were written, all must pass with the picks the writer reported. Then they are altered in the
+/// ways a record can be (a word, its length, why it ended, its limit, the generator, the
+/// sampling), and what the check says must be what writing the answer again says. `every`:
+/// every answer altered in every way, for a small model; otherwise the ways are shared out over
+/// the conversations.
+pub fn compare_reread(engine: &Engine, specs: &[Spec], every: bool, checked: &mut Checked) -> Result<(), Mismatch> {
+    let (model, opts) = (engine.model(), engine.options());
+    let written = answered(engine, specs);
+    type Hear<'h> = &'h mut (dyn FnMut(usize, Pick) + Send);
+    type Way<'w> = (&'w str, &'w dyn Fn(&[Text], Hear) -> Result<Reread, EngineError>);
+    let ways: [Way; 2] = [("read again", &|texts, hear| engine.reread(texts, hear)), ("read again a layer at a time", &|texts, hear| reread_by_layer(model, texts, opts, hear))];
+    let fail = |how: String, text: usize, turn: usize| Err(Mismatch { how, session: written.session[text], turn, byte: None });
+    for (name, way) in ways {
+        let mut picks: Vec<Vec<Vec<Heard>>> = written.texts.iter().map(|t| vec![vec![]; t.claims.len()]).collect();
+        let got = way(&written.texts, &mut |claim, p| picks[p.session][claim].push(heard(&p))).expect("these texts can be read");
+        for (i, (claims, (heard, want))) in got.claims.iter().zip(picks.iter().zip(&written.picks)).enumerate() {
+            if let Some(j) = claims.iter().position(Option::is_some) {
+                return fail(format!("{name}: {:?}", claims[j]), i, j);
+            }
+            if let Some(j) = heard.iter().zip(want).position(|(a, b)| a != b) {
+                return fail(format!("{name}: the picks aren't the ones the writer reported"), i, j);
+            }
+            checked.reread += claims.len();
+        }
+    }
+    let mut altered: Vec<(usize, usize, Text)> = vec![];
+    for (i, text) in written.texts.iter().enumerate() {
+        let last = text.claims.len().saturating_sub(1);
+        for j in if every { 0..text.claims.len() } else { last..text.claims.len() } {
+            let ways = alterations(text, j, model.cfg.vocab as u32).into_iter().enumerate();
+            altered.extend(ways.filter(|(k, _)| every || k % written.texts.len() == i).map(|(_, t)| (i, j, t)));
+        }
+    }
+    // Many in one call: what is wrong with one says nothing of another.
+    for some in altered.chunks(64) {
+        let texts: Vec<Text> = some.iter().map(|(_, _, t)| t.clone()).collect();
+        let want = verdicts(engine, &texts);
+        for (name, way) in ways {
+            let got = way(&texts, &mut |_, _| {}).expect("these texts can be read");
+            for ((i, j, text), (got, want)) in some.iter().zip(got.claims.iter().zip(&want)) {
+                if got != want {
+                    return fail(format!("{name}: {got:?} against {want:?} for {text:?}"), *i, *j);
+                }
+                checked.altered += got[*j].is_some() as usize;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `text` with its claim `j` altered, one way in each.
+fn alterations(text: &Text, j: usize, vocab: u32) -> Vec<Text> {
+    let c = text.claims[j];
+    // Only the conversation up to the end of this answer.
+    let mut upto = text.clone();
+    upto.claims.truncate(j + 1);
+    let with = |f: &dyn Fn(&mut Text)| {
+        let mut t = upto.clone();
+        f(&mut t);
+        t
+    };
+    let mut out = vec![
+        with(&|t| t.claims[j].rng ^= 1 << 40),
+        with(&|t| t.claims[j].rng_after ^= 1),
+        with(&|t| t.claims[j].ended = c.ended % 3 + 1),
+        with(&|t| t.claims[j].max_new += 1),
+        with(&|t| t.temp_q16 = if t.temp_q16 == 0 { 1 << 16 } else { 0 }),
+        with(&|t| t.repeat_q16 = if t.repeat_q16 == 0 { 2 << 16 } else { 0 }),
+        with(&|t| t.repeat_window = 32),
+    ];
+    if c.max_new > 1 {
+        out.push(with(&|t| t.claims[j].max_new -= 1));
+    }
+    if c.len > 0 {
+        out.push(with(&|t| t.claims[j].len -= 1));
+    }
+    if c.from + c.len < text.tokens.len().min(text.max_seq) {
+        // The next words of the conversation taken into the answer.
+        out.push(with(&|t| t.claims[j].len += 1));
+    }
+    for word in [0, c.len / 2, c.len.saturating_sub(1)] {
+        if word < c.len {
+            out.push(with(&|t| t.tokens[c.from + word] = (t.tokens[c.from + word] + 1) % vocab));
+        }
+    }
+    // A word of the question.
+    if c.from > 1 {
+        out.push(with(&|t| t.tokens[c.from - 1] = (t.tokens[c.from - 1] + 1) % vocab));
+    }
+    out
 }
 
 /// A deterministic spread of sessions for `model`: greedy and sampled, with and without the
