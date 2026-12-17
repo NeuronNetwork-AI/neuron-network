@@ -71,8 +71,8 @@ const postFor = (m) => `Meet ${m.name}, ${m.about}. I put ${m.name} into a story
  *  by the script (not by a redirect, which a preview would follow past the picture). `image`
  *  is the picture's address, or null for the site's own card. */
 function sharePage({ site, to, url, image, moment }) {
-  const w = moment ? wordsFor(moment) : { title: "A reader's character in the live story", description: "Readers put a character of their own into a story that is written on chain, one word at a time.", alt: "Neuron Network. A language model that runs entirely on Solana." };
-  const img = image || `${site}/brand/og-card.png?v=3`;
+  const w = moment ? wordsFor(moment) : { title: "A reader's character in the live story", description: "Readers put a character of their own into a story that is written on chain, one word at a time.", alt: "Neuron Network. A blockchain built to run large language models." };
+  const img = image || `${site}/brand/og-card.png?v=4`;
   const dest = `${site}${to}`;
   return `<!doctype html>
 <html lang="en">

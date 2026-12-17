@@ -49,7 +49,7 @@ test("the page a shared link opens names the picture and sends a person on", () 
   assert.ok(!/http-equiv/i.test(page));
   // No visit to show (an old link, or a wallet with none): the site's own card.
   const bare = sharePage({ site, to: `/profile/?wallet=${WALLET}`, url: `${site}/feed/share/${WALLET}`, image: null, moment: null });
-  assert.ok(bare.includes(`<meta property="og:image" content="${site}/brand/og-card.png?v=3">`) && bare.includes("A reader&#39;s character in the live story"));
+  assert.ok(bare.includes(`<meta property="og:image" content="${site}/brand/og-card.png?v=4">`) && bare.includes("A reader&#39;s character in the live story"));
   // The model's words are text, never markup.
   const sly = sharePage({ site, to: "/profile/", url: site, image: null, moment: momentOf({ ...MIA, lines: [{ n: 41, who: "Mia", line: `"><script>alert(1)</script>` }] }) });
   assert.ok(!sly.includes("<script>alert") && sly.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));

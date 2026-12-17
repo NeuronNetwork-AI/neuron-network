@@ -580,7 +580,7 @@ html:not(.no-characters) [data-when="watch"], html.no-characters [data-when="joi
 .live-sec { border-top: 0; padding-top: var(--space-12); }
 .journey__text { z-index: 2; }
 @media (max-width: 999px), (max-height: 699px) {
-  .journey__text { width: 100%; max-width: none; min-height: 17.5rem; flex: none; }
+  .journey__text { width: 100%; max-width: none; min-height: 19.25rem; flex: none; }   /* three headline lines, then the button, above the stage's label */
   .journey .zoom__stage { display: block; min-height: 40vh; }
 }
 @media (max-width: 999px), (max-height: 699px) { .journey .zoom__pin { align-items: stretch; } .journey .zoom__stage { align-self: stretch; } }
