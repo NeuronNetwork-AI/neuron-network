@@ -121,7 +121,7 @@ void main() {
   const PTS_VS = `#version 300 es
 in vec3 aPos; in vec3 aNrm; in vec3 aAtt; in vec3 aSrc;
 uniform mat4 uVP; uniform vec3 uEye;
-uniform float uK, uPx, uSize, uAlpha, uTime, uKind, uExpand, uWave, uTarget, uIso, uNear, uMaxPx, uAsm, uPulse;
+uniform float uK, uPx, uSize, uAlpha, uTime, uKind, uExpand, uWave, uTarget, uIso, uNear, uMaxPx, uAsm, uPulse, uFront, uSpan, uBoost;
 uniform vec3 uNucOff;
 out vec3 vCol; out float vA;
 const vec3 VIOLET = vec3(0.60, 0.27, 1.00), PINK = vec3(0.91, 0.55, 0.80), BONE = vec3(0.98, 0.97, 0.95);
@@ -147,15 +147,17 @@ void main() {
     c = mix(VIOLET, PINK, smoothstep(-1.0, 0.0, sig) * (1.0 - smoothstep(0.0, 1.0, sig) * 0.4));
     if (part == 0) c = mix(PINK, BONE, 0.25);
     if (part == 4) c = mix(PINK, BONE, 0.75);
-    // the opening: every point flies in from a swirling cloud, the cell body first
+    // the opening: every point flies in from a swirling cloud, the cell body first; a point
+    // whose place hasn't been downloaded yet waits in the cloud (neuron.js)
     float k = 1.0;
-    if (uAsm < 1.0) {
+    float arrived = clamp((uFront - float(gl_VertexID)) / uSpan, 0.0, 1.0);
+    if (uAsm < 1.0 || arrived < 1.0) {
       float id = float(gl_VertexID);
       vec3 h = fract(sin(vec3(id * 12.9898, id * 78.233, id * 37.719)) * 43758.5453) - 0.5;
       vec3 sc = normalize(h + 1e-3) * (1.4 + 1.6 * fract(h.x * 91.7)) * uK;
-      k = clamp(uAsm * 1.8 - (abs(sig) * 0.55 + rnd * 0.25), 0.0, 1.0);
+      k = min(clamp(uAsm * 1.8 - (abs(sig) * 0.55 + rnd * 0.25), 0.0, 1.0), arrived);
       k = 1.0 - pow(1.0 - k, 3.0);
-      float sw = (1.0 - k) * 2.4;
+      float sw = (1.0 - k) * (2.4 + uTime * 0.12);
       sc = vec3(sc.x * cos(sw) - sc.z * sin(sw), sc.y, sc.x * sin(sw) + sc.z * cos(sw));
       p = mix(sc, p, k);
     }
@@ -175,7 +177,9 @@ void main() {
     }
     // the cell body fades around the cube as it forms
     if (part == 0) a *= 1.0 - smoothstep(0.2, 0.6, uExpand);
-    a *= mix(0.25, 1.0, k);
+    // in the cloud every point looks alike, and takes its own colour as it flies in
+    c = mix(mix(VIOLET, PINK, fract(float(gl_VertexID) * 0.618)), c, k);
+    a = mix(0.04, a * uBoost, k);
   } else {
     float b = aAtt.x;
     bool tgt = abs(b - uTarget) < 0.5;
@@ -291,7 +295,7 @@ void main() {
   const lp = gl.getAttribLocation(plateP.p, "aUv"); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture();
   const TW = 1218, TH = 272;
-  const img = new Image(); img.src = "brand/model-260k.png";
+  const img = new Image(); 
   img.onload = () => {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -305,16 +309,26 @@ void main() {
   // the point clouds
   const clouds = {};
   let nucleusC = [0, 0, 0];
+  const points = window.NeuronPoints;
+  const attributes = () => {
+    const at = (nm, size, type, norm, off) => { const l = gl.getAttribLocation(ptsP.p, nm); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 12, off); };
+    at("aPos", 3, gl.SHORT, false, 0); at("aNrm", 3, gl.BYTE, true, 6); at("aAtt", 3, gl.UNSIGNED_BYTE, false, 9);
+  };
   const loadCloud = (name, url) => fetch(new URL(url, document.baseURI)).then((r) => r.arrayBuffer()).then((buf) => {
     const n = new DataView(buf).getUint32(4, true);
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, 8, n * 12), gl.STATIC_DRAW);
-    const at = (nm, size, type, norm, off) => { const l = gl.getAttribLocation(ptsP.p, nm); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 12, off); };
-    at("aPos", 3, gl.SHORT, false, 0); at("aNrm", 3, gl.BYTE, true, 6); at("aAtt", 3, gl.UNSIGNED_BYTE, false, 9);
-    const phone = matchMedia("(max-width: 720px)").matches;
-    clouds[name] = { vao, n: name === "neuron" && phone ? Math.floor(n / 2) : n, gain: name === "neuron" && phone ? 2 : 1, dv: new DataView(buf, 8), count: n };
-    if (clouds.neuron && clouds.blocks) pairSources();
+    attributes();
+    clouds[name] = { vao, n, gain: 1, dv: new DataView(buf, 8), count: n };
+    pair();
   });
+  const pair = () => { if (clouds.blocks && !clouds.blocks.paired && points?.ended && clouds.neuron) { clouds.blocks.paired = true; pairSources(); } };
+  /** The middle of the nucleus (the part 4 points), in block units. */
+  const centreOf = (N) => {
+    const s = [0, 0, 0]; let m = 0;
+    for (let i = 0; i < N.count; i++) if (N.dv.getUint8(i * 12 + 11) === 4) { m++; for (let k = 0; k < 3; k++) s[k] += N.dv.getInt16(i * 12 + k * 2, true); }
+    return s.map((x) => (m ? x / m / 32767 * NK : 0));
+  };
   // Each point of the cube starts as a particle of the nucleus (part 4), gathered into the spark
   // at the centre, on the same side as its place in the cube, so the burst flies straight out:
   // bucket the nucleus's particles by direction, and give each cube point one from its bucket.
@@ -323,14 +337,13 @@ void main() {
     const TH = 12, PH = 24, buckets = Array.from({ length: TH * PH }, () => []);
     const dirKey = (x, y, z) => { const r = Math.hypot(x, y, z) || 1, th = Math.acos(Math.max(-1, Math.min(1, y / r))), ph = Math.atan2(z, x) + Math.PI;
       return Math.min(TH - 1, Math.floor((th / Math.PI) * TH)) * PH + Math.min(PH - 1, Math.floor((ph / (2 * Math.PI)) * PH)); };
-    // the nucleus's centre (the neuron is drawn with it on the origin, where the spark is)
-    const nuc = []; let ncx = 0, ncy = 0, ncz = 0;
+    const nuc = [];
     for (let i = 0; i < N.count; i++) {
       if (N.dv.getUint8(i * 12 + 11) !== 4) continue;
       const x = N.dv.getInt16(i * 12, true) / 32767 * NK, y = N.dv.getInt16(i * 12 + 2, true) / 32767 * NK, z = N.dv.getInt16(i * 12 + 4, true) / 32767 * NK;
-      nuc.push([x, y, z]); ncx += x; ncy += y; ncz += z;
+      nuc.push([x, y, z]);
     }
-    nucleusC = [ncx / nuc.length, ncy / nuc.length, ncz / nuc.length];
+    if (!nuc.length) return;
     // each cube particle leaves from a point at the spark, on the side it's heading for
     const src = [];
     for (const [x, y, z] of nuc) {
@@ -349,8 +362,43 @@ void main() {
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, out, gl.STATIC_DRAW);
     const l = gl.getAttribLocation(ptsP.p, "aSrc"); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0);
   }
-  loadCloud("neuron", "brand/neuron-points.bin");
-  loadCloud("blocks", "brand/blocks-points.bin");
+  // The journey's other pictures, for further down the page: they wait for the neuron, so it has
+  // the connection to itself, or for the first scroll.
+  let more = false;
+  const loadMore = () => {
+    if (more) return;
+    more = true;
+    removeEventListener("scroll", loadMore);
+    loadCloud("blocks", "brand/blocks-points.bin");
+    img.src = "brand/model-260k.png";
+  };
+  addEventListener("scroll", loadMore, { passive: true });
+  // The neuron: the points neuron.js is downloading, drawn here as they arrive.
+  const place = points.placer();
+  queueMicrotask(() => {   // (once the rest of this script has run)
+    const c = clouds.neuron = { vao: gl.createVertexArray(), n: 0, gain: 1, dv: null, count: 0 };
+    let buf = null, sent = 0, centred = false;
+    points.follow((P) => {
+      if (!buf || c.n !== P.cell) {
+        if (buf) gl.deleteBuffer(buf);
+        buf = gl.createBuffer(); sent = 0;
+        c.n = P.cell; c.gain = P.total / P.cell;
+        gl.bindVertexArray(c.vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, P.cell * 12, gl.STATIC_DRAW);
+        attributes();
+      }
+      if (P.got > sent) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, sent * 12, P.bytes.subarray(sent * 12, P.got * 12));
+        sent = c.count = P.got;
+        c.dv = new DataView(P.bytes.buffer);
+      }
+      // The nucleus's centre (the neuron is drawn with it on the origin, where the spark is):
+      // from the first of its points, then kept, so the cell never shifts as the rest arrive.
+      if (!centred && (sent >= 3000 || (P.ended && sent))) { centred = true; nucleusC = centreOf(c); }
+      if (P.failed) c.n = 0;
+      if (P.ended) { loadMore(); pair(); }
+    });
+  });
   function drawCloud(name, vp, eye, o) {
     const c = clouds[name];
     if (!c) return;
@@ -361,7 +409,7 @@ void main() {
     gl.uniform1f(u.uK, o.k); gl.uniform1f(u.uPx, canvas.height / (2 * TAN)); gl.uniform1f(u.uSize, o.size);
     gl.uniform1f(u.uAlpha, o.alpha * c.gain * (hdr ? 1.5 : 1)); gl.uniform1f(u.uTime, o.t);
     gl.uniform1f(u.uKind, name === "neuron" ? 0 : 1); gl.uniform1f(u.uExpand, o.expand ?? 1);
-    gl.uniform1f(u.uWave, o.wave ?? 999); gl.uniform1f(u.uTarget, o.target ?? TARGET); gl.uniform3f(u.uNucOff, nucleusC[0], nucleusC[1], nucleusC[2]); gl.uniform1f(u.uIso, o.iso ?? 1); gl.uniform1f(u.uNear, o.near); gl.uniform1f(u.uAsm, o.asm ?? 1); gl.uniform1f(u.uPulse, o.pulse ?? -9); gl.uniform1f(u.uMaxPx, 9 * Math.min(devicePixelRatio || 1, 2));
+    gl.uniform1f(u.uWave, o.wave ?? 999); gl.uniform1f(u.uTarget, o.target ?? TARGET); gl.uniform3f(u.uNucOff, nucleusC[0], nucleusC[1], nucleusC[2]); gl.uniform1f(u.uIso, o.iso ?? 1); gl.uniform1f(u.uNear, o.near); gl.uniform1f(u.uAsm, o.asm ?? 1); gl.uniform1f(u.uPulse, o.pulse ?? -9); gl.uniform1f(u.uFront, o.placed ? o.placed.front : 1e9); gl.uniform1f(u.uSpan, o.placed ? o.placed.span : 1); gl.uniform1f(u.uBoost, o.placed ? o.placed.boost : 1); gl.uniform1f(u.uMaxPx, 9 * Math.min(devicePixelRatio || 1, 2));
     gl.bindVertexArray(c.vao); gl.drawArrays(gl.POINTS, 0, c.n);
   }
 
@@ -617,7 +665,7 @@ void main() {
       const eye = [dir[0] * dist, dir[1] * dist, dir[2] * dist];
       const vp = mul(proj(aspect, Math.max(0.05, dist * 0.01), dist + NK * 3), look(eye, [0, 0, 0], [0, 1, 0]));
       const pour = clamp((Lc - 0.4) / 0.4);   // 0 -> 0.25 the gather (spark at 0.25), then the burst
-      drawCloud("neuron", vp, eye, { k: NK, size: NK * 0.012, alpha: 1 - ease(clamp((Lc - 0.5) / 0.3)), t, near: dist * 0.12, expand: pour, asm, pulse });
+      drawCloud("neuron", vp, eye, { k: NK, size: NK * 0.012, alpha: 1 - ease(clamp((Lc - 0.5) / 0.3)), t, near: dist * 0.12, expand: pour, asm, pulse, placed: place(now) });
       const hl = ease(clamp((Lc - 0.93) / 0.07));   // the highlights: last, as you arrive at the chain
       if (pour > 0) drawCloud("blocks", vp, eye, { k: 3.5, size: 0.034, alpha: 1, t, near: 0.3, expand: pour, wave: hl > 0 ? Math.floor((t * 6) % 160) : -100, target: hl > 0.5 ? TARGET : -1 });
       {   // the spark: rises as the nucleus tightens, peaks, and gives way to the burst
@@ -873,6 +921,7 @@ void main() {
     gl.bindVertexArray(plateVao); gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
   function start() {
+    if (section.classList.contains("is-still")) return;   // nothing to draw: the words and the math stand on their own
     new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible && !raf) { prev = 0; raf = requestAnimationFrame(render); } }, { rootMargin: "200px 0px" }).observe(section);
   }
 })();

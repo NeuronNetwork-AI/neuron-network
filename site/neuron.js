@@ -16,6 +16,8 @@
 //   branch tips through the cell body and down the axon (a bright front with an afterglow; the
 //   boutons flash when it arrives) on each line of the live story ("neuron:fire" from home.js)
 //   and every few seconds otherwise. Faint dust drifts around it. No WebGL2: the poster stays.
+//   Loading: the cloud the cell forms from needs no file, so it shows at once, and each point
+//   flies to its place as the file arrives (points, below).
 //
 // File "NRN2": u32 count, then count × 12 bytes: i16 x, y, z (-1..1, y up, z toward the viewer),
 // i8 normal ×3, i8 signal (-127 tips … 0 soma … 127 axon end), u8 random, u8 part
@@ -24,46 +26,123 @@
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const html = document.documentElement;
   const DUST = 1600;
-  let data = null;
-  const load = () =>
-    data ||
-    (data = fetch(new URL("brand/neuron-points.bin", document.baseURI))
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-      .then((buf) => {
-        const dv = new DataView(buf);
+
+  // ---- the points, one download shared by every canvas that draws the cell (zoom.js's too).
+  // The file is shuffled, so any first part of it is an even, thinner cell: it's drawn as it
+  // arrives. Phones draw half of it, and ask for that half only.
+  const CELL = 73124, HALF = CELL >> 1;   // how many the file holds, until its header says so
+  const FIRST = 3000;                     // enough to place the anchors and begin
+  const small = window.matchMedia("(max-width: 720px)").matches;
+  const points = (() => {
+    const P = { total: CELL, cell: small ? HALF : CELL, got: 0, ended: false, failed: false, bytes: null };
+    P.bytes = new Uint8Array(P.cell * 12);
+    const subs = [];
+    const tell = () => { for (const f of subs) f(P); };
+    P.follow = (f) => { subs.push(f); f(P); };
+    const head = new Uint8Array(8);
+    let at = 0, known = false;   // bytes of the file so far; whether its header has been read
+    const take = (chunk) => {
+      let k = 0;
+      while (at < 8 && k < chunk.length) head[at++] = chunk[k++];
+      if (at < 8) return;
+      if (!known) {
+        const dv = new DataView(head.buffer);
         if (dv.getUint32(0, false) !== 0x4e524e32) throw new Error("not a neuron file");
-        const n = dv.getUint32(4, true);
-        const out = new ArrayBuffer((n + DUST) * 12);
-        new Uint8Array(out).set(new Uint8Array(buf, 8, n * 12));
-        const v = new DataView(out);
-        // anchors for the callouts: an upper-left dendrite tip, the soma, the boutons' centre
-        let tip = null, tipScore = -9, bx = 0, by = 0, bz = 0, bn = 0;
-        for (let i = 0; i < n; i++) {
-          const o = i * 12, part = v.getUint8(o + 11), sig = v.getInt8(o + 9) / 127;
-          const x = v.getInt16(o, true) / 32767, y = v.getInt16(o + 2, true) / 32767, z = v.getInt16(o + 4, true) / 32767;
-          if (part === 1 && sig < -0.8) { const s = y - 0.45 * x; if (s > tipScore) { tipScore = s; tip = [x, y, z]; } }
-          if (part === 6) { bx += x; by += y; bz += z; bn++; }
-        }
-        // the dust: a loose shell of points around the cell, appended in the same layout
-        for (let i = 0; i < DUST; i++) {
-          const o = (n + i) * 12;
-          const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 0.7;
-          const s = Math.sqrt(1 - u * u);
-          v.setInt16(o, Math.round(s * Math.cos(th) * r * 0.85 * 32767), true);
-          v.setInt16(o + 2, Math.round(u * r * 0.7 * 32767), true);
-          v.setInt16(o + 4, Math.round(s * Math.sin(th) * r * 0.85 * 32767), true);
-          v.setUint8(o + 10, Math.floor(Math.random() * 256));
-          v.setUint8(o + 11, 7);
-        }
-        const anchors = { in: tip || [-0.6, 0.6, 0], math: [0, 0, 0], out: bn ? [bx / bn, by / bn, bz / bn] : [0.6, -0.6, 0] };
-        return { n, buf: out, anchors };
-      }));
+        known = true;
+        P.total = dv.getUint32(4, true);
+        const cell = small ? Math.min(HALF, Math.floor(P.total / 2)) : P.total;
+        if (cell !== P.cell) { P.cell = cell; P.bytes = new Uint8Array(cell * 12); }
+      }
+      const part = chunk.subarray(k, k + P.bytes.length - (at - 8));
+      P.bytes.set(part, at - 8);
+      at += part.length;
+      P.got = Math.floor((at - 8) / 12);
+    };
+    async function read() {
+      const range = at || small ? { headers: { Range: `bytes=${at}-${small ? 8 + HALF * 12 - 1 : ""}` } } : {};
+      const r = await fetch(new URL("brand/neuron-points.bin", document.baseURI), range);
+      if (!r.ok) throw new Error(String(r.status));
+      if (r.status === 200) at = 0;   // the whole file, whatever was asked for
+      if (!r.body || !r.body.getReader) { take(new Uint8Array(await r.arrayBuffer())); return; }
+      const reader = r.body.getReader();
+      while (!known || P.got < P.cell) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        take(value);
+        tell();
+      }
+      reader.cancel().catch(() => {});
+      if (P.got < P.cell) throw new Error("cut off");
+    }
+    (async () => {
+      // A download that's cut off carries on from where it stopped.
+      for (let tries = 0; tries < 3 && !P.ended; tries++) {
+        if (tries) await new Promise((r) => setTimeout(r, 1500 * tries));
+        try { await read(); P.ended = true; } catch (_) { /* try again */ }
+      }
+      // Still short of the file: what arrived is the whole cell, only thinner. With next to
+      // nothing, the poster stands in.
+      P.failed = P.got < FIRST;
+      P.ended = true;
+      tell();
+    })();
+    return P;
+  })();
+  window.NeuronPoints = points;
+
+  // Where the callouts and the sparks attach: an upper-left dendrite tip, the cell body, the
+  // boutons' centre.
+  function anchorsOf({ bytes, got }) {
+    const v = new DataView(bytes.buffer);
+    let tip = null, tipScore = -9, bx = 0, by = 0, bz = 0, bn = 0;
+    for (let i = 0; i < got; i++) {
+      const o = i * 12, part = v.getUint8(o + 11), sig = v.getInt8(o + 9) / 127;
+      const x = v.getInt16(o, true) / 32767, y = v.getInt16(o + 2, true) / 32767, z = v.getInt16(o + 4, true) / 32767;
+      if (part === 1 && sig < -0.8) { const s = y - 0.45 * x; if (s > tipScore) { tipScore = s; tip = [x, y, z]; } }
+      if (part === 6) { bx += x; by += y; bz += z; bn++; }
+    }
+    return { in: tip || [-0.6, 0.6, 0], math: [0, 0, 0], out: bn ? [bx / bn, by / bn, bz / bn] : [0.6, -0.6, 0] };
+  }
+  // The dust: a loose shell of points around the cell, in the same layout.
+  function makeDust() {
+    const v = new DataView(new ArrayBuffer(DUST * 12));
+    for (let i = 0; i < DUST; i++) {
+      const o = i * 12;
+      const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 0.7;
+      const s = Math.sqrt(1 - u * u);
+      v.setInt16(o, Math.round(s * Math.cos(th) * r * 0.85 * 32767), true);
+      v.setInt16(o + 2, Math.round(u * r * 0.7 * 32767), true);
+      v.setInt16(o + 4, Math.round(s * Math.sin(th) * r * 0.85 * 32767), true);
+      v.setUint8(o + 10, Math.floor(Math.random() * 256));
+      v.setUint8(o + 11, 7);
+    }
+    return v;
+  }
+  // Placing the points as they arrive. `front` runs through the file behind the download, and
+  // the points just behind it are on their way in (the shaders' `arrived`), so the cell fills in
+  // smoothly however unevenly the bytes come. While it's thin, each point shines more (`boost`).
+  points.placer = () => {
+    let front = -1, last = 0;
+    return (now, still) => {
+      const { got, cell, ended } = points, span = cell * 0.12;
+      const goal = ended ? got + span : got;
+      const dt = last ? Math.min(now - last, 50) / 1000 : 0;
+      last = now;
+      if (front < 0 && got) front = ended ? goal : 0;   // all here before the first look: no queue
+      if (still) front = goal;
+      else if (front >= 0) front += (goal - front) * (1 - Math.exp(-dt * 5));
+      if (goal - front < 1) front = goal;
+      const placed = Math.max(1, Math.min(got, still ? got : front - span * 0.5));
+      // with motion off nothing waits in the cloud: only what has arrived is drawn, in its place
+      return { front: still ? 1e9 : Math.max(0, front), span, n: still ? got : cell, placed, boost: Math.min(5, Math.pow(cell / placed, 0.6)) };
+    };
+  };
 
   // ---- shaders
   const VS = `#version 300 es
 in vec3 aPos; in vec3 aNrm; in vec3 aAtt;
 uniform mat3 uRot, uInst; uniform vec3 uOffset; uniform vec2 uView, uCenter;
-uniform float uScale, uInstScale, uDpr, uTime, uPulse, uSize, uMotion, uGain, uHdr, uAssemble;
+uniform float uScale, uInstScale, uDpr, uTime, uPulse, uSize, uMotion, uGain, uHdr, uAssemble, uFront, uSpan, uBoost;
 out vec3 vCol; out float vA; out float vSoft;
 const vec3 VIOLET = vec3(0.60, 0.27, 1.00), PINK = vec3(0.91, 0.55, 0.80), BONE = vec3(0.98, 0.97, 0.95);
 const vec3 KEY = vec3(-0.46, 0.58, 0.67);
@@ -77,15 +156,17 @@ void main() {
     p += vec3(sin(t), cos(t * 1.3), sin(t * 0.7 + 1.0)) * 0.07 * uMotion;
   }
   // the opening: every point flies in from a loose cloud, the cell body first, then out to the
-  // branch tips and down the axon (dust and sparks are always in place)
+  // branch tips and down the axon (dust and sparks are always in place). A point whose place
+  // hasn't been downloaded yet waits in the cloud, which needs nothing from the file.
   float k = 1.0;
-  if (part < 7 && uAssemble < 1.0) {
+  float arrived = part < 7 ? clamp((uFront - float(gl_VertexID)) / uSpan, 0.0, 1.0) : 1.0;
+  if (part < 7 && (uAssemble < 1.0 || arrived < 1.0)) {
     float id = float(gl_VertexID);
     vec3 h = fract(sin(vec3(id * 12.9898, id * 78.233, id * 37.719)) * 43758.5453) - 0.5;
     vec3 scatter = normalize(h + 1e-3) * (1.4 + 1.6 * fract(h.x * 91.7));
-    k = clamp(uAssemble * 1.8 - (abs(sig) * 0.55 + rnd * 0.25), 0.0, 1.0);
+    k = min(clamp(uAssemble * 1.8 - (abs(sig) * 0.55 + rnd * 0.25), 0.0, 1.0), arrived);
     k = 1.0 - pow(1.0 - k, 3.0);
-    float sw = (1.0 - k) * 2.4;   // the cloud swirls in as it gathers
+    float sw = (1.0 - k) * (2.4 + uTime * 0.12 * uMotion);   // the cloud swirls in as it gathers
     scatter = vec3(scatter.x * cos(sw) - scatter.z * sin(sw), scatter.y, scatter.x * sin(sw) + scatter.z * cos(sw));
     p = mix(scatter, p, k);
   }
@@ -126,7 +207,10 @@ void main() {
   }
   c = mix(c, BONE, clamp(front, 0.0, 1.0) * 0.8);
   a += ap * 0.1 * (part == 7 || part == 4 || part == 8 ? 0.0 : 1.0);
-  a *= mix(0.25, 1.0, k);
+  if (part < 7) {   // in the cloud every point looks alike, and takes its own colour as it flies in
+    c = mix(mix(VIOLET, PINK, fract(float(gl_VertexID) * 0.618)), c, k);
+    a = mix(0.04, a * uBoost, k);
+  }
 
   // depth of field: the main cell's middle depth is in focus; nothing gets too close
   float coc = part == 8 ? 0.0 : clamp(abs(p.z) - 0.12, 0.0, 1.6);   // sparks stay sharp
@@ -255,43 +339,56 @@ void main() {
       quad(blur, b, [a.t], (u) => { gl.uniform1i(u.uTex, 0); gl.uniform2f(u.uDir, 0, step / a.h); });
     };
 
-    let cell = 0, draw = 0, gain = 1, ready = false, anchors = null, sparkVao = null, sparkBuf = null;
+    let cell = 0, gain = 1, ready = false, anchors = null;
     const SPARKS = 170, sparkData = new DataView(new ArrayBuffer(SPARKS * 12));
     const vao = gl.createVertexArray();
-    load().catch(() => { canvas.parentElement.classList.add("no-gl"); return new Promise(() => {}); }).then(({ n, buf, anchors: a }) => {
-      // phones draw half the cell (the file is shuffled, so any prefix is even) at double gain
-      const phone = matchMedia("(max-width: 720px)").matches;
-      cell = phone ? Math.floor(n / 2) : n;
-      gain = n / cell;
-      if (phone) opts.callouts = false;
-      anchors = a;
-      gl.bindVertexArray(vao);
+    if (small) opts.callouts = false;
+    /** A vertex array over a new buffer of points: `what` is its contents, or its size in bytes. */
+    const layout = (v, what, usage) => {
+      gl.bindVertexArray(v);
       const b = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
-      const at = (name, size, type, norm, off) => {
+      gl.bufferData(gl.ARRAY_BUFFER, what, usage);
+      for (const [name, type, norm, off] of [["aPos", gl.SHORT, false, 0], ["aNrm", gl.BYTE, true, 6], ["aAtt", gl.UNSIGNED_BYTE, false, 9]]) {
         const l = gl.getAttribLocation(pts.p, name);
         gl.enableVertexAttribArray(l);
-        gl.vertexAttribPointer(l, size, type, norm, 12, off);
-      };
-      at("aPos", 3, gl.SHORT, false, 0);
-      at("aNrm", 3, gl.BYTE, true, 6);
-      at("aAtt", 3, gl.UNSIGNED_BYTE, false, 9);
-      draw = n;
-      // a small dynamic buffer for the sparks that cross between cells
-      sparkVao = gl.createVertexArray();
-      gl.bindVertexArray(sparkVao);
-      sparkBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, sparkBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, SPARKS * 12, gl.DYNAMIC_DRAW);
-      at("aPos", 3, gl.SHORT, false, 0);
-      at("aNrm", 3, gl.BYTE, true, 6);
-      at("aAtt", 3, gl.UNSIGNED_BYTE, false, 9);
-      ready = true;
-      canvas.classList.add("is-ready");
-      if (opts.callouts) buildCallouts();
+        gl.vertexAttribPointer(l, 3, type, norm, 12, off);
+      }
+      return b;
+    };
+    const dustVao = gl.createVertexArray();
+    layout(dustVao, makeDust(), gl.STATIC_DRAW);
+    // a small dynamic buffer for the sparks that cross between cells
+    const sparkVao = gl.createVertexArray();
+    const sparkBuf = layout(sparkVao, SPARKS * 12, gl.DYNAMIC_DRAW);
+    // The cell. Its buffer starts empty, at full size, and fills as the file arrives.
+    const place = points.placer();
+    let cellBuf = null, sent = 0;
+    queueMicrotask(() => points.follow((P) => {   // (once the rest of this function has run)
+      if (P.failed) {   // the poster takes over
+        ready = false;
+        canvas.classList.remove("is-ready");
+        canvas.parentElement.classList.add("no-gl");
+        return;
+      }
+      if (!cellBuf || cell !== P.cell) {
+        cell = P.cell; gain = P.total / cell; sent = 0;
+        if (cellBuf) gl.deleteBuffer(cellBuf);
+        cellBuf = layout(vao, cell * 12, gl.STATIC_DRAW);
+      }
+      if (P.got > sent) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, cellBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, sent * 12, P.bytes.subarray(sent * 12, P.got * 12));
+        sent = P.got;
+      }
+      if (!anchors && (P.got >= FIRST || P.ended)) {
+        anchors = anchorsOf(P);
+        if (opts.callouts) buildCallouts();
+      }
       kick();
-    });
+    }));
+    ready = true;
+    canvas.classList.add("is-ready");
 
     // ---- callouts: three labels that follow their anchors as the cell turns
     let labels = null;
@@ -465,10 +562,11 @@ void main() {
     function frame(now) {
       raf = 0;
       if (!ready || !active || behindIntro()) return;
-      if (!assembleStart) assembleStart = now;
-      const asm = reduce ? 1 : Math.min(1, (now - assembleStart) / 2600);
+      if (!assembleStart && anchors) assembleStart = now;   // the first of the cell is here
+      const asm = !assembleStart ? 0 : reduce ? 1 : Math.min(1, (now - assembleStart) / 2600);
       const dt = prev ? Math.min(now - prev, 50) / 1000 : 0;
       prev = now;
+      const P = place(now, reduce);
       if (!dragging) {
         vYaw += (AUTO - vYaw) * Math.min(1, dt * 1.4);
         vPitch *= Math.pow(0.04, dt);
@@ -486,7 +584,7 @@ void main() {
       const pulse = pulseAt(now, pulseStart);
       if (labels && word && pulse > 0.92) { setOut(word); word = null; wordUntil = now + 2800; }
       if (wordUntil && now > wordUntil) { setOut(null); wordUntil = 0; }
-      if (calloutBox && asm >= 1) calloutBox.classList.add("is-on");
+      if (calloutBox && asm >= 1 && P.placed > cell * 0.3) calloutBox.classList.add("is-on");
 
       const dpr = resize();
       const Y = yaw + leanX, X = pitch + leanY;
@@ -515,12 +613,16 @@ void main() {
       gl.uniform1f(u.uMotion, reduce ? 0 : 1);
       gl.uniform1f(u.uHdr, hdr ? 1 : 0);
       gl.uniform1f(u.uAssemble, asm);
+      gl.uniform1f(u.uSpan, P.span);
       const passes = hdr ? [0] : [0, 1];   // the bloom replaces the halo pass
       for (const halo of passes) {
         gl.uniform1f(u.uHalo, halo);
         gl.uniform1f(u.uSize, (halo ? 12 : 4.6) * base);
         // neighbours first (far), each with its own pulse; then the main cell and the dust
-        if (opts.network) {
+        if (opts.network && asm > 0) {
+          const many = Math.max(1, Math.floor(Math.min(cell * 0.4, P.placed)));
+          gl.uniform1f(u.uFront, 1e9);
+          gl.uniform1f(u.uBoost, Math.min(5, Math.pow((cell * 0.4) / many, 0.6)));
           for (const nb of NEIGHBOURS) {
             gl.uniformMatrix3fv(u.uInst, false, nb.rot);
             gl.uniform3f(u.uOffset, nb.off[0], nb.off[1], nb.off[2]);
@@ -528,17 +630,21 @@ void main() {
             gl.uniform1f(u.uGain, gain * nb.dim * 2.5 * asm * asm);
             gl.uniform1f(u.uAssemble, 1);
             gl.uniform1f(u.uPulse, reduce ? -9 : nb.fireAt && now - nb.fireAt < 2600 ? pulseAt(now, nb.fireAt) : pulseAt((now + nb.phase * 1000) % 9000, 0));
-            gl.drawArrays(gl.POINTS, 0, Math.floor(cell * 0.4));
+            gl.drawArrays(gl.POINTS, 0, many);
           }
         }
         gl.uniform1f(u.uAssemble, asm);
+        gl.uniform1f(u.uFront, P.front);
+        gl.uniform1f(u.uBoost, P.boost);
         gl.uniformMatrix3fv(u.uInst, false, ID);
         gl.uniform3f(u.uOffset, 0, 0, 0);
         gl.uniform1f(u.uInstScale, 1);
         gl.uniform1f(u.uGain, gain);
         gl.uniform1f(u.uPulse, pulse);
-        gl.drawArrays(gl.POINTS, 0, cell);
-        gl.drawArrays(gl.POINTS, draw, DUST);
+        gl.drawArrays(gl.POINTS, 0, P.n);
+        gl.bindVertexArray(dustVao);
+        gl.drawArrays(gl.POINTS, 0, DUST);
+        gl.bindVertexArray(vao);
         const ns = sparks(now);
         if (ns) {
           gl.bindVertexArray(sparkVao);
@@ -565,7 +671,7 @@ void main() {
         });
       }
       if (opts.callouts) placeCallouts(R);
-      if (!reduce || asm < 1 || trans || mainAt || wordUntil || dragging || Math.abs(vYaw) > 0.002 || Math.abs(vPitch) > 0.002 || pulse > -9 || Math.abs(tLeanX - leanX) > 0.001) kick();
+      if (!reduce || trans || mainAt || wordUntil || dragging || Math.abs(vYaw) > 0.002 || Math.abs(vPitch) > 0.002 || pulse > -9 || Math.abs(tLeanX - leanX) > 0.001) kick();
     }
     function kick() {
       if (!raf && active && !document.hidden) raf = requestAnimationFrame(frame);
