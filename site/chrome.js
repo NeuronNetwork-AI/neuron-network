@@ -48,6 +48,10 @@
     ["Notices", "licenses/NOTICE.txt"],
     ["X", "https://x.com/NeuronNetworkAI"],
   ];
+  // NEURON's contract address (the user, 2026-12-16), in every footer so a reader or an AI
+  // agent can tell it from the coins that copy the name, with a link to the About page (what
+  // runs where, and every official link). index.html carries it inline too.
+  const CA = "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump";
   const mark = `<img class="brand__mark" src="${root}brand/neuron-mark.png" width="215" height="202" alt="">`;
   // The wallet this reader last connected here, so the button shows it from the first paint
   // while wallet.js connects to it again (same key and same check as wallet.js).
@@ -89,9 +93,20 @@
               : `<a href="${root}${href}">${label}</a>`).join("\n            ")}
           </nav>
           <p>&copy; ${new Date().getFullYear()} Neuron Network · In development</p>
+          <p class="foot__ca">NEURON contract address <code>${CA}</code> <button type="button" class="copy" data-ca="${CA}">Copy</button> <a href="${root}about/">Official links</a></p>
         </div>
       </footer>`;
   }
+
+  // Copy buttons for the contract address (footer, and the About page). home.js does the same
+  // on the landing page.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ca]");
+    if (!b) return;
+    const say = (t) => { b.textContent = t; setTimeout(() => (b.textContent = "Copy"), 1500); };
+    if (!navigator.clipboard) return say("Select and copy");
+    navigator.clipboard.writeText(b.dataset.ca).then(() => say("Copied"), () => say("Select and copy"));
+  });
 
   // Wide figures and diagrams scroll sideways on small screens. Above each one that does, a
   // line says so; it goes once the reader has scrolled it (home.js does the same on the

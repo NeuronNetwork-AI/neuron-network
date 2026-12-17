@@ -111,7 +111,7 @@
       <p>None of this is built yet, and no one's funds depend on it today. Neuron Network runs on our servers, its checkpoints go to Solana's test network, and the bridge isn't public.</p>
 
       <h2 id="reviews">Reviews</h2>
-      <p>The programs, the plugin and SDK, and Neuron Network each had an independent security review. Every critical, high and medium finding was fixed with a regression test, including duplicate-account supply inflation and a one-transaction halt in Neuron Network, front-running of its initialization, and approval-time payee substitution in the allowance. Remaining known limits: Neuron Network account scans are a full pass (no owner index yet), block headers are kept in memory, timestamps rely on the sequencer's clock, and Token-2022 mints aren't supported. None of this has had an external audit; that comes before mainnet.</p>
+      <p>We reviewed the programs, the plugin and SDK, and Neuron Network for security, each one separately. Every critical, high and medium finding was fixed with a regression test, including duplicate-account supply inflation and a one-transaction halt in Neuron Network, front-running of its initialization, and approval-time payee substitution in the allowance. Remaining known limits: Neuron Network account scans are a full pass (no owner index yet), block headers are kept in memory, timestamps rely on the sequencer's clock, and Token-2022 mints aren't supported. None of this has had an external audit, and neither has the model's program on Solana's main network, which can't be changed now. An external audit comes before Neuron Network's main network.</p>
     </main>
     <aside class="docs__toc" data-docs-toc></aside>
   </div>

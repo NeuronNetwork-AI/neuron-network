@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About · Neuron Network</title>
+  <meta name="description" content="What runs where on Neuron Network, what isn't done yet, and its official links, including the NEURON contract address.">
+  <meta name="theme-color" content="#0b0a0f">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:url" content="https://neuronnetwork.dev/about/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Neuron Network">
+  <meta property="og:title" content="About Neuron Network">
+  <meta property="og:description" content="What runs where, what isn't done yet, and the official links and addresses.">
+  <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=3">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Neuron Network. A language model that runs entirely on Solana.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@NeuronNetworkAI">
+  <link rel="icon" href="../favicon.png" type="image/png">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&amp;display=swap">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="about.css">
+</head>
+<body>
+  <!-- About: the plain answer to "what is this, and is that coin theirs?", for people and for the
+       AI agents they ask (the user, 2026-12-16). It says which model runs where, because "runs
+       entirely on Solana" is about the small model only, then what isn't done yet, then the
+       official links and the NEURON contract address. Everything here is plain HTML, so an
+       agent that doesn't run JavaScript reads all of it. llms.txt says the same for agents.
+       Keep it in step with the homepage FAQ, the Roadmap and FACTS.md. -->
+  <div class="site-header" data-site-header data-root="../" data-current="docs" data-section="About"></div>
+  <main class="ab" id="main">
+    <header class="ab__head">
+      <p class="hud">About</p>
+      <h1>What runs where, and what's ours</h1>
+      <p class="lead">Neuron Network runs a small language model entirely on Solana, and is building a chain of its own for bigger models. This page says which model runs where, what isn't done yet, and which links and addresses are ours.</p>
+    </header>
+
+    <section class="ab__sec" aria-labelledby="where-h">
+      <h2 id="where-h">What runs where</h2>
+      <article class="ab__row">
+        <p class="hud">Solana's main network</p>
+        <h3>The model on Solana</h3>
+        <p>A small language model, about 260,000 parameters, trained on children's stories. It's stored on Solana and locked, and a Solana program does the math for every word it writes, so anyone can check that a story really came from this model. Since December 16, 2026 nobody can change that program, including us.</p>
+        <dl class="ab__ids">
+          <div><dt>Program</dt><dd><a href="https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt" target="_blank" rel="noopener"><code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code></a></dd></div>
+          <div><dt>Model</dt><dd><a href="https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b" target="_blank" rel="noopener"><code>HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b</code></a></dd></div>
+          <div><dt>First story</dt><dd><a href="https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx" target="_blank" rel="noopener"><code>FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx</code></a></dd></div>
+        </dl>
+        <p class="ab__more"><a href="../docs/llm.html">The model on Solana, in the docs <span aria-hidden="true">→</span></a></p>
+      </article>
+      <article class="ab__row">
+        <p class="hud">Neuron Network, a test network</p>
+        <h3>The live story and the terminal</h3>
+        <p>The characters in the live story, and the model you talk to in the terminal, use SmolLM2-360M-Instruct, Hugging Face's model with 362 million parameters. It runs on Neuron Network, our chain built for AI, which runs on our own servers for now. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, which is how it runs a model more than 1,000 times bigger than the one on Solana.</p>
+        <p>Every minute or two it sends Solana's test network a fingerprint of its whole ledger. A fingerprint is our claim, and nobody can challenge one yet. Anyone can run a node that runs every block again and signs a report of what it got.</p>
+        <dl class="ab__ids">
+          <div><dt>Fingerprints</dt><dd><a href="https://explorer.solana.com/address/DSxchsKqUd297p7DN93BTeZapUX5Lkf8Ny4MjoW3nkVH?cluster=devnet" target="_blank" rel="noopener"><code>DSxchsKqUd297p7DN93BTeZapUX5Lkf8Ny4MjoW3nkVH</code></a> on Solana's test network</dd></div>
+        </dl>
+        <p class="ab__more"><a href="../docs/rollup.html">How Neuron Network works <span aria-hidden="true">→</span></a> <a href="../operators/">Run a node <span aria-hidden="true">→</span></a></p>
+      </article>
+      <article class="ab__row">
+        <p class="hud">In development</p>
+        <h3>A model with 1.7 billion parameters</h3>
+        <p>SmolLM2-1.7B-Instruct, also from Hugging Face. It runs on a test chain on our own machine and isn't live yet. Our target for Neuron Network's main network is January to March 2027.</p>
+        <p class="ab__more"><a href="../roadmap/">The roadmap <span aria-hidden="true">→</span></a></p>
+      </article>
+    </section>
+
+    <section class="ab__sec" aria-labelledby="isnt-h">
+      <h2 id="isnt-h">What it isn't, yet</h2>
+      <ul class="ab__list">
+        <li>It isn't a general assistant. The model on Solana writes simple children's stories, and the live story's model is small too.</li>
+        <li>The live story doesn't run on Solana. It runs on Neuron Network, on our servers. "Runs entirely on Solana" is about the model on Solana.</li>
+        <li>Neuron Network isn't decentralized yet. One computer of ours produces every block, and you can read it but can't send it transactions yet.</li>
+        <li>Nothing here has had an external audit, including the program on Solana's main network.</li>
+        <li>What you type in the terminal or ask in the live story is public.</li>
+        <li>Nothing is paid for running a node, asking a question or marking lines.</li>
+      </ul>
+      <p class="ab__more"><a href="../docs/security.html">Security and trust, in the docs <span aria-hidden="true">→</span></a></p>
+    </section>
+
+    <section class="ab__sec" aria-labelledby="links-h">
+      <h2 id="links-h">Official links and addresses</h2>
+      <dl class="ab__ids ab__ids--official">
+        <div><dt>Website</dt><dd><a href="https://neuronnetwork.dev/">neuronnetwork.dev</a></dd></div>
+        <div><dt>X</dt><dd><a href="https://x.com/NeuronNetworkAI" rel="me noopener">@NeuronNetworkAI</a></dd></div>
+        <div><dt>NEURON token</dt><dd class="ab__ca"><code>9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump</code> <button type="button" class="copy" data-ca="9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump">Copy</button></dd></div>
+        <div><dt>Code</dt><dd>Public under the Apache License 2.0. The link is in the <a href="../docs/quickstart.html">Quickstart</a>.</dd></div>
+      </dl>
+      <p class="ab__note">NEURON is our token on Solana, and the address above is the only contract address that's ours. Other coins use the name Neuron Network or the ticker NEURON, among them an older coin at <code>ri2LpBrRBXxXAPrU97fD5mmaaGNb72fy5qaLmUnpump</code>. They aren't ours, so check the whole address, not just the name.</p>
+    </section>
+  </main>
+  <div data-site-footer data-root="../"></div>
+  <script src="../chrome.js"></script>
+</body>
+</html>

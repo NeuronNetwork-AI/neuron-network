@@ -6,6 +6,7 @@
   // (previous and next) only walks the docs' own pages.
   const PAGES = [
     { group: "About Neuron Network", items: [
+      ["What runs where", "../about/"],
       ["How it works", "../architecture/"],
       ["Roadmap", "../roadmap/"],
     ]},

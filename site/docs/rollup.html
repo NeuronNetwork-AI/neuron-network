@@ -44,7 +44,7 @@
           <tr><td>64×256×64 (1,048,576 multiply-adds)</td><td>Over the 1.4M CU transaction limit</td><td>18,255 CU</td></tr>
         </tbody>
       </table>
-      <p>Both figures include transaction overhead. At this naive rate, about 23 CU per multiply-add, an 8M-parameter model would need roughly 140 Solana transactions per token; on Neuron Network it's one. The 260K-parameter model on Solana uses a faster packed kernel and takes about 2 transactions per token there (<a href="llm.html#measured">measured</a>).</p>
+      <p>Both figures include transaction overhead. At this naive rate, about 23 CU per multiply-add, an 8M-parameter model would need roughly 140 Solana transactions per token; on Neuron Network it's one. The 260K-parameter model on Solana uses a faster packed kernel and takes about 2 to 3 transactions per token there (<a href="llm.html#measured">measured</a>).</p>
 
       <h2 id="node">Run a node</h2>
 <pre><code>neuron-node --config rollup/node/dev.toml          # run (the default command)

@@ -36,7 +36,7 @@
           <tr><td><code>sol_infer</code> (Neuron Network)</td><td>255 tokens</td><td>0.33M CU</td><td>0.25</td></tr>
         </tbody>
       </table>
-      <p>The build deployed on Solana can't read its remaining compute (that syscall is off on devnet and mainnet), so it budgets each step with a conservative estimate. Measured over a full 255-token story, it takes 2.85 transactions per token.</p>
+      <p>The build deployed on Solana can't read its remaining compute (that syscall is off on devnet and mainnet), so it budgets each step with a conservative estimate. Measured over a full 255-token story, it takes 2.85 transactions per token. The first story on mainnet, 123 tokens, took 276 transactions, about 2.24 per token.</p>
       <p>Each transaction uses up to 1.4M compute units, Solana's per-transaction limit. Uploading the 313,751-byte model takes 327 transactions, each under the 1,232-byte packet limit. The story it writes from nothing begins: <em>"Once upon a time, there was a little girl named Lily. She loved to play outside in the park."</em></p>
 
       <h2 id="speed">Speed</h2>

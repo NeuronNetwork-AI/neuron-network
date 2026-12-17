@@ -378,4 +378,13 @@
 
   const year = $("[data-year]");
   if (year) year.textContent = String(new Date().getFullYear());
+
+  // Copy buttons for the contract address (FAQ and footer), the same as chrome.js elsewhere.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ca]");
+    if (!b) return;
+    const say = (t) => { b.textContent = t; setTimeout(() => (b.textContent = "Copy"), 1500); };
+    if (!navigator.clipboard) return say("Select and copy");
+    navigator.clipboard.writeText(b.dataset.ca).then(() => say("Copied"), () => say("Select and copy"));
+  });
 })();

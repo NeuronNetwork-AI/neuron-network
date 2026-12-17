@@ -130,7 +130,7 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
   <dl class="spec">
     <div><dt>260K</dt><dd>parameters, the model on Solana</dd></div>
     <div><dt>313,751 B</dt><dd>its account, SHA-256 locked</dd></div>
-    <div><dt>2.85 tx</dt><dd>per token on Solana</dd></div>
+    <div><dt>2.85 tx</dt><dd>per token on Solana, over a full 255-token story</dd></div>
     <div><dt>0.25 tx</dt><dd>per token, same model on Neuron Network</dd></div>
     <div><dt>~400 tok/s</dt><dd>same model, live on Neuron Network</dd></div>
     <div><dt>362M</dt><dd>parameters, the live story's model</dd></div>
@@ -442,9 +442,9 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
     <h2 id="s-next">Order of work</h2>
     <ol class="next">
       <li>Devnet and mainnet are done. The model is locked on both, and the first story on each matched the reference token for token (mainnet since 2026-12-15).</li>
+      <li>Running a node is done too. Since 2026-12-16 anyone can run one that downloads the chain, runs every block again and signs a report of what it got, and the reports are public (<a href="../operators/">Operators</a>).</li>
       <li>Move the live story to a model with 1.7 billion parameters. It already runs on a test chain on our own machine, and it scores ahead of the live model on the same tests.</li>
       <li>Run open testing on both networks, and fix what breaks while Neuron Network is still a test network.</li>
-      <li>Let anyone run a node that downloads the chain, runs every block again and signs a report of what it got. The software is written and has run against a test chain on our own machine.</li>
       <li>Tighten the Solana cost estimate across more stories (about 2.35 tx per token instead of 2.85).</li>
     </ol>
     <p>The whole plan, up to Neuron Network's main network, is on the <a href="../roadmap/">Roadmap</a>. The <a href="../docs/">docs</a> cover every instruction and account.</p>

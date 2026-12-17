@@ -123,7 +123,7 @@
             <h2 id="how-title">How it works</h2>
             <ol class="zoom__levels">
               <li data-level class="is-on"><p class="zoom__n"><span class="zoom__num">1</span><span>The model</span></p><p>A language model is a network of artificial neurons, built from about 260,000 parameters. Ours does all its work on Solana, so look inside and you find the blocks it was written in.</p></li>
-              <li data-level><p class="zoom__n"><span class="zoom__num">2</span><span>The chain</span></p><p>Its first story on Solana's test network was written across 140 blocks. Each block is confirmed by the network, and after that it can't be changed.</p></li>
+              <li data-level><p class="zoom__n"><span class="zoom__num">2</span><span>The chain</span></p><p>Its first story was written across 140 blocks on Solana's test network, and the main network later wrote the same story word for word. Each block is confirmed by the network, and after that it can't be changed.</p></li>
               <li data-level><p class="zoom__n"><span class="zoom__num">3</span><span>A block</span></p><p>Inside one block, two of the model's transactions sit among everyone else's. Each one moves the story a step forward.</p></li>
               <li data-level><p class="zoom__n"><span class="zoom__num">4</span><span>A step</span></p><p>Each step runs part of the model: a big table of its parameters, stored on Solana and locked.</p></li>
               <li data-level><p class="zoom__n"><span class="zoom__num">5</span><span>The math</span></p><p>Whole numbers, multiplied and added up. The same numbers always give the same answer on any computer, so anyone can check every word.</p></li>
@@ -302,6 +302,7 @@
           <li class="is-done">A model more than 1,000 times bigger</li>
           <li class="is-done">Readers in the story</li>
           <li class="is-done">Solana's main network</li>
+          <li class="is-done">Anyone can run a node</li>
           <li class="is-now"><span>Now</span>A model with 1.7 billion parameters</li>
           <li class="is-next"><span>Next</span>Open testing</li>
         </ol>
@@ -343,6 +344,13 @@
             <p>A little. Solana charges a tiny fixed fee for every transaction, so a story costs a fraction of a cent per word. Storing the model takes a one-time deposit, which stays with it for good because the model is locked. Each story takes a smaller deposit, which comes back when the story is closed.</p>
           </details>
           <details>
+            <summary>Is there a token?</summary>
+            <p>Yes. NEURON is our token on Solana, and this is the only contract address that's ours.</p>
+            <p class="faq__ca"><code>9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump</code> <button type="button" class="copy" data-ca="9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump">Copy</button></p>
+            <p>Other coins use the name Neuron Network or the ticker NEURON. They aren't ours, so check the whole address, not just the name.</p>
+            <p><a href="about/">Our official links and addresses</a></p>
+          </details>
+          <details>
             <summary>Is it safe from quantum computers?</summary>
             <p>Not yet, and neither is Solana. Both use the same kind of signature, and a powerful enough quantum computer could forge one. Solana's developers said on December 3, 2026 that nobody needs to do anything today, and that backup keys are due on Solana's main network by March 31, 2027. Neuron Network runs on Solana's engine, so it will take the same upgrade. The fingerprints that let anyone check the model's work use different math, which the known quantum attacks don't break.</p>
             <p><a href="docs/security.html#quantum">Quantum computers, in the docs</a></p>
@@ -371,6 +379,7 @@
         <a href="./" data-replay-intro>Replay intro</a>
       </nav>
       <p>&copy; <span data-year>2026</span> Neuron Network · In development</p>
+      <p class="foot__ca">NEURON contract address <code>9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump</code> <button type="button" class="copy" data-ca="9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump">Copy</button> <a href="about/">Official links</a></p>
     </div>
   </footer>
 
