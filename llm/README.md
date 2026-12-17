@@ -212,8 +212,11 @@ one transaction, an Ask, and the node's engine writes the answer into a later bl
 its words over `laneSubscribe` meanwhile. With SmolLM2-360M on an M4 Pro, a line took 0.1 to 0.4
 seconds in one transaction (283 to 966 Step transactions and 0.9 to 5.8 seconds on the Step path),
 and a reader's question 78 ms. Replaying that chain ran all 22 of its answers again and matched.
-Only a new chain has the lane: a kept chain without it is started again, and one with it is only
-carried on by runs with `--lane`. `LANE_GPU=1` runs the engine on the graphics card.
+A kept chain without the lane takes it on from its next block and keeps it for good, history and
+all. The story goes on there with a new chapter, and so it does when a later run leaves `--lane`
+out. `LANE_GPU=1` runs the engine on the graphics card. `LANE_AUTHORITY` is the address of the key
+that may add models to the chain afterwards ([rollup/README.md](../rollup/README.md#adding-a-model)).
+It is read once, when the lane starts, and without it no model can ever be added.
 
 ## Real clusters
 

@@ -6,7 +6,8 @@
 //!
 //! - `/sync`: which chain this is, its tip and the snapshots it has (`Info`).
 //! - `/sync/genesis.json`: the genesis file.
-//! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives.
+//! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives, or a
+//!   model announced or added since (`models/<address>.nllm`), once this node has its file.
 //! - `/sync/snapshot/<slot>`: a snapshot (`crate::snapshot`).
 //! - `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]`: the block records after `slot`, in
 //!   order, one JSON object a line, as in the block log. At most `limit` (200 by default,
@@ -19,6 +20,7 @@ use {
     crate::{
         chain::{Header, IndexedTx},
         genesis::{Genesis, GENESIS_FILE},
+        models,
         node::Node,
         server::{authorized, unauthorized},
         snapshot,
@@ -110,8 +112,14 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/blocks", get(blocks))
 }
 
-fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
+pub(crate) fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
     (status, Json(json!({"error": error, "message": message.into()}))).into_response()
+}
+
+/// To whoever follows this node, once it has run a block to another result than the one recorded:
+/// nothing it holds from there on is the chain, and it is about to stop.
+fn disagreed() -> Response {
+    refuse(StatusCode::SERVICE_UNAVAILABLE, "disagreed", "This node ran a block to another result than the one it was given, and is stopping.")
 }
 
 async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Response {
@@ -128,6 +136,9 @@ async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Re
         _ => return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "The snapshots can't be listed right now."),
     };
     let chain = node.chain();
+    if node.disagreed() {
+        return disagreed();
+    }
     let tip = chain.tip();
     Json(Info {
         version: VERSION,
@@ -173,11 +184,16 @@ async fn file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPa
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
-    // Only a file the genesis names, spelled as it names it: never a path taken from the URL.
-    let named = genesis_files(&node.chain().genesis).find(|(file, _)| *file == path).map(|(file, _)| file.to_string());
+    // Only a file the genesis names, spelled as it names it, or a model the chain's state names:
+    // never a path taken from the URL.
+    let named = {
+        let chain = node.chain();
+        let genesis = genesis_files(&chain.genesis).find(|(file, _)| *file == path).map(|(file, _)| node.data_dir().join(file));
+        genesis.or_else(|| models::asked_for(&chain.rollup, &path).map(|model| models::path(node.data_dir(), &model)))
+    };
     match named {
-        Some(file) => send_file(node.data_dir().join(file), "application/octet-stream").await,
-        None => refuse(StatusCode::NOT_FOUND, "none", "The genesis of this chain names no such file."),
+        Some(path) => send_file(path, "application/octet-stream").await,
+        None => refuse(StatusCode::NOT_FOUND, "none", "This chain names no such file."),
     }
 }
 
@@ -208,6 +224,8 @@ pub enum BatchError {
     /// The block after the one asked for is gone; `from` is the oldest that can be given.
     Pruned { from: Slot },
     Busy,
+    /// This node ran a block its own way (`Node::disagreed`): what it has isn't the chain.
+    Disagreed,
     Failed(String),
 }
 
@@ -231,6 +249,7 @@ fn record_of(header: &Header, txs: &[Arc<IndexedTx>], lane: Option<&LaneWork>) -
         blockhash: header.blockhash.to_string(),
         state_root: hex::encode(header.state_root),
         transactions: txs.iter().map(|t| TxRecord::new(&t.tx, &t.outcome)).collect(),
+        added: lane.iter().flat_map(|w| w.added.iter().map(|m| m.to_string())).collect(),
         expired: lane.iter().flat_map(|w| w.expired.iter().map(ExpiredRecord::new)).collect(),
         answers: lane.iter().flat_map(|w| w.answers.iter().map(AnswerRecord::new)).collect(),
     }
@@ -250,6 +269,9 @@ pub fn batch(node: &Node, after: Slot, limit: usize) -> Result<Batch, BatchError
     // into records, the slow part, happens after, so a block being made doesn't wait for it.
     let held = {
         let chain = node.chain();
+        if node.disagreed() {
+            return Err(BatchError::Disagreed);
+        }
         out.tip = chain.slot();
         if after >= out.tip {
             return Ok(out);
@@ -336,6 +358,7 @@ async fn blocks(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, que
         )
             .into_response(),
         Ok(Err(BatchError::Busy)) => refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "Too many requests for old blocks at once; try again."),
+        Ok(Err(BatchError::Disagreed)) => disagreed(),
         Ok(Err(BatchError::Failed(why))) => {
             // The log is being rolled over or compressed under the read: a retry finds it settled.
             log::debug!("sync: blocks after {}: {why}", query.after);

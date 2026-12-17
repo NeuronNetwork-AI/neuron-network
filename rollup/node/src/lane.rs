@@ -28,7 +28,7 @@ use {
     log::{info, warn},
     neuron_llm_core::layout::{Config, Model, Sampling, Session, SessionLayout, SessionShape, DONE_EOS, DONE_FULL, DONE_LIMIT},
     neuron_llm_engine::{Engine, Options},
-    neuron_sequencer::lane::{self, Answer, Conversation, Expired, LaneWork, Refused, Rules, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
+    neuron_sequencer::lane::{self, Answer, Conversation, Expired, LaneWork, Named, Refused, Rules, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
     sha2::{Digest, Sha256},
     solana_account::ReadableAccount,
     solana_clock::Slot,
@@ -151,8 +151,12 @@ struct Engines {
 /// Runs requests through the engine. Models are read from the data dir the first time a
 /// request needs them, and kept.
 pub struct Runner {
-    /// Each lane model's blob in the data dir.
+    /// Each genesis model's blob in the data dir.
     models: HashMap<Pubkey, PathBuf>,
+    /// Where the file of a model added since is (`crate::models::path`). A conversation can only
+    /// be opened with a model that is live, and a model only goes live on a node that checked
+    /// its file there.
+    data_dir: PathBuf,
     config: LaneConfig,
     engines: Mutex<Engines>,
     /// The models read so far, for decoding: locked only to look one up, never while a
@@ -164,7 +168,7 @@ pub struct Runner {
 }
 
 impl Runner {
-    /// For the models `genesis` placed in `data_dir`.
+    /// For the models `genesis` placed in `data_dir`, and those added to the chain since.
     pub fn new(genesis: &Genesis, data_dir: &Path, config: LaneConfig) -> Result<Runner> {
         if config.gpu && !cfg!(feature = "gpu") {
             bail!("[lane] gpu = true needs a neuron-node built with --features gpu");
@@ -175,6 +179,7 @@ impl Runner {
         }
         Ok(Runner {
             models,
+            data_dir: data_dir.to_path_buf(),
             config,
             engines: Mutex::new(Engines { loaded: HashMap::new(), cache: SessionCache::default() }),
             parsed: Mutex::new(HashMap::new()),
@@ -189,9 +194,9 @@ impl Runner {
 
     fn load<'e>(&self, loaded: &'e mut HashMap<Pubkey, Loaded>, model: &Pubkey, with_engine: bool) -> Result<&'e mut Loaded, String> {
         if !loaded.contains_key(model) {
-            let path = self.models.get(model).ok_or_else(|| format!("model {model} isn't one placed at genesis"))?;
+            let path = self.models.get(model).cloned().unwrap_or_else(|| crate::models::path(&self.data_dir, model));
             let started = Instant::now();
-            let blob = std::fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+            let blob = std::fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
             let blob: &'static [u8] = Box::leak(blob.into_boxed_slice());
             let parsed = Model::parse_final(blob).map_err(|e| format!("model {model}: {e:?}"))?;
             info!("lane: read model {model} ({:.1} MB) in {:.1?}", blob.len() as f64 / 1e6, started.elapsed());
@@ -571,10 +576,11 @@ impl Lane {
     /// expiries it recorded. `account(key)` reads the chain after the block.
     pub fn after_block(&self, block: &neuron_sequencer::Block, keys: impl IntoIterator<Item = Pubkey>, refused: &[Refused], account: impl Fn(&Pubkey) -> Option<Conversation>) {
         for r in refused {
-            warn!("lane: the block at slot {} left out the {} request at slot {}: {}", block.slot, r.conversation, r.request_slot, r.reason);
+            warn!("lane: the block at slot {} left out {}: {}", block.slot, r.what, r.reason);
+            let Named::Request { conversation, request_slot } = r.what else { continue };
             let mut q = self.queue();
-            if q.waiting.remove(&(r.request_slot, r.conversation)).is_some() {
-                q.by_conversation.remove(&r.conversation);
+            if q.waiting.remove(&(request_slot, conversation)).is_some() {
+                q.by_conversation.remove(&conversation);
             }
         }
         let mut seen = std::collections::HashSet::new();

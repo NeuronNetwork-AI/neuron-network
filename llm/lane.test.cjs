@@ -3,7 +3,9 @@
 // lane.cjs against a real neuron-node with the model lane and stories260K: a conversation is
 // opened and asked in one transaction, its words stream in before the answer lands, and the
 // calls the story and readers' terminals make (append, rewind, restart, attach, close) do on
-// the lane what they do on the Step path. Skipped without the node, the CLI or the weights.
+// the lane what they do on the Step path. And a chain that has been running without the lane
+// takes it on, keeps everything it had, and gets another model while it runs (`neuron-node
+// model`). Skipped without the node, the CLI or the weights.
 "use strict";
 
 const test = require("node:test");
@@ -13,6 +15,9 @@ const os = require("os");
 const path = require("path");
 const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
 const { LaneSession, DONE, conversationAddress } = require("./lane.cjs");
+const { StorySession } = require("./story.cjs");
+const { execFileSync } = require("child_process");
+const { Keypair, PublicKey, SystemProgram } = require("@solana/web3.js");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
 const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
@@ -85,6 +90,89 @@ test("a conversation on the model lane: asked, streamed, answered, carried on an
     // Closed: its rent and balance go back to the payer.
     await s.close();
     await assert.rejects(s.read(), /no conversation/);
+  } finally {
+    node.stop();
+    await node.done;
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
+/** `getLaneModels`, as the node gives it. */
+async function laneModels(url) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneModels", params: [] }) });
+  const { result, error } = await r.json();
+  if (error) throw new Error(error.message);
+  return result.value;
+}
+
+test("a chain made without the lane takes it on, and then another model, without starting again", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-upgrade-js-"));
+  const boot = (lane) => startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], keep: true, storage: { snapshot_every_slots: 1000, snapshots_keep: 2, archive_max_bytes: 0 }, lane });
+  const info = loadInfo(256);
+  const tok = new Tokenizer(info);
+  const prompt = tok.encode("Once upon a time, there was a little dog");
+  const words = async (node, address, id) => {
+    const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, pollMs: 25 });
+    const s = await LaneSession.create(llm, { address, info: { max_seq: 256 }, vocab: tok.vocab }, { prompt, maxNew: 24, sampling: { temp: 0 }, id });
+    return { address: s.session, tokens: (await s.run()).tokens };
+  };
+  let node = await boot(null);
+  try {
+    const first = node.genesis.genesis_blockhash;
+    const someone = Keypair.generate().publicKey;
+    // (Looked for, not subscribed to: web3.js would go on looking for a node that has stopped.)
+    const sender = new Llm(node.connection, node.payer, node.program, info, { pollMs: 25 });
+    const [paid] = await sender.sendAll([() => [[SystemProgram.transfer({ fromPubkey: node.payer.publicKey, toPubkey: someone, lamports: 5_000_000 })], []]], "a payment");
+    assert.strictEqual(node.laneFrom, null);
+    await assert.rejects(laneModels(node.url), /lane/);
+    const before = await node.connection.getSlot();
+    node.stop();
+    await node.done;
+
+    // The same chain, with the lane from its next block and what it had before.
+    const authority = node.payer.publicKey.toBase58();
+    node = await boot({ authority });
+    assert.ok(!node.fresh && node.laneFrom > before, `from ${node.laneFrom}, after ${before}`);
+    assert.strictEqual(node.genesis.genesis_blockhash, first);
+    assert.strictEqual(await node.connection.getBalance(someone), 5_000_000);
+    assert.ok(await node.connection.getTransaction(paid, { maxSupportedTransactionVersion: 0 }));
+    const old = await words(node, node.models[0], 1);
+    assert.ok(old.tokens.length > 5);
+
+    // Another model, of the same shape with other weights: its file put in place, announced.
+    const second = path.join(work, "second.nllm");
+    const blob = fs.readFileSync(BLOB);
+    for (let i = blob.length >> 2; i < (blob.length * 3) / 4; i += 97) blob[i] ^= 4;
+    fs.writeFileSync(second, blob);
+    const cli = (...args) => execFileSync(NODE_BIN, ["model", ...args], { env: { ...process.env, RUST_LOG: "warn" } }).toString();
+    const address = /^address\s+(\S+)$/m.exec(cli("show", second))[1];
+    assert.match(cli("place", second, "--data-dir", path.join(work, "data")), /placed at/);
+    const from = (await node.connection.getSlot()) + 10;
+    assert.match(cli("announce", second, "--from-slot", String(from), "--authority", path.join(work, "payer.json"), "--rpc", node.url), new RegExp(`announced\\s+from slot ${from}`));
+    let listed;
+    for (const t0 = Date.now(); ; await new Promise((r) => setTimeout(r, 100))) {
+      listed = await laneModels(node.url);
+      if (listed.live.length === 2) break;
+      assert.ok(Date.now() - t0 < 60_000, JSON.stringify(listed));
+    }
+    const added = listed.live.find((m) => m.model === address);
+    assert.ok(added.liveSlot >= from && added.length === blob.length && !listed.announced.length);
+    assert.strictEqual(listed.authority, authority);
+    const fresh = await words(node, new PublicKey(address), 2);
+    assert.ok(fresh.tokens.length > 5);
+    assert.notDeepStrictEqual(fresh.tokens, old.tokens);
+    // Announced already: refused, in words.
+    assert.throws(() => cli("announce", second, "--from-slot", String(from + 1000), "--authority", path.join(work, "payer.json"), "--rpc", node.url));
+    node.stop();
+    await node.done;
+
+    // A later run that doesn't ask for the lane goes on with the same chain, which keeps it.
+    node = await boot(null);
+    assert.ok(!node.fresh && node.laneFrom !== null);
+    assert.strictEqual((await laneModels(node.url)).live.length, 2);
+    // What a run on the lane left isn't taken for a session of the Step path.
+    const here = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024 });
+    await assert.rejects(new StorySession(here, { program: node.program, info }, fresh.address, []).read(), /no session/);
   } finally {
     node.stop();
     await node.done;

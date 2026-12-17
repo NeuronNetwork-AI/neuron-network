@@ -8,6 +8,7 @@ pub mod config;
 pub mod follow;
 pub mod genesis;
 pub mod lane;
+pub mod models;
 pub mod node;
 pub mod rpc;
 pub mod server;
@@ -15,6 +16,7 @@ pub mod settlement;
 pub mod snapshot;
 pub mod store;
 pub mod sync;
+pub mod upload;
 pub mod util;
 
 pub use {

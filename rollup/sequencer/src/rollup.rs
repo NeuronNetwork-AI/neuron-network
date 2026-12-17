@@ -9,6 +9,7 @@
 
 use {
     crate::{
+        added::{self, Prepared},
         bank::{AccountStore, AccountsDb, LinearForkGraph, OverlayAccounts},
         infer, lane, pq, state_root,
     },
@@ -48,7 +49,7 @@ use {
     solana_transaction::{sanitized::SanitizedTransaction, Transaction},
     solana_transaction_error::TransactionError,
     std::{
-        collections::{HashMap, HashSet, VecDeque},
+        collections::{BTreeMap, HashMap, HashSet, VecDeque},
         fmt,
         num::NonZeroU32,
         sync::{Arc, LazyLock, RwLock},
@@ -129,8 +130,8 @@ pub struct Block {
     /// Merkle root over the transactions that landed (signature and outcome).
     pub transactions_root: [u8; 32],
     pub transactions: Vec<TxOutcome>,
-    /// On a chain with the model lane: the requests this block expired and the answers it
-    /// recorded, applied after its transactions in this order (`lane`).
+    /// On a chain with the model lane: the models this block added, the requests it expired and
+    /// the answers it recorded, applied after its transactions in this order (`lane`).
     pub lane: lane::LaneWork,
     /// Merkle root over `lane` (all zeros when it is empty, and on a chain without the lane).
     pub lane_root: [u8; 32],
@@ -265,12 +266,14 @@ pub struct RollupConfig {
     /// transaction a piece at a time. `false`: the chain is exactly what it was before this
     /// existed.
     pub wide_models: bool,
-    /// The model lane (`lane`), from genesis: the lane program is a builtin, a block records the
-    /// answers the node's engine wrote and the requests it expired after its transactions, and
-    /// its hash commits to them (`neuron-block-v3`). The lane's rules and each model's terms
-    /// are genesis accounts (`lane::genesis_accounts`). `false`: the chain is exactly what it
-    /// was before this existed.
-    pub model_lane: bool,
+    /// The slot from which the chain has the model lane (`lane`): the lane program is a builtin,
+    /// a block records the answers the node's engine wrote and the requests it expired after its
+    /// transactions, and its hash commits to them (`neuron-block-v3`). `Some(0)`: from genesis,
+    /// where the lane's rules and each model's terms are genesis accounts (`lane::accounts`). A
+    /// later slot comes from `Rollup::schedule_model_lane`, which also takes those accounts: the
+    /// block at that slot is the first with them, and every block before it is what it was.
+    /// `None`: never, and the chain is exactly what it was before this existed.
+    pub model_lane_activation_slot: Option<Slot>,
 }
 
 /// Accounts transactions may not write-lock (sysvars, builtins, ...): Agave's active
@@ -401,6 +404,14 @@ pub struct Rollup {
     seen_signatures: HashMap<Hash, HashSet<Signature>>,
     state_root: [u8; 32],
     timings: BlockTimings,
+    /// The lane's rules and each model's terms, for the block that brings in the lane on a chain
+    /// that started without it (`schedule_model_lane`).
+    lane_start: Vec<(Pubkey, AccountSharedData)>,
+    /// Models whose files this node has ready, for a block that adds them (`provide_model`).
+    ready: HashMap<Pubkey, Prepared>,
+    /// Each model added since genesis, with the accounts of its weights and their leaves: what
+    /// a snapshot leaves out, because the file gives it back.
+    added: BTreeMap<Pubkey, Vec<(Pubkey, [u8; 32])>>,
 }
 
 /// What a rollup is besides its accounts, at its latest block: with the accounts, everything
@@ -467,8 +478,13 @@ impl Rollup {
         Self::with_config(genesis_time, RollupConfig::default())
     }
 
-    /// `new`, with the chain's configured rules.
+    /// `new`, with the chain's configured rules. A model lane that starts after genesis isn't
+    /// configured here but scheduled (`schedule_model_lane`), because it comes with accounts.
     pub fn with_config(genesis_time: UnixTimestamp, config: RollupConfig) -> Self {
+        assert!(
+            config.model_lane_activation_slot.is_none_or(|slot| slot == 0),
+            "a model lane that starts after genesis is scheduled (schedule_model_lane), with its rules and terms"
+        );
         let feature_set = FEATURE_SET.runtime_features();
         let fork_graph = Arc::new(RwLock::new(LinearForkGraph));
         // What `TransactionBatchProcessor::new` does (a test-only constructor since 4.x).
@@ -490,6 +506,9 @@ impl Rollup {
             seen_signatures: HashMap::new(),
             state_root: [0; 32],
             timings: BlockTimings::default(),
+            lane_start: Vec::new(),
+            ready: HashMap::new(),
+            added: BTreeMap::new(),
         };
         rollup.write_sysvars();
         rollup.processor.fill_missing_sysvar_cache_entries(&rollup.accounts);
@@ -497,8 +516,8 @@ impl Rollup {
         if config.post_quantum_activation_slot == Some(0) {
             rollup.register_post_quantum_builtin();
         }
-        if config.model_lane {
-            rollup.add_builtin(lane::PROGRAM_ID, lane::PROGRAM_NAME, lane::Entrypoint::register);
+        if config.model_lane_activation_slot == Some(0) {
+            rollup.register_lane_builtin();
         }
         rollup.admin_changed();
         rollup
@@ -536,6 +555,89 @@ impl Rollup {
     /// here on) and its entry in the program cache. Storing the account again is harmless.
     fn register_post_quantum_builtin(&self) {
         self.add_builtin(pq::PROGRAM_ID, pq::PROGRAM_NAME, pq::Entrypoint::register);
+    }
+
+    /// Bring in the model lane from the block at `slot`, on a chain that has been running
+    /// without it: that block starts by storing the lane program, its `rules` and the terms of
+    /// each of `models`, and from it on a block records answers and its hash commits to them.
+    /// Every block up to `slot - 1` stays exactly what it was. Replaying the chain needs the same
+    /// slot, rules and terms, so whoever calls this has to record them with the chain.
+    ///
+    /// As with post-quantum keys, lamports sent to those addresses beforehand don't stop it: no
+    /// one can sign for them, so they can only ever have been lamports, and the accounts are
+    /// stored whatever was there.
+    pub fn schedule_model_lane(&mut self, slot: Slot, rules: &lane::Rules, models: &[lane::ModelTerms]) -> Result<(), String> {
+        if let Some(activation) = self.config.model_lane_activation_slot {
+            return Err(format!("the model lane already starts at slot {activation}"));
+        }
+        if slot <= self.slot {
+            return Err(format!("the model lane can only start after the tip (slot {}), not at slot {slot}", self.slot));
+        }
+        self.config.model_lane_activation_slot = Some(slot);
+        self.lane_start = lane::accounts(rules, models);
+        Ok(())
+    }
+
+    /// Whether the block at `slot` has the model lane.
+    pub fn model_lane_active_at(&self, slot: Slot) -> bool {
+        self.config.model_lane_activation_slot.is_some_and(|activation| slot >= activation)
+    }
+
+    // ----- models added after genesis (`added`) -----
+
+    /// Hand over a model's file, ready for the block that adds it. A model that isn't announced
+    /// can be handed over too: it just waits.
+    pub fn provide_model(&mut self, prepared: Prepared) {
+        self.ready.insert(prepared.model(), prepared);
+    }
+
+    /// Whether this node holds `model`'s file: handed over, or already part of the chain. A block
+    /// that adds a model it doesn't hold can't be run yet, which isn't the same as a wrong block.
+    pub fn holds_model(&self, model: &Pubkey) -> bool {
+        self.ready.contains_key(model) || self.added.contains_key(model)
+    }
+
+    /// Forget a file handed over for a model that isn't coming any more.
+    pub fn drop_model(&mut self, model: &Pubkey) {
+        self.ready.remove(model);
+    }
+
+    /// The models added since genesis, with the accounts of each one's weights and their leaves
+    /// in the state root.
+    pub fn added_models(&self) -> &BTreeMap<Pubkey, Vec<(Pubkey, [u8; 32])>> {
+        &self.added
+    }
+
+    /// Store an added model's weights, and remember which accounts they are.
+    fn store_weights(&mut self, prepared: Prepared) {
+        let model = prepared.model();
+        let mut leaves = Vec::with_capacity(prepared.accounts());
+        for (key, account, leaf) in prepared.into_weights() {
+            self.accounts.store_hashed(key, account, leaf);
+            leaves.push((key, leaf));
+        }
+        self.added.insert(model, leaves);
+    }
+
+    /// Add `model` in the block at `self.slot`.
+    fn add_model(&mut self, model: &Pubkey, rules: &lane::Rules) -> Result<(), String> {
+        let prepared = self.ready.get(model).ok_or("this node doesn't hold its file")?;
+        let (record, terms) = added::apply(prepared, self.accounts.get(model), rules, self.slot)?;
+        let prepared = self.ready.remove(model).expect("just read");
+        self.accounts.store(*model, record);
+        let (key, account) = lane::terms_account(&terms);
+        self.accounts.store(key, account);
+        self.store_weights(prepared);
+        Ok(())
+    }
+
+    fn register_lane_builtin(&self) {
+        self.add_builtin(lane::PROGRAM_ID, lane::PROGRAM_NAME, lane::Entrypoint::register);
+    }
+
+    /// The account keys the block at `slot` won't let a transaction write.
+    fn reserved_keys_at(&self, slot: Slot) -> &'static HashSet<Pubkey> {
+        reserved_keys(self.post_quantum_active_at(slot), self.model_lane_active_at(slot))
     }
 
     /// Add a builtin program: its account and its entry in the program cache. The account is
@@ -677,7 +779,7 @@ impl Rollup {
             message: message.clone(),
         };
         let post_quantum = self.post_quantum_active_at(self.slot + 1);
-        let mut sanitized = sanitize(tx, reserved_keys(post_quantum, self.config.model_lane), self.config.big_models).map_err(|r| r.error)?;
+        let mut sanitized = sanitize(tx, self.reserved_keys_at(self.slot + 1), self.config.big_models).map_err(|r| r.error)?;
         if post_quantum {
             sanitized.attestations = pq::count_attestations(message);
         }
@@ -744,9 +846,12 @@ impl Rollup {
         block_slot: Slot,
     ) -> Result<Sanitized, Rejection> {
         let post_quantum = self.post_quantum_active_at(block_slot);
-        let mut sanitized = sanitize(tx, reserved_keys(post_quantum, self.config.model_lane), self.config.big_models)?;
+        let mut sanitized = sanitize(tx, self.reserved_keys_at(block_slot), self.config.big_models)?;
         if self.config.big_models {
             self.refuse_writing_big_accounts(&sanitized)?;
+        }
+        if !self.added.is_empty() {
+            self.refuse_writing_weights(&sanitized)?;
         }
         let refused = |refusal| match refusal {
             pq::Refusal::Malformed(detail) => Rejection::with(TransactionError::SanitizeFailure, detail),
@@ -794,6 +899,19 @@ impl Rollup {
                     TransactionError::InvalidWritableAccount,
                     format!("{key} holds {len} bytes: an account over 10 MiB can only be read"),
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    /// A transaction may not take the weights of a model added after genesis as writable. Their
+    /// owner is no program, so all it could do is send them lamports; refusing that too means
+    /// the accounts never change, and the model's file always gives them back.
+    fn refuse_writing_weights(&self, sanitized: &Sanitized) -> Result<(), Rejection> {
+        let message = sanitized.tx.message();
+        for (i, key) in message.account_keys().iter().enumerate() {
+            if message.is_writable(i) && self.accounts.get(key).is_some_and(|a| self.added.contains_key(a.owner())) {
+                return Err(Rejection::with(TransactionError::InvalidWritableAccount, format!("{key} holds a model's weights: it can only be read")));
             }
         }
         Ok(())
@@ -908,7 +1026,10 @@ impl Rollup {
     /// `changed` (every account that differs from genesis), delete `deleted` (genesis
     /// accounts that no longer exist), and take `meta`. The state root is recomputed and must
     /// equal the saved one, so a restored rollup is the saved one, account for account.
-    pub fn restore(&mut self, meta: RollupMeta, changed: Vec<(Pubkey, AccountSharedData)>, deleted: &[Pubkey]) -> Result<(), String> {
+    ///
+    /// Models added since genesis have their weights left out of `changed`: each is handed over
+    /// first (`provide_model`) and named in `models`.
+    pub fn restore(&mut self, meta: RollupMeta, changed: Vec<(Pubkey, AccountSharedData)>, deleted: &[Pubkey], models: &[Pubkey]) -> Result<(), String> {
         if self.slot != 0 {
             return Err(format!("restore needs a rollup at genesis, this one is at slot {}", self.slot));
         }
@@ -918,33 +1039,19 @@ impl Rollup {
         for key in deleted {
             self.accounts.store(*key, AccountSharedData::default());
         }
+        for model in models {
+            let prepared = self.ready.remove(model).ok_or_else(|| format!("the saved state has the model {model}, whose file isn't here"))?;
+            self.store_weights(prepared);
+        }
         for (key, account) in changed {
             self.accounts.store(key, account);
         }
-        // The saved chain has the post-quantum keys program exactly if this rollup's rules say
-        // it should by then: restoring across that difference would carry on under other
-        // rules than the chain's. Past a mid-chain activation the program is one of the
-        // changed accounts; it also has to be in the program cache, as after the activation block.
-        let active = self.post_quantum_active_at(meta.slot);
-        let has_program = self
-            .accounts
-            .get(&pq::PROGRAM_ID)
-            .is_some_and(|a| a.executable() && *a.owner() == solana_sdk_ids::native_loader::id());
-        if has_program != active {
-            return Err(match active {
-                true => format!(
-                    "post-quantum keys are active from slot {:?} but the saved state at slot {} has no such program",
-                    self.config.post_quantum_activation_slot, meta.slot
-                ),
-                false => format!(
-                    "the saved state at slot {} has the post-quantum keys program, but this rollup is configured without it (activation slot {:?})",
-                    meta.slot, self.config.post_quantum_activation_slot
-                ),
-            });
-        }
-        if active && self.config.post_quantum_activation_slot != Some(0) {
-            self.register_post_quantum_builtin();
-        }
+        // The saved chain has the program of each rule change exactly if this rollup's rules say
+        // it should by then: restoring across that difference would carry on under other rules
+        // than the chain's. Past a mid-chain activation the program is one of the changed
+        // accounts; it also has to be in the program cache, as after the activation block.
+        self.restore_builtin("post-quantum keys", &pq::PROGRAM_ID, self.config.post_quantum_activation_slot, meta.slot, Self::register_post_quantum_builtin)?;
+        self.restore_builtin("model lane", &lane::PROGRAM_ID, self.config.model_lane_activation_slot, meta.slot, Self::register_lane_builtin)?;
         let root = self.compute_state_root();
         if root != meta.state_root {
             let hex = |b: &[u8; 32]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -966,6 +1073,23 @@ impl Rollup {
         let processor = self.processor.new_from(self.slot, self.epoch(self.slot));
         processor.fill_missing_sysvar_cache_entries(&self.accounts);
         self.processor = processor;
+        Ok(())
+    }
+
+    /// For `restore`: check that the saved state at `slot` has the builtin of a rule change that
+    /// starts at `activation` exactly if it should, and put it in the program cache.
+    fn restore_builtin(&self, what: &str, id: &Pubkey, activation: Option<Slot>, slot: Slot, register: fn(&Self)) -> Result<(), String> {
+        let active = activation.is_some_and(|a| slot >= a);
+        let has_program = self.accounts.get(id).is_some_and(|a| a.executable() && *a.owner() == solana_sdk_ids::native_loader::id());
+        if has_program != active {
+            return Err(match active {
+                true => format!("{what}: active from slot {activation:?}, but the saved state at slot {slot} has no such program"),
+                false => format!("the saved state at slot {slot} has the {what} program, but this rollup is configured without it (activation slot {activation:?})"),
+            });
+        }
+        if active && activation != Some(0) {
+            register(self);
+        }
         Ok(())
     }
 
@@ -1007,6 +1131,13 @@ impl Rollup {
         // genesis, `with_config` already added it).
         if self.config.post_quantum_activation_slot == Some(self.slot) && self.slot > 0 {
             self.register_post_quantum_builtin();
+        }
+        // And the first with the model lane: its program, its rules and each model's terms.
+        if self.config.model_lane_activation_slot == Some(self.slot) && self.slot > 0 {
+            self.register_lane_builtin();
+            for (key, account) in std::mem::take(&mut self.lane_start) {
+                self.accounts.store(key, account);
+            }
         }
 
         // Admission checks. Rejected transactions never touch state.
@@ -1065,7 +1196,7 @@ impl Rollup {
         self.timings.state_root = started.elapsed();
         let transactions_root = transactions_root(&transactions);
         let lane_root = lane::lane_root(&lane);
-        self.blockhash = Hash::new_from_array(match self.config.model_lane {
+        self.blockhash = Hash::new_from_array(match self.model_lane_active_at(self.slot) {
             false => sha256(&[
                 b"neuron-block-v2",
                 parent_blockhash.as_ref(),
@@ -1105,9 +1236,9 @@ impl Rollup {
         (block, refused)
     }
 
-    /// The model lane's work for the block at `self.slot`, after its transactions: each expiry
-    /// and answer that applies is applied and kept; the others are refused. A block's answers
-    /// hold at most the rules' `max_positions`.
+    /// The model lane's work for the block at `self.slot`, after its transactions: each added
+    /// model, expiry and answer that applies is applied and kept; the others are refused. A
+    /// block's answers hold at most the rules' `max_positions`.
     fn apply_lane(&mut self, work: lane::LaneWork) -> (lane::LaneWork, Vec<lane::Refused>) {
         let mut applied = lane::LaneWork::default();
         let mut refused = Vec::new();
@@ -1115,17 +1246,25 @@ impl Rollup {
             return (applied, refused);
         }
         let refuse_all = |work: lane::LaneWork, reason: &str| -> Vec<lane::Refused> {
-            let named = work.expired.iter().map(|e| (e.conversation, e.request_slot));
-            let named = named.chain(work.answers.iter().map(|a| (a.conversation, a.request_slot)));
-            named.map(|(conversation, request_slot)| lane::Refused { conversation, request_slot, reason: reason.into() }).collect()
+            let request = |conversation, request_slot| lane::Named::Request { conversation, request_slot };
+            let named = work.added.iter().map(|m| lane::Named::Model(*m));
+            let named = named.chain(work.expired.iter().map(|e| request(e.conversation, e.request_slot)));
+            let named = named.chain(work.answers.iter().map(|a| request(a.conversation, a.request_slot)));
+            named.map(|what| lane::Refused { what, reason: reason.into() }).collect()
         };
-        let rules = match self.config.model_lane {
-            false => return (applied, refuse_all(work, "this chain has no model lane")),
+        let rules = match self.model_lane_active_at(self.slot) {
+            false => return (applied, refuse_all(work, "the chain has no model lane at this slot")),
             true => self.accounts.get(&lane::rules_address()).and_then(|a| lane::Rules::of(&a)),
         };
         let Some(rules) = rules else {
             return (applied, refuse_all(work, "this chain has no lane rules"));
         };
+        for model in work.added {
+            match self.add_model(&model, &rules) {
+                Ok(()) => applied.added.push(model),
+                Err(reason) => refused.push(lane::Refused { what: lane::Named::Model(model), reason }),
+            }
+        }
         for e in work.expired {
             match lane::apply_expired(&e, self.accounts.get(&e.conversation), &rules, self.slot) {
                 Ok(account) => {
@@ -1139,8 +1278,7 @@ impl Rollup {
         for a in work.answers {
             if positions + a.positions() > rules.max_positions {
                 refused.push(lane::Refused {
-                    conversation: a.conversation,
-                    request_slot: a.request_slot,
+                    what: lane::Named::Request { conversation: a.conversation, request_slot: a.request_slot },
                     reason: format!("{} positions over the block's {} left of {}", a.positions(), rules.max_positions - positions, rules.max_positions),
                 });
                 continue;

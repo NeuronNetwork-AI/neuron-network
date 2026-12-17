@@ -48,6 +48,7 @@ const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./page
 const { Operators, OperatorError } = require("./operators.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("./lane.cjs");
+const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -283,7 +284,9 @@ function emit(ev) {
 // ---- read-only RPC ---------------------------------------------------------------------
 // The public explorer reads the characters' chain through this. Only lookups pass; anything
 // that would write (sendTransaction, requestAirdrop) or scan the whole chain
-// (getProgramAccounts) is refused with "method not found", which the explorer handles.
+// (getProgramAccounts) is refused with "method not found", which the explorer handles. On a chain
+// with the model lane one kind of transaction is sent on: the notice, signed by the key that adds
+// models, that a model is coming (models.cjs).
 const READ_METHODS = new Set([
   "getAccountInfo", "getBalance", "getBlock", "getBlockHeight", "getBlockTime", "getBlocks",
   "getBlocksWithLimit", "getEpochInfo", "getFirstAvailableBlock", "getGenesisHash", "getHealth",
@@ -313,7 +316,7 @@ function rpcAllowed(client, calls) {
 }
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-async function proxyRpc(req, res, reads) {
+async function proxyRpc(req, res, reads, connection) {
   const send = (status, body) => {
     res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify(body));
@@ -337,7 +340,13 @@ async function proxyRpc(req, res, reads) {
     proxyRpc.told = true;
     console.error(`rpc: viewers told apart by ${source}`);
   }
-  const allowed = (c) => Boolean(c) && typeof c === "object" && READ_METHODS.has(c.method);
+  const allowed = (c) => Boolean(c) && typeof c === "object" && (READ_METHODS.has(c.method) || (LANE && NOTICE_METHODS.has(c.method)));
+  // A signature is checked for it, so it uses more of the allowance and comes by itself.
+  if (LANE && !batch && body && body.method === "sendTransaction") {
+    if (!rpcAllowed(client, 10)) return send(429, rpcError(body.id, 429, "Too many requests; try again in a few seconds"));
+    const answer = await sendNotice(connection(), body.params).catch(() => ({ error: { code: -32000, message: "The chain isn't answering right now" } }));
+    return send(200, { jsonrpc: "2.0", id: body.id ?? null, ...answer });
+  }
   const pass = calls.filter(allowed).map((c) => [c.method, c.params]);
   // What the window already holds costs the chain nothing, so it uses less of the allowance.
   if (!rpcAllowed(client, calls.length - pass.length + reads.cost(pass))) return send(429, rpcError(null, 429, "Too many requests; try again in a few seconds"));
@@ -614,7 +623,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
       } else if (url === "/rpc" && req.method === "POST") {
-        proxyRpc(req, res, reads).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+        proxyRpc(req, res, reads, () => rpc.node().connection).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/ask" && req.method === "GET") {
         serveLog(req, res, ASKS_LOG, "Asks", "No questions have been asked here.");
       } else if (url === "/feed/story" && req.method === "GET") {
@@ -661,6 +670,11 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else sendJson(res, 200, follow.list());
+      } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
+        // A model's file, from the key that adds models. A piece is checked against a signature.
+        if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
+        else if (!rpcAllowed(clientOf(req), 5)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else passUpload(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
         else proxySync(req, res, rpc.url);
@@ -997,10 +1011,22 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // The model lane (--lane, MODEL_LANE=1; rollup/README.md, "The model lane"): the chat model's
 // chain has the lane, and the story and readers' terminals are lane conversations (lane.cjs).
 // A turn is then one transaction, an Ask, and the node's engine writes the reply into a later
-// block instead of hundreds of Steps. Only a new chain can have the lane: a kept chain without
-// it is started again, and one with it is only carried on by runs with --lane. LANE_GPU=1 runs
-// the engine on the graphics card (a neuron-node built with --features gpu).
+// block instead of hundreds of Steps. A kept chain without the lane takes it on from its next
+// block and has it for good; the story goes on there with a new chapter, since a session and a
+// conversation are kept in different accounts, and the same going back to a run without --lane.
+// LANE_GPU=1 runs the engine on the graphics card (a neuron-node built with --features gpu).
+// LANE_AUTHORITY is the address of the key that may add models to the chain, and
+// LANE_MAX_POSITIONS how many words one block's answers may hold (4,096 when unset), which no
+// model's context can be longer than. Both are read once, when the lane starts, and can't be set
+// afterwards: without a key no model can be added, and one with a longer context never can.
+// The key's owner announces a model and sends its file through this server (models.cjs).
 const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
+const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
+const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
+// Refused here, before the chain takes it on for good.
+if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
+  throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
+}
 if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
 
@@ -1019,12 +1045,26 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1" } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
   const keys = await bootKeys(node, llm, work, [...CAST.map((c) => c.id), NARRATOR.id]);
+  if (LANE) await bootLane(node, llm);
   return { node, llm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
+}
+
+/** Says what the lane's rules are on this chain, and where they aren't what this run asked for (they
+ *  were set when the lane started); and sees to it that the key that adds models can pay for it. */
+async function bootLane(node, llm) {
+  const rules = await readRules(node.connection);
+  if (!rules) return;
+  const key = rules.authority ? rules.authority.toBase58() : null;
+  console.error(`model lane: since block ${node.laneFrom}; a block's answers hold up to ${rules.maxPositions} words; ${key ? `${key} can add models` : "no key can add models"}`);
+  if (LANE_AUTHORITY && LANE_AUTHORITY !== key) console.error(`LANE_AUTHORITY (${LANE_AUTHORITY}) does nothing: this chain's lane has its rules already`);
+  if (LANE_MAX_POSITIONS && LANE_MAX_POSITIONS !== rules.maxPositions) console.error(`LANE_MAX_POSITIONS (${LANE_MAX_POSITIONS}) does nothing: this chain's lane has its rules already`);
+  // Not worth stopping the story for: it is tried again at the next start.
+  await fundAuthority(llm, rules.authority).catch((e) => console.error(`couldn't put SOL on the key that adds models: ${e.message}`));
 }
 
 /**

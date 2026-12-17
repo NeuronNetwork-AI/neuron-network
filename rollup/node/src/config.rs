@@ -119,12 +119,18 @@ pub struct UpgradesConfig {
     /// work). Only a new chain can have it, as with big models.
     #[serde(default)]
     pub wide_models: bool,
-    /// The model lane (`neuron_sequencer::RollupConfig::model_lane`): conversations with the
-    /// models placed at genesis, whose answers the node's engine writes and its blocks record.
-    /// Only a new chain can have it: its rules and each model's prices are genesis accounts
-    /// (`[genesis.lane]`, and `read_price` and `write_price` for each model).
+    /// The model lane (`neuron_sequencer::lane`): conversations with the chain's models, whose
+    /// answers the node's engine writes and its blocks record. Its rules are `[genesis.lane]` and
+    /// each model's prices its `read_price` and `write_price`: genesis accounts on a new chain,
+    /// and accounts of the block it starts with on a chain that exists already (which reads those
+    /// parts of `[genesis]` once, the day the lane is switched on).
     #[serde(default)]
     pub model_lane: bool,
+    /// The slot the model lane starts at, on a chain that exists already: a later one than its
+    /// tip, so that whoever follows the chain hears of it in time (about 216,000 slots a day at
+    /// a block every 400 ms, 43,200 at one every 2 s). Unset: the next block.
+    #[serde(default)]
+    pub model_lane_from: Option<u64>,
 }
 
 /// How a long-running chain keeps restarts quick and its disk bounded. Every
@@ -166,8 +172,8 @@ pub struct GenesisConfig {
     pub lane: Option<GenesisLane>,
 }
 
-/// The model lane's rules (`neuron_sequencer::lane::Rules`), part of the genesis state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// The model lane's rules (`neuron_sequencer::lane::Rules`), part of the state from its start.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenesisLane {
     /// A request still waiting after this many slots is expired and refunded in full.
@@ -177,11 +183,15 @@ pub struct GenesisLane {
     /// least every lane model's context, so any request fits in a block.
     #[serde(default = "default_lane_max_positions")]
     pub max_positions: u64,
+    /// The key that may add models to the running chain (`neuron_sequencer::added`), base58.
+    /// Unset: none can ever be added.
+    #[serde(default)]
+    pub authority: Option<String>,
 }
 
 impl Default for GenesisLane {
     fn default() -> Self {
-        GenesisLane { expiry_slots: default_lane_expiry_slots(), max_positions: default_lane_max_positions() }
+        GenesisLane { expiry_slots: default_lane_expiry_slots(), max_positions: default_lane_max_positions(), authority: None }
     }
 }
 
@@ -377,6 +387,9 @@ impl Config {
             bail!("[upgrades] wide_models needs big_models = true as well");
         }
         if !self.upgrades.model_lane {
+            if self.upgrades.model_lane_from.is_some() {
+                bail!("[upgrades] model_lane_from says when the model lane starts: add model_lane = true as well");
+            }
             if self.genesis.lane.is_some() {
                 bail!("[genesis.lane] is for a chain with the model lane: add model_lane = true to [upgrades]");
             }
@@ -387,6 +400,9 @@ impl Config {
         if let Some(lane) = &self.genesis.lane {
             if lane.expiry_slots == 0 || lane.max_positions == 0 {
                 bail!("genesis.lane.expiry_slots and genesis.lane.max_positions must be > 0");
+            }
+            if let Some(a) = &lane.authority {
+                a.parse::<solana_pubkey::Pubkey>().map_err(|_| anyhow::anyhow!("genesis.lane.authority isn't an address: {a:?}"))?;
             }
         }
         if self.lane.max_rows == 0 {

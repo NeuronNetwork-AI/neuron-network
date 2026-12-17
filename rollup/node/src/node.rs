@@ -6,13 +6,14 @@ use {
         config::{GenesisConfig, LaneConfig, StorageConfig, UpgradesConfig, DEFAULT_AIRDROP_MAX_LAMPORTS, DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS},
         genesis::Genesis,
         lane::{Answers, Lane, Runner},
+        models::{self, ModelNeeded, Upcoming},
         snapshot,
         store::{list_archives, tidy_archives, BlockLog, BlockRecord},
         util::now_unix,
     },
     anyhow::{bail, Result},
     log::{error, info, warn},
-    neuron_sequencer::{lane::Conversation, sanitize_transaction, verify_signatures, Block, Rejection, Simulation, MAX_BLOCK_COMPUTE_UNITS},
+    neuron_sequencer::{added::ModelRecord, lane::{Conversation, Named}, sanitize_transaction, verify_signatures, Block, Rejection, Simulation, MAX_BLOCK_COMPUTE_UNITS},
     solana_clock::Slot,
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_hash::Hash,
@@ -237,11 +238,16 @@ pub struct Node {
     last_snapshot: Mutex<Slot>,
     /// Archives are being compressed or old files pruned (one pass at a time).
     maintaining: Arc<AtomicBool>,
+    disagreed: AtomicBool,
     /// The model lane's requests and engine, on a chain with the lane that this node makes
     /// blocks for.
     lane: Option<Arc<Lane>>,
     /// The lane's engine, on a chain with the lane (a follower's too).
     runner: Option<Arc<Runner>>,
+    /// The models announced on the chain and not live yet, on a chain with the lane.
+    upcoming: Option<Arc<Upcoming>>,
+    /// Held while a piece of a model's file that was sent here is written (`crate::upload`).
+    pub(crate) uploads: tokio::sync::Mutex<()>,
     pub options: NodeOptions,
 }
 
@@ -249,6 +255,9 @@ impl Drop for Node {
     fn drop(&mut self) {
         if let Some(lane) = &self.lane {
             lane.stop();
+        }
+        if let Some(upcoming) = &self.upcoming {
+            upcoming.stop();
         }
     }
 }
@@ -270,19 +279,13 @@ impl Node {
             _ => {}
         }
 
-        if options.upgrades.model_lane && genesis.upgrades.model_lane.is_none() {
-            bail!(
-                "this chain was created without the model lane, and only a new chain can have it: its rules and prices \
-                 are part of the genesis state. Start a new data dir with [upgrades] model_lane = true, or take it out \
-                 of the config to carry this chain on"
-            );
-        }
         // One engine for replaying recorded answers and for writing new ones.
-        let runner = match genesis.upgrades.model_lane {
+        let mut runner = match genesis.upgrades.model_lane {
             Some(_) => Some(Arc::new(Runner::new(&genesis, &data_dir, options.lane)?)),
             None => None,
         };
-        let answers = runner.as_ref().map(|r| if options.lane.trust_answers { Answers::Trust } else { Answers::Run(r.clone()) });
+        let answers_by = |r: &Arc<Runner>| if options.lane.trust_answers { Answers::Trust } else { Answers::Run(r.clone()) };
+        let answers = runner.as_ref().map(answers_by);
         if options.lane.trust_answers && runner.is_some() {
             warn!("lane: recorded answers are applied without being run again (trust_answers): this node can't tell a wrong answer");
         }
@@ -347,19 +350,45 @@ impl Node {
             ),
             None => {}
         }
-        if chain.genesis.upgrades.model_lane.is_some() {
-            info!("model lane: part of this chain from genesis");
+        match chain.genesis.upgrades.model_lane {
+            Some(0) => info!("model lane: part of this chain from genesis"),
+            Some(slot) if slot <= chain.slot() => info!("model lane: part of this chain from slot {slot}"),
+            Some(slot) => info!("model lane: starts at slot {slot}, {} blocks from now", slot - chain.slot()),
+            None if options.upgrades.model_lane => {
+                let config = genesis_config.cloned().unwrap_or_default();
+                let slot = chain.start_model_lane(&data_dir, options.upgrades.model_lane_from, &config)?;
+                let r = Arc::new(Runner::new(&chain.genesis, &data_dir, options.lane)?);
+                chain.set_answers(answers_by(&r));
+                runner = Some(r);
+                warn!(
+                    "the model lane starts with the block at slot {slot}, {} blocks from now. That is now recorded in {} \
+                     and is part of this chain for good: an older neuron-node will refuse this data dir, and a node \
+                     that follows this one has to take the change on before that slot (neuron-node follow --accept-upgrades)",
+                    slot - chain.slot(),
+                    Genesis::path(&data_dir).display()
+                );
+            }
+            None => {}
+        }
+        if let (Some(asked), Some(slot)) = (options.upgrades.model_lane_from, chain.genesis.upgrades.model_lane) {
+            if asked != slot {
+                warn!("[upgrades] model_lane_from = {asked} changes nothing: the chain has recorded slot {slot}");
+            }
         }
         // A node that makes blocks runs the requests waiting on the chain; a follower takes
         // answers from the blocks it follows.
         let lane = match (&runner, &chain.genesis.lane) {
             (Some(runner), Some(record)) if !options.follows => {
-                let lane = Lane::new(runner.clone(), record.rules());
+                let lane = Lane::new(runner.clone(), record.rules()?);
                 lane.scan(&chain.rollup);
                 lane.spawn();
                 Some(lane)
             }
             _ => None,
+        };
+        let upcoming = match chain.expects_lane() {
+            true => Some(Upcoming::start(&data_dir, &chain.rollup)?),
+            false => None,
         };
         let tip = Tip { slot: chain.slot(), blockhash: chain.tip().blockhash, state_root: chain.tip().state_root };
         let (events, _) = broadcast::channel(1024);
@@ -375,8 +404,11 @@ impl Node {
             ws_connections: AtomicUsize::new(0),
             last_snapshot: Mutex::new(last_snapshot),
             maintaining: Arc::new(AtomicBool::new(false)),
+            disagreed: AtomicBool::new(false),
             lane,
             runner,
+            upcoming,
+            uploads: tokio::sync::Mutex::new(()),
             options,
         })
         .inspect(|node| node.spawn_maintenance())
@@ -396,7 +428,7 @@ impl Node {
         let snapshot = {
             let chain = self.chain();
             let slot = chain.slot();
-            if slot == 0 || slot <= *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) {
+            if self.disagreed() || slot == 0 || slot <= *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) {
                 return Ok(None);
             }
             chain.snapshot()
@@ -418,6 +450,12 @@ impl Node {
         );
         self.spawn_maintenance();
         Ok(Some(slot))
+    }
+
+    /// A block didn't re-execute to its record (`apply`): the chain in memory isn't the chain.
+    /// Set before the chain is unlocked, so read it with the chain locked.
+    pub fn disagreed(&self) -> bool {
+        self.disagreed.load(Ordering::Acquire)
     }
 
     /// Wait for a background storage pass (compressing, pruning) to finish.
@@ -461,6 +499,11 @@ impl Node {
     /// The model lane's engine, on a chain with the lane.
     pub fn lane_runner(&self) -> Option<&Arc<Runner>> {
         self.runner.as_ref()
+    }
+
+    /// The models announced on the chain and not live yet, on a chain with the lane.
+    pub fn upcoming(&self) -> Option<&Arc<Upcoming>> {
+        self.upcoming.as_ref()
     }
 
     pub fn chain(&self) -> RwLockReadGuard<'_, Chain> {
@@ -599,22 +642,25 @@ impl Node {
             self.commit(chain, &block, &record);
             return block;
         };
-        let work = lane.take_work(chain.slot() + 1);
-        let (block, record, refused) = chain.produce_with_lane(txs, unix_timestamp, work);
-        // The conversations the block's transactions wrote: an Ask (made directly or by a
-        // program) needs its conversation writable.
-        let mut keys = Vec::new();
-        for outcome in block.transactions.iter().filter(|o| o.processed && o.status.is_ok()) {
-            if let Some(t) = chain.get_transaction(&outcome.signature) {
-                let (h, n) = (&t.tx.message.header, t.tx.message.account_keys.len());
-                let signers = h.num_required_signatures as usize;
-                let writable = |i: usize| match i < signers {
-                    true => i < signers.saturating_sub(h.num_readonly_signed_accounts as usize),
-                    false => i < n.saturating_sub(h.num_readonly_unsigned_accounts as usize),
-                };
-                keys.extend(t.tx.message.account_keys.iter().enumerate().filter(|(i, _)| writable(*i)).map(|(_, k)| *k));
+        let slot = chain.slot() + 1;
+        let mut work = lane.take_work(slot);
+        if let Some(upcoming) = &self.upcoming {
+            for prepared in upcoming.take_ready() {
+                chain.rollup.provide_model(prepared);
+            }
+            if chain.rollup.model_lane_active_at(slot) {
+                work.added = upcoming.due(slot);
             }
         }
+        let (block, record, refused) = chain.produce_with_lane(txs, unix_timestamp, work);
+        for r in &refused {
+            if let (Named::Model(model), Some(upcoming)) = (&r.what, &self.upcoming) {
+                upcoming.refused(model);
+                chain.rollup.drop_model(model);
+            }
+        }
+        let keys = written_keys(&chain, &block);
+        self.note_models(&mut chain, &block, &keys);
         let rollup = &chain.rollup;
         lane.after_block(&block, keys, &refused, |key| rollup.get_account(key).as_ref().and_then(Conversation::of));
         self.commit(chain, &block, &record);
@@ -626,13 +672,50 @@ impl Node {
     /// What goes into the log is this node's own record of the block.
     ///
     /// After a mismatch the chain in memory has run the block its own way: nothing of it is
-    /// persisted, and the caller stops the node (a restart is back at the last block that
-    /// agreed).
+    /// persisted or given to a node that follows this one, and the caller stops the node (a
+    /// restart is back at the last block that agreed).
     pub fn apply(&self, record: &BlockRecord) -> Result<Block, Mismatch> {
         let mut chain = self.chain.write().unwrap();
-        let (block, own) = chain.replay_recorded(record)?;
+        let (block, own) = chain.replay_recorded(record).inspect_err(|_| self.disagreed.store(true, Ordering::Release))?;
+        if self.upcoming.is_some() {
+            let keys = written_keys(&chain, &block);
+            self.note_models(&mut chain, &block, &keys);
+        }
         self.commit(chain, &block, &own);
         Ok(block)
+    }
+
+    /// Before `apply`: hold the files of the models `record`'s block adds. They are read and
+    /// hashed here if that wasn't done while they were announced. An error says which file isn't
+    /// in the data dir.
+    pub fn hold_models(&self, record: &BlockRecord) -> Result<(), ModelNeeded> {
+        if record.added.is_empty() {
+            return Ok(());
+        }
+        let needed = self.chain().models_needed(record);
+        for file in needed {
+            let prepared = match &self.upcoming {
+                Some(upcoming) => upcoming.get(&file),
+                None => models::prepare(self.data_dir(), &file),
+            };
+            let prepared = prepared.map_err(|why| ModelNeeded { slot: record.slot, file, path: models::path(self.data_dir(), &file.model), why })?;
+            self.chain.write().unwrap().rollup.provide_model(prepared);
+        }
+        Ok(())
+    }
+
+    /// After a block: the models it added, and those its transactions announced or took back.
+    fn note_models(&self, chain: &mut Chain, block: &Block, keys: &[Pubkey]) {
+        let Some(upcoming) = &self.upcoming else { return };
+        for model in &block.lane.added {
+            info!("model {model} is live from slot {}: every byte of it is in the chain's state", block.slot);
+        }
+        for key in keys.iter().chain(&block.lane.added) {
+            let record = chain.rollup.get_account(key).as_ref().and_then(ModelRecord::of);
+            if upcoming.note(*key, record) && record.is_none() {
+                chain.rollup.drop_model(key);
+            }
+        }
     }
 
     /// Persist a block the chain has just run, then publish it.
@@ -765,6 +848,24 @@ impl Node {
             })
             .expect("spawn block loop")
     }
+}
+
+/// The accounts the block's transactions wrote: an Ask (made directly or by a program) needs its
+/// conversation writable, and an announcement its model's record.
+fn written_keys(chain: &Chain, block: &Block) -> Vec<Pubkey> {
+    let mut keys = Vec::new();
+    for outcome in block.transactions.iter().filter(|o| o.processed && o.status.is_ok()) {
+        if let Some(t) = chain.get_transaction(&outcome.signature) {
+            let (h, n) = (&t.tx.message.header, t.tx.message.account_keys.len());
+            let signers = h.num_required_signatures as usize;
+            let writable = |i: usize| match i < signers {
+                true => i < signers.saturating_sub(h.num_readonly_signed_accounts as usize),
+                false => i < n.saturating_sub(h.num_readonly_unsigned_accounts as usize),
+            };
+            keys.extend(t.tx.message.account_keys.iter().enumerate().filter(|(i, _)| writable(*i)).map(|(_, k)| *k));
+        }
+    }
+    keys
 }
 
 /// One pass of storage upkeep (see `Node::spawn_maintenance`).

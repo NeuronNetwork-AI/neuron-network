@@ -95,6 +95,7 @@ fn follow_options(from: String, dir: &Path) -> FollowOptions {
         solana: None,
         report: None,
         max_download_bytes: 64 << 20,
+        accept_upgrades: false,
         storage: storage(),
         tx_history_slots: Some(50),
         rpc: RpcOptions::default(),

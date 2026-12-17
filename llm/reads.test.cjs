@@ -205,3 +205,10 @@ test("the explorer still asks for what is read ahead of it", () => {
     '[sess, { encoding: "base64", dataSlice: { offset: 32 + align8(96 + cfg.dim * 4), length: n * 2 } }]',
   ]) assert.ok(page.includes(asks), `the explorer no longer asks ${asks}: change OVERVIEW in llm/reads.cjs with it`);
 });
+
+test("an account's largest number goes out as the node gave it", async () => {
+  const told = '{"data":["","base64"],"rentEpoch":18446744073709551615,"space":0}';
+  const reads = new Reads({ ask: async (calls) => calls.map((c) => ({ id: c.id, result: JSON.parse(told) })), node: () => 1, info: () => ({ model: MODEL }) });
+  const [{ json }] = await reads.answer([["getAccountInfo", ["somebody"]]]);
+  assert.equal(json, told);
+});

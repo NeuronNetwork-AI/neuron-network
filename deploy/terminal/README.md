@@ -18,7 +18,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - `/feed/share/<wallet>/<n>` is the link a reader shares about their character's visit, and `/feed/card/<wallet>/<n>.png` the picture it shows. Both where readers' characters are switched on (see below).
 - `/feed/operators` takes operators' signed reports and is the log of them, `/feed/operators/list` is the list made from it, and `/sync` gives an operator the chain's files and blocks, where that's switched on (see below).
 - `site/story` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
-- `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
+- `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". On a chain with the model lane one kind of transaction passes: a model's announcement, or its taking back, signed by the key that adds models (see "Adding a model" below). Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
 - The explorer's overview is read ahead of its readers. The node answers only between two Steps of the model, so every read a visitor makes can wait a second or more, and the overview makes about 130. `llm/reads.cjs` reads them every 2 s and answers visitors from memory. Blocks, transactions and the locked model are kept for as long as they fit in 24 MB (the least used go first). The rest of the overview is replaced by each new round and dropped after 10 s without one, and any other answer is kept for a second. Two visitors asking the same thing at once share one read. An answer from memory counts as a fifth of a call against the allowance above. Errors are never kept, and everything is forgotten when the node restarts. If the exact calls in `site/explorer/explorer.js` change, change `OVERVIEW` in `llm/reads.cjs` with them; a test compares the two.
 - `/rpc/info` names the chain (`genesis`: its blockhash, state root and time, what registering it on Solana needs), the program, the model and its parts, the story session and its cache parts, the turn being written (`now`), plus the latest lines with the blocks that wrote them, how many lines are on this chain (`turnsOnChain`, and `linesOnChain` per character), the length and fingerprint of the record of the story (`record`), the counts and fingerprint of the log of readers' picks (`picks`, or null where they're off), and how many operators have reported with the fingerprint of their log (`operators`, or null where they're off).
 
@@ -528,14 +528,55 @@ gives it is when it was posted.
 
 ## The model lane
 
-Not on the service. `MODEL_LANE=1` (or `--lane`) starts the chat model's chain with the model lane,
-and the story and readers' terminals become lane conversations (`llm/lane.cjs`;
-[llm/README.md](../../llm/README.md#agent-terminal)). Only a new chain can have it, so on a kept
-chain it starts a new one, and the story starts a new chapter on it; with `SETTLEMENT_RPC_URL`
-set it refuses instead, since a new chain needs registering on Solana. The node then needs the
-memory to hold the model twice over (its accounts and the engine's copy), and the engine's work
-is part of every block. What happens to the live story is decision 3 in
+Not on the service. **Don't set `MODEL_LANE` there to try it out: it can't be undone.** With
+`MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on from its next block, and
+has it for good: same genesis, same registration on Solana, all its history. The story and readers'
+terminals become lane conversations (`llm/lane.cjs`;
+[llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
+later, the story goes back to the one-step path on the same chain.
+
+Before that day:
+
+- Set `LANE_AUTHORITY` to the address of the key that will add models. It is read only when the lane
+  starts, and without it no model can ever be added. Keep the key itself off the service.
+- Decide `LANE_MAX_POSITIONS`, read only then too: how many words, read plus written, one block's
+  answers may hold. No model with a longer context than this can ever be added. Unset it is 4,096,
+  room for the story's model twice over. The longest context a later model should have is the least to
+  set here (32,768 for one that holds 32,768 words). A higher number also lets one block hold more
+  work, which every operator runs again. The service refuses to start with anything but a whole number
+  up to 1,048,576.
+- Operators need a neuron-node from 2026-12-17 or later, started with `--accept-upgrades`. An older
+  one stops at the first block with the lane and reports that it differs.
+- A neuron-node from before can't open the data dir afterwards, so going back to an older deploy
+  needs a backup of the volume from before the change.
+
+The node then needs the memory to hold the model twice over (its accounts and the engine's copy),
+and the engine's work is part of every block. What happens to the live story is decision 3 in
 [docs/model-lane.md](../../docs/model-lane.md), and where such a node runs is decision 4.
+
+At each start the log says what the chain's rules are (`model lane: since block …`), and that
+`LANE_AUTHORITY` or `LANE_MAX_POSITIONS` does nothing when the chain has other ones already.
+
+### Adding a model
+
+From the computer that holds the key `LANE_AUTHORITY` names, with a neuron-node built there. Nothing
+is run on the service and the key never goes there.
+
+```bash
+neuron-node model announce model.nllm --from-slot S --authority key.json --rpc https://neuronnetwork.dev/rpc
+neuron-node model upload model.nllm --authority key.json --to https://neuronnetwork.dev
+```
+
+- `announce` goes through `/rpc`. The driver passes a transaction on only if that key alone signed it
+  and it does nothing but announce a model or take an announcement back (`llm/models.cjs`). Handing
+  the key's right to another key isn't passed on.
+- The story's payer keeps the key in SOL for this: 1 SOL whenever it holds under 0.1 at a start.
+- `upload` goes through `/sync/upload/<address>`, with or without `OPERATORS`. The node checks the
+  key's signature on each piece before it reads it. A piece counts as five calls against the `/rpc`
+  allowance. Run the command again if it is cut off: it goes on from there.
+- The volume needs room for the file and 2 GiB more. The node refuses it otherwise and says how much
+  there is. The model then stays in the node's memory, like the story's.
+- Leave operators time between the announcement and slot S: their nodes download the file before it.
 
 ## Operators
 

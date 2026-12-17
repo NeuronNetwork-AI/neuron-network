@@ -20,16 +20,23 @@
 //!   with the engine, unless the node takes them as recorded (`--trust-answers`, for a node
 //!   without the hardware). Its reports say which: from what block it has run every answer
 //!   again, or that it hasn't.
+//! - **Rule changes.** A chain can take on a rule change from a set slot (post-quantum keys, the
+//!   model lane). This node reads the followed node's genesis file now and then, says so when
+//!   there is one, and stops before the first block under it, rather than run that block by the
+//!   old rules. With `--accept-upgrades` it takes the change on and carries on.
+//! - **New models.** When the chain announces one, its file is fetched from the followed node
+//!   ahead of the block that adds it, and checked against the hash the chain has for it.
 
 use {
     crate::{
         chain::Chain,
         config::{SettlementConfig, StorageConfig},
-        genesis::{sync_dir, Genesis, GENESIS_FILE},
+        genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
+        models::{self, ModelFile, ModelNeeded, NotReady},
         node::{Node, NodeOptions, RpcOptions},
         settlement::{RollupState, Settlement},
         snapshot::{self, Snapshot},
-        store::{blocks_path, list_archives, BlockRecord},
+        store::{self, blocks_path, list_archives, BlockRecord},
         sync::{self, genesis_files, Info},
         util::{b64, now_unix, read_keypair, unb64},
     },
@@ -40,9 +47,10 @@ use {
     solana_clock::Slot,
     solana_hash::Hash,
     solana_keypair::Keypair,
+    solana_pubkey::Pubkey,
     solana_signer::Signer,
     std::{
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         future::Future,
         path::{Path, PathBuf},
         sync::{
@@ -62,6 +70,12 @@ pub const REPORT_HEADING: &str = "Neuron Network: an operator's report";
 const TIP_WAIT: Duration = Duration::from_secs(5);
 const SOLANA_EVERY: Duration = Duration::from_secs(60);
 const SAY_EVERY: Duration = Duration::from_secs(30);
+/// How often the followed node is asked whether the chain has taken on a rule change.
+const RULES_EVERY: Duration = Duration::from_secs(60);
+/// How often the files of announced models are looked for, and how long one that the followed
+/// node didn't give is left before it is asked for again.
+const MODELS_EVERY: Duration = Duration::from_secs(1);
+const MODELS_RETRY: Duration = Duration::from_secs(30);
 /// The most of an answer this node holds in memory, counted after any gzip is undone: past it the
 /// answer is refused, so the node it follows (or anything on the way) can't make it run out of
 /// memory. `/sync` is a few hundred bytes and the genesis file a few KB; a batch of blocks is
@@ -86,8 +100,11 @@ pub struct FollowOptions {
     pub solana: Option<SolanaOptions>,
     /// Send signed reports (`None`: don't).
     pub report: Option<ReportOptions>,
-    /// The most a new data dir may download: genesis files and the first snapshot.
+    /// The most a new data dir may download (genesis files, the first snapshot and the files of
+    /// models added since genesis), and the most the file of one model added later may be.
     pub max_download_bytes: u64,
+    /// Take on the rule changes the followed chain has scheduled.
+    pub accept_upgrades: bool,
     pub storage: StorageConfig,
     pub tx_history_slots: Option<u64>,
     /// How the model lane's answers are checked, on a chain that has it: run again with the
@@ -142,11 +159,50 @@ pub enum FollowError {
          away too long to catch up block by block. Start again in a new data dir"
     )]
     TooFarBehind { tip: Slot, from: Slot },
+    /// The next block is under a rule this copy doesn't have: it can't tell whether it is right.
+    #[error("{0}")]
+    NewRules(RuleChange),
     /// Something that may pass: the network, a busy node.
     #[error("{0:#}")]
     Source(anyhow::Error),
     #[error("{0:#}")]
     Fatal(anyhow::Error),
+}
+
+/// A rule change the followed chain has and this copy doesn't.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the followed chain has {what} from slot {slot}, and this copy doesn't know of it: it can check blocks up to the one \
+     before. Update neuron-node if it is older than the followed one, and start again with --accept-upgrades"
+)]
+pub struct RuleChange {
+    pub what: String,
+    pub slot: Slot,
+}
+
+impl RuleChange {
+    /// The first that `theirs` has and `mine` doesn't, or has from another slot.
+    fn between(mine: &Upgrades, theirs: &Upgrades) -> Option<RuleChange> {
+        [
+            ("post-quantum keys", mine.post_quantum_keys, theirs.post_quantum_keys),
+            ("big models", mine.big_models, theirs.big_models),
+            ("wide models", mine.wide_models, theirs.wide_models),
+            ("the model lane", mine.model_lane, theirs.model_lane),
+        ]
+        .into_iter()
+        .filter(|(_, mine, theirs)| mine != theirs)
+        .filter_map(|(what, _, theirs)| Some(RuleChange { what: what.into(), slot: theirs? }))
+        .min_by_key(|c| c.slot)
+    }
+}
+
+/// How `Follower::run` ended, when nothing was wrong.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// Asked to stop.
+    Stopped,
+    /// The chain has a rule change this copy can take on (`accept_upgrades`): open it again.
+    TakeOn(RuleChange),
 }
 
 /// The chain id on Solana is registered for another chain than the one this node holds: it was
@@ -280,7 +336,7 @@ impl SignedReport {
     pub fn verify(&self) -> Result<Report> {
         let body = self.message.strip_prefix(REPORT_HEADING).and_then(|rest| rest.strip_prefix('\n')).context("not an operator's report")?;
         let report: Report = serde_json::from_str(body).context("not an operator's report")?;
-        let key: solana_pubkey::Pubkey = report.key.parse().map_err(|_| anyhow!("the report's key isn't one"))?;
+        let key: Pubkey = report.key.parse().map_err(|_| anyhow!("the report's key isn't one"))?;
         let signature = unb64(&self.signature).ok().and_then(|bytes| solana_signature::Signature::try_from(bytes.as_slice()).ok());
         let signature = signature.context("the signature isn't one")?;
         if !signature.verify(key.as_ref(), self.message.as_bytes()) {
@@ -293,6 +349,7 @@ impl SignedReport {
 // ----- the node being followed -----
 
 /// The followed node's `/sync` routes.
+#[derive(Clone)]
 pub struct Source {
     base: String,
     token: Option<String>,
@@ -446,6 +503,7 @@ async fn fetch_genesis(source: &Source, info: &Info, data_dir: &Path, budget: &m
     if genesis.genesis_blockhash != info.genesis.blockhash {
         bail!("the followed node's genesis file is for {}, and it says its chain is {}", genesis.genesis_blockhash, info.genesis.blockhash);
     }
+    genesis.check("the followed node's genesis file")?;
     tokio::fs::create_dir_all(data_dir).await.with_context(|| format!("creating {}", data_dir.display()))?;
     for (file, sha256) in genesis_files(&genesis) {
         if !safe_genesis_path(file) {
@@ -486,6 +544,94 @@ fn sha256_file(path: &Path) -> Option<String> {
     Some(hex::encode(sha.finalize()))
 }
 
+/// The genesis file the followed node has now: the one it started with, and the rule changes the
+/// chain has taken on since.
+async fn their_genesis(source: &Source) -> Result<Genesis> {
+    serde_json::from_slice(&source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?).context("the followed node's genesis file doesn't read as one")
+}
+
+/// Gets the files of models added to the chain, one at a time, into their place in the data dir.
+struct ModelFiles {
+    source: Source,
+    data_dir: PathBuf,
+    /// The largest file taken.
+    max_bytes: u64,
+    one: tokio::sync::Mutex<()>,
+}
+
+impl ModelFiles {
+    /// `file` is in its place after this: it was already, or it came from the followed node.
+    /// Spends `budget`.
+    async fn get(&self, file: &ModelFile, budget: &mut u64) -> Result<()> {
+        let _one = self.one.lock().await;
+        let dest = models::path(&self.data_dir, &file.model);
+        let sha256 = hex::encode(file.sha256);
+        let have = {
+            let (dest, length) = (dest.clone(), file.length);
+            tokio::task::spawn_blocking(move || std::fs::metadata(&dest).is_ok_and(|m| m.len() == length).then(|| sha256_file(&dest)).flatten()).await?
+        };
+        if have.as_ref() == Some(&sha256) {
+            return Ok(());
+        }
+        if file.length > *budget {
+            bail!(
+                "model {} is {:.1} MB, more than this node may download: start it with a larger --max-download-mb, or put the file at {} yourself",
+                file.model,
+                file.length as f64 / 1e6,
+                dest.display()
+            );
+        }
+        tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
+        let started = Instant::now();
+        info!("getting model {} from {}: {:.1} MB", file.model, self.source.base(), file.length as f64 / 1e6);
+        // Never in place before it is checked: the node takes a file that is there as the model's.
+        let new = dest.with_extension("nllm.new");
+        let mut most = file.length;
+        let got = self.source.download(&format!("/sync/file/{}/{}.nllm", crate::genesis::MODELS_DIR, file.model), &new, &mut most).await?;
+        *budget -= file.length;
+        if got != sha256 {
+            let _ = tokio::fs::remove_file(&new).await;
+            bail!("the file of model {} from the followed node has sha256 {got}, and the chain says {sha256}", file.model);
+        }
+        tokio::fs::rename(&new, &dest).await.with_context(|| format!("moving {} into place", new.display()))?;
+        let dir = dest.parent().expect("a path in a folder").to_path_buf();
+        tokio::task::spawn_blocking(move || sync_dir(&dir)).await??;
+        info!("got model {}: {:.1} MB in {:.1?}, sha256 as the chain says", file.model, file.length as f64 / 1e6, started.elapsed());
+        Ok(())
+    }
+
+    /// Get the files of the models the chain announces, ahead of the blocks that add them, for
+    /// as long as it is polled.
+    async fn keep_getting(&self, node: &Node) {
+        let Some(upcoming) = node.upcoming() else { return std::future::pending().await };
+        let mut left: BTreeMap<Pubkey, (Instant, String)> = BTreeMap::new();
+        let mut got = BTreeSet::new();
+        loop {
+            for (file, from_slot) in upcoming.missing() {
+                // One that is here already is being prepared, or is the announced file and isn't
+                // a model this node can run, which getting it again won't change.
+                let here = got.contains(&file.model) && models::path(&self.data_dir, &file.model).exists();
+                if here || left.get(&file.model).is_some_and(|(at, _)| at.elapsed() < MODELS_RETRY) {
+                    continue;
+                }
+                match self.get(&file, &mut self.max_bytes.clone()).await {
+                    Ok(()) => {
+                        got.insert(file.model);
+                    }
+                    Err(e) => {
+                        let why = format!("{e:#}");
+                        if left.get(&file.model).is_none_or(|(_, said)| *said != why) {
+                            warn!("couldn't get model {}, which goes live from slot {from_slot}: {why}; trying again every {MODELS_RETRY:?}", file.model);
+                        }
+                        left.insert(file.model, (Instant::now(), why));
+                    }
+                }
+            }
+            tokio::time::sleep(MODELS_EVERY).await;
+        }
+    }
+}
+
 /// The data dir has no block and no snapshot of its own yet.
 fn is_new(data_dir: &Path) -> Result<bool> {
     Ok(snapshot::list(data_dir)?.is_empty() && list_archives(data_dir)?.is_empty() && std::fs::metadata(blocks_path(data_dir)).map_or(true, |m| m.len() == 0))
@@ -502,6 +648,10 @@ pub struct Follower {
     /// The newest checkpoint on Solana that matched.
     anchored: Option<Slot>,
     report: Option<ReportOptions>,
+    files: Arc<ModelFiles>,
+    accept_upgrades: bool,
+    /// The followed chain's next rule change that this copy doesn't have.
+    change: Option<RuleChange>,
     stop: Arc<AtomicBool>,
     /// Blocks re-executed since this start.
     pub applied: u64,
@@ -517,13 +667,14 @@ impl Follower {
         let info = source.info().await?;
         let data_dir = options.data_dir.clone();
         let mut budget = options.max_download_bytes;
+        let files = Arc::new(ModelFiles { source: source.clone(), data_dir: data_dir.clone(), max_bytes: options.max_download_bytes, one: Default::default() });
 
         let mut state = read_state(&data_dir)?;
         if !Genesis::path(&data_dir).exists() {
             info!("new data dir {}: getting the genesis of chain {} from {}", data_dir.display(), info.genesis.blockhash, source.base());
             fetch_genesis(&source, &info, &data_dir, &mut budget).await?;
         }
-        let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
+        let mut genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
         if genesis.genesis_blockhash != info.genesis.blockhash {
             bail!(
                 "{} holds chain {}, and {} is chain {}: follow that one from another data dir",
@@ -533,28 +684,46 @@ impl Follower {
                 info.genesis.blockhash
             );
         }
+        let theirs = their_genesis(&source).await?;
+        let mut change = RuleChange::between(&genesis.upgrades, &theirs.upgrades);
+        if let Some(c) = change.take_if(|_| options.accept_upgrades) {
+            let tip = {
+                let data_dir = data_dir.clone();
+                tokio::task::spawn_blocking(move || store::last_slot(&data_dir)).await??
+            };
+            if let Some(taken_on) = genesis.taking_on(&theirs, tip).context("taking on the followed chain's rule changes")? {
+                taken_on.replace(&data_dir).context("taking on the followed chain's rule changes")?;
+                genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
+                warn!("this copy has taken on {} from slot {}, as the followed chain has: it is recorded in {} for good", c.what, c.slot, Genesis::path(&data_dir).display());
+            }
+        }
         let mut given = None;
         if is_new(&data_dir)? {
             if let Some(newest) = info.snapshots.last() {
-                let dest = snapshot::path(&data_dir, newest.slot);
-                tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
+                // Under another name until everything that goes with it is here: a data dir with a
+                // snapshot isn't new any more, and the next start would not get the rest.
+                let incoming = snapshot::incoming(&data_dir);
+                tokio::fs::create_dir_all(incoming.parent().expect("a path in a folder")).await?;
                 let started = Instant::now();
-                source.download(&format!("/sync/snapshot/{}", newest.slot), &dest, &mut budget).await?;
+                source.download(&format!("/sync/snapshot/{}", newest.slot), &incoming, &mut budget).await?;
                 let checked = {
-                    let dest = dest.clone();
-                    tokio::task::spawn_blocking(move || Snapshot::read(&dest)).await?
+                    let incoming = incoming.clone();
+                    tokio::task::spawn_blocking(move || Snapshot::read(&incoming)).await?
                 };
-                match checked {
-                    Ok(s) if s.genesis_blockhash.to_string() == genesis.genesis_blockhash && s.slot() == newest.slot => {}
+                let models = match checked {
+                    Ok(s) if s.genesis_blockhash.to_string() == genesis.genesis_blockhash && s.slot() == newest.slot => s.models,
                     other => {
-                        let _ = tokio::fs::remove_file(&dest).await;
+                        let _ = tokio::fs::remove_file(&incoming).await;
                         match other {
                             Ok(_) => bail!("the snapshot from the followed node is of another chain or slot than it said"),
                             Err(e) => return Err(e.context("the snapshot from the followed node")),
                         }
                     }
-                }
+                };
                 info!("got the snapshot at slot {}: {:.1} MB in {:.1?}", newest.slot, newest.bytes as f64 / 1e6, started.elapsed());
+                for file in &models {
+                    files.get(file, &mut budget).await?;
+                }
                 given = Some(newest.slot);
             }
             // A new copy: it has re-executed nothing before where it starts.
@@ -562,6 +731,12 @@ impl Follower {
             let answers_from = (genesis.lane.is_some() && !options.lane.trust_answers).then_some(from);
             state = Some(FollowerState { since: now_unix(), from, answers_from });
             write_state(&data_dir, state.as_ref().expect("just set"))?;
+            if let Some(slot) = given {
+                let dest = snapshot::path(&data_dir, slot);
+                tokio::fs::rename(snapshot::incoming(&data_dir), &dest).await.with_context(|| format!("moving {} into place", dest.display()))?;
+                let dir = dest.parent().expect("a path in a folder").to_path_buf();
+                tokio::task::spawn_blocking(move || sync_dir(&dir)).await??;
+            }
         }
         let mut state = match state {
             Some(state) => state,
@@ -593,7 +768,7 @@ impl Follower {
         }
         // Whether the answers are run again can change from one start to the next: what this
         // data dir can say of them is kept with it.
-        let answers_from = match (node.chain().has_lane(), node.chain().checks_answers()) {
+        let answers_from = match (node.chain().expects_lane(), node.chain().checks_answers()) {
             (false, _) => None,
             (true, false) => None,
             (true, true) => Some(state.answers_from.unwrap_or_else(|| node.chain().slot())),
@@ -629,13 +804,16 @@ impl Follower {
             solana,
             anchored: None,
             report: options.report.clone(),
+            files,
+            accept_upgrades: options.accept_upgrades,
+            change,
             stop: Arc::new(AtomicBool::new(false)),
             applied: 0,
             source_tip,
         })
     }
 
-    pub fn key(&self) -> solana_pubkey::Pubkey {
+    pub fn key(&self) -> Pubkey {
         self.key.pubkey()
     }
 
@@ -665,35 +843,73 @@ impl Follower {
 
     /// Re-execute `records` in order. Once it has begun a block it finishes it: asked to
     /// stop, it stops between two blocks.
-    async fn apply(&mut self, records: Vec<BlockRecord>) -> Result<Step, FollowError> {
+    async fn apply(&mut self, mut records: Vec<BlockRecord>) -> Result<Step, FollowError> {
         if records.is_empty() {
             return Ok(Step::AtTip);
         }
-        let (node, stop) = (self.node.clone(), self.stop.clone());
-        let applied = tokio::task::spawn_blocking(move || {
-            let mut done = 0usize;
-            for record in &records {
-                if stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                node.apply(record).map_err(|m| Disagreement { slot: m.slot, details: m.details })?;
-                done += 1;
+        if let Some(change) = &self.change {
+            records.retain(|r| r.slot < change.slot);
+            if records.is_empty() {
+                return Err(FollowError::NewRules(change.clone()));
             }
-            Ok::<_, Disagreement>((done, done == records.len()))
-        })
-        .await
-        .map_err(|e| FollowError::Fatal(anyhow!("re-executing a block panicked: {e}")))?;
-        match applied {
-            Ok((blocks, finished)) => {
-                self.applied += blocks as u64;
-                if finished {
-                    Ok(Step::Applied { blocks, tip: self.node.chain().slot(), source_tip: self.source_tip })
-                } else {
-                    Ok(Step::Stopped)
-                }
-            }
-            Err(disagreement) => Err(FollowError::Disagrees(disagreement)),
         }
+        let mut blocks = 0;
+        let mut got: Option<Pubkey> = None;
+        loop {
+            let (node, stop) = (self.node.clone(), self.stop.clone());
+            let (rest, ran) = tokio::task::spawn_blocking(move || {
+                let mut done = 0;
+                let ran = run_blocks(&node, &records, &stop, &mut done);
+                records.drain(..done);
+                (records, ran.map(|()| done).map_err(|e| (done, e)))
+            })
+            .await
+            .map_err(|e| FollowError::Fatal(anyhow!("re-executing a block panicked: {e}")))?;
+            records = rest;
+            let done = match &ran {
+                Ok(done) | Err((done, _)) => *done,
+            };
+            blocks += done;
+            self.applied += done as u64;
+            match ran {
+                Ok(_) if records.is_empty() => return Ok(Step::Applied { blocks, tip: self.node.chain().slot(), source_tip: self.source_tip }),
+                Ok(_) => return Ok(Step::Stopped),
+                Err((_, NotRun::Disagrees(d))) => return Err(FollowError::Disagrees(d)),
+                // Its file wasn't here in time. What it must be is in this copy's own state, so
+                // it may come from the followed node like any other.
+                Err((_, NotRun::Needs(needed))) => {
+                    let model = needed.file.model;
+                    if got == Some(model) {
+                        // The file is the one the chain says, and it still isn't held: getting it
+                        // again would change nothing.
+                        return Err(match &needed.why {
+                            NotReady::NotThis(why) => FollowError::Fatal(anyhow!(
+                                "block {} adds model {model}, which this neuron-node can't run ({why}): update neuron-node and start again",
+                                needed.slot
+                            )),
+                            NotReady::NotNow(_) => FollowError::Source(anyhow!("{needed}")),
+                        });
+                    }
+                    warn!("{needed}. Getting it from the followed node");
+                    let fetched = self.files.get(&needed.file, &mut self.files.max_bytes.clone()).await;
+                    fetched.with_context(|| format!("block {} can't be run without model {model}", needed.slot)).map_err(FollowError::Source)?;
+                    got = Some(model);
+                }
+            }
+        }
+    }
+
+    /// Ask the followed node whether the chain has a rule change this copy doesn't have.
+    async fn look_for_changes(&mut self) -> Result<()> {
+        let theirs = their_genesis(&self.source).await?;
+        let change = RuleChange::between(&self.node.chain().genesis.upgrades, &theirs.upgrades);
+        if change != self.change {
+            if let (Some(c), false) = (&change, self.accept_upgrades) {
+                warn!("{c}");
+            }
+            self.change = change;
+        }
+        Ok(())
     }
 
     /// Read the chain's newest checkpoint from Solana and compare it with this node's block.
@@ -765,8 +981,23 @@ impl Follower {
     }
 
     /// Follow until `shutdown` resolves, a block disagrees, or the followed node can no
-    /// longer give the next block. Saves a snapshot on the way out.
-    pub async fn run(mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<()> {
+    /// longer give the next block. Saves a snapshot on the way out. After `Ended::TakeOn` the
+    /// data dir can be opened again, but whatever else holds this `node` (a server) has to let
+    /// go of it: the chain in its memory may have run a block by the old rules.
+    pub async fn run(mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<Ended> {
+        let (files, node) = (self.files.clone(), self.node.clone());
+        let ended = tokio::select! {
+            ended = self.follow(shutdown) => ended,
+            _ = files.keep_getting(&node) => unreachable!("it doesn't end"),
+        };
+        if matches!(ended, Ok(Ended::TakeOn(_))) {
+            // The data dir is about to be opened again: nothing may still be at work in it.
+            tokio::task::spawn_blocking(move || node.wait_for_upkeep()).await?;
+        }
+        ended
+    }
+
+    async fn follow(&mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<Ended> {
         let stop = self.stop.clone();
         let (stopping, mut stopped) = tokio::sync::watch::channel(false);
         tokio::spawn(async move {
@@ -782,7 +1013,7 @@ impl Follower {
             self.node.chain().slot(),
             self.source_tip,
             self.state.from + 1,
-            match (self.node.chain().has_lane(), self.state.answers_from) {
+            match (self.node.chain().expects_lane(), self.state.answers_from) {
                 (false, _) => String::new(),
                 (true, Some(from)) => format!(", and every answer from slot {} run again", from + 1),
                 (true, None) => ". Answers are taken as recorded, NOT run again (--trust-answers), and the reports say so".to_string(),
@@ -794,22 +1025,29 @@ impl Follower {
         let mut reported: Option<Instant> = None;
         let mut failing: Option<String> = None;
         let mut backoff = Duration::from_secs(1);
+        if let Some(change) = &self.change {
+            warn!("{change}");
+        }
+        let mut rules_read = Instant::now();
         let outcome = loop {
             if self.stop.load(Ordering::Relaxed) {
-                break Ok(());
+                break Ok(Ended::Stopped);
+            }
+            if let Some(change) = self.change.as_ref().filter(|_| self.accept_upgrades) {
+                break Ok(Ended::TakeOn(change.clone()));
             }
             // Waiting for the next block ends at once when asked to stop; a block being
             // re-executed is finished first.
             let fetched = tokio::select! {
                 fetched = self.fetch(TIP_WAIT) => fetched,
-                _ = stopped.wait_for(|stop| *stop) => break Ok(()),
+                _ = stopped.wait_for(|stop| *stop) => break Ok(Ended::Stopped),
             };
             let stepped = match fetched {
                 Ok(records) => self.apply(records).await,
                 Err(e) => Err(e),
             };
             match stepped {
-                Ok(Step::Stopped) => break Ok(()),
+                Ok(Step::Stopped) => break Ok(Ended::Stopped),
                 Ok(_) => {
                     if failing.take().is_some() {
                         info!("{} is answering again", self.source.base());
@@ -827,14 +1065,29 @@ impl Follower {
                     continue;
                 }
                 Err(FollowError::Disagrees(d)) => {
-                    let hint = self.genesis_changed().await;
+                    // A rule change that came too fast to be heard of: the block was run under
+                    // the old rules, which says nothing about it.
+                    if self.look_for_changes().await.is_ok() {
+                        if let Some(change) = self.change.clone().filter(|c| c.slot <= d.slot) {
+                            break match self.accept_upgrades {
+                                // The block it ran its own way is in memory only.
+                                true => return Ok(Ended::TakeOn(change)),
+                                false => Err(anyhow!("{change}. (Run under the old rules, {d})")),
+                            };
+                        }
+                    }
                     let report = self.report(Some(&d));
                     if let Err(e) = self.send_report(&report).await {
                         warn!("couldn't send the report of it: {e:#}");
                     }
-                    break Err(anyhow!("{d}{}", hint.map_or(String::new(), |h| format!(". {h}"))));
+                    break Err(anyhow!("{d}"));
                 }
                 Err(e) => break Err(anyhow!("{e}")),
+            }
+            if rules_read.elapsed() >= RULES_EVERY {
+                rules_read = Instant::now();
+                // The followed node not answering is said where its blocks are asked for.
+                let _ = self.look_for_changes().await;
             }
             let tip = self.node.chain().slot();
             let caught_up = tip >= self.source_tip;
@@ -912,18 +1165,25 @@ impl Follower {
         let run = chain.answers_run();
         format!(" with {} answers ({} positions) run again", run.answers, run.positions)
     }
+}
 
-    /// After a disagreement: whether the followed chain has taken on a rule change this data
-    /// dir's genesis file doesn't have, which is what the block would then differ by.
-    async fn genesis_changed(&self) -> Option<String> {
-        let text = self.source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await.ok()?;
-        let theirs: Genesis = serde_json::from_slice(&text).ok()?;
-        (theirs.upgrades != self.node.chain().genesis.upgrades).then(|| {
-            "The followed chain has taken on a rule change since this copy got its genesis file, so this copy runs the \
-             block under the old rules: start again in a new data dir"
-                .to_string()
-        })
+/// Why a block wasn't run through.
+enum NotRun {
+    Disagrees(Disagreement),
+    Needs(ModelNeeded),
+}
+
+/// Re-execute `records` in order, counting them in `done`, until one can't be or `stop`.
+fn run_blocks(node: &Node, records: &[BlockRecord], stop: &AtomicBool, done: &mut usize) -> Result<(), NotRun> {
+    for record in records {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        node.hold_models(record).map_err(NotRun::Needs)?;
+        node.apply(record).map_err(|m| NotRun::Disagrees(Disagreement { slot: m.slot, details: m.details }))?;
+        *done += 1;
     }
+    Ok(())
 }
 
 fn read_state(data_dir: &Path) -> Result<Option<FollowerState>> {

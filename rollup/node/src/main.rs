@@ -10,19 +10,30 @@ use {
         chain::ProofSnapshotOptions,
         chain::{replay_data_dir_checking, replay_data_dir_from_checking},
         config::{Config, LaneConfig, StorageConfig},
-        follow::{FollowOptions, Follower, ReportOptions, SolanaOptions},
+        follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
         lane::{Answers, Runner},
+        models,
         server::{self, Listeners},
         settlement::{self, rollup_pda, Settlement},
         snapshot::{self, Snapshot},
         store,
+        upload,
         node::{RpcOptions, SettlementInfo},
-        util::read_keypair,
+        util::{read_keypair, Redactor},
         Mismatch, Node, NodeOptions,
     },
+    neuron_sequencer::{
+        added::{Announcement, Inspected},
+        lane::{instruction, rules_address, Rules},
+    },
     solana_hash::Hash,
+    solana_instruction::Instruction,
+    solana_pubkey::Pubkey,
+    solana_rpc_client::nonblocking::rpc_client::RpcClient,
+    solana_rpc_client_api::client_error::Error as ClientError,
     solana_signer::Signer,
+    solana_transaction::Transaction,
     std::{
         net::SocketAddr,
         path::PathBuf,
@@ -78,6 +89,69 @@ enum Command {
         #[arg(long, requires = "genesis_blockhash")]
         genesis_state_root: Option<String>,
     },
+    /// Add a model to a running chain with the model lane: look at its file, put it in its
+    /// place, announce it.
+    #[command(subcommand)]
+    Model(ModelCommand),
+}
+
+#[derive(Subcommand)]
+enum ModelCommand {
+    /// What a model file is: its address on the chain, hash, size and shape.
+    Show {
+        file: PathBuf,
+    },
+    /// Put a model file where a node with this data dir looks for it. The node may be running.
+    Place {
+        file: PathBuf,
+        #[arg(long)]
+        data_dir: PathBuf,
+    },
+    /// Announce a model: from the given slot it goes live in the first block of a node that has
+    /// its file. Signed by the lane's authority key, which pays the fee.
+    Announce {
+        file: PathBuf,
+        /// Lamports for each word a conversation with it reads.
+        #[arg(long, default_value_t = neuron_node::config::DEFAULT_READ_PRICE)]
+        read_price: u64,
+        /// Lamports for each word it writes.
+        #[arg(long, default_value_t = neuron_node::config::DEFAULT_WRITE_PRICE)]
+        write_price: u64,
+        /// The slot it may go live from. Leave those who follow the chain time to get the file.
+        #[arg(long)]
+        from_slot: u64,
+        #[command(flatten)]
+        send: SendArgs,
+    },
+    /// Send an announced model's file to the node that makes the blocks, over the web: for a node on
+    /// a machine you can't put it on with `place`. Run again, it carries on where it stopped.
+    Upload {
+        file: PathBuf,
+        /// The lane's authority keypair, which signs each piece. It stays on this machine.
+        #[arg(long)]
+        authority: PathBuf,
+        /// The node's RPC address, or a site that passes /sync on to it (https://neuronnetwork.dev).
+        /// An RPC token goes in the environment, as NEURON_FOLLOW_TOKEN.
+        #[arg(long)]
+        to: String,
+    },
+    /// Take back the announcement of a model that isn't live yet.
+    Retract {
+        /// The model's address.
+        model: String,
+        #[command(flatten)]
+        send: SendArgs,
+    },
+}
+
+#[derive(Args)]
+struct SendArgs {
+    /// The lane's authority keypair.
+    #[arg(long)]
+    authority: PathBuf,
+    /// The chain's RPC.
+    #[arg(long, default_value = "http://127.0.0.1:8899")]
+    rpc: String,
 }
 
 #[derive(Args, Default)]
@@ -162,9 +236,15 @@ struct FollowArgs {
     /// node can follow it from this address.
     #[arg(long)]
     rpc_addr: Option<SocketAddr>,
-    /// The most a new data dir may download (genesis files and the first snapshot).
-    #[arg(long, default_value_t = 4096)]
+    /// The most a new data dir may download (genesis files, the first snapshot, and models added
+    /// since genesis), and the largest file of a model added later that is fetched.
+    #[arg(long, default_value_t = 8192)]
     max_download_mb: u64,
+    /// Take on the rule changes the followed chain has scheduled (post-quantum keys, the model
+    /// lane), now and while following. Without it this node stops before the first block under
+    /// one and says so.
+    #[arg(long)]
+    accept_upgrades: bool,
     /// Archived blocks kept on disk; the oldest go first. 0 keeps every block.
     #[arg(long, default_value_t = 1024)]
     keep_blocks_mb: u64,
@@ -208,6 +288,7 @@ fn main() {
         Some(Command::InitSettlement { chain, admin, genesis_blockhash, genesis_state_root }) => {
             init_settlement(chain, admin, genesis_blockhash.zip(genesis_state_root))
         }
+        Some(Command::Model(command)) => model(command),
     };
     if let Err(e) = result {
         eprintln!("error: {e:#}");
@@ -361,36 +442,149 @@ fn follow(args: FollowArgs) -> Result<()> {
             every: Duration::from_secs(args.report_every_secs.max(60)),
         }),
         max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+        accept_upgrades: args.accept_upgrades,
         storage: StorageConfig { snapshot_every_slots: 1_000, snapshots_keep: 3, archive_max_bytes: args.keep_blocks_mb.saturating_mul(1 << 20) },
         tx_history_slots: Some(args.history_slots.max(1)),
         lane: args.lane.apply(LaneConfig::default()),
         rpc: RpcOptions::default(),
         from,
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    runtime.block_on(async move {
-        let follower = Follower::open(&options).await?;
-        let (stop, stopped) = tokio::sync::watch::channel(false);
-        tokio::spawn(async move {
-            shutdown_signal().await;
-            let _ = stop.send(true);
-        });
-        let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
-            let _ = stopped.wait_for(|stop| *stop).await;
-        };
-        let serving = match args.rpc_addr {
-            Some(addr) => {
-                let listeners = Listeners::bind(addr).await?;
-                Some(tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone()))))
+    // Heard for as long as the process runs, whatever it is doing: a first start can spend an
+    // hour on its downloads.
+    let signals = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?;
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    signals.spawn(async move {
+        shutdown_signal().await;
+        let _ = stop.send(true);
+    });
+    loop {
+        // One runtime for each time the chain is opened. When the copy takes on a rule change,
+        // everything that held the chain as it was goes with it, down to the connections its RPC
+        // had open: that one may have run a block by the old rules.
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let ended = runtime.block_on(follow_once(&options, args.rpc_addr, stopped.clone()));
+        match ended {
+            Ok(Ended::TakeOn(change)) => {
+                info!("the followed chain has {} from slot {}: taking it on", change.what, change.slot);
+                runtime.shutdown_timeout(Duration::from_secs(60));
             }
-            None => None,
-        };
-        let outcome = follower.run(wait(stopped)).await;
-        if let Some(serving) = serving {
-            serving.abort();
+            ended => {
+                // Nothing left running here is worth waiting for: what has to be on disk is.
+                runtime.shutdown_background();
+                return ended.map(|_| ());
+            }
         }
-        outcome
-    })
+    }
+}
+
+/// Open the copy and follow until it is asked to stop, can't go on, or has a rule change to take
+/// on, which takes opening it again.
+async fn follow_once(options: &FollowOptions, rpc_addr: Option<SocketAddr>, stopped: tokio::sync::watch::Receiver<bool>) -> Result<Ended> {
+    let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
+        let _ = stopped.wait_for(|stop| *stop).await;
+    };
+    let follower = tokio::select! {
+        opened = Follower::open(options) => opened?,
+        _ = wait(stopped.clone()) => return Ok(Ended::Stopped),
+    };
+    if let Some(addr) = rpc_addr {
+        let listeners = Listeners::bind(addr).await?;
+        tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone())));
+    }
+    follower.run(wait(stopped)).await
+}
+
+fn model(command: ModelCommand) -> Result<()> {
+    let show = |file: &models::ModelFile, seen: &Inspected| {
+        println!("address     {}", file.model);
+        println!("sha256      {}", hex::encode(file.sha256));
+        println!("size        {} bytes ({:.1} MB)", file.length, file.length as f64 / 1e6);
+        println!("vocabulary  {} tokens", seen.vocab);
+        println!("context     {} tokens", seen.context);
+    };
+    match command {
+        ModelCommand::Show { file } => {
+            let (file, seen, _) = models::read(&file)?;
+            show(&file, &seen);
+            Ok(())
+        }
+        ModelCommand::Place { file, data_dir } => {
+            let (file, seen, at) = models::place(&data_dir, &file)?;
+            show(&file, &seen);
+            println!("placed at   {}", at.display());
+            Ok(())
+        }
+        ModelCommand::Announce { file, read_price, write_price, from_slot, send } => {
+            let (file, seen, _) = models::read(&file)?;
+            show(&file, &seen);
+            let announcement = Announcement { sha256: file.sha256, length: file.length, read_price, write_price, from_slot };
+            send.send(Some(&seen), |authority| instruction::announce(authority, &announcement))?;
+            println!("announced   from slot {from_slot}, at {read_price} lamports a word read and {write_price} a word written");
+            Ok(())
+        }
+        ModelCommand::Upload { file, authority, to } => {
+            let authority = read_keypair(&authority).context("--authority")?;
+            let (file, seen, blob) = models::read(&file)?;
+            show(&file, &seen);
+            let token = std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty());
+            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+            let there = runtime.block_on(upload::send(&to, token, &authority, &file, &blob, upload::MAX_PIECE, |line| println!("{line}")))?;
+            match there.status.as_str() {
+                "live" => println!("live        on the chain already"),
+                _ => println!("ready       the node has checked it: it goes live from slot {}", there.from_slot),
+            }
+            Ok(())
+        }
+        ModelCommand::Retract { model, send } => {
+            let model = Pubkey::from_str(&model).map_err(|_| anyhow::anyhow!("{model} isn't an address"))?;
+            send.send(None, |authority| instruction::retract(authority, &model))?;
+            println!("taken back  {model}");
+            Ok(())
+        }
+    }
+}
+
+impl SendArgs {
+    /// Sign and send one of the authority's instructions, and wait for the block it is in. `adds`:
+    /// the model it brings, which has to fit the chain's rules.
+    fn send(&self, adds: Option<&Inspected>, ix: impl Fn(&Pubkey) -> Instruction) -> Result<()> {
+        let authority = read_keypair(&self.authority).context("--authority")?;
+        // The address may carry a key, as a provider's does.
+        let redactor = Redactor::new([self.rpc.as_str()], []);
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let signature = runtime.block_on(async {
+            let client = RpcClient::new(self.rpc.clone());
+            let rules = client.get_account_with_commitment(&rules_address(), client.commitment()).await?.value.map(|a| Rules::of(&a.into()));
+            if let Err(why) = may_send(rules, &authority.pubkey(), adds) {
+                return Ok(Err(why));
+            }
+            let blockhash = client.get_latest_blockhash().await?;
+            let tx = Transaction::new_signed_with_payer(&[ix(&authority.pubkey())], Some(&authority.pubkey()), &[&authority], blockhash);
+            client.send_and_confirm_transaction(&tx).await.map(Ok)
+        });
+        let signature = signature.map_err(|e: ClientError| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?.map_err(|why| anyhow::anyhow!(why))?;
+        println!("signature   {signature}");
+        Ok(())
+    }
+}
+
+/// Why `authority` can't announce `adds`, or take an announcement back, on a chain whose lane has
+/// these rules (`None`: it has no lane). What the chain would refuse anyway, or would never use.
+fn may_send(rules: Option<Option<Rules>>, authority: &Pubkey, adds: Option<&Inspected>) -> std::result::Result<(), String> {
+    let rules = rules.flatten().ok_or("that chain doesn't have the model lane yet")?;
+    match rules.authority {
+        None => return Err("no key can add models to that chain: its lane started without one, or it was given up".into()),
+        Some(key) if key != *authority => return Err(format!("the key that adds models to that chain is {key}, and --authority is {authority}")),
+        Some(_) => {}
+    }
+    match adds {
+        Some(file) if file.context as u64 > rules.max_positions => Err(format!(
+            "its context of {} tokens is more than one block's answers may hold on that chain ({}), so it could never go live: convert it \
+             again with a shorter one (neuron-llm convert --ctx {})",
+            file.context, rules.max_positions, rules.max_positions
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
@@ -506,6 +700,14 @@ fn print_info(args: ChainArgs) -> Result<()> {
     }
     println!("big models          {}", if genesis.upgrades.big_models.is_some() { "from genesis" } else { "off" });
     println!("wide models         {}", if genesis.upgrades.wide_models.is_some() { "from genesis" } else { "off" });
+    match genesis.upgrades.model_lane {
+        Some(0) => println!("model lane          from genesis"),
+        Some(slot) => println!("model lane          from slot {slot}"),
+        None => println!("model lane          off"),
+    }
+    if let Some(lane) = &genesis.lane {
+        println!("  models added by   {}", lane.authority.as_deref().unwrap_or("nobody: the lane started without an authority"));
+    }
     if let Some(s) = config.as_ref().and_then(|c| c.settlement.as_ref()) {
         println!("settlement program  {}", settlement::PROGRAM_ID);
         println!("rollup state (PDA)  {} (chain_id {})", rollup_pda(s.chain_id).0, s.chain_id);
@@ -567,4 +769,27 @@ fn init_settlement(args: ChainArgs, admin: PathBuf, given: Option<(String, Strin
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_announcement_that_could_not_work_is_refused_before_it_is_sent() {
+        let (key, other) = (Pubkey::new_unique(), Pubkey::new_unique());
+        let rules = |authority| Some(Some(Rules { expiry_slots: 1, max_positions: 4_096, authority }));
+        let file = |context| Inspected { sha256: [0; 32], length: 1, vocab: 1, bos: 0, context };
+        assert_eq!(may_send(rules(Some(key)), &key, None), Ok(()));
+        assert_eq!(may_send(rules(Some(key)), &key, Some(&file(4_096))), Ok(()));
+        for (refused, says) in [
+            (may_send(None, &key, None), "doesn't have the model lane"),
+            (may_send(Some(None), &key, None), "doesn't have the model lane"),
+            (may_send(rules(None), &key, None), "no key can add models"),
+            (may_send(rules(Some(key)), &other, None), "the key that adds models to that chain is"),
+            (may_send(rules(Some(key)), &key, Some(&file(4_097))), "could never go live"),
+        ] {
+            assert!(refused.as_ref().is_err_and(|e| e.contains(says)), "{refused:?}");
+        }
+    }
 }

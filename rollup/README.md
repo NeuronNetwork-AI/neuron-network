@@ -107,29 +107,32 @@ neuron-node follow --from URL --data-dir D [--rpc-addr A] [--no-solana] [--no-re
 
 A following node makes no blocks. Whoever runs one is an operator. It takes another node's blocks, runs every one again, and stops at the first whose result differs from what that node recorded. `--from` is the other node's RPC address, or a site that passes `/sync` on to it (the story's driver does, see [deploy/terminal](../deploy/terminal/README.md#operators)).
 
-- **Starting.** A new data dir downloads the chain's genesis file, the programs and models it names, and the newest snapshot the other node has (`--max-download-mb`, default 4096).
+- **Starting.** A new data dir downloads the chain's genesis file, the programs and models it names, and the newest snapshot the other node has (`--max-download-mb`, default 8192).
   - Each program and model must have the sha256 the genesis file gives, and the genesis rebuilt from them must hash to the genesis blockhash.
   - A snapshot's accounts must hash to its own state root. That says the file is whole. It doesn't say the file is the chain's state: the first checkpoint on Solana that matches after it settles that, because a block run from a wrong state gets another state root and so another blockhash.
   - A node with no snapshot is followed from its first block.
+  - A first start that is cut short, or runs into the download limit, can be run again in the same data dir. It keeps the files it has and gets the rest.
 - **Following.** Blocks are run in order (`Node::apply`) and compared field by field: state root, blockhash, parent, timestamp, and each transaction's error, fee and whether it ran. What the node writes to its block log is its own record of each block, so its data dir is a chain's data dir like any other. `neuron-node replay` checks it, and a restart carries on from the newest snapshot it saved. Snapshots are saved every 1,000 blocks and on the way out, and the newest three are kept. Archived blocks are kept up to `--keep-blocks-mb` (default 1024).
 - **What it reads.** The node holds an answer from the followed node in memory only up to a limit, counted after any gzip is undone: 1 MiB for `/sync`, 16 MiB for the genesis file and 64 MiB for a batch of blocks (a batch is about 8 MiB). A bigger answer is refused, so the node it follows, or anything on the way, can't make it run out of memory. Downloads to disk count against `--max-download-mb`.
-- **A block that differs** stops the node with the slot and every field that differs, and the process exits with an error. It can't stop the block or tell anyone but its own log and its report.
+- **A block that differs** stops the node with the slot and every field that differs, and the process exits with an error. From that moment its own `/sync` gives out nothing more, because what it has in memory isn't the chain. It can't stop the block or tell anyone but its own log and its report.
 - **Solana.** When the followed node says it posts checkpoints, the node reads the newest one from Solana itself (`--solana-rpc`, default `https://api.devnet.solana.com`; `--chain-id` to give the chain id yourself rather than take the followed node's word for it) and compares it with its own block at that slot, once a minute while it is caught up. A checkpoint that differs stops the node like a block that differs, and so does a chain id registered for another chain (another genesis): the node was given the wrong chain or the wrong chain id. A checkpoint for a block before the node's snapshot is out of its reach and is skipped. `--no-solana` turns the comparison off.
 - **Reports.** The node makes a key of its own on the first start (`operator-key.json` in the data dir, or `--key`). Every ten minutes (`--report-every-secs`, 60 at least) it signs the block it has reached and posts `{message, signature}` to `--report-to` (default `/feed/operators` at the address followed). The story's driver takes one report a key every four minutes at most, except one that names a block that differs. It lists a new key once three of its reports have matched the driver's blocks over at least 15 minutes, and marks a result that differs as not confirmed ([deploy/terminal/README.md](../deploy/terminal/README.md)). The message is the line `Neuron Network: an operator's report` and then JSON: the chain's genesis blockhash, the key, the slot with its blockhash and state root, when and where this copy started, how many blocks it has run, the newest checkpoint on Solana that matched, the block that differed if one did, and the time. On a chain with the model lane the report is version 2 and also has `answers`: `{"checked": true, "from": S}` when the node has run every answer in the blocks after slot S again, or `{"checked": false}` when it takes them as recorded (`--trust-answers`). A data dir keeps this between starts, so one that trusted answers and then runs them counts from where it was when it began to (`answers_from` in `operator.json`). A collector that takes only version 1 turns a version 2 report down rather than read it as one that ran the answers. The signature is ed25519 over the message, in base64. If nothing at that address collects reports, the node says so once and stops sending. `--no-report` sends none.
   - A report is the operator's word. It shows which key signed it. It doesn't show the work was done: the values in it are public, so an operator could copy them.
 - **Its own RPC.** With `--rpc-addr` the node serves its copy over JSON-RPC, read-only: sendTransaction and requestAirdrop are refused. Another node can follow it from that address.
 - **Away too long.** A following node that comes back after the followed node pruned the blocks it needs is told so and stops. Start again in a new data dir.
-- **A rule change.** A chain's rules are in its genesis file (`upgrades`). A following node keeps the genesis file it downloaded, so when the followed chain switches a rule on, the node stops at the first block the rule changes. Start again in a new data dir.
+- **A rule change.** A chain's rules are in its genesis file (`upgrades`), and a chain can switch one on from a set slot (post-quantum keys, the model lane). A following node asks for the followed node's genesis file when it starts and once a minute, and says in its log when there is a change it doesn't have. It checks every block before that slot and stops there, without calling the next one wrong. With `--accept-upgrades` it takes the change on and carries on with the same copy, also when one is scheduled while it runs. It takes on nothing but rules that start after its own tip: a copy that went past the slot without the rule has to start again in a new data dir. A genesis file that doesn't hold together is refused and the copy keeps its own. Taking a change on opens the copy again, and connections to its RPC are closed then.
+- **New models.** When the chain announces a model, the node downloads its file from the followed node and checks it against the hash the chain has for it, ahead of the block that adds it. A new copy gets the files of models added before its snapshot too. `--max-download-mb` is also the largest such file it takes. A model this build can't run stops the node before the block that adds it, with a message to update.
 - `--history-slots` (default 2000) is how many blocks' transactions the node holds in memory. A followed node with `rpc_auth_token` is given the token from the `NEURON_FOLLOW_TOKEN` environment variable.
 
-**What a node gives a following node.** `GET` routes on the RPC address, behind the RPC token when one is set. They serve what the chain is made of and nothing else in the data dir.
+**What a node gives a following node.** `GET` routes on the RPC address, behind the RPC token when one is set. They serve what the chain is made of and nothing else in the data dir. One of them also takes something in.
 
 | Route | Gives |
 |---|---|
 | `/sync` | The chain (genesis blockhash and state root), the tip, the snapshots it has with their sizes, whether it posts checkpoints (`chainId`, `everyBlocks`) and whether it is itself following another node |
 | `/sync/genesis.json` | The genesis file |
-| `/sync/file/<path>` | A program or model the genesis file names, by the path it gives. Any other path is 404 |
+| `/sync/file/<path>` | A program or model the genesis file names, by the path it gives, or a model announced or added since (`models/<address>.nllm`). Any other path is 404 |
 | `/sync/snapshot/<slot>` | A snapshot |
+| `/sync/upload/<address>` | How much of an announced model's file this node has. `POST` takes the next piece of it from the key that adds models (see "Adding a model"). A following node refuses both |
 | `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]` | The block records after `slot`, in order, one JSON object a line, as in the block log. At most `limit` (200 by default, 1,000 at most) and about 8 MiB. `X-Neuron-Tip` is the tip's slot. With `wait`, a request already at the tip is held until the next block or that long (20 s at most). Gzipped when the client accepts it. Blocks the node has pruned get 410 with the oldest slot it can still give |
 
 Measured on one laptop (Apple M4 Pro) on Agave 4.4.2, following a local chain that writes the story with SmolLM2-360M-Instruct at about 4.5 blocks a second: one node started from the first block and kept up. Stopped and started again 767 blocks behind, it caught up at about 7 blocks a second. A second one, started beside it, downloaded the 366 MB model and the 46 MB snapshot at slot 1,000 and caught up too. Both stopped at slot 3,009 on the chain's blockhash and state root, and `replay` passed on both data dirs.
@@ -248,7 +251,7 @@ Measured with Qwen3-4B-Instruct-2507 on a local chain (the same laptop):
 
 ## The model lane
 
-On a chain with the model lane, asking a model is one transaction and the whole answer arrives in a later block. The node's engine ([`llm/engine`](../llm/engine/README.md)) writes the answer away from the block loop, and blocks keep coming while it does. The design is in [docs/model-lane.md](../docs/model-lane.md). Only a new chain can have it:
+On a chain with the model lane, asking a model is one transaction and the whole answer arrives in a later block. The node's engine ([`llm/engine`](../llm/engine/README.md)) writes the answer away from the block loop, and blocks keep coming while it does. The design is in [docs/model-lane.md](../docs/model-lane.md). A new chain has it from genesis, and a chain that is already running can take it on (below):
 
 ```toml
 [upgrades]
@@ -259,6 +262,7 @@ model_lane = true
 [genesis.lane]       # the chain's rules (these are the defaults)
 expiry_slots = 3000  # a request still waiting after this many slots is refunded in full
 max_positions = 4096 # words read plus words written that one block's answers may hold
+# authority = "…"    # the address of the key that may add models later (unset: none can ever be added)
 
 [[genesis.models]]
 # path, address, program_id and authority as for any model at genesis, then:
@@ -273,13 +277,69 @@ trust_answers = false
 
 **The lane program** is built into the node at `NeuronLane111111111111111111111111111111111`, as the System program is. It keeps conversations, each at an address made from its owner and an id, and does nothing else: Open, Add (words), Ask (holds the fee), Cancel, Rewind, Withdraw and Close. A wallet calls it directly and a program calls it by CPI. The accounts' bytes and the instructions are listed in [`sequencer/src/lane.rs`](sequencer/src/lane.rs).
 
-**Answers in blocks.** A block lists the requests it expires and the answers it records, after its transactions. Each must apply to a conversation waiting on that request, or the block is invalid. An answer charges read price × the words since the last answer plus write price × the words written, and what the Ask held beyond that stays in the conversation's balance for the next Ask (Withdraw or Close returns it). Charges are burned, as transaction fees are. The block hash commits to them: `sha256("neuron-block-v3" ‖ parent ‖ slot ‖ time ‖ stateRoot ‖ txRoot ‖ laneRoot)`.
+**Answers in blocks.** A block lists the models it adds, the requests it expires and the answers it records, after its transactions. Each must apply to a conversation waiting on that request, or the block is invalid. An answer charges read price × the words since the last answer plus write price × the words written, and what the Ask held beyond that stays in the conversation's balance for the next Ask (Withdraw or Close returns it). Charges are burned, as transaction fees are. The block hash commits to them: `sha256("neuron-block-v3" ‖ parent ‖ slot ‖ time ‖ stateRoot ‖ txRoot ‖ laneRoot)`.
 
 **Checking.** `neuron-node replay`, a restart and a following node run every recorded answer again from its conversation and compare the words, how it ended, the sampling state and the work fingerprint (each pick's position, word and hidden state, hashed in turn; see [`node/src/lane.rs`](node/src/lane.rs)). The first difference stops them, and its line says what differed: the first different word, or the same words with another fingerprint. `--trust-answers` applies them as recorded instead, for a machine that can't run the models. `replay` then says the answers weren't run again, and a following node's log and reports say so too (see "Reports" under following a chain). A following node's log counts the answers it has run again since it started.
 
-**RPC.** `getConversation(address)` (the words, and their text once the node has read the model), `getLaneQueue` (requests waiting, in order), `getAnswerTrace(conversation, requestSlot)` (every pick's fingerprint, for recent answers), and getBlock's `neuron` field gains `laneRoot`, `answers` and `expired`. Over the WebSocket, `laneSubscribe(conversation)` sends each word as the engine writes it (`onChain: false`), then the answer with the block it landed in. `cargo run --release --example lane_ask` asks a question this way and times it.
+**RPC.** `getConversation(address)` (the words, and their text once the node has read the model), `getLaneQueue` (requests waiting, in order), `getAnswerTrace(conversation, requestSlot)` (every pick's fingerprint, for recent answers), `getLaneModels` (the models, live and announced), and getBlock's `neuron` field gains `laneRoot`, `added`, `answers` and `expired`. Over the WebSocket, `laneSubscribe(conversation)` sends each word as the engine writes it (`onChain: false`), then the answer with the block it landed in. `cargo run --release --example lane_ask` asks a question this way and times it.
 
-Measured with Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor (the same laptop as above):
+### Starting the lane on a running chain
+
+A chain made without the lane takes it on from a set block. Its genesis, its history and everything in its state stay as they are.
+
+```toml
+[upgrades]
+model_lane = true
+model_lane_from = 5000000   # a slot after the chain's tip (unset: the next block)
+```
+
+`[genesis.lane]` and the models' `read_price` and `write_price` are read once, on the start that finds the chain without the lane. The node writes the slot, the rules and the prices to the data dir's `genesis.json` before it makes a block under them, and says so in its log. That can't be undone or changed afterwards, and a neuron-node from before this refuses the data dir.
+
+- Blocks before the slot are what they were, hash included. The block at the slot holds the lane's accounts, and block hashes are `neuron-block-v3` from there on.
+- `max_positions` also caps the context of every model added later, so choose it with those in mind. Higher also means a block can hold more work for every node that runs it again.
+- Programs go on working. So does the one-step path, beside the lane.
+- Nodes that follow the chain have to take the change on before that slot (see "A rule change" under following a chain). Leave them time: a day is about 216,000 slots at a block every 400 ms.
+- `big_models` and `wide_models` can't be switched on this way. A model added to the lane doesn't need them.
+
+### Adding a model
+
+A chain with the lane takes new models while it runs, if its rules name an `authority`. The old models, the conversations with them and the history stay.
+
+```bash
+neuron-node model show model.nllm                           # its address, sha256, size, vocabulary and context
+neuron-node model place model.nllm --data-dir D             # copy it to where the node of D looks for it
+neuron-node model announce model.nllm --from-slot S --authority key.json --rpc URL [--read-price 100] [--write-price 1000]
+neuron-node model upload model.nllm --authority key.json --to URL   # or send it there, once it is announced
+neuron-node model retract ADDRESS --authority key.json --rpc URL    # while it isn't live yet
+```
+
+1. **Announce.** A transaction signed by the authority says the file's sha256 and length, its prices and the slot it may go live from. The model's address follows from the hash, so the same file has the same address on every chain. The weights aren't in the transaction.
+2. **Get ready.** Every node that has the file at `data_dir/models/<address>.nllm` checks it against the hash and prepares it beside the block loop. A following node downloads it from the node it follows, as soon as it is announced. The node that makes the blocks gets it from whoever adds the model: `place` on its own machine, `upload` from any other.
+3. **Go live.** The first block at or after that slot made by a node that has the file ready adds the model. It lists the model in `added`, commits to it in its `laneRoot`, and puts every byte of the weights in the chain's state, so the state root covers them. If the file isn't ready when the slot comes, the model waits and the chain doesn't. From the next block on, anyone can open a conversation with it.
+
+**Uploading.** `upload` sends the file in pieces of up to 8 MiB, in order. The authority's key signs each one, over the chain, the model, the piece's place and its sha256, and the node checks the signature before it reads the piece, so nobody else can fill its disk. A piece that is lost is sent again. Cut off, run the same command again: it goes on from what the node has, also after the node restarted. The whole file is then checked against the announced hash like any other, and a wrong one can be sent over. The node takes nothing in unless 2 GiB stay free for the chain's blocks. It needs no shell on that machine, and the key stays off it. `NEURON_FOLLOW_TOKEN` gives the token of a node with `rpc_auth_token`. The route is in [`node/src/upload.rs`](node/src/upload.rs).
+
+`announce` asks the chain first and sends nothing when it couldn't work: the chain has no lane, another key adds models there, or the model's context is longer than `max_positions`.
+
+Nobody can write to a live model's weights, change its prices or remove it. A snapshot holds the hash of an added model and leaves the weights to the file, so it stays small, and a node can't restore without the file (it says which one is missing and where it goes). Instruction 9 of the lane program, SetAuthority, hands the authority to another key (both sign) or gives it up for good. The rules are in [`sequencer/src/added.rs`](sequencer/src/added.rs).
+
+Added models are for the lane only: the one-step path runs the models placed at genesis. A file can be up to 64 GiB, but the model has to be one this neuron-node's engine can run, and today the biggest is Qwen3-4B. `getLaneModels` lists the live models with their prices, context and first slot, the announced ones with whether this node has their file, and the authority.
+
+Rehearsed on 2026-12-17 on the laptop, with a story chain made by the neuron-node from before this change:
+
+| | |
+|---|---|
+| The chain before | 552 blocks, SmolLM2-360M-Instruct at genesis, no lane |
+| The lane | from block 553, with the same genesis. The story went on at its next turn, in a new chapter |
+| Adding Qwen3-4B-Instruct-2507 (4,036 MB) | checked and prepared in 11.8 s beside the block loop, and live in the block it was announced for, 1,673. The next blocks came within about a second |
+| Asking it | a 17-word question answered in 7.2 s the first time (the model was read then) and a 15-word one, 80 words written, in 5.7 s, while the story went on |
+| An operator's copy from before the change | stopped at block 552 and said why. With `--accept-upgrades` it carried on, downloaded the new model by itself and had the same blocks as the chain, all 2,552 it reached |
+| Replaying the chain from genesis | 3,038 blocks and 1,018 answers, every one the same, in 6 min 45 s |
+| A snapshot | 46 MB |
+
+### Measured
+
+With Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor (the same laptop as above):
 
 | | |
 |---|---|
@@ -310,6 +370,7 @@ Measured with Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor
   - The local explorer's origins from `node/dev.toml`: CORS preflight and response headers, the WebSocket origin check, and other origins refused (`private_rpc.rs`).
   - Following (`node/tests/follow.rs`): a following node started from a snapshot, and one started from the first block, end on the producer's blockhash and state root, and their data dirs pass `replay`; a changed state root, a dropped transaction and a changed fee each stop the node at that block; a following node that was away past the pruned blocks is told so; the `/sync` routes give only the files the genesis names, keep to their limits and need the RPC token; a report reaches a collector with a signature that checks, and a node that collects none is noticed; a checkpoint is compared with the block here, and a chain id registered on Solana for another chain stops the node; a `/sync` bigger than a neuron-node sends, and blocks that unzip to 100 MiB, are refused with nothing applied. On a chain with the model lane: a following node runs each answer again and its report says so from the first block; one that trusts answers reaches the same block, runs none and says so; started again running them, it counts from where it was, across restarts; a changed word and a changed fingerprint each stop it at the answer's block, and its report names the answer.
   - The model lane (`node/tests/lane.rs`, with stories260K): answers equal the one-step path's for a first turn, a second turn that carries on the kept session and a sampled conversation; fees and balances; the RPC methods and `laneSubscribe`; a restart finds waiting requests; a stalled request expires refunded; a snapshot keeps the tip's lane root; replay runs every answer again and catches a changed word or fingerprint, which a node that trusts answers catches only by the block hash; a follower stops at a changed answer (`node/tests/follow.rs`). The lane program and answers in blocks on their own: `sequencer/tests/lane.rs`.
+  - Changing a running chain (`node/tests/upgrade.rs`, with stories260K): a chain made without the lane takes it on from a set slot with its genesis and earlier blocks unchanged, across restarts; a slot that has been, and a block too small for a model's context, are refused with the genesis file untouched; a model is announced, waits for its file, ignores a wrong one, goes live and answers as its own weights do; replay, a snapshot and a restart carry both, and a missing file is named; an announcement is taken back; a following node stops before a rule it doesn't have, takes it on with `--accept-upgrades` (while running, too), gets the new model ahead of time or when a block needs it, and refuses a block that adds a model nobody announced; a model's file is sent to the node in pieces signed by the key that adds models, carries on after a restart, and is taken from nobody else and in no other order. The rules on their own: `sequencer/tests/added.rs`. From JavaScript, with the `model` commands: `llm/lane.test.cjs`, and from outside through the story's server, `llm/models.test.cjs`.
   - `settlement_e2e` (ignored by default): init (upgrade authority only), posting, restart and resync, and the program's WrongParent and SlotNotIncreasing errors.
 - **JS smoke** (`node/tests/smoke.cjs`): requestAirdrop + confirmTransaction, sendAndConfirmTransaction, createMint/getOrCreateAssociatedTokenAccount/mintTo/getAccount, getTransaction logs and inner instructions, a failing transfer's preflight logs, simulate, getProgramAccounts, onLogs, Anchor (`neuron_allowance` `.rpc()`, `AnchorError` NeedsApproval, `emit_cpi!` events), explorer calls (`getBlock`, `getParsedBlock`, `getBlockSignatures`, `getBlocks`, getBlocksWithLimit, `getSignaturesForAddress` with `before`/`until`, `getParsedTransaction`, the `neuron` field and an empty heartbeat block), then `replay`.
 

@@ -67,6 +67,15 @@ impl AccountsDb {
         }
     }
 
+    /// `store`, for an account whose state-root leaf is already known: it isn't hashed again.
+    pub fn store_hashed(&self, pubkey: Pubkey, account: AccountSharedData, leaf: [u8; 32]) {
+        debug_assert_eq!(leaf, state_root::account_hash(&pubkey, &account));
+        debug_assert!(account.lamports() > 0);
+        let mut db = self.inner.write().unwrap();
+        db.hashes.insert(pubkey, leaf);
+        db.map.insert(pubkey, account);
+    }
+
     pub fn with_all<R>(&self, f: impl FnOnce(&BTreeMap<Pubkey, AccountSharedData>) -> R) -> R {
         f(&self.inner.read().unwrap().map)
     }

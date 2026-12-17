@@ -80,7 +80,7 @@ The block loop never waits for the engine. Blocks keep being made whether or not
 | Field | What it holds |
 |---|---|
 | magic, version | `NLC1` |
-| model | the address of a finalized model placed at genesis |
+| model | the address of a model the chain has: one placed at genesis, or added since |
 | owner | who may add words, ask, rewind and close: a wallet, or a program's PDA |
 | status | idle or waiting |
 | request | while waiting: the slot of the Ask, `max_new` and the fee held |
@@ -108,9 +108,38 @@ It's built into the node at a fixed address, as Solana's System program is, not 
 
 For a short question, Add and Ask go in one transaction.
 
+Three more are for the key that may add models, the `authority` in the lane's rules:
+
+| Instruction | Who may call it | What it does |
+|---|---|---|
+| Announce `{sha256, length, read_price, write_price, from_slot}` | the authority | says which model is coming and from which slot |
+| Retract | the authority, before the model is live | takes an announcement back |
+| SetAuthority `{new or none}` | the authority, and the new key | hands the authority over, or gives it up for good |
+
+A lane made before these three existed has rules without a place for an authority. There they are still unknown instructions and fail as such, so its blocks replay to the same hashes.
+
+## Adding a model
+
+Built on 2026-12-17. Before it, a new model meant a new chain.
+
+The weights of a model are gigabytes, so they can't go through transactions (64 KiB each). What has to be agreed on is which bytes they are, and a hash settles that. So a model comes in two parts: a signed announcement on chain with its hash, and the file itself, which each node gets and checks on its own. The block that adds it then puts every byte in the chain's state, as genesis does with its models. Nobody is asked to trust the file: a node with other bytes has another hash and can't go on.
+
+- **The block loop never waits.** A node prepares the file (checks it, cuts it into 10 MiB accounts and hashes each one) beside the block loop. The model goes live in the first block at or after its slot whose maker has it ready.
+- **The address comes from the hash,** and so do the addresses of the weights' accounts. The accounts belong to the model's own address, which no program or key can sign for, and a transaction that names one as writable is refused. So a live model can't be changed by anyone, the authority included.
+- **The block says so.** A block record gets a third list, `added`, applied before the expiries and answers. It is part of `laneRoot`.
+- **The key stays home.** Whoever holds the authority's key announces the model and sends its file over the chain's public address, from any computer. Each piece is signed by that key. The node that makes the blocks never holds it.
+- **Snapshots and followers.** A snapshot names the added models and leaves out their weights, which are in the files. A following node gets the files from the node it follows and checks them against the hashes in its own state.
+- **Who may do it.** One key to start with. It can be handed to a shared key or to a program later, or given up.
+
+Not part of this: new model types, which need a new neuron-node before the slot a model of that type goes live; changing a live model's prices; and removing a model, since old conversations and replay need it. Every added model stays in the memory of every node, so the size of the chain's state grows with each one.
+
+## Starting the lane on a running chain
+
+Built on 2026-12-17 too. The lane's rules and the prices used to be genesis accounts, which is why only a new chain could have it. Now they can appear in a later block instead, set in the node's config and recorded in its genesis file, the way post-quantum keys start at a slot. Blocks before it keep their hashes. A following node takes the change on with `--accept-upgrades`, and one that hasn't stops before that block and says why. How to do both is in [rollup/README.md](../rollup/README.md#starting-the-lane-on-a-running-chain).
+
 ## Answers in blocks
 
-A block record gets two new lists. They are applied after the block's transactions, in the order recorded:
+A block record gets two new lists (a third, `added`, came with adding models). They are applied after the block's transactions, in the order recorded:
 
 - `answers`: `{conversation, request_slot, tokens, ended (end of turn, limit, or full), fingerprint, positions_read, positions_written}`
 - `expired`: `{conversation, request_slot}`, for requests that waited longer than `lane_expiry_slots`. Their whole fee goes back to the conversation's balance.
@@ -133,7 +162,7 @@ Answers aren't transactions: they have no signer and no signature. They are part
 
 ### Work fingerprint
 
-For each pick of the classifier, `h = sha256(h ‖ position ‖ token ‖ the final hidden state's bytes)`: the words written, then the one that ended the turn, if one did. It starts from `sha256("neuron-lane-work-v1" ‖ conversation ‖ request_slot)`. The block records the last `h`. The node serves each position's `h` over RPC for recent answers. When a checker's run disagrees, it can find the first position where the two differ, and a later challenge game can re-run just that one position. One hash of a few kilobytes per word costs almost nothing.
+For each pick of the classifier, `h = sha256(h ‖ position ‖ token ‖ the final hidden state's bytes)`: the words written, then the one that ended the turn, if one did. It starts from `sha256("neuron-lane-work-v1" ‖ conversation ‖ request_slot)`. The block records the last `h`. The node serves each position's `h` over RPC for recent answers. When a checker's run disagrees, it can find the first position where the two differ. Settling who is right there takes the key/value cache of every position before it, so the conversation up to that position has to be read again: one position can't be run by itself unless a block also commits to what went into it, and today none does. One hash of a few kilobytes per word costs almost nothing.
 
 ## The engine
 
@@ -164,14 +193,15 @@ Built in [`llm/engine`](../llm/engine/README.md), milestones 1 and 2:
 
 ## Fees and limits
 
-Chain rules, set at genesis:
+Chain rules, set when the lane starts:
 
 | Rule | What it does | Value |
 |---|---|---|
-| `model_lane` | turns the lane on | new chains only |
+| `model_lane` | turns the lane on | from genesis, or from a later slot (`model_lane_from`) |
+| `authority` | the key that may add models | none by default, and then no model can ever be added |
 | `read_price`, `write_price` (each model) | lamports per word read and per word written | to decide. 100 and 1,000 hold the place until then |
 | `lane_expiry_slots` | a request still waiting after this many slots is expired and refunded | 3,000 by default: 20 minutes at a block every 400 ms |
-| `lane_max_positions` | words read plus written that one block's answers may hold | 4,096 by default, two answers that fill a 2,048-word context. Measured in milestone 3: a block of 1,864 positions took 22.5 seconds to run again on the laptop's processor |
+| `lane_max_positions` | words read plus written that one block's answers may hold. No model with a longer context than this can be added | 4,096 by default, two answers that fill a 2,048-word context. Measured in milestone 3: a block of 1,864 positions took 22.5 seconds to run again on the laptop's processor. It can't be changed once the lane has started. Room for longer contexts later costs slower worst blocks: every node runs them again |
 | capacity | words one conversation may hold | at most the model's context (2,048 for today's sessions) |
 
 Fees go where today's fees go, taken from the payer and paid to nobody, until decision 2.
@@ -183,6 +213,7 @@ The rest of the RPC stays as it is. These are new:
 - `getConversation(address)`: the decoded account.
 - `laneSubscribe(conversation)`: the words as they're written (marked as not on chain), then the answer when it lands, with its slot.
 - `getLaneQueue`: the waiting requests, and each one's place in the queue.
+- `getLaneModels`: the live models and the announced ones.
 - `getAnswerTrace(conversation, request_slot)`: each position's fingerprint, for recent answers.
 - The words as text, next to the tokens, in `getConversation` and `getBlock` (`laneSubscribe` sends tokens). Turning a question into tokens stays with the client ([rollup/node/examples/lane_ask.rs](../rollup/node/examples/lane_ask.rs) does it). The text is only a convenience and isn't part of the chain.
 
@@ -195,8 +226,8 @@ The rest of the RPC stays as it is. These are new:
 
 ## What we keep
 
-- `neuron_llm` and the Step path stay on the new chain, unchanged. It is the same program as on Solana's main network, and the reference the lane is tested against.
-- The live chain keeps running on today's rules until the story moves (decision 3).
+- `neuron_llm` and the Step path stay, unchanged, on a chain with the lane. It is the same program as on Solana's main network, and the reference the lane is tested against.
+- The live chain keeps running on today's rules until the story moves (decision 3). It can move in place now, with its history.
 - Settlement checkpoints to Solana, the bridge code and the follower stay as they are, apart from the new block hash version and the `--trust-answers` flag.
 
 ## Risks
@@ -232,6 +263,6 @@ Each needs its own go.
 
 1. **How answers are trusted:** as part of each block's validity (recommended), or as transactions signed by a node key. Decided 2026-12-15: part of each block's validity.
 2. **Fees:** what they're paid in, and who receives them.
-3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter.
+3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter. Since 2026-12-17 there is a third way: the live chain itself takes the lane on.
 4. **Hosting:** where the lane chain's node runs (it needs a GPU), and the monthly budget for it.
 5. **The first model on the lane:** Qwen3-4B-Instruct-2507 (recommended). It's already converted and scored, and it got all five chat questions right. Decided 2026-12-15: Qwen3-4B-Instruct-2507.

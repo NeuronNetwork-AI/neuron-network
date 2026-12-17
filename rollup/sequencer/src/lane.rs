@@ -27,7 +27,7 @@
 //! |      6 |    1 | how the last answer ended: 0 none yet, 1 end of turn, 2 full, 3 its limit |
 //! |      7 |    1 | the address's bump |
 //! |      8 |   32 | owner: who may add words, ask, rewind, withdraw and close |
-//! |     40 |   32 | model: a model placed at genesis |
+//! |     40 |   32 | model: a model placed at genesis, or added since (`crate::added`) |
 //! |     72 |    8 | id |
 //! |     80 |    4 | capacity: the most tokens it holds, at most the model's context |
 //! |     84 |    4 | tokens held |
@@ -51,15 +51,20 @@
 //! Its lamports are the rent for its size, the fee held for a waiting Ask, and a balance: what
 //! an answer didn't use, which the next Ask spends first, and Withdraw or Close return.
 //!
-//! A **model's terms**, at [`model_terms_address`]`(model)` (seeds `["model", model]`), made at
-//! genesis for each model placed there (`MODEL_TERMS_LEN` bytes): magic `NLMD`, version (u32), the
-//! model, read price and write price (lamports per token, u64 each), the model's vocabulary
-//! size, BOS token and context (u32 each), zero (u32). Only genesis writes one: the program
-//! never signs for its own addresses.
+//! A **model's terms**, at [`model_terms_address`]`(model)` (seeds `["model", model]`), made when the
+//! lane starts for each model placed at genesis, and by the block that adds a model after that
+//! (`MODEL_TERMS_LEN` bytes): magic `NLMD`, version (u32), the model, read price and write price
+//! (lamports per token, u64 each), the model's vocabulary size, BOS token and context (u32 each),
+//! zero (u32). No instruction writes one.
 //!
-//! The **rules**, at [`rules_address`] (seeds `["rules"]`), also from genesis (`RULES_LEN` bytes):
-//! magic `NLRU`, version (u32), expiry slots and the most positions a block's answers may hold
-//! (u64 each), zero (u64).
+//! The **rules**, at [`rules_address`] (seeds `["rules"]`), also from the lane's start: magic
+//! `NLRU`, version (u32), expiry slots and the most positions a block's answers may hold (u64
+//! each), zero (u64). Version 1 ends there (`RULES_LEN` bytes). Version 2 (`RULES_LEN_AUTHORITY`
+//! bytes) goes on with the authority (32 bytes at `RULES_AUTHORITY`): the key that adds models to
+//! the chain, or zeros once that has been given up. A version 1 lane has none and never will.
+//!
+//! The lane starts at genesis, or at a later slot of a chain that has been running without it
+//! (`Rollup::schedule_model_lane`): these accounts are then part of that slot's block.
 //!
 //! # Instructions
 //!
@@ -74,6 +79,9 @@
 //! |   4 | Rewind | tokens to keep, u32 | conversation (w), owner (s) |
 //! |   5 | Withdraw | lamports u64 | conversation (w), owner (w, s) |
 //! |   6 | Close | | conversation (w), owner (w, s) |
+//! |   7 | Announce | sha256 (32), length, read price, write price, from slot (u64 each) | the model's record (w), authority (w, s), the rules, System program |
+//! |   8 | Retract | | the model's record (w), authority (w, s), the rules |
+//! |   9 | SetAuthority | u8: 1 hand it over, 0 give it up for good | the rules (w), authority (s), the new authority (s) when handed over |
 //!
 //! * **Open** creates the conversation (the owner pays its rent, and lamports already at the
 //!   address count towards it) and seeds its rng as a session does (`seed` 0 becomes
@@ -87,6 +95,7 @@
 //! * **Withdraw**: lamports from the balance (never the rent or a fee held) to the owner.
 //! * **Close**: every lamport to the owner, waiting or not. A request it was waiting on is
 //!   dropped: no answer can apply to a conversation that's gone.
+//! * **Announce**, **Retract** and **SetAuthority** are the authority's: `crate::added`.
 //!
 //! # Answers
 //!
@@ -103,7 +112,10 @@
 //! slot than any block a node has read the request from.
 
 use {
-    crate::rollup::rent_exempt_minimum,
+    crate::{
+        added::{self, Announcement},
+        rollup::rent_exempt_minimum,
+    },
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, ReadableAccount, WritableAccount},
     solana_instruction::{AccountMeta, Instruction},
@@ -129,6 +141,11 @@ pub const VERSION: u8 = 1;
 pub const CONVERSATION_HEADER: usize = 192;
 pub const MODEL_TERMS_LEN: usize = 72;
 pub const RULES_LEN: usize = 32;
+/// The rules of a lane with an authority (version 2).
+pub const RULES_LEN_AUTHORITY: usize = 64;
+/// Where version 2 of the rules keeps the authority.
+pub const RULES_AUTHORITY: usize = 32;
+const RULES_VERSION_AUTHORITY: u32 = 2;
 
 /// How the last answer ended (the session's `DONE_*` codes).
 pub const ENDED_NONE: u8 = 0;
@@ -160,7 +177,7 @@ pub enum LaneError {
     Waiting = 4,
     /// The conversation isn't waiting on an answer.
     NotWaiting = 5,
-    /// The account isn't the terms of a model placed at genesis, or not of this conversation's model.
+    /// The account isn't the terms of a model on the lane, or not of this conversation's model.
     NoModel = 6,
     /// A capacity of 0, or over the model's context.
     BadCapacity = 7,
@@ -182,6 +199,14 @@ pub enum LaneError {
     BadRewind = 15,
     /// The System program isn't the account the instruction names for it.
     NotSystemProgram = 16,
+    /// The signer isn't the lane's authority, or the lane has none.
+    NotAuthority = 17,
+    /// Announce of an impossible length, or for a slot that isn't after this one.
+    BadAnnouncement = 18,
+    /// Announce of a model already announced or live.
+    AlreadyAnnounced = 19,
+    /// Retract of something that isn't an announced model, or of one that is live.
+    NotAnnounced = 20,
 }
 
 impl From<LaneError> for InstructionError {
@@ -198,16 +223,16 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
-fn rd_u32(b: &[u8], o: usize) -> u32 {
+pub(crate) fn rd_u32(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
 }
-fn rd_u64(b: &[u8], o: usize) -> u64 {
+pub(crate) fn rd_u64(b: &[u8], o: usize) -> u64 {
     u64::from_le_bytes(b[o..o + 8].try_into().unwrap())
 }
-fn wr_u32(b: &mut [u8], o: usize, v: u32) {
+pub(crate) fn wr_u32(b: &mut [u8], o: usize, v: u32) {
     b[o..o + 4].copy_from_slice(&v.to_le_bytes());
 }
-fn wr_u64(b: &mut [u8], o: usize, v: u64) {
+pub(crate) fn wr_u64(b: &mut [u8], o: usize, v: u64) {
     b[o..o + 8].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -235,30 +260,43 @@ pub fn conversation_len(capacity: u32) -> usize {
 
 // ----- accounts -----
 
-/// The lane's rules, from genesis.
+/// The lane's rules, from its start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rules {
     /// A request still waiting after this many slots may be expired, and refunded in full.
     pub expiry_slots: u64,
     /// The most positions (tokens read plus written) one block's answers may hold.
     pub max_positions: u64,
+    /// The key that adds models to the chain (`crate::added`). `None`: none can be added.
+    pub authority: Option<Pubkey>,
 }
 
 impl Rules {
     pub fn pack(&self) -> Vec<u8> {
-        let mut d = vec![0u8; RULES_LEN];
+        let mut d = vec![0u8; if self.authority.is_some() { RULES_LEN_AUTHORITY } else { RULES_LEN }];
         d[0..4].copy_from_slice(&RULES_MAGIC);
-        wr_u32(&mut d, 4, VERSION as u32);
+        wr_u32(&mut d, 4, if self.authority.is_some() { RULES_VERSION_AUTHORITY } else { VERSION as u32 });
         wr_u64(&mut d, 8, self.expiry_slots);
         wr_u64(&mut d, 16, self.max_positions);
+        if let Some(a) = &self.authority {
+            d[RULES_AUTHORITY..RULES_AUTHORITY + 32].copy_from_slice(a.as_ref());
+        }
         d
     }
 
     pub fn unpack(d: &[u8]) -> Option<Rules> {
-        if d.len() != RULES_LEN || d[0..4] != RULES_MAGIC || rd_u32(d, 4) != VERSION as u32 {
+        if d.len() < RULES_LEN || d[0..4] != RULES_MAGIC {
             return None;
         }
-        Some(Rules { expiry_slots: rd_u64(d, 8), max_positions: rd_u64(d, 16) })
+        let authority = match (rd_u32(d, 4), d.len()) {
+            (v, RULES_LEN) if v == VERSION as u32 => None,
+            (RULES_VERSION_AUTHORITY, RULES_LEN_AUTHORITY) => {
+                let key: [u8; 32] = d[RULES_AUTHORITY..RULES_AUTHORITY + 32].try_into().unwrap();
+                (key != [0; 32]).then(|| Pubkey::new_from_array(key))
+            }
+            _ => return None,
+        };
+        Some(Rules { expiry_slots: rd_u64(d, 8), max_positions: rd_u64(d, 16), authority })
     }
 
     /// The rules, as an account of the lane program's.
@@ -267,7 +305,7 @@ impl Rules {
     }
 }
 
-/// What a model on the lane costs, and what the program checks tokens against. From genesis.
+/// What a model on the lane costs, and what the program checks tokens against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelTerms {
     pub model: Pubkey,
@@ -315,18 +353,22 @@ impl ModelTerms {
     }
 }
 
-/// The genesis accounts of a chain with the lane: the rules, and each model's terms.
-pub fn genesis_accounts(rules: &Rules, models: &[ModelTerms]) -> Vec<(Pubkey, AccountSharedData)> {
-    let account = |data: Vec<u8>| {
-        let mut a = AccountSharedData::new_with_data(rent_exempt_minimum(data.len()), vec![0; data.len()], &PROGRAM_ID);
-        a.data_as_mut_slice().copy_from_slice(&data);
-        a
-    };
-    let mut out = vec![(rules_address(), account(rules.pack()))];
-    for m in models {
-        out.push((model_terms_address(&m.model), account(m.pack())));
-    }
+/// The accounts a chain with the lane starts it with: the rules, and each model's terms.
+pub fn accounts(rules: &Rules, models: &[ModelTerms]) -> Vec<(Pubkey, AccountSharedData)> {
+    let mut out = vec![(rules_address(), program_account(&rules.pack()))];
+    out.extend(models.iter().map(terms_account));
     out
+}
+
+/// Where a model's terms are, and the account.
+pub(crate) fn terms_account(terms: &ModelTerms) -> (Pubkey, AccountSharedData) {
+    (model_terms_address(&terms.model), program_account(&terms.pack()))
+}
+
+fn program_account(data: &[u8]) -> AccountSharedData {
+    let mut a = AccountSharedData::new_with_data(rent_exempt_minimum(data.len()), vec![0; data.len()], &PROGRAM_ID);
+    a.data_as_mut_slice().copy_from_slice(data);
+    a
 }
 
 /// A conversation, decoded.
@@ -460,6 +502,9 @@ enum Parsed {
     Rewind { keep: u32 },
     Withdraw { lamports: u64 },
     Close,
+    Announce(Announcement),
+    Retract,
+    SetAuthority { hand_over: bool },
 }
 
 fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
@@ -500,6 +545,21 @@ fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
         6 => {
             fixed(0)?;
             Parsed::Close
+        }
+        7 => {
+            fixed(Announcement::LEN)?;
+            Parsed::Announce(Announcement::unpack(rest))
+        }
+        8 => {
+            fixed(0)?;
+            Parsed::Retract
+        }
+        9 => {
+            fixed(1)?;
+            match rest[0] {
+                0 | 1 => Parsed::SetAuthority { hand_over: rest[0] == 1 },
+                _ => return Err("SetAuthority takes 1 (hand it over) or 0 (give it up)"),
+            }
         }
         _ => return Err("unknown instruction tag"),
     })
@@ -564,6 +624,31 @@ pub mod instruction {
     pub fn close(owner: &Pubkey, conversation: &Pubkey) -> Instruction {
         Instruction { program_id: PROGRAM_ID, accounts: with(true, owner, conversation), data: vec![6] }
     }
+
+    /// Say which model is coming: signed by the lane's authority, which pays for its record.
+    pub fn announce(authority: &Pubkey, model: &Announcement) -> Instruction {
+        let mut data = vec![7u8];
+        data.extend_from_slice(&model.pack());
+        let mut accounts = with(true, authority, &added::model_address(&model.sha256));
+        accounts.push(AccountMeta::new_readonly(rules_address(), false));
+        accounts.push(AccountMeta::new_readonly(system_program::id(), false));
+        Instruction { program_id: PROGRAM_ID, accounts, data }
+    }
+
+    /// Take an announcement back, before the model is live.
+    pub fn retract(authority: &Pubkey, model: &Pubkey) -> Instruction {
+        let mut accounts = with(true, authority, model);
+        accounts.push(AccountMeta::new_readonly(rules_address(), false));
+        Instruction { program_id: PROGRAM_ID, accounts, data: vec![8] }
+    }
+
+    /// Hand the authority to `new`, which signs too, or (`None`) give it up for good: no model
+    /// can be added after that.
+    pub fn set_authority(authority: &Pubkey, new: Option<&Pubkey>) -> Instruction {
+        let mut accounts = vec![AccountMeta::new(rules_address(), false), AccountMeta::new_readonly(*authority, true)];
+        accounts.extend(new.map(|n| AccountMeta::new_readonly(*n, true)));
+        Instruction { program_id: PROGRAM_ID, accounts, data: vec![9, new.is_some() as u8] }
+    }
 }
 
 // ----- the builtin program -----
@@ -581,6 +666,17 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
             }
         }
     };
+    // A lane made before models could be added has rules without a place for an authority, and
+    // there these are still what they were: not instructions at all.
+    let rules = match parsed {
+        Parsed::Announce(_) | Parsed::Retract => Some(2),
+        Parsed::SetAuthority { .. } => Some(0),
+        _ => None,
+    };
+    if let Some(i) = rules.filter(|&i| !added::can_add(ctx, i)) {
+        ic_msg!(ctx, "Model lane: account {} isn't the rules of a lane that models can be added to", i);
+        return Err(LaneError::Malformed.into());
+    }
     match parsed {
         Parsed::Open { id, capacity, sampling, seed } => open(ctx, id, capacity, sampling, seed),
         Parsed::Add { tokens } => {
@@ -624,6 +720,9 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
         }),
         Parsed::Withdraw { lamports } => withdraw(ctx, lamports),
         Parsed::Close => close(ctx),
+        Parsed::Announce(a) => added::announce(ctx, a),
+        Parsed::Retract => added::retract(ctx),
+        Parsed::SetAuthority { hand_over } => added::set_authority(ctx, hand_over),
     }
 }
 
@@ -701,7 +800,7 @@ fn terms(ctx: &InvokeContext, model: Option<&Pubkey>) -> Result<ModelTerms, Inst
     }
 }
 
-fn transfer(ctx: &mut InvokeContext, from: &Pubkey, to: &Pubkey, lamports: u64) -> Result<(), InstructionError> {
+pub(crate) fn transfer(ctx: &mut InvokeContext, from: &Pubkey, to: &Pubkey, lamports: u64) -> Result<(), InstructionError> {
     if lamports == 0 {
         return Ok(());
     }
@@ -726,7 +825,7 @@ fn open(ctx: &mut InvokeContext, id: u64, capacity: u32, sampling: Sampling, see
     };
     let (address, bump) = conversation_address(&owner, id);
     if key != address {
-        ic_msg!(ctx, "Model lane: conversation {id} of {owner} is at {address}, not {key}");
+        ic_msg!(ctx, "Model lane: conversation {} of {} is at {}, not {}", id, owner, address, key);
         return Err(LaneError::WrongAddress.into());
     }
     if capacity == 0 || capacity > terms.context {
@@ -734,7 +833,7 @@ fn open(ctx: &mut InvokeContext, id: u64, capacity: u32, sampling: Sampling, see
         return Err(LaneError::BadCapacity.into());
     }
     if sampling.min_p_q16 > 1 << 16 || sampling.repeat_window > MAX_REPEAT_WINDOW {
-        ic_msg!(ctx, "Model lane: min_p is at most 1.0 (65536) and the repetition window at most {MAX_REPEAT_WINDOW}");
+        ic_msg!(ctx, "Model lane: min_p is at most 1.0 (65536) and the repetition window at most {}", MAX_REPEAT_WINDOW);
         return Err(LaneError::BadSampling.into());
     }
     let len = conversation_len(capacity);
@@ -785,7 +884,7 @@ fn ask(ctx: &mut InvokeContext, max_new: u32, max_fee: u64) -> Result<(), Instru
         .and_then(|r| (max_new as u64).checked_mul(terms.write_price).and_then(|w| r.checked_add(w)))
         .ok_or(LaneError::FeeTooHigh)?;
     if hold > max_fee {
-        ic_msg!(ctx, "Model lane: the fee to hold is {hold} lamports, over max_fee {max_fee}");
+        ic_msg!(ctx, "Model lane: the fee to hold is {} lamports, over max_fee {}", hold, max_fee);
         return Err(LaneError::FeeTooHigh.into());
     }
     let key = *ctx.transaction_context.get_current_instruction_context()?.get_key_of_instruction_account(0)?;
@@ -802,7 +901,7 @@ fn withdraw(ctx: &mut InvokeContext, lamports: u64) -> Result<(), InstructionErr
     let (c, _, held, len) = load(ctx)?;
     let balance = c.balance(held, len);
     if lamports > balance {
-        ic_msg!(ctx, "Model lane: a balance of {balance} lamports, not {lamports}");
+        ic_msg!(ctx, "Model lane: a balance of {} lamports, not {}", balance, lamports);
         return Err(LaneError::NotEnoughBalance.into());
     }
     let ic = ctx.transaction_context.get_current_instruction_context()?;
@@ -864,17 +963,24 @@ impl Answer {
     }
 }
 
-/// What a block does besides its transactions: expiries, then answers, in this order.
+/// What a block does besides its transactions: the models it adds, expiries, then answers, in
+/// this order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaneWork {
+    /// Announced models that go live in this block (`crate::added`), by address.
+    pub added: Vec<Pubkey>,
     pub expired: Vec<Expired>,
     pub answers: Vec<Answer>,
 }
 
 impl LaneWork {
     pub fn is_empty(&self) -> bool {
-        self.expired.is_empty() && self.answers.is_empty()
+        self.added.is_empty() && self.expired.is_empty() && self.answers.is_empty()
     }
+}
+
+fn added_leaf(model: &Pubkey) -> [u8; 32] {
+    sha256(&[b"neuron-lane-added-v1", model.as_ref()])
 }
 
 fn expired_leaf(e: &Expired) -> [u8; 32] {
@@ -897,21 +1003,40 @@ fn answer_leaf(a: &Answer) -> [u8; 32] {
     ])
 }
 
-/// Merkle root over a block's expiries and answers, in the order they apply (all zeros for none).
+/// Merkle root over a block's added models, expiries and answers, in the order they apply (all
+/// zeros for none).
 pub fn lane_root(work: &LaneWork) -> [u8; 32] {
-    crate::state_root::merkle_root(work.expired.iter().map(expired_leaf).chain(work.answers.iter().map(answer_leaf)).collect())
+    let leaves = work.added.iter().map(added_leaf).chain(work.expired.iter().map(expired_leaf)).chain(work.answers.iter().map(answer_leaf));
+    crate::state_root::merkle_root(leaves.collect())
 }
 
-/// Why an expiry or an answer doesn't apply.
+/// A piece of a block's lane work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    /// An expiry or an answer: the request it is for.
+    Request { conversation: Pubkey, request_slot: u64 },
+    /// An added model.
+    Model(Pubkey),
+}
+
+impl std::fmt::Display for Named {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Named::Request { conversation, request_slot } => write!(f, "the {conversation} request at slot {request_slot}"),
+            Named::Model(model) => write!(f, "the model {model}"),
+        }
+    }
+}
+
+/// A piece of lane work that doesn't apply, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
-    pub conversation: Pubkey,
-    pub request_slot: u64,
+    pub what: Named,
     pub reason: String,
 }
 
 fn refused(conversation: &Pubkey, request_slot: u64, reason: impl Into<String>) -> Refused {
-    Refused { conversation: *conversation, request_slot, reason: reason.into() }
+    Refused { what: Named::Request { conversation: *conversation, request_slot }, reason: reason.into() }
 }
 
 /// The conversation an expiry or an answer names, if it waits on that request.
@@ -991,8 +1116,15 @@ mod tests {
     fn program_id_and_layouts() {
         assert_eq!(PROGRAM_ID.to_string(), "NeuronLane111111111111111111111111111111111");
         assert!(!PROGRAM_ID.is_on_curve());
-        let rules = Rules { expiry_slots: 3_000, max_positions: 16_384 };
+        let rules = Rules { expiry_slots: 3_000, max_positions: 16_384, authority: None };
+        assert_eq!(rules.pack().len(), RULES_LEN, "a lane without an authority keeps the layout it always had");
         assert_eq!(Rules::unpack(&rules.pack()), Some(rules));
+        let ruled = Rules { authority: Some(Pubkey::new_unique()), ..rules };
+        assert_eq!(Rules::unpack(&ruled.pack()), Some(ruled));
+        let mut given_up = ruled.pack();
+        given_up[RULES_AUTHORITY..].fill(0);
+        assert_eq!(Rules::unpack(&given_up), Some(rules), "zeros are no authority");
+        assert_eq!(Rules::unpack(&ruled.pack()[..RULES_LEN]), None);
         let terms = ModelTerms { model: Pubkey::new_unique(), read_price: 100, write_price: 1_000, vocab: 512, bos: 1, context: 256 };
         assert_eq!(ModelTerms::unpack(&terms.pack()), Some(terms));
         assert_eq!(ModelTerms::at(&model_terms_address(&terms.model), &PROGRAM_ID, &terms.pack()), Some(terms));
@@ -1048,7 +1180,14 @@ mod tests {
         assert!(parse(&[1]).is_err(), "Add needs a token");
         assert!(parse(&[1, 0, 0]).is_err(), "tokens are 4 bytes");
         assert!(parse(&[3, 0]).is_err());
+        let a = Announcement { sha256: [5; 32], length: 77, read_price: 1, write_price: 2, from_slot: 90 };
+        assert_eq!(parse(&instruction::announce(&owner, &a).data), Ok(Parsed::Announce(a)));
+        assert_eq!(parse(&instruction::retract(&owner, &model).data), Ok(Parsed::Retract));
+        assert_eq!(parse(&instruction::set_authority(&owner, Some(&model)).data), Ok(Parsed::SetAuthority { hand_over: true }));
+        assert_eq!(parse(&instruction::set_authority(&owner, None).data), Ok(Parsed::SetAuthority { hand_over: false }));
+        assert!(parse(&[9, 2]).is_err());
         assert!(parse(&[7]).is_err());
+        assert!(parse(&[10]).is_err());
         assert!(parse(&[]).is_err());
     }
 
@@ -1081,10 +1220,10 @@ mod tests {
             solana_signer::Signer,
             solana_transaction::Transaction,
         };
-        let mut r = Rollup::with_config(1_790_000_000, RollupConfig { model_lane: true, ..RollupConfig::default() });
+        let mut r = Rollup::with_config(1_790_000_000, RollupConfig { model_lane_activation_slot: Some(0), ..RollupConfig::default() });
         let model = Pubkey::new_unique();
-        let rules = Rules { expiry_slots: 100, max_positions: 1_000 };
-        for (key, account) in genesis_accounts(&rules, &[ModelTerms { model, read_price: 1, write_price: 2, vocab: 100, bos: 1, context: 16 }]) {
+        let rules = Rules { expiry_slots: 100, max_positions: 1_000, authority: None };
+        for (key, account) in accounts(&rules, &[ModelTerms { model, read_price: 1, write_price: 2, vocab: 100, bos: 1, context: 16 }]) {
             r.set_account(key, account);
         }
         let proxy = Pubkey::new_from_array([0xC2; 32]);
@@ -1133,17 +1272,18 @@ mod tests {
             positions_written: 2,
         };
         let e = Expired { conversation: Pubkey::new_unique(), request_slot: 2 };
-        let work = LaneWork { expired: vec![e.clone()], answers: vec![a.clone()] };
+        let work = LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![a.clone()] };
         let root = lane_root(&work);
         let changed: Vec<LaneWork> = vec![
-            LaneWork { expired: vec![], answers: vec![a.clone()] },
-            LaneWork { expired: vec![Expired { request_slot: 3, ..e.clone() }], answers: vec![a.clone()] },
-            LaneWork { expired: vec![e.clone()], answers: vec![Answer { tokens: vec![3, 5], ..a.clone() }] },
-            LaneWork { expired: vec![e.clone()], answers: vec![Answer { ended: ENDED_LIMIT, ..a.clone() }] },
-            LaneWork { expired: vec![e.clone()], answers: vec![Answer { rng: 8, ..a.clone() }] },
-            LaneWork { expired: vec![e.clone()], answers: vec![Answer { fingerprint: [2; 32], ..a.clone() }] },
-            LaneWork { expired: vec![e.clone()], answers: vec![Answer { positions_read: 8, ..a.clone() }] },
-            LaneWork { expired: vec![e.clone()], answers: vec![Answer { request_slot: 6, ..a.clone() }] },
+            LaneWork { added: vec![], expired: vec![], answers: vec![a.clone()] },
+            LaneWork { added: vec![Pubkey::new_unique()], expired: vec![e.clone()], answers: vec![a.clone()] },
+            LaneWork { added: vec![], expired: vec![Expired { request_slot: 3, ..e.clone() }], answers: vec![a.clone()] },
+            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { tokens: vec![3, 5], ..a.clone() }] },
+            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { ended: ENDED_LIMIT, ..a.clone() }] },
+            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { rng: 8, ..a.clone() }] },
+            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { fingerprint: [2; 32], ..a.clone() }] },
+            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { positions_read: 8, ..a.clone() }] },
+            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { request_slot: 6, ..a.clone() }] },
         ];
         for w in changed {
             assert_ne!(lane_root(&w), root, "{w:?}");

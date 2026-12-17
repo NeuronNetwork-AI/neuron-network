@@ -100,7 +100,7 @@ fn greedy() -> Sampling {
 fn answers_are_written_recorded_charged_and_replayed() {
     let Some(blob) = blob() else { return };
     let dir = temp_dir("lane");
-    let config = lane_config(&dir, &blob, GenesisLane { expiry_slots: 1_000, max_positions: 4_096 });
+    let config = lane_config(&dir, &blob, GenesisLane { expiry_slots: 1_000, max_positions: 4_096, authority: None });
     let storage = StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 3, archive_max_bytes: 0 };
     let options = NodeOptions { storage: Some(storage), ..lane_options(&dir) };
     let node = Node::open(options.clone(), Some(&config), Some(faucet())).unwrap();
@@ -238,7 +238,7 @@ fn answers_are_written_recorded_charged_and_replayed() {
 fn a_restart_finds_waiting_requests_and_a_stalled_one_expires_refunded() {
     let Some(blob) = blob() else { return };
     let dir = temp_dir("lane-restart");
-    let config = lane_config(&dir, &blob, GenesisLane { expiry_slots: 4, max_positions: 4_096 });
+    let config = lane_config(&dir, &blob, GenesisLane { expiry_slots: 4, max_positions: 4_096, authority: None });
     let node = Node::open(lane_options(&dir), Some(&config), Some(faucet())).unwrap();
     // Its engine stopped, so the Ask waits.
     node.lane().unwrap().stop();
@@ -293,14 +293,8 @@ fn a_restart_finds_waiting_requests_and_a_stalled_one_expires_refunded() {
 }
 
 #[test]
-fn a_chain_without_the_lane_refuses_it_later() {
+fn prices_and_rules_need_the_lane() {
     let Some(blob) = blob() else { return };
-    let dir = temp_dir("lane-later");
-    let plain = genesis_config(&dir);
-    drop(Node::open(options(&dir), Some(&plain), Some(faucet())).unwrap());
-    let err = Node::open(lane_options(&dir), Some(&plain), Some(faucet())).err().expect("refused").to_string();
-    assert!(err.contains("only a new chain can have it"), "{err}");
-    // Prices and lane rules need the lane.
     let other = temp_dir("lane-prices");
     let config = lane_config(&other, &blob, GenesisLane::default());
     let err = Node::open(options(&other), Some(&config), Some(faucet())).err().expect("refused").to_string();
