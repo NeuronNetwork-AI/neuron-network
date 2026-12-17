@@ -413,6 +413,7 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
         <h3><span class="dot dot--ok" aria-hidden="true"></span>Checkable now</h3>
         <ul>
           <li>The model's parameters are pinned by SHA-256 and can't be written after <code>Finalize</code>.</li>
+          <li>The program on mainnet has had no upgrade authority since 2026-12-16, so nobody can change its code, including us.</li>
           <li>Every step is integer math, so any machine that replays a session gets identical bytes.</li>
           <li>Sampling is seeded and the seed is stored in the session, so even creative stories replay exactly.</li>
           <li>Neuron Network's native calls run the same functions as the in-VM path; tests compare the whole session after every layer.</li>
@@ -422,7 +423,6 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
       <div class="panel">
         <h3><span class="dot dot--open" aria-hidden="true"></span>Still open</h3>
         <ul>
-          <li>The program is upgradeable until it's made immutable, so the deployer key could still change the code.</li>
           <li>Neuron Network has a single sequencer, run by us, and its blocks stay on our servers. It posts checkpoints to Solana's devnet, but fraud proofs aren't built, so nobody can challenge one yet.</li>
           <li>The model on Solana is tiny (260K parameters) and only writes short stories. The live characters run SmolLM2-360M-Instruct (362M parameters) on Neuron Network: it follows instructions, but it's still a small model and loses the thread in a long scene.</li>
           <li>Session deposits can be reclaimed with a close instruction, which is live on devnet and mainnet. The finalized model's deposit stays locked with it.</li>
@@ -443,7 +443,7 @@ ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 68
     <ol class="next">
       <li>Devnet and mainnet are done. The model is locked on both, and the first story on each matched the reference token for token (mainnet since 2026-12-15).</li>
       <li>Move the live story to a model with 1.7 billion parameters. It already runs on a test chain on our own machine, and it scores ahead of the live model on the same tests.</li>
-      <li>Run open testing, then lock the program on Solana so not even we can change it. The close instructions it needs first are live on mainnet.</li>
+      <li>Run open testing on both networks, and fix what breaks while Neuron Network is still a test network.</li>
       <li>Let anyone run a node that downloads the chain, runs every block again and signs a report of what it got. The software is written and has run against a test chain on our own machine.</li>
       <li>Tighten the Solana cost estimate across more stories (about 2.35 tx per token instead of 2.85).</li>
     </ol>

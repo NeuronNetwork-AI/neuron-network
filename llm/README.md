@@ -260,8 +260,9 @@ running that file with devnet's features.
 Mainnet has run the same file, byte for byte, since 2026-12-15 (slot 481,939,610), at the same
 address. The model is locked in `HR7EHFd9…xd8b` and its first story is `FXKxzetR…agkx`,
 checked against the host as it ran and replayed from the chain afterwards (below). The upgrade
-authority is the mainnet deployer `3aiys8pV…Ls3L`; the program is to be locked after open
-testing. `run-chain.cjs` keeps the addresses in `llm/weights/mainnet-beta-state.json` (not in
+authority was the mainnet deployer `3aiys8pV…Ls3L` until 2026-12-16, when it was removed
+(transaction `5nNBEYmm…RXLF`), so nobody can upgrade the program any more, `deploy.sh` included; a
+change on mainnet would need a new address. `run-chain.cjs` keeps the addresses in `llm/weights/mainnet-beta-state.json` (not in
 git). Before it went up, the same deploy, upload and story ran on a 4.4.2 local validator with
 mainnet's features (`--clone-feature-set --url mainnet-beta`). The deploy was done by hand in
 the three steps `deploy.sh` now takes, then the model and a story:

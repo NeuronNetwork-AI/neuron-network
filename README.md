@@ -75,7 +75,7 @@ Everything here is public. Solana's explorer needs no wallet and no account.
 | What | Where |
 |---|---|
 | The model on Solana's main network (about 260,000 parameters, locked, fingerprint `9a1efbc0…e439c`) | [Solana explorer](https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b) |
-| The program that runs it, `neuron_llm`, the same address on mainnet and devnet | [Solana explorer](https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt) |
+| The program that runs it, `neuron_llm`, the same address on mainnet and devnet. On mainnet it has no upgrade authority since 2026-12-16 ([transaction](https://explorer.solana.com/tx/5nNBEYmmFhn2xkmi2TQfgKNLqSLJC7JgV4h8ATyWivyCHRJozhMtHyGTWWXgwf6LaLPKuMwhv1CnpbJKiUuGRXLF)) | [Solana explorer](https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt) |
 | The first story on Solana's main network, 65 words in 276 transactions | [Solana explorer](https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx) |
 | The first story on Solana's test network, the same 65 words in 275 transactions, with the same model locked there | [story](https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet), [model](https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet) |
 | That a story is what the model writes, transaction by transaction, against a run on your own computer | `npm run llm:replay` for the test network's story, `npm run llm:replay -- --session FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx --cluster mainnet-beta` for mainnet's ([what it compares](llm/README.md#check-a-story)). Needs Rust and Node |
@@ -102,7 +102,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
-| The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15, and on devnet | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
+| The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15 (program locked since 2026-12-16), and on devnet | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
 | Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Built. The live chain still runs 3.0.13 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
@@ -141,7 +141,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 
 ### Not yet
 
-- Only the model on Solana is on Solana's main network, and nothing has had an outside audit. Its program can still be upgraded by our deployer key until it's locked after open testing.
+- Only the model on Solana is on Solana's main network, and nothing has had an outside audit. Since 2026-12-16 nobody can change its program there, including us, so a bug found later can't be fixed at that address.
 - We run Neuron Network's only sequencer. Since 2026-12-16 anyone can follow the live chain with a node of their own and run every block again, but nobody else makes blocks.
 - An operator's report shows which key signed it, not that the computer ran the blocks. The values in a report are public, so an operator could copy them. Operators can't stop a block either. They can only say one differs, and nothing checks that claim, so the page marks it not confirmed.
 - A checkpoint is our claim. Nobody can challenge one, because fraud proofs aren't built.
