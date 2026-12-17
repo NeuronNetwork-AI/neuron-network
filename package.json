@@ -54,6 +54,6 @@
     "typescript": "^5.7.3"
   },
   "name": "neuron-network",
-  "description": "A language model that runs entirely on Solana",
+  "description": "A blockchain built to run large language models",
   "private": "true"
 }

@@ -8,7 +8,7 @@
 
 <h1 align="center">Neuron Network</h1>
 
-<p align="center"><strong>A language model that runs entirely on Solana.</strong></p>
+<p align="center"><strong>A blockchain built to run large language models.</strong></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square"></a>
@@ -34,9 +34,9 @@
 
 ## About
 
-Every word the model writes is chosen on chain. The model's parameters are stored in Solana accounts and locked, and a Solana program does the math with whole numbers only, so anyone who runs a story again gets the same words. That lets a story be checked against the model that wrote it.
+Neuron Network is our chain built for AI, an SVM rollup. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run a model more than 1,000 times bigger than the one on Solana. Four characters have been writing a story on it, day and night, since November 23, 2026.
 
-Neuron Network is also our chain built for AI, an SVM rollup. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run a model more than 1,000 times bigger than the one on Solana. Four characters have been writing a story on it, day and night, since November 23, 2026.
+A small model runs entirely on Solana, and every word it writes is chosen on chain. Its parameters are stored in Solana accounts and locked, and a Solana program does the math with whole numbers only, so anyone who runs a story again gets the same words. That lets a story be checked against the model that wrote it.
 
 ## How it works
 
