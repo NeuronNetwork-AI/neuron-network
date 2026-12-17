@@ -9,6 +9,7 @@ use {
     crate::{
         chain::{Chain, IndexedTx},
         node::{AirdropError, Node, SubmitError},
+        proof::BlockHeader,
         util::{b64, unb64},
     },
     neuron_sequencer::{
@@ -69,6 +70,8 @@ const ACCOUNT_RESPONSE_OVERHEAD: usize = 128;
 pub const MAX_BLOCKS_RANGE: u64 = 500_000;
 /// getSignaturesForAddress default and maximum `limit` (Agave's).
 pub const MAX_SIGNATURES_FOR_ADDRESS: u64 = 1_000;
+/// The most headers one getBlockHeaders gives.
+pub const MAX_HEADERS: u64 = 1_000;
 /// Counted per transaction against `max_response_bytes` in getBlock, besides its
 /// wire bytes and logs.
 const TX_RESPONSE_OVERHEAD: usize = 512;
@@ -248,12 +251,14 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
             Ok(json!(snapshots))
         }
         "getAccountProof" => get_account_proof(node, p),
+        "getBlockHeaders" => get_block_headers(&node.chain(), p),
 
         // the model lane (non-standard): conversations, the queue, and answers' work
         "getConversation" => get_conversation(node, p),
         "getLaneQueue" => get_lane_queue(node),
         "getLaneModels" => get_lane_models(node),
         "getAnswerTrace" => get_answer_trace(node, p),
+        "getAnswerProof" => get_answer_proof(node, p),
 
         _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {method}"))),
     }
@@ -598,6 +603,34 @@ fn get_account_proof(node: &Node, p: Params) -> RpcResult {
         "proof": proof.proof.iter().map(hex::encode).collect::<Vec<_>>(),
         "account": encode_account(&account, &enc),
     }))
+}
+
+/// `getBlockHeaders(slot, {limit?})`: the headers of the block at `slot` and those after it, in
+/// order, at most `limit` (`MAX_HEADERS`, the default). Each holds everything its blockhash is made
+/// from (`neuron_sequencer::block_hash`), so a run of them shows that one block leads to another.
+fn get_block_headers(chain: &Chain, p: Params) -> RpcResult {
+    let slot = p.u64_at(0)?;
+    let limit = match p.config(1).get("limit") {
+        None => MAX_HEADERS,
+        Some(v) => v.as_u64().filter(|n| (1..=MAX_HEADERS).contains(n)).ok_or_else(|| RpcError::invalid_params(format!("Invalid limit; 1 to {MAX_HEADERS}")))?,
+    };
+    if slot == 0 {
+        return Err(RpcError::invalid_params("Genesis has no header: its hash is made from the genesis time and state root"));
+    }
+    let first = chain.first_header_slot();
+    if slot < first {
+        return Err(block_cleaned_up(slot, first));
+    }
+    let lane_from = chain.genesis.upgrades.model_lane;
+    let headers = (slot..slot.saturating_add(limit)).map_while(|slot| chain.header(slot)).map(|h| BlockHeader {
+        slot: h.slot,
+        block_time: h.unix_timestamp,
+        previous_blockhash: h.parent_blockhash,
+        state_root: h.state_root,
+        transactions_root: h.transactions_root,
+        lane_root: lane_from.filter(|from| h.slot >= *from).map(|_| h.lane_root),
+    });
+    Ok(json!(headers.collect::<Vec<_>>()))
 }
 
 fn busy(e: crate::node::Busy) -> RpcError {
@@ -1330,12 +1363,7 @@ fn answer_json(node: &Node, a: &Answer) -> Value {
 }
 
 fn ended_name(ended: u8) -> Value {
-    match ended {
-        1 => json!("turn"),
-        2 => json!("full"),
-        3 => json!("limit"),
-        _ => Value::Null,
-    }
+    crate::lane::ENDED_NAMES.iter().find(|(code, _)| *code == ended).map_or(Value::Null, |(_, name)| json!(name))
 }
 
 /// The text of `tokens`, once this node's engine has read the model.
@@ -1477,6 +1505,25 @@ fn get_answer_trace(node: &Node, p: Params) -> RpcResult {
             })
         }
     })
+}
+
+/// `getAnswerProof(conversation, {slot?})`: an answer the chain recorded, with what shows that it
+/// did (`crate::proof::AnswerProof`), or null. `slot` is the block of the answer or of its question;
+/// without it, the conversation's newest answer.
+fn get_answer_proof(node: &Node, p: Params) -> RpcResult {
+    let key = p.pubkey_at(0)?;
+    let slot = p.config(1).get("slot").map(|v| v.as_u64().ok_or_else(|| RpcError::invalid_params("Invalid slot"))).transpose()?;
+    let chain = node.chain();
+    if chain.genesis.upgrades.model_lane.is_none() {
+        return Err(no_lane());
+    }
+    match chain.answer_proof(&key, slot) {
+        Ok(proof) => Ok(json!(proof)),
+        Err(at) => Err(RpcError::new(
+            BLOCK_NOT_AVAILABLE,
+            format!("The answer in block {at} is from before what this node keeps proofs for: it is too long ago, or the node was started from a later block since"),
+        )),
+    }
 }
 
 #[cfg(test)]

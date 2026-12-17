@@ -69,11 +69,18 @@ flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# `check-answer` maps the model's file, so that it needs the memory of one layer and not of all.
+memmap2 = "0.9"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "fs", "io-util"] }
 # Files a following node downloads are streamed from disk, not read into memory.
 tokio-util = { version = "0.7", features = ["io"] }
 toml = "0.8"
 tower-http = { version = "0.6", features = ["cors"] }
+
+# On ARM, sha2 uses the processor's own SHA-256 instructions only with this (on x86 it always
+# does). Hashing a model's file is then four times quicker.
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"

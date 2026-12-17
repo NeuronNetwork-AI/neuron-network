@@ -71,12 +71,19 @@ pub struct Config {
 /// How the node runs the model lane (`crate::lane`): where the engine runs, how much it keeps
 /// in memory, and whether recorded answers are run again when blocks are replayed. None of it
 /// is part of the chain's rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaneConfig {
-    /// Run the engine on a graphics card (a neuron-node built with `--features gpu`).
+    /// Run the engine on a graphics card (a neuron-node built with `--features gpu`): the first
+    /// one it can use, unless `cards` names others.
     #[serde(default)]
     pub gpu: bool,
+    /// Where the engine keeps copies of each model, so that several batches of requests run at
+    /// once: `"all"` is a copy on every graphics card, `"0,2"` one on each of two, `"0+1,2+3"`
+    /// two copies split over two cards each, and `"processor"` one on the processor
+    /// (`neuron_llm_engine::pool::places`; `neuron-llm cards` lists the cards).
+    #[serde(default)]
+    pub cards: Option<String>,
     /// The most positions one engine round takes through the layers, over every reply running.
     #[serde(default = "default_lane_max_rows")]
     pub max_rows: usize,
@@ -88,11 +95,24 @@ pub struct LaneConfig {
     /// node without the hardware: it then can't tell a wrong answer from a right one.
     #[serde(default)]
     pub trust_answers: bool,
+    /// For how many blocks an answer can still be proven (getAnswerProof), and so checked with
+    /// `neuron-node check-answer`. The block headers it takes are held for as long, however soon
+    /// `tx_history_slots` drops the transactions. Proofs don't outlast a restart, but for the
+    /// blocks after the snapshot it starts from.
+    #[serde(default = "default_lane_proof_slots")]
+    pub proof_slots: u64,
 }
 
 impl Default for LaneConfig {
     fn default() -> Self {
-        LaneConfig { gpu: false, max_rows: default_lane_max_rows(), cache_mb: default_lane_cache_mb(), trust_answers: false }
+        LaneConfig {
+            gpu: false,
+            cards: None,
+            max_rows: default_lane_max_rows(),
+            cache_mb: default_lane_cache_mb(),
+            trust_answers: false,
+            proof_slots: default_lane_proof_slots(),
+        }
     }
 }
 
@@ -259,6 +279,20 @@ pub struct SettlementConfig {
     pub proof_snapshots: usize,
 }
 
+impl SettlementConfig {
+    /// For a node that only reads the chain's checkpoints.
+    pub fn reading(solana_rpc_url: &str, chain_id: u64) -> SettlementConfig {
+        SettlementConfig {
+            solana_rpc_url: solana_rpc_url.to_string(),
+            chain_id,
+            sequencer_keypair: PathBuf::new(),
+            every_blocks: 0,
+            headers: BTreeMap::new(),
+            proof_snapshots: 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BridgeConfig {
@@ -300,6 +334,9 @@ fn default_snapshots_keep() -> usize {
 }
 fn default_lane_max_rows() -> usize {
     256
+}
+fn default_lane_proof_slots() -> u64 {
+    crate::chain::PROOF_SLOTS
 }
 fn default_lane_cache_mb() -> usize {
     2_048

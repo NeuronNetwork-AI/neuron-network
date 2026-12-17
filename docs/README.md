@@ -7,6 +7,7 @@ For what is built and running today, read the [root README](../README.md), which
 | Where | What's in it |
 |---|---|
 | [model-lane.md](model-lane.md) | Written 2026-12-15: the model lane, a second lane on Neuron Network where a node writes whole replies on a GPU, and its milestones |
+| [checking-answers.md](checking-answers.md) | Written 2026-12-17: how answers on the model lane can be checked without the hardware that wrote them, and which steps of that are built |
 | [brand/](brand/README.md) | The brand board and the design rules every page follows |
 | [readme/](readme) | The pictures in the root README: our banner (made from [the brand background](brand/neuron-background-3000x1000.png)), the live story, taken 2026-12-14, and the architecture diagram, drawn from [architecture.html](readme/architecture.html) by `node docs/readme/render.mjs`. Also the repo's social preview ([social-preview.png](readme/social-preview.png), 1280 × 640), which GitHub only takes as an upload in the repo's settings |
 | [planning/](planning) | The numbered notes below |

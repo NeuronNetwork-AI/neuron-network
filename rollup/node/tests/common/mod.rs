@@ -1,9 +1,13 @@
 #![allow(dead_code)]
 
 use {
+    axum::{extract::State, routing::post, Json, Router},
     neuron_node::{
         config::{GenesisAccount, GenesisConfig, GenesisLane, GenesisModel, GenesisProgram, UpgradesConfig},
-        rpc, Node, NodeOptions,
+        rpc,
+        server::{self, Listeners},
+        util::b64,
+        Node, NodeOptions,
     },
     serde_json::{json, Value},
     solana_instruction::{AccountMeta, Instruction},
@@ -11,8 +15,12 @@ use {
     solana_pubkey::Pubkey,
     solana_signer::Signer,
     std::{
+        net::SocketAddr,
         path::PathBuf,
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+        },
     },
 };
 
@@ -177,4 +185,41 @@ pub fn lane_genesis_config(dir: &PathBuf, blob: &[u8], lane: GenesisLane) -> Gen
     });
     config.lane = Some(lane);
     config
+}
+
+// ---------- nodes over HTTP ----------
+
+/// `node` served over HTTP, as `neuron-node` serves it.
+pub async fn serve(node: Arc<Node>) -> SocketAddr {
+    let mut listeners = None;
+    for _ in 0..20 {
+        if let Ok(l) = Listeners::bind("127.0.0.1:0".parse().unwrap()).await {
+            listeners = Some(l);
+            break;
+        }
+    }
+    let listeners = listeners.expect("bind RPC ports");
+    let addr = listeners.http.local_addr().unwrap();
+    tokio::spawn(server::serve(node, listeners, std::future::pending()));
+    addr
+}
+
+/// A stand-in for Solana's RPC: every call is answered with `account`, as `getAccountInfo` would
+/// (empty: there is no such account).
+pub async fn fake_solana(account: Arc<Mutex<Vec<u8>>>) -> SocketAddr {
+    async fn rpc(State(account): State<Arc<Mutex<Vec<u8>>>>, Json(call): Json<Value>) -> Json<Value> {
+        let data = account.lock().unwrap().clone();
+        let value = (!data.is_empty()).then(|| {
+            json!({
+                "data": [b64(&data), "base64"], "executable": false, "lamports": 1_000_000_000u64,
+                "owner": "11111111111111111111111111111111", "rentEpoch": 0, "space": data.len()
+            })
+        });
+        Json(json!({"jsonrpc": "2.0", "id": call["id"], "result": {"context": {"slot": 1}, "value": value}}))
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new().route("/", post(rpc)).with_state(account);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
 }

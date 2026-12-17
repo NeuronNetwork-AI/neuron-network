@@ -12,14 +12,22 @@ const ACCOUNT_DOMAIN: &[u8] = b"neuron-account-v1";
 const NODE_PREFIX: u8 = 0x01;
 
 pub fn account_hash(pubkey: &Pubkey, account: &AccountSharedData) -> [u8; 32] {
+    account_hash_of(pubkey, account.lamports(), account.owner(), account.executable(), &[account.data()])
+}
+
+/// `account_hash` from an account's fields, its data given in pieces: for whoever holds the data
+/// of a big account elsewhere (a model's, in its file).
+pub fn account_hash_of(pubkey: &Pubkey, lamports: u64, owner: &Pubkey, executable: bool, data: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(ACCOUNT_DOMAIN);
     h.update(pubkey.as_ref());
-    h.update(account.lamports().to_le_bytes());
-    h.update(account.owner().as_ref());
-    h.update([account.executable() as u8]);
-    h.update((account.data().len() as u64).to_le_bytes());
-    h.update(account.data());
+    h.update(lamports.to_le_bytes());
+    h.update(owner.as_ref());
+    h.update([executable as u8]);
+    h.update((data.iter().map(|d| d.len() as u64).sum::<u64>()).to_le_bytes());
+    for d in data {
+        h.update(d);
+    }
     h.finalize().into()
 }
 
@@ -67,14 +75,21 @@ fn hash_node(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
 /// hash per level that has a sibling (an odd last node is promoted, so it has
 /// none). `verify_proof` (and `verify_proof` in programs/neuron_bridge) accept it.
 pub fn merkle_proof(leaves: &[[u8; 32]], index: usize) -> Vec<[u8; 32]> {
-    assert!(index < leaves.len(), "leaf {index} of {}", leaves.len());
+    merkle_proofs(leaves, &[index]).remove(0)
+}
+
+/// `merkle_proof` for several leaves, hashing the tree once.
+pub fn merkle_proofs(leaves: &[[u8; 32]], indices: &[usize]) -> Vec<Vec<[u8; 32]>> {
+    let mut at = indices.to_vec();
+    for index in &at {
+        assert!(*index < leaves.len(), "leaf {index} of {}", leaves.len());
+    }
+    let mut proofs = vec![Vec::new(); at.len()];
     let mut level = leaves.to_vec();
-    let mut index = index;
-    let mut proof = Vec::new();
     while level.len() > 1 {
-        let sibling = index ^ 1;
-        if sibling < level.len() {
-            proof.push(level[sibling]);
+        for (index, proof) in at.iter_mut().zip(&mut proofs) {
+            proof.extend(level.get(*index ^ 1));
+            *index /= 2;
         }
         level = level
             .chunks(2)
@@ -84,9 +99,8 @@ pub fn merkle_proof(leaves: &[[u8; 32]], index: usize) -> Vec<[u8; 32]> {
                 _ => unreachable!(),
             })
             .collect();
-        index /= 2;
     }
-    proof
+    proofs
 }
 
 /// Check that `leaf` sits at `index` in a tree of `leaf_count` leaves with `root`.
@@ -154,6 +168,19 @@ mod tests {
     }
 
     #[test]
+    fn an_account_hashes_the_same_with_its_data_in_pieces() {
+        let key = Pubkey::new_unique();
+        let mut account = AccountSharedData::new_with_data(5, vec![0; 100], &Pubkey::new_unique());
+        (0..100).for_each(|i| account.data_as_mut_slice()[i] = i as u8);
+        let whole = account_hash(&key, &account);
+        let d = account.data();
+        for pieces in [vec![d], vec![&d[..0], d], vec![&d[..40], &d[40..]], vec![&d[..1], &d[1..99], &d[99..]]] {
+            assert_eq!(account_hash_of(&key, 5, account.owner(), false, &pieces), whole);
+        }
+        assert_ne!(account_hash_of(&key, 5, account.owner(), false, &[&d[..99]]), whole);
+    }
+
+    #[test]
     fn every_account_has_a_proof_to_the_state_root() {
         for n in 1..=13usize {
             let map: BTreeMap<Pubkey, AccountSharedData> =
@@ -166,6 +193,10 @@ mod tests {
                 assert!(verify_proof(&leaves[i], i as u32, n as u32, &proof, &root), "n={n} i={i}");
                 assert!(!verify_proof(&leaves[i], i as u32, n as u32, &proof, &[1; 32]));
             }
+            // Several at once, in any order, are the same proofs.
+            let some: Vec<usize> = (0..n).rev().step_by(2).chain([0]).collect();
+            let each: Vec<_> = some.iter().map(|&i| merkle_proof(&leaves, i)).collect();
+            assert_eq!(merkle_proofs(&leaves, &some), each);
         }
     }
 }

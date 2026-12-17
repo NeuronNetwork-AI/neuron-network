@@ -9,6 +9,7 @@ use {
         bridge,
         chain::ProofSnapshotOptions,
         chain::{replay_data_dir_checking, replay_data_dir_from_checking},
+        check_answer::{self, CheckError, CheckOptions, Settled},
         config::{Config, LaneConfig, StorageConfig},
         follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
@@ -70,6 +71,12 @@ enum Command {
         #[command(flatten)]
         lane: LaneArgs,
     },
+    /// Check one answer a model gave on the chain, completely, with no copy of the chain: that
+    /// its block holds it, that the block leads to a checkpoint on Solana, and that the model
+    /// writes those very words. Exits 0 when all of that holds, 1 when the answer is wrong or
+    /// what the node gave doesn't hold together, 2 when it couldn't be checked, and 3 when it is
+    /// right and its block has no checkpoint on Solana (yet).
+    CheckAnswer(CheckAnswerArgs),
     /// Print the genesis blockhash and state root (creating the data dir's genesis
     /// from the config if it doesn't exist yet).
     Info(ChainArgs),
@@ -181,7 +188,7 @@ struct RunArgs {
 }
 
 /// The model lane's engine, on a chain with the lane (they override the config's `[lane]`).
-#[derive(Args, Default, Clone, Copy)]
+#[derive(Args, Default, Clone)]
 struct LaneArgs {
     /// Apply the answers recorded in blocks without running them again. For a machine that
     /// can't run the models: it then can't tell a wrong answer from a right one.
@@ -190,12 +197,17 @@ struct LaneArgs {
     /// Run the lane's engine on a graphics card (a neuron-node built with --features gpu).
     #[arg(long)]
     lane_gpu: bool,
+    /// Run it on several cards: `all`, or a list such as `0,2` (`neuron-llm cards` shows them).
+    /// `0+1` splits a model over two.
+    #[arg(long, value_name = "LIST")]
+    lane_cards: Option<String>,
 }
 
 impl LaneArgs {
     fn apply(self, mut config: LaneConfig) -> LaneConfig {
         config.trust_answers |= self.trust_answers;
         config.gpu |= self.lane_gpu;
+        config.cards = self.lane_cards.or(config.cards);
         config
     }
 }
@@ -257,6 +269,38 @@ struct FollowArgs {
 }
 
 #[derive(Args)]
+struct CheckAnswerArgs {
+    /// Any node of the chain, or a site that passes /rpc and /sync on to one. It isn't believed:
+    /// everything it gives is checked.
+    #[arg(long)]
+    from: String,
+    /// The conversation's address.
+    conversation: String,
+    /// The block of the answer, or of its question. Default: the conversation's newest answer.
+    slot: Option<u64>,
+    /// The model's file (.nllm), if it is on this machine.
+    #[arg(long)]
+    model: Option<PathBuf>,
+    /// Where model files are kept between checks. One that isn't there is fetched from the node.
+    /// Default: ~/.cache/neuron/models.
+    #[arg(long)]
+    models_dir: Option<PathBuf>,
+    /// The largest model file to fetch.
+    #[arg(long, default_value_t = 8192)]
+    max_download_mb: u64,
+    /// The Solana RPC to read the chain's checkpoints from.
+    #[arg(long, default_value = DEFAULT_SOLANA_RPC)]
+    solana_rpc: String,
+    /// The chain id the chain is registered under on Solana. Default: what the node says. Give it
+    /// to be sure which chain the answer is on: anyone can register one of their own.
+    #[arg(long)]
+    chain_id: Option<u64>,
+    /// Don't look for the answer's block on Solana.
+    #[arg(long)]
+    no_solana: bool,
+}
+
+#[derive(Args)]
 struct ChainArgs {
     #[arg(long, short)]
     config: Option<PathBuf>,
@@ -284,6 +328,7 @@ fn main() {
         Some(Command::Run(args)) => run(args),
         Some(Command::Follow(args)) => follow(args),
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
+        Some(Command::CheckAnswer(args)) => std::process::exit(check_answer(args)),
         Some(Command::Info(args)) => print_info(args),
         Some(Command::InitSettlement { chain, admin, genesis_blockhash, genesis_state_root }) => {
             init_settlement(chain, admin, genesis_blockhash.zip(genesis_state_root))
@@ -330,7 +375,7 @@ fn run(args: RunArgs) -> Result<()> {
             .map(|s| ProofSnapshotOptions { every: s.every_blocks, keep: s.proof_snapshots }),
         storage: config.as_ref().and_then(|c| c.storage.clone()),
         upgrades: config.as_ref().map(|c| c.upgrades).unwrap_or_default(),
-        lane: args.lane.apply(config.as_ref().map(|c| c.lane).unwrap_or_default()),
+        lane: args.lane.apply(config.as_ref().map(|c| c.lane.clone()).unwrap_or_default()),
         follows: false,
         settlement: config
             .as_ref()
@@ -666,6 +711,76 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
             }
             std::process::exit(1);
         }
+    }
+}
+
+/// Returns the exit code.
+fn check_answer(args: CheckAnswerArgs) -> i32 {
+    let checked = (|| {
+        let conversation = Pubkey::from_str(&args.conversation).map_err(|_| anyhow::anyhow!("{} isn't an address", args.conversation))?;
+        let models_dir = match args.models_dir {
+            Some(dir) => dir,
+            None => PathBuf::from(std::env::var_os("HOME").context("no home folder to keep the model in: give --models-dir")?).join(".cache/neuron/models"),
+        };
+        let options = CheckOptions {
+            from: args.from,
+            token: std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty()),
+            conversation,
+            slot: args.slot,
+            model: args.model,
+            models_dir,
+            max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+            solana: (!args.no_solana).then_some(SolanaOptions { rpc_url: args.solana_rpc, chain_id: args.chain_id }),
+        };
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().context("starting")?;
+        runtime.block_on(check_answer::check_answer(&options, |doing| eprintln!("{doing}...")))
+    })();
+    let c = match checked {
+        Ok(c) => c,
+        Err(CheckError::DoesNotHold(why)) => {
+            println!("NOT SHOWN: {why}.\nWhat this node gives doesn't hold together, so it says nothing about the answer. Ask another node.");
+            return 1;
+        }
+        Err(CheckError::Couldnt(e)) => {
+            eprintln!("couldn't check it: {e:#}");
+            return 2;
+        }
+    };
+    let line = |name: &str, text: &str| println!("{name:<11} {}", text.trim().replace('\n', &format!("\n{:12}", "")));
+    line("question", &c.question_text);
+    line("answer", &c.answer_text);
+    println!();
+    line("asked", &format!("in block {}, of model {}", c.answer.request_slot, c.question.model));
+    line("answered", &format!("in block {}: {} words (tokens), after {} in the conversation", c.slot, c.answer.tokens.len(), c.question.tokens.len()));
+    line("model", &format!("{} is the file the chain names ({:.1} MB)", c.model_file.display(), c.model_bytes as f64 / 1e6));
+    match &c.settled {
+        Settled::OnSolana { chain_id, genesis, checkpoint, blocks } => {
+            let later = match blocks {
+                0 => "which is that block".into(),
+                1 => "one block later".into(),
+                n => format!("{n} blocks later"),
+            };
+            line("on Solana", &format!("the block leads to checkpoint {checkpoint} of chain id {chain_id}, {later} (genesis {genesis})"))
+        }
+        Settled::NotYet { chain_id, newest, .. } => {
+            line("on Solana", &format!("not yet: the newest checkpoint of chain id {chain_id} is block {newest}. Check again when there is one after block {}", c.slot))
+        }
+        Settled::PostsNone => line("on Solana", "nothing: the node says its chain posts no checkpoints"),
+        Settled::NotLooked => line("on Solana", "not looked for (--no-solana)"),
+    }
+    println!();
+    let on_solana = matches!(c.settled, Settled::OnSolana { .. });
+    match &c.wrong {
+        None => println!("RIGHT: the model writes this answer, word for word ({} words read in {:.1} s).", c.read, c.took.as_secs_f64()),
+        Some(why) => println!("WRONG: {why}."),
+    }
+    if !on_solana {
+        println!("That the chain recorded this answer is the node's word: nothing on Solana shows it here.");
+    }
+    match (&c.wrong, &c.settled) {
+        (Some(_), _) => 1,
+        (None, Settled::OnSolana { .. } | Settled::NotLooked) => 0,
+        (None, Settled::NotYet { .. } | Settled::PostsNone) => 3,
     }
 }
 

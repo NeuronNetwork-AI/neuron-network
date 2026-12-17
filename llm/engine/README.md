@@ -49,6 +49,7 @@ The tests (`cargo test --release -p neuron-llm-engine`, part of `npm run llm:tes
 
 - the kernel against `Reference`, including the longest row at its extremes;
 - the check on stories260K and stories15M (skipped without llm/weights);
+- checking answers in one pass, below;
 - the check on any models named in `NEURON_LANE_MODELS`.
 
 Deliberate bugs put into the engine, each a one-line change, were caught. They were a bit flipped in a key's sum, one position left out of one head's attention, the sampling generator nudged at one position, a changed `min_p` at one position, and a large change to one feed-forward value. A one-bit change to a feed-forward value wasn't, because rounding to 8 bits erased it and the session came out the same.
@@ -87,6 +88,38 @@ Peak memory, which is the turned weights plus the sessions, was 8.6–8.8 GB for
 With one reply, the engine's speed is set by how fast it can read the weights from memory. One product of 2,560 by 19,456 (Qwen3-4B's feed-forward) takes 0.26 ms with one row, about 195 GB/s of weights, and 3.6 ms with 64 rows (881 billion multiply-adds a second). With every product at that rate, one word of Qwen3-4B would take about 21 ms, or about 48 tokens a second. It takes about 50 ms.
 
 A profile of one long reply (`cargo run --release -p neuron-llm-engine --example decode -- FILE.nllm 300`) shows the cores waiting about half the time. A word makes about 180 short parallel steps, each 50–300 µs. Between them, rayon's worker threads go to sleep and have to be woken. A thread pool that keeps its workers spinning between steps, as llama.cpp does, is the next thing to try. It would change only when each step runs, and the check above would still decide whether it's right.
+
+## Checking an answer in one pass
+
+Writing goes a word at a time, because each word depends on the one before. Once an answer is written, the whole text can go through the model in one pass, the way a question does. [`src/reread.rs`](src/reread.rs) does that. At each place where a word was picked it runs the classifier, with the sampling generator where the writer's stood, and the pick has to be the word in the text. If every pick is, the model writes that answer. It also checks why the answer stopped and the generator's state afterwards. When something differs, it names the first place and what the model does there.
+
+- `Engine::reread` takes any number of conversations, each with all its answers, on the processor or on cards.
+- `reread_by_layer` needs no loaded model. The whole text goes through one layer, then the next, so it holds one layer's weights at a time. The model's file can be mapped into memory and read as it's used.
+
+Both report every pick with the hidden state it came from, as `run_picks` does, so the node's work fingerprint can be worked out from them.
+
+Measured with Qwen3-4B on the laptop, with answers of 200 words to questions of 100:
+
+| | Writing | Checking |
+|---|---|---|
+| One answer, on the processor | 10.5 s | 1.8 s |
+| 16 at once, on the processor | 44.0 s | 29.5 s |
+| One answer, on the card | 10.2 s | 2.2 s |
+| 16 at once, on the card | 40.5 s | 34.5 s |
+| One answer, a layer at a time | | 2.1–2.6 s, with 0.55 GB of memory |
+| One answer after 1,600 words, a layer at a time | | 18–20 s, with 0.58 GB |
+
+Sixteen at once already share their passes when they are written, so checking them saves little. The model was in the system's file cache for the layer-at-a-time runs.
+
+**The proof.** The check has to say what writing the answer again says. `compare_reread` in [`src/check.rs`](src/check.rs) takes every answer of the check's sessions as it was written, where all must pass with the writer's own picks. Then it alters them: a word, the answer's length, why it ended, its limit, the generator before and after, the sampling and the penalty. For each it writes the answer again, and the two must name the same first difference. [`tests/reread.rs`](tests/reread.rs) adds long answers with a changed word, changed weights, texts that can't be read, and cards. `lane --check` runs the proof on a model of any size, with fewer alterations. Nine deliberate bugs put into the check were all caught.
+
+```bash
+llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --bench    # ends with checking beside writing
+cargo run --release --manifest-path llm/Cargo.toml -p neuron-llm-engine --example reread -- write FILE.nllm 100 200 answer.txt
+/usr/bin/time -l llm/target/release/examples/reread check FILE.nllm answer.txt    # time and memory, a layer at a time
+```
+
+`neuron-node check-answer` uses it to check one answer of a chain ([rollup/README.md](../../rollup/README.md#checking-one-answer)). Nodes that follow a chain don't yet: they write every answer again. The plan is in [docs/checking-answers.md](../../docs/checking-answers.md).
 
 ## On a graphics card
 
@@ -147,19 +180,37 @@ Every word a reply writes is one trip to the card: the round's layers, then the 
 
 Peak memory for Qwen3-4B was 13.1 GB. Of that, 4.0 GB is the model file and 4.0 GB the weights on the card.
 
-### On a rented card
+## On several cards
 
-The engine runs on Linux through Vulkan. For a test, rent a whole virtual machine with one NVIDIA card of 24 GB or more and its driver installed. Offers that rent only a container often leave Vulkan out. `vulkaninfo --summary` should list the card. Then, from the repository:
+[`src/pool.rs`](src/pool.rs) puts a full copy of the model on each card and shares the sessions out. A free card takes the next few, the longest first, so a faster card takes more of them and cards of different makes can work side by side. It doesn't matter which card a session runs on, because every copy leaves the same bytes.
+
+Each card has two threads of its own. With one shared set of threads, a machine with more cards than processor threads would leave some of them idle, since each run holds a thread while it waits for its card.
+
+**When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed.
+
+**A model split over cards.** `Engine::new_split` gives each card a stretch of the layers, with those layers' caches, for a model too big for one card. Each card hands the next one the layers' output, which for Qwen3-4B is 10 KB a word. The cards take turns, so splitting a model makes room for it and doesn't speed it up.
+
+The tests ([`tests/pool.rs`](tests/pool.rs)) hold every copy to the Step path on its own, then the sessions spread over all of them. They also take a card away in the middle of a run. There is one graphics card in the laptop, so it was opened twice to stand in for two. Qwen3-4B split that way passed the check, read the long question in 15.1 seconds and wrote one reply at 21.4 tokens a second, about the same as on one card. How much faster several real cards are together hasn't been measured.
+
+The node takes the same list of cards as `neuron-llm lane --cards` and runs a batch of requests on each ("Several cards" in [`rollup/README.md`](../../rollup/README.md#the-model-lane)).
+
+What isn't built yet:
+
+- cards in several machines;
+- two batches passing through a split model at once, so that none of its cards waits.
+
+### Checking a machine's cards
+
+The engine runs on Linux through Vulkan. It has run on this laptop's card only, so an AMD or NVIDIA card has to pass the check first. For Qwen3-4B a card holds 4.0 GB of weights, the conversations' caches (151 MB for a full one of 2,048 words) and some working room, so a card with 8 GB should be enough for the check. On Ubuntu, with the card's driver installed, from the repository:
 
 ```bash
-sudo apt-get install -y build-essential vulkan-tools && vulkaninfo --summary
+sudo apt-get install -y build-essential curl vulkan-tools mesa-vulkan-drivers   # the last is AMD's driver
+vulkaninfo --summary                                                            # should list every card
 curl -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
-NEURON_FETCH_QWEN3_4B=1 llm/fetch.sh
-cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm --features gpu
-llm/target/release/neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048
-sha256sum llm/weights/qwen3-4b-instruct-2507.nllm    # 12d1174993a1555ffc978eef5087fa012957146794fe525176750384637e9ce1
-llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --gpu --check
-llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --gpu --bench
+llm/rig-check.sh        # a tiny model: every card proved in a minute or so
+llm/rig-check.sh 4b     # Qwen3-4B: an 8 GB download, then every card proved and timed
 ```
 
-The hash shows that the converted model is the same file the laptop runs, and `--check` shows that the card leaves the same bytes as the Step path.
+The report is kept in `llm/target/rig-report.txt`. The script also checks that the converted model is the same file the laptop runs. `CARDS=0,2` picks cards, and `CARDS=0+1` splits the model over two. `neuron-llm cards` lists them.
+
+On a rented machine, take a whole virtual machine rather than a container, since containers often leave Vulkan out.

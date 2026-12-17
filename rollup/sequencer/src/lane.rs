@@ -987,7 +987,8 @@ fn expired_leaf(e: &Expired) -> [u8; 32] {
     sha256(&[b"neuron-lane-expired-v1", e.conversation.as_ref(), &e.request_slot.to_le_bytes()])
 }
 
-fn answer_leaf(a: &Answer) -> [u8; 32] {
+/// An answer's leaf in its block's lane root.
+pub fn answer_leaf(a: &Answer) -> [u8; 32] {
     let tokens: Vec<u8> = a.tokens.iter().flat_map(|t| t.to_le_bytes()).collect();
     sha256(&[
         b"neuron-lane-answer-v1",
@@ -1003,11 +1004,22 @@ fn answer_leaf(a: &Answer) -> [u8; 32] {
     ])
 }
 
+fn lane_leaves(work: &LaneWork) -> Vec<[u8; 32]> {
+    work.added.iter().map(added_leaf).chain(work.expired.iter().map(expired_leaf)).chain(work.answers.iter().map(answer_leaf)).collect()
+}
+
 /// Merkle root over a block's added models, expiries and answers, in the order they apply (all
 /// zeros for none).
 pub fn lane_root(work: &LaneWork) -> [u8; 32] {
-    let leaves = work.added.iter().map(added_leaf).chain(work.expired.iter().map(expired_leaf)).chain(work.answers.iter().map(answer_leaf));
-    crate::state_root::merkle_root(leaves.collect())
+    crate::state_root::merkle_root(lane_leaves(work))
+}
+
+/// Where the `i`th answer of `work` sits in its lane root: its leaf's index, the number of leaves
+/// and the path (`state_root::verify_proof`).
+pub fn answer_proof(work: &LaneWork, i: usize) -> (u32, u32, Vec<[u8; 32]>) {
+    let leaves = lane_leaves(work);
+    let index = work.added.len() + work.expired.len() + i;
+    (index as u32, leaves.len() as u32, crate::state_root::merkle_proof(&leaves, index))
 }
 
 /// A piece of a block's lane work.
@@ -1288,5 +1300,15 @@ mod tests {
         for w in changed {
             assert_ne!(lane_root(&w), root, "{w:?}");
         }
+
+        // Each answer has a path to it, whatever else the block holds.
+        let other = Answer { request_slot: 6, ..a.clone() };
+        let full = LaneWork { added: vec![Pubkey::new_unique()], expired: vec![e.clone(), e], answers: vec![a.clone(), other.clone()] };
+        for (work, i, a) in [(&work, 0, &a), (&full, 0, &a), (&full, 1, &other)] {
+            let (index, count, path) = answer_proof(work, i);
+            assert!(crate::state_root::verify_proof(&answer_leaf(a), index, count, &path, &lane_root(work)), "{work:?}");
+        }
+        let (index, count, path) = answer_proof(&full, 0);
+        assert!(!crate::state_root::verify_proof(&answer_leaf(&other), index, count, &path, &lane_root(&full)));
     }
 }

@@ -22,7 +22,7 @@ use {
         models,
         node::RpcOptions,
         replay_data_dir,
-        server::{self, Listeners},
+        server::Listeners,
         snapshot::{self, Snapshot},
         store::BlockRecord,
         sync::TIP_HEADER,
@@ -366,20 +366,6 @@ fn an_announcement_is_taken_back_and_its_file_let_go() {
 }
 
 // ----- nodes that follow -----
-
-async fn serve(node: Arc<Node>) -> SocketAddr {
-    let mut listeners = None;
-    for _ in 0..20 {
-        if let Ok(l) = Listeners::bind("127.0.0.1:0".parse().unwrap()).await {
-            listeners = Some(l);
-            break;
-        }
-    }
-    let listeners = listeners.expect("bind RPC ports");
-    let addr = listeners.http.local_addr().unwrap();
-    tokio::spawn(server::serve(node, listeners, std::future::pending()));
-    addr
-}
 
 /// Passes every request on to the address it is given, whichever that is at the time.
 async fn front(behind: Arc<Mutex<SocketAddr>>) -> SocketAddr {

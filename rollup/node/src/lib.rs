@@ -4,12 +4,14 @@
 
 pub mod bridge;
 pub mod chain;
+pub mod check_answer;
 pub mod config;
 pub mod follow;
 pub mod genesis;
 pub mod lane;
 pub mod models;
 pub mod node;
+pub mod proof;
 pub mod rpc;
 pub mod server;
 pub mod settlement;

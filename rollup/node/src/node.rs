@@ -281,7 +281,7 @@ impl Node {
 
         // One engine for replaying recorded answers and for writing new ones.
         let mut runner = match genesis.upgrades.model_lane {
-            Some(_) => Some(Arc::new(Runner::new(&genesis, &data_dir, options.lane)?)),
+            Some(_) => Some(Arc::new(Runner::new(&genesis, &data_dir, options.lane.clone())?)),
             None => None,
         };
         let answers_by = |r: &Arc<Runner>| if options.lane.trust_answers { Answers::Trust } else { Answers::Run(r.clone()) };
@@ -316,6 +316,7 @@ impl Node {
         let log = BlockLog::open(&data_dir, replayed.valid_len, replayed.active_first, replayed.active_last)?;
         let last_snapshot = snapshot::list(&data_dir)?.last().map_or(0, |(slot, _)| *slot);
         let mut chain = replayed.chain;
+        chain.set_proof_slots(options.lane.proof_slots);
         // An upgrade asked for that this chain doesn't have yet starts with its next block.
         // The block log is settled by now (an incomplete last record is gone), so the tip is
         // the tip, and nothing is waiting to go into a block.
@@ -357,7 +358,7 @@ impl Node {
             None if options.upgrades.model_lane => {
                 let config = genesis_config.cloned().unwrap_or_default();
                 let slot = chain.start_model_lane(&data_dir, options.upgrades.model_lane_from, &config)?;
-                let r = Arc::new(Runner::new(&chain.genesis, &data_dir, options.lane)?);
+                let r = Arc::new(Runner::new(&chain.genesis, &data_dir, options.lane.clone())?);
                 chain.set_answers(answers_by(&r));
                 runner = Some(r);
                 warn!(
