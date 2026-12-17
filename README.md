@@ -58,7 +58,7 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 | `neuron-llm-core` | The model's forward pass in whole numbers, written once and compiled into the program, the sequencer and the tools that run on your computer | [llm/core](llm/core) |
 | `neuron_llm` | The program. It writes a model into accounts and locks it with its SHA-256, opens a session account for each story, and moves the session on one `Step` transaction at a time | [rollup/programs/neuron_llm](rollup/programs/neuron_llm) |
 | Sequencer | Runs Solana transactions on Anza's `solana-svm`, the engine inside Solana's validator, and adds the `sol_infer` calls: a matrix product, an attention head, a whole layer, and the step that picks the next word | [rollup/sequencer](rollup/sequencer) |
-| `neuron-node` | Makes a block every 400 ms, answers Solana's JSON-RPC, keeps every block and snapshots, and can replay the chain from its first block | [rollup/node](rollup/node) |
+| `neuron-node` | Makes blocks (every 400 ms by default; the live chain makes about two a second), answers Solana's JSON-RPC, keeps every block and snapshots, and can replay the chain from its first block | [rollup/node](rollup/node) |
 | Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [llm/terminal.cjs](llm/terminal.cjs) |
 | `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
 | `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
@@ -83,7 +83,7 @@ Everything here is public. Solana's explorer needs no wallet and no account.
 | The live story on Solana's test network, a page every hour | [Solana explorer](https://explorer.solana.com/address/43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2?cluster=devnet) ([how to read it back](programs/neuron_record/README.md#on-devnet)) |
 | Every line of the live story since 2026-12-05, with the question the model was asked and the transaction that asked it | [neuronnetwork.dev/feed/story](https://neuronnetwork.dev/feed/story) |
 | Readers' questions and picks, each signed by the wallet that sent it | [/feed/ask](https://neuronnetwork.dev/feed/ask), [/feed/picks](https://neuronnetwork.dev/feed/picks) |
-| The live chain's blocks and transactions from about the last half hour | [Explorer](https://neuronnetwork.dev/explorer/?network=live) |
+| The live chain's blocks and transactions from about the last 40 minutes | [Explorer](https://neuronnetwork.dev/explorer/?network=live) |
 
 ## Take part
 
@@ -104,7 +104,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 |---|---|---|---|
 | The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15 (program locked since 2026-12-16), and on devnet | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
-| Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Built. The live chain still runs 3.0.13 | [rollup/](rollup/README.md) |
+| Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Live: the live chain runs 4.4.2 since 2026-12-16 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
@@ -134,7 +134,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 |---|---|---|---|
 | Allowance | A spending vault with an owner's rules for an AI assistant. It refuses an address made to look like one of the owner's payees | **Live on devnet** since 2026-12-07 | [neuron_allowance](programs/neuron_allowance/README.md) |
 | Spend judge | A small model of our own that reads an assistant's payment request and answers approve, ask or block | On devnet, stored and locked. The allowance program there acts on its answer | [llm/judge](llm/judge/README.md) |
-| Wallet check-up | A page where anyone pastes a Solana address and sees fake addresses made to look like ones it pays, and permissions that let someone else move its tokens. Open approvals can be removed with one transaction | Live on neuronnetwork.dev/checkup/ since 2026-12-16. Built and tested with real wallets from mainnet; removing an approval was tested on a local chain, not yet on mainnet | [checkup](checkup/README.md), [site/checkup](site/checkup) |
+| Wallet check-up | A page where anyone pastes a Solana address and sees fake addresses made to look like ones it pays, and permissions that let someone else move its tokens. Open approvals can be removed with one transaction | Live on neuronnetwork.dev/checkup/ since 2026-12-16. Built and tested with real wallets from mainnet; removing an approval was tested on a local chain, then on mainnet on 2026-12-16 | [checkup](checkup/README.md), [site/checkup](site/checkup) |
 | The check | Rules an ordinary wallet saves about its own transactions, such as a weekly limit and who its contacts are. The money stays in the wallet | **Live on devnet** since 2026-12-08. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md), [sdk/src/check.ts](sdk/src/check.ts) |
 | The check's judge | Asks the owner before half or more of a wallet's SOL or of a token goes to an address the wallet hasn't dealt with. Built from real drains on Solana mainnet | **Live on devnet** since 2026-12-16. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md#the-judge), [llm/judge/transfers](llm/judge/transfers/README.md) |
 | Receipts | A record of what an assistant did that can be proven later | Built. Local validator only | [neuron_receipts](programs/neuron_receipts/README.md) |

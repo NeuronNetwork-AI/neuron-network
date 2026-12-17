@@ -31,10 +31,10 @@
         <ul>
           <li><strong>The model on Solana has been on Solana's main network</strong> since 2026-12-15, and is on devnet too, Solana's public test network. Anyone can look up its transactions on both (<a href="llm.html">The language model</a>).</li>
           <li><strong>Our LLM is in development.</strong> The models that run today are much smaller. The one on Solana has about 260,000 parameters, and the live story uses SmolLM2-360M-Instruct, Hugging Face's model with 362 million.</li>
-          <li><strong>Neuron Network runs on our own servers for now.</strong> The <a href="../story/">live story</a> on this site runs on it around the clock, and every word is chosen on chain as you watch. It isn't a public network yet, so you can't send it transactions yourself. Readers connect a Solana wallet only to sign a question or a set of picks, which moves no funds. Its speed figures were measured on our test machine. The <a href="quickstart.html">Quickstart</a> shows how to run your own copy of the chain on your computer.</li>
+          <li><strong>Neuron Network runs on our own servers for now.</strong> The <a href="../story/">live story</a> on this site runs on it around the clock, and every word is chosen on chain as you watch. It isn't a public network yet, so you can't send it transactions yourself. Readers connect a Solana wallet only to sign a question, a set of picks, a profile or a character, which moves no funds. Its speed figures were measured on our test machine. The <a href="quickstart.html">Quickstart</a> shows how to run your own copy of the chain on your computer.</li>
           <li><strong>Only the model is on mainnet.</strong> Its program, the model and its first story are on Solana's main network. Everything else on Solana is on devnet, so no real money is involved there, and those program IDs may change when they move.</li>
         </ul>
-        <p class="callout__tech">Technically: each copy of Neuron Network is a single <code>neuron-node</code> whose RPC listens only on its own server. The terminal's server streams the story feed, which this site proxies at <code>/feed</code>. The Solana side of our tests is <code>solana-test-validator</code>.</p>
+        <p class="callout__tech">Technically: each copy of Neuron Network is a single <code>neuron-node</code> whose RPC listens only on its own server. The story's server streams the story feed, which this site proxies at <code>/feed</code>. The Solana side of our tests is <code>solana-test-validator</code>.</p>
       </div>
 
       <h2 id="layers">Two layers on Solana</h2>
@@ -42,11 +42,11 @@
              │
   Neuron Network (our SVM rollup)     fast agent actions + sol_infer inference
              │  posts checkpoints
-  Solana mainnet                      money, rules and proof:
+  Solana (devnet today)               money, rules and proof:
                                       allowance · receipts · settlement</div>
       <ul>
         <li><strong>Programs on Solana</strong> hold everything that has to be trusted. <code>neuron_allowance</code> holds an assistant's money and enforces its rules, <code>neuron_receipts</code> anchors its receipts, and <code>neuron_settlement</code> records Neuron Network's checkpoints. They work on their own, without Neuron Network.</li>
-        <li><strong>Neuron Network</strong> is our own SVM chain (a rollup), built on Anza's <code>solana-svm</code>. Solana programs run on it unchanged, and it adds <code>sol_infer</code>, native integer matrix math for on-chain inference. It settles back to Solana through <code>neuron_settlement</code>.</li>
+        <li><strong>Neuron Network</strong> is our own SVM chain (a rollup), built on Anza's <code>solana-svm</code>. Solana programs run on it unchanged, and it adds <code>sol_infer</code>, native integer matrix math for on-chain inference. It posts checkpoints of itself to Solana's test network through <code>neuron_settlement</code>.</li>
         <li><strong>The SDK and the agent plugin</strong> connect agents to both, so an assistant pays within its allowance, stops when paused and receipts every model and tool call.</li>
       </ul>
 
@@ -56,9 +56,9 @@
         <thead><tr><th>Component</th><th>What it does</th><th>Status</th></tr></thead>
         <tbody>
           <tr><td><a href="llm.html"><code>neuron_llm</code></a></td><td>The language model's program. The weights sit in a Solana account and the program computes every token</td><td><span class="status status--built">On mainnet and devnet · verified</span></td></tr>
-          <tr><td><code>neuron_allowance</code></td><td>USDC vault per assistant, spend rules, ask-first requests, Pause</td><td><span class="status status--built">Built · tested</span></td></tr>
+          <tr><td><code>neuron_allowance</code></td><td>USDC vault per assistant, spend rules, ask-first requests, Pause</td><td><span class="status status--built">On devnet · tested</span></td></tr>
           <tr><td><code>neuron_receipts</code></td><td>Batched receipt roots, hash chain, on-chain proof checks</td><td><span class="status status--built">Built · tested</span></td></tr>
-          <tr><td><code>neuron_settlement</code></td><td>Neuron Network checkpoints, challenge window, rewind</td><td><span class="status status--built">Built · tested</span></td></tr>
+          <tr><td><code>neuron_settlement</code></td><td>Neuron Network checkpoints, challenge window, rewind</td><td><span class="status status--built">On devnet · tested</span></td></tr>
           <tr><td>TypeScript SDK</td><td>Program clients, receipts and proofs, money, events</td><td><span class="status status--built">Built · not published</span></td></tr>
           <tr><td>Agent plugin</td><td>Pause, pay-before-run and receipts for Neuron Agent assistants</td><td><span class="status status--local">Built · not public yet</span></td></tr>
           <tr><td><a href="rollup.html">Neuron Network</a></td><td>Our own chain. Solana programs run on it unchanged, and it posts checkpoints to Solana (one node: sequencer, RPC, replay, settlement poster)</td><td><span class="status status--local">Built · not public yet</span></td></tr>

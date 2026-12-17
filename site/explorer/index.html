@@ -64,7 +64,7 @@
       <summary>How to read this explorer</summary>
       <dl class="ex-glossary__list">
         <dt>Block</dt>
-        <dd>A batch of transactions the network adds to its history, numbered in order. Neuron Network adds about one a second, Solana about two and a half. The block number is also called the slot.</dd>
+        <dd>A batch of transactions the network adds to its history, numbered in order. Neuron Network adds about two a second, Solana about two and a half. The block number is also called the slot.</dd>
         <dt>Transaction</dt>
         <dd>One signed request to the network. <span data-unless="lane">Nearly every transaction here runs the model.</span><span data-when="lane" hidden>Nearly every transaction here asks the model a question.</span></dd>
         <dt data-when="lane" hidden>Question</dt>
@@ -78,7 +78,7 @@
         <dt data-unless="lane">Prompt</dt>
         <dd data-unless="lane">The transaction that starts a turn. It adds the turn's words to the story's session, and Steps then run the model on them.</dd>
         <dt data-unless="lane">Step</dt>
-        <dd data-unless="lane">A transaction that runs part of the model. Each word piece goes through <span data-fact="layers">all of the model's layers</span> and then picks the word, and a Step does as much of that as fits.<span data-net="live" hidden> On Neuron Network a word piece takes about eight Steps.</span><span data-net="devnet" hidden> On Solana a word piece takes about three Steps.</span></dd>
+        <dd data-unless="lane">A transaction that runs part of the model. Each word piece goes through <span data-fact="layers">all of the model's layers</span> and then picks the word, and a Step does as much of that as fits.<span data-net="live" hidden> On Neuron Network a word piece takes about eight Steps.</span><span data-net="devnet" hidden> On Solana a word piece takes about two Steps.</span></dd>
         <dt>Word piece</dt>
         <dd>The model writes in small pieces of words, called tokens, chosen from <span data-fact="vocab">its vocabulary</span>.</dd>
         <dt data-unless="lane">Session</dt>

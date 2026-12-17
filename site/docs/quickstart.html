@@ -42,7 +42,7 @@ cd neuron-network
 npm install
 anchor build        # programs, IDLs and TypeScript types
 anchor test         # local validator: programs, SDK and plugin tests</code></pre>
-      <p><code>anchor test</code> starts a validator, loads the three programs as upgradeable (the provider wallet is their upgrade authority, like a real deploy), refreshes the IDLs in <code>sdk/idl</code>, builds the agent plugin and runs every suite.</p>
+      <p><code>anchor test</code> starts a validator, loads the six programs as upgradeable (the provider wallet is their upgrade authority, like a real deploy), refreshes the IDLs in <code>sdk/idl</code>, builds the agent plugin and runs every suite.</p>
       <div class="callout"><p><strong>Why the Rust 1.84 pin?</strong> Solana's SBF compiler ships Cargo 1.84, which can't build edition-2024 crates, so the program crates declare <code>rust-version = "1.84"</code> and the lockfile is resolved for it. If you refresh it, run <code>CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update</code>, then <code>cargo update -p blake3 --precise 1.8.2</code>.</p></div>
 
       <h2 id="rollup-tests">Test Neuron Network</h2>

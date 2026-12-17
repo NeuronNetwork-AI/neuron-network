@@ -474,7 +474,7 @@
           const { keys } = txKeys(t);
           const ix = modelIx(t.transaction.message.instructions.map((x) => decodeIx(x, keys)));
           // On the live chain, whoever signs the prompts is the terminal that runs the story.
-          if (endpoint === LIVE && ix?.name === "StartSession" && ix.accounts[2]) LABELS[ix.accounts[2].key] ||= "The terminal";
+          if (endpoint === LIVE && ix?.name === "StartSession" && ix.accounts[2]) LABELS[ix.accounts[2].key] ||= "The story's server";
           txSummaries.set(chunk[j], { ix, said, err: t.meta?.err, time: t.blockTime, slot: t.slot });
         });
       } catch { break; /* shown without summaries */ }
@@ -503,7 +503,7 @@
       case "Step":
         if (said?.tokens > 0) return { kind: "Wrote", tone: "ok", html: said.text.trim() ? quote(said.text) : plural(said.tokens, "word piece") };
         if (said?.done) return { kind: "Finished", tone: "muted", html: '<span class="muted">Nothing left to write. The line was already finished.</span>' };
-        return { kind: "Working", tone: "muted", html: `<span class="muted">${endpoint === DEVNET ? "Ran part of the model. Each word piece takes about three of these on Solana." : live?.shared ? "Ran part of the model's layers. A word takes about eight of these, and only the last one writes it." : "Read the prompt into the model. No new word yet."}</span>` };
+        return { kind: "Working", tone: "muted", html: `<span class="muted">${endpoint === DEVNET ? "Ran part of the model. Each word piece takes about two of these on Solana." : live?.shared ? "Ran part of the model's layers. A word takes about eight of these, and only the last one writes it." : "Read the prompt into the model. No new word yet."}</span>` };
       case "Append":
       case "StartSessionWith": {
         const q = chatQuestion(promptText(ix));
@@ -924,12 +924,12 @@
       // On the lane the conversation's owner is the terminal.
       try {
         const owner = (await rpc("getConversation", [info.session])).value?.owner;
-        if (owner) { LABELS[owner] = "The terminal"; terminalChain = info.chain; }
+        if (owner) { LABELS[owner] = "The story's server"; terminalChain = info.chain; }
       } catch { /* shown as an address */ }
     } else if (terminalChain !== info.chain && info.cast[0]) {
       try {
         const head = b64bytes((await rpc("getAccountInfo", [info.cast[0].session, { encoding: "base64", dataSlice: { offset: 0, length: 32 } }])).value.data[0]);
-        LABELS[b58encode(head)] = "The terminal";
+        LABELS[b58encode(head)] = "The story's server";
         terminalChain = info.chain;
       } catch { /* shown as an address */ }
     }
@@ -1246,7 +1246,7 @@
       <p class="ex-lead">${lane ? "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time. Each line is one question to the model, and the chain writes the answer into a block." : "Neuron Network is our chain built for AI. Four characters are writing a story on it together, one line at a time, and every word is chosen on chain."} This page reads the chain and updates every few seconds.</p>
       ${section("Activity", lane ? "How busy the chain is. Each bar is one block, and taller bars hold more questions and answers." : "How busy the chain is. Each bar is one block, and taller bars hold more transactions.", pulse)}
       ${section("Right now", lane ? "The newest line, read from the chain." : "The newest line, read from the chain. While a character is mid-line, it shows here as it's written.", nowHtml)}
-      ${section("The cast", lane ? "Four characters share the story, and one conversation on the model lane holds all of it. Each turn, the terminal asks the model what a character says next." : live.shared ? "Four characters share the story, and one session account holds all of it. Each turn, the terminal asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
+      ${section("The cast", lane ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one conversation on the model lane holds all of it. Each turn, our server asks the model what a character says next." : live.shared ? "Lily, Ben, Max, the narrator and readers' characters share the story, and one session account holds all of it. Each turn, our server asks the model what a character says next." : "Four characters share the story. Each has a session account where its turns are written.", `<div class="ex-cards">${cards}</div>`)}
       ${section("Latest lines", lane ? "The story so far, newest first, with the question that started each line and the block its answer is in." : "The story so far, newest first, with the prompt that started each line and the blocks that wrote it.", panel(story ? `<ol class="lines">${story}</ol>` : '<p class="empty">The first line on this chain is being written.</p>'))}
       ${section("Latest blocks", "The newest blocks and the line each one worked on.", panel(table(["Block", "When", { text: "Transactions", cls: "num" }, "What it worked on"], blockRows, "No blocks yet.")))}
       ${last && phases ? section("How the latest line was written", lane ? `The question behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, and the block the chain wrote its answer into.` : `Every transaction behind turn ${esc(num(last.n))}, ${esc(last.name)}'s line, grouped by what it did.`, panel(phasesTable(last, phases)), `<a class="ex-section__more" href="#/address/${encodeURIComponent(lane ? info.session : info.program)}">All transactions →</a>`) : ""}`);
@@ -1537,7 +1537,7 @@
     } else if (ix?.name === "Step") {
       if (said?.tokens > 0) text = `${turnOf}The model wrote ${quote(said.text, 300) || esc(plural(said.tokens, "word piece"))}.${said.done === 1 ? " That ended the story." : said.done === 2 ? " The session reached its length limit here." : ""}`;
       else if (said?.done) text = `${turnOf}Nothing left to write. The session had already finished, so this Step did nothing.`;
-      else text = `${turnOf}The model ran part of its layers. No new word came out of this transaction${endpoint === DEVNET ? "; on Solana each word piece takes about three Steps" : ""}.`;
+      else text = `${turnOf}The model ran part of its layers. No new word came out of this transaction${endpoint === DEVNET ? "; on Solana each word piece takes about two Steps" : ""}.`;
       if (turn) text += ` Part of turn ${esc(num(turn.n))}.`;
     } else if (ix?.lane && ix.name === "Ask") {
       // The model lane: this transaction only asks. The chain runs the model and writes the
@@ -1647,7 +1647,7 @@
       // on the live chain, or anyone's key that has a post-quantum key of its own.
       const voice = endpoint === LIVE ? live?.bySigner?.get(addr) : null;
       if (voice || pqKey) {
-        const what = voice ? `${esc(voice.name)}'s key. It signs the turns ${esc(voice.name)} speaks, next to the terminal. It holds no SOL and owns nothing.` : "A key that signs transactions. It holds no SOL, so there is no account at this address.";
+        const what = voice ? `${esc(voice.name)}'s key. It signs the turns ${esc(voice.name)} speaks, next to our server. It holds no SOL and owns nothing.` : "A key that signs transactions. It holds no SOL, so there is no account at this address.";
         const both = pqKey ? (pqKey.required ? " Each time it signs twice, with an ordinary signature and a post-quantum one, and the network accepts nothing from it without both." : " It has a post-quantum key too.") : "";
         guard(my);
         render(`${head(name || "Key")}${summary(`${what}${both}`, [])}${pqKey ? pqPanel(pqKey) : ""}${sigs.length ? section("Transactions", "The newest transactions this key signed.", panel(simpleTxTable(sigs))) : ""}`);
@@ -1678,7 +1678,7 @@
       title = name || "Conversation";
       const holds = c ? ` It holds ${esc(plural(c.tokens.length, "word piece"))} of the ${esc(num(c.capacity))} it has room for.` : "";
       const state = !c ? "" : c.status === "waiting" ? ` A question asked in block ${blockLink(c.request.slot)} is waiting for its answer, which the chain writes into one of the next blocks.` : c.lastAnswerSlot ? ` Its last answer is in block ${blockLink(c.lastAnswerSlot)}.` : "";
-      text = `${story ? "The story's conversation on the model lane. Every turn, the terminal adds the next question here and asks the model, and the chain writes the answer into a block." : "A conversation on the model lane. Its owner adds words and asks the model, and the chain writes each answer into a block."}${holds}${state}`;
+      text = `${story ? "The story's conversation on the model lane. Every turn, our server adds the next question here and asks the model, and the chain writes the answer into a block." : "A conversation on the model lane. Its owner adds words and asks the model, and the chain writes each answer into a block."}${holds}${state}`;
       if (c?.text != null) body += conversationPanel(c.text, story);
       if (c) body += section("Details", "", panel(fieldList({
         status: c.status === "waiting" ? "Waiting for an answer" : "Ready for the next question",
@@ -1707,7 +1707,7 @@
         : llmAcc.done === 1 ? `It has ${all}. The model ended its last answer after ${esc(plural(llmAcc.written, "word piece"))}.`
         : llmAcc.done === 2 ? `It has ${all}, as many as it has room for. The model wrote ${esc(num(llmAcc.written))} of them.`
         : `It has ${all}. Its last answer stopped at its length limit, ${esc(plural(llmAcc.written, "word piece"))}.`;
-      text = `${who ? `${esc(who.name)}'s story session. Every turn, the terminal writes ${esc(who.name)}'s prompt here and the model adds the line.` : "A story session. It holds a prompt, the words the model wrote after it and the model's working memory."} ${state}`;
+      text = `${who ? `${esc(who.name)}'s story session. Every turn, our server writes ${esc(who.name)}'s prompt here and the model adds the line.` : "A story session. It holds a prompt, the words the model wrote after it and the model's working memory."} ${state}`;
       body += await storyPanel(addr, llmAcc.fields.model.pubkey, Boolean(who));
       body += section("Details", "", panel(fieldList(llmAcc.fields)));
     } else if (llmAcc?.kind === "part") {
@@ -1735,7 +1735,7 @@
         const ctx = tok.mint ? { decimals: await mintDecimals(tok.mint) } : { decimals: tok.fields.decimals };
         body += section("Details", "", panel(fieldList(tok.fields, ctx)));
       } else if (info.owner === "11111111111111111111111111111111" && !data.length) {
-        text = name === "The terminal" ? `The terminal's wallet. It signs each character's prompt and pays the fees, ${esc(sol(info.lamports))} left.` : `A wallet holding ${esc(sol(info.lamports))}.`;
+        text = name === "The story's server" ? `The story's server's wallet. It signs each character's prompt and pays the fees, ${esc(sol(info.lamports))} left.` : `A wallet holding ${esc(sol(info.lamports))}.`;
       } else {
         text = `An account owned by ${addrLink(info.owner)}, storing ${esc(plural(data.length, "byte"))}.`;
       }
@@ -1895,7 +1895,7 @@
     const rows = chatRows(all);
     const fine = '<p class="fine">Read with getConversation, which turns the conversation\'s word pieces into text with the model\'s vocabulary.</p>';
     if (rows) {
-      return section("What this conversation holds", story ? "The story as the model reads it now: the setup, then each question the terminal asked and the answer the chain wrote. Only the part of an answer that made it into a line is kept." : "Everything in the conversation, as the model reads it: the setup, each message and each answer.", panel(`<div class="panel__pad">${rows}${fine}</div>`));
+      return section("What this conversation holds", story ? "The story as the model reads it now: the setup, then each question our server asked and the answer the chain wrote. Only the part of an answer that made it into a line is kept." : "Everything in the conversation, as the model reads it: the setup, each message and each answer.", panel(`<div class="panel__pad">${rows}${fine}</div>`));
     }
     return section("What this conversation holds", "Everything in the conversation, as the model reads it.", panel(`<div class="panel__pad"><p class="story">${esc(all)}</p>${fine}</div>`));
   }
@@ -1907,7 +1907,7 @@
       if (chat) {
         const who = { system: "Setup", user: "Asked", assistant: "Answered" };
         const rows = chat.map(([role, t]) => `<p class="story"><span class="muted">${esc(who[role] || role)}:</span> ${esc(t.trim())}</p>`).join("");
-        return section("What this session holds", "The whole story so far, as the model reads it: the setup, then each question the terminal asked and the model's answer. Only the part of an answer that made it into a line is kept.", panel(`<div class="panel__pad">${rows}<p class="fine">Read from this account's word pieces and the model's vocabulary, exactly as the program stored them.</p></div>`));
+        return section("What this session holds", "The whole story so far, as the model reads it: the setup, then each question our server asked and the model's answer. Only the part of an answer that made it into a line is kept.", panel(`<div class="panel__pad">${rows}<p class="fine">Read from this account's word pieces and the model's vocabulary, exactly as the program stored them.</p></div>`));
       }
       const desc = `${prompt ? "The prompt is in grey, and what the model wrote is in white." : "What the model wrote."}${isCharacter ? " The terminal shows the line up to its closing quote. The model can write a few words past it before the Steps stop." : ""}`;
       return section("What this session holds", desc, panel(`<div class="panel__pad"><p class="story">${prompt ? `<span class="muted">${esc(prompt)}</span>` : ""}${esc(text)}</p><p class="fine">Read from this account's word pieces and the model's vocabulary, exactly as the program stored them.</p></div>`));

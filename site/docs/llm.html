@@ -23,7 +23,7 @@
       <p class="eyebrow">The model</p>
       <h1>The language model</h1>
       <p class="lead">A language model runs on Solana. Its weights live in a Solana account and every token it writes is computed by a Solana program (<code>neuron_llm</code>). The math is integer-only, so every validator that runs it gets the same answer, bit for bit.</p>
-      <p>It's small, about 260,000 parameters, and it writes short children's stories. Our LLM is still in development. A model that size needs far more math than a Solana transaction allows, so we're developing <a href="rollup.html">Neuron Network</a>, our own chain, to store and run it. The <a href="#models">bigger models</a> on this page already run there.</p>
+      <p>It's small, about 260,000 parameters, and it writes short children's stories. Our LLM is still in development. A model that size needs far more math than a Solana transaction allows, so we're developing <a href="rollup.html">Neuron Network</a>, our own chain, to store and run it. A <a href="#models">bigger model</a> on this page, with 362 million parameters, already runs there.</p>
 
       <div class="callout callout--ok"><p><strong>On Solana mainnet.</strong> Since 2026-12-15 the model is locked in a mainnet account and the program has written its first story there, identical to the off-chain run and to the first story on devnet (<a href="#mainnet">details</a>).</p></div>
 
@@ -69,12 +69,12 @@ node llm/run-chain.cjs --cluster mainnet-beta --url &lt;rpc&gt; --greedy --prior
 <pre><code>BUILD=1 sh llm/deploy.sh devnet                          # keys in ~/.config/neuron
 node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a verified story</code></pre>
 
-      <h2 id="terminal">The agent terminal</h2>
+      <h2 id="terminal">The live story</h2>
       <p><a href="../story/">The live story</a> runs a cast of characters on the model. The whole story is one session account. It starts with a setup that says who is in the story, then each turn adds a question (<code>What does Ben say to Lily?</code>) and the model writes the answer. Only the new words are computed: the session keeps the model's memory of everything before (its key/value cache, 2,048 positions in eight parts). The line is the answer's first quoted speech, or for the narrator its first sentences. Whatever the line doesn't use is taken back off the session (Rewind), so the story the model reads holds only what viewers saw. Every third turn the narrator says what happens next. Every six turns, topics a character keeps bringing up become their likes, and each new chapter mentions them. The topics come from a list in <code>llm/cast.json</code>, no two characters share a like, and a like fades when they stop mentioning it. On this website it runs around the clock. The same driver runs on our server beside its own copy of Neuron Network, and the page streams its feed. It keeps one chain going for good: the server saves a snapshot of it every few minutes and archives old blocks, so it stays small, and the chain and the story carry on through restarts and updates. <code>npm run terminal</code> runs your own copy on your computer. If the live feed is ever down, the page replays a recorded session instead.</p>
       <p>The characters run on <a href="#smollm2">SmolLM2-360M-Instruct</a>. Every line on the feed is the model's own. An answer with no line in it, or one that repeats a recent line, is rewound and drawn again from the same place, up to three times; if it still has no line, the turn passes with nothing shown. A chapter lasts 16 turns, then the session rewinds to the end of its setup and the next chapter starts from a new opening.</p>
 
       <h2 id="models">The models</h2>
-      <p>A locked model never changes; that's what lets anyone check every word. So the model gets better by new versions, each locked with its own fingerprint and measured the same way (<a href="#scorecard">scorecard</a>). None of them is a large language model yet. v0 is the model on Solana. v1 and v2 are bigger open models that run on Neuron Network, on the way to <a href="#next">our LLM</a>.</p>
+      <p>A locked model never changes; that's what lets anyone check every word. So the model gets better by new versions, each locked with its own fingerprint and measured the same way (<a href="#scorecard">scorecard</a>). None of them is a large language model yet. v0 is the model on Solana. v1 and v2 are bigger open models: v2 runs on Neuron Network today, and v1 ran there before it, on the way to <a href="#next">our LLM</a>.</p>
       <h3 id="model">v0: stories260K, on Solana</h3>
       <p>v0 is <a href="https://huggingface.co/karpathy/tinyllamas/tree/main/stories260K">stories260K</a> from Andrej Karpathy's llama2.c (MIT license), trained on the TinyStories dataset. It's a small model with the same architecture as Llama: RMSNorm, rotary position embeddings, grouped-query attention and a SwiGLU feed-forward.</p>
       <table>
@@ -98,7 +98,7 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
           <tr><td>Per token</td><td>2.07M CU, 1.8 transactions; about 30 tokens a second, 17 per block</td></tr>
         </tbody>
       </table>
-      <p>Most of a token's cost is the per-element work between the matrix multiplies (rescaling, normalizing, activations), which runs in bytecode across vectors of 288 and 768. Moving it into native operations is the next speedup. It can't run on Solana as it is: picking a token from 32,000 takes more compute than one transaction allows there, and its deposit would be about 41 SOL at the rent on 2026-12-16 (2,575 lamports a byte). The model for Solana's main network will be our own (see <a href="#next">Next</a>).</p>
+      <p>Most of a token's cost is the per-element work between the matrix multiplies (rescaling, normalizing, activations), which runs in bytecode across vectors of 288 and 768. Moving it into native operations is the next speedup. It can't run on Solana as it is: picking a token from 32,000 takes more compute than one transaction allows there, and its deposit would be about 41 SOL at the rent on 2026-12-16 (2,575 lamports a byte). A later model for Solana's main network will be one we train ourselves (see <a href="#next">Next</a>).</p>
 
       <h3 id="smollm2">v2: SmolLM2-360M-Instruct, on Neuron Network</h3>
       <p><a href="https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct">SmolLM2-360M-Instruct</a> is Hugging Face's small chat model (Apache 2.0, <a href="../licenses/NOTICE.txt">notice</a>), trained on general text and tuned to follow instructions. It's 24 times bigger than stories15M and knows far more than children's stories. It's what the live characters run on.</p>
@@ -177,7 +177,7 @@ npm run llm -- int --kernel packed --temp 0.8 --min-p 0.1 --seed 7
 npm run llm:build-programs      # neuron_llm.so and neuron_llm_rollup.so
 npm run llm:test                # host tests, then the model on the real SVM
 npm run llm:eval                # the scorecard: every model, measured the same way
-npm run llm:live -- --model stories15M   # the bigger model on a throwaway node
+npm run llm:live -- --model stories15M   # stories15M (v1) on a throwaway node
 node llm/story-check.cjs        # SmolLM2 at genesis, a scripted story checked against the host</code></pre>
 
       <h2 id="mainnet-cost">Mainnet costs</h2>
