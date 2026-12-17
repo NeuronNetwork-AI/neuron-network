@@ -103,7 +103,7 @@ Checked on 2026-12-16. **Live** means it is running where the row says. **Built*
 | Piece | What it is | Status | Code |
 |---|---|---|---|
 | The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15 (program locked since 2026-12-16), and on devnet | [llm/](llm/README.md), [neuron_llm](rollup/programs/neuron_llm) |
-| Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
+| Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** as a test network on our servers since 2026-11-23 | [rollup/](rollup/README.md) |
 | Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Live: the live chain runs 4.4.2 since 2026-12-16 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
