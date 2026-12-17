@@ -16,10 +16,82 @@ use neuron_llm_core::{
     layout::{MatView, Model, SessionLayout},
 };
 use rayon::prelude::*;
-use std::sync::Mutex;
+use std::{ops::Range, sync::Mutex};
 use wgpu::util::DeviceExt;
 
 const PRELUDE: &str = include_str!("gpu/prelude.wgsl");
+
+/// A graphics card on this machine. Its index in [`cards`] is what [`crate::Engine::new_card`]
+/// takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    pub name: String,
+    /// Where it sits on the machine's bus, when the driver says. It tells two cards of the same
+    /// model apart.
+    pub bus: String,
+    pub driver: String,
+    /// A card of its own, rather than graphics built into the processor.
+    pub discrete: bool,
+    /// Why the engine can't use it, if it can't.
+    pub problem: Option<String>,
+}
+
+impl std::fmt::Display for Card {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}", self.name)?;
+        if !self.bus.is_empty() {
+            write!(f, " at {}", self.bus)?;
+        }
+        if !self.driver.is_empty() {
+            write!(f, " ({})", self.driver)?;
+        }
+        Ok(())
+    }
+}
+
+/// The order the cards are listed in, and which are left out: cards of their own first, then by
+/// where they sit on the bus, so the same machine lists them the same way each time. A card two
+/// drivers offer (an AMD card can have two Vulkan drivers installed) is listed once, with a
+/// driver the engine can use if there is one.
+fn listed(cards: &[Card]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..cards.len()).collect();
+    order.sort_by_key(|&i| (!cards[i].discrete, cards[i].bus.clone(), cards[i].problem.is_some()));
+    let mut seen = std::collections::HashSet::new();
+    order.retain(|&i| cards[i].bus.is_empty() || seen.insert(cards[i].bus.clone()));
+    order
+}
+
+/// Which cards "all of them" means: every usable card of its own, or if there is none, every
+/// usable one. Graphics built into a rig's processor would only slow the others down.
+pub fn usable(cards: &[Card]) -> Vec<usize> {
+    let ok = |discrete: bool| (0..cards.len()).filter(|&i| cards[i].problem.is_none() && cards[i].discrete == discrete).collect::<Vec<_>>();
+    let own = ok(true);
+    if own.is_empty() { ok(false) } else { own }
+}
+
+fn adapters() -> Vec<(wgpu::Adapter, Card)> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let found: Vec<(wgpu::Adapter, Card)> = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::METAL | wgpu::Backends::VULKAN))
+        .into_iter()
+        .map(|a| (a.get_info(), a))
+        // A driver that only pretends to be a card, on the processor (llvmpipe).
+        .filter(|(info, _)| info.device_type != wgpu::DeviceType::Cpu)
+        .map(|(info, a)| {
+            let problem = (!a.features().contains(wgpu::Features::SHADER_INT64)).then(|| "no 64-bit integers in shaders".to_string());
+            let driver = format!("{} {}", info.driver, info.driver_info).trim().to_string();
+            (a, Card { name: info.name, bus: info.device_pci_bus_id, driver, discrete: info.device_type == wgpu::DeviceType::DiscreteGpu, problem })
+        })
+        .collect();
+    let order = listed(&found.iter().map(|(_, c)| c.clone()).collect::<Vec<_>>());
+    let mut found: Vec<Option<_>> = found.into_iter().map(Some).collect();
+    order.into_iter().map(|i| found[i].take().expect("each card is listed once")).collect()
+}
+
+/// The graphics cards on this machine, each once, in an order that stays the same.
+pub fn cards() -> Vec<Card> {
+    adapters().into_iter().map(|(_, c)| c).collect()
+}
+
 /// A row of a product's packed weights: its outputs, padded to whole groups of four words, which
 /// the kernel reads one group at a time.
 fn p4(n: usize) -> usize {
@@ -174,7 +246,19 @@ struct LayerGpu {
     add_w2: wgpu::BindGroup,
 }
 
-/// A run's caches on the card: each session's cache at its own offset in one buffer.
+/// The classifier's part of a run.
+struct ClsRun {
+    picks: usize,
+    logits: wgpu::Buffer,
+    logits_read: wgpu::Buffer,
+    norm_final: wgpu::BindGroup,
+    gemm_cls: wgpu::BindGroup,
+    zero_logits: wgpu::BindGroup,
+    rescale: wgpu::BindGroup,
+}
+
+/// A run's caches on the card: each session's cache, for the layers the card holds, at its own
+/// offset in one buffer.
 struct RunState {
     cache: wgpu::Buffer,
     /// Per session: where its cache starts on the card (bytes), and its length.
@@ -183,13 +267,7 @@ struct RunState {
     kv_stride: Vec<usize>,
     kvw: Vec<wgpu::BindGroup>,
     attn: Vec<wgpu::BindGroup>,
-    picks: usize,
-    logits: wgpu::Buffer,
-    logits_read: wgpu::Buffer,
-    norm_final: wgpu::BindGroup,
-    gemm_cls: wgpu::BindGroup,
-    zero_logits: wgpu::BindGroup,
-    rescale: wgpu::BindGroup,
+    cls: Option<ClsRun>,
 }
 
 pub struct Gpu {
@@ -202,9 +280,12 @@ pub struct Gpu {
     p: Pipes,
     lay: Layouts,
     b: Bufs,
+    /// The model's layers this card holds: all of them, or its share of a model split over
+    /// several cards.
+    share: Range<usize>,
     layers: Vec<LayerGpu>,
-    cls_w: wgpu::Buffer,
-    cls_m: wgpu::Buffer,
+    /// The classifier's weights and multipliers, on the card that holds the last layer.
+    cls: Option<(wgpu::Buffer, wgpu::Buffer)>,
     weight_bytes: usize,
     run: Mutex<Option<RunState>>,
 }
@@ -285,9 +366,27 @@ fn i32s(b: &[u8]) -> Vec<i32> {
     (0..b.len() / 4).map(|i| rd_i32(b, i)).collect()
 }
 
+/// How `n_layers` layers are split over `k` cards, in order: as even as they go, counting the
+/// classifier on the last card as `extra` layers.
+pub fn shares(n_layers: usize, extra: usize, k: usize) -> Vec<Range<usize>> {
+    let k = k.clamp(1, n_layers);
+    let mut start = 0;
+    (0..k)
+        .map(|i| {
+            let left = n_layers - start;
+            // At least one layer here, and at least one for each card after this.
+            let take = if i + 1 == k { left } else { (left + extra).div_ceil(k - i).clamp(1, left - (k - 1 - i)) };
+            start += take;
+            start - take..start
+        })
+        .collect()
+}
+
 impl Gpu {
-    /// The card, the kernels for this model's shape, and every layer's weights uploaded.
-    pub fn new(model: &Model, max_rows: usize) -> Result<Gpu, String> {
+    /// The card, the kernels for this model's shape, and the weights of the layers in `share`
+    /// uploaded, with the classifier's if it holds the last one. `card` is an index in
+    /// [`cards`]; `None` takes the one the system prefers.
+    pub fn new(model: &Model, max_rows: usize, card: Option<usize>, share: Range<usize>) -> Result<Gpu, String> {
         let c = model.cfg;
         let lay = &model.lay;
         let ll = lay.layer;
@@ -296,9 +395,20 @@ impl Gpu {
         if hs % 4 != 0 || hs > MAX_HEAD {
             return Err(format!("a head of {hs} values: the GPU engine takes multiples of 4 up to {MAX_HEAD}"));
         }
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))
-            .map_err(|e| format!("no GPU: {e}"))?;
+        let adapter = match card {
+            None => {
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))
+                    .map_err(|e| format!("no GPU: {e}"))?
+            }
+            Some(i) => {
+                let mut all = adapters();
+                if i >= all.len() {
+                    return Err(format!("no GPU {i}: this machine has {}", all.len()));
+                }
+                all.swap_remove(i).0
+            }
+        };
         if !adapter.features().contains(wgpu::Features::SHADER_INT64) {
             return Err(format!("{} has no 64-bit integers in shaders", adapter.get_info().name));
         }
@@ -430,6 +540,8 @@ impl Gpu {
             logits: pipe(&m_logits, &lay_.logits, &[("V", f(vocab))]),
         };
 
+        // A card with too little memory says so here, instead of failing the first run.
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let storage = |bytes: usize, extra: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes.max(16) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | extra, mapped_at_creation: false })
         };
@@ -453,8 +565,8 @@ impl Gpu {
         };
 
         let mut weight_bytes = 0;
-        let mut layers = Vec::with_capacity(c.n_layers);
-        for l in 0..c.n_layers {
+        let mut layers = Vec::with_capacity(share.len());
+        for l in share.clone() {
             let base = lay.layer_base(l);
             let mat = |m| model.mat(base, m);
             let (qkv, wo, w13, w2) = ([mat(ll.wq), mat(ll.wk), mat(ll.wv)], [mat(ll.wo)], [mat(ll.w1), mat(ll.w3)], [mat(ll.w2)]);
@@ -480,7 +592,7 @@ impl Gpu {
             weight_bytes += w.len() * 4 + m.len() * 4;
             let wb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words_u(&w), usage: wgpu::BufferUsages::STORAGE });
             let mb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words(&m), usage: wgpu::BufferUsages::STORAGE });
-            let lu = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words_u(&[l as u32, 0, 0, 0]), usage: wgpu::BufferUsages::UNIFORM });
+            let lu = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words_u(&[(l - share.start) as u32, 0, 0, 0]), usage: wgpu::BufferUsages::UNIFORM });
             // Each upload goes through a copy that's freed only once the queue has run it: let
             // it run after every layer, or a model's weights sit in memory twice until the end.
             queue.submit([]);
@@ -500,24 +612,42 @@ impl Gpu {
                 lu,
             });
         }
-        let blocks: Vec<_> = (0..lay.n_emb).map(|b| model.mat(0, lay.emb_block(b))).collect();
-        let mut cw = Vec::new();
-        pack(&blocks, &mut cw);
-        let mut cm = Vec::new();
-        multipliers(&blocks, &mut cm);
-        if cm.len() != vocab {
-            return Err("the classifier's blocks don't cover the vocabulary".into());
+        let mut cls = None;
+        if share.end == c.n_layers {
+            let blocks: Vec<_> = (0..lay.n_emb).map(|b| model.mat(0, lay.emb_block(b))).collect();
+            let mut cw = Vec::new();
+            pack(&blocks, &mut cw);
+            let mut cm = Vec::new();
+            multipliers(&blocks, &mut cm);
+            if cm.len() != vocab {
+                return Err("the classifier's blocks don't cover the vocabulary".into());
+            }
+            cm.extend(i32s(model.bytes(lay.rms_final, dim * 4)));
+            weight_bytes += cw.len() * 4 + cm.len() * 4;
+            let cls_w = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words_u(&cw), usage: wgpu::BufferUsages::STORAGE });
+            let cls_m = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words(&cm), usage: wgpu::BufferUsages::STORAGE });
+            cls = Some((cls_w, cls_m));
         }
-        cm.extend(i32s(model.bytes(lay.rms_final, dim * 4)));
-        weight_bytes += cw.len() * 4 + cm.len() * 4;
-        let cls_w = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words_u(&cw), usage: wgpu::BufferUsages::STORAGE });
-        let cls_m = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: words(&cm), usage: wgpu::BufferUsages::STORAGE });
-        Ok(Gpu { device, queue, name, d, max_rows, p, lay: lay_, b, layers, cls_w, cls_m, weight_bytes, run: Mutex::new(None) })
+        if let Some(e) = pollster::block_on(memory.pop()) {
+            return Err(format!("{name} can't hold its share of this model ({:.1} GB of weights): {e}", weight_bytes as f64 / 1e9));
+        }
+        Ok(Gpu { device, queue, name, d, max_rows, p, lay: lay_, b, share, layers, cls, weight_bytes, run: Mutex::new(None) })
     }
 
     /// Bytes of weights on the card.
     pub fn weight_bytes(&self) -> usize {
         self.weight_bytes
+    }
+
+    /// Takes the card away, as a card that fails does: every call after this panics. For the
+    /// tests of what a pool does then.
+    pub fn lose(&self) {
+        self.device.destroy();
+    }
+
+    /// Where the caches of this card's layers are in a session of layout `l`.
+    fn caches(&self, l: &SessionLayout) -> Range<usize> {
+        l.kv_block(self.share.start)..l.kv_block(self.share.end)
     }
 
     /// The run's session caches to the card.
@@ -528,7 +658,7 @@ impl Gpu {
             if l.max_seq > MAX_SEQ {
                 return Err(format!("a session of {} positions: the GPU engine takes up to {MAX_SEQ}", l.max_seq));
             }
-            let len = l.len - l.kv;
+            let len = self.caches(l).len();
             at.push((off, len));
             off += len.next_multiple_of(256);
         }
@@ -536,26 +666,33 @@ impl Gpu {
         if off > limit {
             return Err(format!("{off} bytes of caches: the card binds at most {limit}"));
         }
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let cache = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: off.max(16) as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
+        if pollster::block_on(memory.pop()).is_some() {
+            return Err(format!("{off} bytes of caches don't fit on {}: run fewer sessions at once", self.name));
+        }
         for (s, l) in lays.iter().enumerate() {
-            self.queue.write_buffer(&cache, at[s].0 as u64, &sessions[s][l.kv..l.len]);
+            self.queue.write_buffer(&cache, at[s].0 as u64, &sessions[s][self.caches(l)]);
         }
         let b = &self.b;
         let kvw = self.layers.iter().map(|lg| group(&self.device, &self.lay.kvw, &[&b.rd, &lg.lu, &b.rows, &b.kv, &cache])).collect();
         let attn = self.layers.iter().map(|lg| group(&self.device, &self.lay.attn, &[&b.rd, &lg.lu, &b.rows, &b.q, &cache, &b.att])).collect();
-        let picks = sessions.len().min(self.max_rows).max(1);
-        let lbytes = (picks * self.d.vocab * 4) as u64;
-        let logits = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: lbytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
-        let logits_read = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: lbytes, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let norm_final = group(&self.device, &self.lay.rows, &[&b.rd, &b.x, &self.cls_m, &b.qa, &b.amax]);
-        let gemm_cls = group(&self.device, &self.lay.gemm, &[&b.rd, &b.qa, &self.cls_w, &logits]);
-        let rescale = group(&self.device, &self.lay.logits, &[&b.rd, &self.cls_m, &b.amax, &logits]);
-        let zero_logits = group(&self.device, &self.lay.zero, &[&b.rd, &logits]);
+        let cls = self.cls.as_ref().map(|(cls_w, cls_m)| {
+            let picks = sessions.len().min(self.max_rows).max(1);
+            let lbytes = (picks * self.d.vocab * 4) as u64;
+            let logits = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: lbytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+            let logits_read = self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: lbytes, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            let norm_final = group(&self.device, &self.lay.rows, &[&b.rd, &b.x, cls_m, &b.qa, &b.amax]);
+            let gemm_cls = group(&self.device, &self.lay.gemm, &[&b.rd, &b.qa, cls_w, &logits]);
+            let rescale = group(&self.device, &self.lay.logits, &[&b.rd, cls_m, &b.amax, &logits]);
+            let zero_logits = group(&self.device, &self.lay.zero, &[&b.rd, &logits]);
+            ClsRun { picks, logits, logits_read, norm_final, gemm_cls, zero_logits, rescale }
+        });
         *self.run.lock().unwrap() = Some(RunState {
             cache,
             at,
@@ -563,13 +700,7 @@ impl Gpu {
             kv_stride: lays.iter().map(|l| l.kv_stride).collect(),
             kvw,
             attn,
-            picks,
-            logits,
-            logits_read,
-            norm_final,
-            gemm_cls,
-            zero_logits,
-            rescale,
+            cls,
         });
         Ok(())
     }
@@ -585,7 +716,7 @@ impl Gpu {
         self.map(&read, size as usize, |bytes| {
             for (s, l) in lays.iter().enumerate() {
                 let (off, len) = rs.at[s];
-                sessions[s][l.kv..l.len].copy_from_slice(&bytes[off..off + len]);
+                sessions[s][self.caches(l)].copy_from_slice(&bytes[off..off + len]);
             }
         });
     }
@@ -608,9 +739,10 @@ impl Gpu {
         out
     }
 
-    /// Every layer for the round's rows: `x0` their embeddings (`dim` each), `rows` their
+    /// This card's layers for the round's rows: `x0` their embeddings, or what the card before
+    /// it returned (`dim` each), `rows` their
     /// (session, position). Writes each row's keys and values into its session's cache on the
-    /// card. Returns the residuals after the last layer.
+    /// card. Returns the residuals after the last of them.
     pub fn layers(&self, x0: &[i32], rows: &[(usize, usize)]) -> Vec<i32> {
         let d = self.d;
         let n = rows.len();
@@ -659,7 +791,7 @@ impl Gpu {
     pub fn logits(&self, x: &[i32], n: usize) -> Vec<i32> {
         let d = self.d;
         let guard = self.run.lock().unwrap();
-        let rs = guard.as_ref().expect("begin() before logits()");
+        let rs = guard.as_ref().and_then(|r| r.cls.as_ref()).expect("begin() before logits(), on the card with the classifier");
         let mut out = Vec::with_capacity(n * d.vocab);
         for chunk in x.chunks(rs.picks * d.dim) {
             let m = chunk.len() / d.dim;
@@ -682,5 +814,39 @@ impl Gpu {
             out.extend(self.read_i32(&rs.logits_read, m * d.vocab));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(name: &str, bus: &str, discrete: bool, ok: bool) -> Card {
+        Card { name: name.into(), bus: bus.into(), driver: String::new(), discrete, problem: (!ok).then(|| "no".into()) }
+    }
+
+    /// A rig as its drivers report it: built-in graphics first, one card offered by two drivers.
+    #[test]
+    fn cards_are_listed_once_in_a_steady_order() {
+        let found = [card("built in", "0000:00:02.0", false, true), card("B", "0000:0b:00.0", true, false), card("C", "0000:0c:00.0", true, true), card("B", "0000:0b:00.0", true, true), card("A", "0000:0a:00.0", true, true)];
+        let order = listed(&found);
+        assert_eq!(order, [4, 3, 2, 0]);
+        let cards: Vec<Card> = order.iter().map(|&i| found[i].clone()).collect();
+        assert_eq!(usable(&cards), [0, 1, 2], "every card of its own, and not the built-in one");
+        assert_eq!(usable(&cards[3..]), [0], "the built-in one when there is nothing else");
+        assert_eq!(usable(&[card("old", "", true, false)]), [0usize; 0]);
+        // Without a bus address there is no telling two alike apart: both stay.
+        assert_eq!(listed(&[card("A", "", true, true), card("A", "", true, true)]), [0, 1]);
+    }
+
+    #[test]
+    fn every_layer_is_on_one_card() {
+        for (n, extra, k) in [(5, 0, 1), (5, 1, 2), (5, 0, 5), (32, 4, 3), (64, 5, 2), (36, 4, 7), (4, 40, 3)] {
+            let s = shares(n, extra, k);
+            assert_eq!((s.len(), s[0].start, s[k - 1].end), (k, 0, n));
+            assert!(s.iter().all(|r| !r.is_empty()) && s.windows(2).all(|w| w[0].end == w[1].start), "{s:?}");
+        }
+        // Qwen3-32B's shape over two cards: the last holds fewer layers, beside the classifier.
+        assert_eq!(shares(64, 2, 2), [0..33, 33..64]);
     }
 }

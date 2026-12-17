@@ -85,7 +85,9 @@ Until `data-endpoint` is set, the card shows no form: it says sign-ups aren't op
 - **Where it runs:** the plain-bytecode build is on Solana's main network since 2026-12-15 (program `BfH35VV5…3yMt`, model `HR7EHFd9…nxd8b`, first story session `FXKxzetR…agkx`) and on devnet (same program address, model `CutfHeMx…JQs7S`, first story session `4pRrT19F…SK1`), all linked from the "Check it yourself" section, `#proof`.
 - **Numbers and where they come from:**
   - **2.85 transactions per token** on Solana: the deployed build over a full 255-token story. It budgets each step with an estimate because devnet and mainnet don't expose the remaining-compute syscall.
-  - **0.27 transactions per token** on the rollup, with the `sol_infer` matrix and attention syscalls: `rollup/sequencer/tests/llm.rs`.
+  - **0.25 transactions per token** on the rollup, about 145 tokens in a full block, with the `sol_infer` attention and classifier syscalls: `rollup/sequencer/tests/llm.rs` on 2026-11-21. Whole layers moved to native code a day later, and the same test now gives 0.02.
+  - **114 of 255 tokens** the same as the float model: `npm run llm -- compare`.
+  - **8 Steps to write a token, about 7 to read one** (SmolLM2-360M on the live chain): counted from ten live lines on 2026-12-17.
   - **The hero console** replays two measured runs at real speed. Rollup: `npm run llm:live -- --greedy` wrote 251 tokens in 0.68 s across 2 blocks. Solana: `run-chain.cjs --greedy` on `solana-test-validator` wrote 123 tokens in 14.1 s across 31 blocks. The text is the model's real output. If a speed changes, re-measure and update `RUNS` in `home.js`.
 - **Progress section:** "Done" means built, tested and (for devnet) verified on chain. Update it as milestones land.
 - The page doesn't mention a token.

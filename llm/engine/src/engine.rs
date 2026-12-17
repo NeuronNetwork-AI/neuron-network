@@ -61,6 +61,14 @@ pub struct Stats {
     pub written: usize,
 }
 
+impl std::ops::AddAssign for Stats {
+    fn add_assign(&mut self, o: Stats) {
+        self.rounds += o.rounds;
+        self.positions += o.positions;
+        self.written += o.written;
+    }
+}
+
 /// One pick of the classifier: what [`Engine::run_picks`] reports for each.
 #[derive(Debug, Clone, Copy)]
 pub struct Pick<'r> {
@@ -101,11 +109,23 @@ pub struct Engine<'a> {
     rope: &'a [u8],
     rms_final: &'a [u8],
     opts: Options,
-    /// The card the layers run on, when the engine was made with [`Engine::new_gpu`]; the
-    /// turned matrices above are then left empty.
+    /// The card the layers run on, when the engine was made with [`Engine::new_gpu`], or the
+    /// cards, in the order of the layers they hold ([`Engine::new_split`]). Empty for an engine
+    /// on the processor; otherwise the turned matrices above are.
     #[cfg(feature = "gpu")]
-    gpu: Option<crate::gpu::Gpu>,
+    gpu: Vec<crate::gpu::Gpu>,
+    /// Their names.
+    #[cfg(feature = "gpu")]
+    cards: String,
+    /// The threads a card's runs use: its own, so that a run waiting for its card never holds
+    /// up another card's. `None` takes the threads every processor engine shares.
+    #[cfg(feature = "gpu")]
+    threads: Option<rayon::ThreadPool>,
 }
+
+/// Threads beside each card: one that follows the run, one to share the sampling with.
+#[cfg(feature = "gpu")]
+const CARD_THREADS: usize = 2;
 
 /// A position going through the layers this round: session `s`, position `pos`.
 #[derive(Clone, Copy, Debug)]
@@ -151,19 +171,55 @@ impl<'a> Engine<'a> {
             rms_final: model.bytes(lay.rms_final, c.dim * 4),
             opts,
             #[cfg(feature = "gpu")]
-            gpu: None,
+            gpu: Vec::new(),
+            #[cfg(feature = "gpu")]
+            cards: String::new(),
+            #[cfg(feature = "gpu")]
+            threads: None,
         })
     }
 
-    /// The engine with every layer on a GPU (see `gpu`): the same bytes, the work on the card.
+    /// The engine with every layer on a GPU (see `gpu`): the same bytes, the work on the card
+    /// the system prefers.
     #[cfg(feature = "gpu")]
     pub fn new_gpu(model: &'a Model<'a>, opts: Options) -> Result<Engine<'a>, EngineError> {
+        Self::on_cards(model, opts, &[None])
+    }
+
+    /// [`Engine::new_gpu`] on one card of several: `card` is its index in [`crate::gpu::cards`].
+    #[cfg(feature = "gpu")]
+    pub fn new_card(model: &'a Model<'a>, opts: Options, card: usize) -> Result<Engine<'a>, EngineError> {
+        Self::on_cards(model, opts, &[Some(card)])
+    }
+
+    /// The engine with the model split over several cards, for one that doesn't fit on a single
+    /// card: each holds the next stretch of layers, with those layers' caches, and hands what
+    /// it worked out to the next, which is `dim` numbers a word. The cards take turns, so a
+    /// split model isn't faster than one card that could hold it all.
+    #[cfg(feature = "gpu")]
+    pub fn new_split(model: &'a Model<'a>, opts: Options, cards: &[usize]) -> Result<Engine<'a>, EngineError> {
+        Self::on_cards(model, opts, &cards.iter().map(|&c| Some(c)).collect::<Vec<_>>())
+    }
+
+    #[cfg(feature = "gpu")]
+    fn on_cards(model: &'a Model<'a>, opts: Options, cards: &[Option<usize>]) -> Result<Engine<'a>, EngineError> {
         let c = model.cfg;
         let lay = &model.lay;
         if !(0..c.n_layers).all(|l| model.has(lay.layer_base(l), lay.layer_stride)) {
             return Err(EngineError::MissingWeights);
         }
-        let gpu = crate::gpu::Gpu::new(model, opts.max_rows.max(1)).map_err(EngineError::Gpu)?;
+        if cards.is_empty() || cards.len() > c.n_layers {
+            return Err(EngineError::Gpu(format!("{} cards for a model of {} layers", cards.len(), c.n_layers)));
+        }
+        // The classifier's weights, counted in layers.
+        let extra = (c.dim * c.vocab).div_ceil(lay.layer_stride.max(1));
+        let gpu = crate::gpu::shares(c.n_layers, extra, cards.len())
+            .into_iter()
+            .zip(cards)
+            .map(|(share, &card)| crate::gpu::Gpu::new(model, opts.max_rows.max(1), card, share).map_err(EngineError::Gpu))
+            .collect::<Result<Vec<_>, _>>()?;
+        let cards = gpu.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(" + ");
+        let threads = rayon::ThreadPoolBuilder::new().num_threads(CARD_THREADS).thread_name(|i| format!("card-{i}")).build().map_err(|e| EngineError::Gpu(e.to_string()))?;
         Ok(Engine {
             model,
             layers: Vec::new(),
@@ -171,17 +227,28 @@ impl<'a> Engine<'a> {
             rope: model.bytes(lay.rope, c.seq_len * (c.head_size() / 2) * 8),
             rms_final: model.bytes(lay.rms_final, c.dim * 4),
             opts,
-            gpu: Some(gpu),
+            gpu,
+            cards,
+            threads: Some(threads),
         })
     }
 
-    /// The GPU's name, when the engine runs on one.
+    /// The GPU's name, when the engine runs on one, or the names of the several it is split over.
     pub fn device(&self) -> Option<&str> {
         #[cfg(feature = "gpu")]
-        if let Some(g) = &self.gpu {
-            return Some(&g.name);
+        if !self.gpu.is_empty() {
+            return Some(&self.cards);
         }
         None
+    }
+
+    /// Takes the engine's card away (its last one, if it is split over several), for tests
+    /// (`gpu::Gpu::lose`).
+    #[cfg(feature = "gpu")]
+    pub fn lose_card(&self) {
+        if let Some(g) = self.gpu.last() {
+            g.lose();
+        }
     }
 
     pub fn model(&self) -> &'a Model<'a> {
@@ -191,8 +258,8 @@ impl<'a> Engine<'a> {
     /// Bytes of the turned matrices.
     pub fn weight_bytes(&self) -> usize {
         #[cfg(feature = "gpu")]
-        if let Some(g) = &self.gpu {
-            return g.weight_bytes();
+        if !self.gpu.is_empty() {
+            return self.gpu.iter().map(|g| g.weight_bytes()).sum();
         }
         self.classifier.bytes() + self.layers.iter().map(|l| l.qkv.bytes() + l.wo.bytes() + l.w13.bytes() + l.w2.bytes()).sum::<usize>()
     }
@@ -222,6 +289,10 @@ impl<'a> Engine<'a> {
         // there is shared out by the pool's own scheduling, and a small one runs in place;
         // started from outside the pool, each step would wait for the pool to wake and hand
         // it back, a few hundred times a token.
+        #[cfg(feature = "gpu")]
+        if let Some(t) = &self.threads {
+            return t.scope(|_| self.run_in_pool(sessions, on_pick));
+        }
         rayon::scope(|_| self.run_in_pool(sessions, on_pick))
     }
 
@@ -240,7 +311,7 @@ impl<'a> Engine<'a> {
             lays.push(ss.lay);
         }
         #[cfg(feature = "gpu")]
-        if let Some(g) = &self.gpu {
+        for g in &self.gpu {
             g.begin(sessions, &lays).map_err(EngineError::Gpu)?;
         }
         let mut stats = Stats::default();
@@ -248,7 +319,7 @@ impl<'a> Engine<'a> {
             let (rows, waiting) = self.plan(sessions);
             if rows.is_empty() && waiting.is_empty() {
                 #[cfg(feature = "gpu")]
-                if let Some(g) = &self.gpu {
+                for g in &self.gpu {
                     g.end(sessions, &lays);
                 }
                 return Ok(stats);
@@ -347,14 +418,14 @@ impl<'a> Engine<'a> {
         let (dim, hs, kvd, qd, hid) = (c.dim, c.head_size(), c.kv_dim(), c.q_dim(), c.hidden);
         let n = rows.len();
         #[cfg(feature = "gpu")]
-        if let Some(g) = &self.gpu {
+        if !self.gpu.is_empty() {
             let mut x0 = vec![0i32; n * dim];
             for (r, xr) in rows.iter().zip(x0.chunks_mut(dim)) {
                 let ss = Session::open(c, &mut *sessions[r.s]).expect("checked");
                 embed(m, ss.token(r.pos), xr);
             }
             let at: Vec<(usize, usize)> = rows.iter().map(|r| (r.s, r.pos)).collect();
-            return g.layers(&x0, &at);
+            return self.gpu.iter().fold(x0, |x, g| g.layers(&x, &at));
         }
         let mut x = vec![0i32; n * dim];
         for (r, xr) in rows.iter().zip(x.chunks_mut(dim)) {
@@ -513,7 +584,7 @@ impl<'a> Engine<'a> {
     /// The final norm and the classifier for `n` residuals: the logits in Q16, `vocab` a row.
     fn logits(&self, x: &[i32], n: usize) -> Vec<i32> {
         #[cfg(feature = "gpu")]
-        if let Some(g) = &self.gpu {
+        if let Some(g) = self.gpu.last() {
             return g.logits(x, n);
         }
         let c = self.model.cfg;

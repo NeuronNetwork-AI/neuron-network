@@ -147,19 +147,36 @@ Every word a reply writes is one trip to the card: the round's layers, then the 
 
 Peak memory for Qwen3-4B was 13.1 GB. Of that, 4.0 GB is the model file and 4.0 GB the weights on the card.
 
-### On a rented card
+## On several cards
 
-The engine runs on Linux through Vulkan. For a test, rent a whole virtual machine with one NVIDIA card of 24 GB or more and its driver installed. Offers that rent only a container often leave Vulkan out. `vulkaninfo --summary` should list the card. Then, from the repository:
+[`src/pool.rs`](src/pool.rs) puts a full copy of the model on each card and shares the sessions out. A free card takes the next few, the longest first, so a faster card takes more of them and cards of different makes can work side by side. It doesn't matter which card a session runs on, because every copy leaves the same bytes.
+
+Each card has two threads of its own. With one shared set of threads, a machine with more cards than processor threads would leave some of them idle, since each run holds a thread while it waits for its card.
+
+**When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed.
+
+**A model split over cards.** `Engine::new_split` gives each card a stretch of the layers, with those layers' caches, for a model too big for one card. Each card hands the next one the layers' output, which for Qwen3-4B is 10 KB a word. The cards take turns, so splitting a model makes room for it and doesn't speed it up.
+
+The tests ([`tests/pool.rs`](tests/pool.rs)) hold every copy to the Step path on its own, then the sessions spread over all of them. They also take a card away in the middle of a run. There is one graphics card in the laptop, so it was opened twice to stand in for two. Qwen3-4B split that way passed the check, read the long question in 15.1 seconds and wrote one reply at 21.4 tokens a second, about the same as on one card. How much faster several real cards are together hasn't been measured.
+
+What isn't built yet:
+
+- the node still runs one card ([`rollup/node/src/lane.rs`](../../rollup/node/src/lane.rs));
+- cards in several machines;
+- two batches passing through a split model at once, so that none of its cards waits.
+
+### Checking a machine's cards
+
+The engine runs on Linux through Vulkan. It has run on this laptop's card only, so an AMD or NVIDIA card has to pass the check first. For Qwen3-4B a card holds 4.0 GB of weights, the conversations' caches (151 MB for a full one of 2,048 words) and some working room, so a card with 8 GB should be enough for the check. On Ubuntu, with the card's driver installed, from the repository:
 
 ```bash
-sudo apt-get install -y build-essential vulkan-tools && vulkaninfo --summary
+sudo apt-get install -y build-essential curl vulkan-tools mesa-vulkan-drivers   # the last is AMD's driver
+vulkaninfo --summary                                                            # should list every card
 curl -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
-NEURON_FETCH_QWEN3_4B=1 llm/fetch.sh
-cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm --features gpu
-llm/target/release/neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048
-sha256sum llm/weights/qwen3-4b-instruct-2507.nllm    # 12d1174993a1555ffc978eef5087fa012957146794fe525176750384637e9ce1
-llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --gpu --check
-llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --gpu --bench
+llm/rig-check.sh        # a tiny model: every card proved in a minute or so
+llm/rig-check.sh 4b     # Qwen3-4B: an 8 GB download, then every card proved and timed
 ```
 
-The hash shows that the converted model is the same file the laptop runs, and `--check` shows that the card leaves the same bytes as the Step path.
+The report is kept in `llm/target/rig-report.txt`. The script also checks that the converted model is the same file the laptop runs. `CARDS=0,2` picks cards, and `CARDS=0+1` splits the model over two. `neuron-llm cards` lists them.
+
+On a rented machine, take a whole virtual machine rather than a container, since containers often leave Vulkan out.

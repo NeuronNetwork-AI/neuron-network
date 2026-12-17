@@ -510,7 +510,7 @@
       case "Step":
         if (said?.tokens > 0) return { kind: "Wrote", tone: "ok", html: said.text.trim() ? quote(said.text) : plural(said.tokens, "word piece") };
         if (said?.done) return { kind: "Finished", tone: "muted", html: '<span class="muted">Nothing left to write. The line was already finished.</span>' };
-        return { kind: "Working", tone: "muted", html: `<span class="muted">${endpoint === DEVNET ? "Ran part of the model. Each word piece takes about two of these on Solana." : live?.shared ? "Ran part of the model's layers. A word takes about eight of these, and only the last one writes it." : "Read the prompt into the model. No new word yet."}</span>` };
+        return { kind: "Working", tone: "muted", html: `<span class="muted">${endpoint === DEVNET ? "Ran part of the model. Each word piece takes about two of these on Solana." : live?.shared ? "Ran part of the model's layers. Writing a word piece takes eight of these, and only the last one writes it." : "Read the prompt into the model. No new word yet."}</span>` };
       case "Append":
       case "StartSessionWith": {
         const q = chatQuestion(promptText(ix));
@@ -1123,7 +1123,7 @@
       question
         ? ["Asked", "neuron", phases.prompt, `Asked the model <span class="said">“${esc(question)}”</span>. Only the question is new: the story before it is already in the session.`]
         : ["Prompt", "neuron", phases.prompt, `Sent the story so far to the model${p?.prompt ? `, ${esc(plural(p.prompt.length, "word piece"))} long` : ""}.${prompt ? ` <span class="said muted">“…${esc(prompt.replace(/\s+/g, " ").slice(-60))}”</span>` : ""}`],
-      ["Reading", "muted", phases.reading, live?.shared ? "Ran the model's layers, on the question and then on each new word. A word takes about eight of these, and only the last one writes it." : "Ran the prompt through the model's layers. No words come out yet."],
+      ["Reading", "muted", phases.reading, live?.shared ? "Ran the model's layers, on the question and then on each new word. Writing a word piece takes eight of these, and only the last one writes it." : "Ran the prompt through the model's layers. No words come out yet."],
       ["Writing", "ok", phases.writing, `Wrote ${esc(plural(tokens, "word piece"))}: ${quote(written, 400)}`],
       ["Done", "muted", phases.finished, "The line was already finished, so these did nothing."],
       ["Trimmed", "muted", phases.trimmed, "Took back the words the line didn't use (or a draw that came out empty or repeated a line), so the story the model reads holds only what was shown."],

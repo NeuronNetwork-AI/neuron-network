@@ -12,8 +12,10 @@ mod engine;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod kernel;
+pub mod pool;
 
 pub use engine::{Engine, EngineError, Options, Pick, Stats};
+pub use pool::Pool;
 
 /// Runs the engine's work on `n` threads instead of one per core. Call it once, before the
 /// first engine starts.

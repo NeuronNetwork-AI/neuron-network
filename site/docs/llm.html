@@ -49,6 +49,7 @@
         </tbody>
       </table>
       <p>The build deployed on Solana can't read its remaining compute (that syscall is off on devnet and mainnet), so it budgets each step with a conservative estimate. Measured over a full 255-token story, it takes 2.85 transactions per token. The first story on mainnet, 123 tokens, took 276 transactions, about 2.24 per token.</p>
+      <p>The Neuron Network row was measured on 2026-11-21, a day before whole layers moved to native code there.</p>
       <p>Each transaction uses up to 1.4M compute units, Solana's per-transaction limit. Uploading the 313,751-byte model takes 327 transactions, each under the 1,232-byte packet limit. The story it writes from nothing begins: <em>"Once upon a time, there was a little girl named Lily. She loved to play outside in the park."</em></p>
 
       <h2 id="speed">Speed</h2>
@@ -62,7 +63,7 @@
           <tr><td>stories15M on a live node, 34 per block, sampled (the <a href="#models">bigger model</a>)</td><td>153 tokens</td><td>9</td><td>~30 tokens/s, 17 per block</td></tr>
         </tbody>
       </table>
-      <p>For stories260K, a full 48M CU block holds about 145 tokens. The sequencer executes about 600 tokens per second of CPU time on an Apple M4 Pro, where the SVM runs interpreted (Agave's JIT is x86-only). On Solana mainnet, a session is a single writable account, and Agave caps those at 12M compute units per block: about 4 tokens per block for one story, roughly 9 tokens a second (measured on a real validator, <a href="#real-validator">below</a>). Separate sessions run in parallel.</p>
+      <p>For stories260K, at the 0.33M CU per token above, a full 48M CU block holds about 145 tokens. The sequencer executes about 600 tokens per second of CPU time on an Apple M4 Pro, where the SVM runs interpreted (Agave's JIT is x86-only). On Solana mainnet, a session is a single writable account, and Agave caps those at 12M compute units per block: about 4 tokens per block for one story, roughly 9 tokens a second (measured on a real validator, <a href="#real-validator">below</a>). Separate sessions run in parallel.</p>
       <p>Where the compute goes, per token, from the <code>profile</code> build (<code>llm_profile</code>): early in a story the weight matmuls are about 75% of the bytecode build's cost; late in a story attention catches up, because it grows with every token. The 2026-11-21 pass rebuilt attention (transposed key cache, flash-style value sum in 64-bit, scales folded at write time) and cut a token at position 200 from 5.26M to 2.84M CU in bytecode. On Neuron Network, attention runs natively through <code>sol_infer_attn_i8</code> and the classifier through <code>sol_infer_classify_i8</code>, so a layer costs a flat ~66K CU at any position and a token about 333K.</p>
 
       <h2 id="mainnet">On Solana mainnet</h2>
@@ -120,7 +121,7 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
           <tr><td>Vocabulary</td><td>49,152 tokens, a byte-level BPE</td></tr>
           <tr><td>Context</td><td>2,048 positions per story session, its memory kept in 8 accounts of 4 layers each</td></tr>
           <tr><td>On chain</td><td>365,666,711 bytes in 40 accounts: one per layer, the classifier in 6 blocks, and the tables. It's placed in each chain's first block, already locked, so nothing is uploaded</td></tr>
-          <tr><td>Per position</td><td>About 7 Step transactions and 6.4M compute units. Each Step brings only the accounts its next layers read, at most 63 MiB (a transaction may load 64 MiB)</td></tr>
+          <tr><td>Per token</td><td>8 Step transactions to write one, about 7 to read one, and 6 to 7M compute units. Each Step brings only the accounts its next layers read, at most 63 MiB (a transaction may load 64 MiB)</td></tr>
           <tr><td>Sending</td><td>Steps go out without waiting for each other, two blocks' worth in flight, each planned from where the ones before leave the session. A position's first layer reads its token's embedding; while that token is still being picked, the Step brings the whole classifier (which is also the embedding), so it works whatever the token turns out to be. Steps sent past the end of a turn land and do nothing</td></tr>
         </tbody>
       </table>
@@ -146,7 +147,7 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
         <li><strong>The key/value cache</strong> is int8 with one scale per head vector, stored layer by layer in the session account, or for a long session in parts of a few layers each.</li>
         <li><strong>Sampling</strong> is greedy, or seeded: softmax at a temperature with a min-p cutoff, drawn by a xorshift generator whose seed is stored in the session, so anyone can replay a story. A session can also set a repetition penalty: a word used in its last few dozen positions scores lower (positive scores divided by the penalty, negative ones multiplied, as llama.cpp does), with punctuation left alone. The terminal uses 1.25 over 64 positions, which keeps SmolLM2 out of loops.</li>
       </ul>
-      <p>The integer path writes the same text as the float model: identical for 71 of the first 255 tokens of the reference story, and for all 118 tokens of another prompt. After that, small rounding differences change a few words, and the story stays coherent.</p>
+      <p>The integer path starts out word for word like the float model: the first 114 of the reference story's 255 tokens are identical. Then a small rounding difference changes a word, and from there the story goes its own way and stays coherent. <code>npm run llm -- compare</code> shows where the two part.</p>
 
       <h2 id="builds">Two builds</h2>
       <ul>

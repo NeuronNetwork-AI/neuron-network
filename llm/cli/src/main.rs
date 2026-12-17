@@ -23,9 +23,12 @@
 //!                                                           any judge's answers, integer and float,
 //!                                                           for prompts given as token ids
 //!   neuron-llm lane    --blob FILE [--check] [--bench] [--ask "Q1|Q2"] [--hf DIR] [--threads N]
+//!                      [--gpu | --cards all|0,1|0+1,2+3]
 //!                                                           the model lane's engine (llm/engine) on
 //!                                                           a converted model: proved against the
 //!                                                           Step path, timed, or asked questions
+//!   neuron-llm cards                                       this machine's graphics cards, and which
+//!                                                           the engine can use (--features gpu)
 //!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
 //!                                                           a story's session run again from the
 //!                                                           model's bytes alone (see replay.rs;
@@ -414,6 +417,58 @@ fn gpu_engine<'a>(_: &'a Model<'a>, _: neuron_llm_engine::Options) -> neuron_llm
     panic!("--gpu needs a build with --features gpu")
 }
 
+/// `cards`: what this machine has, by the index `--cards` takes.
+#[cfg(feature = "gpu")]
+fn list_cards() {
+    let cards = neuron_llm_engine::gpu::cards();
+    let usable = neuron_llm_engine::gpu::usable(&cards);
+    if cards.is_empty() {
+        println!("no graphics cards: on Linux, `vulkaninfo --summary` shows what Vulkan sees");
+    }
+    for (i, c) in cards.iter().enumerate() {
+        let note = match &c.problem {
+            Some(why) => format!("can't be used: {why}"),
+            None if usable.contains(&i) => "ready".into(),
+            None => "built in, left out of --cards all".into(),
+        };
+        println!("card {i}: {c}: {note}");
+    }
+}
+
+#[cfg(not(feature = "gpu"))]
+fn list_cards() {
+    panic!("cards needs a build with --features gpu")
+}
+
+/// The engines `--cards LIST` asks for (`all`, or indices from `cards`; one named twice gets
+/// two). `0+1` splits the model over two cards, for one too big for either. Cards that don't
+/// start are reported, and the rest go on without them.
+#[cfg(feature = "gpu")]
+fn card_engines<'a>(model: &'a Model<'a>, opts: neuron_llm_engine::Options, list: &str) -> Vec<neuron_llm_engine::Engine<'a>> {
+    let cards = neuron_llm_engine::gpu::cards();
+    let index = |i: &str| i.trim().parse().unwrap_or_else(|_| panic!("--cards all, or indices such as 0,1 or 0+1,2+3"));
+    let want: Vec<Vec<usize>> = match list {
+        "all" => neuron_llm_engine::gpu::usable(&cards).into_iter().map(|i| vec![i]).collect(),
+        l => l.split(',').map(|group| group.split('+').map(index).collect()).collect(),
+    };
+    let named = |group: &[usize]| group.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("+");
+    let (engines, failed) = neuron_llm_engine::pool::open_cards(model, opts, &want);
+    for (group, why) in &failed {
+        println!("card {} didn't start: {why}", named(group));
+    }
+    if engines.is_empty() {
+        println!("no card started");
+        std::process::exit(1);
+    }
+    println!("{} of {} started: --cards {}", engines.len(), want.len(), want.iter().map(|g| named(g)).collect::<Vec<_>>().join(","));
+    engines
+}
+
+#[cfg(not(feature = "gpu"))]
+fn card_engines<'a>(_: &'a Model<'a>, _: neuron_llm_engine::Options, _: &str) -> Vec<neuron_llm_engine::Engine<'a>> {
+    panic!("--cards needs a build with --features gpu")
+}
+
 /// `lane --blob FILE`: the model lane's engine on a converted model (docs/model-lane.md).
 /// `--check` runs a spread of sessions through the Step path, one unit at a time as the program
 /// runs them, and through the engine, all together and each alone, and compares every byte of
@@ -421,10 +476,13 @@ fn gpu_engine<'a>(_: &'a Model<'a>, _: neuron_llm_engine::Options) -> neuron_llm
 /// question, writing one reply, and writing several at once, beside the Step path on this
 /// machine. `--ask "Q1|Q2"` with `--hf DIR` (the model's tokenizer) answers each question as a
 /// chat model, all of them at once. `--threads N` caps the engine's threads. `--gpu` runs the
-/// layers on the GPU (built with `--features gpu`).
+/// layers on the GPU (built with `--features gpu`). `--cards all`, or `--cards 0,2`, loads the
+/// model on several cards, and `0+1` splits it over two: `--check` then proves every copy on its
+/// own and all of them together, `--bench` times each copy and then all at once, and `--ask`
+/// spreads the questions over them.
 fn lane(a: &Args) {
     use neuron_llm_core::layout::{Session, SessionLayout, SessionShape};
-    use neuron_llm_engine::{check, Engine, Options};
+    use neuron_llm_engine::{check, Engine, Options, Pool};
     if let Some(n) = a.get("--threads") {
         neuron_llm_engine::use_threads(n.parse().expect("--threads N")).unwrap();
     }
@@ -434,12 +492,21 @@ fn lane(a: &Args) {
     let cfg = model.cfg;
     let t0 = Instant::now();
     let opts = Options { max_rows: a.num("--max-rows", 256) };
-    let engine = if a.0.iter().any(|x| x == "--gpu") { gpu_engine(&model, opts) } else { Engine::new(&model, opts).expect("every layer is in the file") };
-    if let Some(name) = engine.device() {
+    /// Sessions a card runs at once, as a node does.
+    const BATCH: usize = 16;
+    let engines = match a.get("--cards") {
+        Some(list) => card_engines(&model, opts, list),
+        None if a.0.iter().any(|x| x == "--gpu") => vec![gpu_engine(&model, opts)],
+        None => vec![Engine::new(&model, opts).expect("every layer is in the file")],
+    };
+    let pool = Pool::new(engines, if a.get("--cards").is_some() { BATCH } else { usize::MAX });
+    // How many copies of the model there are: one a card, unless they are split over several.
+    let (engine, copies) = (&pool.engines()[0], pool.engines().len());
+    if let (Some(name), 1) = (engine.device(), copies) {
         println!("on the GPU: {name}");
     }
     println!(
-        "{}: {} layers, width {}, {} heads of {}, vocabulary {}, context {}; turned {:.2} GB of weights in {:.1} s",
+        "{}: {} layers, width {}, {} heads of {}, vocabulary {}, context {}; turned {:.2} GB of weights{} in {:.1} s",
         path.display(),
         cfg.n_layers,
         cfg.dim,
@@ -448,6 +515,7 @@ fn lane(a: &Args) {
         cfg.vocab,
         cfg.seq_len,
         engine.weight_bytes() as f64 / 1e9,
+        if copies > 1 { format!(" for each of {copies} copies") } else { String::new() },
         t0.elapsed().as_secs_f64()
     );
     let flag = |f: &str| a.0.iter().any(|x| x == f);
@@ -471,16 +539,34 @@ fn lane(a: &Args) {
         buf
     };
     // Runs sessions through the engine; returns each token's (session, time since the start).
-    let timed = |bufs: &mut Vec<Vec<u8>>| -> (Vec<(usize, f64)>, f64) {
+    let timed = |engine: &Engine, bufs: &mut Vec<Vec<u8>>| -> (Vec<(usize, f64)>, f64) {
         let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
         let t = Instant::now();
         let mut times = vec![];
         engine.run_with(&mut slices, |s, _| times.push((s, t.elapsed().as_secs_f64()))).unwrap();
         (times, t.elapsed().as_secs_f64())
     };
-    if flag("--check") {
+    if flag("--check") && copies > 1 {
         let t = Instant::now();
-        match check::compare_with(&engine, &check::specs(&model, 1)) {
+        match check::compare_pool(&pool, &check::specs(&model, 1)) {
+            Ok(c) => println!(
+                "check: all {} copies match the Step path, each on its own and with the sessions spread over them: {} sessions, {} turns, {} tokens, {} session bytes compared {} ways ({:.1} s)",
+                pool.working(),
+                c.sessions,
+                c.turns,
+                c.tokens,
+                c.bytes,
+                c.ways,
+                t.elapsed().as_secs_f64()
+            ),
+            Err(m) => {
+                println!("check FAILED: {m:?}");
+                std::process::exit(1);
+            }
+        }
+    } else if flag("--check") {
+        let t = Instant::now();
+        match check::compare_with(engine, &check::specs(&model, 1)) {
             Ok(c) => println!(
                 "check: the engine matches the Step path: {} sessions, {} turns, run together and each alone, {} tokens, {} session bytes compared ({:.1} s)",
                 c.sessions,
@@ -497,23 +583,38 @@ fn lane(a: &Args) {
     }
     if flag("--bench") {
         let ctx = cfg.seq_len.min(2048);
-        // Reading: a question of up to 1,827 tokens and 12 new ones, the chain's long test.
-        let p = 1827.min(ctx - 13);
-        let mut bufs = vec![session(&words(p), ctx, 12)];
-        let (times, total) = timed(&mut bufs);
-        let first = times[0].1;
-        let write = if times.len() > 1 { (times.len() - 1) as f64 / (times.last().unwrap().1 - first) } else { 0.0 };
-        println!("read: a question of {p} tokens in {first:.2} s ({:.0} tokens/s), then {} written at {write:.1} tokens/s ({total:.2} s in all)", p as f64 / first, times.len());
-        // Writing one reply.
-        let mut bufs = vec![session(&words(16), 256, 64)];
-        let (times, _) = timed(&mut bufs);
-        let span = times.last().unwrap().1 - times[0].1;
-        println!("write: one reply, {} tokens at {:.1} tokens/s", times.len(), (times.len() - 1) as f64 / span);
-        // Writing several replies at once.
-        for n in [4usize, 16] {
-            let mut bufs: Vec<Vec<u8>> = (0..n).map(|i| session(&words(16 + i), 256, 64)).collect();
-            let (times, total) = timed(&mut bufs);
-            println!("write: {n} replies at once, {} tokens in {total:.2} s ({:.1} tokens/s in all)", times.len(), times.len() as f64 / total);
+        for (i, engine) in pool.engines().iter().enumerate() {
+            if copies > 1 {
+                println!("copy {i}: {}", engine.device().unwrap_or("?"));
+            }
+            // Reading: a question of up to 1,827 tokens and 12 new ones, the chain's long test.
+            let p = 1827.min(ctx - 13);
+            let mut bufs = vec![session(&words(p), ctx, 12)];
+            let (times, total) = timed(engine, &mut bufs);
+            let first = times[0].1;
+            let write = if times.len() > 1 { (times.len() - 1) as f64 / (times.last().unwrap().1 - first) } else { 0.0 };
+            println!("read: a question of {p} tokens in {first:.2} s ({:.0} tokens/s), then {} written at {write:.1} tokens/s ({total:.2} s in all)", p as f64 / first, times.len());
+            // Writing one reply.
+            let mut bufs = vec![session(&words(16), 256, 64)];
+            let (times, _) = timed(engine, &mut bufs);
+            let span = times.last().unwrap().1 - times[0].1;
+            println!("write: one reply, {} tokens at {:.1} tokens/s", times.len(), (times.len() - 1) as f64 / span);
+            // Writing several replies at once.
+            for n in [4usize, 16] {
+                let mut bufs: Vec<Vec<u8>> = (0..n).map(|i| session(&words(16 + i), 256, 64)).collect();
+                let (times, total) = timed(engine, &mut bufs);
+                println!("write: {n} replies at once, {} tokens in {total:.2} s ({:.1} tokens/s in all)", times.len(), times.len() as f64 / total);
+            }
+        }
+        if copies > 1 {
+            // Every card full, as a busy node's are: the sessions shared out by the pool.
+            let n = BATCH * copies;
+            let mut bufs: Vec<Vec<u8>> = (0..n).map(|i| session(&words(16 + i % 16), 256, 64)).collect();
+            let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
+            let t = Instant::now();
+            let stats = pool.run_with(&mut slices, |_, _| {}).unwrap();
+            let total = t.elapsed().as_secs_f64();
+            println!("all {copies} copies: {n} replies at once, {} tokens in {total:.2} s ({:.1} tokens/s in all)", stats.written, stats.written as f64 / total);
         }
         // The Step path on this machine, one unit at a time, for comparison.
         let mut buf = session(&words(16), 256, 8);
@@ -537,11 +638,14 @@ fn lane(a: &Args) {
         let mut out: Vec<Vec<u32>> = vec![vec![]; questions.len()];
         let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
         let t = Instant::now();
-        let stats = engine.run_with(&mut slices, |s, tok| out[s].push(tok)).unwrap();
+        let stats = pool.run_with(&mut slices, |s, tok| out[s].push(tok)).unwrap();
         let secs = t.elapsed().as_secs_f64();
         for (q, toks) in questions.iter().zip(&out) {
             let bytes: Vec<u8> = toks.iter().flat_map(|&t| tok.decoded_piece(t)).collect();
             println!("Q: {q}\nA: {}\n", String::from_utf8_lossy(&bytes).trim());
+        }
+        for (_, why) in pool.lost() {
+            println!("{why}");
         }
         println!("{} questions at once: {} tokens read and written in {} rounds, {} written, {secs:.2} s", questions.len(), stats.positions, stats.rounds, stats.written);
     }
@@ -689,6 +793,7 @@ fn main() {
         "encode" => return encode_lines(&a),
         "replay" => return replay::run(&a),
         "lane" => return lane(&a),
+        "cards" => return list_cards(),
         _ => {}
     }
     let is_judge = cmd.starts_with("judge");

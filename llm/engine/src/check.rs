@@ -5,7 +5,7 @@
 //! same: its tokens, sampling generator, place, residual and every byte of its key/value cache.
 //! So must the tokens each run wrote.
 
-use crate::{Engine, Options};
+use crate::{Engine, EngineError, Options, Pool, Stats};
 use neuron_llm_core::{
     forward::{step, Scratch, Step},
     layout::{Model, Sampling, Session, SessionLayout, SessionShape},
@@ -100,7 +100,13 @@ fn by_steps(model: &Model, specs: &[Spec]) -> Run {
 
 /// `groups` lists which sessions run together in one call of the engine.
 fn by_engine(engine: &Engine, specs: &[Spec], groups: &[Vec<usize>]) -> Run {
-    let model = engine.model();
+    by_calls(engine.model(), specs, groups, |slices, on_token| engine.run_with(slices, on_token))
+}
+
+type OnToken<'t> = &'t mut (dyn FnMut(usize, u32) + Send);
+
+/// Runs `specs` with `call`, once for each of `groups`.
+fn by_calls(model: &Model, specs: &[Spec], groups: &[Vec<usize>], call: impl Fn(&mut [&mut [u8]], OnToken) -> Result<Stats, EngineError>) -> Run {
     let mut bufs: Vec<Vec<u8>> = specs.iter().map(|s| new_session(model, s)).collect();
     let mut run = Run { bufs: vec![], tokens: vec![] };
     for t in 0..turns(specs) {
@@ -114,7 +120,7 @@ fn by_engine(engine: &Engine, specs: &[Spec], groups: &[Vec<usize>]) -> Run {
             for &i in &ids {
                 slices.push(rest[i].take().expect("a session is in one group").as_mut_slice());
             }
-            engine.run_with(&mut slices, |s, tok| tokens[ids[s]].push(tok)).expect("the engine runs these sessions");
+            call(&mut slices, &mut |s, tok| tokens[ids[s]].push(tok)).expect("the engine runs these sessions");
         }
         run.tokens.push(tokens);
         run.bufs.push(bufs.clone());
@@ -184,6 +190,31 @@ pub fn compare_with(engine: &Engine, specs: &[Spec]) -> Result<Checked, Mismatch
         sessions: specs.len(),
         turns: turns(specs),
         ways: 2,
+        tokens: want.tokens.iter().flatten().map(Vec::len).sum(),
+        bytes: want.bufs.iter().flatten().map(Vec::len).sum(),
+    })
+}
+
+/// [`compare_with`] for every engine of a pool, then the sessions spread over all of them. The
+/// Step path runs once, and is what each is held to. Every card of a rig has to pass on its own:
+/// one that adds wrong, whatever its make, would put an answer in a block that nobody else gets.
+pub fn compare_pool(pool: &Pool, specs: &[Spec]) -> Result<Checked, Mismatch> {
+    let model = pool.engines()[0].model();
+    let want = by_steps(model, specs);
+    let all: Vec<usize> = (0..specs.len()).collect();
+    let alone: Vec<Vec<usize>> = all.iter().map(|&i| vec![i]).collect();
+    let failed = pool.lost();
+    for (i, engine) in pool.engines().iter().enumerate().filter(|(i, _)| !failed.iter().any(|(f, _)| f == i)) {
+        let name = format!("engine {i} ({})", engine.device().unwrap_or("the processor"));
+        compare_runs(&want, &by_engine(engine, specs, std::slice::from_ref(&all)), &format!("{name}, together"))?;
+        compare_runs(&want, &by_engine(engine, specs, &alone), &format!("{name}, each alone"))?;
+    }
+    let spread = by_calls(model, specs, &[all], |slices, on_token| pool.run_with(slices, on_token));
+    compare_runs(&want, &spread, "spread over the engines")?;
+    Ok(Checked {
+        sessions: specs.len(),
+        turns: turns(specs),
+        ways: 2 * pool.working() + 1,
         tokens: want.tokens.iter().flatten().map(Vec::len).sum(),
         bytes: want.bufs.iter().flatten().map(Vec::len).sum(),
     })
