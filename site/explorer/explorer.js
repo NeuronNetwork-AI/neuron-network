@@ -2024,6 +2024,8 @@
     if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
   }
 
+  /** What a page is called before its own words are here, or when they can't be had. */
+  const titleOf = (r) => (r.name === "block" ? (/^\d{1,15}$/.test(r.arg) ? `Block ${num(r.arg)}` : "Block") : r.name === "tx" ? "Transaction" : r.name === "address" ? label(r.arg) || "Address" : networkName());
   /** A page on its way: its own title and sections, with grey blocks where the content goes. */
   function waiting(r) {
     const from = esc(networkName());
@@ -2034,9 +2036,9 @@
       ${r.name === "tx"
         ? section("Details", "", panel(`<dl class="kvs">${["Result", "Block", "Time", "Fee", "Compute used", "Paid by", "Signed by"].map((k, i) => `<dt>${k}</dt><dd>${sk(["8ch", "10ch", "24ch", "12ch", "14ch", "20ch", "28ch"][i])}</dd>`).join("")}</dl>`))
         : section("Transactions", "", panel(skRows(r.name === "block" ? ["#", "What it did", { text: "Compute used", cls: "num" }, "Transaction"] : ["When", "What it did", "Transaction"], 5)))}`;
-    if (r.name === "block") return detail(/^\d{1,15}$/.test(r.arg) ? `Block ${num(r.arg)}` : "Block", "block");
-    if (r.name === "tx") return detail("Transaction", "transaction", r.arg);
-    if (r.name === "address") return detail(label(r.arg) || "Address", "address", r.arg);
+    if (r.name === "block") return detail(titleOf(r), "block");
+    if (r.name === "tx") return detail(titleOf(r), "transaction", r.arg);
+    if (r.name === "address") return detail(titleOf(r), "address", r.arg);
     if (endpoint === LIVE) {
       const said = ["88%", "72%", "80%", "64%", "90%", "70%"];
       return livePage({
@@ -2105,7 +2107,7 @@
       // its answer (a block it no longer keeps, a bad search) means it's reachable.
       if (e instanceof Unreachable || (e instanceof RpcError && (e.code > 0 || e.code === -1))) setConn("bad");
       else connected();
-      render(failure(e));
+      render(`${r.name === "home" ? "" : crumbs(titleOf(r))}<div class="ex-title"><h1>${esc(titleOf(r))}</h1></div>${failure(e)}`);
       releaseHeight();
       focusNext = false;
     }

@@ -127,6 +127,8 @@ body { overflow: hidden; }
 /* Notes from the story itself: a character's likes changing, a turn that came to nothing. */
 .note { max-width: 60em; margin: 0 0 var(--space-4) calc(6.5em + var(--space-4)); font-size: 14px; color: var(--color-text-faint); }
 @media (max-width: 560px) { .note { margin-left: 0; } }
+/* The line over the grey rows while the story is on its way starts where they do. */
+.note--wait { margin-left: 0; }
 /* Technical notes (model upload, chain restarts) only with details on. */
 .note--tech { display: none; font-family: var(--font-mono); font-size: 12px; }
 .show-details .note--tech { display: block; }
