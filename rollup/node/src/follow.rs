@@ -62,6 +62,16 @@ pub const REPORT_HEADING: &str = "Neuron Network: an operator's report";
 const TIP_WAIT: Duration = Duration::from_secs(5);
 const SOLANA_EVERY: Duration = Duration::from_secs(60);
 const SAY_EVERY: Duration = Duration::from_secs(30);
+/// The most of an answer this node holds in memory, counted after any gzip is undone: past it the
+/// answer is refused, so the node it follows (or anything on the way) can't make it run out of
+/// memory. `/sync` is a few hundred bytes and the genesis file a few KB; a batch of blocks is
+/// about 8 MiB and always holds one whole block (`sync::MAX_BATCH_BYTES`). Downloads to disk
+/// have their own limit (`--max-download-mb`).
+const MAX_INFO_BYTES: usize = 1 << 20;
+const MAX_GENESIS_BYTES: usize = 16 << 20;
+const MAX_BLOCKS_BYTES: usize = 64 << 20;
+/// Of an error's text, or a collector's answer, this much is read; the rest is dropped.
+const MAX_NOTE_BYTES: usize = 64 << 10;
 
 #[derive(Debug, Clone)]
 pub struct FollowOptions {
@@ -139,6 +149,16 @@ pub enum FollowError {
     Fatal(anyhow::Error),
 }
 
+/// The chain id on Solana is registered for another chain than the one this node holds: it was
+/// given the wrong chain, or the wrong chain id. Following it on would compare nothing.
+#[derive(Debug, thiserror::Error)]
+#[error("chain id {chain_id} on Solana is registered for the chain with genesis {registered}, and this one's genesis is {mine}")]
+pub struct OtherChain {
+    pub chain_id: u64,
+    pub registered: String,
+    pub mine: String,
+}
+
 /// Nothing at the address reports go to takes them.
 #[derive(Debug, thiserror::Error)]
 #[error("nothing at {0} collects reports")]
@@ -172,11 +192,7 @@ pub enum Checkpoint {
 pub fn compare_checkpoint(state: &RollupState, chain: &Chain) -> Result<Checkpoint> {
     let genesis = chain.genesis_hash();
     if state.genesis_blockhash != genesis.to_bytes() {
-        bail!(
-            "chain id {} on Solana is registered for the chain with genesis {}, and this one's genesis is {genesis}",
-            state.chain_id,
-            Hash::new_from_array(state.genesis_blockhash)
-        );
+        return Err(OtherChain { chain_id: state.chain_id, registered: Hash::new_from_array(state.genesis_blockhash).to_string(), mine: genesis.to_string() }.into());
     }
     let slot = state.latest_slot;
     let header = match chain.header(slot) {
@@ -323,14 +339,20 @@ impl Source {
         let response = self.get(path).await?;
         if !response.status().is_success() {
             let status = response.status();
-            let said = response.text().await.unwrap_or_default();
+            let said = String::from_utf8_lossy(&note(response).await).into_owned();
             bail!("{}{path} answered {status}{}", self.base, if said.is_empty() { String::new() } else { format!(": {}", said.chars().take(200).collect::<String>()) });
         }
         Ok(response)
     }
 
+    /// `path`'s answer, all of it, if it is a success of at most `max` bytes.
+    async fn read(&self, path: &str, max: usize) -> Result<Vec<u8>> {
+        let response = self.ok(path).await?;
+        body(response, max).await.with_context(|| format!("{}{path}", self.base))
+    }
+
     pub async fn info(&self) -> Result<Info> {
-        let info: Info = self.ok("/sync").await?.json().await.with_context(|| format!("{}/sync didn't answer as a neuron-node does", self.base))?;
+        let info: Info = serde_json::from_slice(&self.read("/sync", MAX_INFO_BYTES).await?).with_context(|| format!("{}/sync didn't answer as a neuron-node does", self.base))?;
         if info.version != sync::VERSION {
             bail!("{} speaks version {} of this, and this neuron-node version {}", self.base, info.version, sync::VERSION);
         }
@@ -362,14 +384,14 @@ impl Source {
         let path = format!("/sync/blocks?after={after}&wait={}", wait.as_millis());
         let response = self.get(&path).await?;
         if response.status() == reqwest::StatusCode::GONE {
-            let said: serde_json::Value = response.json().await.unwrap_or_default();
+            let said: serde_json::Value = serde_json::from_slice(&note(response).await).unwrap_or_default();
             return Ok(Blocks::Pruned { from: said.get("from").and_then(|v| v.as_u64()).unwrap_or(0) });
         }
         if !response.status().is_success() {
             bail!("{}{path} answered {}", self.base, response.status());
         }
         let tip = response.headers().get(sync::TIP_HEADER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(after);
-        let body = response.bytes().await.with_context(|| format!("reading blocks from {}", self.base))?;
+        let body = body(response, MAX_BLOCKS_BYTES).await.with_context(|| format!("reading blocks from {}", self.base))?;
         let records = body
             .split(|&b| b == b'\n')
             .filter(|line| !line.is_empty())
@@ -377,6 +399,35 @@ impl Source {
             .collect::<Result<Vec<_>>>()?;
         Ok(Blocks::Records { records, tip })
     }
+}
+
+/// All of `response`'s body (after any gzip is undone), or an error once it passes `max` bytes.
+async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+    let too_big = || anyhow!("the answer is larger than {} KB, more than a neuron-node sends", max >> 10);
+    if response.content_length().is_some_and(|len| len > max as u64) {
+        return Err(too_big());
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("reading the answer")? {
+        if out.len() + chunk.len() > max {
+            return Err(too_big());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+/// The first `MAX_NOTE_BYTES` of `response`'s body: enough for an error's text or a short JSON
+/// answer. Whatever can't be read is left out.
+async fn note(mut response: reqwest::Response) -> Vec<u8> {
+    let mut out = Vec::new();
+    while out.len() < MAX_NOTE_BYTES {
+        match response.chunk().await {
+            Ok(Some(chunk)) => out.extend_from_slice(&chunk[..chunk.len().min(MAX_NOTE_BYTES - out.len())]),
+            _ => break,
+        }
+    }
+    out
 }
 
 /// A path the genesis file may name: `programs/<name>` or `models/<name>`, nothing that
@@ -390,7 +441,7 @@ fn safe_genesis_path(file: &str) -> bool {
 /// sha256, then the genesis file itself, last, so that a data dir with a genesis file has
 /// everything it names.
 async fn fetch_genesis(source: &Source, info: &Info, data_dir: &Path, budget: &mut u64) -> Result<()> {
-    let text = source.ok("/sync/genesis.json").await?.text().await?;
+    let text = String::from_utf8(source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?).context("the followed node's genesis file isn't text")?;
     let genesis: Genesis = serde_json::from_str(&text).context("the followed node's genesis file doesn't read as one")?;
     if genesis.genesis_blockhash != info.genesis.blockhash {
         bail!("the followed node's genesis file is for {}, and it says its chain is {}", genesis.genesis_blockhash, info.genesis.blockhash);
@@ -702,7 +753,7 @@ impl Follower {
         // Whoever collects reports answers `{"ok": true}`. A node's own RPC address answers
         // any POST as JSON-RPC, and a plain site with "not found": neither collects them.
         let status = response.status();
-        let said: serde_json::Value = response.json().await.unwrap_or_default();
+        let said: serde_json::Value = serde_json::from_slice(&note(response).await).unwrap_or_default();
         if said.get("ok").and_then(|v| v.as_bool()) == Some(true) && status.is_success() {
             return Ok(());
         }
@@ -803,6 +854,13 @@ impl Follower {
                         break Err(anyhow!("Solana has another block at slot {slot}: its checkpoint says {solana}, and this node has {mine}"));
                     }
                     Ok(_) => {}
+                    // The chain id belongs to another chain: this copy (or the chain id it was
+                    // given) is wrong, and following on would compare nothing.
+                    Err(e) if e.downcast_ref::<OtherChain>().is_some() => {
+                        break Err(anyhow!(
+                            "{e}. This copy isn't the chain registered on Solana under that chain id: check --from and --chain-id, and start again in a new data dir"
+                        ));
+                    }
                     Err(e) => warn!("couldn't compare with Solana: {e:#}"),
                 }
             }
@@ -858,8 +916,8 @@ impl Follower {
     /// After a disagreement: whether the followed chain has taken on a rule change this data
     /// dir's genesis file doesn't have, which is what the block would then differ by.
     async fn genesis_changed(&self) -> Option<String> {
-        let text = self.source.ok("/sync/genesis.json").await.ok()?.text().await.ok()?;
-        let theirs: Genesis = serde_json::from_str(&text).ok()?;
+        let text = self.source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await.ok()?;
+        let theirs: Genesis = serde_json::from_slice(&text).ok()?;
         (theirs.upgrades != self.node.chain().genesis.upgrades).then(|| {
             "The followed chain has taken on a rule change since this copy got its genesis file, so this copy runs the \
              block under the old rules: start again in a new data dir"

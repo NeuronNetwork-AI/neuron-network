@@ -91,10 +91,11 @@
         <button type="button" class="copy" data-copy>Copy</button>
         <pre><code data-cmd>git clone https://github.com/louz514/neuron-network.git
 cd neuron-network
-npm run rollup:follow -- --from https://neuronnetwork.dev</code></pre>
+npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1</code></pre>
       </div>
       <ul class="facts">
         <li>The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes. Each file is checked against the hash in the chain's genesis file.</li>
+        <li><code>--chain-id 1</code> is the chain's number on Solana. The node checks its copy against our checkpoints there, read from Solana itself rather than from us, and stops if they don't match.</li>
         <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>operator-data</code>, about 2 GB at most.</li>
         <li>It makes a key of its own in that folder the first time. The key signs reports and nothing else, and holds no funds.</li>
         <li>Stop it with Ctrl-C. Started again, it carries on from where it was.</li>

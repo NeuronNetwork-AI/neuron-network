@@ -21,8 +21,9 @@
     more: $("[data-more]"), logLink: $("[data-log-link]"), cmd: $("[data-cmd]"), copy: $("[data-copy]"),
   };
   ui.logLink.href = `${BASE}/feed/operators`;
-  // On your own computer the command follows the chain your terminal runs.
-  if (LOCAL) ui.cmd.textContent = ui.cmd.textContent.replace("https://neuronnetwork.dev", BASE);
+  // On your own computer the command follows the chain your terminal runs, which isn't chain 1
+  // on Solana.
+  if (LOCAL) ui.cmd.textContent = ui.cmd.textContent.replace("https://neuronnetwork.dev", BASE).replace(" --chain-id 1", "");
 
   /** How long ago, in words. `ms` is measured on the server's clock, so a wrong clock here
    *  doesn't change it. */

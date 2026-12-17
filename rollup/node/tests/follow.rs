@@ -8,7 +8,7 @@ use {
     axum::{
         body::Bytes,
         extract::{Request, State},
-        http::{HeaderMap, StatusCode},
+        http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
         response::{IntoResponse, Response},
         routing::post,
         Json, Router,
@@ -16,13 +16,17 @@ use {
     common::*,
     neuron_node::{
         config::{LaneConfig, StorageConfig},
-        follow::{compare_checkpoint, AnswersChecked, Checkpoint, FollowError, FollowOptions, Follower, NobodyCollects, ReportOptions, SignedReport, Step, KEY_FILE},
+        follow::{
+            compare_checkpoint, AnswersChecked, Checkpoint, FollowError, FollowOptions, Follower, NobodyCollects, ReportOptions, SignedReport,
+            SolanaOptions, Step, KEY_FILE,
+        },
         node::{RpcOptions, SubmitError},
         restore_data_dir,
         server::{self, Listeners},
         settlement::{account_discriminator, RollupState},
         store::BlockRecord,
         sync::{Info, TIP_HEADER},
+        util::b64,
         Node, NodeOptions,
     },
     serde_json::{json, Value},
@@ -616,4 +620,111 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     };
     assert_eq!(disagreement.slot, answered);
     assert!(disagreement.details.iter().any(|d| d.contains("the same tokens, another fingerprint")), "{:?}", disagreement.details);
+}
+
+/// The settlement program's `RollupState` account, as Solana holds it, for chain id 1.
+fn rollup_state(genesis: [u8; 32], slot: u64, blockhash: [u8; 32], root: [u8; 32]) -> Vec<u8> {
+    let mut data = vec![0u8; RollupState::MIN_LEN];
+    data[..8].copy_from_slice(&account_discriminator("RollupState"));
+    data[72..80].copy_from_slice(&1u64.to_le_bytes());
+    data[80..112].copy_from_slice(&genesis);
+    data[112..120].copy_from_slice(&slot.to_le_bytes());
+    data[120..152].copy_from_slice(&blockhash);
+    data[152..184].copy_from_slice(&root);
+    data
+}
+
+/// A stand-in for Solana's RPC: every call is answered with `account`, as `getAccountInfo` would.
+async fn fake_solana(account: Arc<Mutex<Vec<u8>>>) -> SocketAddr {
+    async fn rpc(State(account): State<Arc<Mutex<Vec<u8>>>>, Json(call): Json<Value>) -> Json<Value> {
+        let data = account.lock().unwrap().clone();
+        Json(json!({"jsonrpc": "2.0", "id": call["id"], "result": {"context": {"slot": 1}, "value": {
+            "data": [b64(&data), "base64"], "executable": false, "lamports": 1_000_000_000u64,
+            "owner": "11111111111111111111111111111111", "rentEpoch": 0, "space": data.len()
+        }}}))
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new().route("/", post(rpc)).with_state(account);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_id_registered_for_another_chain_stops_the_follower() {
+    let (dir, node, addr) = producer("follow-other-chain", |_| {}).await;
+    grow(&node, 10);
+    let (slot, blockhash, root) = {
+        let chain = node.chain();
+        let header = chain.header(chain.slot()).unwrap();
+        (header.slot, header.blockhash.to_bytes(), header.state_root)
+    };
+    let genesis = node.chain().genesis_hash().to_bytes();
+    let account = Arc::new(Mutex::new(rollup_state(genesis, slot, blockhash, root)));
+    let solana = fake_solana(account.clone()).await;
+    let options = FollowOptions {
+        solana: Some(SolanaOptions { rpc_url: format!("http://{solana}"), chain_id: Some(1) }),
+        ..follow_options(format!("http://{addr}"), &dir)
+    };
+    let mut follower = Follower::open(&options).await.unwrap();
+    follow_to(&mut follower, slot).await;
+    // Registered for this chain, the checkpoint matches: the stand-in answers as Solana does.
+    assert_eq!(follower.check_solana().await.unwrap(), Some(Checkpoint::Matches { slot }));
+
+    // The same chain id registered for another chain: the follower stops at its first look,
+    // where it used to warn and carry on.
+    *account.lock().unwrap() = rollup_state([3; 32], slot, blockhash, root);
+    let outcome = tokio::time::timeout(Duration::from_secs(30), follower.run(std::future::pending())).await.expect("the follower stops");
+    let stopped = format!("{:#}", outcome.expect_err("another chain stops it"));
+    assert!(stopped.contains("is registered for the chain with genesis") && stopped.contains("--chain-id"), "{stopped}");
+}
+
+/// A node between the follower and the producer that passes everything on, except that a
+/// request for blocks gets about 100 KB of gzip that unzips to 100 MiB.
+async fn zip_bomb(upstream: SocketAddr) -> SocketAddr {
+    async fn pass(State(upstream): State<SocketAddr>, request: Request) -> Response {
+        use std::io::Write;
+        let path = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default();
+        if path.starts_with("/sync/blocks") {
+            let mut zipped = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            let lines = vec![b'\n'; 1 << 20];
+            for _ in 0..100 {
+                zipped.write_all(&lines).unwrap();
+            }
+            let headers = [(header::CONTENT_ENCODING, HeaderValue::from_static("gzip")), (HeaderName::from_static(TIP_HEADER), HeaderValue::from_static("1000"))];
+            return (headers, zipped.finish().unwrap()).into_response();
+        }
+        let response = reqwest::Client::new().get(format!("http://{upstream}{path}")).send().await.unwrap();
+        (StatusCode::from_u16(response.status().as_u16()).unwrap(), response.bytes().await.unwrap().to_vec()).into_response()
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new().fallback(pass).with_state(upstream);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_bigger_than_a_neuron_node_sends_are_refused() {
+    // A node whose /sync is 2 MiB: refused before anything is written.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let big = listener.local_addr().unwrap();
+    let app = Router::new().route("/sync", axum::routing::get(|| async { vec![b' '; 2 << 20] }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = temp_dir("follow-big-info");
+    let refused = format!("{:#}", Follower::open(&follow_options(format!("http://{big}"), &dir)).await.err().expect("refused"));
+    assert!(refused.contains("larger than 1024 KB"), "{refused}");
+    assert!(!dir.join("follower").join("genesis.json").exists());
+
+    // Blocks that unzip to 100 MiB: refused once past 64 MiB, and nothing is applied.
+    let (dir, node, addr) = producer("follow-zip-bomb", |_| {}).await;
+    grow(&node, 6);
+    let bomb = zip_bomb(addr).await;
+    let mut follower = Follower::open(&follow_options(format!("http://{bomb}"), &dir)).await.unwrap();
+    let before = follower.node.chain().slot();
+    match follower.step(Duration::ZERO).await {
+        Err(FollowError::Source(e)) => assert!(format!("{e:#}").contains("larger than 65536 KB"), "{e:#}"),
+        other => panic!("a zip bomb should be refused, got {other:?}"),
+    }
+    assert_eq!(follower.node.chain().slot(), before);
 }

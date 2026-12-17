@@ -539,7 +539,7 @@ is part of every block. What happens to the live story is decision 3 in
 ## Operators
 
 Set `OPERATORS=1` on the service and anyone can run a copy of the chain that follows this one
-(`neuron-node follow --from https://neuronnetwork.dev`, see
+(`neuron-node follow --from https://neuronnetwork.dev --chain-id 1`, see
 [rollup/README.md](../../rollup/README.md#following-a-chain)). An operator's node downloads the
 chain's files, runs every block again on their computer, and signs a report of the block it has
 reached every ten minutes. `https://neuronnetwork.dev/operators/` lists the operators. It
@@ -612,7 +612,10 @@ root) to the `neuron_settlement` program on Solana about once a minute (every 15
 - `SETTLEMENT_SEQUENCER_KEY`: the sequencer's keypair (the JSON array). It signs and pays for
   each checkpoint, about 5,000 lamports, so it needs a little SOL. It's written outside the
   volume at each start.
-- `SETTLEMENT_CHAIN_ID` (default 1) and `SETTLEMENT_EVERY_BLOCKS` (default 150).
+- `SETTLEMENT_CHAIN_ID` (default 1) and `SETTLEMENT_EVERY_BLOCKS` (default 150). The command on
+  `https://neuronnetwork.dev/operators/` gives operators the chain id (`--chain-id 1`, in
+  `site/operators/index.html`): when the chain is registered under another, change it there too,
+  or operators' nodes stop at their first look at Solana.
 
 The chain is registered once, from your machine, with the settlement program's admin key (its
 upgrade authority), which never goes on the server. Until then the node logs `not initialized`
