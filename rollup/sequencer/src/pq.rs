@@ -828,7 +828,7 @@ mod tests {
             solana_transaction::Transaction,
             solana_transaction_error::TransactionError,
         };
-        let mut r = Rollup::with_config(1_790_000_000, RollupConfig { post_quantum_activation_slot: Some(0), big_models: false, wide_models: false, model_lane: false });
+        let mut r = Rollup::with_config(1_790_000_000, RollupConfig { post_quantum_activation_slot: Some(0), big_models: false, wide_models: false, model_lane_activation_slot: None });
         let proxy = Pubkey::new_from_array([0xC1; 32]);
         r.add_builtin_for_tests(proxy, "proxy", Proxy::register);
         let alice = Keypair::new_from_array([1; 32]);

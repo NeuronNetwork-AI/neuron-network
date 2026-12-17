@@ -290,6 +290,8 @@ class StorySession {
   /** The session's state; `tokens` holds every token so far. */
   async read(commitment = "processed") {
     const a = await this.llm.connection.getAccountInfo(this.session, commitment);
+    // Gone, or a conversation of the model lane's (lane.cjs), which a run with it on left.
+    if (!a || !a.owner.equals(this.model.program)) throw new Error(`no session at ${this.session.toBase58()}`);
     const body = a.data.subarray(SESSION_PREFIX);
     const n = body.readUInt32LE(H.nTokens);
     const off = this.model.info.tokens_offset;

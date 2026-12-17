@@ -15,7 +15,8 @@
 //! "NSNP" u32 version
 //! [32] genesis blockhash
 //! u64 slot  i64 unix_timestamp  [32] blockhash  [32] state_root  [32] parent_blockhash
-//! [32] transactions_root  ([32] lane_root, version 2 only)  u64 transaction_count
+//! [32] transactions_root  ([32] lane_root, versions 2 and 3)  u64 transaction_count
+//! (u32 n × ([32] model, [32] sha256, u64 length), version 3 only)  models added since genesis
 //! u32 n × [32]                                   recent blockhashes, oldest first
 //! u32 n × ([32] blockhash, u32 m × [64])          signatures seen, by blockhash
 //! u32 n × [32]                                   genesis accounts deleted since
@@ -26,9 +27,14 @@
 //!
 //! Version 2 is version 1 with the tip's lane root (a chain with the model lane). It is written
 //! only when that root isn't all zeros, so every other snapshot stays what it was.
+//!
+//! Version 3 is version 2 with the models added to the running chain (`neuron_sequencer::added`),
+//! written only once there is one. Their weights are gigabytes that never change, so a snapshot
+//! names each model's file instead of carrying them: restoring reads it from the data dir
+//! (`crate::models`) and checks it against the hash.
 
 use {
-    crate::{chain::Header, genesis::sync_dir},
+    crate::{chain::Header, genesis::sync_dir, models::ModelFile},
     anyhow::{bail, Context, Result},
     neuron_sequencer::RollupMeta,
     sha2::{Digest, Sha256},
@@ -48,6 +54,8 @@ const MAGIC: &[u8; 4] = b"NSNP";
 const VERSION: u32 = 1;
 /// Version 1 with the tip's lane root.
 const VERSION_LANE: u32 = 2;
+/// Version 2 with the models added since genesis.
+const VERSION_MODELS: u32 = 3;
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -57,7 +65,9 @@ pub struct Snapshot {
     /// The header of block `meta.slot`.
     pub tip: Header,
     pub transaction_count: u64,
-    /// Accounts that differ from genesis, in pubkey order.
+    /// The models added since genesis, whose weights it leaves out.
+    pub models: Vec<ModelFile>,
+    /// Accounts that differ from genesis (but the weights of `models`), in pubkey order.
     pub changed: Vec<(Pubkey, AccountSharedData)>,
     /// Genesis accounts that no longer exist.
     pub deleted: Vec<Pubkey>,
@@ -75,9 +85,13 @@ impl Snapshot {
 
     pub fn encode(&self) -> Vec<u8> {
         let mut b = Vec::with_capacity(1024 + self.data_bytes() + self.changed.len() * 128);
-        let lane = self.tip.lane_root != [0; 32];
+        let version = match (self.models.is_empty(), self.tip.lane_root == [0; 32]) {
+            (false, _) => VERSION_MODELS,
+            (true, false) => VERSION_LANE,
+            (true, true) => VERSION,
+        };
         b.extend_from_slice(MAGIC);
-        b.extend_from_slice(&(if lane { VERSION_LANE } else { VERSION }).to_le_bytes());
+        b.extend_from_slice(&version.to_le_bytes());
         b.extend_from_slice(self.genesis_blockhash.as_ref());
         let m = &self.meta;
         b.extend_from_slice(&m.slot.to_le_bytes());
@@ -86,10 +100,18 @@ impl Snapshot {
         b.extend_from_slice(&m.state_root);
         b.extend_from_slice(self.tip.parent_blockhash.as_ref());
         b.extend_from_slice(&self.tip.transactions_root);
-        if lane {
+        if version >= VERSION_LANE {
             b.extend_from_slice(&self.tip.lane_root);
         }
         b.extend_from_slice(&self.transaction_count.to_le_bytes());
+        if version >= VERSION_MODELS {
+            b.extend_from_slice(&(self.models.len() as u32).to_le_bytes());
+            for m in &self.models {
+                b.extend_from_slice(m.model.as_ref());
+                b.extend_from_slice(&m.sha256);
+                b.extend_from_slice(&m.length.to_le_bytes());
+            }
+        }
         b.extend_from_slice(&(m.recent_blockhashes.len() as u32).to_le_bytes());
         for h in &m.recent_blockhashes {
             b.extend_from_slice(h.as_ref());
@@ -131,8 +153,8 @@ impl Snapshot {
         }
         let mut r = Reader { b: body, at: 4 };
         let version = r.u32()?;
-        if version != VERSION && version != VERSION_LANE {
-            bail!("snapshot version {version}, this node reads versions {VERSION} and {VERSION_LANE}");
+        if !(VERSION..=VERSION_MODELS).contains(&version) {
+            bail!("snapshot version {version}, this node reads versions {VERSION} to {VERSION_MODELS}");
         }
         let genesis_blockhash = r.hash()?;
         let slot = r.u64()?;
@@ -141,8 +163,14 @@ impl Snapshot {
         let state_root = r.array32()?;
         let parent_blockhash = r.hash()?;
         let transactions_root = r.array32()?;
-        let lane_root = if version == VERSION_LANE { r.array32()? } else { [0; 32] };
+        let lane_root = if version >= VERSION_LANE { r.array32()? } else { [0; 32] };
         let transaction_count = r.u64()?;
+        let mut models = Vec::new();
+        if version >= VERSION_MODELS {
+            for _ in 0..r.u32()? {
+                models.push(ModelFile { model: Pubkey::new_from_array(r.array32()?), sha256: r.array32()?, length: r.u64()? });
+            }
+        }
         let recent_blockhashes = (0..r.u32()?).map(|_| r.hash()).collect::<Result<Vec<_>>>()?;
         let mut seen_signatures = Vec::new();
         for _ in 0..r.u32()? {
@@ -174,7 +202,7 @@ impl Snapshot {
         }
         let meta = RollupMeta { slot, unix_timestamp, blockhash, state_root, recent_blockhashes, seen_signatures };
         let tip = Header { slot, unix_timestamp, parent_blockhash, blockhash, state_root, transactions_root, lane_root };
-        Ok(Snapshot { genesis_blockhash, meta, tip, transaction_count, changed, deleted })
+        Ok(Snapshot { genesis_blockhash, meta, tip, transaction_count, models, changed, deleted })
     }
 
     /// Write it to the data dir (atomically) and return its path.

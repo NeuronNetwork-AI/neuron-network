@@ -6,7 +6,8 @@
 //!
 //! - `/sync`: which chain this is, its tip and the snapshots it has (`Info`).
 //! - `/sync/genesis.json`: the genesis file.
-//! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives.
+//! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives, or a
+//!   model announced or added since (`models/<address>.nllm`), once this node has its file.
 //! - `/sync/snapshot/<slot>`: a snapshot (`crate::snapshot`).
 //! - `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]`: the block records after `slot`, in
 //!   order, one JSON object a line, as in the block log. At most `limit` (200 by default,
@@ -19,6 +20,7 @@ use {
     crate::{
         chain::{Header, IndexedTx},
         genesis::{Genesis, GENESIS_FILE},
+        models,
         node::Node,
         server::{authorized, unauthorized},
         snapshot,
@@ -173,11 +175,16 @@ async fn file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPa
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
-    // Only a file the genesis names, spelled as it names it: never a path taken from the URL.
-    let named = genesis_files(&node.chain().genesis).find(|(file, _)| *file == path).map(|(file, _)| file.to_string());
+    // Only a file the genesis names, spelled as it names it, or a model the chain's state names:
+    // never a path taken from the URL.
+    let named = {
+        let chain = node.chain();
+        let genesis = genesis_files(&chain.genesis).find(|(file, _)| *file == path).map(|(file, _)| node.data_dir().join(file));
+        genesis.or_else(|| models::asked_for(&chain.rollup, &path).map(|model| models::path(node.data_dir(), &model)))
+    };
     match named {
-        Some(file) => send_file(node.data_dir().join(file), "application/octet-stream").await,
-        None => refuse(StatusCode::NOT_FOUND, "none", "The genesis of this chain names no such file."),
+        Some(path) => send_file(path, "application/octet-stream").await,
+        None => refuse(StatusCode::NOT_FOUND, "none", "This chain names no such file."),
     }
 }
 
@@ -231,6 +238,7 @@ fn record_of(header: &Header, txs: &[Arc<IndexedTx>], lane: Option<&LaneWork>) -
         blockhash: header.blockhash.to_string(),
         state_root: hex::encode(header.state_root),
         transactions: txs.iter().map(|t| TxRecord::new(&t.tx, &t.outcome)).collect(),
+        added: lane.iter().flat_map(|w| w.added.iter().map(|m| m.to_string())).collect(),
         expired: lane.iter().flat_map(|w| w.expired.iter().map(ExpiredRecord::new)).collect(),
         answers: lane.iter().flat_map(|w| w.answers.iter().map(AnswerRecord::new)).collect(),
     }

@@ -21,8 +21,8 @@ use {
     solana_transaction_error::TransactionError,
 };
 
-const LANE: RollupConfig = RollupConfig { post_quantum_activation_slot: None, big_models: false, wide_models: false, model_lane: true };
-const RULES: Rules = Rules { expiry_slots: 10, max_positions: 40 };
+const LANE: RollupConfig = RollupConfig { post_quantum_activation_slot: None, big_models: false, wide_models: false, model_lane_activation_slot: Some(0) };
+const RULES: Rules = Rules { expiry_slots: 10, max_positions: 40, authority: None };
 const READ: u64 = 100;
 const WRITE: u64 = 1_000;
 const FEE: u64 = LAMPORTS_PER_SIGNATURE;
@@ -38,7 +38,7 @@ fn terms() -> ModelTerms {
 /// A chain with the lane, its rules and one model's terms, and alice with 10 SOL.
 fn chain() -> Rollup {
     let mut r = Rollup::with_config(GENESIS, LANE);
-    for (key, account) in lane::genesis_accounts(&RULES, &[terms()]) {
+    for (key, account) in lane::accounts(&RULES, &[terms()]) {
         r.set_account(key, account);
     }
     r.airdrop(&keypair(1).pubkey(), 10 * SOL);
@@ -112,7 +112,7 @@ fn a_conversation_is_opened_asked_answered_and_charged() {
 
     // An answer can't land in the block of its Ask, nor apply twice.
     let a = answer(conv, asked_at, vec![7, 8], ENDED_TURN, 3);
-    let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![], answers: vec![a.clone(), a.clone()] });
+    let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![], answers: vec![a.clone(), a.clone()] });
     assert_eq!(b.lane.answers, vec![a.clone()]);
     assert_eq!(refused.len(), 1, "the second copy");
     assert!(refused[0].reason.contains("isn't waiting"), "{refused:?}");
@@ -141,7 +141,7 @@ fn a_conversation_is_opened_asked_answered_and_charged() {
     assert_eq!(run(&mut r, &alice, vec![instruction::withdraw(&me, &conv, 1)]), custom(LaneError::NotEnoughBalance, 0));
     // A reply that reaches its limit.
     let a = answer(conv, c.request_slot, vec![10, 11], ENDED_LIMIT, 1);
-    let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![], answers: vec![a.clone()] });
+    let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![], answers: vec![a.clone()] });
     assert_eq!((b.lane.answers.len(), refused.len()), (1, 0), "{refused:?}");
     assert_eq!(conversation(&r, &conv).tokens, vec![1, 5, 6, 7, 8, 9, 10, 11]);
     assert_eq!(r.balance(&conv), rent, "everything held was charged");
@@ -177,13 +177,13 @@ fn answers_that_dont_agree_with_their_request_are_refused() {
         ("no ending", answer(conv, slot, vec![5, 6], 0, 4)),
     ];
     for (what, a) in bad {
-        let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![], answers: vec![a] });
+        let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![], answers: vec![a] });
         assert!(b.lane.is_empty() && refused.len() == 1, "{what}: {refused:?}");
         assert_eq!(b.lane_root, [0; 32]);
         assert!(conversation(&r, &conv).waiting, "{what}: nothing changed");
     }
     // Over the block's positions: 4 read + 2 written fit; the rules allow 40 in all.
-    let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![], answers: vec![good.clone()] });
+    let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![], answers: vec![good.clone()] });
     assert_eq!((b.lane.answers.len(), refused.len()), (1, 0));
 
     let mut asks = Vec::new();
@@ -196,7 +196,7 @@ fn answers_that_dont_agree_with_their_request_are_refused() {
     }
     // Each answer is 12 read + 3 written: two fit in 40, the third doesn't.
     let answers: Vec<Answer> = asks.iter().map(|&(c, s)| answer(c, s, vec![2, 2, 2], ENDED_LIMIT, 12)).collect();
-    let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![], answers });
+    let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![], answers });
     assert_eq!((b.lane.answers.len(), refused.len()), (2, 2));
     assert!(refused.iter().all(|r| r.reason.contains("positions over")), "{refused:?}");
 }
@@ -213,10 +213,10 @@ fn a_request_expires_after_the_rules_slots_and_is_refunded() {
     let held = READ + 2 * WRITE;
     let e = Expired { conversation: conv, request_slot: asked };
     while r.slot() + 1 < asked + RULES.expiry_slots {
-        let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![e.clone()], answers: vec![] });
+        let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![] });
         assert!(b.lane.is_empty() && refused[0].reason.contains("expires"), "slot {}: {refused:?}", b.slot);
     }
-    let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![e.clone()], answers: vec![answer(conv, asked, vec![2], ENDED_TURN, 1)] });
+    let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![answer(conv, asked, vec![2], ENDED_TURN, 1)] });
     assert_eq!(b.slot, asked + RULES.expiry_slots);
     assert_eq!(b.lane.expired, vec![e]);
     assert_eq!(refused.len(), 1, "an answer after its request expired is refused");
@@ -301,7 +301,7 @@ fn instructions_check_their_accounts_state_and_fees() {
     assert_eq!(run(&mut r, &alice, vec![instruction::ask(&me, &conv, &model(), 1, u64::MAX)]), Ok(()));
     let asked = r.slot();
     assert_eq!(run(&mut r, &alice, vec![instruction::close(&me, &conv)]), Ok(()));
-    let (b, refused) = with_lane(&mut r, LaneWork { expired: vec![], answers: vec![answer(conv, asked, vec![3], ENDED_LIMIT, 2)] });
+    let (b, refused) = with_lane(&mut r, LaneWork { added: vec![], expired: vec![], answers: vec![answer(conv, asked, vec![3], ENDED_LIMIT, 2)] });
     assert!(b.lane.is_empty() && refused[0].reason.contains("no such conversation"), "{refused:?}");
     // Not a conversation.
     assert_eq!(run(&mut r, &alice, vec![instruction::add(&me, &lane::rules_address(), &[1])]), custom(LaneError::NotAConversation, 0));
@@ -318,7 +318,7 @@ fn a_chain_without_the_lane_keeps_its_block_hash_and_refuses_lane_work() {
     let b = plain.produce_block(vec![]);
     let v2 = sha256(&[b"neuron-block-v2", b.parent_blockhash.as_ref(), &b.slot.to_le_bytes(), &b.unix_timestamp.to_le_bytes(), &b.state_root, &b.transactions_root]);
     assert_eq!(b.blockhash.to_bytes(), v2);
-    let work = LaneWork { expired: vec![Expired { conversation: Pubkey::new_unique(), request_slot: 0 }], answers: vec![] };
+    let work = LaneWork { added: vec![], expired: vec![Expired { conversation: Pubkey::new_unique(), request_slot: 0 }], answers: vec![] };
     let (b, refused) = with_lane(&mut plain, work.clone());
     assert!(b.lane.is_empty() && refused[0].reason.contains("no model lane"));
     // A lane chain without its rules (not made from a lane genesis) applies nothing either.

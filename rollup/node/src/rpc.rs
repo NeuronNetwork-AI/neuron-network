@@ -12,7 +12,8 @@ use {
         util::{b64, unb64},
     },
     neuron_sequencer::{
-        lane::{Answer, Conversation, Expired},
+        added::ModelRecord,
+        lane::{self, Answer, Conversation, Expired, ModelTerms, Rules},
         reserved_account_keys, sanitize_transaction, Rejection, Simulation, MAX_RECENT_BLOCKHASHES, MAX_TRANSACTION_SIZE,
     },
     serde_json::{json, Value},
@@ -251,6 +252,7 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
         // the model lane (non-standard): conversations, the queue, and answers' work
         "getConversation" => get_conversation(node, p),
         "getLaneQueue" => get_lane_queue(node),
+        "getLaneModels" => get_lane_models(node),
         "getAnswerTrace" => get_answer_trace(node, p),
 
         _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {method}"))),
@@ -1122,7 +1124,7 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
         }
         let header = chain.header(slot).cloned().expect("a header for every slot up to the tip");
         let txs = if details == TransactionDetails::None { Vec::new() } else { chain.block_transactions(slot) };
-        let lane = chain.genesis.upgrades.model_lane.map(|_| chain.block_lane(slot).map(|w| (*w).clone()).unwrap_or_default());
+        let lane = chain.rollup.model_lane_active_at(slot).then(|| chain.block_lane(slot).map(|w| (*w).clone()).unwrap_or_default());
         (header, txs, lane)
     };
 
@@ -1140,6 +1142,7 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
     if let Some(work) = lane {
         // A chain with the model lane: what the block's hash commits to besides its transactions.
         block["neuron"]["laneRoot"] = json!(hex::encode(header.lane_root));
+        block["neuron"]["added"] = work.added.iter().map(|m| m.to_string()).collect();
         block["neuron"]["expired"] = Value::Array(work.expired.iter().map(expired_json).collect());
         block["neuron"]["answers"] = Value::Array(work.answers.iter().map(|a| answer_json(node, a)).collect());
     }
@@ -1390,6 +1393,59 @@ fn get_lane_queue(node: &Node) -> RpcResult {
         "context": context(&node.chain()),
         "value": entries,
         "rules": {"expirySlots": rules.expiry_slots, "maxPositions": rules.max_positions},
+    }))
+}
+
+/// `getLaneModels`: the models on the lane, which a conversation can be opened with, and those
+/// announced and not live yet; with the key that may add models (null: none can be added).
+fn get_lane_models(node: &Node) -> RpcResult {
+    let _permit = node.heavy_permit().map_err(|_| RpcError::new(INTERNAL_ERROR, "server busy; retry"))?;
+    let upcoming = node.upcoming().map(|u| u.list()).unwrap_or_default();
+    let chain = node.chain();
+    let Some(from) = chain.genesis.upgrades.model_lane else { return Err(no_lane()) };
+    let (mut live, mut announced, mut rules) = (Vec::new(), Vec::new(), None);
+    // Every account of the lane's is small; a model's weights belong to the model's address.
+    chain.rollup.scan_accounts(|key, account| {
+        if *account.owner() != lane::PROGRAM_ID {
+            return;
+        }
+        if let Some(t) = ModelTerms::at(key, account.owner(), account.data()) {
+            let added = chain.rollup.get_account(&t.model).as_ref().and_then(ModelRecord::of);
+            live.push(json!({
+                "model": t.model.to_string(),
+                "readPrice": t.read_price,
+                "writePrice": t.write_price,
+                "vocab": t.vocab,
+                "bos": t.bos,
+                "context": t.context,
+                "liveSlot": added.map_or(from, |r| r.live_slot),
+                // A model placed at genesis has its file's hash in the genesis file.
+                "sha256": added.map(|r| hex::encode(r.sha256)),
+                "length": added.map(|r| r.length),
+            }));
+        } else if let Some(r) = ModelRecord::unpack(account.data()).filter(|r| !r.live) {
+            announced.push(json!({
+                "model": key.to_string(),
+                "sha256": hex::encode(r.sha256),
+                "length": r.length,
+                "readPrice": r.read_price,
+                "writePrice": r.write_price,
+                "fromSlot": r.from_slot,
+                "announcedSlot": r.announced_slot,
+                "here": upcoming.iter().find(|u| u.file.model == *key).map(|u| u.status),
+            }));
+        } else if *key == lane::rules_address() {
+            rules = Rules::unpack(account.data());
+        }
+    });
+    Ok(json!({
+        "context": context(&chain),
+        "value": {
+            "fromSlot": from,
+            "live": live,
+            "announced": announced,
+            "authority": rules.and_then(|r| r.authority).map(|a| a.to_string()),
+        },
     }))
 }
 

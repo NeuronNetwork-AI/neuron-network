@@ -36,8 +36,8 @@ use {
     std::path::{Path, PathBuf},
 };
 
-const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: true, wide_models: false, model_lane: false };
-const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: false };
+const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: true, wide_models: false, model_lane: false, model_lane_from: None };
+const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: false, model_lane_from: None };
 const MAX_ACCOUNT: usize = 10 * 1024 * 1024;
 const SESSION_PREFIX: usize = 32;
 

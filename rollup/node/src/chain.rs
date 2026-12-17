@@ -13,7 +13,9 @@
 use {
     crate::{
         genesis::Genesis,
+        config::GenesisConfig,
         lane::{check_answers, Answers, Runner},
+        models::{self, ModelFile, ModelNeeded},
         snapshot::Snapshot,
         store::{for_each_block_after, BlockRecord},
         util::parse_hex32,
@@ -21,6 +23,7 @@ use {
     anyhow::{anyhow, bail, Result},
     log::{info, warn},
     neuron_sequencer::{
+        added::ModelRecord,
         lane::{lane_root, Conversation, LaneWork, Refused},
         transactions_root, Block, Rollup, TxOutcome, MAX_RECENT_BLOCKHASHES,
     },
@@ -34,7 +37,7 @@ use {
     std::{
         collections::{HashMap, HashSet, VecDeque},
         fmt,
-        path::Path,
+        path::{Path, PathBuf},
         sync::Arc,
     },
 };
@@ -121,6 +124,7 @@ impl ProofSnapshot {
 pub struct Chain {
     pub rollup: Rollup,
     pub genesis: Genesis,
+    data_dir: PathBuf,
     genesis_header: Header,
     /// Every slot's header from `headers_start` to the tip, in order (pruned with
     /// `tx_history_slots`, and after a restore only as far back as the log allowed).
@@ -161,6 +165,12 @@ pub struct AnswersRun {
     pub positions: u64,
 }
 
+/// The file of a model the chain has isn't in the data dir (or isn't that model): nothing can be
+/// restored until it is, from this snapshot or any other.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct NoModelFile(pub String);
+
 /// A block whose re-execution doesn't match what was recorded.
 #[derive(Debug, Clone)]
 pub struct Mismatch {
@@ -198,6 +208,7 @@ impl Chain {
         Ok(Chain {
             rollup,
             genesis,
+            data_dir: data_dir.to_path_buf(),
             genesis_header: header,
             headers: VecDeque::new(),
             headers_start: 1,
@@ -229,8 +240,13 @@ impl Chain {
         matches!(self.answers, Some(Answers::Run(_)))
     }
 
-    /// Whether this is a chain with the model lane.
+    /// Whether the chain has the model lane at its tip.
     pub fn has_lane(&self) -> bool {
+        self.rollup.model_lane_active_at(self.slot())
+    }
+
+    /// Whether the chain has the model lane, or a slot it starts at.
+    pub fn expects_lane(&self) -> bool {
         self.answers.is_some()
     }
 
@@ -259,6 +275,45 @@ impl Chain {
         self.rollup.schedule_post_quantum(slot).map_err(|e| anyhow!(e))?;
         self.genesis = genesis;
         Ok(slot)
+    }
+
+    /// Bring in the model lane from the block at `slot` (the next one when unset), for a chain
+    /// that has been running without it, and record that with the lane's rules and the prices of
+    /// the genesis models (`config.lane`, `config.models`) in the data dir's `genesis.json`.
+    /// Returns the slot. As with post-quantum keys, nothing about the blocks so far changes, the
+    /// genesis hash included, and the slot is on disk before any block is under the new rule.
+    pub fn start_model_lane(&mut self, data_dir: &Path, slot: Option<Slot>, config: &GenesisConfig) -> Result<Slot> {
+        let slot = slot.unwrap_or(self.slot() + 1);
+        if slot <= self.slot() {
+            bail!("the model lane can't start at slot {slot}: the chain is at slot {} already. Set [upgrades] model_lane_from to a later one", self.slot());
+        }
+        let genesis = self.genesis.with_model_lane_from(data_dir, slot, config)?;
+        let (rules, terms) = genesis.lane_start(data_dir)?.expect("just given the lane");
+        self.rollup.schedule_model_lane(slot, &rules, &terms).map_err(|e| anyhow!(e))?;
+        self.answers = Some(Answers::Run(Arc::new(Runner::new(&genesis, data_dir, Default::default())?)));
+        self.genesis = genesis;
+        Ok(slot)
+    }
+
+    // ----- models added after genesis -----
+
+    /// The files of the models `record`'s block adds that this chain doesn't hold yet: the
+    /// block can't be run without them.
+    pub fn models_needed(&self, record: &BlockRecord) -> Vec<ModelFile> {
+        // A model the chain never announced has no file to get: the block will be refused.
+        let announced = |m: &Pubkey| self.rollup.get_account(m).as_ref().and_then(ModelRecord::of).filter(|r| !r.live);
+        let added = record.added_models().unwrap_or_default();
+        added.iter().filter(|m| !self.rollup.holds_model(m)).filter_map(announced).map(|r| ModelFile::of(&r)).collect()
+    }
+
+    /// Read those files from the data dir and hold them, before `replay`.
+    pub fn hold_models(&mut self, record: &BlockRecord) -> Result<(), ModelNeeded> {
+        for file in self.models_needed(record) {
+            let prepared = models::prepare(&self.data_dir, &file)
+                .map_err(|why| ModelNeeded { slot: record.slot, file, path: models::path(&self.data_dir, &file.model), why })?;
+            self.rollup.provide_model(prepared);
+        }
+        Ok(())
     }
 
     /// Start keeping proof snapshots (from the next block; set it before replay).
@@ -366,6 +421,7 @@ impl Chain {
             blockhash: header.blockhash.to_string(),
             state_root: hex::encode(header.state_root),
             transactions: self.block_transactions(slot).iter().map(|t| crate::store::TxRecord::new(&t.tx, &t.outcome)).collect(),
+            added: lane.iter().flat_map(|w| w.added.iter().map(Pubkey::to_string)).collect(),
             expired: lane.iter().flat_map(|w| w.expired.iter().map(crate::store::ExpiredRecord::new)).collect(),
             answers: lane.iter().flat_map(|w| w.answers.iter().map(crate::store::AnswerRecord::new)).collect(),
         })
@@ -507,9 +563,18 @@ impl Chain {
     pub fn snapshot(&self) -> Snapshot {
         let leaves = self.rollup.state_leaves();
         let live: HashSet<Pubkey> = leaves.iter().map(|(k, _)| *k).collect();
+        // The weights of a model added since are in its file.
+        let added = self.rollup.added_models();
+        let weights: HashSet<&(Pubkey, [u8; 32])> = added.values().flatten().collect();
+        let models = added.keys().map(|m| {
+            let record = self.rollup.get_account(m).as_ref().and_then(ModelRecord::of);
+            ModelFile::of(&record.expect("a live model has its record"))
+        });
+        let models = models.collect();
         let changed = leaves
             .iter()
             .filter(|(k, leaf)| self.genesis_leaves.get(k) != Some(leaf))
+            .filter(|leaf| !weights.contains(leaf))
             .map(|(k, _)| (*k, self.rollup.get_account(k).expect("a live account")))
             .collect();
         let mut deleted: Vec<Pubkey> = self.genesis_leaves.keys().filter(|k| !live.contains(k)).copied().collect();
@@ -519,6 +584,7 @@ impl Chain {
             meta: self.rollup.meta(),
             tip: self.tip().clone(),
             transaction_count: self.transaction_count,
+            models,
             changed,
             deleted,
         }
@@ -535,8 +601,19 @@ impl Chain {
         if snapshot.tip.slot != snapshot.meta.slot || snapshot.tip.blockhash != snapshot.meta.blockhash {
             bail!("the snapshot's tip header isn't its block");
         }
-        let Snapshot { meta, tip, transaction_count, changed, deleted, .. } = snapshot;
-        chain.rollup.restore(meta, changed, &deleted).map_err(|e| anyhow!("restoring the snapshot: {e}"))?;
+        let Snapshot { meta, tip, transaction_count, models, changed, deleted, .. } = snapshot;
+        for file in &models {
+            let prepared = models::prepare(data_dir, file).map_err(|why| NoModelFile(format!(
+                "the chain has the model {} since before slot {}, and {why}. Its file (sha256 {}) goes at {}",
+                file.model,
+                meta.slot,
+                hex::encode(file.sha256),
+                models::path(data_dir, &file.model).display()
+            )))?;
+            chain.rollup.provide_model(prepared);
+        }
+        let added: Vec<Pubkey> = models.iter().map(|m| m.model).collect();
+        chain.rollup.restore(meta, changed, &deleted, &added).map_err(|e| anyhow!("restoring the snapshot: {e}"))?;
         chain.headers_start = tip.slot;
         chain.headers.push_back(tip);
         chain.transaction_count = transaction_count;
@@ -653,7 +730,7 @@ impl Chain {
 
         let mut details: Vec<String> = refused
             .iter()
-            .map(|r| format!("the lane's work for {} at slot {} doesn't apply: {}", r.conversation, r.request_slot, r.reason))
+            .map(|r| format!("the lane's work for {} doesn't apply: {}", r.what, r.reason))
             .collect();
         let mut check = |field: &str, recorded: String, replayed: String| {
             if recorded != replayed {
@@ -842,6 +919,7 @@ pub fn restore_data_dir_checking(
                 }
                 return replay_after(chain, data_dir, tx_history_slots, proof_snapshots, true, on_block);
             }
+            Err(e) if e.downcast_ref::<NoModelFile>().is_some() => return Err(e),
             Err(e) => warn!("skipping the snapshot at slot {slot}: {e:#}"),
         }
     }
@@ -902,6 +980,7 @@ fn replay_after(
                 if after == 0 { ", and no snapshot could be restored to start after them" } else { "" }
             );
         }
+        chain.hold_models(&record)?;
         let block = chain.replay(&record)?;
         blocks += 1;
         on_block(&block);

@@ -528,13 +528,24 @@ gives it is when it was posted.
 
 ## The model lane
 
-Not on the service. `MODEL_LANE=1` (or `--lane`) starts the chat model's chain with the model lane,
-and the story and readers' terminals become lane conversations (`llm/lane.cjs`;
-[llm/README.md](../../llm/README.md#agent-terminal)). Only a new chain can have it, so on a kept
-chain it starts a new one, and the story starts a new chapter on it; with `SETTLEMENT_RPC_URL`
-set it refuses instead, since a new chain needs registering on Solana. The node then needs the
-memory to hold the model twice over (its accounts and the engine's copy), and the engine's work
-is part of every block. What happens to the live story is decision 3 in
+Not on the service. **Don't set `MODEL_LANE` there to try it out: it can't be undone.** With
+`MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on from its next block, and
+has it for good: same genesis, same registration on Solana, all its history. The story and readers'
+terminals become lane conversations (`llm/lane.cjs`;
+[llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
+later, the story goes back to the one-step path on the same chain.
+
+Before that day:
+
+- Set `LANE_AUTHORITY` to the address of the key that will add models. It is read only when the lane
+  starts, and without it no model can ever be added. Keep the key itself off the service.
+- Operators need a neuron-node from 2026-12-17 or later, started with `--accept-upgrades`. An older
+  one stops at the first block with the lane and reports that it differs.
+- A neuron-node from before can't open the data dir afterwards, so going back to an older deploy
+  needs a backup of the volume from before the change.
+
+The node then needs the memory to hold the model twice over (its accounts and the engine's copy),
+and the engine's work is part of every block. What happens to the live story is decision 3 in
 [docs/model-lane.md](../../docs/model-lane.md), and where such a node runs is decision 4.
 
 ## Operators

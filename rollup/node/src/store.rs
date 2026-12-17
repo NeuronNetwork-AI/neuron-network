@@ -47,8 +47,11 @@ pub struct BlockRecord {
     pub state_root: String,
     /// The transactions that landed, in block order.
     pub transactions: Vec<TxRecord>,
-    /// On a chain with the model lane: the requests the block expired, then the answers it
-    /// recorded, applied after its transactions in this order (absent: none).
+    /// On a chain with the model lane: the models the block added (their addresses), the
+    /// requests it expired, then the answers it recorded, applied after its transactions in
+    /// this order (absent: none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<ExpiredRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -178,14 +181,21 @@ impl BlockRecord {
                 .filter(|(_, outcome)| outcome.processed)
                 .map(|(tx, outcome)| TxRecord::new(tx, outcome))
                 .collect(),
+            added: block.lane.added.iter().map(Pubkey::to_string).collect(),
             expired: block.lane.expired.iter().map(ExpiredRecord::new).collect(),
             answers: block.lane.answers.iter().map(AnswerRecord::new).collect(),
         }
     }
 
+    /// The models the block added.
+    pub fn added_models(&self) -> Result<Vec<Pubkey>> {
+        self.added.iter().map(|m| Pubkey::from_str(m).with_context(|| format!("slot {}: an added model", self.slot))).collect()
+    }
+
     /// The model lane's work the block recorded.
     pub fn lane_work(&self) -> Result<lane::LaneWork> {
         Ok(lane::LaneWork {
+            added: self.added_models()?,
             expired: self.expired.iter().map(ExpiredRecord::decode).collect::<Result<_>>().with_context(|| format!("slot {}: an expiry", self.slot))?,
             answers: self.answers.iter().map(AnswerRecord::decode).collect::<Result<_>>().with_context(|| format!("slot {}: an answer", self.slot))?,
         })
@@ -529,6 +539,15 @@ pub fn tidy_archives(data_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The newest slot the data dir holds, in a snapshot or in the block log (0: none), without
+/// re-executing anything.
+pub fn last_slot(data_dir: &Path) -> Result<Slot> {
+    let snapshot = crate::snapshot::list(data_dir)?.last().map_or(0, |(slot, _)| *slot);
+    let archive = list_archives(data_dir)?.last().map_or(0, |a| a.last);
+    let active = for_each_block_after(data_dir, Slot::MAX, |_| Ok(()))?.active_last.unwrap_or(0);
+    Ok(snapshot.max(archive).max(active))
 }
 
 pub struct BlockLog {

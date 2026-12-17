@@ -5,6 +5,7 @@
 //! syscalls for deterministic inference. Each block commits to a state root, which a
 //! settlement program on Solana will later record.
 
+pub mod added;
 pub mod bank;
 pub mod features;
 pub mod infer;

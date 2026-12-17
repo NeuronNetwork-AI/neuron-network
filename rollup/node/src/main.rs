@@ -10,19 +10,28 @@ use {
         chain::ProofSnapshotOptions,
         chain::{replay_data_dir_checking, replay_data_dir_from_checking},
         config::{Config, LaneConfig, StorageConfig},
-        follow::{FollowOptions, Follower, ReportOptions, SolanaOptions},
+        follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
         lane::{Answers, Runner},
+        models,
         server::{self, Listeners},
         settlement::{self, rollup_pda, Settlement},
         snapshot::{self, Snapshot},
         store,
         node::{RpcOptions, SettlementInfo},
-        util::read_keypair,
+        util::{read_keypair, Redactor},
         Mismatch, Node, NodeOptions,
     },
+    neuron_sequencer::{
+        added::{Announcement, Inspected},
+        lane::instruction,
+    },
     solana_hash::Hash,
+    solana_instruction::Instruction,
+    solana_pubkey::Pubkey,
+    solana_rpc_client::nonblocking::rpc_client::RpcClient,
     solana_signer::Signer,
+    solana_transaction::Transaction,
     std::{
         net::SocketAddr,
         path::PathBuf,
@@ -78,6 +87,57 @@ enum Command {
         #[arg(long, requires = "genesis_blockhash")]
         genesis_state_root: Option<String>,
     },
+    /// Add a model to a running chain with the model lane: look at its file, put it in its
+    /// place, announce it.
+    #[command(subcommand)]
+    Model(ModelCommand),
+}
+
+#[derive(Subcommand)]
+enum ModelCommand {
+    /// What a model file is: its address on the chain, hash, size and shape.
+    Show {
+        file: PathBuf,
+    },
+    /// Put a model file where a node with this data dir looks for it. The node may be running.
+    Place {
+        file: PathBuf,
+        #[arg(long)]
+        data_dir: PathBuf,
+    },
+    /// Announce a model: from the given slot it goes live in the first block of a node that has
+    /// its file. Signed by the lane's authority key, which pays the fee.
+    Announce {
+        file: PathBuf,
+        /// Lamports for each word a conversation with it reads.
+        #[arg(long, default_value_t = neuron_node::config::DEFAULT_READ_PRICE)]
+        read_price: u64,
+        /// Lamports for each word it writes.
+        #[arg(long, default_value_t = neuron_node::config::DEFAULT_WRITE_PRICE)]
+        write_price: u64,
+        /// The slot it may go live from. Leave those who follow the chain time to get the file.
+        #[arg(long)]
+        from_slot: u64,
+        #[command(flatten)]
+        send: SendArgs,
+    },
+    /// Take back the announcement of a model that isn't live yet.
+    Retract {
+        /// The model's address.
+        model: String,
+        #[command(flatten)]
+        send: SendArgs,
+    },
+}
+
+#[derive(Args)]
+struct SendArgs {
+    /// The lane's authority keypair.
+    #[arg(long)]
+    authority: PathBuf,
+    /// The chain's RPC.
+    #[arg(long, default_value = "http://127.0.0.1:8899")]
+    rpc: String,
 }
 
 #[derive(Args, Default)]
@@ -162,9 +222,15 @@ struct FollowArgs {
     /// node can follow it from this address.
     #[arg(long)]
     rpc_addr: Option<SocketAddr>,
-    /// The most a new data dir may download (genesis files and the first snapshot).
+    /// The most a new data dir may download (genesis files, the first snapshot, and models added
+    /// since genesis), and the largest file of a model added later that is fetched.
     #[arg(long, default_value_t = 4096)]
     max_download_mb: u64,
+    /// Take on the rule changes the followed chain has scheduled (post-quantum keys, the model
+    /// lane), now and while following. Without it this node stops before the first block under
+    /// one and says so.
+    #[arg(long)]
+    accept_upgrades: bool,
     /// Archived blocks kept on disk; the oldest go first. 0 keeps every block.
     #[arg(long, default_value_t = 1024)]
     keep_blocks_mb: u64,
@@ -208,6 +274,7 @@ fn main() {
         Some(Command::InitSettlement { chain, admin, genesis_blockhash, genesis_state_root }) => {
             init_settlement(chain, admin, genesis_blockhash.zip(genesis_state_root))
         }
+        Some(Command::Model(command)) => model(command),
     };
     if let Err(e) = result {
         eprintln!("error: {e:#}");
@@ -361,6 +428,7 @@ fn follow(args: FollowArgs) -> Result<()> {
             every: Duration::from_secs(args.report_every_secs.max(60)),
         }),
         max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+        accept_upgrades: args.accept_upgrades,
         storage: StorageConfig { snapshot_every_slots: 1_000, snapshots_keep: 3, archive_max_bytes: args.keep_blocks_mb.saturating_mul(1 << 20) },
         tx_history_slots: Some(args.history_slots.max(1)),
         lane: args.lane.apply(LaneConfig::default()),
@@ -369,7 +437,6 @@ fn follow(args: FollowArgs) -> Result<()> {
     };
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     runtime.block_on(async move {
-        let follower = Follower::open(&options).await?;
         let (stop, stopped) = tokio::sync::watch::channel(false);
         tokio::spawn(async move {
             shutdown_signal().await;
@@ -378,19 +445,82 @@ fn follow(args: FollowArgs) -> Result<()> {
         let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
             let _ = stopped.wait_for(|stop| *stop).await;
         };
-        let serving = match args.rpc_addr {
-            Some(addr) => {
-                let listeners = Listeners::bind(addr).await?;
-                Some(tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone()))))
+        loop {
+            let follower = Follower::open(&options).await?;
+            let serving = match args.rpc_addr {
+                Some(addr) => {
+                    let listeners = Listeners::bind(addr).await?;
+                    Some(tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone()))))
+                }
+                None => None,
+            };
+            let outcome = follower.run(wait(stopped.clone())).await;
+            if let Some(serving) = serving {
+                serving.abort();
+                let _ = serving.await;
             }
-            None => None,
-        };
-        let outcome = follower.run(wait(stopped)).await;
-        if let Some(serving) = serving {
-            serving.abort();
+            match outcome? {
+                Ended::Stopped => return Ok(()),
+                Ended::TakeOn(change) => info!("the followed chain has {} from slot {}: taking it on", change.what, change.slot),
+            }
         }
-        outcome
     })
+}
+
+fn model(command: ModelCommand) -> Result<()> {
+    let show = |file: &models::ModelFile, seen: &Inspected| {
+        println!("address     {}", file.model);
+        println!("sha256      {}", hex::encode(file.sha256));
+        println!("size        {} bytes ({:.1} MB)", file.length, file.length as f64 / 1e6);
+        println!("vocabulary  {} tokens", seen.vocab);
+        println!("context     {} tokens", seen.context);
+    };
+    match command {
+        ModelCommand::Show { file } => {
+            let (file, seen, _) = models::read(&file)?;
+            show(&file, &seen);
+            Ok(())
+        }
+        ModelCommand::Place { file, data_dir } => {
+            let (file, seen, at) = models::place(&data_dir, &file)?;
+            show(&file, &seen);
+            println!("placed at   {}", at.display());
+            Ok(())
+        }
+        ModelCommand::Announce { file, read_price, write_price, from_slot, send } => {
+            let (file, seen, _) = models::read(&file)?;
+            show(&file, &seen);
+            let announcement = Announcement { sha256: file.sha256, length: file.length, read_price, write_price, from_slot };
+            send.send(|authority| instruction::announce(authority, &announcement))?;
+            println!("announced   from slot {from_slot}, at {read_price} lamports a word read and {write_price} a word written");
+            Ok(())
+        }
+        ModelCommand::Retract { model, send } => {
+            let model = Pubkey::from_str(&model).map_err(|_| anyhow::anyhow!("{model} isn't an address"))?;
+            send.send(|authority| instruction::retract(authority, &model))?;
+            println!("taken back  {model}");
+            Ok(())
+        }
+    }
+}
+
+impl SendArgs {
+    /// Sign and send one of the authority's instructions, and wait for the block it is in.
+    fn send(&self, ix: impl Fn(&Pubkey) -> Instruction) -> Result<()> {
+        let authority = read_keypair(&self.authority).context("--authority")?;
+        // The address may carry a key, as a provider's does.
+        let redactor = Redactor::new([self.rpc.as_str()], []);
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let signature = runtime.block_on(async {
+            let client = RpcClient::new(self.rpc.clone());
+            let blockhash = client.get_latest_blockhash().await?;
+            let tx = Transaction::new_signed_with_payer(&[ix(&authority.pubkey())], Some(&authority.pubkey()), &[&authority], blockhash);
+            client.send_and_confirm_transaction(&tx).await
+        });
+        let signature = signature.map_err(|e| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?;
+        println!("signature   {signature}");
+        Ok(())
+    }
 }
 
 fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
@@ -506,6 +636,14 @@ fn print_info(args: ChainArgs) -> Result<()> {
     }
     println!("big models          {}", if genesis.upgrades.big_models.is_some() { "from genesis" } else { "off" });
     println!("wide models         {}", if genesis.upgrades.wide_models.is_some() { "from genesis" } else { "off" });
+    match genesis.upgrades.model_lane {
+        Some(0) => println!("model lane          from genesis"),
+        Some(slot) => println!("model lane          from slot {slot}"),
+        None => println!("model lane          off"),
+    }
+    if let Some(lane) = &genesis.lane {
+        println!("  models added by   {}", lane.authority.as_deref().unwrap_or("nobody: the lane started without an authority"));
+    }
     if let Some(s) = config.as_ref().and_then(|c| c.settlement.as_ref()) {
         println!("settlement program  {}", settlement::PROGRAM_ID);
         println!("rollup state (PDA)  {} (chain_id {})", rollup_pda(s.chain_id).0, s.chain_id);

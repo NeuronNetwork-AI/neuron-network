@@ -8,6 +8,7 @@ pub mod config;
 pub mod follow;
 pub mod genesis;
 pub mod lane;
+pub mod models;
 pub mod node;
 pub mod rpc;
 pub mod server;

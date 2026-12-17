@@ -225,14 +225,11 @@ function loadKeypairFile(file) {
 }
 
 /** Why the chain in `work` can't carry on with `programSo` and `models`, or null if it can. */
-async function chainMismatch(work, programSo, models, bigModels, wideModels = false, lane = false) {
+async function chainMismatch(work, programSo, models, bigModels, wideModels = false) {
   const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
   // Only a new chain can have room for big models (the node refuses to add it to one that exists).
   if (bigModels && (genesis.upgrades || {}).big_models == null) return "the chain has no room for big models";
   if (wideModels && (genesis.upgrades || {}).wide_models == null) return "the chain has no room for wide models";
-  // The model lane too, and the clients drive one chain or the other: a chain with the lane
-  // isn't carried on by a run that doesn't use it either.
-  if (!!lane !== ((genesis.upgrades || {}).model_lane != null)) return lane ? "the chain has no model lane" : "the chain has the model lane";
   if (!genesis.programs || genesis.programs.length !== 1 || genesis.programs[0].sha256 !== (await sha256File(programSo))) return "the LLM program changed";
   const placed = genesis.models || [];
   if (placed.length !== models.length) return "the models changed";
@@ -262,10 +259,14 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * `wideModels` (with `bigModels`) adds room for wide models (`[upgrades] wide_models`): models
  * of Qwen3's shape, whose classifier runs a piece at a time.
  *
- * `lane` makes a new chain one with the model lane (`[upgrades] model_lane`, rollup/README.md):
- * conversations whose answers the node's engine writes into blocks (lane.cjs). `{ gpu: true }`
- * runs the engine on the graphics card (a neuron-node built with `--features gpu`). Only a new
- * chain can have it, and a kept chain is carried on only by runs that ask for the same.
+ * `lane` asks the node for the model lane (`[upgrades] model_lane`, rollup/README.md):
+ * conversations whose answers the node's engine writes into blocks (lane.cjs). A new chain has
+ * it from genesis, and a kept chain takes it on from its next block and keeps it for good,
+ * whatever later runs ask for (the Step path goes on working beside it). `{ gpu: true }` runs
+ * the engine on the graphics card (a neuron-node built with `--features gpu`), and
+ * `{ authority }` (an address) names the key that may add models to the running chain: it is
+ * read once, when the lane starts. `laneFrom` in the result is the slot the lane starts at
+ * (null: this chain has none), and the chain has reached it when this returns.
  *
  * `postQuantumKeys` asks the node for post-quantum keys (`[upgrades]`): a new chain has them
  * from genesis, and a kept chain takes them on from its next block and keeps them for good,
@@ -287,7 +288,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   let meta = null;
   let reason = keep ? "no chain yet" : "a new chain each run";
   if (keep && fs.existsSync(metaFile) && fs.existsSync(path.join(work, "data", "genesis.json"))) {
-    const mismatch = await chainMismatch(work, programSo, models, bigModels, wideModels, lane);
+    const mismatch = await chainMismatch(work, programSo, models, bigModels, wideModels);
     if (!mismatch) meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
     else if (settlement) throw new Error(`the chain in ${work} can't carry on: ${mismatch}. It reports to Solana, so a new chain needs registering there (see deploy/terminal/README.md); not starting one here`);
     else reason = mismatch;
@@ -322,6 +323,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...(lane ? { model_lane: true } : {}) } } : {}),
     ...(lane && lane.gpu ? { lane: { gpu: true } } : {}),
     genesis: {
+      ...(lane && lane.authority ? { lane: { authority: new PublicKey(lane.authority).toBase58() } } : {}),
       accounts: [
         { keypair: path.join(work, "payer.json"), lamports: 100_000 * LAMPORTS_PER_SOL },
         { keypair: path.join(work, "faucet.json"), lamports: 1000 * LAMPORTS_PER_SOL },
@@ -376,8 +378,15 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
   const from = genesis.upgrades ? genesis.upgrades.post_quantum_keys : null;
   const postQuantumFrom = from === undefined ? null : from;
+  const laneFrom = genesis.upgrades && genesis.upgrades.model_lane !== undefined ? genesis.upgrades.model_lane : null;
+  // A chain that has just taken the lane on has it from its next block (an empty one comes
+  // within seconds): its program isn't there before.
+  while (lane && (await connection.getSlot("processed")) < laneFrom) {
+    if (exited) throw new Error(`neuron-node exited; see ${path.join(work, "node.log")}`);
+    await sleep(50);
+  }
   // `done` resolves once the node process has exited (after `stop()`, or a crash).
-  return { url, connection, payer, program, models: modelAddresses, genesis, postQuantumFrom, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
+  return { url, connection, payer, program, models: modelAddresses, genesis, postQuantumFrom, laneFrom, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
 }
 
 /** What an RPC node answered when it wouldn't take a transaction, on one line. */

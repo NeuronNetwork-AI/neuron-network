@@ -997,9 +997,12 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // The model lane (--lane, MODEL_LANE=1; rollup/README.md, "The model lane"): the chat model's
 // chain has the lane, and the story and readers' terminals are lane conversations (lane.cjs).
 // A turn is then one transaction, an Ask, and the node's engine writes the reply into a later
-// block instead of hundreds of Steps. Only a new chain can have the lane: a kept chain without
-// it is started again, and one with it is only carried on by runs with --lane. LANE_GPU=1 runs
-// the engine on the graphics card (a neuron-node built with --features gpu).
+// block instead of hundreds of Steps. A kept chain without the lane takes it on from its next
+// block and has it for good; the story goes on there with a new chapter, since a session and a
+// conversation are kept in different accounts, and the same going back to a run without --lane.
+// LANE_GPU=1 runs the engine on the graphics card (a neuron-node built with --features gpu).
+// LANE_AUTHORITY is the address of the key that may add models to the chain, read once, when
+// the lane starts: without it none can be added.
 const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
 if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
@@ -1019,7 +1022,7 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1" } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: process.env.LANE_AUTHORITY || null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });

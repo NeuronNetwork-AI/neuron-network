@@ -139,7 +139,7 @@ pub fn token_transfer(source: &Pubkey, dest: &Pubkey, owner: &Pubkey, amount: u6
 
 // ---------- the model lane ----------
 
-pub const LANE: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: true };
+pub const LANE: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: true, model_lane_from: None };
 pub const READ_PRICE: u64 = 100;
 pub const WRITE_PRICE: u64 = 1_000;
 
