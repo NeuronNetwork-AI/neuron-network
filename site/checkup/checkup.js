@@ -450,13 +450,15 @@
     }
   }
 
-  /** Polls the server until the approvals are gone (or 40 s pass): the accounts now clear. */
+  /** Polls the server until the approvals are gone (20 reads, 40 s when each one is quick, and
+   *  never past a minute and a half): the accounts now clear. */
   async function waitUntilRemoved(addr, chosen) {
     const want = new Set(chosen.map((d) => d.account));
-    for (let i = 0; i < 20; i++) {
+    const end = Date.now() + 90_000;
+    for (let i = 0; i < 20 && Date.now() < end; i++) {
       await new Promise((res) => setTimeout(res, 2000));
       try {
-        const p = await api("permissions", { address: addr });
+        const p = await api("permissions", { address: addr }, 30);
         const still = new Set(p.delegates.map((d) => d.account));
         const gone = new Set([...want].filter((a) => !still.has(a)));
         if (gone.size === want.size) return gone;
