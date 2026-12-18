@@ -4,13 +4,16 @@
 //! One sequencer means one view: every commitment level resolves to the latest
 //! block, and an included transaction is reported as `finalized`. Block height is
 //! the slot, and a blockhash is valid for 150 blocks, as on Solana.
+//!
+//! Making a block takes the chain lock to write. A request holds that lock only to pick up
+//! what it answers with: anything large is encoded after it is released.
 
 use {
     crate::{
         chain::{Chain, IndexedTx},
         node::{AirdropError, Node, SubmitError},
         proof::BlockHeader,
-        util::{b64, unb64},
+        util::{b58, b64, unb64},
     },
     neuron_sequencer::{
         added::ModelRecord,
@@ -64,6 +67,19 @@ pub const TRANSACTION_SIGNATURE_LEN_MISMATCH: i64 = -32013;
 /// Agave does; larger rollup transactions must use base64.
 pub const MAX_BASE58_SIZE: usize = 1683;
 pub const MAX_BASE64_SIZE: usize = MAX_TRANSACTION_SIZE.div_ceil(3) * 4;
+/// Account data is given in base58 only up to this many bytes (Agave's `MAX_BASE58_BYTES`):
+/// encoding base58 takes time with the square of the length. More is read in base64.
+pub const MAX_BASE58_ACCOUNT_BYTES: usize = 128;
+/// The most bytes a memcmp filter compares, and the longest base58 and base64 text that can
+/// hold them (Agave's limits), checked before decoding.
+pub const MAX_MEMCMP_BYTES: usize = 128;
+const MAX_MEMCMP_BASE58_LEN: usize = 175;
+const MAX_MEMCMP_BASE64_LEN: usize = 172;
+/// The most base58 one response is given, counted as the square of each piece's length (what
+/// encoding it costs). Instruction data is shown in base58, as Solana shows it, and here an
+/// instruction can be as large as a transaction: this is eight of the largest, a second or two
+/// of one core. Blocks of ordinary transactions are nowhere near it.
+pub const MAX_BASE58_WORK: u64 = 8 * (MAX_TRANSACTION_SIZE as u64).pow(2);
 /// Largest data length getMinimumBalanceForRentExemption answers for (10 MiB, the
 /// largest account).
 pub const MAX_ACCOUNT_DATA_LEN: u64 = 10 * 1024 * 1024;
@@ -222,8 +238,8 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
 
         // blocks (what a block explorer needs)
         "getBlock" => get_block(node, p),
-        "getBlocks" => get_blocks(&node.chain(), p, false),
-        "getBlocksWithLimit" => get_blocks(&node.chain(), p, true),
+        "getBlocks" => get_blocks(node, p, false),
+        "getBlocksWithLimit" => get_blocks(node, p, true),
         "getSignaturesForAddress" => get_signatures_for_address(&node.chain(), p),
 
         // accounts
@@ -232,42 +248,8 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
             let chain = node.chain();
             Ok(with_context(&chain, json!(chain.rollup.balance(&pubkey))))
         }
-        "getAccountInfo" => {
-            let pubkey = p.pubkey_at(0)?;
-            let enc = AccountEncoding::from_config(p.config(1))?;
-            let chain = node.chain();
-            let value = match chain.rollup.get_account(&pubkey) {
-                Some(a) => encode_account(&a, &enc),
-                None => Value::Null,
-            };
-            Ok(with_context(&chain, value))
-        }
-        "getMultipleAccounts" => {
-            let keys = p.array_at(0)?;
-            let enc = AccountEncoding::from_config(p.config(1))?;
-            if keys.len() > 100 {
-                return Err(RpcError::invalid_params(
-                    "Too many inputs provided; max 100",
-                ));
-            }
-            let pubkeys = keys
-                .iter()
-                .map(parse_pubkey)
-                .collect::<Result<Vec<_>, _>>()?;
-            let chain = node.chain();
-            let mut budget = ResponseBudget::new(node);
-            let mut values = Vec::with_capacity(pubkeys.len());
-            for pubkey in pubkeys {
-                values.push(match chain.rollup.get_account(&pubkey) {
-                    Some(a) => {
-                        budget.charge(enc.data_len(&a))?;
-                        encode_account(&a, &enc)
-                    }
-                    None => Value::Null,
-                });
-            }
-            Ok(with_context(&chain, Value::Array(values)))
-        }
+        "getAccountInfo" => get_account_info(node, p),
+        "getMultipleAccounts" => get_multiple_accounts(node, p),
         "getProgramAccounts" => get_program_accounts(node, p),
         "getTokenAccountBalance" => get_token_account_balance(&node.chain(), p),
         "getTokenSupply" => get_token_supply(&node.chain(), p),
@@ -277,7 +259,7 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
         "sendTransaction" => send_transaction(node, p),
         "simulateTransaction" => simulate_transaction(node, p),
         "getSignatureStatuses" => get_signature_statuses(&node.chain(), p),
-        "getTransaction" => get_transaction(&node.chain(), p),
+        "getTransaction" => get_transaction(node, p),
         "requestAirdrop" => request_airdrop(node, p),
 
         // state proofs (non-standard): accounts against posted state roots
@@ -383,7 +365,12 @@ fn context(chain: &Chain) -> Value {
 }
 
 fn with_context(chain: &Chain, value: Value) -> Value {
-    json!({"context": context(chain), "value": value})
+    in_context(context(chain), value)
+}
+
+/// `value` in a `context` taken earlier, for answers finished after the chain lock is released.
+fn in_context(context: Value, value: Value) -> Value {
+    json!({"context": context, "value": value})
 }
 
 /// Solana's serde JSON for a transaction error, e.g. `{"InstructionError":[0,{"Custom":1}]}`.
@@ -456,6 +443,8 @@ fn get_fee_for_message(chain: &Chain, p: Params) -> RpcResult {
 }
 
 // ---------- accounts ----------
+//
+// An account picked up under the chain lock shares its data, so nothing is copied there.
 
 #[derive(Clone, Copy, PartialEq)]
 enum DataEncoding {
@@ -536,21 +525,96 @@ impl ResponseBudget {
     }
 }
 
-fn encode_account(account: &AccountSharedData, enc: &AccountEncoding) -> Value {
+/// The account as Solana's RPC shows it. More than `MAX_BASE58_ACCOUNT_BYTES` of data is refused
+/// in base58, with Agave's error.
+fn encode_account(account: &AccountSharedData, enc: &AccountEncoding) -> RpcResult {
     let full = account.data();
     let data = enc.slice(full);
     let data = match enc.data {
-        DataEncoding::Base58 => json!([bs58::encode(data).into_string(), "base58"]),
+        DataEncoding::Base58 if data.len() > MAX_BASE58_ACCOUNT_BYTES => {
+            return Err(RpcError::new(
+                INVALID_REQUEST,
+                format!(
+                    "Encoded binary (base 58) data should be less than {MAX_BASE58_ACCOUNT_BYTES} bytes, please use Base64 encoding."
+                ),
+            ))
+        }
+        DataEncoding::Base58 => json!([b58(data), "base58"]),
         DataEncoding::Base64 => json!([b64(data), "base64"]),
     };
-    json!({
+    Ok(json!({
         "data": data,
         "executable": account.executable(),
         "lamports": account.lamports(),
         "owner": account.owner().to_string(),
         "rentEpoch": account.rent_epoch(),
         "space": full.len(),
-    })
+    }))
+}
+
+/// `accounts` in `enc`, null where there is none, within the response budget.
+fn encode_accounts(
+    node: &Node,
+    accounts: &[Option<AccountSharedData>],
+    enc: &AccountEncoding,
+) -> RpcResult {
+    let mut budget = ResponseBudget::new(node);
+    let values = accounts.iter().map(|account| match account {
+        Some(a) => {
+            budget.charge(enc.data_len(a))?;
+            encode_account(a, enc)
+        }
+        None => Ok(Value::Null),
+    });
+    values.collect::<Result<_, _>>().map(Value::Array)
+}
+
+/// A scan's accounts as `[{pubkey, account}]`.
+fn encode_keyed_accounts(
+    accounts: &[(Pubkey, AccountSharedData)],
+    enc: &AccountEncoding,
+) -> RpcResult {
+    let values = accounts.iter().map(|(pubkey, account)| {
+        Ok(json!({"pubkey": pubkey.to_string(), "account": encode_account(account, enc)?}))
+    });
+    values.collect::<Result<_, _>>().map(Value::Array)
+}
+
+fn get_account_info(node: &Node, p: Params) -> RpcResult {
+    let pubkey = p.pubkey_at(0)?;
+    let enc = AccountEncoding::from_config(p.config(1))?;
+    let (account, context) = {
+        let chain = node.chain();
+        (chain.rollup.get_account(&pubkey), context(&chain))
+    };
+    let value = match account {
+        Some(a) => encode_account(&a, &enc)?,
+        None => Value::Null,
+    };
+    Ok(in_context(context, value))
+}
+
+fn get_multiple_accounts(node: &Node, p: Params) -> RpcResult {
+    let keys = p.array_at(0)?;
+    let enc = AccountEncoding::from_config(p.config(1))?;
+    if keys.len() > 100 {
+        return Err(RpcError::invalid_params(
+            "Too many inputs provided; max 100",
+        ));
+    }
+    let pubkeys = keys
+        .iter()
+        .map(parse_pubkey)
+        .collect::<Result<Vec<_>, _>>()?;
+    let (accounts, context) = {
+        let chain = node.chain();
+        let accounts: Vec<_> = pubkeys
+            .iter()
+            .map(|pubkey| chain.rollup.get_account(pubkey))
+            .collect();
+        (accounts, context(&chain))
+    };
+    Ok(in_context(context, encode_accounts(node, &accounts, &enc)?))
 }
 
 enum Filter {
@@ -575,14 +639,21 @@ impl Filter {
                 .get("bytes")
                 .and_then(Value::as_str)
                 .ok_or_else(|| RpcError::invalid_params("Invalid memcmp filter: missing bytes"))?;
+            let too_long = || {
+                RpcError::invalid_params(format!(
+                    "Invalid memcmp filter: at most {MAX_MEMCMP_BYTES} bytes can be compared"
+                ))
+            };
             let bytes = match m
                 .get("encoding")
                 .and_then(Value::as_str)
                 .unwrap_or("base58")
             {
+                "base58" if raw.len() > MAX_MEMCMP_BASE58_LEN => return Err(too_long()),
                 "base58" => bs58::decode(raw)
                     .into_vec()
                     .map_err(|e| RpcError::invalid_params(format!("Invalid memcmp bytes: {e}")))?,
+                "base64" if raw.len() > MAX_MEMCMP_BASE64_LEN => return Err(too_long()),
                 "base64" => unb64(raw)
                     .map_err(|e| RpcError::invalid_params(format!("Invalid memcmp bytes: {e}")))?,
                 other => {
@@ -591,6 +662,9 @@ impl Filter {
                     )))
                 }
             };
+            if bytes.len() > MAX_MEMCMP_BYTES {
+                return Err(too_long());
+            }
             return Ok(Filter::Memcmp { offset, bytes });
         }
         Err(RpcError::invalid_params(format!("Invalid filter: {v}")))
@@ -627,26 +701,27 @@ fn get_program_accounts(node: &Node, p: Params) -> RpcResult {
         None => Vec::new(),
     };
     let _permit = node.heavy_permit().map_err(busy)?;
-    let chain = node.chain();
-    let mut budget = ResponseBudget::new(node);
-    let mut out = Vec::new();
-    let mut result = Ok(());
-    chain.rollup.scan_accounts_while(|pubkey, account| {
-        if account.owner() == &program && filters.iter().all(|f| f.matches(account.data())) {
-            if let Err(e) = budget.charge(enc.data_len(account)) {
-                result = Err(e);
-                return false;
+    let (found, context) = {
+        let chain = node.chain();
+        let mut budget = ResponseBudget::new(node);
+        let mut found = Vec::new();
+        let mut result = Ok(());
+        chain.rollup.scan_accounts_while(|pubkey, account| {
+            if account.owner() == &program && filters.iter().all(|f| f.matches(account.data())) {
+                if let Err(e) = budget.charge(enc.data_len(account)) {
+                    result = Err(e);
+                    return false;
+                }
+                found.push((*pubkey, account.clone()));
             }
-            out.push(
-                json!({"pubkey": pubkey.to_string(), "account": encode_account(account, &enc)}),
-            );
-        }
-        true
-    });
-    result?;
-    let value = Value::Array(out);
+            true
+        });
+        result?;
+        (found, context(&chain))
+    };
+    let value = encode_keyed_accounts(&found, &enc)?;
     Ok(if config.bool("withContext") {
-        with_context(&chain, value)
+        in_context(context, value)
     } else {
         value
     })
@@ -710,7 +785,7 @@ fn get_account_proof(node: &Node, p: Params) -> RpcResult {
         "leafIndex": proof.leaf_index,
         "leafCount": proof.leaf_count,
         "proof": proof.proof.iter().map(hex::encode).collect::<Vec<_>>(),
-        "account": encode_account(&account, &enc),
+        "account": encode_account(&account, &enc)?,
     }))
 }
 
@@ -834,36 +909,39 @@ fn get_token_accounts_by_owner(node: &Node, p: Params) -> RpcResult {
     }
     let enc = AccountEncoding::from_config(p.config(2))?;
     let _permit = node.heavy_permit().map_err(busy)?;
-    let chain = node.chain();
-    let mut budget = ResponseBudget::new(node);
-    let mut out = Vec::new();
-    let mut result = Ok(());
-    chain.rollup.scan_accounts_while(|pubkey, account| {
-        let data = account.data();
-        if !is_token_program(account.owner())
-            || data.len() < 165
-            || data[32..64] != owner.to_bytes()
-        {
-            return true;
-        }
-        if program.is_some_and(|p| &p != account.owner())
-            || mint.is_some_and(|m| data[0..32] != m.to_bytes())
-        {
-            return true;
-        }
-        // Mints and multisigs are not 165+ bytes with an owner at 32..64 and state at 108.
-        if data[108] == 0 {
-            return true;
-        }
-        if let Err(e) = budget.charge(enc.data_len(account)) {
-            result = Err(e);
-            return false;
-        }
-        out.push(json!({"pubkey": pubkey.to_string(), "account": encode_account(account, &enc)}));
-        true
-    });
-    result?;
-    Ok(with_context(&chain, Value::Array(out)))
+    let (found, context) = {
+        let chain = node.chain();
+        let mut budget = ResponseBudget::new(node);
+        let mut found = Vec::new();
+        let mut result = Ok(());
+        chain.rollup.scan_accounts_while(|pubkey, account| {
+            let data = account.data();
+            if !is_token_program(account.owner())
+                || data.len() < 165
+                || data[32..64] != owner.to_bytes()
+            {
+                return true;
+            }
+            if program.is_some_and(|p| &p != account.owner())
+                || mint.is_some_and(|m| data[0..32] != m.to_bytes())
+            {
+                return true;
+            }
+            // Mints and multisigs are not 165+ bytes with an owner at 32..64 and state at 108.
+            if data[108] == 0 {
+                return true;
+            }
+            if let Err(e) = budget.charge(enc.data_len(account)) {
+                result = Err(e);
+                return false;
+            }
+            found.push((*pubkey, account.clone()));
+            true
+        });
+        result?;
+        (found, context(&chain))
+    };
+    Ok(in_context(context, encode_keyed_accounts(&found, &enc)?))
 }
 
 // ---------- transactions ----------
@@ -1034,48 +1112,64 @@ fn simulate_transaction(node: &Node, p: Params) -> RpcResult {
                 .iter()
                 .map(parse_pubkey)
                 .collect::<Result<Vec<_>, _>>()?;
+            // Agave's two rules for the accounts a simulation returns.
             let enc = AccountEncoding::from_config(Config(Some(a)))?;
+            if enc.data == DataEncoding::Base58 {
+                return Err(RpcError::invalid_params("base58 encoding not supported"));
+            }
+            let max = tx.message.account_keys.len();
+            if addrs.len() > max {
+                return Err(RpcError::invalid_params(format!(
+                    "Too many accounts provided; max {max}"
+                )));
+            }
             Some((addrs, enc))
         }
         None => None,
     };
 
     let _permit = node.heavy_permit().map_err(busy)?;
-    let chain = node.chain();
-    let replacement = if replace {
-        tx.message.recent_blockhash = chain.rollup.latest_blockhash();
-        json!({"blockhash": tx.message.recent_blockhash.to_string(), "lastValidBlockHeight": last_valid_block_height(chain.slot())})
-    } else {
-        Value::Null
+    // The chain is locked to simulate and to pick up the accounts asked for, not to encode them.
+    let (sim, accounts, replacement, context) = {
+        let chain = node.chain();
+        let replacement = if replace {
+            tx.message.recent_blockhash = chain.rollup.latest_blockhash();
+            json!({"blockhash": tx.message.recent_blockhash.to_string(), "lastValidBlockHeight": last_valid_block_height(chain.slot())})
+        } else {
+            Value::Null
+        };
+        let sim = chain.rollup.simulate(&tx, sig_verify);
+        if sig_verify && sim.outcome.status == Err(TransactionError::SignatureFailure) {
+            return Err(signature_failure(refusal_detail(&sim.outcome.logs)));
+        }
+        let accounts = account_addrs.map(|(addrs, enc)| {
+            let after = |addr| match sim.post_accounts.iter().find(|(k, _)| k == addr) {
+                Some((_, a)) => a.clone(),
+                None => chain.rollup.get_account(addr),
+            };
+            (addrs.iter().map(after).collect::<Vec<_>>(), enc)
+        });
+        (sim, accounts, replacement, context(&chain))
     };
-    let sim = chain.rollup.simulate(&tx, sig_verify);
-    if sig_verify && sim.outcome.status == Err(TransactionError::SignatureFailure) {
-        return Err(signature_failure(refusal_detail(&sim.outcome.logs)));
-    }
-    let accounts = match account_addrs {
-        Some((addrs, enc)) => Value::Array(
-            addrs
-                .iter()
-                .map(|addr| {
-                    let account = match sim.post_accounts.iter().find(|(k, _)| k == addr) {
-                        Some((_, a)) => a.clone(),
-                        None => chain.rollup.get_account(addr),
-                    };
-                    account
-                        .map(|a| encode_account(&a, &enc))
-                        .unwrap_or(Value::Null)
-                })
-                .collect(),
-        ),
+    let accounts = match accounts {
+        Some((accounts, enc)) => encode_accounts(node, &accounts, &enc)?,
         None => Value::Null,
     };
     let inner = if config.bool("innerInstructions") {
-        inner_instructions_json(&sim.outcome.inner_instructions, &tx.message, false)
+        let inner = &sim.outcome.inner_instructions;
+        if inner_base58_work(inner) > MAX_BASE58_WORK {
+            return Err(RpcError::new(
+                SCAN_ERROR,
+                "The simulation's inner instructions hold more data than one response gives in \
+                 base58; simulate without innerInstructions",
+            ));
+        }
+        inner_instructions_json(inner, &tx.message, false)
     } else {
         Value::Null
     };
-    Ok(with_context(
-        &chain,
+    Ok(in_context(
+        context,
         simulation_json(&sim, accounts, replacement, inner),
     ))
 }
@@ -1107,17 +1201,47 @@ fn get_signature_statuses(chain: &Chain, p: Params) -> RpcResult {
     Ok(with_context(chain, Value::Array(values)))
 }
 
-fn get_transaction(chain: &Chain, p: Params) -> RpcResult {
+fn get_transaction(node: &Node, p: Params) -> RpcResult {
     let signature = parse_signature(p.at(0).unwrap_or(&Value::Null))?;
     // The second param may be a config object or (deprecated) an encoding string.
     let encoding = match p.at(1) {
         Some(Value::String(s)) => s.as_str(),
         _ => p.config(1).str("encoding").unwrap_or("json"),
     };
-    match chain.get_transaction(&signature) {
+    // The chain is locked for this statement only: the transaction is encoded after.
+    let found = node.chain().get_transaction(&signature);
+    match found {
+        // Only inner instructions can add up to this: one transaction's own data can't.
+        Some(t) if base58_work(&t, encoding) > MAX_BASE58_WORK => Err(RpcError::new(
+            SCAN_ERROR,
+            format!(
+                "Transaction {signature} holds more instruction data than one response gives in base58"
+            ),
+        )),
         Some(t) => transaction_json(&t, encoding),
         None => Ok(Value::Null),
     }
+}
+
+/// What showing `t` in `encoding` costs in base58, the square of each piece's length: the data
+/// of its instructions (the inner ones in every encoding), or all of it when asked for in
+/// base58.
+fn base58_work(t: &IndexedTx, encoding: &str) -> u64 {
+    let square = |len: usize| (len as u64).pow(2);
+    let shown = match encoding {
+        "base64" => 0,
+        "base58" => square(bincode::serialized_size(&t.tx).unwrap_or(0) as usize),
+        _ => {
+            let instructions = &t.tx.message.instructions;
+            instructions.iter().map(|ix| square(ix.data.len())).sum()
+        }
+    };
+    shown + inner_base58_work(&t.outcome.inner_instructions)
+}
+
+fn inner_base58_work(list: &InnerInstructionsList) -> u64 {
+    let data = list.iter().flatten().map(|inner| &inner.instruction.data);
+    data.map(|data| (data.len() as u64).pow(2)).sum()
 }
 
 /// `getTransaction` shape (what web3.js's `GetTransactionRpcResult` expects).
@@ -1143,10 +1267,7 @@ pub fn transaction_with_meta_json(t: &IndexedTx, encoding: &str) -> RpcResult {
             "message": parsed_message_json(message),
         }),
         "base64" => json!([b64(&bincode::serialize(&t.tx).unwrap()), "base64"]),
-        "base58" => json!([
-            bs58::encode(bincode::serialize(&t.tx).unwrap()).into_string(),
-            "base58"
-        ]),
+        "base58" => json!([b58(&bincode::serialize(&t.tx).unwrap()), "base58"]),
         other => {
             return Err(RpcError::invalid_params(format!(
                 "Invalid encoding: {other}"
@@ -1197,7 +1318,7 @@ pub fn inner_instructions_json(list: &InnerInstructionsList, m: &Message, parsed
                     .iter()
                     .map(|inner| {
                         let ix = &inner.instruction;
-                        let data = bs58::encode(&ix.data).into_string();
+                        let data = b58(&ix.data);
                         if parsed {
                             json!({
                                 "programId": key(ix.program_id_index),
@@ -1232,7 +1353,7 @@ fn message_json(m: &Message) -> Value {
         "instructions": m.instructions.iter().map(|ix| json!({
             "programIdIndex": ix.program_id_index,
             "accounts": ix.accounts,
-            "data": bs58::encode(&ix.data).into_string(),
+            "data": b58(&ix.data),
             "stackHeight": null,
         })).collect::<Vec<_>>(),
         "recentBlockhash": m.recent_blockhash.to_string(),
@@ -1264,7 +1385,7 @@ fn parsed_message_json(m: &Message) -> Value {
         "instructions": m.instructions.iter().map(|ix| json!({
             "programId": m.account_keys[ix.program_id_index as usize].to_string(),
             "accounts": ix.accounts.iter().map(|&a| m.account_keys[a as usize].to_string()).collect::<Vec<_>>(),
-            "data": bs58::encode(&ix.data).into_string(),
+            "data": b58(&ix.data),
             "stackHeight": null,
         })).collect::<Vec<_>>(),
         "recentBlockhash": m.recent_blockhash.to_string(),
@@ -1395,6 +1516,16 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
                     ),
                 ));
             }
+            let work: u64 = txs.iter().map(|t| base58_work(t, encoding)).sum();
+            if work > MAX_BASE58_WORK {
+                return Err(RpcError::new(
+                    SCAN_ERROR,
+                    format!(
+                        "Block {slot} holds more instruction data than one response gives in base58; \
+                         use encoding \"base64\", or \"signatures\" and getTransaction"
+                    ),
+                ));
+            }
             let transactions = txs
                 .iter()
                 .map(|t| transaction_with_meta_json(t, encoding))
@@ -1442,7 +1573,7 @@ fn accounts_mode_json(t: &IndexedTx) -> Value {
 
 /// getBlocks(start, end?) and getBlocksWithLimit(start, limit): the slots with a block,
 /// which here is every slot from `first_available_slot` to the tip.
-fn get_blocks(chain: &Chain, p: Params, with_limit: bool) -> RpcResult {
+fn get_blocks(node: &Node, p: Params, with_limit: bool) -> RpcResult {
     let start = p.u64_at(0)?;
     let end = if with_limit {
         BlocksEnd::Limit(p.u64_at(1)?)
@@ -1455,12 +1586,14 @@ fn get_blocks(chain: &Chain, p: Params, with_limit: bool) -> RpcResult {
             _ => BlocksEnd::Slot(None),
         }
     };
-    Ok(
-        match block_range(start, end, chain.slot(), chain.first_available_slot())? {
-            Some((first, last)) => json!((first..=last).collect::<Vec<u64>>()),
-            None => json!([]),
-        },
-    )
+    let (tip, first) = {
+        let chain = node.chain();
+        (chain.slot(), chain.first_available_slot())
+    };
+    Ok(match block_range(start, end, tip, first)? {
+        Some((first, last)) => json!((first..=last).collect::<Vec<u64>>()),
+        None => json!([]),
+    })
 }
 
 #[derive(Clone, Copy, Debug)]

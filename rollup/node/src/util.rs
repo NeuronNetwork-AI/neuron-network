@@ -34,6 +34,55 @@ pub fn unb64(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
     base64::engine::general_purpose::STANDARD.decode(s)
 }
 
+/// Base58 of `data`, in Solana's alphabet.
+///
+/// Base58 takes time with the square of the length, and a transaction here can carry 64 KiB of
+/// instruction data where Solana's carries 1,232 bytes. `bs58::encode` moves one byte through
+/// one digit at a time; this moves four bytes through five digits, about twenty times faster.
+pub fn b58(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    /// Base-58 digits in a limb: 58^5 is the largest power of 58 that fits 32 bits.
+    const DIGITS: usize = 5;
+    const BASE: u64 = 58u64.pow(DIGITS as u32);
+
+    // Each leading zero byte is a leading '1'. What follows is one number.
+    let zeros = data.iter().take_while(|&&b| b == 0).count();
+    let number = &data[zeros..];
+    // The number in base 58^5, least significant limb first. It is built from the most
+    // significant bytes down, four at a time: limbs = limbs * 2^32 + the next four.
+    let mut limbs: Vec<u32> = Vec::with_capacity(number.len() * 8 / 29 + 1);
+    let (head, rest) = number.split_at(number.len() % 4);
+    for word in std::iter::once(head).chain(rest.chunks(4)) {
+        let mut carry = word.iter().fold(0u64, |v, &b| (v << 8) | u64::from(b));
+        for limb in &mut limbs {
+            // A limb is below BASE and the carry below 2^32, so the carry out is too.
+            let v = (u64::from(*limb) << 32) | carry;
+            *limb = (v % BASE) as u32;
+            carry = v / BASE;
+        }
+        while carry > 0 {
+            limbs.push((carry % BASE) as u32);
+            carry /= BASE;
+        }
+    }
+    // Five digits a limb, least significant first, without the top limb's leading zeros.
+    let mut text = Vec::with_capacity(zeros + limbs.len() * DIGITS);
+    let top = limbs.len().saturating_sub(1);
+    for (i, &limb) in limbs.iter().enumerate() {
+        let mut v = limb;
+        for _ in 0..DIGITS {
+            if i == top && v == 0 {
+                break;
+            }
+            text.push(ALPHABET[(v % 58) as usize]);
+            v /= 58;
+        }
+    }
+    text.resize(text.len() + zeros, b'1');
+    text.reverse();
+    String::from_utf8(text).expect("the alphabet is ASCII")
+}
+
 /// `~/x` → `$HOME/x`; relative paths are taken relative to `base`.
 pub fn resolve_path(base: &Path, path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
@@ -241,6 +290,38 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b58_is_bs58() {
+        // Every length across several limbs, random bytes, with and without leading zeros.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut byte = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as u8
+        };
+        for len in (0..=300).chain([1_232, 4_096]) {
+            for zeros in [0, 1, 5, len] {
+                let mut data: Vec<u8> = (0..len).map(|_| byte()).collect();
+                data.iter_mut().take(zeros).for_each(|b| *b = 0);
+                assert_eq!(
+                    b58(&data),
+                    bs58::encode(&data).into_string(),
+                    "{len} bytes, {zeros} zeroed"
+                );
+            }
+        }
+        // The largest digits everywhere, and a limb's worth of small ones.
+        for data in [
+            vec![0xff; 64],
+            vec![0xff; 257],
+            vec![0, 0, 1],
+            vec![1, 0, 0, 0, 0],
+        ] {
+            assert_eq!(b58(&data), bs58::encode(&data).into_string());
+        }
+    }
 
     #[test]
     fn redacts_provider_urls() {

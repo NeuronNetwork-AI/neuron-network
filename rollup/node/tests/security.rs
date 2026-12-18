@@ -5,7 +5,12 @@ mod common;
 
 use {
     common::*,
-    neuron_node::{store, util::b64, Node},
+    neuron_node::{
+        rpc::MAX_BASE58_WORK,
+        store,
+        util::{b58, b64, unb64},
+        Node,
+    },
     serde_json::{json, Value},
     solana_instruction::Instruction,
     solana_keypair::Keypair,
@@ -390,6 +395,194 @@ fn large_transactions_must_use_base64() {
         json!([encode(&t), {"encoding": "base64"}]),
     );
     assert_eq!(response["error"]["code"], -32002, "{response}");
+}
+
+// ---------- base58 on the way out, and what a request does under the chain lock ----------
+
+/// The account that holds the token program's code: the largest in the test genesis.
+fn token_code() -> String {
+    let loader = solana_sdk_ids::bpf_loader_upgradeable::id();
+    let (address, _) = Pubkey::find_program_address(&[TOKEN.as_ref()], &loader);
+    address.to_string()
+}
+
+/// base58 encoding is quadratic too. The node gave any account in it, the 10 MiB ones included,
+/// and encoded while holding the lock that making a block needs: one request stopped the chain
+/// for as long as the encoding took. Agave's rule: 128 bytes of data at most.
+#[test]
+fn account_data_over_128_bytes_is_not_given_in_base58() {
+    let (node, _dir) = started("base58-accounts");
+    let code = token_code();
+    let sliced = |encoding: &str, length: u64| {
+        let slice = json!({"offset": 0, "length": length});
+        json!([code, {"encoding": encoding, "dataSlice": slice}])
+    };
+    let refused = |response: Value| {
+        assert_eq!(response["error"]["code"], -32600, "{response}");
+        assert_eq!(
+            response["error"]["message"],
+            "Encoded binary (base 58) data should be less than 128 bytes, please use Base64 encoding."
+        );
+    };
+
+    refused(call(&node, "getAccountInfo", sliced("base58", 129)));
+    let given = result(&node, "getAccountInfo", sliced("base58", 128));
+    let same = result(&node, "getAccountInfo", sliced("base64", 128));
+    let bytes = unb64(same["value"]["data"][0].as_str().unwrap()).unwrap();
+    assert_eq!(bytes.len(), 128);
+    assert_eq!(
+        given["value"]["data"],
+        json!([bs58::encode(&bytes).into_string(), "base58"])
+    );
+
+    // All of it, by every method that returns accounts.
+    let owner = same["value"]["owner"].clone();
+    assert!(same["value"]["space"].as_u64().unwrap() > 100_000);
+    let base58 = json!({"encoding": "base58"});
+    refused(call(&node, "getAccountInfo", json!([code, base58])));
+    refused(call(&node, "getMultipleAccounts", json!([[code], base58])));
+    refused(call(&node, "getProgramAccounts", json!([owner, base58])));
+}
+
+/// A memcmp filter's bytes were decoded whatever their length (base58 decoding is quadratic),
+/// and a simulation returned as many accounts as it was asked for. Agave's limits for both.
+#[test]
+fn filters_and_simulated_accounts_are_bounded() {
+    let (node, _dir) = open_with("bounded-inputs", |o| o.rpc.max_response_bytes = 100_000);
+    let system = solana_sdk_ids::system_program::id().to_string();
+    let memcmp = |bytes: String, encoding: &str| {
+        let filter = json!({"memcmp": {"offset": 0, "bytes": bytes, "encoding": encoding}});
+        call(
+            &node,
+            "getProgramAccounts",
+            json!([system, {"filters": [filter]}]),
+        )
+    };
+    for (bytes, encoding) in [
+        ("1".repeat(176), "base58"), // too long to decode
+        ("1".repeat(129), "base58"), // 129 bytes
+        ("A".repeat(176), "base64"), // too long to decode
+        (b64(&[7; 129]), "base64"),  // 129 bytes
+    ] {
+        let response = memcmp(bytes, encoding);
+        assert_eq!(response["error"]["code"], -32602, "{response}");
+    }
+    for (bytes, encoding) in [("1".repeat(128), "base58"), (b64(&[7; 128]), "base64")] {
+        assert_eq!(memcmp(bytes, encoding)["result"], json!([]));
+    }
+
+    // A transfer names three accounts: alice, bob and the system program.
+    let alice = alice();
+    let bob = Pubkey::new_unique();
+    let t = Transaction::new_signed_with_payer(
+        &[transfer(&alice.pubkey(), &bob, SOL)],
+        Some(&alice.pubkey()),
+        &[&alice],
+        blockhash(&node),
+    );
+    let simulate = |accounts: Value| {
+        let config = json!({"encoding": "base64", "accounts": accounts});
+        call(&node, "simulateTransaction", json!([encode(&t), config]))
+    };
+    let three = simulate(json!({"addresses": vec![bob.to_string(); 3]}));
+    assert_eq!(three["result"]["value"]["accounts"][2]["lamports"], SOL);
+    let four = simulate(json!({"addresses": vec![bob.to_string(); 4]}));
+    assert_eq!(four["error"]["code"], -32602, "{four}");
+    assert_eq!(
+        four["error"]["message"],
+        "Too many accounts provided; max 3"
+    );
+    let base58 = simulate(json!({"addresses": [bob.to_string()], "encoding": "base58"}));
+    assert_eq!(base58["error"]["code"], -32602, "{base58}");
+    // And they count against the response budget: the token program's code is over 100,000 bytes.
+    let large = simulate(json!({"addresses": [token_code()]}));
+    assert_eq!(large["error"]["code"], -32012, "{large}");
+}
+
+/// A transaction that lands (and fails in the system program) with `len` bytes of instruction
+/// data, each of them `byte`.
+fn data_transaction(node: &Node, len: usize, byte: u8) -> Transaction {
+    let alice = alice();
+    let instruction = Instruction {
+        program_id: solana_sdk_ids::system_program::id(),
+        accounts: vec![],
+        data: vec![byte; len],
+    };
+    Transaction::new_signed_with_payer(
+        &[instruction],
+        Some(&alice.pubkey()),
+        &[&alice],
+        blockhash(node),
+    )
+}
+
+/// Nearly the largest instruction a transaction here can hold: 52 times a Solana transaction.
+const LARGE_DATA: usize = 64_000;
+
+/// getTransaction encoded under the chain lock as well, and instruction data is base58 in
+/// Solana's JSON: reading back one large transaction held up every block for seconds.
+#[test]
+fn blocks_are_made_while_a_large_transaction_is_encoded() {
+    let (node, _dir) = started("encode-unlocked");
+    let large = data_transaction(&node, LARGE_DATA, 1);
+    let signature = send_skip_preflight(&node, &large)["result"].clone();
+    node.produce_block(GENESIS + 2);
+
+    let node = Arc::new(node);
+    let reader = {
+        let node = node.clone();
+        std::thread::spawn(move || result(&node, "getTransaction", json!([signature, "json"])))
+    };
+    // Long enough for the read to have the transaction, far shorter than encoding it takes.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    for slot in 3..6 {
+        node.produce_block(GENESIS + slot);
+    }
+    assert!(
+        !reader.is_finished(),
+        "three blocks waited for a transaction to be encoded"
+    );
+    let read = reader.join().unwrap();
+    assert_eq!(
+        read["transaction"]["message"]["instructions"][0]["data"],
+        b58(&[1; LARGE_DATA])
+    );
+    assert_eq!(read["slot"], 2);
+}
+
+/// What one response encodes in base58 is bounded, whatever a block holds.
+#[test]
+fn base58_in_one_response_is_bounded() {
+    let (node, _dir) = started("base58-work");
+    // Nine of the largest instructions are over the limit and eight are not.
+    let work = |count: u64| count * (LARGE_DATA as u64).pow(2);
+    assert!(work(8) <= MAX_BASE58_WORK && work(9) > MAX_BASE58_WORK);
+    for byte in 1..=9 {
+        let sent = send_skip_preflight(&node, &data_transaction(&node, LARGE_DATA, byte));
+        assert!(sent.get("result").is_some(), "{sent}");
+    }
+    node.produce_block(GENESIS + 2);
+
+    let block = |config: Value| call(&node, "getBlock", json!([2, config]));
+    for encoding in ["json", "jsonParsed", "base58"] {
+        let response = block(json!({"encoding": encoding}));
+        assert_eq!(response["error"]["code"], -32012, "{encoding}: {response}");
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("use encoding \"base64\""),
+            "{response}"
+        );
+    }
+    // The same block in base64, and by its signatures.
+    let whole = block(json!({"encoding": "base64"}));
+    assert_eq!(whole["result"]["transactions"].as_array().unwrap().len(), 9);
+    let signatures = block(json!({"transactionDetails": "signatures"}));
+    assert_eq!(
+        signatures["result"]["signatures"].as_array().unwrap().len(),
+        9
+    );
 }
 
 // ---------- L2: RPC inputs that panicked ----------
