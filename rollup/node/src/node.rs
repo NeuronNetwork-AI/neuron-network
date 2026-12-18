@@ -73,7 +73,7 @@ pub struct RpcOptions {
     pub max_concurrent_heavy: usize,
     pub heavy_wait: Duration,
     /// Account data (bytes, before encoding) in one getProgramAccounts,
-    /// getTokenAccountsByOwner or getMultipleAccounts response.
+    /// getTokenAccountsByOwner, getMultipleAccounts or simulateTransaction response.
     pub max_response_bytes: usize,
     pub max_ws_connections: usize,
     pub max_ws_subscriptions: usize,
