@@ -17,3 +17,5 @@ railway up --ci --service terminal
 A deploy of `terminal` restarts the live story's process. Read [`terminal/README.md`](terminal/README.md) first: the chain and the story carry on across a deploy, and some of its switches can't be turned back off.
 
 [`.github/workflows/deploy-site.yml`](../.github/workflows/deploy-site.yml) can deploy `site` when the site changes on `main`. It needs the repo secret `RAILWAY_TOKEN` and skips without it.
+
+[`operator/`](operator/README.md) isn't a service of ours. It is the package an operator runs on their own Linux machine so its graphics card writes answers for the chain. On Windows the program runs without it.

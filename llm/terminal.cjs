@@ -46,6 +46,7 @@ const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
+const { writers } = require("./writers.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("./lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
@@ -673,7 +674,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, follow.list());
+        else sendJson(res, 200, { ...follow.list(), writers: laneWriters() });
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
@@ -1038,6 +1039,8 @@ const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
 const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
 const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
+const LANE_CHANCES = 3;
+const laneWriters = () => (LANE && LANE_OPERATORS.length ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);

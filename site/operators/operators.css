@@ -9,12 +9,31 @@
 .hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
 .hud[hidden] { display: none; }
 
-.ops__head { display: grid; gap: var(--space-4); margin-bottom: var(--space-8); }
-.ops__head h1 { font-size: clamp(34px, 5.4vw, 56px); }
-.ops__head .lead { max-width: 36em; }
+.ops__head { display: grid; gap: var(--space-12); align-content: center; padding-bottom: var(--space-12); }
+.ops__copy { display: grid; gap: var(--space-4); align-content: center; }
+.ops__head h1 { font-size: clamp(32px, 4vw, 44px); letter-spacing: -0.025em; }
+.ops__head .lead { max-width: 32em; font-size: 17px; line-height: 1.6; }
+.ops__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
+@media (min-width: 1000px) {
+  .ops__head { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: var(--space-12); min-height: calc(100svh - 65px - var(--space-16)); padding-bottom: var(--space-16); }
+}
+.term { margin: 0; overflow: hidden; background: var(--code-bg); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -24px rgba(232, 140, 203, 0.18); }
+.term__bar { display: flex; align-items: center; gap: 6px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); }
+.term__bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-border); }
+.term__bar span { margin-left: var(--space-2); font: 12px/1 var(--font-mono); color: var(--color-text-faint); }
+.term__body { margin: 0; padding: var(--space-5); overflow-x: auto; font: 13px/1.9 var(--font-mono); color: var(--color-text-primary); }
+.term__dim { color: var(--color-text-faint); }
+.term__ok { color: var(--color-accent); }
+.ops__actions svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ops__note { font-size: 14px; color: var(--color-text-secondary); }
+.ops__note a { color: var(--color-text-primary); }
+.ops__sub { display: grid; gap: var(--space-3); margin: var(--space-16) 0 var(--space-6); }
+.ops__sub h2 { font-size: clamp(26px, 3.4vw, 34px); font-weight: 700; letter-spacing: -0.02em; }
+.ops__sub .lead { max-width: 36em; }
 
 /* ----- The list ----- */
 .panel { display: grid; align-content: start; gap: var(--space-5); }
+.panel + .panel { margin-top: var(--space-6); }
 /* Room for the first operator before the list arrives, so what's under the card stays put. */
 @media (min-width: 980px) { .panel { min-height: 242px; } }
 @media (max-width: 559px) { .panel { min-height: 184px; } }
@@ -84,6 +103,7 @@
 .run h2 { margin-bottom: 0; }
 .run > p { font-size: 15px; line-height: 1.55; color: var(--color-text-secondary); }
 .run > p a { color: var(--color-text-primary); }
+.run h3 { margin-top: var(--space-6); font-size: 16px; font-weight: 700; }
 /* The command, with its copy button in a band of its own above the code (as in the docs). */
 .cmd { position: relative; }
 .cmd .copy { position: absolute; top: var(--space-2); right: var(--space-3); z-index: 1; }

@@ -85,6 +85,7 @@
   }
 
   function show(data) {
+    document.dispatchEvent(new CustomEvent("operators:list", { detail: data }));
     const now = Date.parse(data.at);
     ui.counts.hidden = false;
     ui.counts.textContent = `${count(data.count, "operator")} · ${fmt(data.active)} reporting now · ${count(data.reports, "report")}`;

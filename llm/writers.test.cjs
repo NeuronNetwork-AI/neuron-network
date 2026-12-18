@@ -1,0 +1,51 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { writers, STANDING_FILE } = require("./writers.cjs");
+
+const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+
+function dataDirWith(standing) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "writers-"));
+  if (standing) fs.writeFileSync(path.join(dir, STANDING_FILE), JSON.stringify(standing));
+  return dir;
+}
+
+test("a listed key lists what the node counted for it", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 12, late: 1, wrong: 0 } });
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 12, late: 1, wrong: 0, out: false }]);
+});
+
+test("a listed key the node has no count for has written nothing yet", () => {
+  const dir = dataDirWith(null);
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 0, late: 0, wrong: 0, out: false }]);
+});
+
+test("a key at its last chance is out", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 4, late: 0, wrong: 3 } });
+  assert.equal(writers(dir, [KEY_A], 3)[0].out, true);
+});
+
+test("a key with chances left is not out", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 4, late: 0, wrong: 2 } });
+  assert.equal(writers(dir, [KEY_A], 3)[0].out, false);
+});
+
+test("a counted key that is no longer listed is left out", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_A]);
+});
+
+test("the key that wrote the most comes first", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 2, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  assert.deepEqual(writers(dir, [KEY_A, KEY_B], 3).map((w) => w.key), [KEY_B, KEY_A]);
+});
+
+test("a counts file that can't be read stops the list", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, STANDING_FILE), "{ not json");
+  assert.throws(() => writers(dir, [KEY_A], 3), SyntaxError);
+});
