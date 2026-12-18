@@ -259,6 +259,10 @@ mod tests {
             bos: 1,
             eos: 1,
             emb_block_cols: 0,
+            head_dim: 0,
+            features: 0,
+            eps_q32: 0,
+            emb_blocks_per_unit: 0,
         }
     }
 
@@ -337,11 +341,13 @@ mod tests {
         // the piece after the prompt is where the core says it is.
         let cfg = cfg();
         let prompt = [1u16, 263, 267, 271, 300, 301, 262];
+        // The model program widens the instruction's two-byte pieces before it starts the session.
+        let pieces: Vec<u32> = prompt.iter().map(|&p| u32::from(p)).collect();
         let max_seq = prompt.len() + 2;
         let lay = SessionLayout::new(&cfg, max_seq).unwrap();
         let mut body = vec![0u8; lay.len];
         let tag = [7u8; 32];
-        Session::init(cfg, &mut body, max_seq, &prompt, Sampling::GREEDY, &tag).unwrap();
+        Session::init(cfg, &mut body, max_seq, &pieces, Sampling::GREEDY, &tag).unwrap();
         assert_eq!(Session::tag(&body), Some(&tag[..]));
         {
             let s = Session::open(cfg, &mut body).unwrap();
