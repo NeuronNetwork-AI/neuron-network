@@ -246,6 +246,14 @@ pub fn lane_genesis_config(dir: &PathBuf, blob: &[u8], lane: GenesisLane) -> Gen
 
 /// `node` served over HTTP, as `neuron-node` serves it.
 pub async fn serve(node: Arc<Node>) -> SocketAddr {
+    serve_until(node, std::future::pending()).await.0
+}
+
+/// [`serve`] until `stop` resolves. The task ends once the server has closed.
+pub async fn serve_until(
+    node: Arc<Node>,
+    stop: impl std::future::Future<Output = ()> + Send + 'static,
+) -> (SocketAddr, tokio::task::JoinHandle<anyhow::Result<()>>) {
     let mut listeners = None;
     for _ in 0..20 {
         if let Ok(l) = Listeners::bind("127.0.0.1:0".parse().unwrap()).await {
@@ -255,8 +263,7 @@ pub async fn serve(node: Arc<Node>) -> SocketAddr {
     }
     let listeners = listeners.expect("bind RPC ports");
     let addr = listeners.http.local_addr().unwrap();
-    tokio::spawn(server::serve(node, listeners, std::future::pending()));
-    addr
+    (addr, tokio::spawn(server::serve(node, listeners, stop)))
 }
 
 /// A stand-in for Solana's RPC: every call is answered with `account`, as `getAccountInfo` would

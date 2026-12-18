@@ -1,6 +1,6 @@
-# Outside graphics cards (design draft)
+# Outside graphics cards (design)
 
-Status: draft, written 2026-12-18. Nothing here is built. The decisions at the end were made the same day. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded, and it leans on the one-pass check from [checking-answers.md](checking-answers.md). Two things come first: the lane on the live chain, and the card check on our own rig ([llm/engine](../llm/engine/README.md#checking-a-machines-cards)), since the engine has only run on one laptop's card so far. The timings are from that laptop.
+Status: written 2026-12-18. Step 1 was built the same day and has run on one laptop only ([what it has and what it leaves out](#steps)). Nothing after it is built, and nothing is on the live chain. The decisions at the end were made the same day. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded, and it leans on the one-pass check from [checking-answers.md](checking-answers.md). Two things come first: the lane on the live chain, and the card check on our own rig ([llm/engine](../llm/engine/README.md#checking-a-machines-cards)), since the engine has only run on one laptop's card so far. The timings are from that laptop.
 
 ## In plain words
 
@@ -21,7 +21,7 @@ It doesn't change who makes the blocks. Our node still makes every one and decid
 ## What an operator's machine runs
 
 ```
-neuron-node write --for https://neuronnetwork.dev [--cards all] [--data-dir D]
+neuron-node write --for https://neuronnetwork.dev --data-dir D [--cards all]
 ```
 
 - **It calls the node, never the other way round.** The machine asks the node for work over the chain's public address and holds the request open until there is some, as a following node does for blocks. So it works from behind a home router, with no port opened.
@@ -125,19 +125,27 @@ The engine spreads work over the cards in one machine and no further. Our rigs a
 
 ## Settings
 
-Proposed, on the node. Off unless the section is there:
+On the node. Off unless the section is there. Step 1 has these ([rollup/README.md](../rollup/README.md#answers-written-on-other-machines)):
 
 ```toml
 [lane.outside]
-ours = ["…"]         # our own rigs' keys: they also read answers again
 keys = ["…", "…"]    # the invited operators' keys that may take work
+chances = 3          # wrong answers before a key stops getting work
+write_here = true    # false: the node's own cards only read operators' answers again
+job_ms = 30000       # a machine's time for a request: this much,
+word_ms = 500        # and this much more for each word it may read or write
+```
+
+Proposed for the later steps:
+
+```toml
+ours = ["…"]         # our own rigs' keys: they also read answers again
 check = "all"        # all: every outside answer is read again. twice: two operators, and a share read again
 share = "1/10"       # the share read again when check = "twice"
-chances = 3          # wrong answers before a key stops getting work
 hold_words = false   # true: an outside card's words reach the reader only once checked
 ```
 
-New routes sit under `/work` on the address the chain is read from, and the story's driver passes them on as it does `/sync`. What each key did (answers written, late, wrong) goes into the operators' public log, and the Operators page shows it beside what the operator's node has checked. Before a new key gets real work it writes a few test questions that one of our cards has already answered.
+The routes sit under `/sync/work` on the address the chain is read from, beside the rest of what another machine asks a chain's node for. The story's driver passes them on to its node and lists the keys in `LANE_OPERATORS` ([deploy/terminal/README.md](../deploy/terminal/README.md#answers-written-on-other-machines)). What each key did (answers written, late, wrong) is kept in a file beside the chain's data. It is meant to go into the operators' public log, with the Operators page showing it beside what the operator's node has checked. Before a new key gets real work it is to write a few test questions that one of our cards has already answered.
 
 ## What this doesn't give
 
@@ -152,6 +160,14 @@ New routes sit under `/work` on the address the chain is read from, and the stor
 Each needs its own go.
 
 1. **Writing for a node, on one laptop.** `neuron-node write`, the node's queue handing work to other machines beside its own cards, and every outside answer read again before the block. Tested on a local chain with two machines' worth of writing, one on the processor and one on the card: one stopped in the middle of a job, one that is late, and one built to change a word, which has to be caught each time and put out at the third. No chain rule changes.
+
+   **Built on 2026-12-18.** How to run it is in [rollup/README.md](../rollup/README.md#answers-written-on-other-machines).
+
+   - **What was checked,** with the small test model (stories260K) on one laptop: two machines wrote all 40 answers of a chain whose node only read them again, one on the processor and one on the laptop's card, and a replay of that chain ran every answer again and agreed. A machine that stopped three words into a request, and was late with another, lost both to another machine. An answer with one changed word was caught each of the three times, none reached a block, and the key got no more work after the third, also after the node restarted. The node and two separate `neuron-node write` processes were also run by hand, one on the processor and one on the laptop's card, with each key listed after its machine's first start: each wrote 6 of 12 answers, and a replay of that chain agreed.
+   - **What it leaves out** of the design above: the card check when `write` starts, test questions for a new key, a conversation's next question going to the machine that kept its working memory, and offering less to a key that was late (lateness is only counted). There is no public log or Operators page for it, and no packaged download.
+   - **Through the story's driver,** built the same day: the driver starts its node with the keys in `LANE_OPERATORS` and passes a machine's calls on. With the story's model on one laptop, a driver whose node wrote nothing itself and one `neuron-node write` process on the processor: the process wrote all 87 of the story's answers through the driver, the story waited while it was stopped and went on when it came back, and a replay of that chain agreed. It isn't on the live server.
+   - **After a wrong answer** nothing more is needed in this step, because every answer from every key is read again anyway. The hundred-in-a-row watch matters from step 4.
+   - **Not measured:** a real model, a real card other than the laptop's, two machines on a network, and how long a request should be given (`job_ms` and `word_ms` are guesses).
 2. **Our rigs.** The same on the rig's machines against a test chain, with real cards measured and the second look for our own keys. It waits on the card check passing on the rig.
 3. **Invited operators on the live testnet.** A short list of keys, test questions first, every answer read again, and the Operators page showing what each key's cards wrote. It waits on the lane being live, a packaged download, and a deploy.
 4. **Writing twice.** Pairs and the secret share, which is where outside cards add real room. It waits on a written rule for a wrong answer in a block (decision 2 of [checking-answers.md](checking-answers.md)), because this is the first step where one could get through.

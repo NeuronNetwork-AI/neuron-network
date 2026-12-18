@@ -14,6 +14,12 @@
 //! card that fails hands its batch to another and isn't used again until the node restarts
 //! (`neuron_llm_engine::pool`).
 //!
+//! Operators' machines can write answers too (`[lane.outside]`, `crate::outside`,
+//! docs/outside-cards.md). The queue gives such a machine requests when it asks, for a limited
+//! time. What it sends back isn't believed: one of this node's own cards reads the answer again
+//! in one pass ([`Runner::read_again`]), and only an answer that is the model's to the byte is
+//! ready for a block. A wrong or late one goes back in the queue for another card.
+//!
 //! # The work fingerprint
 //!
 //! Each answer records a fingerprint of the work that wrote it. It starts as
@@ -29,7 +35,7 @@
 //! answer can be run from any state of the chain where the conversation waits on that request.
 
 use {
-    crate::{config::LaneConfig, genesis::Genesis},
+    crate::{config::LaneConfig, genesis::Genesis, outside::Outside},
     anyhow::{bail, Result},
     log::{info, warn},
     neuron_llm_core::layout::{
@@ -38,7 +44,7 @@ use {
     },
     neuron_llm_engine::{
         pool::{self, Place},
-        Options, Pool,
+        Claim, EngineError, Next, Options, Pool, Text, Wrong,
     },
     neuron_sequencer::lane::{
         self, Answer, Conversation, Expired, LaneWork, Named, Refused, Rules, ENDED_FULL,
@@ -54,13 +60,15 @@ use {
         str::FromStr,
         sync::{Arc, Condvar, Mutex, MutexGuard},
         thread::JoinHandle,
-        time::Instant,
+        time::{Duration, Instant},
     },
-    tokio::sync::broadcast,
+    tokio::sync::{broadcast, futures::Notified, Notify},
 };
 
 /// The most requests one copy of a model runs at once.
 pub const MAX_BATCH: usize = 16;
+/// The most requests one operator's key holds at a time: four cards' worth.
+pub const MAX_HELD: usize = 4 * MAX_BATCH;
 /// Recent answers whose work trace is kept for `getAnswerTrace`.
 pub const TRACES_KEPT: usize = 1_024;
 
@@ -116,6 +124,107 @@ pub struct Request {
 pub struct Written {
     pub answer: Answer,
     pub trace: Vec<TraceStep>,
+}
+
+/// `answer` at the end of `question`'s words, as a text to read in one pass
+/// (`neuron_llm_engine::reread`): its one claim is the answer. `None` when the answer says it
+/// ended in a way none does.
+pub fn answer_text(question: &Conversation, answer: &Answer) -> Option<Text> {
+    let ended = match answer.ended {
+        ENDED_TURN => DONE_EOS,
+        ENDED_FULL => DONE_FULL,
+        ENDED_LIMIT => DONE_LIMIT,
+        _ => return None,
+    };
+    Some(Text {
+        tokens: question
+            .tokens
+            .iter()
+            .chain(&answer.tokens)
+            .copied()
+            .collect(),
+        max_seq: question.capacity as usize,
+        temp_q16: question.temp_q16,
+        min_p_q16: question.min_p_q16,
+        repeat_q16: question.repeat_q16,
+        repeat_window: question.repeat_window as usize,
+        claims: vec![Claim {
+            from: question.tokens.len(),
+            len: answer.tokens.len(),
+            max_new: question.max_new as usize,
+            ended,
+            rng: question.rng,
+            rng_after: answer.rng,
+        }],
+    })
+}
+
+/// How an answer differs from what the model writes for its request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Differs {
+    /// A word, where it stops, or the sampling state after it.
+    Text(Wrong),
+    /// The words are the model's, and the fingerprint isn't that of the work that writes them.
+    Fingerprint,
+}
+
+impl std::fmt::Display for Differs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let next = |n: &Next| match n {
+            Next::Word(token) => format!("token {token}"),
+            Next::End(_) => "the end".to_string(),
+        };
+        match self {
+            Differs::Text(Wrong::At {
+                word,
+                claimed,
+                model,
+            }) => write!(
+                f,
+                "word {} is {}, and the model writes {}",
+                word + 1,
+                next(claimed),
+                next(model)
+            ),
+            Differs::Text(Wrong::Rng { .. }) => {
+                f.write_str("the words are the model's, and the sampling state after them isn't")
+            }
+            Differs::Fingerprint => {
+                f.write_str("the words are the model's, and the work's fingerprint isn't")
+            }
+        }
+    }
+}
+
+/// What reading an answer again found.
+#[derive(Debug, Clone)]
+pub struct Reading {
+    /// `None`: it is what the model writes for the request, to the byte.
+    pub differs: Option<Differs>,
+    /// The model's picks, as the trace of an answer written here has them: all of them for an
+    /// answer that is the model's, and up to the first that differs for one that isn't.
+    pub trace: Vec<TraceStep>,
+}
+
+/// Why `answer` can't be the answer to the request `question` waits on, whatever the model
+/// writes. It costs nothing to see, so it is looked at before a card reads the answer.
+pub fn misshapen(question: &Conversation, answer: &Answer) -> Option<&'static str> {
+    let room = (question.capacity as usize).saturating_sub(question.tokens.len());
+    if !matches!(answer.ended, ENDED_TURN | ENDED_FULL | ENDED_LIMIT) {
+        Some("it ends in a way no answer does")
+    } else if answer.tokens.len() > room {
+        Some("it has more words than the conversation has room for")
+    } else if question.max_new != 0 && answer.tokens.len() > question.max_new as usize {
+        Some("it has more words than were asked for")
+    } else if answer.tokens.iter().any(|&t| t >= question.vocab) {
+        Some("it has a word the model doesn't have")
+    } else if (answer.positions_read, answer.positions_written as usize)
+        != (question.read, answer.tokens.len())
+    {
+        Some("it counts other positions than the request read and the answer wrote")
+    } else {
+        None
+    }
 }
 
 // ----- the engine -----
@@ -484,6 +593,100 @@ impl Runner {
             .map(|o| o.expect("every request has a result"))
             .collect()
     }
+
+    /// Reads `model` and starts its copies now, so the first request for it doesn't wait for
+    /// that.
+    pub fn warm(&self, model: &Pubkey) -> Result<(), String> {
+        self.load(model).map(|_| ())
+    }
+
+    /// Reads answers again, each with the request it is said to answer, those for one model in
+    /// one pass on one of its copies (`Pool::reread`): is this what the model writes? It takes a
+    /// fraction of the work of writing them and leaves the kept sessions alone. An answer that
+    /// can't be read gets the reason.
+    pub fn read_again(&self, sent: &[(&Request, &Answer)]) -> Vec<Result<Reading, String>> {
+        let mut out: Vec<Option<Result<Reading, String>>> = (0..sent.len()).map(|_| None).collect();
+        let mut by_model: BTreeMap<Pubkey, Vec<usize>> = BTreeMap::new();
+        for (i, (r, a)) in sent.iter().enumerate() {
+            if (a.conversation, a.request_slot) != (r.conversation, r.state.request_slot) {
+                out[i] = Some(Err("it answers another request".into()));
+            } else {
+                by_model.entry(r.state.model).or_default().push(i);
+            }
+        }
+        for (model, indices) in by_model {
+            let loaded = match self.load(&model) {
+                Ok(l) => l,
+                Err(e) => {
+                    for i in indices {
+                        out[i] = Some(Err(e.clone()));
+                    }
+                    continue;
+                }
+            };
+            let (mut which, mut texts) = (Vec::new(), Vec::new());
+            for i in indices {
+                let (r, a) = sent[i];
+                match answer_text(&r.state, a) {
+                    Some(text) => {
+                        which.push(i);
+                        texts.push(text);
+                    }
+                    None => out[i] = Some(Err(format!("an answer can't end {}", a.ended))),
+                }
+            }
+            // A text the engine can't read stops the pass for all of them: it is left out, and
+            // the others are read.
+            while !texts.is_empty() {
+                let mut fingerprints: Vec<[u8; 32]> = which
+                    .iter()
+                    .map(|&i| fingerprint_start(&sent[i].1.conversation, sent[i].1.request_slot))
+                    .collect();
+                let mut traces: Vec<Vec<TraceStep>> = vec![Vec::new(); texts.len()];
+                let found = loaded.pool.reread(&texts, |_, p| {
+                    let h = fingerprint_step(&fingerprints[p.session], p.pos, p.token, p.residual);
+                    fingerprints[p.session] = h;
+                    traces[p.session].push(TraceStep {
+                        pos: p.pos as u32,
+                        token: p.token,
+                        written: p.written,
+                        fingerprint: h,
+                    });
+                });
+                loaded.report_lost();
+                match found {
+                    Ok(found) => {
+                        for (k, &i) in which.iter().enumerate() {
+                            let differs = found.claims[k][0].map(Differs::Text).or_else(|| {
+                                (fingerprints[k] != sent[i].1.fingerprint)
+                                    .then_some(Differs::Fingerprint)
+                            });
+                            out[i] = Some(Ok(Reading {
+                                differs,
+                                trace: std::mem::take(&mut traces[k]),
+                            }));
+                        }
+                        break;
+                    }
+                    Err(EngineError::BadSession(k)) => {
+                        out[which[k]] =
+                            Some(Err("it can't be a conversation with this model".into()));
+                        which.remove(k);
+                        texts.remove(k);
+                    }
+                    Err(e) => {
+                        for &i in &which {
+                            out[i] = Some(Err(format!("the engine: {e:?}")));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        out.into_iter()
+            .map(|o| o.expect("every answer has a result"))
+            .collect()
+    }
 }
 
 impl Loaded {
@@ -696,16 +899,50 @@ impl LaneEvent {
 }
 
 /// A request: its conversation and the slot of its Ask.
-type RequestKey = (Pubkey, Slot);
+pub type RequestKey = (Pubkey, Slot);
 
 /// Where a waiting request is.
 #[derive(Debug, Clone)]
 enum Status {
     Queued(Conversation),
+    /// On one of this node's cards.
     Running,
+    /// With the machine of the operator `key`, until `until`.
+    Out {
+        state: Conversation,
+        key: Pubkey,
+        until: Instant,
+    },
+    /// That machine sent `answer`. No card of this node's has read it yet.
+    Sent {
+        state: Conversation,
+        answer: Answer,
+        key: Pubkey,
+    },
+    /// One of this node's cards is reading an operator's answer to it.
+    Reading,
     Ready(Answer),
     /// The engine couldn't run it: it waits to expire.
     Failed,
+}
+
+/// A waiting request.
+struct Entry {
+    status: Status,
+    /// The words of its answer sent to subscribers so far, whoever wrote them.
+    told: Vec<u32>,
+    /// Operators' keys that had it and were late or wrong: it isn't given to them again.
+    spent: Vec<Pubkey>,
+}
+
+impl Entry {
+    /// A request an operator's machine has, or has answered, is queued again for another card.
+    fn requeue(&mut self) {
+        self.status = match std::mem::replace(&mut self.status, Status::Failed) {
+            Status::Out { state, .. } | Status::Sent { state, .. } => Status::Queued(state),
+            other => other,
+        };
+    }
 }
 
 /// A request in the queue, as `getLaneQueue` shows it.
@@ -713,20 +950,35 @@ enum Status {
 pub struct QueueEntry {
     pub conversation: Pubkey,
     pub request_slot: Slot,
-    /// "queued", "running", "ready" or "failed".
+    /// "queued", "running" (on one of this node's cards), "out" (with an operator's machine),
+    /// "reading" (an operator's answer, until one of this node's cards has read it), "ready" or
+    /// "failed".
     pub status: &'static str,
     pub positions: u64,
 }
 
 struct Queue {
     /// Waiting requests by (Ask slot, conversation): the order they run and land in.
-    waiting: BTreeMap<(Slot, Pubkey), Status>,
+    waiting: BTreeMap<(Slot, Pubkey), Entry>,
     /// Each conversation's waiting request.
     by_conversation: HashMap<Pubkey, Slot>,
     traces: VecDeque<(RequestKey, Arc<Vec<TraceStep>>)>,
-    /// Threads looking for work.
+    /// This node's threads looking for requests to write.
     idle: usize,
+    /// Operators' machines waiting for requests to write.
+    callers: usize,
+    /// The node is shutting down: operators' machines get no more requests.
+    closed: bool,
     stop: bool,
+}
+
+impl Queue {
+    fn keep_trace(&mut self, request: RequestKey, trace: Vec<TraceStep>) {
+        self.traces.push_back((request, Arc::new(trace)));
+        while self.traces.len() > TRACES_KEPT {
+            self.traces.pop_front();
+        }
+    }
 }
 
 /// How many of `queued` requests a thread takes when `idle` threads, itself included, are
@@ -736,28 +988,82 @@ fn share(queued: usize, idle: usize) -> usize {
     queued.div_ceil(idle.max(1)).min(MAX_BATCH)
 }
 
+/// A request for an operator's machine to write.
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub conversation: Pubkey,
+    /// The conversation as it waits.
+    pub state: Conversation,
+    /// What is left of the machine's time for it.
+    pub within: Duration,
+}
+
+/// What became of an answer an operator's machine sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// It waits for one of this node's cards to read it.
+    Yes,
+    /// The request isn't that machine's: its time was up, the request is gone from the queue, or
+    /// the node has restarted since.
+    NotYours,
+    /// It can't be an answer to the request ([`misshapen`]), and counts as a wrong one.
+    Wrong,
+}
+
+/// An operator's answer, taken from the queue to be read again.
+struct Sent {
+    request: Request,
+    answer: Answer,
+    key: Pubkey,
+}
+
+/// What one of the lane's threads does next.
+enum Work {
+    Write(Vec<Request>),
+    Read(Vec<Sent>),
+}
+
+/// An operator's machine waiting for requests. It is counted while this lives, so that the
+/// machines waiting share what is queued.
+pub struct Caller<'a>(&'a Lane);
+
+impl Drop for Caller<'_> {
+    fn drop(&mut self) {
+        self.0.queue().callers -= 1;
+    }
+}
+
 /// The requests waiting on this chain, and the threads that run them.
 pub struct Lane {
     runner: Arc<Runner>,
     rules: Rules,
+    /// The operators whose machines write for this node, when it takes any.
+    outside: Option<Outside>,
     queue: Mutex<Queue>,
+    /// Wakes this node's threads: there is a request to write or an answer to read again.
     work: Condvar,
+    /// Wakes the operators' machines that wait for requests.
+    asked: Notify,
     events: broadcast::Sender<Arc<LaneEvent>>,
 }
 
 impl Lane {
-    pub fn new(runner: Arc<Runner>, rules: Rules) -> Arc<Lane> {
+    pub fn new(runner: Arc<Runner>, rules: Rules, outside: Option<Outside>) -> Arc<Lane> {
         Arc::new(Lane {
             runner,
             rules,
+            outside,
             queue: Mutex::new(Queue {
                 waiting: BTreeMap::new(),
                 by_conversation: HashMap::new(),
                 traces: VecDeque::new(),
                 idle: 0,
+                callers: 0,
+                closed: false,
                 stop: false,
             }),
             work: Condvar::new(),
+            asked: Notify::new(),
             events: broadcast::channel(4_096).0,
         })
     }
@@ -772,6 +1078,11 @@ impl Lane {
 
     pub fn rules(&self) -> Rules {
         self.rules
+    }
+
+    /// The operators whose machines write for this node, when it takes any (`[lane.outside]`).
+    pub fn outside(&self) -> Option<&Outside> {
+        self.outside.as_ref()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<LaneEvent>> {
@@ -797,6 +1108,12 @@ impl Lane {
         }
     }
 
+    /// Whoever can write a request that has just been queued looks for it.
+    fn wake(&self) {
+        self.work.notify_all();
+        self.asked.notify_waiters();
+    }
+
     /// What the queue knows about `conversation` now: waiting on a request (`Some`, waiting),
     /// or not (anything else). A request it no longer waits on leaves the queue.
     fn note(&self, conversation: Pubkey, now: Option<Conversation>) {
@@ -810,9 +1127,17 @@ impl Lane {
             q.by_conversation.remove(&conversation);
         }
         if let (Some(slot), Some(c)) = (waiting_on, now) {
-            q.waiting.insert((slot, conversation), Status::Queued(c));
+            q.waiting.insert(
+                (slot, conversation),
+                Entry {
+                    status: Status::Queued(c),
+                    told: Vec::new(),
+                    spent: Vec::new(),
+                },
+            );
             q.by_conversation.insert(conversation, slot);
             self.work.notify_one();
+            self.asked.notify_waiters();
         }
     }
 
@@ -877,7 +1202,7 @@ impl Lane {
         self.queue()
             .waiting
             .values()
-            .any(|s| matches!(s, Status::Ready(_)))
+            .any(|e| matches!(e.status, Status::Ready(_)))
     }
 
     /// The lane's work for the block at `slot`: requests that have waited `expiry_slots` with
@@ -887,8 +1212,8 @@ impl Lane {
         let q = self.queue();
         let mut work = LaneWork::default();
         let mut positions = 0u64;
-        for (&(request_slot, conversation), status) in &q.waiting {
-            match status {
+        for (&(request_slot, conversation), entry) in &q.waiting {
+            match &entry.status {
                 Status::Ready(a) if request_slot < slot => {
                     if positions + a.positions() <= self.rules.max_positions {
                         positions += a.positions();
@@ -909,13 +1234,17 @@ impl Lane {
 
     /// The waiting requests, in the order they run.
     pub fn entries(&self) -> Vec<QueueEntry> {
+        let asked = |c: &Conversation| c.read as u64 + c.max_new as u64;
         let q = self.queue();
         q.waiting
             .iter()
-            .map(|(&(request_slot, conversation), status)| {
-                let (status, positions) = match status {
-                    Status::Queued(c) => ("queued", c.read as u64 + c.max_new as u64),
+            .map(|(&(request_slot, conversation), entry)| {
+                let (status, positions) = match &entry.status {
+                    Status::Queued(c) => ("queued", asked(c)),
                     Status::Running => ("running", 0),
+                    Status::Out { state, .. } => ("out", asked(state)),
+                    Status::Sent { answer, .. } => ("reading", answer.positions()),
+                    Status::Reading => ("reading", 0),
                     Status::Ready(a) => ("ready", a.positions()),
                     Status::Failed => ("failed", 0),
                 };
@@ -929,7 +1258,8 @@ impl Lane {
             .collect()
     }
 
-    /// The work trace of a recent answer this node wrote.
+    /// The work trace of a recent answer: the picks of the card that wrote it here, or of the one
+    /// that read an operator's answer again.
     pub fn trace(&self, conversation: &Pubkey, request_slot: Slot) -> Option<Arc<Vec<TraceStep>>> {
         self.queue()
             .traces
@@ -942,11 +1272,263 @@ impl Lane {
     /// Stop the engine's threads (each after the batch it is running).
     pub fn stop(&self) {
         self.queue().stop = true;
-        self.work.notify_all();
+        self.wake();
     }
 
-    /// The threads that run queued requests, one for each copy of a model the node runs, each
-    /// taking its share of the oldest, up to `MAX_BATCH`.
+    /// Sends subscribers the `index`th word of the answer being written to a request, unless
+    /// they have it. A word that differs from the one sent for its place takes that place, and
+    /// the words sent after it are dropped: the machine that wrote them was wrong, and the answer
+    /// is being written again.
+    fn tell(
+        &self,
+        q: &mut Queue,
+        (conversation, request_slot): RequestKey,
+        index: u32,
+        token: u32,
+    ) {
+        let Some(entry) = q.waiting.get_mut(&(request_slot, conversation)) else {
+            return;
+        };
+        let at = index as usize;
+        match entry.told.get(at) {
+            Some(&told) if told == token => return,
+            Some(_) => entry.told.truncate(at),
+            None if at > entry.told.len() => return,
+            None => {}
+        }
+        entry.told.push(token);
+        let _ = self.events.send(Arc::new(LaneEvent::Token {
+            conversation,
+            request_slot,
+            index,
+            token,
+        }));
+    }
+
+    // ----- operators' machines -----
+
+    /// An operator's machine starts waiting for requests.
+    pub fn caller(&self) -> Caller<'_> {
+        self.queue().callers += 1;
+        Caller(self)
+    }
+
+    /// Resolves when a request joins the queue, or the queue closes to operators' machines. Take
+    /// it before looking ([`Lane::hand_out`]), so that what happens in between isn't missed.
+    pub fn asked(&self) -> Notified<'_> {
+        self.asked.notified()
+    }
+
+    /// The node is shutting down. Operators' machines get no more requests, and the calls they
+    /// hold open for some end now: a server waits for its open calls before it closes.
+    pub fn close(&self) {
+        self.queue().closed = true;
+        self.asked.notify_waiters();
+    }
+
+    /// Whether [`Lane::close`] has been called.
+    pub fn is_closed(&self) -> bool {
+        self.queue().closed
+    }
+
+    /// Requests whose machine has run out of time go back in the queue, for another card.
+    fn reclaim(&self, q: &mut Queue, now: Instant) {
+        let Some(outside) = &self.outside else {
+            return;
+        };
+        let mut back = false;
+        for (&(request_slot, conversation), entry) in q.waiting.iter_mut() {
+            let key = match &entry.status {
+                Status::Out { key, until, .. } if *until <= now => *key,
+                _ => continue,
+            };
+            warn!(
+                "lane: operator {key} is late with the {conversation} request at slot {request_slot}: \
+                 it goes to another card"
+            );
+            outside.late(&key);
+            entry.spent.push(key);
+            entry.requeue();
+            back = true;
+        }
+        if back {
+            self.wake();
+        }
+    }
+
+    /// The requests a key still holds go back in the queue: it has had its last chance.
+    fn take_back(&self, q: &mut Queue, key: &Pubkey) {
+        for entry in q.waiting.values_mut() {
+            if matches!(&entry.status, Status::Out { key: k, .. } if k == key) {
+                entry.spent.push(*key);
+                entry.requeue();
+            }
+        }
+    }
+
+    /// What the machine of the operator `key` gets when it has room for `room` more requests and
+    /// holds `models`: its share of the oldest queued for those models. Each is its own until the
+    /// time it comes with is up.
+    ///
+    /// With `holding`, the requests it says it is writing, those it was given before that aren't
+    /// among them come first: they were lost on the way to it. One it has no room for goes back
+    /// in the queue for another card, and isn't counted against the key. That is also how a
+    /// machine that leaves gives back what it had: no room, and nothing held.
+    pub fn hand_out(
+        &self,
+        key: &Pubkey,
+        models: &[Pubkey],
+        room: usize,
+        holding: Option<&[RequestKey]>,
+    ) -> Vec<Job> {
+        let Some(outside) = &self.outside else {
+            return Vec::new();
+        };
+        let now = Instant::now();
+        let mut q = self.queue();
+        // Looked at with the queue held, as it is when a key's last chance goes: a machine that
+        // was waiting for work when that happened gets none.
+        if q.closed || outside.is_out(key) {
+            return Vec::new();
+        }
+        self.reclaim(&mut q, now);
+        let mut jobs = Vec::new();
+        let (mut held, mut back) = (0, false);
+        for (&(request_slot, conversation), entry) in q.waiting.iter_mut() {
+            let Status::Out {
+                state,
+                key: k,
+                until,
+            } = &entry.status
+            else {
+                continue;
+            };
+            if k != key {
+                continue;
+            }
+            if holding.is_none_or(|h| h.contains(&(conversation, request_slot))) {
+                held += 1;
+            } else if jobs.len() < room {
+                held += 1;
+                jobs.push(Job {
+                    conversation,
+                    state: state.clone(),
+                    within: until.saturating_duration_since(now),
+                });
+            } else {
+                entry.requeue();
+                back = true;
+            }
+        }
+        if back {
+            self.wake();
+        }
+        let open = |entry: &Entry| {
+            matches!(&entry.status, Status::Queued(c) if models.contains(&c.model))
+                && !entry.spent.contains(key)
+        };
+        let queued = q.waiting.values().filter(|e| open(e)).count();
+        let take = share(queued, q.callers)
+            .min(room - jobs.len())
+            .min(MAX_HELD.saturating_sub(held));
+        for (&(_, conversation), entry) in q.waiting.iter_mut().filter(|(_, e)| open(e)).take(take)
+        {
+            let Status::Queued(state) = std::mem::replace(&mut entry.status, Status::Failed) else {
+                unreachable!()
+            };
+            let within = outside.time_for(&state);
+            jobs.push(Job {
+                conversation,
+                state: state.clone(),
+                within,
+            });
+            entry.status = Status::Out {
+                state,
+                key: *key,
+                until: now + within,
+            };
+        }
+        if take > 0 {
+            // This node's idle threads wait no longer than the new requests' time.
+            self.work.notify_all();
+        }
+        jobs
+    }
+
+    /// Words the machine of the operator `key` has written of a request it holds, from the
+    /// `from`th of the answer on: subscribers get them as not on chain. `false` when the request
+    /// isn't that machine's.
+    pub fn hear(
+        &self,
+        key: &Pubkey,
+        (conversation, request_slot): RequestKey,
+        from: u32,
+        tokens: &[u32],
+    ) -> bool {
+        let mut q = self.queue();
+        let Some(entry) = q.waiting.get(&(request_slot, conversation)) else {
+            return false;
+        };
+        let room = match &entry.status {
+            Status::Out { state, key: k, .. } if k == key => {
+                (state.capacity as usize).saturating_sub(state.tokens.len())
+            }
+            _ => return false,
+        };
+        for (index, &token) in (from as usize..room).zip(tokens) {
+            self.tell(&mut q, (conversation, request_slot), index as u32, token);
+        }
+        true
+    }
+
+    /// An answer from the machine of the operator `key`. One that is its to give waits for a card
+    /// of this node's to read it again, and isn't used before.
+    pub fn take_answer(&self, key: &Pubkey, answer: Answer) -> Taken {
+        let Some(outside) = &self.outside else {
+            return Taken::NotYours;
+        };
+        let mut q = self.queue();
+        self.reclaim(&mut q, Instant::now());
+        let Some(entry) = q
+            .waiting
+            .get_mut(&(answer.request_slot, answer.conversation))
+        else {
+            return Taken::NotYours;
+        };
+        let state = match std::mem::replace(&mut entry.status, Status::Failed) {
+            Status::Out { state, key: k, .. } if k == *key => state,
+            other => {
+                entry.status = other;
+                return Taken::NotYours;
+            }
+        };
+        if let Some(why) = misshapen(&state, &answer) {
+            warn!(
+                "lane: operator {key} sent what can't be an answer to the {} request at slot {}: {why}",
+                answer.conversation, answer.request_slot
+            );
+            entry.spent.push(*key);
+            entry.status = Status::Queued(state);
+            if outside.wrong(key) {
+                self.take_back(&mut q, key);
+            }
+            self.wake();
+            return Taken::Wrong;
+        }
+        entry.status = Status::Sent {
+            state,
+            answer,
+            key: *key,
+        };
+        self.work.notify_one();
+        Taken::Yes
+    }
+
+    // ----- this node's cards -----
+
+    /// The threads that work the queue, one for each copy of a model the node runs. Each reads
+    /// again the answers operators' machines have sent, or takes its share of the oldest requests
+    /// to write, up to `MAX_BATCH` at a time.
     pub fn spawn(self: &Arc<Self>) -> Vec<JoinHandle<()>> {
         (0..self.runner.copies())
             .map(|i| {
@@ -954,73 +1536,131 @@ impl Lane {
                 std::thread::Builder::new()
                     .name(format!("lane-{i}"))
                     .spawn(move || {
-                        while let Some(batch) = lane.next_batch() {
-                            lane.run_batch(batch);
+                        while let Some(work) = lane.next_work() {
+                            match work {
+                                Work::Write(batch) => lane.run_batch(batch),
+                                Work::Read(sent) => lane.read_batch(sent),
+                            }
                         }
+                        lane.keep_standing();
                     })
                     .expect("spawn a lane thread")
             })
             .collect()
     }
 
-    /// Waits for requests and takes a share of them. `None` once the lane is stopped.
-    fn next_batch(&self) -> Option<Vec<Request>> {
+    /// What the operators' keys have done goes to disk from here, never from the block loop.
+    fn keep_standing(&self) {
+        if let Some(outside) = &self.outside {
+            outside.save();
+        }
+    }
+
+    /// Waits for work and takes some. `None` once the lane is stopped.
+    fn next_work(&self) -> Option<Work> {
+        // Whether this node's cards write, or only read what operators' machines wrote.
+        let writes = self.outside.as_ref().is_none_or(|o| o.writes_here());
         let mut q = self.queue();
-        q.idle += 1;
-        let queued = loop {
+        loop {
             if q.stop {
-                q.idle -= 1;
                 return None;
+            }
+            let now = Instant::now();
+            self.reclaim(&mut q, now);
+            // An answer to read comes first: it is nearer to a block than anything not written.
+            let mut sent = Vec::new();
+            for (&(_, conversation), entry) in q.waiting.iter_mut() {
+                if sent.len() == MAX_BATCH {
+                    break;
+                }
+                if matches!(entry.status, Status::Sent { .. }) {
+                    let Status::Sent { state, answer, key } =
+                        std::mem::replace(&mut entry.status, Status::Reading)
+                    else {
+                        unreachable!()
+                    };
+                    sent.push(Sent {
+                        request: Request {
+                            conversation,
+                            state,
+                        },
+                        answer,
+                        key,
+                    });
+                }
+            }
+            if !sent.is_empty() {
+                return Some(Work::Read(sent));
             }
             let queued = q
                 .waiting
                 .values()
-                .filter(|s| matches!(s, Status::Queued(_)))
+                .filter(|e| matches!(e.status, Status::Queued(_)))
                 .count();
-            if queued > 0 {
-                break queued;
+            if writes && queued > 0 {
+                let take = share(queued, q.idle + 1);
+                let mut batch = Vec::with_capacity(take);
+                for (&(_, conversation), entry) in q.waiting.iter_mut() {
+                    if batch.len() == take {
+                        break;
+                    }
+                    if matches!(entry.status, Status::Queued(_)) {
+                        let Status::Queued(state) =
+                            std::mem::replace(&mut entry.status, Status::Running)
+                        else {
+                            unreachable!()
+                        };
+                        batch.push(Request {
+                            conversation,
+                            state,
+                        });
+                    }
+                }
+                if queued > take {
+                    self.work.notify_one();
+                }
+                return Some(Work::Write(batch));
             }
-            q = self.work.wait(q).unwrap_or_else(|e| e.into_inner());
-        };
-        let take = share(queued, q.idle);
-        q.idle -= 1;
-        let mut batch = Vec::with_capacity(take);
-        for (&(_, conversation), status) in q.waiting.iter_mut() {
-            if batch.len() == take {
-                break;
+            // Nothing to do: what the keys have done is put on disk while the queue is free.
+            drop(q);
+            self.keep_standing();
+            q = self.queue();
+            if q.stop {
+                return None;
             }
-            if matches!(status, Status::Queued(_)) {
-                let Status::Queued(c) = std::mem::replace(status, Status::Running) else {
-                    unreachable!()
-                };
-                batch.push(Request {
-                    conversation,
-                    state: c,
-                });
-            }
+            // Until there is work, or a machine's time for a request is up.
+            let next = q
+                .waiting
+                .values()
+                .filter_map(|e| match &e.status {
+                    Status::Out { until, .. } => Some(*until),
+                    _ => None,
+                })
+                .min();
+            q.idle += usize::from(writes);
+            q = match next {
+                Some(until) => {
+                    let wait = until.saturating_duration_since(Instant::now());
+                    self.work
+                        .wait_timeout(q, wait)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0
+                }
+                None => self.work.wait(q).unwrap_or_else(|e| e.into_inner()),
+            };
+            q.idle -= usize::from(writes);
         }
-        if queued > take {
-            self.work.notify_one();
-        }
-        Some(batch)
     }
 
     fn run_batch(&self, batch: Vec<Request>) {
         let started = Instant::now();
-        let events = &self.events;
         let mut counts = vec![0u32; batch.len()];
-        let keys: Vec<(Pubkey, Slot)> = batch
+        let keys: Vec<RequestKey> = batch
             .iter()
             .map(|r| (r.conversation, r.state.request_slot))
             .collect();
         let results = self.runner.run_batch(&batch, |i, token| {
-            let (conversation, request_slot) = keys[i];
-            let _ = events.send(Arc::new(LaneEvent::Token {
-                conversation,
-                request_slot,
-                index: counts[i],
-                token,
-            }));
+            self.tell(&mut self.queue(), keys[i], counts[i], token);
             counts[i] += 1;
         });
         let written: u32 = counts.iter().sum();
@@ -1031,31 +1671,97 @@ impl Lane {
         );
         let mut q = self.queue();
         for (r, result) in batch.iter().zip(results) {
-            let key = (r.state.request_slot, r.conversation);
-            let Some(status) = q.waiting.get_mut(&key) else {
+            let request = (r.conversation, r.state.request_slot);
+            let Some(entry) = q.waiting.get_mut(&(request.1, request.0)) else {
                 continue;
             };
-            if !matches!(status, Status::Running) {
+            if !matches!(entry.status, Status::Running) {
                 continue;
             }
             match result {
                 Ok(w) => {
-                    *status = Status::Ready(w.answer);
-                    q.traces
-                        .push_back(((r.conversation, r.state.request_slot), Arc::new(w.trace)));
-                    while q.traces.len() > TRACES_KEPT {
-                        q.traces.pop_front();
-                    }
+                    entry.status = Status::Ready(w.answer);
+                    q.keep_trace(request, w.trace);
                 }
                 Err(e) => {
                     warn!(
                         "lane: can't run the {} request at slot {}: {e}",
                         r.conversation, r.state.request_slot
                     );
-                    *status = Status::Failed;
+                    entry.status = Status::Failed;
                 }
             }
         }
+    }
+
+    /// Reads operators' answers again. One that is the model's is ready for a block. One that
+    /// isn't counts against its key, and its request goes back in the queue for another card.
+    fn read_batch(&self, sent: Vec<Sent>) {
+        let outside = self
+            .outside
+            .as_ref()
+            .expect("answers come only to a node that takes them");
+        let started = Instant::now();
+        let pairs: Vec<(&Request, &Answer)> =
+            sent.iter().map(|s| (&s.request, &s.answer)).collect();
+        let found = self.runner.read_again(&pairs);
+        info!(
+            "lane: {} answers from operators' machines read again in {:.1?}",
+            sent.len(),
+            started.elapsed()
+        );
+        let mut back = false;
+        let mut q = self.queue();
+        for (s, found) in sent.into_iter().zip(found) {
+            let request = (s.request.conversation, s.request.state.request_slot);
+            // Right or wrong, it is the key's answer, whatever has become of the request since.
+            match &found {
+                Ok(Reading { differs: None, .. }) => outside.right(&s.key),
+                Ok(Reading {
+                    differs: Some(how), ..
+                }) => {
+                    warn!(
+                        "lane: operator {} sent a wrong answer to the {} request at slot {}: {how}",
+                        s.key, request.0, request.1
+                    );
+                    if outside.wrong(&s.key) {
+                        self.take_back(&mut q, &s.key);
+                    }
+                    back = true;
+                }
+                Err(e) => warn!(
+                    "lane: can't read the answer to the {} request at slot {} again: {e}",
+                    request.0, request.1
+                ),
+            }
+            let Some(entry) = q.waiting.get_mut(&(request.1, request.0)) else {
+                continue;
+            };
+            if !matches!(entry.status, Status::Reading) {
+                continue;
+            }
+            match found {
+                Ok(Reading {
+                    differs: None,
+                    trace,
+                }) => {
+                    entry.status = Status::Ready(s.answer);
+                    q.keep_trace(request, trace);
+                }
+                Ok(_) => {
+                    entry.spent.push(s.key);
+                    entry.status = Status::Queued(s.request.state);
+                }
+                // Whatever an answer can do to be unreadable, `misshapen` refused when it came.
+                // This is the request, or this node's cards: writing it here would fail as well.
+                Err(_) => entry.status = Status::Failed,
+            }
+        }
+        drop(q);
+        if back {
+            self.wake();
+        }
+        self.keep_standing();
     }
 }
 

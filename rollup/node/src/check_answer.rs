@@ -17,15 +17,15 @@ use {
         config::SettlementConfig,
         follow::{safe_genesis_path, their_genesis, SolanaOptions, Source},
         genesis::{sync_dir, MODELS_DIR},
-        lane::{fingerprint_start, fingerprint_step},
+        lane::{answer_text, fingerprint_start, fingerprint_step},
         proof::{linked, AnswerProof, BlockHeader, NotTheModel, Recorded},
         rpc::MAX_HEADERS,
         settlement::{Posted, RollupState, Settlement},
     },
     anyhow::{anyhow, Context},
-    neuron_llm_core::layout::{Model, DONE_EOS, DONE_FULL, DONE_LIMIT},
-    neuron_llm_engine::{reread_by_layer, Claim, EngineError, Next, Options, Text, Wrong},
-    neuron_sequencer::lane::{Answer, Conversation, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
+    neuron_llm_core::layout::{Model, DONE_EOS, DONE_FULL},
+    neuron_llm_engine::{reread_by_layer, EngineError, Next, Options, Wrong},
+    neuron_sequencer::lane::{Answer, Conversation},
     serde_json::json,
     solana_clock::Slot,
     solana_hash::Hash,
@@ -446,32 +446,8 @@ fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Comp
     let model = Model::parse_final(blob)
         .map_err(|e| anyhow!("the file isn't a model this neuron-node can run: {e:?}"))?;
     let from = question.tokens.len();
-    let text = Text {
-        tokens: question
-            .tokens
-            .iter()
-            .chain(&answer.tokens)
-            .copied()
-            .collect(),
-        max_seq: question.capacity as usize,
-        temp_q16: question.temp_q16,
-        min_p_q16: question.min_p_q16,
-        repeat_q16: question.repeat_q16,
-        repeat_window: question.repeat_window as usize,
-        claims: vec![Claim {
-            from,
-            len: answer.tokens.len(),
-            max_new: question.max_new as usize,
-            ended: match answer.ended {
-                ENDED_TURN => DONE_EOS,
-                ENDED_FULL => DONE_FULL,
-                ENDED_LIMIT => DONE_LIMIT,
-                other => return Err(doesnt_hold(format!("an answer can't end {other}"))),
-            },
-            rng: question.rng,
-            rng_after: answer.rng,
-        }],
-    };
+    let text = answer_text(question, answer)
+        .ok_or_else(|| doesnt_hold(format!("an answer can't end {}", answer.ended)))?;
     let mut fingerprint = fingerprint_start(&answer.conversation, answer.request_slot);
     let found = reread_by_layer(
         &model,

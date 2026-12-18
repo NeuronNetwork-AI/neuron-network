@@ -1,0 +1,55 @@
+// Answers written on operators' machines, through the driver (terminal.cjs with --lane and
+// LANE_OPERATORS; deploy/terminal/README.md, "Answers written on other machines").
+//
+// The driver's node can give requests on the model lane to other machines, which write the answers
+// on their own cards with `neuron-node write` and send them back (docs/outside-cards.md). Such a
+// machine reaches the node through the driver:
+//
+//   - LANE_OPERATORS lists the keys that get work (operatorKeys), and the node is started with
+//     them (chain.cjs). The node does the checking: it reads a call only from a listed key, takes
+//     it only when that key signed it, and reads every answer again itself before a block holds
+//     it (rollup/node/src/outside.rs).
+//   - The machine's calls, the three routes under /sync/work, are passed on as they are
+//     (passWork). Anybody can send one, so none is longer than the node would read.
+//
+// What the machine downloads first, the chain's genesis files and its models, it gets from /sync
+// as an operator's node does, and the list of models from /rpc.
+"use strict";
+
+const { PublicKey } = require("@solana/web3.js");
+const { pass, refuse } = require("./pass.cjs");
+
+const WORK = /^\/sync\/work\/(take|words|answers)$/;
+// The most the node reads of each call (outside.rs, MAX_TAKE_BYTES and MAX_WORK_BYTES).
+const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024 };
+
+/** The keys LANE_OPERATORS lists: addresses, as `neuron-node write` prints its own, with commas or
+ *  spaces between them. */
+function operatorKeys(text) {
+  const keys = new Set();
+  for (const word of String(text || "").split(/[\s,]+/).filter(Boolean)) {
+    try {
+      keys.add(new PublicKey(word).toBase58());
+    } catch {
+      throw new Error(`LANE_OPERATORS lists operators' keys, and ${JSON.stringify(word)} isn't a key`);
+    }
+  }
+  return [...keys];
+}
+
+/** Passes a call to one of the routes under /sync/work on to the node at `nodeUrl` as it is, and
+ *  the node's answer back. The node holds a call for work open until there is some, 20 seconds at
+ *  most. */
+function passWork(req, res, nodeUrl) {
+  const [url] = (req.url || "").split("?");
+  const route = WORK.exec(url);
+  if (!route || req.method !== "POST") return refuse(req, res, 404, "none", "There is no such call.");
+  const max = CALL_MAX[route[1]];
+  const length = Number(req.headers["content-length"] ?? NaN);
+  if (!(length >= 1 && length <= max)) return refuse(req, res, 413, "size", `A call is 1 to ${max} bytes, and says how long it is.`);
+  const headers = { "Content-Length": length };
+  for (const h of ["x-neuron-key", "x-neuron-signature"]) if (req.headers[h]) headers[h] = req.headers[h];
+  pass(req, res, new URL(url, nodeUrl), headers);
+}
+
+module.exports = { operatorKeys, passWork, WORK };

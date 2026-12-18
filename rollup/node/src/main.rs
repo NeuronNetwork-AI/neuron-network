@@ -21,6 +21,7 @@ use {
         snapshot::{self, Snapshot},
         store, upload,
         util::{read_keypair, Redactor},
+        write::{Pace, WriteOptions, Writer},
         Mismatch, Node, NodeOptions,
     },
     neuron_sequencer::{
@@ -67,6 +68,10 @@ enum Command {
     /// Follow another node: get its blocks, re-execute every one here, and stop at the first
     /// whose result differs from what that node recorded. Makes no blocks of its own.
     Follow(FollowArgs),
+    /// Write answers for a node's model lane on this machine's cards. The node gives it requests
+    /// when it asks, reads every answer again on its own cards before a block holds it, and has
+    /// to list this machine's key first (`[lane.outside] keys`). Needs no copy of the chain.
+    Write(WriteArgs),
     /// Re-execute every block from genesis with the recorded timestamps and check
     /// each blockhash and state root. Exits non-zero on the first mismatch.
     Replay {
@@ -271,6 +276,29 @@ struct FollowArgs {
 }
 
 #[derive(Args)]
+struct WriteArgs {
+    /// The node to write for: its RPC address, or a site that passes /sync and /rpc on to it.
+    #[arg(long = "for", value_name = "URL")]
+    node: String,
+    /// Where the chain's genesis files, its models and this machine's key are kept. A following
+    /// node's data dir has them already.
+    #[arg(long)]
+    data_dir: PathBuf,
+    /// The operator's keypair, which signs everything this machine sends. Default:
+    /// operator-key.json in the data dir, made on the first start.
+    #[arg(long)]
+    key: Option<PathBuf>,
+    /// Where it writes: `all` graphics cards, a list such as `0,2` (`neuron-llm cards` shows
+    /// them), or `processor`. Default: `all` in a neuron-node built with --features gpu, and
+    /// `processor` in one built without.
+    #[arg(long, value_name = "LIST")]
+    cards: Option<String>,
+    /// The most a new data dir may download, and the largest model fetched later.
+    #[arg(long, default_value_t = 8192)]
+    max_download_mb: u64,
+}
+
+#[derive(Args)]
 struct CheckAnswerArgs {
     /// Any node of the chain, or a site that passes /rpc and /sync on to one. It isn't believed:
     /// everything it gives is checked.
@@ -329,6 +357,7 @@ fn main() {
         None => run(cli.run),
         Some(Command::Run(args)) => run(args),
         Some(Command::Follow(args)) => follow(args),
+        Some(Command::Write(args)) => write(args),
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
         Some(Command::CheckAnswer(args)) => std::process::exit(check_answer(args)),
         Some(Command::Info(args)) => print_info(args),
@@ -580,6 +609,50 @@ fn follow(args: FollowArgs) -> Result<()> {
             }
         }
     }
+}
+
+fn write(args: WriteArgs) -> Result<()> {
+    let options = WriteOptions {
+        from: args.node.trim_end_matches('/').to_string(),
+        token: std::env::var("NEURON_FOLLOW_TOKEN")
+            .ok()
+            .filter(|t| !t.is_empty()),
+        data_dir: args.data_dir,
+        key: args.key,
+        max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+        lane: LaneConfig {
+            cards: Some(args.cards.unwrap_or_else(|| {
+                if cfg!(feature = "gpu") {
+                    "all".into()
+                } else {
+                    "processor".into()
+                }
+            })),
+            ..LaneConfig::default()
+        },
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let (pace, paced) = tokio::sync::watch::channel(Pace::Write);
+    // The first signal finishes what is in hand, and a second one leaves at once.
+    runtime.spawn(async move {
+        shutdown_signal().await;
+        let _ = pace.send(Pace::Finish);
+        shutdown_signal().await;
+        let _ = pace.send(Pace::Stop);
+    });
+    let ended = runtime.block_on(async {
+        let mut stopped = paced.clone();
+        let writer = tokio::select! {
+            opened = Writer::open(&options) => opened?,
+            _ = stopped.wait_for(|p| *p != Pace::Write) => return Ok(()),
+        };
+        writer.run(paced).await
+    });
+    // A card's thread still writing isn't waited for: the node gives its requests to another.
+    runtime.shutdown_background();
+    ended
 }
 
 /// Open the copy and follow until it is asked to stop, can't go on, or has a rule change to take
