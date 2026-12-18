@@ -189,6 +189,12 @@ class StorySession {
    * and starts it with `prompt` (token ids, BOS first); the model then writes up to `maxNew`
    * tokens. `llm` is a chain.cjs Llm (payer, connection, transaction building). `cosigners`
    * (Keypairs) sign the transaction that carries the prompt as well: see `append`.
+   *
+   * The accounts are too big to make in one transaction, so they exist for a few seconds
+   * before the session starts. The session's own key signs that first start, and the program
+   * starts a session in a new account for nobody else. (The copy of the program on Solana's
+   * main network is final and doesn't ask for that signature: there, make a session with
+   * `Llm.createSession`, which takes one transaction.)
    */
   static async create(llm, model, { prompt, maxNew, sampling, cosigners = [] }) {
     const info = model.info;
@@ -211,7 +217,7 @@ class StorySession {
       }
       await llm.sendAll([() => [ixs, [kp]]], "create cache parts", { resendMs: 60_000 });
     }
-    await s.restart({ prompt, maxNew, sampling, cosigners });
+    await s.start({ prompt, maxNew, sampling, cosigners }, kp);
     return s;
   }
 
@@ -220,7 +226,13 @@ class StorySession {
    * StartSessionWith on accounts it already has. Only the session's authority (the payer) can.
    * The cache parts are reused; nothing from before is kept. Returns the transaction.
    */
-  async restart({ prompt, maxNew, sampling, cosigners = [] }) {
+  async restart(turn) {
+    return this.start(turn);
+  }
+
+  /** StartSessionWith. `first` is the session's own keypair, on the start that claims its
+   *  new account; a restart needs only the authority. */
+  async start({ prompt, maxNew, sampling, cosigners = [] }, first = null) {
     const { llm, model } = this;
     const info = model.info;
     const temp = Math.round((sampling.temp ?? 1) * 65536);
@@ -228,8 +240,8 @@ class StorySession {
     // The repetition penalty (1.0 or less: none) and how many recent positions it covers.
     const repeat = sampling.repeat > 1 ? Math.round(sampling.repeat * 65536) : 0;
     const body = Buffer.concat([u16(info.max_seq), u16(info.part_layers), u16(maxNew), u32(temp), u32(minP), u64(sampling.seed ?? 1), u32(repeat), u16(sampling.repeatWindow ?? 64), ...prompt.map((t) => tokenBuf(info, t))]);
-    const keys = [...this.ownKeys(), ...this.kv.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
-    const [sig] = await llm.sendAll([() => [[llm.ix(9, body, keys)], cosigners]], "start session", { resendMs: 60_000 });
+    const keys = [...this.ownKeys(Boolean(first)), ...this.kv.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
+    const [sig] = await llm.sendAll([() => [[llm.ix(9, body, keys)], first ? [first, ...cosigners] : cosigners]], "start session", { resendMs: 60_000 });
     this.lastTx = sig;
     return sig;
   }
@@ -249,9 +261,9 @@ class StorySession {
     this.nonce = Math.floor(Math.random() * 1e9);
   }
 
-  ownKeys() {
+  ownKeys(sessionSigns = false) {
     return [
-      { pubkey: this.session, isSigner: false, isWritable: true },
+      { pubkey: this.session, isSigner: sessionSigns, isWritable: true },
       { pubkey: this.model.address, isSigner: false, isWritable: false },
       { pubkey: this.llm.payer.publicKey, isSigner: true, isWritable: false },
     ];

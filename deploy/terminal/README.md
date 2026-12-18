@@ -40,6 +40,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 Railway builds the node and the model tool from source. It doesn't have the Solana SBF toolchain, so the LLM program's rollup build is checked in here.
 
 - `neuron_llm_rollup.so` sha256: `28cab0b04e4d871aaab98bf585a9434a673c42cf34cd503843c31fbf9167f59e` (story sessions: Append, Rewind, cache parts, the repetition penalty; `sol_infer_layer_i8`; Steps that bring only the parts they read).
+- This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it hasn't been refreshed.
 - To refresh it after changing `rollup/programs/neuron_llm` or `llm/core`:
 
 ```bash

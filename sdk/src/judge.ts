@@ -3,8 +3,8 @@
  *
  * The allowance program starts the judge's session and reads its answer. A client does
  * three things around that: makes the empty session account in the same transaction as
- * `askJudge`, sends the steps that run the model (anyone can), and reads the session to
- * see when the answer is in so `settleJudged` can be sent.
+ * `askJudge` (the session's key signs it), sends the steps that run the model (anyone
+ * can), and reads the session to see when the answer is in so `settleJudged` can be sent.
  */
 import {
   ComputeBudgetProgram,
@@ -122,8 +122,10 @@ export function judgeSessionSpace(cfg: JudgeConfig, words: number): number {
 }
 
 /**
- * Makes the empty session account. It must go in the same transaction as `askJudge`,
- * before it: an empty session left on chain could be started by anyone.
+ * Makes the empty session account. It goes in the same transaction as `askJudge`, before
+ * it, and the session's key signs that transaction. `askJudge` takes a new session only
+ * with its signature. The model program on Solana's main network is from before it asked
+ * for one, and there an empty session left on chain could be started by anyone.
  */
 export function createJudgeSessionIx(
   payer: PublicKey,

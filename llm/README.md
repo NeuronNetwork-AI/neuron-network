@@ -287,6 +287,14 @@ compiler's internal names, and with them the code's layout). The deployed file w
 the main checkout on 2026-12-09. A build in a fixed folder, such as `solana-verify`'s Docker
 image, would make the next upgrade one anyone can repeat.
 
+That file is also older than one rule in the source. Today a new account becomes a model, a
+part or a session only in an instruction it signs itself, so nobody else can claim an account
+between the transaction that makes it and the one that first uses it, then close it and keep
+its deposit. The file on devnet and mainnet takes an empty account from whoever names it
+first. `chain.cjs` makes and claims each account in one transaction, which leaves no gap on
+either build. A session with its cache in parts (`story.cjs`) takes several transactions to
+make, so it needs a build with the rule, or a chain that takes transactions from nobody else.
+
 ### Check a story
 
 ```bash

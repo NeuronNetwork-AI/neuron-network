@@ -595,9 +595,10 @@ class Llm {
     return builders.map((_, i) => sigs.get(i));
   }
 
-  modelKeys(model) {
+  /** A model's account and its authority. `claim`: for InitModel, which a new account signs. */
+  modelKeys(model, claim = false) {
     return [
-      { pubkey: model, isSigner: false, isWritable: true },
+      { pubkey: model, isSigner: claim, isWritable: true },
       { pubkey: this.payer.publicKey, isSigner: true, isWritable: false },
     ];
   }
@@ -637,8 +638,9 @@ class Llm {
       const space = MODEL_HEADER + blob.length;
       lamports = await this.connection.getMinimumBalanceForRentExemption(space);
       const create = SystemProgram.createAccount({ fromPubkey: this.payer.publicKey, newAccountPubkey: model, lamports, space, programId: this.program });
-      // Not idempotent (a second create fails), so send once and confirm.
-      await this.sendAll([() => [[create, this.ix(0, u32(blob.length), this.modelKeys(model))], [kp]]], "create model", { resendMs: 60_000 });
+      // Made and claimed in one transaction, which the new account signs. Not idempotent (a
+      // second create fails), so send once and confirm.
+      await this.sendAll([() => [[create, this.ix(0, u32(blob.length), this.modelKeys(model, true))], [kp]]], "create model", { resendMs: 60_000 });
       if (onCreated) onCreated(model);
     }
     const keys = this.modelKeys(model);
@@ -715,9 +717,10 @@ class Llm {
     const creates = [modelKp, ...partKps].map((kp, i) =>
       SystemProgram.createAccount({ fromPubkey: this.payer.publicKey, newAccountPubkey: kp.publicKey, lamports: rents[i], space: spaces[i], programId: this.program })
     );
-    const initKeys = [...this.modelKeys(model), ...partKeys.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
+    const initKeys = [...this.modelKeys(model, true), ...partKeys.map((pubkey) => ({ pubkey, isSigner: true, isWritable: true }))];
     const init = this.ix(0, Buffer.concat([u32(blob.length), Buffer.from([n])]), initKeys);
-    // Not idempotent (a second create fails), so send once and confirm.
+    // Made and claimed in one transaction, which every new account signs. Not idempotent (a
+    // second create fails), so send once and confirm.
     await this.sendAll([() => [[...creates, init], [modelKp, ...partKps]]], "create model", { resendMs: 60_000 });
     if (onCreated) onCreated(model, partKeys);
 
@@ -761,21 +764,23 @@ class Llm {
     return Buffer.concat([u16(maxSeq), u32(temp), u32(minP), u64(sampling.seed ?? 1), ...prompt.map(u16)]);
   }
 
-  startKeys(session, model) {
+  /** A session, its model and its authority. `claim`: a new session's account signs its start. */
+  startKeys(session, model, claim = false) {
     return [
-      { pubkey: session, isSigner: false, isWritable: true },
+      { pubkey: session, isSigner: claim, isWritable: true },
       { pubkey: model, isSigner: false, isWritable: false },
       { pubkey: this.payer.publicKey, isSigner: true, isWritable: false },
     ];
   }
 
-  /** Creates a session account and starts it with `prompt` (token ids, BOS first). */
+  /** Creates a session account and starts it with `prompt` (token ids, BOS first), in one
+   *  transaction: nobody else gets to start a session in the new account first. */
   async createSession(model, maxSeq, sessionLen, prompt, sampling) {
     const session = Keypair.generate();
     const space = SESSION_PREFIX + sessionLen;
     const lamports = await this.connection.getMinimumBalanceForRentExemption(space);
     const create = SystemProgram.createAccount({ fromPubkey: this.payer.publicKey, newAccountPubkey: session.publicKey, lamports, space, programId: this.program });
-    await this.sendAll([() => [[create, this.ix(3, this.startBody(maxSeq, prompt, sampling), this.startKeys(session.publicKey, model))], [session]]], "start session", { resendMs: 60_000 });
+    await this.sendAll([() => [[create, this.ix(3, this.startBody(maxSeq, prompt, sampling), this.startKeys(session.publicKey, model, true))], [session]]], "start session", { resendMs: 60_000 });
     return { session: session.publicKey, lamports };
   }
 
