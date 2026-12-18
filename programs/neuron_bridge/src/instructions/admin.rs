@@ -18,7 +18,10 @@ pub struct BridgeAdmin<'info> {
 pub fn set_paused_handler(ctx: Context<BridgeAdmin>, paused: bool) -> Result<()> {
     let bridge = &mut ctx.accounts.bridge;
     bridge.paused = paused;
-    emit!(PauseChanged { bridge: bridge.key(), paused });
+    emit!(PauseChanged {
+        bridge: bridge.key(),
+        paused
+    });
     Ok(())
 }
 
@@ -26,7 +29,10 @@ pub fn set_paused_handler(ctx: Context<BridgeAdmin>, paused: bool) -> Result<()>
 pub fn propose_admin_handler(ctx: Context<BridgeAdmin>, new_admin: Pubkey) -> Result<()> {
     let bridge = &mut ctx.accounts.bridge;
     bridge.pending_admin = new_admin;
-    emit!(AdminProposed { bridge: bridge.key(), proposed_admin: new_admin });
+    emit!(AdminProposed {
+        bridge: bridge.key(),
+        proposed_admin: new_admin
+    });
     Ok(())
 }
 
@@ -47,7 +53,11 @@ pub fn accept_admin_handler(ctx: Context<AcceptAdmin>) -> Result<()> {
     let old_admin = bridge.admin;
     bridge.admin = ctx.accounts.new_admin.key();
     bridge.pending_admin = Pubkey::default();
-    emit!(AdminChanged { bridge: bridge.key(), old_admin, new_admin: bridge.admin });
+    emit!(AdminChanged {
+        bridge: bridge.key(),
+        old_admin,
+        new_admin: bridge.admin
+    });
     Ok(())
 }
 
@@ -66,6 +76,9 @@ pub struct SetDepositCap<'info> {
 pub fn set_deposit_cap_handler(ctx: Context<SetDepositCap>, deposit_cap: u64) -> Result<()> {
     let asset = &mut ctx.accounts.asset;
     asset.deposit_cap = deposit_cap;
-    emit!(DepositCapChanged { asset: asset.key(), deposit_cap });
+    emit!(DepositCapChanged {
+        asset: asset.key(),
+        deposit_cap
+    });
     Ok(())
 }

@@ -15,7 +15,9 @@
 //! can work out the answer's fingerprint and compare that too.
 
 use crate::{
-    engine::{choose, classifier, embed, has_layers, logits, recent_tokens, top, LayerW, Row, Work},
+    engine::{
+        choose, classifier, embed, has_layers, logits, recent_tokens, top, LayerW, Row, Work,
+    },
     Engine, EngineError, Options, Pick,
 };
 use neuron_llm_core::{
@@ -71,7 +73,11 @@ pub enum Next {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wrong {
     /// The first place where they part, counted in words from the start of the answer.
-    At { word: usize, claimed: Next, model: Next },
+    At {
+        word: usize,
+        claimed: Next,
+        model: Next,
+    },
     /// The same words, and the generator left in another state.
     Rng { claimed: u64, model: u64 },
 }
@@ -114,10 +120,17 @@ struct Plan {
 
 impl Plan {
     fn new(cfg: &Config, texts: &[Text]) -> Result<Plan, EngineError> {
-        let mut plan = Plan { rows: vec![], places: vec![], read: vec![] };
+        let mut plan = Plan {
+            rows: vec![],
+            places: vec![],
+            read: vec![],
+        };
         for (i, t) in texts.iter().enumerate() {
             let n = t.tokens.len();
-            let fits = n <= t.max_seq && t.max_seq <= cfg.seq_len && t.repeat_window <= MAX_REPEAT_WINDOW && t.min_p_q16 <= 1 << 16;
+            let fits = n <= t.max_seq
+                && t.max_seq <= cfg.seq_len
+                && t.repeat_window <= MAX_REPEAT_WINDOW
+                && t.min_p_q16 <= 1 << 16;
             if !fits || t.tokens.iter().any(|&w| w as usize >= cfg.vocab) {
                 return Err(EngineError::BadSession(i));
             }
@@ -131,10 +144,20 @@ impl Plan {
                 free = c.from + c.len;
                 // The writer ran the classifier for each word, and once more for the pick that
                 // ended the turn, unless the limit came first.
-                let picks = if c.max_new == 0 { c.len + 1 } else { (c.len + 1).min(c.max_new) };
+                let picks = if c.max_new == 0 {
+                    c.len + 1
+                } else {
+                    (c.len + 1).min(c.max_new)
+                };
                 let mut rng = c.rng;
                 for word in 0..picks {
-                    plan.places.push(Place { text: i, claim: j, word, pos: c.from - 1 + word, rng });
+                    plan.places.push(Place {
+                        text: i,
+                        claim: j,
+                        word,
+                        pos: c.from - 1 + word,
+                        rng,
+                    });
                     if t.temp_q16 != 0 {
                         xorshift_star(&mut rng);
                     }
@@ -164,38 +187,66 @@ impl Plan {
 fn embedded(model: &Model, texts: &[Text], rows: &[Row]) -> Vec<i32> {
     let dim = model.cfg.dim;
     let mut x = vec![0i32; rows.len() * dim];
-    x.par_chunks_mut(dim).zip(rows).for_each(|(x, r)| embed(model, texts[r.s].tokens[r.pos], x));
+    x.par_chunks_mut(dim)
+        .zip(rows)
+        .for_each(|(x, r)| embed(model, texts[r.s].tokens[r.pos], x));
     x
 }
 
 /// The texts through every layer on the processor, a layer at a time, each with the weights
 /// `with_layer(l, run)` gives to `run`. Returns the residuals at `plan`'s places.
-fn by_layer<'a>(model: &'a Model<'a>, texts: &[Text], plan: &Plan, max_rows: usize, mut with_layer: impl FnMut(usize, &mut dyn FnMut(&LayerW))) -> Result<Vec<i32>, EngineError> {
+fn by_layer<'a>(
+    model: &'a Model<'a>,
+    texts: &[Text],
+    plan: &Plan,
+    max_rows: usize,
+    mut with_layer: impl FnMut(usize, &mut dyn FnMut(&LayerW)),
+) -> Result<Vec<i32>, EngineError> {
     let c = model.cfg;
     let mut x = embedded(model, texts, &plan.rows);
     // One layer's cache for each text, written over by every layer.
     let ms: Vec<usize> = plan.read.iter().map(|&n| n.max(1)).collect();
     let mut caches = Vec::with_capacity(texts.len());
     for (i, &ms) in ms.iter().enumerate() {
-        caches.push(vec![0u8; SessionLayout::new(&c, ms).map_err(|_| EngineError::BadSession(i))?.kv_stride]);
+        caches.push(vec![
+            0u8;
+            SessionLayout::new(&c, ms)
+                .map_err(|_| EngineError::BadSession(i))?
+                .kv_stride
+        ]);
     }
     let mut caches: Vec<&mut [u8]> = caches.iter_mut().map(|b| b.as_mut_slice()).collect();
     let mut work = Work::new(model, max_rows.min(plan.rows.len()));
     for l in 0..c.n_layers {
         with_layer(l, &mut |lw| {
-            for (x, rows) in x.chunks_mut(max_rows * c.dim).zip(plan.rows.chunks(max_rows)) {
+            for (x, rows) in x
+                .chunks_mut(max_rows * c.dim)
+                .zip(plan.rows.chunks(max_rows))
+            {
                 work.layer(lw, x, rows, &mut caches, &ms);
             }
         });
     }
-    Ok(plan.picked_rows().into_iter().flat_map(|r| x[r * c.dim..(r + 1) * c.dim].iter().copied()).collect())
+    Ok(plan
+        .picked_rows()
+        .into_iter()
+        .flat_map(|r| x[r * c.dim..(r + 1) * c.dim].iter().copied())
+        .collect())
 }
 
 /// Runs the classifier on the residuals `x` at `plan`'s places, with `logits(x, n)`, and compares
 /// every pick with the texts.
-fn compare(model: &Model, texts: &[Text], plan: &Plan, x: &[i32], mut logits: impl FnMut(&[i32], usize) -> Vec<i32>, on_pick: &mut impl FnMut(usize, Pick)) -> Reread {
+fn compare(
+    model: &Model,
+    texts: &[Text],
+    plan: &Plan,
+    x: &[i32],
+    mut logits: impl FnMut(&[i32], usize) -> Vec<i32>,
+    on_pick: &mut impl FnMut(usize, Pick),
+) -> Reread {
     let c = model.cfg;
-    let mut claims: Vec<Vec<Option<Wrong>>> = texts.iter().map(|t| vec![None; t.claims.len()]).collect();
+    let mut claims: Vec<Vec<Option<Wrong>>> =
+        texts.iter().map(|t| vec![None; t.claims.len()]).collect();
     for (places, x) in plan.places.chunks(PICKS).zip(x.chunks(PICKS * c.dim)) {
         let mut rows = logits(x, places.len());
         // Every pick, with the generator as it left it.
@@ -205,10 +256,28 @@ fn compare(model: &Model, texts: &[Text], plan: &Plan, x: &[i32], mut logits: im
             .map(|(row, p)| {
                 let t = &texts[p.text];
                 let mut recent = [0u32; MAX_REPEAT_WINDOW];
-                let n = recent_tokens(model, (t.repeat_q16, t.repeat_window), p.pos, |i| t.tokens[i], &mut recent);
+                let n = recent_tokens(
+                    model,
+                    (t.repeat_q16, t.repeat_window),
+                    p.pos,
+                    |i| t.tokens[i],
+                    &mut recent,
+                );
                 let (best, best_v) = top(row);
                 let mut rng = p.rng;
-                (choose(row, best, best_v, &recent[..n], t.repeat_q16, t.temp_q16, t.min_p_q16, &mut rng), rng)
+                (
+                    choose(
+                        row,
+                        best,
+                        best_v,
+                        &recent[..n],
+                        t.repeat_q16,
+                        t.temp_q16,
+                        t.min_p_q16,
+                        &mut rng,
+                    ),
+                    rng,
+                )
             })
             .collect();
         for ((p, (token, rng)), residual) in places.iter().zip(picks).zip(x.chunks(c.dim)) {
@@ -217,8 +286,20 @@ fn compare(model: &Model, texts: &[Text], plan: &Plan, x: &[i32], mut logits: im
                 continue;
             }
             let (t, claim) = (&texts[p.text], &texts[p.text].claims[p.claim]);
-            let claimed = |word: usize| if word < claim.len { Next::Word(t.tokens[claim.from + word]) } else { Next::End(claim.ended) };
-            let differs = |word: usize, model: Next| (claimed(word) != model).then(|| Wrong::At { word, claimed: claimed(word), model });
+            let claimed = |word: usize| {
+                if word < claim.len {
+                    Next::Word(t.tokens[claim.from + word])
+                } else {
+                    Next::End(claim.ended)
+                }
+            };
+            let differs = |word: usize, model: Next| {
+                (claimed(word) != model).then(|| Wrong::At {
+                    word,
+                    claimed: claimed(word),
+                    model,
+                })
+            };
             // What the writer does with this pick (`Engine::classify`).
             let model = if c.ends(token) {
                 Next::End(DONE_EOS)
@@ -228,18 +309,34 @@ fn compare(model: &Model, texts: &[Text], plan: &Plan, x: &[i32], mut logits: im
                 Next::Word(token)
             };
             let written = matches!(model, Next::Word(_));
-            on_pick(p.claim, Pick { session: p.text, pos: p.pos, token, written, residual });
+            on_pick(
+                p.claim,
+                Pick {
+                    session: p.text,
+                    pos: p.pos,
+                    token,
+                    written,
+                    residual,
+                },
+            );
             *wrong = differs(p.word, model);
             let limit = written && p.word + 1 == claim.max_new;
             if wrong.is_none() && limit {
                 *wrong = differs(p.word + 1, Next::End(DONE_LIMIT));
             }
             if wrong.is_none() && (limit || !written) && rng != claim.rng_after {
-                *wrong = Some(Wrong::Rng { claimed: claim.rng_after, model: rng });
+                *wrong = Some(Wrong::Rng {
+                    claimed: claim.rng_after,
+                    model: rng,
+                });
             }
         }
     }
-    Reread { positions: plan.rows.len(), picks: plan.places.len(), claims }
+    Reread {
+        positions: plan.rows.len(),
+        picks: plan.places.len(),
+        claims,
+    }
 }
 
 impl Engine<'_> {
@@ -250,7 +347,11 @@ impl Engine<'_> {
     ///
     /// A text has to fit the engine as a session does, and on a card all their caches together
     /// must fit it.
-    pub fn reread(&self, texts: &[Text], mut on_pick: impl FnMut(usize, Pick) + Send) -> Result<Reread, EngineError> {
+    pub fn reread(
+        &self,
+        texts: &[Text],
+        mut on_pick: impl FnMut(usize, Pick) + Send,
+    ) -> Result<Reread, EngineError> {
         let model = self.model();
         let plan = Plan::new(&model.cfg, texts)?;
         self.in_pool(|| {
@@ -260,18 +361,33 @@ impl Engine<'_> {
                 return self.reread_on_gpu(texts, &plan, max_rows, &mut on_pick);
             }
             let x = by_layer(model, texts, &plan, max_rows, |l, run| run(&self.layers[l]))?;
-            Ok(compare(model, texts, &plan, &x, |x, n| self.logits(x, n), &mut on_pick))
+            Ok(compare(
+                model,
+                texts,
+                &plan,
+                &x,
+                |x, n| self.logits(x, n),
+                &mut on_pick,
+            ))
         })
     }
 
     /// On cards the layers are all there, and a round goes through them in one trip.
     #[cfg(feature = "gpu")]
-    fn reread_on_gpu(&self, texts: &[Text], plan: &Plan, max_rows: usize, on_pick: &mut impl FnMut(usize, Pick)) -> Result<Reread, EngineError> {
+    fn reread_on_gpu(
+        &self,
+        texts: &[Text],
+        plan: &Plan,
+        max_rows: usize,
+        on_pick: &mut impl FnMut(usize, Pick),
+    ) -> Result<Reread, EngineError> {
         let model = self.model();
         let dim = model.cfg.dim;
         let mut lays = Vec::with_capacity(texts.len());
         for (i, &n) in plan.read.iter().enumerate() {
-            lays.push(SessionLayout::new(&model.cfg, n.max(1)).map_err(|_| EngineError::BadSession(i))?);
+            lays.push(
+                SessionLayout::new(&model.cfg, n.max(1)).map_err(|_| EngineError::BadSession(i))?,
+            );
         }
         for g in &self.gpu {
             g.begin_empty(&lays, PICKS).map_err(EngineError::Gpu)?;
@@ -297,14 +413,28 @@ impl Engine<'_> {
 /// every position and dropped before the next, so it takes the memory of a layer or of the
 /// classifier, whichever is bigger, and not the model's. `model`'s bytes can be a file mapped
 /// into memory, which the system reads as they are used.
-pub fn reread_by_layer(model: &Model, texts: &[Text], opts: Options, mut on_pick: impl FnMut(usize, Pick) + Send) -> Result<Reread, EngineError> {
+pub fn reread_by_layer(
+    model: &Model,
+    texts: &[Text],
+    opts: Options,
+    mut on_pick: impl FnMut(usize, Pick) + Send,
+) -> Result<Reread, EngineError> {
     if !has_layers(model) {
         return Err(EngineError::MissingWeights);
     }
     let plan = Plan::new(&model.cfg, texts)?;
     rayon::scope(|_| {
-        let x = by_layer(model, texts, &plan, opts.max_rows.max(1), |l, run| run(&LayerW::new(model, l)))?;
+        let x = by_layer(model, texts, &plan, opts.max_rows.max(1), |l, run| {
+            run(&LayerW::new(model, l))
+        })?;
         let w = classifier(model);
-        Ok(compare(model, texts, &plan, &x, |x, n| logits(model, &w, x, n), &mut on_pick))
+        Ok(compare(
+            model,
+            texts,
+            &plan,
+            &x,
+            |x, n| logits(model, &w, x, n),
+            &mut on_pick,
+        ))
     })
 }

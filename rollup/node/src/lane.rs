@@ -32,12 +32,18 @@ use {
     crate::{config::LaneConfig, genesis::Genesis},
     anyhow::{bail, Result},
     log::{info, warn},
-    neuron_llm_core::layout::{Config, Model, Sampling, Session, SessionLayout, SessionShape, DONE_EOS, DONE_FULL, DONE_LIMIT},
+    neuron_llm_core::layout::{
+        Config, Model, Sampling, Session, SessionLayout, SessionShape, DONE_EOS, DONE_FULL,
+        DONE_LIMIT,
+    },
     neuron_llm_engine::{
         pool::{self, Place},
         Options, Pool,
     },
-    neuron_sequencer::lane::{self, Answer, Conversation, Expired, LaneWork, Named, Refused, Rules, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
+    neuron_sequencer::lane::{
+        self, Answer, Conversation, Expired, LaneWork, Named, Refused, Rules, ENDED_FULL,
+        ENDED_LIMIT, ENDED_TURN,
+    },
     sha2::{Digest, Sha256},
     solana_account::ReadableAccount,
     solana_clock::Slot,
@@ -59,7 +65,11 @@ pub const MAX_BATCH: usize = 16;
 pub const TRACES_KEPT: usize = 1_024;
 
 /// How an answer ended, as the RPC names it.
-pub const ENDED_NAMES: [(u8, &str); 3] = [(ENDED_TURN, "turn"), (ENDED_FULL, "full"), (ENDED_LIMIT, "limit")];
+pub const ENDED_NAMES: [(u8, &str); 3] = [
+    (ENDED_TURN, "turn"),
+    (ENDED_FULL, "full"),
+    (ENDED_LIMIT, "limit"),
+];
 
 /// The fingerprint before the first pick of `request_slot`'s answer in `conversation`.
 pub fn fingerprint_start(conversation: &Pubkey, request_slot: Slot) -> [u8; 32] {
@@ -138,11 +148,23 @@ impl SessionCache {
         }
         self.clock += 1;
         self.bytes += buf.len();
-        if let Some(old) = self.entries.insert(conversation, Cached { model, buf, used: self.clock }) {
+        if let Some(old) = self.entries.insert(
+            conversation,
+            Cached {
+                model,
+                buf,
+                used: self.clock,
+            },
+        ) {
             self.bytes -= old.buf.len();
         }
         while self.bytes > limit {
-            let oldest = *self.entries.iter().min_by_key(|(_, c)| c.used).expect("over the limit, so not empty").0;
+            let oldest = *self
+                .entries
+                .iter()
+                .min_by_key(|(_, c)| c.used)
+                .expect("over the limit, so not empty")
+                .0;
             let c = self.entries.remove(&oldest).expect("present");
             self.bytes -= c.buf.len();
         }
@@ -197,8 +219,13 @@ impl Runner {
         }
         // Cards that aren't there stop the node here, not its first request.
         let places = match &config.cards {
-            Some(list) => pool::places_here(list).map_err(|e| anyhow::anyhow!("[lane] cards = {list:?}: {e}"))?,
-            None if config.gpu => pool::places_here("all").map_err(|e| anyhow::anyhow!("[lane] gpu = true: {e}"))?.into_iter().take(1).collect(),
+            Some(list) => pool::places_here(list)
+                .map_err(|e| anyhow::anyhow!("[lane] cards = {list:?}: {e}"))?,
+            None if config.gpu => pool::places_here("all")
+                .map_err(|e| anyhow::anyhow!("[lane] gpu = true: {e}"))?
+                .into_iter()
+                .take(1)
+                .collect(),
             None => vec![Place::Processor],
         };
         let mut models = HashMap::new();
@@ -243,10 +270,16 @@ impl Runner {
         let parsed = match known {
             Some(m) => m,
             None => {
-                let path = self.models.get(model).cloned().unwrap_or_else(|| crate::models::path(&self.data_dir, model));
+                let path = self
+                    .models
+                    .get(model)
+                    .cloned()
+                    .unwrap_or_else(|| crate::models::path(&self.data_dir, model));
                 let started = Instant::now();
-                let blob = std::fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-                let parsed = Model::parse_final(Box::leak(blob.into_boxed_slice())).map_err(|e| format!("model {model}: {e:?}"))?;
+                let blob =
+                    std::fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+                let parsed = Model::parse_final(Box::leak(blob.into_boxed_slice()))
+                    .map_err(|e| format!("model {model}: {e:?}"))?;
                 let parsed: &'static Model<'static> = Box::leak(Box::new(parsed));
                 info!("lane: read model {model} in {:.1?}", started.elapsed());
                 lock(&self.parsed).insert(*model, parsed);
@@ -254,19 +287,40 @@ impl Runner {
             }
         };
         let started = Instant::now();
-        let (engines, failed) = pool::open(parsed, Options { max_rows: self.config.max_rows }, &self.places);
+        let (engines, failed) = pool::open(
+            parsed,
+            Options {
+                max_rows: self.config.max_rows,
+            },
+            &self.places,
+        );
         for (place, why) in &failed {
             warn!("lane: no copy of model {model} on {place}: {why}");
         }
         if engines.is_empty() {
-            return Err(format!("no copy of model {model} started: {}", failed.iter().map(|(p, why)| format!("{p}: {why}")).collect::<Vec<_>>().join("; ")));
+            return Err(format!(
+                "no copy of model {model} started: {}",
+                failed
+                    .iter()
+                    .map(|(p, why)| format!("{p}: {why}"))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ));
         }
         info!(
             "lane: model {model} ready in {:.1?}, on {}",
             started.elapsed(),
-            engines.iter().map(|e| e.device().unwrap_or("the processor")).collect::<Vec<_>>().join(", ")
+            engines
+                .iter()
+                .map(|e| e.device().unwrap_or("the processor"))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
-        let loaded = Arc::new(Loaded { model: parsed, pool: Pool::new(engines, MAX_BATCH), lost: Mutex::new(0) });
+        let loaded = Arc::new(Loaded {
+            model: parsed,
+            pool: Pool::new(engines, MAX_BATCH),
+            lost: Mutex::new(0),
+        });
         *slot = Some(loaded.clone());
         Ok(loaded)
     }
@@ -280,7 +334,11 @@ impl Runner {
     /// `tokens` as text, in `model`'s vocabulary (lossy where a word is part of a character).
     /// `None` until the model has been read for a request.
     pub fn decode(&self, model: &Pubkey, tokens: &[u32]) -> Option<String> {
-        let m = *self.parsed.lock().unwrap_or_else(|e| e.into_inner()).get(model)?;
+        let m = *self
+            .parsed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(model)?;
         if tokens.iter().any(|&t| t as usize >= m.cfg.vocab) {
             return None;
         }
@@ -290,18 +348,32 @@ impl Runner {
     /// Runs every request to its answer, spread over the copies of its model. `on_token(i,
     /// token)` hears each token of request `i` as it is written. A request that can't run gets
     /// the reason.
-    pub fn run(&self, requests: &[Request], on_token: impl FnMut(usize, u32) + Send) -> Vec<Result<Written, String>> {
+    pub fn run(
+        &self,
+        requests: &[Request],
+        on_token: impl FnMut(usize, u32) + Send,
+    ) -> Vec<Result<Written, String>> {
         self.run_on(requests, on_token, true)
     }
 
     /// [`Runner::run`] with the requests for one model kept together on one copy: the lane's
     /// threads each bring a batch of their own.
-    pub fn run_batch(&self, requests: &[Request], on_token: impl FnMut(usize, u32) + Send) -> Vec<Result<Written, String>> {
+    pub fn run_batch(
+        &self,
+        requests: &[Request],
+        on_token: impl FnMut(usize, u32) + Send,
+    ) -> Vec<Result<Written, String>> {
         self.run_on(requests, on_token, false)
     }
 
-    fn run_on(&self, requests: &[Request], mut on_token: impl FnMut(usize, u32) + Send, spread: bool) -> Vec<Result<Written, String>> {
-        let mut out: Vec<Option<Result<Written, String>>> = (0..requests.len()).map(|_| None).collect();
+    fn run_on(
+        &self,
+        requests: &[Request],
+        mut on_token: impl FnMut(usize, u32) + Send,
+        spread: bool,
+    ) -> Vec<Result<Written, String>> {
+        let mut out: Vec<Option<Result<Written, String>>> =
+            (0..requests.len()).map(|_| None).collect();
         let mut by_model: BTreeMap<Pubkey, Vec<usize>> = BTreeMap::new();
         for (i, r) in requests.iter().enumerate() {
             by_model.entry(r.state.model).or_default().push(i);
@@ -322,7 +394,10 @@ impl Runner {
             let mut runs = Vec::new();
             for i in indices {
                 let r = &requests[i];
-                let cached = lock(&self.cache).take(&r.conversation).filter(|c| c.model == model).map(|c| c.buf);
+                let cached = lock(&self.cache)
+                    .take(&r.conversation)
+                    .filter(|c| c.model == model)
+                    .map(|c| c.buf);
                 match session_for(cfg, r, cached) {
                     Ok((buf, carried)) => {
                         let count = if carried { &self.carried } else { &self.fresh };
@@ -335,22 +410,37 @@ impl Runner {
             if runs.is_empty() {
                 continue;
             }
-            let mut fingerprints: Vec<[u8; 32]> = runs.iter().map(|(i, _)| fingerprint_start(&requests[*i].conversation, requests[*i].state.request_slot)).collect();
+            let mut fingerprints: Vec<[u8; 32]> = runs
+                .iter()
+                .map(|(i, _)| {
+                    fingerprint_start(&requests[*i].conversation, requests[*i].state.request_slot)
+                })
+                .collect();
             let mut traces: Vec<Vec<TraceStep>> = vec![Vec::new(); runs.len()];
             let mut written: Vec<Vec<u32>> = vec![Vec::new(); runs.len()];
             let order: Vec<usize> = runs.iter().map(|(i, _)| *i).collect();
             let result = {
-                let mut bufs: Vec<&mut [u8]> = runs.iter_mut().map(|(_, b)| b.as_mut_slice()).collect();
+                let mut bufs: Vec<&mut [u8]> =
+                    runs.iter_mut().map(|(_, b)| b.as_mut_slice()).collect();
                 let on_pick = |p: neuron_llm_engine::Pick| {
                     let h = fingerprint_step(&fingerprints[p.session], p.pos, p.token, p.residual);
                     fingerprints[p.session] = h;
-                    traces[p.session].push(TraceStep { pos: p.pos as u32, token: p.token, written: p.written, fingerprint: h });
+                    traces[p.session].push(TraceStep {
+                        pos: p.pos as u32,
+                        token: p.token,
+                        written: p.written,
+                        fingerprint: h,
+                    });
                     if p.written {
                         written[p.session].push(p.token);
                         on_token(order[p.session], p.token);
                     }
                 };
-                if spread { loaded.pool.run_picks(&mut bufs, on_pick) } else { loaded.pool.run_on_one(&mut bufs, on_pick) }
+                if spread {
+                    loaded.pool.run_picks(&mut bufs, on_pick)
+                } else {
+                    loaded.pool.run_on_one(&mut bufs, on_pick)
+                }
             };
             loaded.report_lost();
             if let Err(e) = result {
@@ -383,11 +473,16 @@ impl Runner {
                     rng,
                     fingerprint: fingerprints[k],
                 };
-                out[i] = Some(Ok(Written { answer, trace: std::mem::take(&mut traces[k]) }));
+                out[i] = Some(Ok(Written {
+                    answer,
+                    trace: std::mem::take(&mut traces[k]),
+                }));
                 lock(&self.cache).put(r.conversation, model, buf, cache_limit);
             }
         }
-        out.into_iter().map(|o| o.expect("every request has a result")).collect()
+        out.into_iter()
+            .map(|o| o.expect("every request has a result"))
+            .collect()
     }
 }
 
@@ -399,7 +494,12 @@ impl Loaded {
         if lost.len() > *said {
             *said = lost.len();
             let whys: Vec<String> = lost.into_iter().map(|(_, why)| why).collect();
-            warn!("lane: {} of {} copies have failed and aren't used until the node restarts: {}", whys.len(), self.pool.engines().len(), whys.join("; "));
+            warn!(
+                "lane: {} of {} copies have failed and aren't used until the node restarts: {}",
+                whys.len(),
+                self.pool.engines().len(),
+                whys.join("; ")
+            );
         }
     }
 }
@@ -408,7 +508,11 @@ impl Loaded {
 /// conversation, then the rest of the conversation appended) when it can be, or a new one.
 /// Either way it is the session a new one would be: the engine's sums are exact, so a cache
 /// written over several turns holds what one written in a single pass would.
-fn session_for(cfg: Config, r: &Request, cached: Option<Vec<u8>>) -> Result<(Vec<u8>, bool), String> {
+fn session_for(
+    cfg: Config,
+    r: &Request,
+    cached: Option<Vec<u8>>,
+) -> Result<(Vec<u8>, bool), String> {
     let c = &r.state;
     let shape = SessionShape {
         max_seq: c.capacity as usize,
@@ -422,30 +526,55 @@ fn session_for(cfg: Config, r: &Request, cached: Option<Vec<u8>>) -> Result<(Vec
             return Ok((buf, true));
         }
     }
-    let lay = SessionLayout::new(&cfg, shape.max_seq).map_err(|e| format!("the conversation's capacity: {e:?}"))?;
+    let lay = SessionLayout::new(&cfg, shape.max_seq)
+        .map_err(|e| format!("the conversation's capacity: {e:?}"))?;
     let mut buf = vec![0u8; lay.len];
-    let sampling = Sampling { temp_q16: c.temp_q16, min_p_q16: c.min_p_q16, seed: c.rng };
-    let mut ss = Session::init_with(cfg, &mut buf, shape, &c.tokens, sampling, &r.conversation.to_bytes()).map_err(|e| format!("the conversation as a session: {e:?}"))?;
+    let sampling = Sampling {
+        temp_q16: c.temp_q16,
+        min_p_q16: c.min_p_q16,
+        seed: c.rng,
+    };
+    let mut ss = Session::init_with(
+        cfg,
+        &mut buf,
+        shape,
+        &c.tokens,
+        sampling,
+        &r.conversation.to_bytes(),
+    )
+    .map_err(|e| format!("the conversation as a session: {e:?}"))?;
     ss.set_rng(c.rng);
     Ok((buf, false))
 }
 
 fn carry_on(cfg: Config, buf: &mut [u8], c: &Conversation, shape: &SessionShape) -> Result<(), ()> {
     let mut ss = Session::open(cfg, buf).map_err(|_| ())?;
-    if ss.max_seq() != shape.max_seq || ss.part_layers() != 0 || ss.sampling() != (c.temp_q16, c.min_p_q16) || ss.repeat() != (shape.repeat_q16, shape.repeat_window) {
+    if ss.max_seq() != shape.max_seq
+        || ss.part_layers() != 0
+        || ss.sampling() != (c.temp_q16, c.min_p_q16)
+        || ss.repeat() != (shape.repeat_q16, shape.repeat_window)
+    {
         return Err(());
     }
-    let shared = (0..ss.n_tokens()).zip(&c.tokens).take_while(|(i, &t)| ss.token(*i) == t).count();
+    let shared = (0..ss.n_tokens())
+        .zip(&c.tokens)
+        .take_while(|(i, &t)| ss.token(*i) == t)
+        .count();
     // Positions whose cache entries are written: a turn that stopped at its limit picked its
     // last word without running it through the layers.
-    let cached = if ss.layer() >= cfg.n_layers { ss.pos() + 1 } else { ss.pos() };
+    let cached = if ss.layer() >= cfg.n_layers {
+        ss.pos() + 1
+    } else {
+        ss.pos()
+    };
     // At least one word is read again, so the session runs the classifier on the last one.
     let keep = shared.min(cached).min(c.tokens.len() - 1);
     if keep == 0 {
         return Err(());
     }
     ss.rewind(keep).map_err(|_| ())?;
-    ss.append(&c.tokens[keep..], shape.max_new).map_err(|_| ())?;
+    ss.append(&c.tokens[keep..], shape.max_new)
+        .map_err(|_| ())?;
     ss.set_rng(c.rng);
     Ok(())
 }
@@ -464,32 +593,50 @@ pub enum Answers {
 
 /// Runs `recorded` again and lists every way they differ from the run. `conversation(key)` is
 /// the conversation's account before the block.
-pub fn check_answers(runner: &Runner, recorded: &[Answer], mut conversation: impl FnMut(&Pubkey) -> Option<Conversation>) -> Vec<String> {
+pub fn check_answers(
+    runner: &Runner,
+    recorded: &[Answer],
+    mut conversation: impl FnMut(&Pubkey) -> Option<Conversation>,
+) -> Vec<String> {
     let mut details = Vec::new();
     let mut requests = Vec::new();
     let mut which = Vec::new();
     for (i, a) in recorded.iter().enumerate() {
         match conversation(&a.conversation) {
             Some(c) if c.waiting && c.request_slot == a.request_slot => {
-                requests.push(Request { conversation: a.conversation, state: c });
+                requests.push(Request {
+                    conversation: a.conversation,
+                    state: c,
+                });
                 which.push(i);
             }
-            _ => details.push(format!("answer {i} ({} at slot {}): the conversation isn't waiting on that request", a.conversation, a.request_slot)),
+            _ => details.push(format!(
+                "answer {i} ({} at slot {}): the conversation isn't waiting on that request",
+                a.conversation, a.request_slot
+            )),
         }
     }
     for (k, result) in runner.run(&requests, |_, _| {}).into_iter().enumerate() {
         let i = which[k];
         let a = &recorded[i];
         match result {
-            Err(e) => details.push(format!("answer {i} ({}): can't run it: {e}", a.conversation)),
+            Err(e) => details.push(format!(
+                "answer {i} ({}): can't run it: {e}",
+                a.conversation
+            )),
             Ok(w) if w.answer != *a => {
                 let ran = &w.answer;
                 let first = a.tokens.iter().zip(&ran.tokens).position(|(x, y)| x != y);
                 let first = match first {
                     Some(k) => format!("first different token at {k}"),
-                    None if a.tokens.len() != ran.tokens.len() => format!("first different token at {}", a.tokens.len().min(ran.tokens.len())),
+                    None if a.tokens.len() != ran.tokens.len() => format!(
+                        "first different token at {}",
+                        a.tokens.len().min(ran.tokens.len())
+                    ),
                     // The same words: the arithmetic under them differs (see getAnswerTrace).
-                    None if a.ended == ran.ended && a.fingerprint != ran.fingerprint => "the same tokens, another fingerprint".to_string(),
+                    None if a.ended == ran.ended && a.fingerprint != ran.fingerprint => {
+                        "the same tokens, another fingerprint".to_string()
+                    }
                     None => "the same tokens, recorded otherwise".to_string(),
                 };
                 details.push(format!(
@@ -516,17 +663,34 @@ pub fn check_answers(runner: &Runner, recorded: &[Answer], mut conversation: imp
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaneEvent {
     /// A token of an answer being written: not on chain yet.
-    Token { conversation: Pubkey, request_slot: Slot, index: u32, token: u32 },
+    Token {
+        conversation: Pubkey,
+        request_slot: Slot,
+        index: u32,
+        token: u32,
+    },
     /// The answer is in the block at `slot`.
-    Answered { conversation: Pubkey, request_slot: Slot, slot: Slot, tokens: Vec<u32>, ended: u8 },
+    Answered {
+        conversation: Pubkey,
+        request_slot: Slot,
+        slot: Slot,
+        tokens: Vec<u32>,
+        ended: u8,
+    },
     /// The request expired in the block at `slot`, refunded.
-    Expired { conversation: Pubkey, request_slot: Slot, slot: Slot },
+    Expired {
+        conversation: Pubkey,
+        request_slot: Slot,
+        slot: Slot,
+    },
 }
 
 impl LaneEvent {
     pub fn conversation(&self) -> &Pubkey {
         match self {
-            LaneEvent::Token { conversation, .. } | LaneEvent::Answered { conversation, .. } | LaneEvent::Expired { conversation, .. } => conversation,
+            LaneEvent::Token { conversation, .. }
+            | LaneEvent::Answered { conversation, .. }
+            | LaneEvent::Expired { conversation, .. } => conversation,
         }
     }
 }
@@ -586,7 +750,13 @@ impl Lane {
         Arc::new(Lane {
             runner,
             rules,
-            queue: Mutex::new(Queue { waiting: BTreeMap::new(), by_conversation: HashMap::new(), traces: VecDeque::new(), idle: 0, stop: false }),
+            queue: Mutex::new(Queue {
+                waiting: BTreeMap::new(),
+                by_conversation: HashMap::new(),
+                traces: VecDeque::new(),
+                idle: 0,
+                stop: false,
+            }),
             work: Condvar::new(),
             events: broadcast::channel(4_096).0,
         })
@@ -648,17 +818,37 @@ impl Lane {
 
     /// After a block: the requests its transactions made or ended, and the answers and
     /// expiries it recorded. `account(key)` reads the chain after the block.
-    pub fn after_block(&self, block: &neuron_sequencer::Block, keys: impl IntoIterator<Item = Pubkey>, refused: &[Refused], account: impl Fn(&Pubkey) -> Option<Conversation>) {
+    pub fn after_block(
+        &self,
+        block: &neuron_sequencer::Block,
+        keys: impl IntoIterator<Item = Pubkey>,
+        refused: &[Refused],
+        account: impl Fn(&Pubkey) -> Option<Conversation>,
+    ) {
         for r in refused {
-            warn!("lane: the block at slot {} left out {}: {}", block.slot, r.what, r.reason);
-            let Named::Request { conversation, request_slot } = r.what else { continue };
+            warn!(
+                "lane: the block at slot {} left out {}: {}",
+                block.slot, r.what, r.reason
+            );
+            let Named::Request {
+                conversation,
+                request_slot,
+            } = r.what
+            else {
+                continue;
+            };
             let mut q = self.queue();
             if q.waiting.remove(&(request_slot, conversation)).is_some() {
                 q.by_conversation.remove(&conversation);
             }
         }
         let mut seen = std::collections::HashSet::new();
-        let done = block.lane.answers.iter().map(|a| a.conversation).chain(block.lane.expired.iter().map(|e| e.conversation));
+        let done = block
+            .lane
+            .answers
+            .iter()
+            .map(|a| a.conversation)
+            .chain(block.lane.expired.iter().map(|e| e.conversation));
         for key in done.chain(keys) {
             if seen.insert(key) {
                 self.note(key, account(&key));
@@ -674,13 +864,20 @@ impl Lane {
             }));
         }
         for e in &block.lane.expired {
-            let _ = self.events.send(Arc::new(LaneEvent::Expired { conversation: e.conversation, request_slot: e.request_slot, slot: block.slot }));
+            let _ = self.events.send(Arc::new(LaneEvent::Expired {
+                conversation: e.conversation,
+                request_slot: e.request_slot,
+                slot: block.slot,
+            }));
         }
     }
 
     /// Whether an answer is ready for the next block.
     pub fn has_ready(&self) -> bool {
-        self.queue().waiting.values().any(|s| matches!(s, Status::Ready(_)))
+        self.queue()
+            .waiting
+            .values()
+            .any(|s| matches!(s, Status::Ready(_)))
     }
 
     /// The lane's work for the block at `slot`: requests that have waited `expiry_slots` with
@@ -699,7 +896,10 @@ impl Lane {
                     }
                 }
                 _ if slot >= request_slot.saturating_add(self.rules.expiry_slots) => {
-                    work.expired.push(Expired { conversation, request_slot });
+                    work.expired.push(Expired {
+                        conversation,
+                        request_slot,
+                    });
                 }
                 _ => {}
             }
@@ -719,14 +919,24 @@ impl Lane {
                     Status::Ready(a) => ("ready", a.positions()),
                     Status::Failed => ("failed", 0),
                 };
-                QueueEntry { conversation, request_slot, status, positions }
+                QueueEntry {
+                    conversation,
+                    request_slot,
+                    status,
+                    positions,
+                }
             })
             .collect()
     }
 
     /// The work trace of a recent answer this node wrote.
     pub fn trace(&self, conversation: &Pubkey, request_slot: Slot) -> Option<Arc<Vec<TraceStep>>> {
-        self.queue().traces.iter().rev().find(|(k, _)| *k == (*conversation, request_slot)).map(|(_, t)| t.clone())
+        self.queue()
+            .traces
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == (*conversation, request_slot))
+            .map(|(_, t)| t.clone())
     }
 
     /// Stop the engine's threads (each after the batch it is running).
@@ -762,7 +972,11 @@ impl Lane {
                 q.idle -= 1;
                 return None;
             }
-            let queued = q.waiting.values().filter(|s| matches!(s, Status::Queued(_))).count();
+            let queued = q
+                .waiting
+                .values()
+                .filter(|s| matches!(s, Status::Queued(_)))
+                .count();
             if queued > 0 {
                 break queued;
             }
@@ -776,8 +990,13 @@ impl Lane {
                 break;
             }
             if matches!(status, Status::Queued(_)) {
-                let Status::Queued(c) = std::mem::replace(status, Status::Running) else { unreachable!() };
-                batch.push(Request { conversation, state: c });
+                let Status::Queued(c) = std::mem::replace(status, Status::Running) else {
+                    unreachable!()
+                };
+                batch.push(Request {
+                    conversation,
+                    state: c,
+                });
             }
         }
         if queued > take {
@@ -790,31 +1009,49 @@ impl Lane {
         let started = Instant::now();
         let events = &self.events;
         let mut counts = vec![0u32; batch.len()];
-        let keys: Vec<(Pubkey, Slot)> = batch.iter().map(|r| (r.conversation, r.state.request_slot)).collect();
+        let keys: Vec<(Pubkey, Slot)> = batch
+            .iter()
+            .map(|r| (r.conversation, r.state.request_slot))
+            .collect();
         let results = self.runner.run_batch(&batch, |i, token| {
             let (conversation, request_slot) = keys[i];
-            let _ = events.send(Arc::new(LaneEvent::Token { conversation, request_slot, index: counts[i], token }));
+            let _ = events.send(Arc::new(LaneEvent::Token {
+                conversation,
+                request_slot,
+                index: counts[i],
+                token,
+            }));
             counts[i] += 1;
         });
         let written: u32 = counts.iter().sum();
-        info!("lane: {} requests, {written} tokens written in {:.1?}", batch.len(), started.elapsed());
+        info!(
+            "lane: {} requests, {written} tokens written in {:.1?}",
+            batch.len(),
+            started.elapsed()
+        );
         let mut q = self.queue();
         for (r, result) in batch.iter().zip(results) {
             let key = (r.state.request_slot, r.conversation);
-            let Some(status) = q.waiting.get_mut(&key) else { continue };
+            let Some(status) = q.waiting.get_mut(&key) else {
+                continue;
+            };
             if !matches!(status, Status::Running) {
                 continue;
             }
             match result {
                 Ok(w) => {
                     *status = Status::Ready(w.answer);
-                    q.traces.push_back(((r.conversation, r.state.request_slot), Arc::new(w.trace)));
+                    q.traces
+                        .push_back(((r.conversation, r.state.request_slot), Arc::new(w.trace)));
                     while q.traces.len() > TRACES_KEPT {
                         q.traces.pop_front();
                     }
                 }
                 Err(e) => {
-                    warn!("lane: can't run the {} request at slot {}: {e}", r.conversation, r.state.request_slot);
+                    warn!(
+                        "lane: can't run the {} request at slot {}: {e}",
+                        r.conversation, r.state.request_slot
+                    );
                     *status = Status::Failed;
                 }
             }
@@ -832,6 +1069,10 @@ mod tests {
         assert_eq!(share(22, 11), 2);
         assert_eq!(share(23, 11), 3);
         assert_eq!(share(5, 1), 5);
-        assert_eq!(share(500, 11), MAX_BATCH, "never more than a copy runs at once");
+        assert_eq!(
+            share(500, 11),
+            MAX_BATCH,
+            "never more than a copy runs at once"
+        );
     }
 }

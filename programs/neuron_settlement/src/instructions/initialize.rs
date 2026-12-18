@@ -1,8 +1,8 @@
 use anchor_lang::prelude::*;
 
 use crate::{
-    constants::ROLLUP_SEED, error::SettlementError, events::RollupInitialized, program::NeuronSettlement,
-    state::RollupState,
+    constants::ROLLUP_SEED, error::SettlementError, events::RollupInitialized,
+    program::NeuronSettlement, state::RollupState,
 };
 
 /// Only the program's upgrade authority may create a rollup's settlement state.

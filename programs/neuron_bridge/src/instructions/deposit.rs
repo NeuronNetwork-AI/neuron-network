@@ -46,12 +46,17 @@ pub struct DepositTokens<'info> {
 pub fn handler(ctx: Context<DepositTokens>, amount: u64, recipient: Pubkey) -> Result<()> {
     require!(!ctx.accounts.bridge.paused, BridgeError::Paused);
     require!(amount > 0, BridgeError::ZeroAmount);
-    require!(recipient != Pubkey::default(), BridgeError::InvalidRecipient);
+    require!(
+        recipient != Pubkey::default(),
+        BridgeError::InvalidRecipient
+    );
     // The cap is on what the bridge owes the rollup (deposited minus withdrawn), not
     // the vault's balance: tokens sent straight to the vault can't fill it up.
     let asset = &ctx.accounts.asset;
     let outstanding = asset.deposited.saturating_sub(asset.withdrawn);
-    let after = outstanding.checked_add(amount).ok_or(BridgeError::MathOverflow)?;
+    let after = outstanding
+        .checked_add(amount)
+        .ok_or(BridgeError::MathOverflow)?;
     require!(after <= asset.deposit_cap, BridgeError::DepositCapExceeded);
 
     token::transfer(
@@ -71,7 +76,15 @@ pub fn handler(ctx: Context<DepositTokens>, amount: u64, recipient: Pubkey) -> R
     let asset = &mut ctx.accounts.asset;
     let index = bridge.deposit_count;
     let depositor = ctx.accounts.depositor.key();
-    let chain = next_deposit_chain(&bridge.deposit_chain, index, &depositor, &recipient, &asset.mint, amount, asset.decimals);
+    let chain = next_deposit_chain(
+        &bridge.deposit_chain,
+        index,
+        &depositor,
+        &recipient,
+        &asset.mint,
+        amount,
+        asset.decimals,
+    );
 
     let deposit = &mut ctx.accounts.deposit;
     deposit.index = index;
@@ -86,7 +99,10 @@ pub fn handler(ctx: Context<DepositTokens>, amount: u64, recipient: Pubkey) -> R
 
     bridge.deposit_count = index.checked_add(1).ok_or(BridgeError::MathOverflow)?;
     bridge.deposit_chain = chain;
-    asset.deposited = asset.deposited.checked_add(amount).ok_or(BridgeError::MathOverflow)?;
+    asset.deposited = asset
+        .deposited
+        .checked_add(amount)
+        .ok_or(BridgeError::MathOverflow)?;
 
     emit!(Deposited {
         bridge: bridge_key,

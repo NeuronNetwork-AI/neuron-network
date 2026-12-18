@@ -13,8 +13,8 @@
 
 use {
     crate::{
-        genesis::Genesis,
         config::GenesisConfig,
+        genesis::Genesis,
         lane::{check_answers, Answers, Runner},
         models::{self, ModelFile, ModelNeeded},
         proof::{AnswerProof, Asked, AskedBefore},
@@ -29,13 +29,13 @@ use {
         lane::{lane_root, Conversation, LaneWork, Refused},
         transactions_root, Block, Rollup, TxOutcome, MAX_RECENT_BLOCKHASHES,
     },
-    std::str::FromStr,
     solana_clock::Slot,
     solana_hash::Hash,
     solana_pubkey::Pubkey,
     solana_signature::Signature,
     solana_transaction::Transaction,
     solana_transaction_error::TransactionError,
+    std::str::FromStr,
     std::{
         collections::{BTreeSet, HashMap, HashSet, VecDeque},
         fmt,
@@ -192,7 +192,12 @@ pub struct Mismatch {
 
 impl fmt::Display for Mismatch {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "mismatch at slot {}: {}", self.slot, self.details.join("; "))
+        write!(
+            f,
+            "mismatch at slot {}: {}",
+            self.slot,
+            self.details.join("; ")
+        )
     }
 }
 
@@ -213,7 +218,11 @@ impl Chain {
         // Answers are run again unless the node is told otherwise (`set_answers`): on the
         // processor, with the engine's defaults, the model read the first time one needs it.
         let answers = match genesis.upgrades.model_lane {
-            Some(_) => Some(Answers::Run(Arc::new(Runner::new(&genesis, data_dir, Default::default())?))),
+            Some(_) => Some(Answers::Run(Arc::new(Runner::new(
+                &genesis,
+                data_dir,
+                Default::default(),
+            )?))),
             None => None,
         };
         let genesis_leaves = rollup.state_leaves().into_iter().collect();
@@ -271,7 +280,10 @@ impl Chain {
 
     /// The model lane's work in `slot`'s block, while held (`None` for a block without any).
     pub fn block_lane(&self, slot: Slot) -> Option<Arc<LaneWork>> {
-        let i = self.lane_by_slot.binary_search_by_key(&slot, |(s, _)| *s).ok()?;
+        let i = self
+            .lane_by_slot
+            .binary_search_by_key(&slot, |(s, _)| *s)
+            .ok()?;
         Some(self.lane_by_slot[i].1.clone())
     }
 
@@ -286,7 +298,9 @@ impl Chain {
     pub fn start_post_quantum_keys(&mut self, data_dir: &Path) -> Result<Slot> {
         let slot = self.slot() + 1;
         let genesis = self.genesis.with_post_quantum_keys_from(data_dir, slot)?;
-        self.rollup.schedule_post_quantum(slot).map_err(|e| anyhow!(e))?;
+        self.rollup
+            .schedule_post_quantum(slot)
+            .map_err(|e| anyhow!(e))?;
         self.genesis = genesis;
         Ok(slot)
     }
@@ -296,15 +310,26 @@ impl Chain {
     /// the genesis models (`config.lane`, `config.models`) in the data dir's `genesis.json`.
     /// Returns the slot. As with post-quantum keys, nothing about the blocks so far changes, the
     /// genesis hash included, and the slot is on disk before any block is under the new rule.
-    pub fn start_model_lane(&mut self, data_dir: &Path, slot: Option<Slot>, config: &GenesisConfig) -> Result<Slot> {
+    pub fn start_model_lane(
+        &mut self,
+        data_dir: &Path,
+        slot: Option<Slot>,
+        config: &GenesisConfig,
+    ) -> Result<Slot> {
         let slot = slot.unwrap_or(self.slot() + 1);
         if slot <= self.slot() {
             bail!("the model lane can't start at slot {slot}: the chain is at slot {} already. Set [upgrades] model_lane_from to a later one", self.slot());
         }
         let genesis = self.genesis.with_model_lane_from(data_dir, slot, config)?;
         let (rules, terms) = genesis.lane_start(data_dir)?.expect("just given the lane");
-        self.rollup.schedule_model_lane(slot, &rules, &terms).map_err(|e| anyhow!(e))?;
-        self.answers = Some(Answers::Run(Arc::new(Runner::new(&genesis, data_dir, Default::default())?)));
+        self.rollup
+            .schedule_model_lane(slot, &rules, &terms)
+            .map_err(|e| anyhow!(e))?;
+        self.answers = Some(Answers::Run(Arc::new(Runner::new(
+            &genesis,
+            data_dir,
+            Default::default(),
+        )?)));
         self.genesis = genesis;
         Ok(slot)
     }
@@ -315,17 +340,36 @@ impl Chain {
     /// block can't be run without them.
     pub fn models_needed(&self, record: &BlockRecord) -> Vec<ModelFile> {
         // A model the chain never announced has no file to get: the block will be refused.
-        let announced = |m: &Pubkey| self.rollup.get_account(m).as_ref().and_then(ModelRecord::of).filter(|r| !r.live);
+        let announced = |m: &Pubkey| {
+            self.rollup
+                .get_account(m)
+                .as_ref()
+                .and_then(ModelRecord::of)
+                .filter(|r| !r.live)
+        };
         // Each once, however often the record names it (the block will be refused for that).
-        let added: BTreeSet<Pubkey> = record.added_models().unwrap_or_default().into_iter().collect();
-        added.iter().filter(|m| !self.rollup.holds_model(m)).filter_map(announced).map(|r| ModelFile::of(&r)).collect()
+        let added: BTreeSet<Pubkey> = record
+            .added_models()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        added
+            .iter()
+            .filter(|m| !self.rollup.holds_model(m))
+            .filter_map(announced)
+            .map(|r| ModelFile::of(&r))
+            .collect()
     }
 
     /// Read those files from the data dir and hold them, before `replay`.
     pub fn hold_models(&mut self, record: &BlockRecord) -> Result<(), ModelNeeded> {
         for file in self.models_needed(record) {
-            let prepared = models::prepare(&self.data_dir, &file)
-                .map_err(|why| ModelNeeded { slot: record.slot, file, path: models::path(&self.data_dir, &file.model), why })?;
+            let prepared = models::prepare(&self.data_dir, &file).map_err(|why| ModelNeeded {
+                slot: record.slot,
+                file,
+                path: models::path(&self.data_dir, &file.model),
+                why,
+            })?;
             self.rollup.provide_model(prepared);
         }
         Ok(())
@@ -338,7 +382,10 @@ impl Chain {
 
     /// The snapshot at `slot`, if one is kept.
     pub fn proof_snapshot(&self, slot: Slot) -> Option<Arc<ProofSnapshot>> {
-        self.proof_snapshots.iter().find(|s| s.slot == slot).cloned()
+        self.proof_snapshots
+            .iter()
+            .find(|s| s.slot == slot)
+            .cloned()
     }
 
     /// The newest snapshot.
@@ -352,7 +399,9 @@ impl Chain {
     }
 
     fn snapshot_if_due(&mut self, slot: Slot, state_root: [u8; 32]) {
-        let Some(options) = self.proof_options else { return };
+        let Some(options) = self.proof_options else {
+            return;
+        };
         if slot % options.every != 0 {
             return;
         }
@@ -361,7 +410,11 @@ impl Chain {
             neuron_sequencer::state_root::merkle_root(leaves.iter().map(|(_, l)| *l).collect()),
             state_root
         );
-        self.proof_snapshots.push_back(Arc::new(ProofSnapshot { slot, state_root, leaves }));
+        self.proof_snapshots.push_back(Arc::new(ProofSnapshot {
+            slot,
+            state_root,
+            leaves,
+        }));
         while self.proof_snapshots.len() > options.keep {
             self.proof_snapshots.pop_front();
         }
@@ -392,7 +445,8 @@ impl Chain {
         if slot == 0 {
             return Some(&self.genesis_header);
         }
-        self.headers.get(slot.checked_sub(self.headers_start)? as usize)
+        self.headers
+            .get(slot.checked_sub(self.headers_start)? as usize)
     }
 
     /// The oldest block whose header is still held. That can be well before
@@ -417,7 +471,11 @@ impl Chain {
     /// `tx_history_slots` prunes them or the chain was restored from a snapshot. Every slot
     /// from here to the tip has a block.
     pub fn first_available_slot(&self) -> Slot {
-        let held = if self.headers_start <= 1 { 0 } else { self.headers_start };
+        let held = if self.headers_start <= 1 {
+            0
+        } else {
+            self.headers_start
+        };
         match self.tx_history_slots {
             Some(keep) => self.slot().saturating_sub(keep).max(held),
             None => held,
@@ -428,7 +486,11 @@ impl Chain {
     /// block, or a slot older than `first_available_slot`).
     pub fn block_transactions(&self, slot: Slot) -> Vec<Arc<IndexedTx>> {
         match self.landed_by_slot.binary_search_by_key(&slot, |(s, _)| *s) {
-            Ok(i) => self.landed_by_slot[i].1.iter().filter_map(|sig| self.landed.get(sig).cloned()).collect(),
+            Ok(i) => self.landed_by_slot[i]
+                .1
+                .iter()
+                .filter_map(|sig| self.landed.get(sig).cloned())
+                .collect(),
             Err(_) => Vec::new(),
         }
     }
@@ -447,10 +509,23 @@ impl Chain {
             parent_blockhash: header.parent_blockhash.to_string(),
             blockhash: header.blockhash.to_string(),
             state_root: hex::encode(header.state_root),
-            transactions: self.block_transactions(slot).iter().map(|t| crate::store::TxRecord::new(&t.tx, &t.outcome)).collect(),
-            added: lane.iter().flat_map(|w| w.added.iter().map(Pubkey::to_string)).collect(),
-            expired: lane.iter().flat_map(|w| w.expired.iter().map(crate::store::ExpiredRecord::new)).collect(),
-            answers: lane.iter().flat_map(|w| w.answers.iter().map(crate::store::AnswerRecord::new)).collect(),
+            transactions: self
+                .block_transactions(slot)
+                .iter()
+                .map(|t| crate::store::TxRecord::new(&t.tx, &t.outcome))
+                .collect(),
+            added: lane
+                .iter()
+                .flat_map(|w| w.added.iter().map(Pubkey::to_string))
+                .collect(),
+            expired: lane
+                .iter()
+                .flat_map(|w| w.expired.iter().map(crate::store::ExpiredRecord::new))
+                .collect(),
+            answers: lane
+                .iter()
+                .flat_map(|w| w.answers.iter().map(crate::store::AnswerRecord::new))
+                .collect(),
         })
     }
 
@@ -458,13 +533,22 @@ impl Chain {
     /// transactions).
     fn position(&self, signature: &Signature) -> Option<(Slot, u32)> {
         let slot = self.landed.get(signature)?.slot;
-        let i = self.landed_by_slot.binary_search_by_key(&slot, |(s, _)| *s).ok()?;
-        let index = self.landed_by_slot[i].1.iter().position(|s| s == signature)?;
+        let i = self
+            .landed_by_slot
+            .binary_search_by_key(&slot, |(s, _)| *s)
+            .ok()?;
+        let index = self.landed_by_slot[i]
+            .1
+            .iter()
+            .position(|s| s == signature)?;
         Some((slot, index as u32))
     }
 
     fn at_position(&self, (slot, index): (Slot, u32)) -> Option<Arc<IndexedTx>> {
-        let i = self.landed_by_slot.binary_search_by_key(&slot, |(s, _)| *s).ok()?;
+        let i = self
+            .landed_by_slot
+            .binary_search_by_key(&slot, |(s, _)| *s)
+            .ok()?;
         let signature = self.landed_by_slot[i].1.get(index as usize)?;
         self.landed.get(signature).cloned()
     }
@@ -481,7 +565,9 @@ impl Chain {
         before: Option<&Signature>,
         until: Option<&Signature>,
     ) -> Vec<Arc<IndexedTx>> {
-        let Some(list) = self.by_address.get(address) else { return Vec::new() };
+        let Some(list) = self.by_address.get(address) else {
+            return Vec::new();
+        };
         let end = match before {
             None => list.len(),
             Some(sig) => match self.position(sig) {
@@ -493,7 +579,11 @@ impl Chain {
             Some(pos) => list.partition_point(|e| *e <= pos),
             None => 0,
         };
-        (start..end).rev().take(limit).filter_map(|i| self.at_position(list[i])).collect()
+        (start..end)
+            .rev()
+            .take(limit)
+            .filter_map(|i| self.at_position(list[i]))
+            .collect()
     }
 
     /// Number of addresses in the getSignaturesForAddress index.
@@ -503,7 +593,10 @@ impl Chain {
 
     pub fn status(&self, signature: &Signature) -> Option<TxStatus> {
         if let Some(t) = self.landed.get(signature) {
-            return Some(TxStatus { slot: t.slot, err: t.outcome.status.clone().err() });
+            return Some(TxStatus {
+                slot: t.slot,
+                err: t.outcome.status.clone().err(),
+            });
         }
         self.rejected.get(signature).cloned()
     }
@@ -521,10 +614,17 @@ impl Chain {
 
     /// `produce`, with the model lane's work after the transactions: what of it applies is in
     /// the block, and the rest is returned with the reason.
-    pub fn produce_with_lane(&mut self, txs: Vec<Transaction>, unix_timestamp: i64, work: LaneWork) -> (Block, BlockRecord, Vec<Refused>) {
+    pub fn produce_with_lane(
+        &mut self,
+        txs: Vec<Transaction>,
+        unix_timestamp: i64,
+        work: LaneWork,
+    ) -> (Block, BlockRecord, Vec<Refused>) {
         // What an answer's question was has to be proven before the answer is in.
         let asked = (!work.answers.is_empty()).then(|| Asked::before(&self.rollup, &work));
-        let (block, refused) = self.rollup.produce_block_with_lane(txs.clone(), unix_timestamp, work);
+        let (block, refused) =
+            self.rollup
+                .produce_block_with_lane(txs.clone(), unix_timestamp, work);
         let record = BlockRecord::new(&block, &txs);
         if let Some(asked) = asked.filter(|_| !block.lane.answers.is_empty()) {
             self.asked.push(block.slot, asked);
@@ -536,12 +636,30 @@ impl Chain {
     /// The proof of an answer of `conversation`'s: the one in the block at `slot`, or to the
     /// question in that block, or the newest. `None` when no held block has it, and the slot of its
     /// block as the error when one does and its proof isn't kept.
-    pub fn answer_proof(&self, conversation: &Pubkey, slot: Option<Slot>) -> Result<Option<AnswerProof>, Slot> {
+    pub fn answer_proof(
+        &self,
+        conversation: &Pubkey,
+        slot: Option<Slot>,
+    ) -> Result<Option<AnswerProof>, Slot> {
         let wanted = |at: Slot, work: &LaneWork| {
-            work.answers.iter().any(|a| a.conversation == *conversation && slot.is_none_or(|s| s == at || s == a.request_slot))
+            work.answers.iter().any(|a| {
+                a.conversation == *conversation
+                    && slot.is_none_or(|s| s == at || s == a.request_slot)
+            })
         };
-        let Some((at, work)) = self.lane_by_slot.iter().rev().find(|(at, work)| wanted(*at, work)) else { return Ok(None) };
-        self.asked.get(*at).and_then(|asked| asked.proof(*at, work, conversation)).map(Some).ok_or(*at)
+        let Some((at, work)) = self
+            .lane_by_slot
+            .iter()
+            .rev()
+            .find(|(at, work)| wanted(*at, work))
+        else {
+            return Ok(None);
+        };
+        self.asked
+            .get(*at)
+            .and_then(|asked| asked.proof(*at, work, conversation))
+            .map(Some)
+            .ok_or(*at)
     }
 
     fn index(&mut self, block: &Block, txs: Vec<Transaction>) {
@@ -555,10 +673,17 @@ impl Chain {
             lane_root: block.lane_root,
         });
         if !block.lane.is_empty() {
-            self.lane_by_slot.push_back((block.slot, Arc::new(block.lane.clone())));
+            self.lane_by_slot
+                .push_back((block.slot, Arc::new(block.lane.clone())));
         }
         self.snapshot_if_due(block.slot, block.state_root);
-        self.index_transactions(block.slot, block.unix_timestamp, txs, &block.transactions, true);
+        self.index_transactions(
+            block.slot,
+            block.unix_timestamp,
+            txs,
+            &block.transactions,
+            true,
+        );
         self.prune_rejected(block.slot);
         self.prune_landed();
     }
@@ -573,7 +698,14 @@ impl Chain {
 
     /// Index a block's transactions: landed ones for lookups (counted when `count`), and
     /// statuses of rejected ones.
-    fn index_transactions(&mut self, slot: Slot, block_time: i64, txs: Vec<Transaction>, outcomes: &[TxOutcome], count: bool) {
+    fn index_transactions(
+        &mut self,
+        slot: Slot,
+        block_time: i64,
+        txs: Vec<Transaction>,
+        outcomes: &[TxOutcome],
+        count: bool,
+    ) {
         let mut landed = Vec::new();
         for (tx, outcome) in txs.into_iter().zip(outcomes) {
             let signature = outcome.signature;
@@ -586,11 +718,25 @@ impl Chain {
                 for key in unique_keys(&tx) {
                     self.by_address.entry(key).or_default().push_back(position);
                 }
-                self.landed.insert(signature, Arc::new(IndexedTx { slot, block_time, tx, outcome: outcome.clone() }));
+                self.landed.insert(
+                    signature,
+                    Arc::new(IndexedTx {
+                        slot,
+                        block_time,
+                        tx,
+                        outcome: outcome.clone(),
+                    }),
+                );
                 landed.push(signature);
             } else if !self.landed.contains_key(&signature) {
                 // A duplicate of a landed transaction must not shadow its real status.
-                self.rejected.insert(signature, TxStatus { slot, err: outcome.status.clone().err() });
+                self.rejected.insert(
+                    signature,
+                    TxStatus {
+                        slot,
+                        err: outcome.status.clone().err(),
+                    },
+                );
                 self.rejected_order.push_back((slot, signature));
             }
         }
@@ -610,7 +756,11 @@ impl Chain {
         let added = self.rollup.added_models();
         let weights: HashSet<&(Pubkey, [u8; 32])> = added.values().flatten().collect();
         let models = added.keys().map(|m| {
-            let record = self.rollup.get_account(m).as_ref().and_then(ModelRecord::of);
+            let record = self
+                .rollup
+                .get_account(m)
+                .as_ref()
+                .and_then(ModelRecord::of);
             ModelFile::of(&record.expect("a live model has its record"))
         });
         let models = models.collect();
@@ -620,7 +770,12 @@ impl Chain {
             .filter(|leaf| !weights.contains(leaf))
             .map(|(k, _)| (*k, self.rollup.get_account(k).expect("a live account")))
             .collect();
-        let mut deleted: Vec<Pubkey> = self.genesis_leaves.keys().filter(|k| !live.contains(k)).copied().collect();
+        let mut deleted: Vec<Pubkey> = self
+            .genesis_leaves
+            .keys()
+            .filter(|k| !live.contains(k))
+            .copied()
+            .collect();
         deleted.sort();
         Snapshot {
             genesis_blockhash: self.genesis_hash(),
@@ -639,12 +794,26 @@ impl Chain {
     pub fn restore(genesis: Genesis, data_dir: &Path, snapshot: Snapshot) -> Result<Chain> {
         let mut chain = Chain::new(genesis, data_dir)?;
         if snapshot.genesis_blockhash != chain.genesis_hash() {
-            bail!("the snapshot belongs to the chain with genesis {}, not {}", snapshot.genesis_blockhash, chain.genesis_hash());
+            bail!(
+                "the snapshot belongs to the chain with genesis {}, not {}",
+                snapshot.genesis_blockhash,
+                chain.genesis_hash()
+            );
         }
-        if snapshot.tip.slot != snapshot.meta.slot || snapshot.tip.blockhash != snapshot.meta.blockhash {
+        if snapshot.tip.slot != snapshot.meta.slot
+            || snapshot.tip.blockhash != snapshot.meta.blockhash
+        {
             bail!("the snapshot's tip header isn't its block");
         }
-        let Snapshot { meta, tip, transaction_count, models, changed, deleted, .. } = snapshot;
+        let Snapshot {
+            meta,
+            tip,
+            transaction_count,
+            models,
+            changed,
+            deleted,
+            ..
+        } = snapshot;
         for file in &models {
             let prepared = models::prepare(data_dir, file).map_err(|why| NoModelFile(format!(
                 "the chain has the model {} since before slot {}, and {why}. Its file (sha256 {}) goes at {}",
@@ -656,7 +825,10 @@ impl Chain {
             chain.rollup.provide_model(prepared);
         }
         let added: Vec<Pubkey> = models.iter().map(|m| m.model).collect();
-        chain.rollup.restore(meta, changed, &deleted, &added).map_err(|e| anyhow!("restoring the snapshot: {e}"))?;
+        chain
+            .rollup
+            .restore(meta, changed, &deleted, &added)
+            .map_err(|e| anyhow!("restoring the snapshot: {e}"))?;
         chain.headers_start = tip.slot;
         chain.headers.push_back(tip);
         chain.transaction_count = transaction_count;
@@ -669,12 +841,22 @@ impl Chain {
     /// with the snapshot's block).
     pub fn index_history(&mut self, history: History) -> usize {
         let tip = self.tip().clone();
-        if self.headers.len() != 1 || self.headers_start != tip.slot || history.tip.blockhash != tip.blockhash {
+        if self.headers.len() != 1
+            || self.headers_start != tip.slot
+            || history.tip.blockhash != tip.blockhash
+        {
             warn!("history is only for a chain just restored from the same snapshot");
             return 0;
         }
-        let History { headers, blocks, lane, .. } = history;
-        let joins = headers.back().is_some_and(|h| h.slot == tip.slot && h.blockhash == tip.blockhash && h.state_root == tip.state_root);
+        let History {
+            headers,
+            blocks,
+            lane,
+            ..
+        } = history;
+        let joins = headers.back().is_some_and(|h| {
+            h.slot == tip.slot && h.blockhash == tip.blockhash && h.state_root == tip.state_root
+        });
         if !joins {
             if !headers.is_empty() {
                 warn!("the block log's records don't end at the snapshot's block {}: no history before it", tip.slot);
@@ -707,18 +889,28 @@ impl Chain {
     }
 
     fn prune_landed(&mut self) {
-        let Some(keep) = self.tx_history_slots else { return };
+        let Some(keep) = self.tx_history_slots else {
+            return;
+        };
         let oldest = self.slot().saturating_sub(keep);
         // An answer can be proven for longer than its block is held. That takes every header
         // from the block before the answer's on.
-        self.asked.drop_to(self.slot().saturating_sub(keep.max(self.proof_slots)));
-        let proven = self.asked.oldest().map_or(oldest, |slot| oldest.min(slot - 1));
+        self.asked
+            .drop_to(self.slot().saturating_sub(keep.max(self.proof_slots)));
+        let proven = self
+            .asked
+            .oldest()
+            .map_or(oldest, |slot| oldest.min(slot - 1));
         // Otherwise headers go with their blocks' transactions (genesis is kept apart, always).
         while self.headers.len() > 1 && self.headers_start < proven {
             self.headers.pop_front();
             self.headers_start += 1;
         }
-        while self.lane_by_slot.front().is_some_and(|(slot, _)| *slot < proven) {
+        while self
+            .lane_by_slot
+            .front()
+            .is_some_and(|(slot, _)| *slot < proven)
+        {
             self.lane_by_slot.pop_front();
         }
         while let Some((slot, _)) = self.landed_by_slot.front() {
@@ -727,7 +919,9 @@ impl Chain {
             }
             let (_, signatures) = self.landed_by_slot.pop_front().unwrap();
             for signature in signatures {
-                let Some(t) = self.landed.remove(&signature) else { continue };
+                let Some(t) = self.landed.remove(&signature) else {
+                    continue;
+                };
                 // This slot is the oldest held, so its entries are at the front.
                 for key in unique_keys(&t.tx) {
                     if let Some(list) = self.by_address.get_mut(&key) {
@@ -752,25 +946,45 @@ impl Chain {
     /// another writes to its log, so its data dir holds what it computed, not what it was told.
     /// After a mismatch the chain has run the block its own way and is no longer the one the
     /// record belongs to: the caller stops there.
-    pub fn replay_recorded(&mut self, record: &BlockRecord) -> Result<(Block, BlockRecord), Mismatch> {
-        let mismatch = |details: Vec<String>| Mismatch { slot: record.slot, details };
-        let txs = record.decode_transactions().map_err(|e| mismatch(vec![e.to_string()]))?;
-        let work = record.lane_work().map_err(|e| mismatch(vec![format!("{e:#}")]))?;
+    pub fn replay_recorded(
+        &mut self,
+        record: &BlockRecord,
+    ) -> Result<(Block, BlockRecord), Mismatch> {
+        let mismatch = |details: Vec<String>| Mismatch {
+            slot: record.slot,
+            details,
+        };
+        let txs = record
+            .decode_transactions()
+            .map_err(|e| mismatch(vec![e.to_string()]))?;
+        let work = record
+            .lane_work()
+            .map_err(|e| mismatch(vec![format!("{e:#}")]))?;
         if record.slot != self.slot() + 1 {
-            return Err(mismatch(vec![format!("recorded slot {} follows slot {}", record.slot, self.slot())]));
+            return Err(mismatch(vec![format!(
+                "recorded slot {} follows slot {}",
+                record.slot,
+                self.slot()
+            )]));
         }
         // Each answer is run again before the block, from its conversation as it waits: the
         // block's transactions can't change what it asks (see `crate::lane`).
         let mut ran = AnswersRun::default();
         if let (Some(Answers::Run(runner)), false) = (&self.answers, work.answers.is_empty()) {
             let rollup = &self.rollup;
-            let details = check_answers(runner, &work.answers, |key| rollup.get_account(key).as_ref().and_then(Conversation::of));
+            let details = check_answers(runner, &work.answers, |key| {
+                rollup.get_account(key).as_ref().and_then(Conversation::of)
+            });
             if !details.is_empty() {
                 return Err(mismatch(details));
             }
             ran = AnswersRun {
                 answers: work.answers.len() as u64,
-                positions: work.answers.iter().map(|a| u64::from(a.positions_read) + u64::from(a.positions_written)).sum(),
+                positions: work
+                    .answers
+                    .iter()
+                    .map(|a| u64::from(a.positions_read) + u64::from(a.positions_written))
+                    .sum(),
             };
         }
         let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
@@ -784,11 +998,32 @@ impl Chain {
                 details.push(format!("{field}: recorded {recorded}, replayed {replayed}"));
             }
         };
-        check("unix_timestamp", record.unix_timestamp.to_string(), block.unix_timestamp.to_string());
-        check("parent_blockhash", record.parent_blockhash.clone(), block.parent_blockhash.to_string());
-        check("state_root", record.state_root.clone(), hex::encode(block.state_root));
-        check("blockhash", record.blockhash.clone(), block.blockhash.to_string());
-        for (i, (rec, out)) in record.transactions.iter().zip(&block.transactions).enumerate() {
+        check(
+            "unix_timestamp",
+            record.unix_timestamp.to_string(),
+            block.unix_timestamp.to_string(),
+        );
+        check(
+            "parent_blockhash",
+            record.parent_blockhash.clone(),
+            block.parent_blockhash.to_string(),
+        );
+        check(
+            "state_root",
+            record.state_root.clone(),
+            hex::encode(block.state_root),
+        );
+        check(
+            "blockhash",
+            record.blockhash.clone(),
+            block.blockhash.to_string(),
+        );
+        for (i, (rec, out)) in record
+            .transactions
+            .iter()
+            .zip(&block.transactions)
+            .enumerate()
+        {
             let replayed_err = out.status.clone().err();
             if rec.err != replayed_err || rec.fee != out.fee || rec.processed != out.processed {
                 details.push(format!(
@@ -798,7 +1033,11 @@ impl Chain {
                     rec.fee,
                     replayed_err,
                     out.fee,
-                    if out.processed { "" } else { " (rejected before execution)" }
+                    if out.processed {
+                        ""
+                    } else {
+                        " (rejected before execution)"
+                    }
                 ));
             }
         }
@@ -827,7 +1066,13 @@ pub struct History {
 impl History {
     /// For `chain`, just restored from a snapshot.
     pub fn new(chain: &Chain) -> Self {
-        History { tip: chain.tip().clone(), keep: chain.tx_history_slots, headers: VecDeque::new(), blocks: VecDeque::new(), lane: VecDeque::new() }
+        History {
+            tip: chain.tip().clone(),
+            keep: chain.tx_history_slots,
+            headers: VecDeque::new(),
+            blocks: VecDeque::new(),
+            lane: VecDeque::new(),
+        }
     }
 
     /// The first slot worth reading.
@@ -842,13 +1087,21 @@ impl History {
         if record.slot > self.tip.slot || record.slot < self.from_slot() {
             return Ok(());
         }
-        if self.headers.back().is_some_and(|h| h.slot + 1 != record.slot) {
+        if self
+            .headers
+            .back()
+            .is_some_and(|h| h.slot + 1 != record.slot)
+        {
             // A gap: only what follows it can join up with the tip.
             self.headers.clear();
             self.blocks.clear();
             self.lane.clear();
         }
-        let outcomes = record.transactions.iter().map(|t| t.outcome()).collect::<Result<Vec<_>>>()?;
+        let outcomes = record
+            .transactions
+            .iter()
+            .map(|t| t.outcome())
+            .collect::<Result<Vec<_>>>()?;
         let lane = record.lane_work()?;
         self.headers.push_back(Header {
             slot: record.slot,
@@ -862,7 +1115,12 @@ impl History {
         if !lane.is_empty() {
             self.lane.push_back((record.slot, Arc::new(lane)));
         }
-        self.blocks.push_back((record.slot, record.unix_timestamp, record.decode_transactions()?, outcomes));
+        self.blocks.push_back((
+            record.slot,
+            record.unix_timestamp,
+            record.decode_transactions()?,
+            outcomes,
+        ));
         Ok(())
     }
 }
@@ -903,7 +1161,11 @@ pub fn replay_data_dir(data_dir: &Path, on_block: impl FnMut(&Block)) -> Result<
 }
 
 /// `replay_data_dir`, keeping landed transactions for only `tx_history_slots`.
-pub fn replay_data_dir_with(data_dir: &Path, tx_history_slots: Option<u64>, on_block: impl FnMut(&Block)) -> Result<Replayed> {
+pub fn replay_data_dir_with(
+    data_dir: &Path,
+    tx_history_slots: Option<u64>,
+    on_block: impl FnMut(&Block),
+) -> Result<Replayed> {
     replay_data_dir_opts(data_dir, tx_history_slots, None, on_block)
 }
 
@@ -931,7 +1193,14 @@ pub fn replay_data_dir_checking(
     if let Some(a) = answers {
         chain.set_answers(a);
     }
-    replay_after(chain, data_dir, tx_history_slots, proof_snapshots, false, on_block)
+    replay_after(
+        chain,
+        data_dir,
+        tx_history_slots,
+        proof_snapshots,
+        false,
+        on_block,
+    )
 }
 
 /// Rebuild from the newest snapshot that restores (its accounts hash to its state root),
@@ -957,31 +1226,57 @@ pub fn restore_data_dir_checking(
 ) -> Result<Replayed> {
     for (slot, path) in crate::snapshot::list(data_dir)?.into_iter().rev() {
         let started = std::time::Instant::now();
-        let restored = Snapshot::read(&path).and_then(|s| Chain::restore(load_genesis(data_dir)?, data_dir, s));
+        let restored = Snapshot::read(&path)
+            .and_then(|s| Chain::restore(load_genesis(data_dir)?, data_dir, s));
         match restored {
             Ok(mut chain) => {
-                info!("restored the snapshot at slot {slot} in {:.1?}", started.elapsed());
+                info!(
+                    "restored the snapshot at slot {slot} in {:.1?}",
+                    started.elapsed()
+                );
                 if let Some(a) = answers {
                     chain.set_answers(a);
                 }
-                return replay_after(chain, data_dir, tx_history_slots, proof_snapshots, true, on_block);
+                return replay_after(
+                    chain,
+                    data_dir,
+                    tx_history_slots,
+                    proof_snapshots,
+                    true,
+                    on_block,
+                );
             }
             Err(e) if e.downcast_ref::<NoModelFile>().is_some() => return Err(e),
             Err(e) => warn!("skipping the snapshot at slot {slot}: {e:#}"),
         }
     }
-    replay_data_dir_checking(data_dir, tx_history_slots, proof_snapshots, answers, on_block)
+    replay_data_dir_checking(
+        data_dir,
+        tx_history_slots,
+        proof_snapshots,
+        answers,
+        on_block,
+    )
 }
 
 /// Rebuild from `snapshot` (restored and checked against its state root) and re-execute every
 /// block recorded after it.
-pub fn replay_data_dir_from(data_dir: &Path, snapshot: Snapshot, on_block: impl FnMut(&Block)) -> Result<Replayed> {
+pub fn replay_data_dir_from(
+    data_dir: &Path,
+    snapshot: Snapshot,
+    on_block: impl FnMut(&Block),
+) -> Result<Replayed> {
     replay_data_dir_from_checking(data_dir, snapshot, None, on_block)
 }
 
 /// `replay_data_dir_from`, with recorded answers handled as `answers` says (`None`: the
 /// default).
-pub fn replay_data_dir_from_checking(data_dir: &Path, snapshot: Snapshot, answers: Option<Answers>, on_block: impl FnMut(&Block)) -> Result<Replayed> {
+pub fn replay_data_dir_from_checking(
+    data_dir: &Path,
+    snapshot: Snapshot,
+    answers: Option<Answers>,
+    on_block: impl FnMut(&Block),
+) -> Result<Replayed> {
     let mut chain = Chain::restore(load_genesis(data_dir)?, data_dir, snapshot)?;
     if let Some(a) = answers {
         chain.set_answers(a);
@@ -1024,7 +1319,11 @@ fn replay_after(
                 "the block log has no blocks {}..{} (pruned, or lost){}",
                 after + 1,
                 record.slot - 1,
-                if after == 0 { ", and no snapshot could be restored to start after them" } else { "" }
+                if after == 0 {
+                    ", and no snapshot could be restored to start after them"
+                } else {
+                    ""
+                }
             );
         }
         chain.hold_models(&record)?;

@@ -7,7 +7,9 @@ mod common;
 
 use {
     common::*,
-    neuron_node::{chain::ProofSnapshotOptions, config::GenesisProgram, Genesis, Node, NodeOptions},
+    neuron_node::{
+        chain::ProofSnapshotOptions, config::GenesisProgram, Genesis, Node, NodeOptions,
+    },
     neuron_sequencer::state_root,
     serde_json::json,
     solana_account::ReadableAccount,
@@ -21,17 +23,30 @@ use {
 };
 
 fn proof_options(dir: &PathBuf) -> NodeOptions {
-    NodeOptions { proof_snapshots: Some(ProofSnapshotOptions { every: 3, keep: 2 }), ..options(dir) }
+    NodeOptions {
+        proof_snapshots: Some(ProofSnapshotOptions { every: 3, keep: 2 }),
+        ..options(dir)
+    }
 }
 
 fn open(dir: &PathBuf) -> Node {
-    Node::open(proof_options(dir), Some(&genesis_config(dir)), Some(faucet())).unwrap()
+    Node::open(
+        proof_options(dir),
+        Some(&genesis_config(dir)),
+        Some(faucet()),
+    )
+    .unwrap()
 }
 
 fn pay(node: &Node, to: &Pubkey, lamports: u64) {
     let alice = alice();
     let blockhash = node.chain().rollup.latest_blockhash();
-    let tx = Transaction::new_signed_with_payer(&[transfer(&alice.pubkey(), to, lamports)], Some(&alice.pubkey()), &[&alice], blockhash);
+    let tx = Transaction::new_signed_with_payer(
+        &[transfer(&alice.pubkey(), to, lamports)],
+        Some(&alice.pubkey()),
+        &[&alice],
+        blockhash,
+    );
     node.submit(tx).unwrap();
 }
 
@@ -43,7 +58,10 @@ fn produce_to(node: &Node, slot: u64) {
 }
 
 fn hex32(v: &serde_json::Value) -> [u8; 32] {
-    hex::decode(v.as_str().unwrap()).unwrap().try_into().unwrap()
+    hex::decode(v.as_str().unwrap())
+        .unwrap()
+        .try_into()
+        .unwrap()
 }
 
 #[test]
@@ -56,11 +74,24 @@ fn accounts_are_provable_against_snapshot_state_roots() {
 
     // Snapshots every 3 slots, the last 2 kept.
     let snapshots = result(&node, "getProofSnapshots", json!([]));
-    let slots: Vec<u64> = snapshots.as_array().unwrap().iter().map(|s| s["slot"].as_u64().unwrap()).collect();
+    let slots: Vec<u64> = snapshots
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["slot"].as_u64().unwrap())
+        .collect();
     assert_eq!(slots, vec![6, 9]);
     for s in snapshots.as_array().unwrap() {
-        let header_root = node.chain().header(s["slot"].as_u64().unwrap()).unwrap().state_root;
-        assert_eq!(hex32(&s["stateRoot"]), header_root, "a snapshot's root is its block's state root");
+        let header_root = node
+            .chain()
+            .header(s["slot"].as_u64().unwrap())
+            .unwrap()
+            .state_root;
+        assert_eq!(
+            hex32(&s["stateRoot"]),
+            header_root,
+            "a snapshot's root is its block's state root"
+        );
     }
 
     // The newest snapshot by default; the proof verifies against the block's root.
@@ -81,18 +112,51 @@ fn accounts_are_provable_against_snapshot_state_roots() {
         &root
     ));
     // An explicit kept slot works too; an old one, or a missing account, doesn't.
-    assert_eq!(result(&node, "getAccountProof", json!([bob.to_string(), {"slot": 6}]))["slot"], 6);
-    let err = call(&node, "getAccountProof", json!([bob.to_string(), {"slot": 3}]));
-    assert!(err["error"]["message"].as_str().unwrap().contains("No proof snapshot for slot 3"), "{err}");
+    assert_eq!(
+        result(
+            &node,
+            "getAccountProof",
+            json!([bob.to_string(), {"slot": 6}])
+        )["slot"],
+        6
+    );
+    let err = call(
+        &node,
+        "getAccountProof",
+        json!([bob.to_string(), {"slot": 3}]),
+    );
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("No proof snapshot for slot 3"),
+        "{err}"
+    );
     let nobody = Pubkey::new_unique();
     let err = call(&node, "getAccountProof", json!([nobody.to_string()]));
-    assert!(err["error"]["message"].as_str().unwrap().contains("is not in the state"), "{err}");
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is not in the state"),
+        "{err}"
+    );
 
     // Bob changes after slot 9: that snapshot can't vouch for today's account, a later one can.
     pay(&node, &bob, 1);
     produce_to(&node, 11);
-    let err = call(&node, "getAccountProof", json!([bob.to_string(), {"slot": 9}]));
-    assert!(err["error"]["message"].as_str().unwrap().contains("changed after slot 9"), "{err}");
+    let err = call(
+        &node,
+        "getAccountProof",
+        json!([bob.to_string(), {"slot": 9}]),
+    );
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("changed after slot 9"),
+        "{err}"
+    );
     produce_to(&node, 12);
     let p = result(&node, "getAccountProof", json!([bob.to_string()]));
     assert_eq!(p["slot"], 12);
@@ -103,14 +167,23 @@ fn accounts_are_provable_against_snapshot_state_roots() {
     drop(node);
     let node = open(&dir);
     assert_eq!(result(&node, "getProofSnapshots", json!([])), before);
-    assert_eq!(result(&node, "getAccountProof", json!([bob.to_string()]))["slot"], 12);
+    assert_eq!(
+        result(&node, "getAccountProof", json!([bob.to_string()]))["slot"],
+        12
+    );
 
     // Without snapshot options there are none, and the error says how to get them.
     drop(node);
     let node = Node::open(options(&dir), Some(&genesis_config(&dir)), Some(faucet())).unwrap();
     assert_eq!(result(&node, "getProofSnapshots", json!([])), json!([]));
     let err = call(&node, "getAccountProof", json!([bob.to_string()]));
-    assert!(err["error"]["message"].as_str().unwrap().contains("[settlement]"), "{err}");
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("[settlement]"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -129,16 +202,36 @@ fn genesis_programs_can_record_an_upgrade_authority() {
     };
     let (dir, genesis) = with(Some(authority.to_string()));
     let (_, plain) = with(None);
-    assert_ne!(genesis.genesis_state_root, plain.genesis_state_root, "the authority is part of the genesis state");
+    assert_ne!(
+        genesis.genesis_state_root, plain.genesis_state_root,
+        "the authority is part of the genesis state"
+    );
 
     // Recorded in genesis.json, and in the programdata like a Solana deploy.
-    let record = genesis.programs.iter().find(|p| p.upgrade_authority.is_some()).unwrap();
-    assert_eq!(record.upgrade_authority.as_deref(), Some(authority.to_string().as_str()));
-    let rollup = Genesis::load(&dir.join("data")).unwrap().unwrap().rollup(&dir.join("data")).unwrap();
+    let record = genesis
+        .programs
+        .iter()
+        .find(|p| p.upgrade_authority.is_some())
+        .unwrap();
+    assert_eq!(
+        record.upgrade_authority.as_deref(),
+        Some(authority.to_string().as_str())
+    );
+    let rollup = Genesis::load(&dir.join("data"))
+        .unwrap()
+        .unwrap()
+        .rollup(&dir.join("data"))
+        .unwrap();
     let program_id = Pubkey::from_str_const("3a9bnLetTB5TRzRmLW3c6tcKQ6Qcb9cU73BhaS4Qc4ji");
-    let programdata = rollup.get_account(&get_program_data_address(&program_id)).unwrap();
+    let programdata = rollup
+        .get_account(&get_program_data_address(&program_id))
+        .unwrap();
     let data = programdata.data();
-    assert_eq!(&data[0..4], &3u32.to_le_bytes(), "UpgradeableLoaderState::ProgramData");
+    assert_eq!(
+        &data[0..4],
+        &3u32.to_le_bytes(),
+        "UpgradeableLoaderState::ProgramData"
+    );
     assert_eq!(data[12], 1, "Some(authority)");
     assert_eq!(&data[13..45], authority.as_ref());
 
@@ -146,5 +239,8 @@ fn genesis_programs_can_record_an_upgrade_authority() {
     let text = std::fs::read_to_string(dir.join("data/genesis.json")).unwrap();
     assert!(text.contains("upgrade_authority"));
     let plain_text = serde_json::to_string(&plain).unwrap();
-    assert!(!plain_text.contains("upgrade_authority"), "omitted when absent, so old genesis files are unchanged");
+    assert!(
+        !plain_text.contains("upgrade_authority"),
+        "omitted when absent, so old genesis files are unchanged"
+    );
 }

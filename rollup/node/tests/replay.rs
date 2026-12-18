@@ -29,10 +29,20 @@ fn build_chain(node: &Node) -> Vec<String> {
 
     produce(node); // slot 1: programs become usable
     let bh = node.chain().rollup.latest_blockhash();
-    let tx = Transaction::new_signed_with_payer(&[transfer(&alice.pubkey(), &bob, SOL)], Some(&alice.pubkey()), &[&alice], bh);
+    let tx = Transaction::new_signed_with_payer(
+        &[transfer(&alice.pubkey(), &bob, SOL)],
+        Some(&alice.pubkey()),
+        &[&alice],
+        bh,
+    );
     sigs.push(node.submit(tx).unwrap().to_string());
     // Fails on-chain (pays only the fee): more than alice has.
-    let tx = Transaction::new_signed_with_payer(&[transfer(&alice.pubkey(), &bob, 1_000 * SOL)], Some(&alice.pubkey()), &[&alice], bh);
+    let tx = Transaction::new_signed_with_payer(
+        &[transfer(&alice.pubkey(), &bob, 1_000 * SOL)],
+        Some(&alice.pubkey()),
+        &[&alice],
+        bh,
+    );
     sigs.push(node.submit(tx).unwrap().to_string());
     produce(node);
 
@@ -43,7 +53,12 @@ fn build_chain(node: &Node) -> Vec<String> {
             create_account(&alice.pubkey(), &mint.pubkey(), rent, 82, &TOKEN),
             initialize_mint2(&mint.pubkey(), &alice.pubkey(), 6),
             create_ata(&alice.pubkey(), &bob, &mint.pubkey()),
-            mint_to(&mint.pubkey(), &ata(&bob, &mint.pubkey()), &alice.pubkey(), 5_000_000),
+            mint_to(
+                &mint.pubkey(),
+                &ata(&bob, &mint.pubkey()),
+                &alice.pubkey(),
+                5_000_000,
+            ),
         ],
         Some(&alice.pubkey()),
         &[&alice, &mint],
@@ -75,7 +90,8 @@ fn restart_rebuilds_the_same_state_from_the_data_dir() {
     let balances = |node: &Node| {
         (
             result(node, "getBalance", json!([bob().to_string()]))["value"].clone(),
-            result(node, "getTokenAccountBalance", json!([bob_ata.to_string()]))["value"]["amount"].clone(),
+            result(node, "getTokenAccountBalance", json!([bob_ata.to_string()]))["value"]["amount"]
+                .clone(),
         )
     };
     let (root, slot, hash, sigs, before) = {
@@ -85,11 +101,24 @@ fn restart_rebuilds_the_same_state_from_the_data_dir() {
         for (i, s) in statuses["value"].as_array().unwrap().iter().enumerate() {
             assert_eq!(s["confirmationStatus"], "finalized", "tx {i}: {s}");
         }
-        assert!(statuses["value"][1]["err"].is_object(), "the overdraft fails on-chain");
+        assert!(
+            statuses["value"][1]["err"].is_object(),
+            "the overdraft fails on-chain"
+        );
         let before = balances(&node);
-        assert_eq!(before, (json!(4 * SOL), json!("5000000")), "1 SOL transfer + 3 SOL airdrop, 5 tokens");
+        assert_eq!(
+            before,
+            (json!(4 * SOL), json!("5000000")),
+            "1 SOL transfer + 3 SOL airdrop, 5 tokens"
+        );
         let chain = node.chain();
-        (chain.rollup.state_root(), chain.slot(), chain.tip().blockhash, sigs, before)
+        (
+            chain.rollup.state_root(),
+            chain.slot(),
+            chain.tip().blockhash,
+            sigs,
+            before,
+        )
     };
     assert_eq!(slot, 4);
 
@@ -99,9 +128,17 @@ fn restart_rebuilds_the_same_state_from_the_data_dir() {
     assert_eq!(node.chain().rollup.state_root(), root);
     assert_eq!(node.chain().tip().blockhash, hash);
     assert_eq!(balances(&node), before);
-    let tx = result(&node, "getTransaction", json!([sigs[2], {"encoding": "json"}]));
+    let tx = result(
+        &node,
+        "getTransaction",
+        json!([sigs[2], {"encoding": "json"}]),
+    );
     assert_eq!(tx["slot"], 3);
-    assert!(tx["meta"]["logMessages"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("Tokenkeg")));
+    assert!(tx["meta"]["logMessages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|l| l.as_str().unwrap().contains("Tokenkeg")));
 
     // And it keeps producing on top.
     let block = node.produce_block(GENESIS + 100);
@@ -132,7 +169,9 @@ fn tamper(dir: &PathBuf, slot: u64, mut f: impl FnMut(&mut Value)) {
 }
 
 fn mismatch(dir: &PathBuf) -> Mismatch {
-    let err = replay_data_dir(&dir.join("data"), |_| {}).err().expect("replay must fail");
+    let err = replay_data_dir(&dir.join("data"), |_| {})
+        .err()
+        .expect("replay must fail");
     err.downcast::<Mismatch>().expect("a block mismatch")
 }
 
@@ -169,7 +208,9 @@ fn replay_detects_a_corrupted_block() {
 
     // A different timestamp changes the blockhash (the clock is part of the block).
     let dir = fresh("corrupt-time");
-    tamper(&dir, 3, |b| b["unix_timestamp"] = json!(b["unix_timestamp"].as_i64().unwrap() + 1));
+    tamper(&dir, 3, |b| {
+        b["unix_timestamp"] = json!(b["unix_timestamp"].as_i64().unwrap() + 1)
+    });
     let m = mismatch(&dir);
     assert_eq!(m.slot, 3);
     assert!(m.to_string().contains("blockhash"), "{m}");
@@ -182,7 +223,8 @@ fn replay_detects_a_corrupted_block() {
         let mut tx: Transaction = bincode::deserialize(&raw).unwrap();
         let data = &mut tx.message.instructions[0].data;
         data[4] = data[4].wrapping_add(1); // lamports, little-endian, after the u32 tag
-        b["transactions"][0]["tx"] = json!(neuron_node::util::b64(&bincode::serialize(&tx).unwrap()));
+        b["transactions"][0]["tx"] =
+            json!(neuron_node::util::b64(&bincode::serialize(&tx).unwrap()));
     });
     let m = mismatch(&dir);
     assert_eq!(m.slot, 2);
@@ -207,7 +249,11 @@ fn replay_detects_a_corrupted_block() {
         .arg(base.join("data"))
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(String::from_utf8_lossy(&out.stdout).contains("replayed 4 blocks"));
 }
 
@@ -221,7 +267,10 @@ fn an_interrupted_append_is_dropped_on_restart() {
         tip
     };
     // A crash mid-write leaves a partial, unterminated line.
-    let mut f = std::fs::OpenOptions::new().append(true).open(blocks_file(&dir)).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(blocks_file(&dir))
+        .unwrap();
     f.write_all(br#"{"slot":5,"unix_timestamp":17"#).unwrap();
     drop(f);
 
@@ -239,7 +288,12 @@ fn an_interrupted_append_is_dropped_on_restart() {
 fn genesis_is_pinned_by_program_hash() {
     let dir = temp_dir("genesis");
     drop(open_node(&dir));
-    let program = std::fs::read_dir(dir.join("data/programs")).unwrap().next().unwrap().unwrap().path();
+    let program = std::fs::read_dir(dir.join("data/programs"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
     let mut elf = std::fs::read(&program).unwrap();
     elf[100] ^= 1;
     std::fs::write(&program, elf).unwrap();

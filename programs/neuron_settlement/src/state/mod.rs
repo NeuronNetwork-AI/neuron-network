@@ -3,7 +3,9 @@ use solana_sha256_hasher::hashv;
 
 use crate::constants::{CHAIN_DOMAIN, RECENT_CHECKPOINTS, REWIND_DOMAIN};
 
-#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, Debug, InitSpace, PartialEq, Eq)]
+#[derive(
+    AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, Debug, InitSpace, PartialEq, Eq,
+)]
 pub struct Checkpoint {
     pub slot: u64,
     pub blockhash: [u8; 32],
@@ -48,21 +50,45 @@ pub struct RollupState {
 const _: () = assert!(RECENT_CHECKPOINTS == 8);
 
 /// Fold one checkpoint into the chain.
-pub fn next_chain(prev: &[u8; 32], slot: u64, blockhash: &[u8; 32], state_root: &[u8; 32]) -> [u8; 32] {
-    hashv(&[CHAIN_DOMAIN, prev, &slot.to_le_bytes(), blockhash, state_root]).to_bytes()
+pub fn next_chain(
+    prev: &[u8; 32],
+    slot: u64,
+    blockhash: &[u8; 32],
+    state_root: &[u8; 32],
+) -> [u8; 32] {
+    hashv(&[
+        CHAIN_DOMAIN,
+        prev,
+        &slot.to_le_bytes(),
+        blockhash,
+        state_root,
+    ])
+    .to_bytes()
 }
 
 /// Fold a rewind (back to `slot`) into the chain, so the history records it.
-pub fn rewind_chain(prev: &[u8; 32], slot: u64, blockhash: &[u8; 32], state_root: &[u8; 32]) -> [u8; 32] {
-    hashv(&[REWIND_DOMAIN, prev, &slot.to_le_bytes(), blockhash, state_root]).to_bytes()
+pub fn rewind_chain(
+    prev: &[u8; 32],
+    slot: u64,
+    blockhash: &[u8; 32],
+    state_root: &[u8; 32],
+) -> [u8; 32] {
+    hashv(&[
+        REWIND_DOMAIN,
+        prev,
+        &slot.to_le_bytes(),
+        blockhash,
+        state_root,
+    ])
+    .to_bytes()
 }
 
 impl RollupState {
     /// A posted, not-invalidated recent checkpoint with this slot and root.
     pub fn recent_checkpoint(&self, slot: u64, state_root: &[u8; 32]) -> Option<&Checkpoint> {
-        self.recent
-            .iter()
-            .find(|c| c.posted_at != 0 && !c.invalidated && c.slot == slot && &c.state_root == state_root)
+        self.recent.iter().find(|c| {
+            c.posted_at != 0 && !c.invalidated && c.slot == slot && &c.state_root == state_root
+        })
     }
 
     /// Invalidate the valid recent checkpoint with this slot and every recent one after
@@ -71,10 +97,18 @@ impl RollupState {
     /// posted again, so a slot can be there twice: the valid one is the one meant.
     pub fn invalidate_from(&mut self, slot: u64) -> bool {
         let posted = |c: &Checkpoint| c.posted_at != 0;
-        if !self.recent.iter().any(|c| posted(c) && !c.invalidated && c.slot == slot) {
+        if !self
+            .recent
+            .iter()
+            .any(|c| posted(c) && !c.invalidated && c.slot == slot)
+        {
             return false;
         }
-        for c in self.recent.iter_mut().filter(|c| posted(c) && c.slot >= slot) {
+        for c in self
+            .recent
+            .iter_mut()
+            .filter(|c| posted(c) && c.slot >= slot)
+        {
             c.invalidated = true;
         }
         true
@@ -87,7 +121,12 @@ impl RollupState {
         let mut copies = self
             .recent
             .iter()
-            .filter(|c| c.posted_at != 0 && c.slot == slot && &c.blockhash == blockhash && &c.state_root == state_root)
+            .filter(|c| {
+                c.posted_at != 0
+                    && c.slot == slot
+                    && &c.blockhash == blockhash
+                    && &c.state_root == state_root
+            })
             .peekable();
         copies.peek().is_some() && copies.all(|c| c.invalidated)
     }
@@ -95,7 +134,11 @@ impl RollupState {
     /// Whether the latest checkpoint has been invalidated. Nothing is posted on top of
     /// it until the admin rewinds.
     pub fn latest_invalidated(&self) -> bool {
-        self.only_invalidated(self.latest_slot, &self.latest_blockhash, &self.latest_state_root)
+        self.only_invalidated(
+            self.latest_slot,
+            &self.latest_blockhash,
+            &self.latest_state_root,
+        )
     }
 
     /// Make this checkpoint the latest one and fold the rewind into the hash chain.
@@ -118,7 +161,11 @@ mod tests {
         assert_ne!(base, next_chain(&[0; 32], 6, &[1; 32], &[2; 32]));
         assert_ne!(base, next_chain(&[0; 32], 5, &[3; 32], &[2; 32]));
         assert_ne!(base, next_chain(&[0; 32], 5, &[1; 32], &[4; 32]));
-        assert_ne!(base, rewind_chain(&[0; 32], 5, &[1; 32], &[2; 32]), "rewinds are distinguishable");
+        assert_ne!(
+            base,
+            rewind_chain(&[0; 32], 5, &[1; 32], &[2; 32]),
+            "rewinds are distinguishable"
+        );
     }
 
     /// A rollup whose recent list holds these (slot, tag, invalidated) checkpoints. The
@@ -142,7 +189,13 @@ mod tests {
             pending_admin: Pubkey::default(),
         };
         for (i, &(slot, tag, invalidated)) in recent.iter().enumerate() {
-            s.recent[i] = Checkpoint { slot, blockhash: [tag; 32], state_root: [tag; 32], posted_at: 1, invalidated };
+            s.recent[i] = Checkpoint {
+                slot,
+                blockhash: [tag; 32],
+                state_root: [tag; 32],
+                posted_at: 1,
+                invalidated,
+            };
         }
         if let Some(&(slot, tag, _)) = recent.last() {
             (s.latest_slot, s.latest_blockhash, s.latest_state_root) = (slot, [tag; 32], [tag; 32]);
@@ -151,26 +204,48 @@ mod tests {
     }
 
     fn valid_slots(s: &RollupState) -> Vec<(u64, u8)> {
-        let valid = s.recent.iter().filter(|c| c.posted_at != 0 && !c.invalidated);
+        let valid = s
+            .recent
+            .iter()
+            .filter(|c| c.posted_at != 0 && !c.invalidated);
         valid.map(|c| (c.slot, c.blockhash[0])).collect()
     }
 
     #[test]
     fn invalidating_a_slot_takes_the_later_ones_and_the_valid_copy() {
         // After a rewind to slot 2, slot 3 was posted again: its old copy is still there.
-        let mut s = rollup_with(&[(1, 1, false), (2, 2, false), (3, 3, true), (3, 4, false), (4, 5, false)]);
+        let mut s = rollup_with(&[
+            (1, 1, false),
+            (2, 2, false),
+            (3, 3, true),
+            (3, 4, false),
+            (4, 5, false),
+        ]);
         assert!(s.invalidate_from(3));
-        assert_eq!(valid_slots(&s), [(1, 1), (2, 2)], "the valid copy of slot 3, and slot 4 built on it");
-        assert!(!s.invalidate_from(3), "nothing valid is left at that slot, and it says so");
+        assert_eq!(
+            valid_slots(&s),
+            [(1, 1), (2, 2)],
+            "the valid copy of slot 3, and slot 4 built on it"
+        );
+        assert!(
+            !s.invalidate_from(3),
+            "nothing valid is left at that slot, and it says so"
+        );
         assert!(!s.invalidate_from(9), "never posted");
-        assert!(!s.invalidate_from(0), "an empty place in the list isn't a checkpoint");
+        assert!(
+            !s.invalidate_from(0),
+            "an empty place in the list isn't a checkpoint"
+        );
         assert!(s.invalidate_from(1));
         assert_eq!(valid_slots(&s), []);
     }
 
     #[test]
     fn the_latest_checkpoint_is_invalidated_when_every_copy_of_it_is() {
-        assert!(!rollup_with(&[]).latest_invalidated(), "genesis isn't in the list");
+        assert!(
+            !rollup_with(&[]).latest_invalidated(),
+            "genesis isn't in the list"
+        );
 
         // Slot 3 was invalidated by a rewind and then posted again, unchanged.
         let mut s = rollup_with(&[(1, 1, false), (2, 2, false), (3, 3, true), (3, 3, false)]);
@@ -186,7 +261,10 @@ mod tests {
         let before = s.chain;
         s.rewind_latest(2, [2; 32], [2; 32]);
         assert!(!s.latest_invalidated());
-        assert_eq!((s.latest_slot, s.latest_blockhash, s.latest_state_root), (2, [2; 32], [2; 32]));
+        assert_eq!(
+            (s.latest_slot, s.latest_blockhash, s.latest_state_root),
+            (2, [2; 32], [2; 32])
+        );
         assert_eq!(s.chain, rewind_chain(&before, 2, &[2; 32], &[2; 32]));
 
         // So does a rewind to a checkpoint the list never held.

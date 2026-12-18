@@ -44,11 +44,30 @@ fn simulation_matches_execution_and_commits_nothing() {
 
     let block = r.produce_block(vec![t.clone()]);
     let executed = &block.transactions[0];
-    assert_eq!((executed.status.clone(), executed.compute_units, executed.logs.clone()), (sim.outcome.status, sim.outcome.compute_units, sim.outcome.logs));
+    assert_eq!(
+        (
+            executed.status.clone(),
+            executed.compute_units,
+            executed.logs.clone()
+        ),
+        (
+            sim.outcome.status,
+            sim.outcome.compute_units,
+            sim.outcome.logs
+        )
+    );
 
     // Same checks as a block: now a duplicate, and a stale blockhash is rejected.
-    assert_eq!(r.simulate(&t, true).outcome.status, Err(TransactionError::AlreadyProcessed));
-    let stale = sign(Hash::new_from_array([0x5a; 32]), &alice, &[transfer(&alice.pubkey(), &bob, 1)], &[]);
+    assert_eq!(
+        r.simulate(&t, true).outcome.status,
+        Err(TransactionError::AlreadyProcessed)
+    );
+    let stale = sign(
+        Hash::new_from_array([0x5a; 32]),
+        &alice,
+        &[transfer(&alice.pubkey(), &bob, 1)],
+        &[],
+    );
     let sim = r.simulate(&stale, false);
     assert_eq!(sim.outcome.status, Err(TransactionError::BlockhashNotFound));
     assert!(!sim.outcome.processed);
@@ -60,7 +79,10 @@ fn simulation_matches_execution_and_commits_nothing() {
         &r.latest_blockhash(),
     ));
     assert_eq!(r.simulate(&unsigned, false).outcome.status, Ok(()));
-    assert_eq!(r.simulate(&unsigned, true).outcome.status, Err(TransactionError::SignatureFailure));
+    assert_eq!(
+        r.simulate(&unsigned, true).outcome.status,
+        Err(TransactionError::SignatureFailure)
+    );
 }
 
 #[test]
@@ -71,34 +93,64 @@ fn balances_are_recorded_per_transaction_within_a_block() {
     r.produce_block(vec![]);
     let t1 = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob, SOL)], &[]);
     let t2 = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob, 2 * SOL)], &[]);
-    let t3 = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob, 100 * SOL)], &[]); // fails: fee only
+    let t3 = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob, 100 * SOL)],
+        &[],
+    ); // fails: fee only
     let block = r.produce_block(vec![t1, t2, t3]);
 
     let fee = LAMPORTS_PER_SIGNATURE;
-    let [a, b, c] = &block.transactions[..] else { panic!() };
+    let [a, b, c] = &block.transactions[..] else {
+        panic!()
+    };
     assert_eq!(a.pre_balances, vec![10 * SOL, 0, 1]);
     assert_eq!(a.post_balances, vec![9 * SOL - fee, SOL, 1]);
-    assert_eq!(b.pre_balances, a.post_balances, "the second transfer sees the first");
+    assert_eq!(
+        b.pre_balances, a.post_balances,
+        "the second transfer sees the first"
+    );
     assert_eq!(b.post_balances, vec![7 * SOL - 2 * fee, 3 * SOL, 1]);
     assert!(c.status.is_err() && c.processed);
     assert_eq!(c.post_balances, vec![7 * SOL - 3 * fee, 3 * SOL, 1]);
-    assert!(a.inner_instructions.iter().all(Vec::is_empty), "a plain transfer makes no CPI");
+    assert!(
+        a.inner_instructions.iter().all(Vec::is_empty),
+        "a plain transfer makes no CPI"
+    );
 }
 
 #[test]
 fn fees_inner_instructions_and_account_scans() {
     let mut r = Rollup::new(GENESIS);
     r.deploy_program(TOKEN, &read_program("rollup/fixtures/spl_token.so"));
-    r.deploy_program(ATA, &read_program("rollup/fixtures/spl_associated_token_account.so"));
+    r.deploy_program(
+        ATA,
+        &read_program("rollup/fixtures/spl_associated_token_account.so"),
+    );
     let (alice, mint) = (Keypair::new(), Keypair::new());
     r.airdrop(&alice.pubkey(), 10 * SOL);
     r.produce_block(vec![]);
 
-    let ixs = [ComputeBudgetInstruction::set_compute_unit_price(2_000_000), ComputeBudgetInstruction::set_compute_unit_limit(50_000)];
+    let ixs = [
+        ComputeBudgetInstruction::set_compute_unit_price(2_000_000),
+        ComputeBudgetInstruction::set_compute_unit_limit(50_000),
+    ];
     let message = Message::new_with_blockhash(&ixs, Some(&alice.pubkey()), &r.latest_blockhash());
-    assert_eq!(r.fee_for_message(&message), Ok(LAMPORTS_PER_SIGNATURE + 100_000));
+    assert_eq!(
+        r.fee_for_message(&message),
+        Ok(LAMPORTS_PER_SIGNATURE + 100_000)
+    );
 
-    let ata = Pubkey::find_program_address(&[alice.pubkey().as_ref(), TOKEN.as_ref(), mint.pubkey().as_ref()], &ATA).0;
+    let ata = Pubkey::find_program_address(
+        &[
+            alice.pubkey().as_ref(),
+            TOKEN.as_ref(),
+            mint.pubkey().as_ref(),
+        ],
+        &ATA,
+    )
+    .0;
     let mut init = vec![20u8, 6];
     init.extend_from_slice(alice.pubkey().as_ref());
     init.push(0);
@@ -106,7 +158,13 @@ fn fees_inner_instructions_and_account_scans() {
         &r,
         &alice,
         &[
-            create_account(&alice.pubkey(), &mint.pubkey(), Rent::default().minimum_balance(82), 82, &TOKEN),
+            create_account(
+                &alice.pubkey(),
+                &mint.pubkey(),
+                Rent::default().minimum_balance(82),
+                82,
+                &TOKEN,
+            ),
             Instruction::new_with_bytes(TOKEN, &init, vec![AccountMeta::new(mint.pubkey(), false)]),
             Instruction::new_with_bytes(
                 ATA,
@@ -128,7 +186,11 @@ fn fees_inner_instructions_and_account_scans() {
     let inner = &block.transactions[0].inner_instructions;
     assert_eq!(inner.len(), 3, "one list per top-level instruction");
     assert!(inner[0].is_empty() && inner[1].is_empty());
-    assert!(inner[2].len() >= 3, "ATA create CPIs into Token and System: {:?}", inner[2]);
+    assert!(
+        inner[2].len() >= 3,
+        "ATA create CPIs into Token and System: {:?}",
+        inner[2]
+    );
     assert!(inner[2].iter().all(|i| i.stack_height == 2));
 
     let mut owned = Vec::new();

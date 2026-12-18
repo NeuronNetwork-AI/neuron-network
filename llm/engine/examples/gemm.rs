@@ -7,11 +7,22 @@ use neuron_llm_engine::kernel::{gemm, Mat};
 use std::time::Instant;
 
 fn main() {
-    let a: Vec<usize> = std::env::args().skip(1).map(|s| s.parse().unwrap()).collect();
+    let a: Vec<usize> = std::env::args()
+        .skip(1)
+        .map(|s| s.parse().unwrap())
+        .collect();
     let (k, n) = (*a.first().unwrap_or(&2560), *a.get(1).unwrap_or(&19456));
-    let w: Vec<i8> = (0..k * n).map(|i| (i * 2654435761usize >> 7) as i8).collect();
+    let w: Vec<i8> = (0..k * n)
+        .map(|i| (i * 2654435761usize >> 7) as i8)
+        .collect();
     let m = vec![0u8; n * 4];
-    let mat = Mat::from_views(&[MatView { w: &w, m: &m, s: &m, k, n }]);
+    let mat = Mat::from_views(&[MatView {
+        w: &w,
+        m: &m,
+        s: &m,
+        k,
+        n,
+    }]);
     for rows in [1usize, 2, 16, 64] {
         let x: Vec<i8> = (0..rows * k).map(|i| (i * 40503 >> 5) as i8).collect();
         let mut out = vec![0i32; rows * n];
@@ -22,6 +33,11 @@ fn main() {
             gemm(&x, rows, &mat, &mut out);
         }
         let s = t.elapsed().as_secs_f64() / reps as f64;
-        println!("{k} × {n}, {rows:>2} rows: {:.2} ms, {:.0} GB/s of weights, {:.0} G multiply-adds/s", s * 1e3, (k * n) as f64 / s / 1e9, (rows * k * n) as f64 / s / 1e9);
+        println!(
+            "{k} × {n}, {rows:>2} rows: {:.2} ms, {:.0} GB/s of weights, {:.0} G multiply-adds/s",
+            s * 1e3,
+            (k * n) as f64 / s / 1e9,
+            (rows * k * n) as f64 / s / 1e9
+        );
     }
 }

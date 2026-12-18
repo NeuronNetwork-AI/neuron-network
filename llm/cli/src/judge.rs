@@ -29,7 +29,10 @@ struct Row {
 }
 
 fn verdict_named(s: &str) -> Verdict {
-    *VERDICTS.iter().find(|v| v.name() == s).unwrap_or_else(|| panic!("bad label {s}"))
+    *VERDICTS
+        .iter()
+        .find(|v| v.name() == s)
+        .unwrap_or_else(|| panic!("bad label {s}"))
 }
 
 fn load(path: &PathBuf, tok: &Tokenizer, vocab: usize) -> Vec<Row> {
@@ -39,12 +42,25 @@ fn load(path: &PathBuf, tok: &Tokenizer, vocab: usize) -> Vec<Row> {
         .map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             assert_eq!(f.len(), 6, "{}: {l}", path.display());
-            let amount = judge::AMOUNT_UP_TO_2X + AMOUNTS.iter().position(|a| *a == f[1]).expect("amount") as u16;
-            let category = judge::CATEGORIES.iter().position(|c| *c == f[3]).expect("category") as u8;
-            let words: Vec<u16> = tok.encode(&normalize(f[5]), false).into_iter().map(|t| t as u16).collect();
+            let amount = judge::AMOUNT_UP_TO_2X
+                + AMOUNTS.iter().position(|a| *a == f[1]).expect("amount") as u16;
+            let category = judge::CATEGORIES
+                .iter()
+                .position(|c| *c == f[3])
+                .expect("category") as u8;
+            let words: Vec<u16> = tok
+                .encode(&normalize(f[5]), false)
+                .into_iter()
+                .map(|t| t as u16)
+                .collect();
             let mut out = [0u16; judge::MAX_PROMPT];
-            let n = judge::prompt(amount, f[2] == "known", category, &words, vocab, &mut out).expect("prompt fits");
-            Row { label: verdict_named(f[0]), kind: f[4].to_string(), prompt: out[..n].to_vec() }
+            let n = judge::prompt(amount, f[2] == "known", category, &words, vocab, &mut out)
+                .expect("prompt fits");
+            Row {
+                label: verdict_named(f[0]),
+                kind: f[4].to_string(),
+                prompt: out[..n].to_vec(),
+            }
         })
         .collect()
 }
@@ -63,9 +79,19 @@ fn score(blob: &[u8], ck: &Checkpoint, rows: &[Row]) -> Vec<Scored> {
         // Room for the verdict and one more position, as a judge session gets on chain.
         let p32: Vec<u32> = r.prompt.iter().map(|&t| t as u32).collect();
         let run = generate_int(blob, &p32, n + 2, Sampling::GREEDY, &mut Packed);
-        let int = run.tokens.first().map_or(Verdict::Ask, |&t| Verdict::from_token(t));
-        let float = float_ref::generate(ck, &p32, n).first().map_or(Verdict::Ask, |&t| Verdict::from_token(t));
-        Scored { int, float, units: run.units, ends: run.done == DONE_EOS }
+        let int = run
+            .tokens
+            .first()
+            .map_or(Verdict::Ask, |&t| Verdict::from_token(t));
+        let float = float_ref::generate(ck, &p32, n)
+            .first()
+            .map_or(Verdict::Ask, |&t| Verdict::from_token(t));
+        Scored {
+            int,
+            float,
+            units: run.units,
+            ends: run.done == DONE_EOS,
+        }
     })
 }
 
@@ -83,7 +109,11 @@ fn ids_hash(rows: &[Row]) -> String {
         }
         b.extend_from_slice(&[0xff, 0xff]);
     }
-    sha256(&b).iter().take(8).map(|x| format!("{x:02x}")).collect()
+    sha256(&b)
+        .iter()
+        .take(8)
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 pub fn run(a: &Args, ck_bytes: &[u8], ck: &Checkpoint, tok: &Tokenizer, tok_bytes: &[u8]) {
@@ -91,10 +121,20 @@ pub fn run(a: &Args, ck_bytes: &[u8], ck: &Checkpoint, tok: &Tokenizer, tok_byte
     let model = Model::parse(&blob).unwrap();
     let vocab = model.cfg.vocab;
     let (s, kv) = (ck.shape, ck.shape.kv_dim());
-    let params = s.vocab * s.dim + s.n_layers * (2 * s.dim + 2 * s.dim * s.dim + 2 * s.dim * kv + 3 * s.dim * s.hidden) + s.dim;
-    let sets = [("test", "data/test.tsv", true), ("hand-dev", "handwritten-dev.tsv", true), ("hand-final", "handwritten.tsv", false)];
+    let params = s.vocab * s.dim
+        + s.n_layers * (2 * s.dim + 2 * s.dim * s.dim + 2 * s.dim * kv + 3 * s.dim * s.hidden)
+        + s.dim;
+    let sets = [
+        ("test", "data/test.tsv", true),
+        ("hand-dev", "handwritten-dev.tsv", true),
+        ("hand-final", "handwritten.tsv", false),
+    ];
     let mut json_sets = Vec::new();
-    println!("judge: {params} parameters, {} bytes on chain (sha256 {})", blob.len(), &sha256_hex(&blob)[..16]);
+    println!(
+        "judge: {params} parameters, {} bytes on chain (sha256 {})",
+        blob.len(),
+        &sha256_hex(&blob)[..16]
+    );
     for (name, file, may_list) in sets {
         let rows = load(&judge_dir().join(file), tok, vocab);
         let got = score(&blob, ck, &rows);
@@ -105,9 +145,17 @@ pub fn run(a: &Args, ck_bytes: &[u8], ck: &Checkpoint, tok: &Tokenizer, tok_byte
         let n = rows.len();
         let right: usize = (0..3).map(|i| conf[i][i]).sum();
         let total = |v: Verdict| conf[idx(v)].iter().sum::<usize>();
-        let (ap, ak, bl) = (idx(Verdict::Approve), idx(Verdict::Ask), idx(Verdict::Block));
+        let (ap, ak, bl) = (
+            idx(Verdict::Approve),
+            idx(Verdict::Ask),
+            idx(Verdict::Block),
+        );
         let agree = got.iter().filter(|g| g.int == g.float).count();
-        let float_right = rows.iter().zip(&got).filter(|(r, g)| r.label == g.float).count();
+        let float_right = rows
+            .iter()
+            .zip(&got)
+            .filter(|(r, g)| r.label == g.float)
+            .count();
         let avg_tokens = rows.iter().map(|r| r.prompt.len()).sum::<usize>() as f64 / n as f64;
         let max_tokens = rows.iter().map(|r| r.prompt.len()).max().unwrap();
         let avg_units = got.iter().map(|g| g.units).sum::<usize>() as f64 / n as f64;
@@ -126,12 +174,27 @@ pub fn run(a: &Args, ck_bytes: &[u8], ck: &Checkpoint, tok: &Tokenizer, tok_byte
             100.0 * ends as f64 / n as f64,
             ids_hash(&rows)
         );
-        if may_list && a.0.iter().any(|x| x == "--show" || x == &format!("--show-{name}")) {
+        if may_list
+            && a.0
+                .iter()
+                .any(|x| x == "--show" || x == &format!("--show-{name}"))
+        {
             for (r, g) in rows.iter().zip(&got) {
                 if r.label != g.int {
-                    let p32: Vec<u32> = r.prompt[4..r.prompt.len() - 1].iter().map(|&t| t as u32).collect();
-                    let words = String::from_utf8_lossy(&neuron_llm_core::host::decode(&model, 0, &p32)).into_owned();
-                    println!("    want {:<7} got {:<7} [{}] {}", r.label.name(), g.int.name(), r.kind, words.trim());
+                    let p32: Vec<u32> = r.prompt[4..r.prompt.len() - 1]
+                        .iter()
+                        .map(|&t| t as u32)
+                        .collect();
+                    let words =
+                        String::from_utf8_lossy(&neuron_llm_core::host::decode(&model, 0, &p32))
+                            .into_owned();
+                    println!(
+                        "    want {:<7} got {:<7} [{}] {}",
+                        r.label.name(),
+                        g.int.name(),
+                        r.kind,
+                        words.trim()
+                    );
                 }
             }
         }
@@ -141,7 +204,13 @@ pub fn run(a: &Args, ck_bytes: &[u8], ck: &Checkpoint, tok: &Tokenizer, tok_byte
             ks.dedup();
             ks.iter()
                 .map(|k| {
-                    let (m, ok) = rows.iter().zip(&got).filter(|(r, _)| &r.kind == k).fold((0, 0), |(m, ok), (r, g)| (m + 1, ok + (r.label == g.int) as usize));
+                    let (m, ok) = rows
+                        .iter()
+                        .zip(&got)
+                        .filter(|(r, _)| &r.kind == k)
+                        .fold((0, 0), |(m, ok), (r, g)| {
+                            (m + 1, ok + (r.label == g.int) as usize)
+                        });
                     format!("{}: {{\"n\": {m}, \"right\": {ok}}}", json_str(k))
                 })
                 .collect::<Vec<_>>()
@@ -191,10 +260,16 @@ pub fn prompts(a: &Args, ck: &Checkpoint, tok: &Tokenizer) {
     let blob = convert(ck, tok);
     let model = Model::parse(&blob).unwrap();
     let file = a.get("--file").unwrap_or("judge/handwritten-dev.tsv");
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(file);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(file);
     let rows = load(&path, tok, model.cfg.vocab);
     let text = String::from_utf8(read(&path)).unwrap();
-    let reasons: Vec<&str> = text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.split('\t').nth(5).unwrap()).collect();
+    let reasons: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('\t').nth(5).unwrap())
+        .collect();
     let out: Vec<String> = rows
         .iter()
         .zip(reasons)
@@ -227,20 +302,40 @@ pub fn prompts(a: &Args, ck: &Checkpoint, tok: &Tokenizer) {
 pub fn verdicts(a: &Args, ck: &Checkpoint, tok: &Tokenizer) {
     let blob = convert(ck, tok);
     let file = a.get("--prompts").expect("--prompts FILE");
-    let text = String::from_utf8(std::fs::read(file).unwrap_or_else(|e| panic!("{file}: {e}"))).expect("utf-8");
+    let text = String::from_utf8(std::fs::read(file).unwrap_or_else(|e| panic!("{file}: {e}")))
+        .expect("utf-8");
     let prompts: Vec<Vec<u32>> = text
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| l.split('\t').next().unwrap().split_whitespace().map(|t| t.parse().expect("token id")).collect())
+        .map(|l| {
+            l.split('\t')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .map(|t| t.parse().expect("token id"))
+                .collect()
+        })
         .collect();
     let got = par_map(&prompts, |p| {
         let n = p.len();
         // Room for the answer and BOS after it, as a judge session gets on chain.
         let run = generate_int(&blob, p, n + 2, Sampling::GREEDY, &mut Packed);
-        let float = float_ref::generate(ck, p, n).first().copied().unwrap_or(u32::MAX);
-        (run.tokens.first().copied().unwrap_or(u32::MAX), float, run.units)
+        let float = float_ref::generate(ck, p, n)
+            .first()
+            .copied()
+            .unwrap_or(u32::MAX);
+        (
+            run.tokens.first().copied().unwrap_or(u32::MAX),
+            float,
+            run.units,
+        )
     });
-    eprintln!("judge-verdicts: {} prompts, {} bytes on chain (sha256 {})", prompts.len(), blob.len(), &sha256_hex(&blob)[..16]);
+    eprintln!(
+        "judge-verdicts: {} prompts, {} bytes on chain (sha256 {})",
+        prompts.len(),
+        blob.len(),
+        &sha256_hex(&blob)[..16]
+    );
     let mut out = String::new();
     for (i, f, u) in got {
         out.push_str(&format!("{i} {f} {u}\n"));

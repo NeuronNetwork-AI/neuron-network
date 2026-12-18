@@ -15,12 +15,11 @@ use {
         genesis::Genesis,
         lane::{Answers, Runner},
         models,
+        node::{RpcOptions, SettlementInfo},
         server::{self, Listeners},
         settlement::{self, rollup_pda, Settlement},
         snapshot::{self, Snapshot},
-        store,
-        upload,
-        node::{RpcOptions, SettlementInfo},
+        store, upload,
         util::{read_keypair, Redactor},
         Mismatch, Node, NodeOptions,
     },
@@ -48,7 +47,12 @@ use {
 const DEFAULT_SOLANA_RPC: &str = "https://api.devnet.solana.com";
 
 #[derive(Parser)]
-#[command(name = "neuron-node", version, about = "Neuron rollup node", args_conflicts_with_subcommands = true)]
+#[command(
+    name = "neuron-node",
+    version,
+    about = "Neuron rollup node",
+    args_conflicts_with_subcommands = true
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -105,9 +109,7 @@ enum Command {
 #[derive(Subcommand)]
 enum ModelCommand {
     /// What a model file is: its address on the chain, hash, size and shape.
-    Show {
-        file: PathBuf,
-    },
+    Show { file: PathBuf },
     /// Put a model file where a node with this data dir looks for it. The node may be running.
     Place {
         file: PathBuf,
@@ -330,9 +332,12 @@ fn main() {
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
         Some(Command::CheckAnswer(args)) => std::process::exit(check_answer(args)),
         Some(Command::Info(args)) => print_info(args),
-        Some(Command::InitSettlement { chain, admin, genesis_blockhash, genesis_state_root }) => {
-            init_settlement(chain, admin, genesis_blockhash.zip(genesis_state_root))
-        }
+        Some(Command::InitSettlement {
+            chain,
+            admin,
+            genesis_blockhash,
+            genesis_state_root,
+        }) => init_settlement(chain, admin, genesis_blockhash.zip(genesis_state_root)),
         Some(Command::Model(command)) => model(command),
     };
     if let Err(e) = result {
@@ -372,19 +377,30 @@ fn run(args: RunArgs) -> Result<()> {
         proof_snapshots: config
             .as_ref()
             .and_then(|c| c.settlement.as_ref())
-            .map(|s| ProofSnapshotOptions { every: s.every_blocks, keep: s.proof_snapshots }),
+            .map(|s| ProofSnapshotOptions {
+                every: s.every_blocks,
+                keep: s.proof_snapshots,
+            }),
         storage: config.as_ref().and_then(|c| c.storage.clone()),
         upgrades: config.as_ref().map(|c| c.upgrades).unwrap_or_default(),
-        lane: args.lane.apply(config.as_ref().map(|c| c.lane.clone()).unwrap_or_default()),
+        lane: args
+            .lane
+            .apply(config.as_ref().map(|c| c.lane.clone()).unwrap_or_default()),
         follows: false,
         settlement: config
             .as_ref()
             .and_then(|c| c.settlement.as_ref())
             .filter(|_| !args.no_settlement)
-            .map(|s| SettlementInfo { chain_id: s.chain_id, every_blocks: s.every_blocks }),
+            .map(|s| SettlementInfo {
+                chain_id: s.chain_id,
+                every_blocks: s.every_blocks,
+            }),
         rpc: RpcOptions {
             auth_token: config.as_ref().and_then(|c| c.rpc_auth_token.clone()),
-            cors_origins: config.as_ref().map(|c| c.rpc_cors_origins.clone()).unwrap_or_default(),
+            cors_origins: config
+                .as_ref()
+                .map(|c| c.rpc_cors_origins.clone())
+                .unwrap_or_default(),
             ..RpcOptions::default()
         },
     };
@@ -399,12 +415,16 @@ fn run(args: RunArgs) -> Result<()> {
             None
         }
         Some(s) => {
-            let sequencer = read_keypair(&s.sequencer_keypair).context("settlement.sequencer_keypair")?;
+            let sequencer =
+                read_keypair(&s.sequencer_keypair).context("settlement.sequencer_keypair")?;
             Some((s, sequencer))
         }
         None => None,
     };
-    let relayer = match config.as_ref().and_then(|c| c.bridge.clone().zip(c.settlement.clone())) {
+    let relayer = match config
+        .as_ref()
+        .and_then(|c| c.bridge.clone().zip(c.settlement.clone()))
+    {
         Some(_) if args.no_bridge => {
             info!("bridge relayer disabled (--no-bridge)");
             None
@@ -421,7 +441,11 @@ fn run(args: RunArgs) -> Result<()> {
         .map(read_keypair)
         .transpose()?;
 
-    let node = Arc::new(Node::open(options, config.as_ref().map(|c| &c.genesis), faucet)?);
+    let node = Arc::new(Node::open(
+        options,
+        config.as_ref().map(|c| &c.genesis),
+        faucet,
+    )?);
     info!(
         "chain at slot {}, genesis {}, data dir {}",
         node.chain().slot(),
@@ -429,7 +453,9 @@ fn run(args: RunArgs) -> Result<()> {
         node.data_dir().display()
     );
 
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
     runtime.block_on(async move {
         let listeners = Listeners::bind(rpc_addr).await?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -437,12 +463,26 @@ fn run(args: RunArgs) -> Result<()> {
 
         if let Some((settlement, sequencer)) = settlement {
             let lookup_node = node.clone();
-            let lookup: settlement::LocalBlock =
-                Arc::new(move |slot| lookup_node.chain().header(slot).map(|h| (h.blockhash, h.state_root)));
-            tokio::spawn(settlement::run_poster(settlement, sequencer, node.subscribe_tip(), lookup));
+            let lookup: settlement::LocalBlock = Arc::new(move |slot| {
+                lookup_node
+                    .chain()
+                    .header(slot)
+                    .map(|h| (h.blockhash, h.state_root))
+            });
+            tokio::spawn(settlement::run_poster(
+                settlement,
+                sequencer,
+                node.subscribe_tip(),
+                lookup,
+            ));
         }
         if let Some((settlement, bridge_config, relayer)) = relayer {
-            tokio::spawn(bridge::run_relayer(settlement, bridge_config, relayer, node.clone()));
+            tokio::spawn(bridge::run_relayer(
+                settlement,
+                bridge_config,
+                relayer,
+                node.clone(),
+            ));
         }
 
         let served = server::serve(node.clone(), listeners, shutdown_signal()).await;
@@ -467,7 +507,8 @@ fn run(args: RunArgs) -> Result<()> {
 
 /// Ctrl-C or a kill (SIGTERM: what a host sends before stopping the process).
 async fn shutdown_signal() {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("a SIGTERM handler");
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("a SIGTERM handler");
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
@@ -478,17 +519,28 @@ async fn shutdown_signal() {
 fn follow(args: FollowArgs) -> Result<()> {
     let from = args.from.trim_end_matches('/').to_string();
     let options = FollowOptions {
-        token: std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty()),
+        token: std::env::var("NEURON_FOLLOW_TOKEN")
+            .ok()
+            .filter(|t| !t.is_empty()),
         data_dir: args.data_dir,
         key: args.key,
-        solana: (!args.no_solana).then(|| SolanaOptions { rpc_url: args.solana_rpc, chain_id: args.chain_id }),
+        solana: (!args.no_solana).then(|| SolanaOptions {
+            rpc_url: args.solana_rpc,
+            chain_id: args.chain_id,
+        }),
         report: (!args.no_report).then(|| ReportOptions {
-            to: args.report_to.unwrap_or_else(|| format!("{from}/feed/operators")),
+            to: args
+                .report_to
+                .unwrap_or_else(|| format!("{from}/feed/operators")),
             every: Duration::from_secs(args.report_every_secs.max(60)),
         }),
         max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
         accept_upgrades: args.accept_upgrades,
-        storage: StorageConfig { snapshot_every_slots: 1_000, snapshots_keep: 3, archive_max_bytes: args.keep_blocks_mb.saturating_mul(1 << 20) },
+        storage: StorageConfig {
+            snapshot_every_slots: 1_000,
+            snapshots_keep: 3,
+            archive_max_bytes: args.keep_blocks_mb.saturating_mul(1 << 20),
+        },
         tx_history_slots: Some(args.history_slots.max(1)),
         lane: args.lane.apply(LaneConfig::default()),
         rpc: RpcOptions::default(),
@@ -496,7 +548,10 @@ fn follow(args: FollowArgs) -> Result<()> {
     };
     // Heard for as long as the process runs, whatever it is doing: a first start can spend an
     // hour on its downloads.
-    let signals = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?;
+    let signals = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
     let (stop, stopped) = tokio::sync::watch::channel(false);
     signals.spawn(async move {
         shutdown_signal().await;
@@ -506,11 +561,16 @@ fn follow(args: FollowArgs) -> Result<()> {
         // One runtime for each time the chain is opened. When the copy takes on a rule change,
         // everything that held the chain as it was goes with it, down to the connections its RPC
         // had open: that one may have run a block by the old rules.
-        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
         let ended = runtime.block_on(follow_once(&options, args.rpc_addr, stopped.clone()));
         match ended {
             Ok(Ended::TakeOn(change)) => {
-                info!("the followed chain has {} from slot {}: taking it on", change.what, change.slot);
+                info!(
+                    "the followed chain has {} from slot {}: taking it on",
+                    change.what, change.slot
+                );
                 runtime.shutdown_timeout(Duration::from_secs(60));
             }
             ended => {
@@ -524,7 +584,11 @@ fn follow(args: FollowArgs) -> Result<()> {
 
 /// Open the copy and follow until it is asked to stop, can't go on, or has a rule change to take
 /// on, which takes opening it again.
-async fn follow_once(options: &FollowOptions, rpc_addr: Option<SocketAddr>, stopped: tokio::sync::watch::Receiver<bool>) -> Result<Ended> {
+async fn follow_once(
+    options: &FollowOptions,
+    rpc_addr: Option<SocketAddr>,
+    stopped: tokio::sync::watch::Receiver<bool>,
+) -> Result<Ended> {
     let wait = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
         let _ = stopped.wait_for(|stop| *stop).await;
     };
@@ -534,7 +598,11 @@ async fn follow_once(options: &FollowOptions, rpc_addr: Option<SocketAddr>, stop
     };
     if let Some(addr) = rpc_addr {
         let listeners = Listeners::bind(addr).await?;
-        tokio::spawn(server::serve(follower.node.clone(), listeners, wait(stopped.clone())));
+        tokio::spawn(server::serve(
+            follower.node.clone(),
+            listeners,
+            wait(stopped.clone()),
+        ));
     }
     follower.run(wait(stopped)).await
 }
@@ -543,7 +611,11 @@ fn model(command: ModelCommand) -> Result<()> {
     let show = |file: &models::ModelFile, seen: &Inspected| {
         println!("address     {}", file.model);
         println!("sha256      {}", hex::encode(file.sha256));
-        println!("size        {} bytes ({:.1} MB)", file.length, file.length as f64 / 1e6);
+        println!(
+            "size        {} bytes ({:.1} MB)",
+            file.length,
+            file.length as f64 / 1e6
+        );
         println!("vocabulary  {} tokens", seen.vocab);
         println!("context     {} tokens", seen.context);
     };
@@ -559,29 +631,63 @@ fn model(command: ModelCommand) -> Result<()> {
             println!("placed at   {}", at.display());
             Ok(())
         }
-        ModelCommand::Announce { file, read_price, write_price, from_slot, send } => {
+        ModelCommand::Announce {
+            file,
+            read_price,
+            write_price,
+            from_slot,
+            send,
+        } => {
             let (file, seen, _) = models::read(&file)?;
             show(&file, &seen);
-            let announcement = Announcement { sha256: file.sha256, length: file.length, read_price, write_price, from_slot };
-            send.send(Some(&seen), |authority| instruction::announce(authority, &announcement))?;
+            let announcement = Announcement {
+                sha256: file.sha256,
+                length: file.length,
+                read_price,
+                write_price,
+                from_slot,
+            };
+            send.send(Some(&seen), |authority| {
+                instruction::announce(authority, &announcement)
+            })?;
             println!("announced   from slot {from_slot}, at {read_price} lamports a word read and {write_price} a word written");
             Ok(())
         }
-        ModelCommand::Upload { file, authority, to } => {
+        ModelCommand::Upload {
+            file,
+            authority,
+            to,
+        } => {
             let authority = read_keypair(&authority).context("--authority")?;
             let (file, seen, blob) = models::read(&file)?;
             show(&file, &seen);
-            let token = std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty());
-            let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-            let there = runtime.block_on(upload::send(&to, token, &authority, &file, &blob, upload::MAX_PIECE, |line| println!("{line}")))?;
+            let token = std::env::var("NEURON_FOLLOW_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty());
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?;
+            let there = runtime.block_on(upload::send(
+                &to,
+                token,
+                &authority,
+                &file,
+                &blob,
+                upload::MAX_PIECE,
+                |line| println!("{line}"),
+            ))?;
             match there.status.as_str() {
                 "live" => println!("live        on the chain already"),
-                _ => println!("ready       the node has checked it: it goes live from slot {}", there.from_slot),
+                _ => println!(
+                    "ready       the node has checked it: it goes live from slot {}",
+                    there.from_slot
+                ),
             }
             Ok(())
         }
         ModelCommand::Retract { model, send } => {
-            let model = Pubkey::from_str(&model).map_err(|_| anyhow::anyhow!("{model} isn't an address"))?;
+            let model = Pubkey::from_str(&model)
+                .map_err(|_| anyhow::anyhow!("{model} isn't an address"))?;
             send.send(None, |authority| instruction::retract(authority, &model))?;
             println!("taken back  {model}");
             Ok(())
@@ -596,18 +702,31 @@ impl SendArgs {
         let authority = read_keypair(&self.authority).context("--authority")?;
         // The address may carry a key, as a provider's does.
         let redactor = Redactor::new([self.rpc.as_str()], []);
-        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
         let signature = runtime.block_on(async {
             let client = RpcClient::new(self.rpc.clone());
-            let rules = client.get_account_with_commitment(&rules_address(), client.commitment()).await?.value.map(|a| Rules::of(&a.into()));
+            let rules = client
+                .get_account_with_commitment(&rules_address(), client.commitment())
+                .await?
+                .value
+                .map(|a| Rules::of(&a.into()));
             if let Err(why) = may_send(rules, &authority.pubkey(), adds) {
                 return Ok(Err(why));
             }
             let blockhash = client.get_latest_blockhash().await?;
-            let tx = Transaction::new_signed_with_payer(&[ix(&authority.pubkey())], Some(&authority.pubkey()), &[&authority], blockhash);
+            let tx = Transaction::new_signed_with_payer(
+                &[ix(&authority.pubkey())],
+                Some(&authority.pubkey()),
+                &[&authority],
+                blockhash,
+            );
             client.send_and_confirm_transaction(&tx).await.map(Ok)
         });
-        let signature = signature.map_err(|e: ClientError| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?.map_err(|why| anyhow::anyhow!(why))?;
+        let signature = signature
+            .map_err(|e: ClientError| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?
+            .map_err(|why| anyhow::anyhow!(why))?;
         println!("signature   {signature}");
         Ok(())
     }
@@ -615,11 +734,24 @@ impl SendArgs {
 
 /// Why `authority` can't announce `adds`, or take an announcement back, on a chain whose lane has
 /// these rules (`None`: it has no lane). What the chain would refuse anyway, or would never use.
-fn may_send(rules: Option<Option<Rules>>, authority: &Pubkey, adds: Option<&Inspected>) -> std::result::Result<(), String> {
-    let rules = rules.flatten().ok_or("that chain doesn't have the model lane yet")?;
+fn may_send(
+    rules: Option<Option<Rules>>,
+    authority: &Pubkey,
+    adds: Option<&Inspected>,
+) -> std::result::Result<(), String> {
+    let rules = rules
+        .flatten()
+        .ok_or("that chain doesn't have the model lane yet")?;
     match rules.authority {
-        None => return Err("no key can add models to that chain: its lane started without one, or it was given up".into()),
-        Some(key) if key != *authority => return Err(format!("the key that adds models to that chain is {key}, and --authority is {authority}")),
+        None => return Err(
+            "no key can add models to that chain: its lane started without one, or it was given up"
+                .into(),
+        ),
+        Some(key) if key != *authority => {
+            return Err(format!(
+                "the key that adds models to that chain is {key}, and --authority is {authority}"
+            ))
+        }
         Some(_) => {}
     }
     match adds {
@@ -637,7 +769,8 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
     let mut count = 0u64;
     // The model lane's work: answers, the positions they read and wrote, the time their blocks
     // took, and the slowest of those blocks.
-    let (mut answers, mut positions, mut answer_time, mut slowest) = (0usize, 0u64, Duration::ZERO, (Duration::ZERO, 0u64, 0u64));
+    let (mut answers, mut positions, mut answer_time, mut slowest) =
+        (0usize, 0u64, Duration::ZERO, (Duration::ZERO, 0u64, 0u64));
     let mut last = Instant::now();
     let progress = |block: &neuron_sequencer::Block| {
         count += 1;
@@ -658,11 +791,14 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
     };
     // On a chain with the model lane, every recorded answer is run again on this machine's
     // engine (or trusted, with --trust-answers).
-    let genesis = Genesis::load(&data_dir)?.ok_or_else(|| anyhow::anyhow!("{} has no genesis.json", data_dir.display()))?;
+    let genesis = Genesis::load(&data_dir)?
+        .ok_or_else(|| anyhow::anyhow!("{} has no genesis.json", data_dir.display()))?;
     let config = lane.apply(LaneConfig::default());
     let checking = match genesis.upgrades.model_lane {
         Some(_) if config.trust_answers => Some(Answers::Trust),
-        Some(_) => Some(Answers::Run(Arc::new(Runner::new(&genesis, &data_dir, config)?))),
+        Some(_) => Some(Answers::Run(Arc::new(Runner::new(
+            &genesis, &data_dir, config,
+        )?))),
         None => None,
     };
     let checked = matches!(checking, Some(Answers::Run(_)));
@@ -672,11 +808,15 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
     let result = match first_logged.filter(|&slot| slot > 1) {
         None => replay_data_dir_checking(&data_dir, None, None, checking, progress),
         Some(first) => {
-            let oldest = snapshot::list(&data_dir)?.into_iter().find(|(slot, _)| *slot + 1 >= first);
+            let oldest = snapshot::list(&data_dir)?
+                .into_iter()
+                .find(|(slot, _)| *slot + 1 >= first);
             let Some((slot, path)) = oldest else {
                 bail!("the block log starts at slot {first} (older blocks were pruned) and no snapshot covers them")
             };
-            println!("the block log starts at slot {first}: replaying from the snapshot at slot {slot}");
+            println!(
+                "the block log starts at slot {first}: replaying from the snapshot at slot {slot}"
+            );
             replay_data_dir_from_checking(&data_dir, Snapshot::read(&path)?, checking, progress)
         }
     };
@@ -698,7 +838,12 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
                     false => println!("{answers} answers were applied as recorded, NOT run again (--trust-answers)"),
                 }
             }
-            println!("tip slot {} blockhash {} state root {}", tip.slot, tip.blockhash, hex::encode(tip.state_root));
+            println!(
+                "tip slot {} blockhash {} state root {}",
+                tip.slot,
+                tip.blockhash,
+                hex::encode(tip.state_root)
+            );
             if let Some(reason) = replayed.torn_tail {
                 println!("note: the last line of blocks.jsonl is incomplete ({reason}); the node drops it on start");
             }
@@ -717,23 +862,38 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
 /// Returns the exit code.
 fn check_answer(args: CheckAnswerArgs) -> i32 {
     let checked = (|| {
-        let conversation = Pubkey::from_str(&args.conversation).map_err(|_| anyhow::anyhow!("{} isn't an address", args.conversation))?;
+        let conversation = Pubkey::from_str(&args.conversation)
+            .map_err(|_| anyhow::anyhow!("{} isn't an address", args.conversation))?;
         let models_dir = match args.models_dir {
             Some(dir) => dir,
-            None => PathBuf::from(std::env::var_os("HOME").context("no home folder to keep the model in: give --models-dir")?).join(".cache/neuron/models"),
+            None => PathBuf::from(
+                std::env::var_os("HOME")
+                    .context("no home folder to keep the model in: give --models-dir")?,
+            )
+            .join(".cache/neuron/models"),
         };
         let options = CheckOptions {
             from: args.from,
-            token: std::env::var("NEURON_FOLLOW_TOKEN").ok().filter(|t| !t.is_empty()),
+            token: std::env::var("NEURON_FOLLOW_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty()),
             conversation,
             slot: args.slot,
             model: args.model,
             models_dir,
             max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
-            solana: (!args.no_solana).then_some(SolanaOptions { rpc_url: args.solana_rpc, chain_id: args.chain_id }),
+            solana: (!args.no_solana).then_some(SolanaOptions {
+                rpc_url: args.solana_rpc,
+                chain_id: args.chain_id,
+            }),
         };
-        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().context("starting")?;
-        runtime.block_on(check_answer::check_answer(&options, |doing| eprintln!("{doing}...")))
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .context("starting")?;
+        runtime.block_on(check_answer::check_answer(&options, |doing| {
+            eprintln!("{doing}...")
+        }))
     })();
     let c = match checked {
         Ok(c) => c,
@@ -746,13 +906,39 @@ fn check_answer(args: CheckAnswerArgs) -> i32 {
             return 2;
         }
     };
-    let line = |name: &str, text: &str| println!("{name:<11} {}", text.trim().replace('\n', &format!("\n{:12}", "")));
+    let line = |name: &str, text: &str| {
+        println!(
+            "{name:<11} {}",
+            text.trim().replace('\n', &format!("\n{:12}", ""))
+        )
+    };
     line("question", &c.question_text);
     line("answer", &c.answer_text);
     println!();
-    line("asked", &format!("in block {}, of model {}", c.answer.request_slot, c.question.model));
-    line("answered", &format!("in block {}: {} words (tokens), after {} in the conversation", c.slot, c.answer.tokens.len(), c.question.tokens.len()));
-    line("model", &format!("{} is the file the chain names ({:.1} MB)", c.model_file.display(), c.model_bytes as f64 / 1e6));
+    line(
+        "asked",
+        &format!(
+            "in block {}, of model {}",
+            c.answer.request_slot, c.question.model
+        ),
+    );
+    line(
+        "answered",
+        &format!(
+            "in block {}: {} words (tokens), after {} in the conversation",
+            c.slot,
+            c.answer.tokens.len(),
+            c.question.tokens.len()
+        ),
+    );
+    line(
+        "model",
+        &format!(
+            "{} is the file the chain names ({:.1} MB)",
+            c.model_file.display(),
+            c.model_bytes as f64 / 1e6
+        ),
+    );
     match &c.settled {
         Settled::OnSolana { chain_id, genesis, checkpoint, blocks } => {
             let later = match blocks {
@@ -771,7 +957,11 @@ fn check_answer(args: CheckAnswerArgs) -> i32 {
     println!();
     let on_solana = matches!(c.settled, Settled::OnSolana { .. });
     match &c.wrong {
-        None => println!("RIGHT: the model writes this answer, word for word ({} words read in {:.1} s).", c.read, c.took.as_secs_f64()),
+        None => println!(
+            "RIGHT: the model writes this answer, word for word ({} words read in {:.1} s).",
+            c.read,
+            c.took.as_secs_f64()
+        ),
         Some(why) => println!("WRONG: {why}."),
     }
     if !on_solana {
@@ -803,8 +993,16 @@ fn print_info(args: ChainArgs) -> Result<()> {
     let root = genesis.state_root()?;
     println!("data dir            {}", data_dir.display());
     println!("genesis time        {}", genesis.genesis_time);
-    println!("genesis blockhash   hex {}  base58 {}", hex::encode(blockhash.to_bytes()), blockhash);
-    println!("genesis state root  hex {}  base58 {}", hex::encode(root), bs58::encode(root).into_string());
+    println!(
+        "genesis blockhash   hex {}  base58 {}",
+        hex::encode(blockhash.to_bytes()),
+        blockhash
+    );
+    println!(
+        "genesis state root  hex {}  base58 {}",
+        hex::encode(root),
+        bs58::encode(root).into_string()
+    );
     if let Some(faucet) = &genesis.faucet {
         println!("faucet              {faucet}");
     }
@@ -813,23 +1011,49 @@ fn print_info(args: ChainArgs) -> Result<()> {
         Some(slot) => println!("post-quantum keys   from slot {slot}"),
         None => println!("post-quantum keys   off"),
     }
-    println!("big models          {}", if genesis.upgrades.big_models.is_some() { "from genesis" } else { "off" });
-    println!("wide models         {}", if genesis.upgrades.wide_models.is_some() { "from genesis" } else { "off" });
+    println!(
+        "big models          {}",
+        if genesis.upgrades.big_models.is_some() {
+            "from genesis"
+        } else {
+            "off"
+        }
+    );
+    println!(
+        "wide models         {}",
+        if genesis.upgrades.wide_models.is_some() {
+            "from genesis"
+        } else {
+            "off"
+        }
+    );
     match genesis.upgrades.model_lane {
         Some(0) => println!("model lane          from genesis"),
         Some(slot) => println!("model lane          from slot {slot}"),
         None => println!("model lane          off"),
     }
     if let Some(lane) = &genesis.lane {
-        println!("  models added by   {}", lane.authority.as_deref().unwrap_or("nobody: the lane started without an authority"));
+        println!(
+            "  models added by   {}",
+            lane.authority
+                .as_deref()
+                .unwrap_or("nobody: the lane started without an authority")
+        );
     }
     if let Some(s) = config.as_ref().and_then(|c| c.settlement.as_ref()) {
         println!("settlement program  {}", settlement::PROGRAM_ID);
-        println!("rollup state (PDA)  {} (chain_id {})", rollup_pda(s.chain_id).0, s.chain_id);
+        println!(
+            "rollup state (PDA)  {} (chain_id {})",
+            rollup_pda(s.chain_id).0,
+            s.chain_id
+        );
         if config.as_ref().is_some_and(|c| c.bridge.is_some()) {
             println!("bridge program      {}", bridge::PROGRAM_ID);
             println!("bridge (Solana)     {}", bridge::bridge_pda(s.chain_id));
-            println!("rollup bridge       {}", bridge::rollup_bridge_pda(s.chain_id));
+            println!(
+                "rollup bridge       {}",
+                bridge::rollup_bridge_pda(s.chain_id)
+            );
         }
     }
     Ok(())
@@ -839,8 +1063,13 @@ fn init_settlement(args: ChainArgs, admin: PathBuf, given: Option<(String, Strin
     let (genesis_blockhash, genesis_root, config) = match given {
         Some((hash, root)) => {
             let config = args.config.as_deref().map(Config::load).transpose()?;
-            let hash = Hash::from_str(&hash).with_context(|| format!("--genesis-blockhash {hash}"))?;
-            (hash, neuron_node::util::parse_hex32(&root).context("--genesis-state-root")?, config)
+            let hash =
+                Hash::from_str(&hash).with_context(|| format!("--genesis-blockhash {hash}"))?;
+            (
+                hash,
+                neuron_node::util::parse_hex32(&root).context("--genesis-state-root")?,
+                config,
+            )
         }
         None => {
             let (config, _, genesis) = load_genesis(&args)?;
@@ -848,11 +1077,15 @@ fn init_settlement(args: ChainArgs, admin: PathBuf, given: Option<(String, Strin
         }
     };
     let config = config.context("init-settlement needs --config with a [settlement] section")?;
-    let s = config.settlement.context("the config has no [settlement] section")?;
+    let s = config
+        .settlement
+        .context("the config has no [settlement] section")?;
     let admin = read_keypair(&admin)?;
     let sequencer = read_keypair(&s.sequencer_keypair)?.pubkey();
 
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
     runtime.block_on(async {
         let settlement = Settlement::new(&s);
         if let Some(state) = settlement.fetch_state().await? {
@@ -893,18 +1126,42 @@ mod tests {
     #[test]
     fn an_announcement_that_could_not_work_is_refused_before_it_is_sent() {
         let (key, other) = (Pubkey::new_unique(), Pubkey::new_unique());
-        let rules = |authority| Some(Some(Rules { expiry_slots: 1, max_positions: 4_096, authority }));
-        let file = |context| Inspected { sha256: [0; 32], length: 1, vocab: 1, bos: 0, context };
+        let rules = |authority| {
+            Some(Some(Rules {
+                expiry_slots: 1,
+                max_positions: 4_096,
+                authority,
+            }))
+        };
+        let file = |context| Inspected {
+            sha256: [0; 32],
+            length: 1,
+            vocab: 1,
+            bos: 0,
+            context,
+        };
         assert_eq!(may_send(rules(Some(key)), &key, None), Ok(()));
         assert_eq!(may_send(rules(Some(key)), &key, Some(&file(4_096))), Ok(()));
         for (refused, says) in [
             (may_send(None, &key, None), "doesn't have the model lane"),
-            (may_send(Some(None), &key, None), "doesn't have the model lane"),
+            (
+                may_send(Some(None), &key, None),
+                "doesn't have the model lane",
+            ),
             (may_send(rules(None), &key, None), "no key can add models"),
-            (may_send(rules(Some(key)), &other, None), "the key that adds models to that chain is"),
-            (may_send(rules(Some(key)), &key, Some(&file(4_097))), "could never go live"),
+            (
+                may_send(rules(Some(key)), &other, None),
+                "the key that adds models to that chain is",
+            ),
+            (
+                may_send(rules(Some(key)), &key, Some(&file(4_097))),
+                "could never go live",
+            ),
         ] {
-            assert!(refused.as_ref().is_err_and(|e| e.contains(says)), "{refused:?}");
+            assert!(
+                refused.as_ref().is_err_and(|e| e.contains(says)),
+                "{refused:?}"
+            );
         }
     }
 }

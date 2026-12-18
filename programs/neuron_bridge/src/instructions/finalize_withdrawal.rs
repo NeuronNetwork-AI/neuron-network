@@ -96,9 +96,17 @@ pub fn handler(ctx: Context<FinalizeWithdrawal>, args: WithdrawalProof) -> Resul
         slot: args.slot,
         bump: args.bump,
     };
-    require!(withdrawal_hash(chain_id, &withdrawal) == args.withdrawal_hash, BridgeError::WrongWithdrawalHash);
+    require!(
+        withdrawal_hash(chain_id, &withdrawal) == args.withdrawal_hash,
+        BridgeError::WrongWithdrawalHash
+    );
     let address = Pubkey::create_program_address(
-        &[WITHDRAWAL_SEED, &chain_id.to_le_bytes(), &args.index.to_le_bytes(), &[args.bump]],
+        &[
+            WITHDRAWAL_SEED,
+            &chain_id.to_le_bytes(),
+            &args.index.to_le_bytes(),
+            &[args.bump],
+        ],
         &crate::ID,
     )
     .map_err(|_| BridgeError::InvalidProof)?;
@@ -108,7 +116,13 @@ pub fn handler(ctx: Context<FinalizeWithdrawal>, args: WithdrawalProof) -> Resul
     // 2. That account is in the state root...
     let leaf = account_leaf(&address, args.lamports, &crate::ID, false, &data);
     require!(
-        verify_proof(&leaf, args.leaf_index, args.leaf_count, &args.proof, &args.state_root),
+        verify_proof(
+            &leaf,
+            args.leaf_index,
+            args.leaf_count,
+            &args.proof,
+            &args.state_root
+        ),
         BridgeError::InvalidProof
     );
 
@@ -117,7 +131,9 @@ pub fn handler(ctx: Context<FinalizeWithdrawal>, args: WithdrawalProof) -> Resul
     neuron_settlement::cpi::verify_state_root(
         CpiContext::new(
             ctx.accounts.settlement_program.to_account_info(),
-            VerifyStateRoot { rollup: ctx.accounts.rollup.to_account_info() },
+            VerifyStateRoot {
+                rollup: ctx.accounts.rollup.to_account_info(),
+            },
         ),
         args.checkpoint_slot,
         args.state_root,
@@ -150,9 +166,15 @@ pub fn handler(ctx: Context<FinalizeWithdrawal>, args: WithdrawalProof) -> Resul
     claim.bump = ctx.bumps.claim;
 
     let asset = &mut ctx.accounts.asset;
-    asset.withdrawn = asset.withdrawn.checked_add(args.amount).ok_or(BridgeError::MathOverflow)?;
+    asset.withdrawn = asset
+        .withdrawn
+        .checked_add(args.amount)
+        .ok_or(BridgeError::MathOverflow)?;
     let bridge = &mut ctx.accounts.bridge;
-    bridge.withdrawal_count = bridge.withdrawal_count.checked_add(1).ok_or(BridgeError::MathOverflow)?;
+    bridge.withdrawal_count = bridge
+        .withdrawal_count
+        .checked_add(1)
+        .ok_or(BridgeError::MathOverflow)?;
 
     emit!(WithdrawalFinalized {
         bridge: bridge.key(),

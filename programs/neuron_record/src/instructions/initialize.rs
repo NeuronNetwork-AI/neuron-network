@@ -1,7 +1,10 @@
 use anchor_lang::prelude::*;
 
 use crate::{
-    constants::RECORD_SEED, error::RecordError, events::RecordInitialized, program::NeuronRecord,
+    constants::RECORD_SEED,
+    error::RecordError,
+    events::RecordInitialized,
+    program::NeuronRecord,
     state::{PageHeader, StoryRecord},
 };
 

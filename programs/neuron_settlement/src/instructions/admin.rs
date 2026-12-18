@@ -3,8 +3,8 @@ use anchor_lang::prelude::*;
 use crate::{
     error::SettlementError,
     events::{
-        AdminChanged, AdminProposed, ChallengePeriodChanged, CheckpointInvalidated, PauseChanged, Rewound,
-        SequencerChanged,
+        AdminChanged, AdminProposed, ChallengePeriodChanged, CheckpointInvalidated, PauseChanged,
+        Rewound, SequencerChanged,
     },
     state::RollupState,
 };
@@ -60,7 +60,10 @@ pub fn set_challenge_period_handler(ctx: Context<AdminOnly>, seconds: i64) -> Re
 /// `post_checkpoint` refuses to build on it until a rewind.
 pub fn invalidate_checkpoint_handler(ctx: Context<AdminOnly>, slot: u64) -> Result<()> {
     let rollup = &mut ctx.accounts.rollup;
-    require!(rollup.invalidate_from(slot), SettlementError::UnknownCheckpoint);
+    require!(
+        rollup.invalidate_from(slot),
+        SettlementError::UnknownCheckpoint
+    );
     emit!(CheckpointInvalidated {
         rollup: rollup.key(),
         slot
@@ -106,7 +109,12 @@ pub fn rewind_handler(ctx: Context<AdminOnly>, to_slot: u64) -> Result<()> {
 /// them stop verifying, except that checkpoint itself if it is among them. One that
 /// was invalidated can't be made the latest again: rewind to the one before it and
 /// let the sequencer post it again. The rewind is recorded in the hash chain.
-pub fn rewind_to_handler(ctx: Context<AdminOnly>, slot: u64, blockhash: [u8; 32], state_root: [u8; 32]) -> Result<()> {
+pub fn rewind_to_handler(
+    ctx: Context<AdminOnly>,
+    slot: u64,
+    blockhash: [u8; 32],
+    state_root: [u8; 32],
+) -> Result<()> {
     let rollup = &mut ctx.accounts.rollup;
     require!(rollup.paused, SettlementError::MustBePaused);
     require!(
@@ -115,7 +123,9 @@ pub fn rewind_to_handler(ctx: Context<AdminOnly>, slot: u64, blockhash: [u8; 32]
     );
 
     for c in rollup.recent.iter_mut() {
-        if c.posted_at != 0 && !(c.slot == slot && c.blockhash == blockhash && c.state_root == state_root) {
+        if c.posted_at != 0
+            && !(c.slot == slot && c.blockhash == blockhash && c.state_root == state_root)
+        {
             c.invalidated = true;
         }
     }

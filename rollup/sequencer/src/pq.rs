@@ -95,7 +95,8 @@ use {
 };
 
 /// The post-quantum keys program: a builtin of the rollup, like the system program.
-pub const PROGRAM_ID: Pubkey = Pubkey::from_str_const("NeuronPostQuantumKeys1111111111111111111111");
+pub const PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("NeuronPostQuantumKeys1111111111111111111111");
 /// Name stored in the builtin's account.
 pub(crate) const PROGRAM_NAME: &str = "neuron_post_quantum_keys";
 /// Seed of an owner's record address.
@@ -186,7 +187,8 @@ pub fn record_size(scheme: u8) -> Option<usize> {
 
 /// Where `owner`'s record lives.
 pub fn record_address(owner: &Pubkey) -> Pubkey {
-    Pubkey::create_with_seed(owner, RECORD_SEED, &PROGRAM_ID).expect("a short seed and an owner that is no PDA marker")
+    Pubkey::create_with_seed(owner, RECORD_SEED, &PROGRAM_ID)
+        .expect("a short seed and an owner that is no PDA marker")
 }
 
 /// How records and attestations name a key.
@@ -197,7 +199,12 @@ pub fn key_hash(scheme: u8, public_key: &[u8]) -> [u8; 32] {
 /// Verify an ML-DSA-44 signature (FIPS 204 Algorithm 3, ML-DSA.Verify) over `message` with
 /// context string `context`. Wrong lengths, a malformed signature and a context over 255
 /// bytes are all just `false`.
-pub fn ml_dsa_44_verify(public_key: &[u8], message: &[u8], context: &[u8], signature: &[u8]) -> bool {
+pub fn ml_dsa_44_verify(
+    public_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    signature: &[u8],
+) -> bool {
     let Ok(public_key) = EncodedVerifyingKey::<MlDsa44>::try_from(public_key) else {
         return false;
     };
@@ -211,7 +218,12 @@ pub fn ml_dsa_44_verify(public_key: &[u8], message: &[u8], context: &[u8], signa
 }
 
 /// Verify an attestation's signature over its `signing_digest`.
-pub fn verify_attestation(scheme: u8, public_key: &[u8], digest: &[u8; 32], signature: &[u8]) -> bool {
+pub fn verify_attestation(
+    scheme: u8,
+    public_key: &[u8],
+    digest: &[u8; 32],
+    signature: &[u8],
+) -> bool {
     match scheme {
         SCHEME_ML_DSA_44 => ml_dsa_44_verify(public_key, digest, SIGNING_CONTEXT, signature),
         _ => false,
@@ -223,7 +235,8 @@ pub fn verify_attestation(scheme: u8, public_key: &[u8], digest: &[u8; 32], sign
 pub fn message_digest(message: &Message) -> [u8; 32] {
     let mut blank = message.clone();
     for ix in &mut blank.instructions {
-        let to_program = message.account_keys.get(ix.program_id_index as usize) == Some(&PROGRAM_ID);
+        let to_program =
+            message.account_keys.get(ix.program_id_index as usize) == Some(&PROGRAM_ID);
         if to_program && ix.data.first() == Some(&TAG_ATTEST) && ix.data.len() > ATTEST_HEADER_LEN {
             ix.data[ATTEST_HEADER_LEN..].fill(0);
         }
@@ -309,10 +322,25 @@ impl Record {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Parsed<'a> {
-    Register { scheme: u8, public_key: &'a [u8] },
-    SetRequired { required: bool, current: [u8; 32] },
-    Rotate { scheme: u8, current: [u8; 32], public_key: &'a [u8] },
-    Attest { scheme: u8, signer: Pubkey, key_hash: [u8; 32], signature: &'a [u8] },
+    Register {
+        scheme: u8,
+        public_key: &'a [u8],
+    },
+    SetRequired {
+        required: bool,
+        current: [u8; 32],
+    },
+    Rotate {
+        scheme: u8,
+        current: [u8; 32],
+        public_key: &'a [u8],
+    },
+    Attest {
+        scheme: u8,
+        signer: Pubkey,
+        key_hash: [u8; 32],
+        signature: &'a [u8],
+    },
 }
 
 fn parse(data: &[u8]) -> Result<Parsed<'_>, &'static str> {
@@ -331,7 +359,10 @@ fn parse(data: &[u8]) -> Result<Parsed<'_>, &'static str> {
             if rest.len() != 33 || rest[0] > 1 {
                 return Err("SetRequired needs 0 or 1 and the current key hash");
             }
-            Ok(Parsed::SetRequired { required: rest[0] == 1, current: hash(&rest[1..]) })
+            Ok(Parsed::SetRequired {
+                required: rest[0] == 1,
+                current: hash(&rest[1..]),
+            })
         }
         TAG_ROTATE => {
             let (&scheme, rest) = rest.split_first().ok_or("Rotate needs a scheme")?;
@@ -339,7 +370,11 @@ fn parse(data: &[u8]) -> Result<Parsed<'_>, &'static str> {
             if rest.len() != 32 + len {
                 return Err("Rotate: the current key hash and a public key of the scheme's length");
             }
-            Ok(Parsed::Rotate { scheme, current: hash(&rest[..32]), public_key: &rest[32..] })
+            Ok(Parsed::Rotate {
+                scheme,
+                current: hash(&rest[..32]),
+                public_key: &rest[32..],
+            })
         }
         TAG_ATTEST => {
             let (&scheme, rest) = rest.split_first().ok_or("Attest needs a scheme")?;
@@ -368,26 +403,50 @@ pub mod instruction {
     use super::*;
 
     fn record_and_owner(owner: &Pubkey) -> Vec<AccountMeta> {
-        vec![AccountMeta::new(record_address(owner), false), AccountMeta::new_readonly(*owner, true)]
+        vec![
+            AccountMeta::new(record_address(owner), false),
+            AccountMeta::new_readonly(*owner, true),
+        ]
     }
 
     pub fn register(owner: &Pubkey, scheme: u8, public_key: &[u8]) -> Instruction {
         let mut data = vec![TAG_REGISTER, scheme];
         data.extend_from_slice(public_key);
-        Instruction { program_id: PROGRAM_ID, accounts: record_and_owner(owner), data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: record_and_owner(owner),
+            data,
+        }
     }
 
-    pub fn set_required(owner: &Pubkey, required: bool, current_key_hash: &[u8; 32]) -> Instruction {
+    pub fn set_required(
+        owner: &Pubkey,
+        required: bool,
+        current_key_hash: &[u8; 32],
+    ) -> Instruction {
         let mut data = vec![TAG_SET_REQUIRED, required as u8];
         data.extend_from_slice(current_key_hash);
-        Instruction { program_id: PROGRAM_ID, accounts: record_and_owner(owner), data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: record_and_owner(owner),
+            data,
+        }
     }
 
-    pub fn rotate(owner: &Pubkey, scheme: u8, current_key_hash: &[u8; 32], public_key: &[u8]) -> Instruction {
+    pub fn rotate(
+        owner: &Pubkey,
+        scheme: u8,
+        current_key_hash: &[u8; 32],
+        public_key: &[u8],
+    ) -> Instruction {
         let mut data = vec![TAG_ROTATE, scheme];
         data.extend_from_slice(current_key_hash);
         data.extend_from_slice(public_key);
-        Instruction { program_id: PROGRAM_ID, accounts: record_and_owner(owner), data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: record_and_owner(owner),
+            data,
+        }
     }
 
     /// An attestation by `signer`'s key `key_hash`. `signature` may be all zeros while the
@@ -395,18 +454,36 @@ pub mod instruction {
     /// `signer` as a read-only signer account, so the transaction needs its Ed25519 signature
     /// even if nothing else in it refers to that key. (The program ignores the accounts of an
     /// `Attest`; one without any is just as valid when the signer signs for another reason.)
-    pub fn attest(signer: &Pubkey, scheme: u8, key_hash: &[u8; 32], signature: &[u8]) -> Instruction {
+    pub fn attest(
+        signer: &Pubkey,
+        scheme: u8,
+        key_hash: &[u8; 32],
+        signature: &[u8],
+    ) -> Instruction {
         let mut data = vec![TAG_ATTEST, scheme];
         data.extend_from_slice(signer.as_ref());
         data.extend_from_slice(key_hash);
         data.extend_from_slice(signature);
-        Instruction { program_id: PROGRAM_ID, accounts: vec![AccountMeta::new_readonly(*signer, true)], data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![AccountMeta::new_readonly(*signer, true)],
+            data,
+        }
     }
 
     /// Write `signature` into the message's `Attest` instruction for (`signer`, `key_hash`).
     /// False if there is none or the length is wrong.
-    pub fn set_attestation_signature(message: &mut Message, signer: &Pubkey, key_hash: &[u8; 32], signature: &[u8]) -> bool {
-        let Message { account_keys, instructions, .. } = message;
+    pub fn set_attestation_signature(
+        message: &mut Message,
+        signer: &Pubkey,
+        key_hash: &[u8; 32],
+        signature: &[u8],
+    ) -> bool {
+        let Message {
+            account_keys,
+            instructions,
+            ..
+        } = message;
         for ix in instructions {
             if account_keys.get(ix.program_id_index as usize) != Some(&PROGRAM_ID) {
                 continue;
@@ -463,11 +540,20 @@ impl Checked {
     /// Verify every attestation's signature (the expensive part). `message` is the one
     /// `check` was given.
     pub fn verify(&self, message: &Message) -> Result<(), Refusal> {
-        for Pending { instruction: i, scheme, signer, key_hash, public_key } in &self.pending {
+        for Pending {
+            instruction: i,
+            scheme,
+            signer,
+            key_hash,
+            public_key,
+        } in &self.pending
+        {
             let signature = &message.instructions[*i].data[ATTEST_HEADER_LEN..];
             let digest = signing_digest(&self.digest, signer, key_hash);
             if !verify_attestation(*scheme, public_key, &digest, signature) {
-                return Err(Refusal::Unattested(format!("instruction {i}: the post-quantum signature for {signer} doesn't verify")));
+                return Err(Refusal::Unattested(format!(
+                    "instruction {i}: the post-quantum signature for {signer} doesn't verify"
+                )));
             }
         }
         Ok(())
@@ -494,9 +580,14 @@ pub(crate) fn count_attestations(message: &Message) -> u64 {
 ///    signer. (`verify`: its signature verifies over its `signing_digest`.)
 /// 3. `Register`, `SetRequired` and `Rotate` are backed by the attestations they need.
 /// 4. Every signer whose record requires its key has an attestation by that key.
-pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<AccountSharedData>) -> Result<Checked, Refusal> {
-    let signers = &message.account_keys[..(message.header.num_required_signatures as usize).min(message.account_keys.len())];
-    let record_of = |owner: &Pubkey| account(&record_address(owner)).and_then(|a| Record::of(owner, &a));
+pub(crate) fn check(
+    message: &Message,
+    account: impl Fn(&Pubkey) -> Option<AccountSharedData>,
+) -> Result<Checked, Refusal> {
+    let signers = &message.account_keys
+        [..(message.header.num_required_signatures as usize).min(message.account_keys.len())];
+    let record_of =
+        |owner: &Pubkey| account(&record_address(owner)).and_then(|a| Record::of(owner, &a));
 
     // (instruction index, the owner account for the three record instructions, what it is,
     // and for `Register` and `Rotate` the hash of the key it brings: hashed once, here)
@@ -505,18 +596,25 @@ pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<Accou
         if message.account_keys.get(ix.program_id_index as usize) != Some(&PROGRAM_ID) {
             continue;
         }
-        let parsed = parse(&ix.data).map_err(|e| Refusal::Malformed(format!("instruction {i} (post-quantum keys): {e}")))?;
+        let parsed = parse(&ix.data)
+            .map_err(|e| Refusal::Malformed(format!("instruction {i} (post-quantum keys): {e}")))?;
         let owner = match parsed {
             Parsed::Attest { .. } => None,
             _ => {
-                let key = ix.accounts.get(1).and_then(|&k| message.account_keys.get(k as usize));
+                let key = ix
+                    .accounts
+                    .get(1)
+                    .and_then(|&k| message.account_keys.get(k as usize));
                 Some(*key.ok_or_else(|| {
                     Refusal::Malformed(format!("instruction {i} (post-quantum keys): needs the record and the owner accounts"))
                 })?)
             }
         };
         let brings = match parsed {
-            Parsed::Register { scheme, public_key } | Parsed::Rotate { scheme, public_key, .. } => Some(key_hash(scheme, public_key)),
+            Parsed::Register { scheme, public_key }
+            | Parsed::Rotate {
+                scheme, public_key, ..
+            } => Some(key_hash(scheme, public_key)),
             _ => None,
         };
         ours.push((i, owner, parsed, brings));
@@ -527,7 +625,13 @@ pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<Accou
     let mut attested: HashMap<(Pubkey, [u8; 32]), bool> = HashMap::new();
     let mut pending = Vec::new();
     for (i, _, parsed, _) in &ours {
-        let Parsed::Attest { scheme, signer, key_hash: named, .. } = *parsed else {
+        let Parsed::Attest {
+            scheme,
+            signer,
+            key_hash: named,
+            ..
+        } = *parsed
+        else {
             continue;
         };
         if !signers.contains(&signer) {
@@ -535,13 +639,21 @@ pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<Accou
                 "instruction {i}: an attestation for {signer}, which doesn't sign this transaction"
             )));
         }
-        let registered = record_of(&signer).filter(|r| r.scheme == scheme && r.key_hash == named).map(|r| r.public_key);
+        let registered = record_of(&signer)
+            .filter(|r| r.scheme == scheme && r.key_hash == named)
+            .map(|r| r.public_key);
         let from_record = registered.is_some();
         let public_key = registered.or_else(|| {
             ours.iter().find_map(|(_, owner, p, brings)| match *p {
-                Parsed::Register { scheme: s, public_key } | Parsed::Rotate { scheme: s, public_key, .. }
-                    if *owner == Some(signer) && s == scheme && *brings == Some(named) =>
-                {
+                Parsed::Register {
+                    scheme: s,
+                    public_key,
+                }
+                | Parsed::Rotate {
+                    scheme: s,
+                    public_key,
+                    ..
+                } if *owner == Some(signer) && s == scheme && *brings == Some(named) => {
                     Some(public_key.to_vec())
                 }
                 _ => None,
@@ -553,9 +665,17 @@ pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<Accou
             )));
         };
         if attested.insert((signer, named), from_record).is_some() {
-            return Err(Refusal::Malformed(format!("instruction {i}: a second attestation for {signer} by the same key")));
+            return Err(Refusal::Malformed(format!(
+                "instruction {i}: a second attestation for {signer} by the same key"
+            )));
         }
-        pending.push(Pending { instruction: *i, scheme, signer, key_hash: named, public_key });
+        pending.push(Pending {
+            instruction: *i,
+            scheme,
+            signer,
+            key_hash: named,
+            public_key,
+        });
     }
 
     for (i, owner, parsed, brings) in &ours {
@@ -568,7 +688,9 @@ pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<Accou
         // program checks the record again when it runs, against the state at that point.)
         let need = |hash: [u8; 32], current: bool, which: &str| match attested.get(&(owner, hash)) {
             Some(&from_record) if from_record || !current => Ok(()),
-            _ => Err(Refusal::Unattested(format!("instruction {i}: needs an attestation for {owner} by {which}"))),
+            _ => Err(Refusal::Unattested(format!(
+                "instruction {i}: needs an attestation for {owner} by {which}"
+            ))),
         };
         match *parsed {
             Parsed::Register { .. } => need(brought(), false, "the key being registered")?,
@@ -595,7 +717,12 @@ pub(crate) fn check(message: &Message, account: impl Fn(&Pubkey) -> Option<Accou
         return Ok(Checked::default());
     }
     let digest = message_digest(message);
-    Ok(Checked { attestations: pending.len() as u64, seen: Some(seen_marker(&digest)), digest, pending })
+    Ok(Checked {
+        attestations: pending.len() as u64,
+        seen: Some(seen_marker(&digest)),
+        digest,
+        pending,
+    })
 }
 
 // ----- the builtin program -----
@@ -606,7 +733,10 @@ declare_process_instruction!(Entrypoint, COMPUTE_UNITS, |invoke_context| {
     // Admission checked this transaction's top-level instructions against its attestations.
     // An instruction arriving by CPI was checked by nobody.
     if instruction_context.get_stack_height() != 1 {
-        ic_msg!(invoke_context, "The post-quantum keys program can't be invoked by another program");
+        ic_msg!(
+            invoke_context,
+            "The post-quantum keys program can't be invoked by another program"
+        );
         return Err(PqError::NotTopLevel.into());
     }
     let parsed = parse(instruction_context.get_instruction_data()).map_err(|e| {
@@ -625,11 +755,19 @@ declare_process_instruction!(Entrypoint, COMPUTE_UNITS, |invoke_context| {
     let owner = *instruction_context.get_key_of_instruction_account(1)?;
     let mut account = instruction_context.try_borrow_instruction_account(0)?;
     if *account.get_key() != record_address(&owner) {
-        ic_msg!(invoke_context, "Post-quantum keys: {} is not the record address of {}", account.get_key(), owner);
+        ic_msg!(
+            invoke_context,
+            "Post-quantum keys: {} is not the record address of {}",
+            account.get_key(),
+            owner
+        );
         return Err(PqError::WrongRecordAddress.into());
     }
     if *account.get_owner() != PROGRAM_ID {
-        ic_msg!(invoke_context, "Post-quantum keys: the record must be owned by the program");
+        ic_msg!(
+            invoke_context,
+            "Post-quantum keys: the record must be owned by the program"
+        );
         return Err(PqError::WrongRecordOwner.into());
     }
     // `None`: nothing registered yet.
@@ -639,38 +777,78 @@ declare_process_instruction!(Entrypoint, COMPUTE_UNITS, |invoke_context| {
     let updated = match parsed {
         Parsed::Register { scheme, public_key } => {
             if !fits(scheme) {
-                ic_msg!(invoke_context, "Post-quantum keys: the record must be {:?} bytes", record_size(scheme));
+                ic_msg!(
+                    invoke_context,
+                    "Post-quantum keys: the record must be {:?} bytes",
+                    record_size(scheme)
+                );
                 return Err(PqError::WrongRecordSize.into());
             }
             if account.get_data().iter().any(|&b| b != 0) {
-                ic_msg!(invoke_context, "Post-quantum keys: {} already has a key; use Rotate", owner);
+                ic_msg!(
+                    invoke_context,
+                    "Post-quantum keys: {} already has a key; use Rotate",
+                    owner
+                );
                 return Err(PqError::AlreadyRegistered.into());
             }
-            Record { scheme, required: false, owner, key_hash: key_hash(scheme, public_key), public_key: public_key.to_vec() }
+            Record {
+                scheme,
+                required: false,
+                owner,
+                key_hash: key_hash(scheme, public_key),
+                public_key: public_key.to_vec(),
+            }
         }
-        Parsed::SetRequired { required, current: named } => {
-            let record = current.filter(|r| r.owner == owner).ok_or(PqError::NotRegistered)?;
+        Parsed::SetRequired {
+            required,
+            current: named,
+        } => {
+            let record = current
+                .filter(|r| r.owner == owner)
+                .ok_or(PqError::NotRegistered)?;
             if record.key_hash != named {
-                ic_msg!(invoke_context, "Post-quantum keys: the record's key is not the one this instruction names");
+                ic_msg!(
+                    invoke_context,
+                    "Post-quantum keys: the record's key is not the one this instruction names"
+                );
                 return Err(PqError::KeyChanged.into());
             }
             Record { required, ..record }
         }
-        Parsed::Rotate { scheme, current: named, public_key } => {
-            let record = current.filter(|r| r.owner == owner).ok_or(PqError::NotRegistered)?;
+        Parsed::Rotate {
+            scheme,
+            current: named,
+            public_key,
+        } => {
+            let record = current
+                .filter(|r| r.owner == owner)
+                .ok_or(PqError::NotRegistered)?;
             if record.key_hash != named {
-                ic_msg!(invoke_context, "Post-quantum keys: the record's key is not the one this instruction names");
+                ic_msg!(
+                    invoke_context,
+                    "Post-quantum keys: the record's key is not the one this instruction names"
+                );
                 return Err(PqError::KeyChanged.into());
             }
             if !fits(scheme) {
-                ic_msg!(invoke_context, "Post-quantum keys: the record must be {:?} bytes", record_size(scheme));
+                ic_msg!(
+                    invoke_context,
+                    "Post-quantum keys: the record must be {:?} bytes",
+                    record_size(scheme)
+                );
                 return Err(PqError::WrongRecordSize.into());
             }
             let new_hash = key_hash(scheme, public_key);
             if new_hash == record.key_hash {
                 return Err(PqError::SameKey.into());
             }
-            Record { scheme, key_hash: new_hash, public_key: public_key.to_vec(), ..record }
+            Record {
+                scheme,
+                key_hash: new_hash,
+                public_key: public_key.to_vec(),
+                ..record
+            }
         }
         Parsed::Attest { .. } => unreachable!("returned above"),
     };
@@ -690,18 +868,32 @@ mod tests {
     fn ml_dsa_44_matches_the_nist_vectors() {
         let vectors = include_str!("../../fixtures/ml-dsa-44-sigver-acvp.txt");
         let (mut valid, mut invalid) = (0, 0);
-        for line in vectors.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
+        for line in vectors
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        {
             let fields: Vec<&str> = line.split(' ').collect();
             let [tc, passed, public_key, message, context, signature] = fields[..] else {
                 panic!("six fields per line: {line:.40}");
             };
-            let bytes = |h: &str| if h == "-" { Vec::new() } else { hex::decode(h).expect("hex") };
+            let bytes = |h: &str| {
+                if h == "-" {
+                    Vec::new()
+                } else {
+                    hex::decode(h).expect("hex")
+                }
+            };
             let expected = match passed {
                 "pass" => true,
                 "fail" => false,
                 other => panic!("pass or fail, not {other}"),
             };
-            let got = ml_dsa_44_verify(&bytes(public_key), &bytes(message), &bytes(context), &bytes(signature));
+            let got = ml_dsa_44_verify(
+                &bytes(public_key),
+                &bytes(message),
+                &bytes(context),
+                &bytes(signature),
+            );
             assert_eq!(got, expected, "ACVP test case {tc}");
             if expected {
                 valid += 1;
@@ -723,7 +915,10 @@ mod tests {
 
     #[test]
     fn program_id_and_record_layout() {
-        assert_eq!(PROGRAM_ID.to_string(), "NeuronPostQuantumKeys1111111111111111111111");
+        assert_eq!(
+            PROGRAM_ID.to_string(),
+            "NeuronPostQuantumKeys1111111111111111111111"
+        );
         // Off the curve, so no key pair exists for the address: before the program is there,
         // nothing but lamports can ever be at it (`Rollup::schedule_post_quantum` relies on that).
         assert!(!PROGRAM_ID.is_on_curve());
@@ -765,17 +960,50 @@ mod tests {
         let hash = [9u8; 32];
         let signature = vec![6u8; ML_DSA_44_SIGNATURE_LEN];
         let register = instruction::register(&owner, SCHEME_ML_DSA_44, &public_key);
-        assert_eq!(parse(&register.data), Ok(Parsed::Register { scheme: 1, public_key: &public_key }));
+        assert_eq!(
+            parse(&register.data),
+            Ok(Parsed::Register {
+                scheme: 1,
+                public_key: &public_key
+            })
+        );
         assert_eq!(register.accounts[0].pubkey, record_address(&owner));
         assert!(register.accounts[1].is_signer);
         let required = instruction::set_required(&owner, true, &hash);
-        assert_eq!(parse(&required.data), Ok(Parsed::SetRequired { required: true, current: hash }));
+        assert_eq!(
+            parse(&required.data),
+            Ok(Parsed::SetRequired {
+                required: true,
+                current: hash
+            })
+        );
         let rotate = instruction::rotate(&owner, SCHEME_ML_DSA_44, &hash, &public_key);
-        assert_eq!(parse(&rotate.data), Ok(Parsed::Rotate { scheme: 1, current: hash, public_key: &public_key }));
+        assert_eq!(
+            parse(&rotate.data),
+            Ok(Parsed::Rotate {
+                scheme: 1,
+                current: hash,
+                public_key: &public_key
+            })
+        );
         let attest = instruction::attest(&owner, SCHEME_ML_DSA_44, &hash, &signature);
-        assert_eq!(attest.accounts, vec![AccountMeta::new_readonly(owner, true)]);
-        assert_eq!(attest.data.len(), ATTEST_HEADER_LEN + ML_DSA_44_SIGNATURE_LEN);
-        assert_eq!(parse(&attest.data), Ok(Parsed::Attest { scheme: 1, signer: owner, key_hash: hash, signature: &signature }));
+        assert_eq!(
+            attest.accounts,
+            vec![AccountMeta::new_readonly(owner, true)]
+        );
+        assert_eq!(
+            attest.data.len(),
+            ATTEST_HEADER_LEN + ML_DSA_44_SIGNATURE_LEN
+        );
+        assert_eq!(
+            parse(&attest.data),
+            Ok(Parsed::Attest {
+                scheme: 1,
+                signer: owner,
+                key_hash: hash,
+                signature: &signature
+            })
+        );
 
         for data in [&register.data, &required.data, &rotate.data, &attest.data] {
             assert!(parse(&data[..data.len() - 1]).is_err(), "one byte short");
@@ -785,7 +1013,14 @@ mod tests {
         }
         assert!(parse(&[]).is_err());
         assert!(parse(&[4]).is_err());
-        assert!(parse(&[TAG_SET_REQUIRED, 2].iter().copied().chain([0; 32]).collect::<Vec<u8>>()).is_err());
+        assert!(parse(
+            &[TAG_SET_REQUIRED, 2]
+                .iter()
+                .copied()
+                .chain([0; 32])
+                .collect::<Vec<u8>>()
+        )
+        .is_err());
         let mut unknown_scheme = attest.data.clone();
         unknown_scheme[1] = 2;
         assert!(parse(&unknown_scheme).is_err());
@@ -808,9 +1043,19 @@ mod tests {
                     });
                 }
             }
-            (instruction_context.get_instruction_data().to_vec(), accounts)
+            (
+                instruction_context.get_instruction_data().to_vec(),
+                accounts,
+            )
         };
-        invoke_context.native_invoke_signed(Instruction { program_id: PROGRAM_ID, accounts, data }, &[])
+        invoke_context.native_invoke_signed(
+            Instruction {
+                program_id: PROGRAM_ID,
+                accounts,
+                data,
+            },
+            &[],
+        )
     });
 
     /// Admission only checks top-level instructions against the transaction's attestations,
@@ -828,7 +1073,15 @@ mod tests {
             solana_transaction::Transaction,
             solana_transaction_error::TransactionError,
         };
-        let mut r = Rollup::with_config(1_790_000_000, RollupConfig { post_quantum_activation_slot: Some(0), big_models: false, wide_models: false, model_lane_activation_slot: None });
+        let mut r = Rollup::with_config(
+            1_790_000_000,
+            RollupConfig {
+                post_quantum_activation_slot: Some(0),
+                big_models: false,
+                wide_models: false,
+                model_lane_activation_slot: None,
+            },
+        );
         let proxy = Pubkey::new_from_array([0xC1; 32]);
         r.add_builtin_for_tests(proxy, "proxy", Proxy::register);
         let alice = Keypair::new_from_array([1; 32]);
@@ -844,18 +1097,46 @@ mod tests {
 
         // Register properly: top level, with proof of possession.
         let space = record_size(SCHEME_ML_DSA_44).unwrap();
-        let create =
-            create_account_with_seed(&me, &record_address(&me), &me, RECORD_SEED, solana_rent::Rent::default().minimum_balance(space), space as u64, &PROGRAM_ID);
+        let create = create_account_with_seed(
+            &me,
+            &record_address(&me),
+            &me,
+            RECORD_SEED,
+            solana_rent::Rent::default().minimum_balance(space),
+            space as u64,
+            &PROGRAM_ID,
+        );
         let ixs = [
             instruction::attest(&me, SCHEME_ML_DSA_44, &hash, &[0; ML_DSA_44_SIGNATURE_LEN]),
             create,
             instruction::register(&me, SCHEME_ML_DSA_44, &public),
         ];
         let mut message = Message::new_with_blockhash(&ixs, Some(&me), &r.latest_blockhash());
-        let signature = signing.expanded_key().sign_deterministic(&signing_digest(&message_digest(&message), &me, &hash), SIGNING_CONTEXT).unwrap().encode();
-        assert!(instruction::set_attestation_signature(&mut message, &me, &hash, &signature));
-        let block = r.produce_block(vec![Transaction::new(&[&alice], message, r.latest_blockhash())]);
-        assert_eq!(block.transactions[0].status, Ok(()), "{:?}", block.transactions[0].logs);
+        let signature = signing
+            .expanded_key()
+            .sign_deterministic(
+                &signing_digest(&message_digest(&message), &me, &hash),
+                SIGNING_CONTEXT,
+            )
+            .unwrap()
+            .encode();
+        assert!(instruction::set_attestation_signature(
+            &mut message,
+            &me,
+            &hash,
+            &signature
+        ));
+        let block = r.produce_block(vec![Transaction::new(
+            &[&alice],
+            message,
+            r.latest_blockhash(),
+        )]);
+        assert_eq!(
+            block.transactions[0].status,
+            Ok(()),
+            "{:?}",
+            block.transactions[0].logs
+        );
         let registered = r.get_account(&record_address(&me)).unwrap();
 
         // Through the proxy, signed with Ed25519 only: each instruction reaches the program
@@ -864,25 +1145,45 @@ mod tests {
         let through_proxy = |ix: Instruction| {
             let mut accounts = ix.accounts;
             accounts.push(AccountMeta::new_readonly(PROGRAM_ID, false));
-            Instruction { program_id: proxy, accounts, data: ix.data }
+            Instruction {
+                program_id: proxy,
+                accounts,
+                data: ix.data,
+            }
         };
         for ix in [
             instruction::rotate(&me, SCHEME_ML_DSA_44, &hash, &another),
             instruction::set_required(&me, true, &hash),
             instruction::attest(&me, SCHEME_ML_DSA_44, &hash, &[0; ML_DSA_44_SIGNATURE_LEN]),
         ] {
-            let tx = Transaction::new_signed_with_payer(&[through_proxy(ix)], Some(&me), &[&alice], r.latest_blockhash());
+            let tx = Transaction::new_signed_with_payer(
+                &[through_proxy(ix)],
+                Some(&me),
+                &[&alice],
+                r.latest_blockhash(),
+            );
             let block = r.produce_block(vec![tx]);
             let outcome = &block.transactions[0];
-            assert!(outcome.processed, "admitted, then failed in execution: {:?}", outcome.logs);
+            assert!(
+                outcome.processed,
+                "admitted, then failed in execution: {:?}",
+                outcome.logs
+            );
             assert_eq!(
                 outcome.status,
-                Err(TransactionError::InstructionError(0, InstructionError::Custom(PqError::NotTopLevel as u32))),
+                Err(TransactionError::InstructionError(
+                    0,
+                    InstructionError::Custom(PqError::NotTopLevel as u32)
+                )),
                 "{:?}",
                 outcome.logs
             );
         }
-        assert_eq!(r.get_account(&record_address(&me)).unwrap(), registered, "the record is untouched");
+        assert_eq!(
+            r.get_account(&record_address(&me)).unwrap(),
+            registered,
+            "the record is untouched"
+        );
     }
 
     #[test]

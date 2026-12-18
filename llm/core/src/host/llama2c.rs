@@ -19,7 +19,11 @@ pub struct Shape {
 
 impl Shape {
     pub fn head_size(&self) -> usize {
-        if self.head_dim == 0 { self.dim / self.n_heads } else { self.head_dim }
+        if self.head_dim == 0 {
+            self.dim / self.n_heads
+        } else {
+            self.head_dim
+        }
     }
     pub fn kv_dim(&self) -> usize {
         self.n_kv_heads * self.head_size()
@@ -69,7 +73,11 @@ impl Checkpoint {
         let int = |i: usize| i32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
         let shared = int(5) > 0;
         let dims: Vec<i32> = (0..7).map(int).collect();
-        if dims.iter().enumerate().any(|(i, &v)| if i == 5 { v == 0 } else { v <= 0 }) {
+        if dims
+            .iter()
+            .enumerate()
+            .any(|(i, &v)| if i == 5 { v == 0 } else { v <= 0 })
+        {
             return Err(std::format!("bad config {dims:?}"));
         }
         let shape = Shape {
@@ -89,12 +97,24 @@ impl Checkpoint {
         if floats.len() % 4 != 0 {
             return Err("trailing bytes".into());
         }
-        let all: Vec<f32> = floats.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
-        let (d, h, l, v, kv) = (shape.dim, shape.hidden, shape.n_layers, shape.vocab, shape.kv_dim());
+        let all: Vec<f32> = floats
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+            .collect();
+        let (d, h, l, v, kv) = (
+            shape.dim,
+            shape.hidden,
+            shape.n_layers,
+            shape.vocab,
+            shape.kv_dim(),
+        );
         let hs = shape.head_size();
         let mut at = 0usize;
         let mut take = |n: usize| -> Result<Vec<f32>, String> {
-            let end = at.checked_add(n).filter(|&e| e <= all.len()).ok_or("checkpoint truncated")?;
+            let end = at
+                .checked_add(n)
+                .filter(|&e| e <= all.len())
+                .ok_or("checkpoint truncated")?;
             let s = all[at..end].to_vec();
             at = end;
             Ok(s)
@@ -112,7 +132,31 @@ impl Checkpoint {
         let rms_final = take(d)?;
         take(shape.seq_len * hs / 2)?; // freq_cis_real (unused: RoPE is recomputed)
         take(shape.seq_len * hs / 2)?; // freq_cis_imag
-        let wcls = if shared { token_embedding.clone() } else { take(v * d)? };
-        Ok(Checkpoint { shape, token_embedding, rms_att, wq, wk, wv, wo, rms_ffn, w1, w2, w3, rms_final, wcls, rope_theta: 10000.0, bos: super::tokenizer::BOS, eos: super::tokenizer::BOS, q_norm: Vec::new(), k_norm: Vec::new(), eps: 1e-5 })
+        let wcls = if shared {
+            token_embedding.clone()
+        } else {
+            take(v * d)?
+        };
+        Ok(Checkpoint {
+            shape,
+            token_embedding,
+            rms_att,
+            wq,
+            wk,
+            wv,
+            wo,
+            rms_ffn,
+            w1,
+            w2,
+            w3,
+            rms_final,
+            wcls,
+            rope_theta: 10000.0,
+            bos: super::tokenizer::BOS,
+            eos: super::tokenizer::BOS,
+            q_norm: Vec::new(),
+            k_norm: Vec::new(),
+            eps: 1e-5,
+        })
     }
 }

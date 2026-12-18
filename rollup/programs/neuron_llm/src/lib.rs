@@ -118,7 +118,11 @@ mod heap {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             // The first word of the heap holds the next free address (0 before the first call).
             let next = START as *mut usize;
-            let free = if *next == 0 { START + core::mem::size_of::<usize>() } else { *next };
+            let free = if *next == 0 {
+                START + core::mem::size_of::<usize>()
+            } else {
+                *next
+            };
             let at = (free + layout.align() - 1) & !(layout.align() - 1);
             match at.checked_add(layout.size()) {
                 Some(end) if end <= START + MAX => {
@@ -227,17 +231,40 @@ struct Kernel;
 
 #[cfg(feature = "sol-infer")]
 impl MatMul for Kernel {
-    fn matmul(&mut self, a: &[i8], b: &[i8], m: usize, k: usize, n: usize, out: &mut [i32], _: Option<&[u8]>) {
+    fn matmul(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        m: usize,
+        k: usize,
+        n: usize,
+        out: &mut [i32],
+        _: Option<&[u8]>,
+    ) {
         assert!(a.len() >= m * k && b.len() >= k * n && out.len() >= m * n);
         let dims = [m as u32, k as u32, n as u32];
         #[cfg(target_os = "solana")]
         {
             extern "C" {
-                fn sol_infer_matmul_i8(a: *const i8, b: *const i8, out: *mut u8, dims: *const u32, flags: u64) -> u64;
+                fn sol_infer_matmul_i8(
+                    a: *const i8,
+                    b: *const i8,
+                    out: *mut u8,
+                    dims: *const u32,
+                    flags: u64,
+                ) -> u64;
             }
             // SAFETY: the syscall re-derives every length from `dims` and checks it against
             // the VM memory map; `out` holds m·n i32 values (little-endian on SBF).
-            let rc = unsafe { sol_infer_matmul_i8(a.as_ptr(), b.as_ptr(), out.as_mut_ptr() as *mut u8, dims.as_ptr(), 0) };
+            let rc = unsafe {
+                sol_infer_matmul_i8(
+                    a.as_ptr(),
+                    b.as_ptr(),
+                    out.as_mut_ptr() as *mut u8,
+                    dims.as_ptr(),
+                    0,
+                )
+            };
             assert!(rc == 0);
         }
         #[cfg(not(target_os = "solana"))]
@@ -250,7 +277,9 @@ impl MatMul for Kernel {
     /// One attention head via `sol_infer_attn_i8`, which runs the same core function natively.
     fn attend(&mut self, h: &Head, dots: &mut [i32], att: &mut [i32], out: &mut [i32]) {
         assert!(out.len() >= h.hs && h.keys_t.len() >= h.hs * h.ms && h.kam.len() >= h.t_len * 4);
-        assert!(h.vals.len() >= h.t_len * h.hs && h.vscale.len() >= h.t_len * 4 && h.q.len() >= h.hs);
+        assert!(
+            h.vals.len() >= h.t_len * h.hs && h.vscale.len() >= h.t_len * 4 && h.q.len() >= h.hs
+        );
         #[cfg(target_os = "solana")]
         {
             extern "C" {
@@ -258,12 +287,22 @@ impl MatMul for Kernel {
             }
             let _ = (dots, att);
             let mut args = [0u8; 72];
-            let ptrs = [h.q.as_ptr() as u64, h.keys_t.as_ptr() as u64, h.kam.as_ptr() as u64, h.vals.as_ptr() as u64, h.vscale.as_ptr() as u64, out.as_mut_ptr() as u64];
+            let ptrs = [
+                h.q.as_ptr() as u64,
+                h.keys_t.as_ptr() as u64,
+                h.kam.as_ptr() as u64,
+                h.vals.as_ptr() as u64,
+                h.vscale.as_ptr() as u64,
+                out.as_mut_ptr() as u64,
+            ];
             for (i, v) in ptrs.iter().enumerate() {
                 args[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
             }
             args[48..56].copy_from_slice(&h.aq.to_le_bytes());
-            for (i, v) in [h.hs as u32, h.ms as u32, h.t_len as u32, 0].iter().enumerate() {
+            for (i, v) in [h.hs as u32, h.ms as u32, h.t_len as u32, 0]
+                .iter()
+                .enumerate()
+            {
                 args[56 + i * 4..60 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
             // SAFETY: every pointer is a live slice of the length the syscall derives from
@@ -283,8 +322,19 @@ impl MatMul for Kernel {
     fn layer<P: Probe>(&mut self, li: &LayerIn, kv: &mut LayerKv, s: &mut Scratch, p: &mut P) {
         let c = li.cfg;
         let slots = c.n_kv_heads * li.max_seq;
-        assert!(s.x.len() >= c.dim && (li.remote.is_some() || li.w.len() >= neuron_llm_core::layout::Layout::new(&c).layer_stride) && li.rope.len() >= c.seq_len * (c.head_size() / 2) * 8);
-        assert!(kv.kt.len() >= slots * c.head_size() && kv.vc.len() >= slots * c.head_size() && kv.ks.len() >= slots * 4 && kv.kam.len() >= slots * 4 && kv.va.len() >= slots * 4);
+        assert!(
+            s.x.len() >= c.dim
+                && (li.remote.is_some()
+                    || li.w.len() >= neuron_llm_core::layout::Layout::new(&c).layer_stride)
+                && li.rope.len() >= c.seq_len * (c.head_size() / 2) * 8
+        );
+        assert!(
+            kv.kt.len() >= slots * c.head_size()
+                && kv.vc.len() >= slots * c.head_size()
+                && kv.ks.len() >= slots * 4
+                && kv.kam.len() >= slots * 4
+                && kv.va.len() >= slots * 4
+        );
         #[cfg(target_os = "solana")]
         {
             extern "C" {
@@ -321,7 +371,22 @@ impl MatMul for Kernel {
             if c.head_dim != 0 || c.features != 0 || c.eps_q32 != 0 {
                 flags |= 2;
             }
-            let words = [c.dim as u32, c.hidden as u32, c.n_heads as u32, c.n_kv_heads as u32, c.seq_len as u32, c.attn_mult as u32, li.pos as u32, li.max_seq as u32, flags, 0, c.head_dim, c.features, c.eps_q32, 0];
+            let words = [
+                c.dim as u32,
+                c.hidden as u32,
+                c.n_heads as u32,
+                c.n_kv_heads as u32,
+                c.seq_len as u32,
+                c.attn_mult as u32,
+                li.pos as u32,
+                li.max_seq as u32,
+                flags,
+                0,
+                c.head_dim,
+                c.features,
+                c.eps_q32,
+                0,
+            ];
             for (i, v) in words.iter().enumerate() {
                 args[64 + i * 4..68 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
@@ -341,7 +406,14 @@ impl MatMul for Kernel {
     /// A position's final unit via `sol_infer_classify_i8`, which runs the same core function
     /// (`classify_slices`) natively: with a 32,000-token vocabulary, the per-token loops alone
     /// are more than a transaction's compute in bytecode.
-    fn classify(&mut self, c: &ClassifyIn, rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> u32 {
+    fn classify(
+        &mut self,
+        c: &ClassifyIn,
+        rng: &mut u64,
+        xb: &mut [i32],
+        qa: &mut [i8],
+        acc: &mut [i32],
+    ) -> u32 {
         let k = c.emb[0].k;
         let n: usize = c.emb.iter().map(|e| e.n).sum();
         assert!(c.x.len() >= k && c.rms.len() >= k * 4);
@@ -364,13 +436,30 @@ impl MatMul for Kernel {
                 table.extend_from_slice(&0u32.to_le_bytes());
             }
             let mut args = [0u8; 88];
-            let ptrs = [c.x.as_ptr() as u64, c.rms.as_ptr() as u64, table.as_ptr() as u64, 0, rng as *mut u64 as u64, &mut token as *mut u32 as u64];
+            let ptrs = [
+                c.x.as_ptr() as u64,
+                c.rms.as_ptr() as u64,
+                table.as_ptr() as u64,
+                0,
+                rng as *mut u64 as u64,
+                &mut token as *mut u32 as u64,
+            ];
             for (i, v) in ptrs.iter().enumerate() {
                 args[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
             }
             // With a repetition penalty, flag bit 0 and the recent tokens after the 72-byte base.
             let repeat = c.repeat_q16 > 1 << 16 && !c.recent.is_empty();
-            for (i, v) in [k as u32, n as u32, c.temp_q16, c.min_p_q16, repeat as u32, c.emb.len() as u32].iter().enumerate() {
+            for (i, v) in [
+                k as u32,
+                n as u32,
+                c.temp_q16,
+                c.min_p_q16,
+                repeat as u32,
+                c.emb.len() as u32,
+            ]
+            .iter()
+            .enumerate()
+            {
                 args[48 + i * 4..52 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
             // This call takes the recent tokens as u16 (its vocabulary is at most 65,535).
@@ -398,7 +487,15 @@ impl MatMul for Kernel {
     /// A piece of a classifier too big for one transaction via `sol_infer_logits_i8` (on a
     /// chain with wide models), which runs the same core function (`logits_part_slices`)
     /// natively: its scores go into the session, and the last piece picks the token.
-    fn logits_part(&mut self, c: &LogitsIn, logits: &mut [u8], rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> Option<u32> {
+    fn logits_part(
+        &mut self,
+        c: &LogitsIn,
+        logits: &mut [u8],
+        rng: &mut u64,
+        xb: &mut [i32],
+        qa: &mut [i8],
+        acc: &mut [i32],
+    ) -> Option<u32> {
         let k = c.emb[0].k;
         let n: usize = c.emb.iter().map(|e| e.n).sum();
         assert!(c.x.len() >= k && c.rms.len() >= k * 4 && c.col0 + n <= logits.len() / 4);
@@ -421,14 +518,30 @@ impl MatMul for Kernel {
                 table.extend_from_slice(&0u32.to_le_bytes());
             }
             let mut args = [0u8; 96];
-            let ptrs = [c.x.as_ptr() as u64, c.rms.as_ptr() as u64, table.as_ptr() as u64, logits.as_mut_ptr() as u64, rng as *mut u64 as u64, &mut token as *mut u32 as u64];
+            let ptrs = [
+                c.x.as_ptr() as u64,
+                c.rms.as_ptr() as u64,
+                table.as_ptr() as u64,
+                logits.as_mut_ptr() as u64,
+                rng as *mut u64 as u64,
+                &mut token as *mut u32 as u64,
+            ];
             for (i, v) in ptrs.iter().enumerate() {
                 args[i * 8..i * 8 + 8].copy_from_slice(&v.to_le_bytes());
             }
             // Flag bit 0: the last piece, which picks; bit 1: with a repetition penalty.
             let repeat = c.finish && c.repeat_q16 > 1 << 16 && !c.recent.is_empty();
             let flags = c.finish as u32 | (repeat as u32) << 1;
-            let words = [k as u32, (logits.len() / 4) as u32, c.col0 as u32, c.emb.len() as u32, c.temp_q16, c.min_p_q16, flags, c.eps as u32];
+            let words = [
+                k as u32,
+                (logits.len() / 4) as u32,
+                c.col0 as u32,
+                c.emb.len() as u32,
+                c.temp_q16,
+                c.min_p_q16,
+                flags,
+                c.eps as u32,
+            ];
             for (i, v) in words.iter().enumerate() {
                 args[48 + i * 4..52 + i * 4].copy_from_slice(&v.to_le_bytes());
             }
@@ -501,7 +614,9 @@ impl Budget for MeteredBudget {
         self.before >= self.min_reserve.max(self.max_cost + self.max_cost / 4)
     }
     fn charge(&mut self, _pos: usize, _layer: usize) {
-        self.max_cost = self.max_cost.max(self.before.saturating_sub(remaining_cu()));
+        self.max_cost = self
+            .max_cost
+            .max(self.before.saturating_sub(remaining_cu()));
     }
 }
 
@@ -571,7 +686,11 @@ struct CuProbe {
 #[cfg(feature = "profile")]
 impl CuProbe {
     fn new() -> Self {
-        CuProbe { last: remaining_cu(), stages: [("", 0, 0); 24], n: 0 }
+        CuProbe {
+            last: remaining_cu(),
+            stages: [("", 0, 0); 24],
+            n: 0,
+        }
     }
     fn report(&self) {
         for &(label, cu, marks) in &self.stages[..self.n] {
@@ -636,11 +755,15 @@ fn signer(a: &AccountInfo) -> Result<(), ProgramError> {
 }
 
 fn u16_at(d: &[u8], o: usize) -> Result<u16, ProgramError> {
-    d.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).ok_or(ProgramError::InvalidInstructionData)
+    d.get(o..o + 2)
+        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .ok_or(ProgramError::InvalidInstructionData)
 }
 
 fn u32_at(d: &[u8], o: usize) -> Result<u32, ProgramError> {
-    d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or(ProgramError::InvalidInstructionData)
+    d.get(o..o + 4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .ok_or(ProgramError::InvalidInstructionData)
 }
 
 fn u64_at(d: &[u8], o: usize) -> Result<u64, ProgramError> {
@@ -659,7 +782,11 @@ fn model_header(data: &[u8]) -> Result<(u32, usize, usize), ProgramError> {
     if n > MAX_PARTS || data.len() < data_start(n) {
         return Err(LlmError::BadModel.into());
     }
-    Ok((rd_u32(data, mh::STATE), rd_u32(data, mh::BLOB_LEN) as usize, n))
+    Ok((
+        rd_u32(data, mh::STATE),
+        rd_u32(data, mh::BLOB_LEN) as usize,
+        n,
+    ))
 }
 
 /// Where the blob (or its first part) starts in a model account: after the header and the
@@ -683,7 +810,13 @@ fn first_part(data: &[u8], blob_len: usize, n: usize) -> Result<&[u8], ProgramEr
 
 /// Borrows parts 1.. from `accounts`, in order, each checked against the model's part table
 /// and its own header.
-fn borrow_parts<'b>(program_id: &Pubkey, model: &Pubkey, model_data: &[u8], n: usize, accounts: &'b [AccountInfo<'_>]) -> Result<Vec<core::cell::Ref<'b, &'b mut [u8]>>, ProgramError> {
+fn borrow_parts<'b>(
+    program_id: &Pubkey,
+    model: &Pubkey,
+    model_data: &[u8],
+    n: usize,
+    accounts: &'b [AccountInfo<'_>],
+) -> Result<Vec<core::cell::Ref<'b, &'b mut [u8]>>, ProgramError> {
     if accounts.len() < n - 1 {
         return Err(LlmError::WrongPart.into());
     }
@@ -709,7 +842,10 @@ fn borrow_parts<'b>(program_id: &Pubkey, model: &Pubkey, model_data: &[u8], n: u
 
 /// The blob's parts as slices: the model account's, then each part account's. (A Vec: with up
 /// to 128 parts, an array would crowd the program's 4 KB stack frames.)
-fn part_slices<'x>(first: &'x [u8], parts: &'x [core::cell::Ref<'_, &mut [u8]>]) -> (Vec<&'x [u8]>, usize) {
+fn part_slices<'x>(
+    first: &'x [u8],
+    parts: &'x [core::cell::Ref<'_, &mut [u8]>],
+) -> (Vec<&'x [u8]>, usize) {
     let mut slices = Vec::with_capacity(parts.len() + 1);
     slices.push(first);
     for p in parts {
@@ -722,16 +858,33 @@ fn part_slices<'x>(first: &'x [u8], parts: &'x [core::cell::Ref<'_, &mut [u8]>])
 /// The parts a Step brought, with where each starts in the blob: any of the model's parts, in
 /// any order, each checked against the model's part table and its own header. A Step brings
 /// only what its next units need: a big model doesn't fit one transaction (64 MiB of accounts).
-fn borrow_present_parts<'b>(program_id: &Pubkey, model: &Pubkey, model_data: &[u8], n: usize, accounts: &[&'b AccountInfo<'_>]) -> Result<Vec<(usize, core::cell::Ref<'b, &'b mut [u8]>)>, ProgramError> {
+fn borrow_present_parts<'b>(
+    program_id: &Pubkey,
+    model: &Pubkey,
+    model_data: &[u8],
+    n: usize,
+    accounts: &[&'b AccountInfo<'_>],
+) -> Result<Vec<(usize, core::cell::Ref<'b, &'b mut [u8]>)>, ProgramError> {
     let mut out = Vec::with_capacity(accounts.len());
     for a in accounts {
         if a.owner != program_id {
             return Err(LlmError::WrongPart.into());
         }
         let d = a.try_borrow_data()?;
-        let ok = d.len() >= PART_HEADER && d[0..4] == PART_MAGIC && &d[ph::MODEL..ph::MODEL + 32] == model.as_ref();
-        let i = if ok { rd_u32(&d, ph::INDEX) as usize } else { 0 };
-        if !ok || i == 0 || i >= n || table_key(model_data, i) != a.key.as_ref() || d.len() != PART_HEADER + rd_u32(&d, ph::LEN) as usize {
+        let ok = d.len() >= PART_HEADER
+            && d[0..4] == PART_MAGIC
+            && &d[ph::MODEL..ph::MODEL + 32] == model.as_ref();
+        let i = if ok {
+            rd_u32(&d, ph::INDEX) as usize
+        } else {
+            0
+        };
+        if !ok
+            || i == 0
+            || i >= n
+            || table_key(model_data, i) != a.key.as_ref()
+            || d.len() != PART_HEADER + rd_u32(&d, ph::LEN) as usize
+        {
             return Err(LlmError::WrongPart.into());
         }
         out.push((rd_u32(&d, ph::START) as usize, d));
@@ -747,13 +900,26 @@ fn kv_part_key(program_id: &Pubkey, session: &Pubkey, j: usize) -> [u8; 32] {
 }
 
 /// Borrows the cache parts a Step brought, each checked against its address and header.
-fn borrow_kv_parts<'b, 'c>(program_id: &Pubkey, session: &Pubkey, accounts: &[&'b AccountInfo<'c>]) -> Result<Vec<(usize, core::cell::RefMut<'b, &'c mut [u8]>)>, ProgramError> {
+fn borrow_kv_parts<'b, 'c>(
+    program_id: &Pubkey,
+    session: &Pubkey,
+    accounts: &[&'b AccountInfo<'c>],
+) -> Result<Vec<(usize, core::cell::RefMut<'b, &'c mut [u8]>)>, ProgramError> {
     let mut out = Vec::with_capacity(accounts.len());
     for a in accounts {
         writable_owned(a, program_id)?;
         let d = a.try_borrow_mut_data()?;
-        let j = if d.len() >= KV_PART_HEADER { rd_u32(&d, kh::INDEX) as usize } else { usize::MAX };
-        if d.len() < KV_PART_HEADER || d[0..4] != KV_PART_MAGIC || j >= 100 || &d[kh::SESSION..kh::SESSION + 32] != session.as_ref() || a.key.to_bytes() != kv_part_key(program_id, session, j) {
+        let j = if d.len() >= KV_PART_HEADER {
+            rd_u32(&d, kh::INDEX) as usize
+        } else {
+            usize::MAX
+        };
+        if d.len() < KV_PART_HEADER
+            || d[0..4] != KV_PART_MAGIC
+            || j >= 100
+            || &d[kh::SESSION..kh::SESSION + 32] != session.as_ref()
+            || a.key.to_bytes() != kv_part_key(program_id, session, j)
+        {
             return Err(LlmError::WrongKvPart.into());
         }
         out.push((j, d));
@@ -768,7 +934,15 @@ fn tokens_of(d: &[u8], cfg: &Config) -> Result<Vec<u32>, ProgramError> {
     if d.len() % w != 0 || d.len() / w > MAX_PROMPT {
         return Err(ProgramError::InvalidInstructionData);
     }
-    Ok(d.chunks_exact(w).map(|c| if w == 4 { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) } else { u16::from_le_bytes([c[0], c[1]]) as u32 }).collect())
+    Ok(d.chunks_exact(w)
+        .map(|c| {
+            if w == 4 {
+                u32::from_le_bytes([c[0], c[1], c[2], c[3]])
+            } else {
+                u16::from_le_bytes([c[0], c[1]]) as u32
+            }
+        })
+        .collect())
 }
 
 /// Whether the next unit's regions are in the parts this transaction brought: the layer, the
@@ -778,7 +952,8 @@ fn unit_ready(m: &Model, ss: &Session, pos: usize, layer: usize) -> bool {
     if ss.done() != 0 {
         return true;
     }
-    m.has_unit(layer, pos + 1 >= ss.n_prompt(), ss.token(pos)) && (layer >= m.cfg.n_layers || ss.has_kv(layer))
+    m.has_unit(layer, pos + 1 >= ss.n_prompt(), ss.token(pos))
+        && (layer >= m.cfg.n_layers || ss.has_kv(layer))
 }
 
 /// The config of a finalized model (its header is at the start of the first part).
@@ -800,7 +975,12 @@ fn seal_units(blob_len: usize, cfg: &Config) -> usize {
 fn log_summary(units: usize, tokens: usize, pos: usize, done: usize) {
     let mut buf = [0u8; 80];
     let mut n = 0;
-    for (label, v) in [("units ", units), (" tokens ", tokens), (" pos ", pos), (" done ", done)] {
+    for (label, v) in [
+        ("units ", units),
+        (" tokens ", tokens),
+        (" pos ", pos),
+        (" done ", done),
+    ] {
         buf[n..n + label.len()].copy_from_slice(label.as_bytes());
         n += label.len();
         let mut digits = [0u8; 20];
@@ -836,8 +1016,14 @@ fn log_bytes(b: &[u8]) {
 
 // ---- instructions ----------------------------------------------------------------
 
-pub fn process_instruction(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    let (&tag, rest) = data.split_first().ok_or(ProgramError::InvalidInstructionData)?;
+pub fn process_instruction(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    data: &[u8],
+) -> ProgramResult {
+    let (&tag, rest) = data
+        .split_first()
+        .ok_or(ProgramError::InvalidInstructionData)?;
     match tag {
         0 => init_model(program_id, accounts, rest),
         1 => write_model(program_id, accounts, rest),
@@ -856,7 +1042,9 @@ pub fn process_instruction(program_id: &Pubkey, accounts: &[AccountInfo], data: 
 }
 
 fn init_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
-    let [model, authority, parts @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [model, authority, parts @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(model, program_id)?;
     signer(authority)?;
     let blob_len = u32_at(d, 0)? as usize;
@@ -868,7 +1056,10 @@ fn init_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progra
         return Err(ProgramError::NotEnoughAccountKeys);
     }
     // Each part's length is its account's size past its header; together they make the blob.
-    let mut total = model.data_len().checked_sub(data_start(n)).ok_or(LlmError::BadLength)?;
+    let mut total = model
+        .data_len()
+        .checked_sub(data_start(n))
+        .ok_or(LlmError::BadLength)?;
     for (i, p) in parts[..n - 1].iter().enumerate() {
         writable_owned(p, program_id)?;
         let mut pd = p.try_borrow_mut_data()?;
@@ -901,14 +1092,19 @@ fn init_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progra
     }
     data[mh::AUTHORITY..mh::AUTHORITY + 32].copy_from_slice(authority.key.as_ref());
     for (i, p) in parts[..n - 1].iter().enumerate() {
-        data[MODEL_ACCOUNT_HEADER + 32 * i..MODEL_ACCOUNT_HEADER + 32 * (i + 1)].copy_from_slice(p.key.as_ref());
+        data[MODEL_ACCOUNT_HEADER + 32 * i..MODEL_ACCOUNT_HEADER + 32 * (i + 1)]
+            .copy_from_slice(p.key.as_ref());
     }
     Ok(())
 }
 
 /// The signer is the model's authority, and the model isn't finalized: loading, or (with
 /// `sealing_ok`) sealing.
-fn check_unlocked_authority(data: &[u8], authority: &AccountInfo, sealing_ok: bool) -> ProgramResult {
+fn check_unlocked_authority(
+    data: &[u8],
+    authority: &AccountInfo,
+    sealing_ok: bool,
+) -> ProgramResult {
     let (state, _, _) = model_header(data)?;
     if state != STATE_LOADING && !(sealing_ok && state == STATE_SEALING) {
         return Err(LlmError::NotLoading.into());
@@ -925,7 +1121,9 @@ fn check_loading_authority(data: &[u8], authority: &AccountInfo) -> ProgramResul
 }
 
 fn write_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
-    let [model, authority, rest @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [model, authority, rest @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     if model.owner != program_id {
         return Err(LlmError::WrongOwner.into());
     }
@@ -954,14 +1152,20 @@ fn write_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progr
     writable_owned(part, program_id)?;
     let data = model.try_borrow_data()?;
     let mut pd = part.try_borrow_mut_data()?;
-    if pd.len() < PART_HEADER || pd[0..4] != PART_MAGIC || &pd[ph::MODEL..ph::MODEL + 32] != model.key.as_ref() {
+    if pd.len() < PART_HEADER
+        || pd[0..4] != PART_MAGIC
+        || &pd[ph::MODEL..ph::MODEL + 32] != model.key.as_ref()
+    {
         return Err(LlmError::WrongPart.into());
     }
     let i = rd_u32(&pd, ph::INDEX) as usize;
     if i == 0 || i >= n || table_key(&data, i) != part.key.as_ref() {
         return Err(LlmError::WrongPart.into());
     }
-    let (start, len) = (rd_u32(&pd, ph::START) as usize, rd_u32(&pd, ph::LEN) as usize);
+    let (start, len) = (
+        rd_u32(&pd, ph::START) as usize,
+        rd_u32(&pd, ph::LEN) as usize,
+    );
     if offset < start || end > start + len {
         return Err(LlmError::BadLength.into());
     }
@@ -983,7 +1187,9 @@ fn log_model(c: &Config) {
 }
 
 fn finalize_model(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
-    let [model, authority, parts @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [model, authority, parts @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(model, program_id)?;
     let mut data = model.try_borrow_mut_data()?;
     let (state, blob_len, n) = model_header(&data)?;
@@ -1022,12 +1228,18 @@ fn finalize_model(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResul
     };
     log_model(&cfg);
     wr_u32(&mut data, mh::STATE, STATE_FINAL);
-    msg!("fingerprint {} ({} parts, SHA-256 chained over 1 MiB chunks)", HexFmt(&data[mh::HASH..mh::HASH + 32]), n);
+    msg!(
+        "fingerprint {} ({} parts, SHA-256 chained over 1 MiB chunks)",
+        HexFmt(&data[mh::HASH..mh::HASH + 32]),
+        n
+    );
     Ok(())
 }
 
 fn seal_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
-    let [model, authority, parts @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [model, authority, parts @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(model, program_id)?;
     let max_units = u16_at(d, 0)? as usize;
     let mut data = model.try_borrow_mut_data()?;
@@ -1055,7 +1267,10 @@ fn seal_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progra
         while units < max_units && done < total {
             if done < n_chunks {
                 // h = SHA-256(h ‖ chunk), the chunk gathered from whichever parts hold it.
-                let (a, b) = (done * SEAL_HASH_CHUNK, ((done + 1) * SEAL_HASH_CHUNK).min(blob_len));
+                let (a, b) = (
+                    done * SEAL_HASH_CHUNK,
+                    ((done + 1) * SEAL_HASH_CHUNK).min(blob_len),
+                );
                 let mut pieces: Vec<&[u8]> = Vec::with_capacity(4);
                 pieces.push(&h);
                 let mut start = 0;
@@ -1070,7 +1285,8 @@ fn seal_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progra
                 h = solana_sha256_hasher::hashv(&pieces).to_bytes();
             } else {
                 let j = done - n_chunks;
-                m.check_vocab(j * SEAL_VOCAB_BATCH, (j + 1) * SEAL_VOCAB_BATCH).map_err(|_| LlmError::BadModel)?;
+                m.check_vocab(j * SEAL_VOCAB_BATCH, (j + 1) * SEAL_VOCAB_BATCH)
+                    .map_err(|_| LlmError::BadModel)?;
             }
             done += 1;
             units += 1;
@@ -1093,9 +1309,25 @@ impl core::fmt::Display for HexFmt<'_> {
 
 fn start_session(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
     let max_seq = u16_at(d, 0)? as usize;
-    let sampling = Sampling { temp_q16: u32_at(d, 2)?, min_p_q16: u32_at(d, 6)?, seed: u64_at(d, 10)? };
+    let sampling = Sampling {
+        temp_q16: u32_at(d, 2)?,
+        min_p_q16: u32_at(d, 6)?,
+        seed: u64_at(d, 10)?,
+    };
     let prompt = d.get(18..).ok_or(ProgramError::InvalidInstructionData)?;
-    begin_session(program_id, accounts, SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16: 0, repeat_window: 0 }, sampling, prompt)
+    begin_session(
+        program_id,
+        accounts,
+        SessionShape {
+            max_seq,
+            part_layers: 0,
+            max_new: 0,
+            repeat_q16: 0,
+            repeat_window: 0,
+        },
+        sampling,
+        prompt,
+    )
 }
 
 fn start_session_with(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
@@ -1106,7 +1338,11 @@ fn start_session_with(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -
         repeat_q16: u32_at(d, 22)?,
         repeat_window: u16_at(d, 26)? as usize,
     };
-    let sampling = Sampling { temp_q16: u32_at(d, 6)?, min_p_q16: u32_at(d, 10)?, seed: u64_at(d, 14)? };
+    let sampling = Sampling {
+        temp_q16: u32_at(d, 6)?,
+        min_p_q16: u32_at(d, 10)?,
+        seed: u64_at(d, 14)?,
+    };
     let prompt = d.get(28..).ok_or(ProgramError::InvalidInstructionData)?;
     begin_session(program_id, accounts, shape, sampling, prompt)
 }
@@ -1114,8 +1350,16 @@ fn start_session_with(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -
 /// StartSession and StartSessionWith: a new session, or a restart by its authority, with every
 /// cache part claimed for it. `prompt` is the instruction's tokens, read once the model says
 /// how wide they are.
-fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionShape, sampling: Sampling, prompt: &[u8]) -> ProgramResult {
-    let [session, model, authority, kv @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+fn begin_session(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    shape: SessionShape,
+    sampling: Sampling,
+    prompt: &[u8],
+) -> ProgramResult {
+    let [session, model, authority, kv @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(session, program_id)?;
     if model.owner != program_id {
         return Err(LlmError::WrongOwner.into());
@@ -1144,7 +1388,8 @@ fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionSh
         // A new account, or already this session's cache part. Never a model or a model's
         // part, even one its creator placed at this address.
         let fresh = d[..KV_PART_HEADER].iter().all(|&b| b == 0);
-        let own = d[0..4] == KV_PART_MAGIC && &d[kh::SESSION..kh::SESSION + 32] == session.key.as_ref();
+        let own =
+            d[0..4] == KV_PART_MAGIC && &d[kh::SESSION..kh::SESSION + 32] == session.key.as_ref();
         if !fresh && !own {
             return Err(LlmError::WrongKvPart.into());
         }
@@ -1173,13 +1418,20 @@ fn begin_session(program_id: &Pubkey, accounts: &[AccountInfo], shape: SessionSh
     }
     owner.copy_from_slice(authority.key.as_ref());
     let model_key: [u8; 32] = model.key.to_bytes();
-    Session::init_with(cfg, body, shape, &prompt, sampling, &model_key).map_err(|_| LlmError::BadSession)?;
+    Session::init_with(cfg, body, shape, &prompt, sampling, &model_key)
+        .map_err(|_| LlmError::BadSession)?;
     Ok(())
 }
 
 /// Append and Rewind: `f` on the session's head, for its authority.
-fn with_own_session(program_id: &Pubkey, accounts: &[AccountInfo], f: impl FnOnce(&mut Session) -> Result<(), LlmError>) -> ProgramResult {
-    let [session, model, authority, ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+fn with_own_session(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    f: impl FnOnce(&mut Session) -> Result<(), LlmError>,
+) -> ProgramResult {
+    let [session, model, authority, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(session, program_id)?;
     if model.owner != program_id {
         return Err(LlmError::WrongOwner.into());
@@ -1188,7 +1440,9 @@ fn with_own_session(program_id: &Pubkey, accounts: &[AccountInfo], f: impl FnOnc
     let model_data = model.try_borrow_data()?;
     let cfg = final_cfg(&model_data)?;
     let mut data = session.try_borrow_mut_data()?;
-    let (owner, body) = data.split_at_mut_checked(SESSION_PREFIX).ok_or(LlmError::BadSession)?;
+    let (owner, body) = data
+        .split_at_mut_checked(SESSION_PREFIX)
+        .ok_or(LlmError::BadSession)?;
     if Session::tag(body) != Some(model.key.as_ref()) {
         return Err(LlmError::WrongModel.into());
     }
@@ -1204,11 +1458,15 @@ fn append(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramRes
     let max_new = u16_at(d, 0)? as usize;
     let tokens = d.get(2..).ok_or(ProgramError::InvalidInstructionData)?;
     let mut bad = false;
-    with_own_session(program_id, accounts, |ss| match tokens_of(tokens, &ss.cfg) {
-        Ok(tokens) => ss.append(&tokens, max_new).map_err(|_| LlmError::NotAppendable),
-        Err(_) => {
-            bad = true;
-            Ok(())
+    with_own_session(program_id, accounts, |ss| {
+        match tokens_of(tokens, &ss.cfg) {
+            Ok(tokens) => ss
+                .append(&tokens, max_new)
+                .map_err(|_| LlmError::NotAppendable),
+            Err(_) => {
+                bad = true;
+                Ok(())
+            }
         }
     })?;
     if bad {
@@ -1219,7 +1477,9 @@ fn append(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramRes
 
 fn rewind(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramResult {
     let n = u32_at(d, 0)? as usize;
-    with_own_session(program_id, accounts, |ss| ss.rewind(n).map_err(|_| LlmError::NotAppendable))
+    with_own_session(program_id, accounts, |ss| {
+        ss.rewind(n).map_err(|_| LlmError::NotAppendable)
+    })
 }
 
 /// The parts a StepInPlace lists (`[n u8][index u8 × n]` at `d`): each is in the transaction
@@ -1227,13 +1487,21 @@ fn rewind(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> ProgramRes
 /// checked the way `borrow_present_parts` checks a part it was handed: the address comes from
 /// the model's own part table, and the header has to say it is that part of this model.
 #[cfg(all(feature = "sol-infer", target_os = "solana"))]
-fn add_parts_in_place(parsed: &mut Model, model: &Pubkey, model_data: &[u8], n: usize, d: &[u8]) -> ProgramResult {
+fn add_parts_in_place(
+    parsed: &mut Model,
+    model: &Pubkey,
+    model_data: &[u8],
+    n: usize,
+    d: &[u8],
+) -> ProgramResult {
     use neuron_llm_core::layout::RemotePart;
     extern "C" {
         fn sol_infer_account_read(key: *const u8, offset: u64, dst: *mut u8, len: u64) -> u64;
     }
     let listed = *d.first().ok_or(ProgramError::InvalidInstructionData)? as usize;
-    let indices = d.get(1..1 + listed).ok_or(ProgramError::InvalidInstructionData)?;
+    let indices = d
+        .get(1..1 + listed)
+        .ok_or(ProgramError::InvalidInstructionData)?;
     for &i in indices {
         let i = i as usize;
         if i == 0 || i >= n {
@@ -1243,22 +1511,39 @@ fn add_parts_in_place(parsed: &mut Model, model: &Pubkey, model_data: &[u8], n: 
         let mut header = [0u8; PART_HEADER];
         // SAFETY: `key` is 32 readable bytes and `header` 48 writable ones; the syscall checks
         // both against the VM memory map and copies only from an account this program owns.
-        let rc = unsafe { sol_infer_account_read(key.as_ptr(), 0, header.as_mut_ptr(), PART_HEADER as u64) };
-        let ok = rc == 0 && header[0..4] == PART_MAGIC && rd_u32(&header, ph::INDEX) as usize == i && &header[ph::MODEL..ph::MODEL + 32] == model.as_ref();
+        let rc = unsafe {
+            sol_infer_account_read(key.as_ptr(), 0, header.as_mut_ptr(), PART_HEADER as u64)
+        };
+        let ok = rc == 0
+            && header[0..4] == PART_MAGIC
+            && rd_u32(&header, ph::INDEX) as usize == i
+            && &header[ph::MODEL..ph::MODEL + 32] == model.as_ref();
         if !ok {
             return Err(LlmError::WrongPart.into());
         }
         let mut handle = [0u8; 32];
         handle.copy_from_slice(key);
-        let part = RemotePart { start: rd_u32(&header, ph::START) as usize, len: rd_u32(&header, ph::LEN) as usize, handle, skip: PART_HEADER };
+        let part = RemotePart {
+            start: rd_u32(&header, ph::START) as usize,
+            len: rd_u32(&header, ph::LEN) as usize,
+            handle,
+            skip: PART_HEADER,
+        };
         parsed.add_remote(part).map_err(|_| LlmError::WrongPart)?;
     }
     Ok(())
 }
 
-fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: bool) -> ProgramResult {
+fn run_steps(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    d: &[u8],
+    in_place: bool,
+) -> ProgramResult {
     let mut probe = CuProbe::new();
-    let [session, model, parts @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [session, model, parts @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(session, program_id)?;
     if model.owner != program_id {
         return Err(LlmError::WrongOwner.into());
@@ -1272,10 +1557,15 @@ fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: 
         return Err(LlmError::NotFinal.into());
     }
     // The model's parts and the session's cache parts, told apart by their magic.
-    let (mut model_parts, mut kv_parts): (Vec<&AccountInfo>, Vec<&AccountInfo>) = (Vec::new(), Vec::new());
+    let (mut model_parts, mut kv_parts): (Vec<&AccountInfo>, Vec<&AccountInfo>) =
+        (Vec::new(), Vec::new());
     for a in parts {
         let is_kv = a.try_borrow_data()?.get(0..4) == Some(&KV_PART_MAGIC[..]);
-        if is_kv { kv_parts.push(a) } else { model_parts.push(a) }
+        if is_kv {
+            kv_parts.push(a)
+        } else {
+            model_parts.push(a)
+        }
     }
     let refs = borrow_present_parts(program_id, model.key, &model_data, n, &model_parts)?;
     let mut present: Vec<(usize, &[u8])> = Vec::with_capacity(refs.len() + 1);
@@ -1288,7 +1578,13 @@ fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: 
     if in_place {
         // Only the rollup has the syscalls this needs.
         #[cfg(all(feature = "sol-infer", target_os = "solana"))]
-        add_parts_in_place(&mut parsed, model.key, &model_data, n, d.get(6..).unwrap_or(&[]))?;
+        add_parts_in_place(
+            &mut parsed,
+            model.key,
+            &model_data,
+            n,
+            d.get(6..).unwrap_or(&[]),
+        )?;
         #[cfg(not(all(feature = "sol-infer", target_os = "solana")))]
         return Err(ProgramError::InvalidInstructionData);
     }
@@ -1298,7 +1594,10 @@ fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: 
         return Err(LlmError::WrongModel.into());
     }
     let mut kv_refs = borrow_kv_parts(program_id, session.key, &kv_parts)?;
-    let kv: Vec<(usize, &mut [u8])> = kv_refs.iter_mut().map(|(j, d)| (*j, &mut d[KV_PART_HEADER..])).collect();
+    let kv: Vec<(usize, &mut [u8])> = kv_refs
+        .iter_mut()
+        .map(|(j, d)| (*j, &mut d[KV_PART_HEADER..]))
+        .collect();
     let mut ss = Session::open_parts(parsed.cfg, body, kv).map_err(|_| LlmError::WrongKvPart)?;
 
     let max_seq = ss.max_seq();
@@ -1325,7 +1624,11 @@ fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: 
     // The second Step argument: the minimum compute to keep in reserve (rollup build), or the
     // compute budget for units, 0 for the default (plain-bytecode build).
     #[cfg(feature = "sol-infer")]
-    let mut budget = MeteredBudget { min_reserve, max_cost: 0, before: 0 };
+    let mut budget = MeteredBudget {
+        min_reserve,
+        max_cost: 0,
+        before: 0,
+    };
     #[cfg(not(feature = "sol-infer"))]
     let mut budget = EstimatedBudget::new(&parsed.cfg, min_reserve);
     while units < max_units {
@@ -1344,7 +1647,11 @@ fn run_steps(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8], in_place: 
                 let p = ss.pos();
                 let prev = ss.token(p - 1);
                 let piece = parsed.piece(t);
-                let piece = if prev == parsed.cfg.bos && piece.first() == Some(&b' ') { &piece[1..] } else { piece };
+                let piece = if prev == parsed.cfg.bos && piece.first() == Some(&b' ') {
+                    &piece[1..]
+                } else {
+                    piece
+                };
                 log_bytes(piece);
                 tokens += 1;
                 probe.mark("token log");
@@ -1371,7 +1678,10 @@ fn close_account(account: &AccountInfo, recipient: &AccountInfo) -> ProgramResul
         return Err(LlmError::NotWritable.into());
     }
     let lamports = account.lamports();
-    let total = recipient.lamports().checked_add(lamports).ok_or(ProgramError::ArithmeticOverflow)?;
+    let total = recipient
+        .lamports()
+        .checked_add(lamports)
+        .ok_or(ProgramError::ArithmeticOverflow)?;
     **recipient.try_borrow_mut_lamports()? = total;
     **account.try_borrow_mut_lamports()? = 0;
     account.resize(0)?;
@@ -1380,7 +1690,9 @@ fn close_account(account: &AccountInfo, recipient: &AccountInfo) -> ProgramResul
 }
 
 fn close_model(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
-    let [model, authority, recipient, parts @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [model, authority, recipient, parts @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(model, program_id)?;
     // Loading or sealing only (NotLoading otherwise): a finalized model is locked for good,
     // because sessions and replays depend on it never changing. Every part goes with it.
@@ -1406,12 +1718,16 @@ fn close_model(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
 }
 
 fn close_session(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
-    let [session, authority, recipient, kv @ ..] = accounts else { return Err(ProgramError::NotEnoughAccountKeys) };
+    let [session, authority, recipient, kv @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
     writable_owned(session, program_id)?;
     signer(authority)?;
     {
         let data = session.try_borrow_data()?;
-        let (owner, body) = data.split_at_checked(SESSION_PREFIX).ok_or(LlmError::BadSession)?;
+        let (owner, body) = data
+            .split_at_checked(SESSION_PREFIX)
+            .ok_or(LlmError::BadSession)?;
         // Matching the signer's key rules out model accounts too: a model's first 32 bytes
         // are its magic, state and length, which no key can be ground to match.
         if owner != authority.key.as_ref() {

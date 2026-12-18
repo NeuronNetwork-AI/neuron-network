@@ -31,7 +31,13 @@ pub mod neuron_settlement {
         genesis_blockhash: [u8; 32],
         genesis_state_root: [u8; 32],
     ) -> Result<()> {
-        initialize::handler(ctx, chain_id, sequencer, genesis_blockhash, genesis_state_root)
+        initialize::handler(
+            ctx,
+            chain_id,
+            sequencer,
+            genesis_blockhash,
+            genesis_state_root,
+        )
     }
 
     pub fn post_checkpoint(
@@ -66,7 +72,12 @@ pub mod neuron_settlement {
     }
 
     /// The same, to a checkpoint that has left the recent list: the admin gives it in full.
-    pub fn rewind_to(ctx: Context<AdminOnly>, slot: u64, blockhash: [u8; 32], state_root: [u8; 32]) -> Result<()> {
+    pub fn rewind_to(
+        ctx: Context<AdminOnly>,
+        slot: u64,
+        blockhash: [u8; 32],
+        state_root: [u8; 32],
+    ) -> Result<()> {
         admin::rewind_to_handler(ctx, slot, blockhash, state_root)
     }
 
@@ -78,7 +89,11 @@ pub mod neuron_settlement {
         admin::accept_admin_handler(ctx)
     }
 
-    pub fn verify_state_root(ctx: Context<VerifyStateRoot>, slot: u64, state_root: [u8; 32]) -> Result<()> {
+    pub fn verify_state_root(
+        ctx: Context<VerifyStateRoot>,
+        slot: u64,
+        state_root: [u8; 32],
+    ) -> Result<()> {
         verify::handler(ctx, slot, state_root)
     }
 }

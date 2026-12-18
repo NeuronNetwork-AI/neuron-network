@@ -12,12 +12,24 @@ const ACCOUNT_DOMAIN: &[u8] = b"neuron-account-v1";
 const NODE_PREFIX: u8 = 0x01;
 
 pub fn account_hash(pubkey: &Pubkey, account: &AccountSharedData) -> [u8; 32] {
-    account_hash_of(pubkey, account.lamports(), account.owner(), account.executable(), &[account.data()])
+    account_hash_of(
+        pubkey,
+        account.lamports(),
+        account.owner(),
+        account.executable(),
+        &[account.data()],
+    )
 }
 
 /// `account_hash` from an account's fields, its data given in pieces: for whoever holds the data
 /// of a big account elsewhere (a model's, in its file).
-pub fn account_hash_of(pubkey: &Pubkey, lamports: u64, owner: &Pubkey, executable: bool, data: &[&[u8]]) -> [u8; 32] {
+pub fn account_hash_of(
+    pubkey: &Pubkey,
+    lamports: u64,
+    owner: &Pubkey,
+    executable: bool,
+    data: &[&[u8]],
+) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(ACCOUNT_DOMAIN);
     h.update(pubkey.as_ref());
@@ -50,7 +62,12 @@ pub fn merkle_root(mut level: Vec<[u8; 32]>) -> [u8; 32] {
 
 /// Root over every live account, in pubkey order.
 pub fn state_root(accounts: &BTreeMap<Pubkey, AccountSharedData>) -> [u8; 32] {
-    merkle_root(state_leaves(accounts).into_iter().map(|(_, leaf)| leaf).collect())
+    merkle_root(
+        state_leaves(accounts)
+            .into_iter()
+            .map(|(_, leaf)| leaf)
+            .collect(),
+    )
 }
 
 /// The state root's leaves, in tree order: every live account by pubkey, with its
@@ -105,18 +122,28 @@ pub fn merkle_proofs(leaves: &[[u8; 32]], indices: &[usize]) -> Vec<Vec<[u8; 32]
 
 /// Check that `leaf` sits at `index` in a tree of `leaf_count` leaves with `root`.
 /// Same algorithm as the bridge program's on-chain check.
-pub fn verify_proof(leaf: &[u8; 32], index: u32, leaf_count: u32, proof: &[[u8; 32]], root: &[u8; 32]) -> bool {
+pub fn verify_proof(
+    leaf: &[u8; 32],
+    index: u32,
+    leaf_count: u32,
+    proof: &[[u8; 32]],
+    root: &[u8; 32],
+) -> bool {
     if leaf_count == 0 || index >= leaf_count || proof.len() > 32 {
         return false;
     }
     let (mut node, mut index, mut count, mut used) = (*leaf, index, leaf_count, 0usize);
     while count > 1 {
         if index % 2 == 1 {
-            let Some(sibling) = proof.get(used) else { return false };
+            let Some(sibling) = proof.get(used) else {
+                return false;
+            };
             node = hash_node(sibling, &node);
             used += 1;
         } else if index + 1 < count {
-            let Some(sibling) = proof.get(used) else { return false };
+            let Some(sibling) = proof.get(used) else {
+                return false;
+            };
             node = hash_node(&node, sibling);
             used += 1;
         }
@@ -161,10 +188,19 @@ mod tests {
     /// proves withdrawals against this tree on Solana: the two must never drift.
     #[test]
     fn account_hash_matches_the_bridge_program() {
-        let mut account = AccountSharedData::new_with_data(1_234_567, vec![0; 5], &Pubkey::new_from_array([9; 32]));
-        account.data_as_mut_slice().copy_from_slice(&[1, 2, 3, 4, 5]);
+        let mut account = AccountSharedData::new_with_data(
+            1_234_567,
+            vec![0; 5],
+            &Pubkey::new_from_array([9; 32]),
+        );
+        account
+            .data_as_mut_slice()
+            .copy_from_slice(&[1, 2, 3, 4, 5]);
         let leaf = account_hash(&Pubkey::new_from_array([7; 32]), &account);
-        assert_eq!(hex::encode(leaf), "f6de829df7285cbdc9ed709a874ea4114a15a6a9aa45212b81167f65748c7811");
+        assert_eq!(
+            hex::encode(leaf),
+            "f6de829df7285cbdc9ed709a874ea4114a15a6a9aa45212b81167f65748c7811"
+        );
     }
 
     #[test]
@@ -174,24 +210,50 @@ mod tests {
         (0..100).for_each(|i| account.data_as_mut_slice()[i] = i as u8);
         let whole = account_hash(&key, &account);
         let d = account.data();
-        for pieces in [vec![d], vec![&d[..0], d], vec![&d[..40], &d[40..]], vec![&d[..1], &d[1..99], &d[99..]]] {
-            assert_eq!(account_hash_of(&key, 5, account.owner(), false, &pieces), whole);
+        for pieces in [
+            vec![d],
+            vec![&d[..0], d],
+            vec![&d[..40], &d[40..]],
+            vec![&d[..1], &d[1..99], &d[99..]],
+        ] {
+            assert_eq!(
+                account_hash_of(&key, 5, account.owner(), false, &pieces),
+                whole
+            );
         }
-        assert_ne!(account_hash_of(&key, 5, account.owner(), false, &[&d[..99]]), whole);
+        assert_ne!(
+            account_hash_of(&key, 5, account.owner(), false, &[&d[..99]]),
+            whole
+        );
     }
 
     #[test]
     fn every_account_has_a_proof_to_the_state_root() {
         for n in 1..=13usize {
-            let map: BTreeMap<Pubkey, AccountSharedData> =
-                (0..n).map(|i| (Pubkey::new_unique(), AccountSharedData::new_with_data(1 + i as u64, vec![0; i], &Pubkey::default()))).collect();
+            let map: BTreeMap<Pubkey, AccountSharedData> = (0..n)
+                .map(|i| {
+                    (
+                        Pubkey::new_unique(),
+                        AccountSharedData::new_with_data(
+                            1 + i as u64,
+                            vec![0; i],
+                            &Pubkey::default(),
+                        ),
+                    )
+                })
+                .collect();
             let root = state_root(&map);
             let leaves: Vec<[u8; 32]> = state_leaves(&map).into_iter().map(|(_, l)| l).collect();
             assert_eq!(merkle_root(leaves.clone()), root);
             for i in 0..n {
                 let proof = merkle_proof(&leaves, i);
-                assert!(verify_proof(&leaves[i], i as u32, n as u32, &proof, &root), "n={n} i={i}");
-                assert!(!verify_proof(&leaves[i], i as u32, n as u32, &proof, &[1; 32]));
+                assert!(
+                    verify_proof(&leaves[i], i as u32, n as u32, &proof, &root),
+                    "n={n} i={i}"
+                );
+                assert!(!verify_proof(
+                    &leaves[i], i as u32, n as u32, &proof, &[1; 32]
+                ));
             }
             // Several at once, in any order, are the same proofs.
             let some: Vec<usize> = (0..n).rev().step_by(2).chain([0]).collect();

@@ -79,8 +79,15 @@ pub struct ProvenAccount {
 impl ProvenAccount {
     /// Whether this account, `data` followed by `rest`, is in the state with this root.
     fn is_in(&self, rest: &[u8], state_root: &[u8; 32]) -> bool {
-        let leaf = account_hash_of(&self.pubkey, self.lamports, &self.owner, self.executable, &[&self.data, rest]);
-        self.data.len() as u64 + rest.len() as u64 == self.space && self.place.holds(&leaf, state_root)
+        let leaf = account_hash_of(
+            &self.pubkey,
+            self.lamports,
+            &self.owner,
+            self.executable,
+            &[&self.data, rest],
+        );
+        self.data.len() as u64 + rest.len() as u64 == self.space
+            && self.place.holds(&leaf, state_root)
     }
 }
 
@@ -108,7 +115,11 @@ impl RecordedAnswer {
             conversation: a.conversation,
             request_slot: a.request_slot,
             tokens: a.tokens.clone(),
-            ended: ENDED_NAMES.iter().find(|(code, _)| *code == a.ended).map_or("", |(_, name)| name).to_string(),
+            ended: ENDED_NAMES
+                .iter()
+                .find(|(code, _)| *code == a.ended)
+                .map_or("", |(_, name)| name)
+                .to_string(),
             rng: a.rng,
             fingerprint: a.fingerprint,
             positions_read: a.positions_read,
@@ -117,12 +128,20 @@ impl RecordedAnswer {
     }
 
     fn answer(&self) -> Result<Answer> {
-        let ended = ENDED_NAMES.iter().find(|(_, name)| *name == self.ended).map(|(code, _)| *code);
+        let ended = ENDED_NAMES
+            .iter()
+            .find(|(_, name)| *name == self.ended)
+            .map(|(code, _)| *code);
         Ok(Answer {
             conversation: self.conversation,
             request_slot: self.request_slot,
             tokens: self.tokens.clone(),
-            ended: ended.with_context(|| format!("an answer ends \"turn\", \"full\" or \"limit\", not {:?}", self.ended))?,
+            ended: ended.with_context(|| {
+                format!(
+                    "an answer ends \"turn\", \"full\" or \"limit\", not {:?}",
+                    self.ended
+                )
+            })?,
             rng: self.rng,
             fingerprint: self.fingerprint,
             positions_read: self.positions_read,
@@ -144,13 +163,24 @@ pub struct BlockHeader {
     #[serde(with = "as_hex")]
     pub transactions_root: [u8; 32],
     /// Absent before the chain had the model lane.
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "as_hex_or_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "as_hex_or_none"
+    )]
     pub lane_root: Option<[u8; 32]>,
 }
 
 impl BlockHeader {
     pub fn blockhash(&self) -> Hash {
-        block_hash(&self.previous_blockhash, self.slot, self.block_time, &self.state_root, &self.transactions_root, self.lane_root.as_ref())
+        block_hash(
+            &self.previous_blockhash,
+            self.slot,
+            self.block_time,
+            &self.state_root,
+            &self.transactions_root,
+            self.lane_root.as_ref(),
+        )
     }
 }
 
@@ -161,8 +191,18 @@ pub fn linked(headers: &[BlockHeader]) -> Result<Vec<Hash>> {
     for (i, h) in headers.iter().enumerate() {
         if i > 0 {
             let before = &headers[i - 1];
-            ensure!(h.slot == before.slot + 1, "the header of block {} is followed by that of block {}", before.slot, h.slot);
-            ensure!(h.previous_blockhash == hashes[i - 1], "block {} doesn't follow the block {} given with it", h.slot, before.slot);
+            ensure!(
+                h.slot == before.slot + 1,
+                "the header of block {} is followed by that of block {}",
+                before.slot,
+                h.slot
+            );
+            ensure!(
+                h.previous_blockhash == hashes[i - 1],
+                "block {} doesn't follow the block {} given with it",
+                h.slot,
+                before.slot
+            );
         }
         hashes.push(h.blockhash());
     }
@@ -196,18 +236,39 @@ impl AnswerProof {
     /// Checks the proof against the headers of block `slot - 1` and block `slot`: that the chain
     /// with those blocks recorded this answer, for this question.
     pub fn verify(&self, before: &BlockHeader, block: &BlockHeader) -> Result<Recorded> {
-        ensure!(self.slot > 0 && before.slot == self.slot - 1 && block.slot == self.slot, "the headers given aren't those of blocks {} and {}", self.slot.saturating_sub(1), self.slot);
-        let answer = self.answer.answer()?;
-        let lane_root = block.lane_root.with_context(|| format!("block {} is from before the chain had the model lane", self.slot))?;
-        ensure!(self.answer_place.holds(&answer_leaf(&answer), &lane_root), "block {} doesn't hold this answer", self.slot);
         ensure!(
-            self.conversation.pubkey == answer.conversation && self.conversation.is_in(&[], &before.state_root),
+            self.slot > 0 && before.slot == self.slot - 1 && block.slot == self.slot,
+            "the headers given aren't those of blocks {} and {}",
+            self.slot.saturating_sub(1),
+            self.slot
+        );
+        let answer = self.answer.answer()?;
+        let lane_root = block.lane_root.with_context(|| {
+            format!(
+                "block {} is from before the chain had the model lane",
+                self.slot
+            )
+        })?;
+        ensure!(
+            self.answer_place.holds(&answer_leaf(&answer), &lane_root),
+            "block {} doesn't hold this answer",
+            self.slot
+        );
+        ensure!(
+            self.conversation.pubkey == answer.conversation
+                && self.conversation.is_in(&[], &before.state_root),
             "the conversation given isn't in the chain's state after block {}",
             before.slot
         );
-        let question = (self.conversation.owner == neuron_sequencer::lane::PROGRAM_ID).then(|| Conversation::unpack(&self.conversation.data)).flatten();
+        let question = (self.conversation.owner == neuron_sequencer::lane::PROGRAM_ID)
+            .then(|| Conversation::unpack(&self.conversation.data))
+            .flatten();
         let question = question.context("the account given isn't a conversation")?;
-        ensure!(question.waiting && question.request_slot == answer.request_slot, "the conversation wasn't waiting for this answer after block {}", before.slot);
+        ensure!(
+            question.waiting && question.request_slot == answer.request_slot,
+            "the conversation wasn't waiting for this answer after block {}",
+            before.slot
+        );
         // What a block's rules say of every answer in it (`lane::apply_answer`), so far as the
         // check itself doesn't find it.
         ensure!(
@@ -224,18 +285,30 @@ impl AnswerProof {
 
     /// Checks that `file` holds the model the question was put to, against the state after block
     /// `slot - 1`. The proof has to have passed `verify`.
-    pub fn names_model(&self, question: &Conversation, before: &BlockHeader, file: &[u8]) -> std::result::Result<(), NotTheModel> {
+    pub fn names_model(
+        &self,
+        question: &Conversation,
+        before: &BlockHeader,
+        file: &[u8],
+    ) -> std::result::Result<(), NotTheModel> {
         let Some(account) = &self.model else {
             // Added to the chain since it began: its address is made from its file's hash.
             return match model_address(&Sha256::digest(file).into()) == question.model {
                 true => Ok(()),
-                false => Err(NotTheModel::File("its SHA-256 isn't the one the model's address is made from".into())),
+                false => Err(NotTheModel::File(
+                    "its SHA-256 isn't the one the model's address is made from".into(),
+                )),
             };
         };
         // The account as `models::model_accounts` writes it: a header with the file's fingerprint,
         // the addresses of the parts after the first, then the first part.
         let d = &account.data;
-        let no_account = |why: &str| NotTheModel::Account(format!("the account given for model {} {why}", question.model));
+        let no_account = |why: &str| {
+            NotTheModel::Account(format!(
+                "the account given for model {} {why}",
+                question.model
+            ))
+        };
         if account.pubkey != question.model {
             return Err(no_account(&format!("is {}", account.pubkey)));
         }
@@ -245,13 +318,21 @@ impl AnswerProof {
         let length = u32::from_le_bytes(d[8..12].try_into().expect("4 bytes"));
         let first = account.space.saturating_sub(d.len() as u64);
         if length != file.len() as u32 || first > file.len() as u64 {
-            return Err(NotTheModel::File(format!("it is {} bytes, and the model's is {length}", file.len())));
+            return Err(NotTheModel::File(format!(
+                "it is {} bytes, and the model's is {length}",
+                file.len()
+            )));
         }
         if fingerprint(file, parts(d))[..] != d[48..80] {
-            return Err(NotTheModel::File("its fingerprint isn't the one the chain has for the model".into()));
+            return Err(NotTheModel::File(
+                "its fingerprint isn't the one the chain has for the model".into(),
+            ));
         }
         if !account.is_in(&file[..first as usize], &before.state_root) {
-            return Err(no_account(&format!("isn't in the chain's state after block {}", before.slot)));
+            return Err(no_account(&format!(
+                "isn't in the chain's state after block {}",
+                before.slot
+            )));
         }
         Ok(())
     }
@@ -268,7 +349,10 @@ pub enum NotTheModel {
 
 /// Whether `data` is the start of a finished model's account (`neuron_sequencer::models`).
 fn is_model(data: &[u8]) -> bool {
-    data.len() >= MODEL_HEADER && data[0..4] == *b"NMDL" && data[4..8] == 1u32.to_le_bytes() && parts(data) > 0
+    data.len() >= MODEL_HEADER
+        && data[0..4] == *b"NMDL"
+        && data[4..8] == 1u32.to_le_bytes()
+        && parts(data) > 0
 }
 
 fn parts(data: &[u8]) -> usize {
@@ -297,50 +381,109 @@ impl Asked {
         let mut asked = Asked::default();
         let mut wanted: BTreeMap<Pubkey, (bool, ProvenAccount)> = BTreeMap::new();
         for a in &work.answers {
-            let Some(account) = rollup.get_account(&a.conversation) else { continue };
-            let Some(c) = Conversation::of(&account).filter(|c| c.waiting && c.request_slot == a.request_slot) else { continue };
-            let held = |pubkey: Pubkey, account: &solana_account::AccountSharedData, upto: usize| ProvenAccount {
+            let Some(account) = rollup.get_account(&a.conversation) else {
+                continue;
+            };
+            let Some(c) = Conversation::of(&account)
+                .filter(|c| c.waiting && c.request_slot == a.request_slot)
+            else {
+                continue;
+            };
+            let held = |pubkey: Pubkey,
+                        account: &solana_account::AccountSharedData,
+                        upto: usize| ProvenAccount {
                 pubkey,
                 lamports: account.lamports(),
                 owner: *account.owner(),
                 executable: account.executable(),
                 space: account.data().len() as u64,
                 data: account.data()[..upto].to_vec(),
-                place: Place { leaf_index: 0, leaf_count: 0, proof: vec![] },
+                place: Place {
+                    leaf_index: 0,
+                    leaf_count: 0,
+                    proof: vec![],
+                },
             };
-            if let Some(model) = rollup.get_account(&c.model).filter(|m| is_model(m.data()) && !wanted.contains_key(&c.model)) {
-                wanted.insert(c.model, (true, held(c.model, &model, head_len(parts(model.data())).min(model.data().len()))));
+            if let Some(model) = rollup
+                .get_account(&c.model)
+                .filter(|m| is_model(m.data()) && !wanted.contains_key(&c.model))
+            {
+                wanted.insert(
+                    c.model,
+                    (
+                        true,
+                        held(
+                            c.model,
+                            &model,
+                            head_len(parts(model.data())).min(model.data().len()),
+                        ),
+                    ),
+                );
             }
-            wanted.insert(a.conversation, (false, held(a.conversation, &account, account.data().len())));
+            wanted.insert(
+                a.conversation,
+                (false, held(a.conversation, &account, account.data().len())),
+            );
         }
         if wanted.is_empty() {
             return asked;
         }
         let leaves = rollup.state_leaves();
-        let places: Vec<usize> = wanted.keys().map(|k| leaves.binary_search_by(|(key, _)| key.cmp(k)).expect("a live account has a leaf")).collect();
+        let places: Vec<usize> = wanted
+            .keys()
+            .map(|k| {
+                leaves
+                    .binary_search_by(|(key, _)| key.cmp(k))
+                    .expect("a live account has a leaf")
+            })
+            .collect();
         let leaves: Vec<[u8; 32]> = leaves.into_iter().map(|(_, leaf)| leaf).collect();
-        for (((key, (is_model, mut account)), index), proof) in wanted.into_iter().zip(&places).zip(merkle_proofs(&leaves, &places)) {
-            account.place = Place { leaf_index: *index as u32, leaf_count: leaves.len() as u32, proof };
-            if is_model { &mut asked.models } else { &mut asked.conversations }.insert(key, account);
+        for (((key, (is_model, mut account)), index), proof) in wanted
+            .into_iter()
+            .zip(&places)
+            .zip(merkle_proofs(&leaves, &places))
+        {
+            account.place = Place {
+                leaf_index: *index as u32,
+                leaf_count: leaves.len() as u32,
+                proof,
+            };
+            if is_model {
+                &mut asked.models
+            } else {
+                &mut asked.conversations
+            }
+            .insert(key, account);
         }
         asked
     }
 
     /// About how much memory it takes.
     fn bytes(&self) -> usize {
-        self.conversations.values().chain(self.models.values()).map(|a| a.data.len() + 32 * a.place.proof.len() + 256).sum()
+        self.conversations
+            .values()
+            .chain(self.models.values())
+            .map(|a| a.data.len() + 32 * a.place.proof.len() + 256)
+            .sum()
     }
 
     /// The proof of `conversation`'s answer in `work`, which is the block at `slot`.
     pub fn proof(&self, slot: Slot, work: &LaneWork, conversation: &Pubkey) -> Option<AnswerProof> {
         let asked = self.conversations.get(conversation)?;
-        let i = work.answers.iter().position(|a| a.conversation == *conversation)?;
+        let i = work
+            .answers
+            .iter()
+            .position(|a| a.conversation == *conversation)?;
         let (leaf_index, leaf_count, proof) = answer_proof(work, i);
         let model = Conversation::unpack(&asked.data)?.model;
         Some(AnswerProof {
             slot,
             answer: RecordedAnswer::new(&work.answers[i]),
-            answer_place: Place { leaf_index, leaf_count, proof },
+            answer_place: Place {
+                leaf_index,
+                leaf_count,
+                proof,
+            },
             conversation: asked.clone(),
             model: self.models.get(&model).cloned(),
         })
@@ -358,7 +501,11 @@ pub struct AskedBefore {
 
 impl Default for AskedBefore {
     fn default() -> Self {
-        AskedBefore { blocks: VecDeque::new(), bytes: 0, limit: 64 << 20 }
+        AskedBefore {
+            blocks: VecDeque::new(),
+            bytes: 0,
+            limit: 64 << 20,
+        }
     }
 }
 
@@ -399,18 +546,26 @@ impl AskedBefore {
 // ----- JSON -----
 
 mod as_text {
-    use {serde::{de::Error, Deserialize, Deserializer, Serializer}, std::{fmt::Display, str::FromStr}};
+    use {
+        serde::{de::Error, Deserialize, Deserializer, Serializer},
+        std::{fmt::Display, str::FromStr},
+    };
 
     pub fn serialize<T: Display, S: Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> {
         s.collect_str(v)
     }
-    pub fn deserialize<'de, T: FromStr<Err: Display>, D: Deserializer<'de>>(d: D) -> Result<T, D::Error> {
+    pub fn deserialize<'de, T: FromStr<Err: Display>, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<T, D::Error> {
         String::deserialize(d)?.parse().map_err(D::Error::custom)
     }
 }
 
 mod as_hex {
-    use {crate::util::parse_hex32, serde::{de::Error, Deserialize, Deserializer, Serializer}};
+    use {
+        crate::util::parse_hex32,
+        serde::{de::Error, Deserialize, Deserializer, Serializer},
+    };
 
     pub fn serialize<S: Serializer>(v: &[u8; 32], s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&hex::encode(v))
@@ -431,23 +586,34 @@ mod as_hex_or_none {
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[u8; 32]>, D::Error> {
         use {crate::util::parse_hex32, serde::de::Error};
-        Option::<String>::deserialize(d)?.map(|v| parse_hex32(&v).map_err(D::Error::custom)).transpose()
+        Option::<String>::deserialize(d)?
+            .map(|v| parse_hex32(&v).map_err(D::Error::custom))
+            .transpose()
     }
 }
 
 mod as_hex_list {
-    use {crate::util::parse_hex32, serde::{de::Error, Deserialize, Deserializer, Serializer}};
+    use {
+        crate::util::parse_hex32,
+        serde::{de::Error, Deserialize, Deserializer, Serializer},
+    };
 
     pub fn serialize<S: Serializer>(v: &[[u8; 32]], s: S) -> Result<S::Ok, S::Error> {
         s.collect_seq(v.iter().map(hex::encode))
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<[u8; 32]>, D::Error> {
-        Vec::<String>::deserialize(d)?.iter().map(|v| parse_hex32(v).map_err(D::Error::custom)).collect()
+        Vec::<String>::deserialize(d)?
+            .iter()
+            .map(|v| parse_hex32(v).map_err(D::Error::custom))
+            .collect()
     }
 }
 
 mod as_base64 {
-    use {crate::util::{b64, unb64}, serde::{de::Error, Deserialize, Deserializer, Serializer}};
+    use {
+        crate::util::{b64, unb64},
+        serde::{de::Error, Deserialize, Deserializer, Serializer},
+    };
 
     pub fn serialize<S: Serializer>(v: &[u8], s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&b64(v))
@@ -462,19 +628,41 @@ mod tests {
     use super::*;
 
     fn asked(words: usize) -> Asked {
-        let place = Place { leaf_index: 0, leaf_count: 1, proof: vec![[0; 32]; 4] };
-        let account = ProvenAccount { pubkey: Pubkey::new_unique(), lamports: 1, owner: Pubkey::default(), executable: false, space: words as u64, data: vec![0; words], place };
-        Asked { conversations: BTreeMap::from([(account.pubkey, account)]), models: BTreeMap::new() }
+        let place = Place {
+            leaf_index: 0,
+            leaf_count: 1,
+            proof: vec![[0; 32]; 4],
+        };
+        let account = ProvenAccount {
+            pubkey: Pubkey::new_unique(),
+            lamports: 1,
+            owner: Pubkey::default(),
+            executable: false,
+            space: words as u64,
+            data: vec![0; words],
+            place,
+        };
+        Asked {
+            conversations: BTreeMap::from([(account.pubkey, account)]),
+            models: BTreeMap::new(),
+        }
     }
 
     #[test]
     fn the_oldest_questions_go_first_once_they_take_too_much() {
         let one = asked(1_000).bytes();
-        let mut kept = AskedBefore { limit: 3 * one, ..Default::default() };
+        let mut kept = AskedBefore {
+            limit: 3 * one,
+            ..Default::default()
+        };
         for slot in 1..=10 {
             kept.push(slot * 2, asked(1_000));
         }
-        let held = |kept: &AskedBefore| (1..=40).filter(|s| kept.get(*s).is_some()).collect::<Vec<_>>();
+        let held = |kept: &AskedBefore| {
+            (1..=40)
+                .filter(|s| kept.get(*s).is_some())
+                .collect::<Vec<_>>()
+        };
         assert_eq!((held(&kept), kept.bytes), (vec![16, 18, 20], 3 * one));
         kept.drop_to(17);
         assert_eq!((held(&kept), kept.bytes), (vec![18, 20], 2 * one));

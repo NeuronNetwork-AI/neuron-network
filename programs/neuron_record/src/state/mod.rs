@@ -9,7 +9,9 @@ use crate::constants::{PAGE_DOMAIN, TEXT_DOMAIN};
 /// FIELD ORDER IS AN INTERFACE: the page hash is taken over these fields as they are
 /// serialized (little-endian, in this order, no padding: 136 bytes), and the story's
 /// driver builds the same bytes.
-#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, Debug, InitSpace, PartialEq, Eq)]
+#[derive(
+    AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, Debug, InitSpace, PartialEq, Eq,
+)]
 pub struct PageHeader {
     /// The page's number, from 0.
     pub index: u64,
@@ -135,7 +137,8 @@ mod tests {
 
     /// The text hash of `text`, cut the way `write_text` requires.
     fn text_hash(text: &[u8]) -> [u8; 32] {
-        text.chunks(CHUNK as usize).fold([0; 32], |h, piece| next_text_hash(&h, piece))
+        text.chunks(CHUNK as usize)
+            .fold([0; 32], |h, piece| next_text_hash(&h, piece))
     }
 
     #[test]
@@ -194,8 +197,14 @@ mod tests {
     fn hashes_match_the_drivers() {
         let text: Vec<u8> = (0..2_000u32).map(|i| (i % 251) as u8).collect();
         let th = text_hash(&text);
-        assert_eq!(hex(&th), "72be2ea4e6ab1b622b6faad9149aa547cbce61733a3a0a4739b1fc4112e44b99");
-        assert_eq!(hex(&next_head(&[0; 32], &sample(), &th)), "1ec0be70d5bb318a1859535140381e16148fe22b8c165148ba5f7a1f041cd08d");
+        assert_eq!(
+            hex(&th),
+            "72be2ea4e6ab1b622b6faad9149aa547cbce61733a3a0a4739b1fc4112e44b99"
+        );
+        assert_eq!(
+            hex(&next_head(&[0; 32], &sample(), &th)),
+            "1ec0be70d5bb318a1859535140381e16148fe22b8c165148ba5f7a1f041cd08d"
+        );
     }
 
     #[test]

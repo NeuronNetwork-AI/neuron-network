@@ -21,7 +21,9 @@ use {
     neuron_sequencer::{lane, Block, ReturnData, TxOutcome},
     serde::{Deserialize, Serialize},
     solana_clock::Slot,
-    solana_message::{compiled_instruction::CompiledInstruction, inner_instruction::InnerInstruction},
+    solana_message::{
+        compiled_instruction::CompiledInstruction, inner_instruction::InnerInstruction,
+    },
     solana_pubkey::Pubkey,
     solana_signature::Signature,
     solana_transaction::Transaction,
@@ -82,11 +84,17 @@ pub struct AnswerRecord {
 
 impl ExpiredRecord {
     pub fn new(e: &lane::Expired) -> Self {
-        ExpiredRecord { conversation: e.conversation.to_string(), request_slot: e.request_slot }
+        ExpiredRecord {
+            conversation: e.conversation.to_string(),
+            request_slot: e.request_slot,
+        }
     }
 
     pub fn decode(&self) -> Result<lane::Expired> {
-        Ok(lane::Expired { conversation: Pubkey::from_str(&self.conversation)?, request_slot: self.request_slot })
+        Ok(lane::Expired {
+            conversation: Pubkey::from_str(&self.conversation)?,
+            request_slot: self.request_slot,
+        })
     }
 }
 
@@ -189,15 +197,30 @@ impl BlockRecord {
 
     /// The models the block added.
     pub fn added_models(&self) -> Result<Vec<Pubkey>> {
-        self.added.iter().map(|m| Pubkey::from_str(m).with_context(|| format!("slot {}: an added model", self.slot))).collect()
+        self.added
+            .iter()
+            .map(|m| {
+                Pubkey::from_str(m).with_context(|| format!("slot {}: an added model", self.slot))
+            })
+            .collect()
     }
 
     /// The model lane's work the block recorded.
     pub fn lane_work(&self) -> Result<lane::LaneWork> {
         Ok(lane::LaneWork {
             added: self.added_models()?,
-            expired: self.expired.iter().map(ExpiredRecord::decode).collect::<Result<_>>().with_context(|| format!("slot {}: an expiry", self.slot))?,
-            answers: self.answers.iter().map(AnswerRecord::decode).collect::<Result<_>>().with_context(|| format!("slot {}: an answer", self.slot))?,
+            expired: self
+                .expired
+                .iter()
+                .map(ExpiredRecord::decode)
+                .collect::<Result<_>>()
+                .with_context(|| format!("slot {}: an expiry", self.slot))?,
+            answers: self
+                .answers
+                .iter()
+                .map(AnswerRecord::decode)
+                .collect::<Result<_>>()
+                .with_context(|| format!("slot {}: an answer", self.slot))?,
         })
     }
 
@@ -206,8 +229,10 @@ impl BlockRecord {
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                let bytes = unb64(&t.tx).map_err(|e| anyhow!("slot {} tx {i}: bad base64: {e}", self.slot))?;
-                bincode::deserialize(&bytes).map_err(|e| anyhow!("slot {} tx {i}: bad transaction: {e}", self.slot))
+                let bytes = unb64(&t.tx)
+                    .map_err(|e| anyhow!("slot {} tx {i}: bad base64: {e}", self.slot))?;
+                bincode::deserialize(&bytes)
+                    .map_err(|e| anyhow!("slot {} tx {i}: bad transaction: {e}", self.slot))
             })
             .collect()
     }
@@ -225,10 +250,10 @@ impl TxRecord {
             logs: outcome.logs.clone(),
             pre_balances: outcome.pre_balances.clone(),
             post_balances: outcome.post_balances.clone(),
-            return_data: outcome
-                .return_data
-                .as_ref()
-                .map(|r| ReturnDataRecord { program_id: r.program_id.to_string(), data: b64(&r.data) }),
+            return_data: outcome.return_data.as_ref().map(|r| ReturnDataRecord {
+                program_id: r.program_id.to_string(),
+                data: b64(&r.data),
+            }),
             inner_instructions: outcome
                 .inner_instructions
                 .iter()
@@ -252,10 +277,12 @@ impl TxRecord {
 
     /// The outcome this record was made from (for rebuilding history without re-executing).
     pub fn outcome(&self) -> Result<TxOutcome> {
-        let signature = Signature::from_str(&self.signature).map_err(|e| anyhow!("signature {}: {e}", self.signature))?;
+        let signature = Signature::from_str(&self.signature)
+            .map_err(|e| anyhow!("signature {}: {e}", self.signature))?;
         let return_data = match &self.return_data {
             Some(r) => Some(ReturnData {
-                program_id: Pubkey::from_str(&r.program_id).map_err(|e| anyhow!("return data program {}: {e}", r.program_id))?,
+                program_id: Pubkey::from_str(&r.program_id)
+                    .map_err(|e| anyhow!("return data program {}: {e}", r.program_id))?,
                 data: unb64(&r.data)?,
             }),
             None => None,
@@ -332,19 +359,30 @@ pub fn read_blocks(data_dir: &Path) -> Result<LoadedBlocks> {
         blocks.push(record);
         Ok(())
     })?;
-    Ok(LoadedBlocks { blocks, valid_len: scanned.valid_len, torn_tail: scanned.torn_tail })
+    Ok(LoadedBlocks {
+        blocks,
+        valid_len: scanned.valid_len,
+        torn_tail: scanned.torn_tail,
+    })
 }
 
 /// Stream every block in order: the archives, then the active log. A malformed line is an
 /// error, except an unterminated last line of the active log, which is what an interrupted
 /// append leaves behind. An error from `f` stops the scan and is returned.
-pub fn for_each_block(data_dir: &Path, f: impl FnMut(BlockRecord) -> Result<()>) -> Result<ScannedLog> {
+pub fn for_each_block(
+    data_dir: &Path,
+    f: impl FnMut(BlockRecord) -> Result<()>,
+) -> Result<ScannedLog> {
     for_each_block_after(data_dir, 0, f)
 }
 
 /// `for_each_block`, only for blocks after `after`: archives that end at or before it aren't
 /// read at all.
-pub fn for_each_block_after(data_dir: &Path, after: Slot, mut f: impl FnMut(BlockRecord) -> Result<()>) -> Result<ScannedLog> {
+pub fn for_each_block_after(
+    data_dir: &Path,
+    after: Slot,
+    mut f: impl FnMut(BlockRecord) -> Result<()>,
+) -> Result<ScannedLog> {
     let mut scanned = ScannedLog::default();
     for archive in list_archives(data_dir)? {
         if archive.last <= after {
@@ -385,13 +423,23 @@ struct Lines {
 
 /// Parse a log line by line. With `allow_torn`, an unterminated last line ends the scan
 /// (reported, not an error); otherwise every line must be whole.
-fn read_lines(mut reader: impl BufRead, path: &Path, allow_torn: bool, mut f: impl FnMut(BlockRecord) -> Result<()>) -> Result<Lines> {
-    let mut out = Lines { valid_len: 0, torn_tail: None };
+fn read_lines(
+    mut reader: impl BufRead,
+    path: &Path,
+    allow_torn: bool,
+    mut f: impl FnMut(BlockRecord) -> Result<()>,
+) -> Result<Lines> {
+    let mut out = Lines {
+        valid_len: 0,
+        torn_tail: None,
+    };
     let mut line = Vec::new();
     let mut line_no = 0;
     loop {
         line.clear();
-        let n = reader.read_until(b'\n', &mut line).with_context(|| format!("reading {}", path.display()))?;
+        let n = reader
+            .read_until(b'\n', &mut line)
+            .with_context(|| format!("reading {}", path.display()))?;
         if n == 0 {
             break;
         }
@@ -429,7 +477,10 @@ pub struct Archive {
 
 impl Archive {
     fn name(first: Slot, last: Slot, compressed: bool) -> String {
-        format!("blocks-{first:012}-{last:012}.jsonl{}", if compressed { ".gz" } else { "" })
+        format!(
+            "blocks-{first:012}-{last:012}.jsonl{}",
+            if compressed { ".gz" } else { "" }
+        )
     }
 
     fn parse(path: PathBuf) -> Option<Archive> {
@@ -440,7 +491,12 @@ impl Archive {
         };
         let (first, last) = stem.strip_prefix("blocks-")?.split_once('-')?;
         let (first, last) = (first.parse().ok()?, last.parse().ok()?);
-        (first <= last).then_some(Archive { first, last, path, compressed })
+        (first <= last).then_some(Archive {
+            first,
+            last,
+            path,
+            compressed,
+        })
     }
 
     pub fn bytes(&self) -> u64 {
@@ -449,7 +505,8 @@ impl Archive {
 
     /// Stream its blocks. Every line must be whole: an archive was a finished log.
     pub fn for_each(&self, f: impl FnMut(BlockRecord) -> Result<()>) -> Result<()> {
-        let file = File::open(&self.path).with_context(|| format!("opening {}", self.path.display()))?;
+        let file =
+            File::open(&self.path).with_context(|| format!("opening {}", self.path.display()))?;
         if self.compressed {
             read_lines(BufReader::new(GzDecoder::new(file)), &self.path, false, f)?;
         } else {
@@ -468,7 +525,8 @@ impl Archive {
         let target = dir.join(Self::name(self.first, self.last, true));
         let tmp = target.with_extension("gz.tmp");
         {
-            let mut input = File::open(&self.path).with_context(|| format!("opening {}", self.path.display()))?;
+            let mut input = File::open(&self.path)
+                .with_context(|| format!("opening {}", self.path.display()))?;
             let out = File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
             let mut gz = GzEncoder::new(out, Compression::new(3));
             let mut buf = vec![0u8; 1 << 20];
@@ -484,7 +542,12 @@ impl Archive {
         std::fs::rename(&tmp, &target)?;
         crate::genesis::sync_dir(dir)?;
         std::fs::remove_file(&self.path)?;
-        Ok(Archive { first: self.first, last: self.last, path: target, compressed: true })
+        Ok(Archive {
+            first: self.first,
+            last: self.last,
+            path: target,
+            compressed: true,
+        })
     }
 }
 
@@ -507,7 +570,11 @@ pub fn list_archives(data_dir: &Path) -> Result<Vec<Archive>> {
     archives.dedup_by_key(|a| (a.first, a.last));
     for pair in archives.windows(2) {
         if pair[1].first <= pair[0].last {
-            bail!("block archives overlap: {} and {}", pair[0].path.display(), pair[1].path.display());
+            bail!(
+                "block archives overlap: {} and {}",
+                pair[0].path.display(),
+                pair[1].path.display()
+            );
         }
     }
     Ok(archives)
@@ -518,7 +585,9 @@ pub fn list_archives(data_dir: &Path) -> Result<Vec<Archive>> {
 /// being written.
 pub fn tidy_archives(data_dir: &Path) -> Result<()> {
     let dir = archive_dir(data_dir);
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(()) };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(());
+    };
     let mut plain = Vec::new();
     let mut gz = std::collections::HashSet::new();
     for entry in entries {
@@ -544,9 +613,13 @@ pub fn tidy_archives(data_dir: &Path) -> Result<()> {
 /// The newest slot the data dir holds, in a snapshot or in the block log (0: none), without
 /// re-executing anything.
 pub fn last_slot(data_dir: &Path) -> Result<Slot> {
-    let snapshot = crate::snapshot::list(data_dir)?.last().map_or(0, |(slot, _)| *slot);
+    let snapshot = crate::snapshot::list(data_dir)?
+        .last()
+        .map_or(0, |(slot, _)| *slot);
     let archive = list_archives(data_dir)?.last().map_or(0, |a| a.last);
-    let active = for_each_block_after(data_dir, Slot::MAX, |_| Ok(()))?.active_last.unwrap_or(0);
+    let active = for_each_block_after(data_dir, Slot::MAX, |_| Ok(()))?
+        .active_last
+        .unwrap_or(0);
     Ok(snapshot.max(archive).max(active))
 }
 
@@ -561,7 +634,12 @@ pub struct BlockLog {
 impl BlockLog {
     /// Open for appending, first cutting the file back to `valid_len` (drops a torn tail).
     /// `first` and `last`: the slots the active log already holds (from the scan).
-    pub fn open(data_dir: &Path, valid_len: u64, first: Option<Slot>, last: Option<Slot>) -> Result<Self> {
+    pub fn open(
+        data_dir: &Path,
+        valid_len: u64,
+        first: Option<Slot>,
+        last: Option<Slot>,
+    ) -> Result<Self> {
         let path = blocks_path(data_dir);
         let created = !path.exists();
         let file = OpenOptions::new()
@@ -577,7 +655,12 @@ impl BlockLog {
             // Make the new file's directory entry durable too.
             crate::genesis::sync_dir(data_dir)?;
         }
-        Ok(BlockLog { data_dir: data_dir.to_path_buf(), file, first, last })
+        Ok(BlockLog {
+            data_dir: data_dir.to_path_buf(),
+            file,
+            first,
+            last,
+        })
     }
 
     /// Append one block and fsync before returning.
@@ -594,7 +677,9 @@ impl BlockLog {
     /// Move the active log's blocks into an archive and start an empty log. `None` when
     /// the log is empty (nothing to move).
     pub fn rotate(&mut self) -> Result<Option<Archive>> {
-        let (Some(first), Some(last)) = (self.first, self.last) else { return Ok(None) };
+        let (Some(first), Some(last)) = (self.first, self.last) else {
+            return Ok(None);
+        };
         let dir = archive_dir(&self.data_dir);
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let path = dir.join(Archive::name(first, last, false));
@@ -604,6 +689,11 @@ impl BlockLog {
         crate::genesis::sync_dir(&dir)?;
         let data_dir = self.data_dir.clone();
         *self = BlockLog::open(&data_dir, 0, None, None)?;
-        Ok(Some(Archive { first, last, path, compressed: false }))
+        Ok(Some(Archive {
+            first,
+            last,
+            path,
+            compressed: false,
+        }))
     }
 }

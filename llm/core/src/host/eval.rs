@@ -30,13 +30,18 @@ pub fn int_bits<M: MatMul>(blob: &[u8], tokens: &[u32], mm: &mut M) -> f64 {
     let model = Model::parse(blob).expect("valid model blob");
     let cfg = model.cfg;
     let n = tokens.len();
-    assert!(n >= 2 && n < cfg.seq_len, "{n} tokens don't fit the context of {}", cfg.seq_len);
+    assert!(
+        n >= 2 && n < cfg.seq_len,
+        "{n} tokens don't fit the context of {}",
+        cfg.seq_len
+    );
     // The whole text goes in as the prompt: each position runs its layers, the scorecard reads
     // the logits the classifier would compute, and the prompt supplies the true next token.
     let max_seq = n + 1;
     let lay = SessionLayout::new(&cfg, max_seq).expect("fits");
     let mut buf = std::vec![0u8; lay.len];
-    let mut ss = Session::init(cfg, &mut buf, max_seq, tokens, Sampling::GREEDY, &[0; 32]).expect("valid text");
+    let mut ss = Session::init(cfg, &mut buf, max_seq, tokens, Sampling::GREEDY, &[0; 32])
+        .expect("valid text");
     let (ni, nb) = Scratch::sizes(&cfg, max_seq);
     let (mut i32s, mut i8s) = (std::vec![0i32; ni], std::vec![0i8; nb]);
     let mut s = Scratch::new(&cfg, max_seq, &mut i32s, &mut i8s);
@@ -52,7 +57,10 @@ pub fn int_bits<M: MatMul>(blob: &[u8], tokens: &[u32], mm: &mut M) -> f64 {
             // Q16 → real logits.
             let lg = &s.acc[..cfg.vocab];
             let real = |v: i32| v as f64 / 65536.0;
-            bits += neg_log2_prob(lg.iter().map(|&v| real(v)), real(lg[tokens[pos + 1] as usize]));
+            bits += neg_log2_prob(
+                lg.iter().map(|&v| real(v)),
+                real(lg[tokens[pos + 1] as usize]),
+            );
         }
         step(&model, &mut ss, &mut s, mm);
     }
@@ -64,7 +72,10 @@ pub fn float_bits(ck: &Checkpoint, tokens: &[u32]) -> f64 {
     let mut bits = 0.0;
     for pos in 0..tokens.len() - 1 {
         let lg = m.forward(tokens[pos] as u32, pos);
-        bits += neg_log2_prob(lg.iter().map(|&v| v as f64), lg[tokens[pos + 1] as usize] as f64);
+        bits += neg_log2_prob(
+            lg.iter().map(|&v| v as f64),
+            lg[tokens[pos + 1] as usize] as f64,
+        );
     }
     bits
 }
@@ -81,7 +92,10 @@ pub struct StoryStats {
 pub fn story_stats(text: &str, ended: bool) -> StoryStats {
     let words: Vec<String> = text
         .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+        })
         .filter(|w| !w.is_empty())
         .collect();
     let grams: Vec<&[String]> = words.windows(4).collect();
@@ -89,7 +103,11 @@ pub fn story_stats(text: &str, ended: bool) -> StoryStats {
     let repeats = grams.iter().filter(|g| !seen.insert(**g)).count();
     StoryStats {
         words: words.len(),
-        repeated_4grams: if grams.is_empty() { 0.0 } else { repeats as f64 / grams.len() as f64 },
+        repeated_4grams: if grams.is_empty() {
+            0.0
+        } else {
+            repeats as f64 / grams.len() as f64
+        },
         ended,
     }
 }

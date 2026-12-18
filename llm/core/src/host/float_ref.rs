@@ -60,7 +60,12 @@ impl<'a> FloatModel<'a> {
         let s = ck.shape;
         let positions = positions.min(s.seq_len);
         let n = s.n_layers * positions * s.kv_dim();
-        FloatModel { ck, positions, key_cache: std::vec![0.0; n], value_cache: std::vec![0.0; n] }
+        FloatModel {
+            ck,
+            positions,
+            key_cache: std::vec![0.0; n],
+            value_cache: std::vec![0.0; n],
+        }
     }
 
     /// Logits for `token` at `pos` (positions must be fed in order from 0).
@@ -71,10 +76,16 @@ impl<'a> FloatModel<'a> {
     /// [`forward`](Self::forward), showing `see` the two vectors each layer reads from the
     /// running state, right after their norms: `see(layer, 0, v)` before attention and
     /// `see(layer, 1, v)` before the feed-forward step (`balance` measures them).
-    pub fn forward_seeing(&mut self, token: u32, pos: usize, see: &mut dyn FnMut(usize, usize, &[f32])) -> Vec<f32> {
+    pub fn forward_seeing(
+        &mut self,
+        token: u32,
+        pos: usize,
+        see: &mut dyn FnMut(usize, usize, &[f32]),
+    ) -> Vec<f32> {
         let w = self.ck;
         let p = w.shape;
-        let (dim, hidden, hs, kv_dim, q_dim) = (p.dim, p.hidden, p.head_size(), p.kv_dim(), p.q_dim());
+        let (dim, hidden, hs, kv_dim, q_dim) =
+            (p.dim, p.hidden, p.head_size(), p.kv_dim(), p.q_dim());
         let eps = w.eps as f32;
         let kv_mul = p.n_heads / p.n_kv_heads;
         let mut x = w.token_embedding[token as usize * dim..(token as usize + 1) * dim].to_vec();
@@ -83,7 +94,11 @@ impl<'a> FloatModel<'a> {
         let (mut hb, mut hb2) = (std::vec![0.0f32; hidden], std::vec![0.0f32; hidden]);
         let mut q = std::vec![0.0f32; q_dim];
         let mut tmp = std::vec![0.0f32; hs];
-        assert!(pos < self.positions, "position {pos} is past the {} this model was made for", self.positions);
+        assert!(
+            pos < self.positions,
+            "position {pos} is past the {} this model was made for",
+            self.positions
+        );
         let mut att = std::vec![0.0f32; self.positions];
 
         for l in 0..p.n_layers {
@@ -93,13 +108,19 @@ impl<'a> FloatModel<'a> {
             let kpos = loff + pos * kv_dim;
             matmul(&mut q, &xb[..dim], &w.wq[l * dim * q_dim..], dim, q_dim);
             {
-                let (k, v) = (&mut self.key_cache[kpos..kpos + kv_dim], &mut self.value_cache[kpos..kpos + kv_dim]);
+                let (k, v) = (
+                    &mut self.key_cache[kpos..kpos + kv_dim],
+                    &mut self.value_cache[kpos..kpos + kv_dim],
+                );
                 matmul(k, &xb[..dim], &w.wk[l * dim * kv_dim..], dim, kv_dim);
                 matmul(v, &xb[..dim], &w.wv[l * dim * kv_dim..], dim, kv_dim);
             }
             // Qwen3: each head's query and key RMS-normalized before RoPE.
             if !w.q_norm.is_empty() {
-                let (qn, kn) = (&w.q_norm[l * hs..(l + 1) * hs], &w.k_norm[l * hs..(l + 1) * hs]);
+                let (qn, kn) = (
+                    &w.q_norm[l * hs..(l + 1) * hs],
+                    &w.k_norm[l * hs..(l + 1) * hs],
+                );
                 for h in 0..p.n_heads {
                     tmp.copy_from_slice(&q[h * hs..(h + 1) * hs]);
                     rmsnorm(&mut q[h * hs..(h + 1) * hs], &tmp, qn, eps);
@@ -118,7 +139,11 @@ impl<'a> FloatModel<'a> {
                 let (fcr, fci) = (val.cos(), val.sin());
                 let rotn = if i < kv_dim { 2 } else { 1 };
                 for vsel in 0..rotn {
-                    let vec: &mut [f32] = if vsel == 0 { &mut q } else { &mut self.key_cache[kpos..kpos + kv_dim] };
+                    let vec: &mut [f32] = if vsel == 0 {
+                        &mut q
+                    } else {
+                        &mut self.key_cache[kpos..kpos + kv_dim]
+                    };
                     let (v0, v1) = (vec[i], vec[i + 1]);
                     vec[i] = v0 * fcr - v1 * fci;
                     vec[i + 1] = v0 * fci + v1 * fcr;
@@ -191,7 +216,11 @@ pub fn generate(ck: &Checkpoint, prompt: &[u32], steps: usize) -> Vec<u32> {
     let mut pos = 0;
     while pos < steps {
         let logits = m.forward(token, pos);
-        let next = if pos < prompt.len() - 1 { prompt[pos + 1] } else { argmax(&logits) };
+        let next = if pos < prompt.len() - 1 {
+            prompt[pos + 1]
+        } else {
+            argmax(&logits)
+        };
         pos += 1;
         if next == ck.bos || next == ck.eos {
             break;

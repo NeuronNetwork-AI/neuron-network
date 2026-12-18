@@ -184,14 +184,23 @@ impl RuleChange {
     /// The first that `theirs` has and `mine` doesn't, or has from another slot.
     fn between(mine: &Upgrades, theirs: &Upgrades) -> Option<RuleChange> {
         [
-            ("post-quantum keys", mine.post_quantum_keys, theirs.post_quantum_keys),
+            (
+                "post-quantum keys",
+                mine.post_quantum_keys,
+                theirs.post_quantum_keys,
+            ),
             ("big models", mine.big_models, theirs.big_models),
             ("wide models", mine.wide_models, theirs.wide_models),
             ("the model lane", mine.model_lane, theirs.model_lane),
         ]
         .into_iter()
         .filter(|(_, mine, theirs)| mine != theirs)
-        .filter_map(|(what, _, theirs)| Some(RuleChange { what: what.into(), slot: theirs? }))
+        .filter_map(|(what, _, theirs)| {
+            Some(RuleChange {
+                what: what.into(),
+                slot: theirs?,
+            })
+        })
         .min_by_key(|c| c.slot)
     }
 }
@@ -237,10 +246,18 @@ pub enum Step {
 /// The newest checkpoint on Solana, next to this node's chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checkpoint {
-    Matches { slot: Slot },
+    Matches {
+        slot: Slot,
+    },
     /// It is of a block this node hasn't reached yet, or no longer holds the header of.
-    OutOfReach { slot: Slot },
-    Differs { slot: Slot, solana: String, mine: String },
+    OutOfReach {
+        slot: Slot,
+    },
+    Differs {
+        slot: Slot,
+        solana: String,
+        mine: String,
+    },
 }
 
 /// Compare the rollup state read from Solana with `chain`. An error when it is registered
@@ -248,20 +265,32 @@ pub enum Checkpoint {
 pub fn compare_checkpoint(state: &RollupState, chain: &Chain) -> Result<Checkpoint> {
     let genesis = chain.genesis_hash();
     if state.genesis_blockhash != genesis.to_bytes() {
-        return Err(OtherChain { chain_id: state.chain_id, registered: Hash::new_from_array(state.genesis_blockhash).to_string(), mine: genesis.to_string() }.into());
+        return Err(OtherChain {
+            chain_id: state.chain_id,
+            registered: Hash::new_from_array(state.genesis_blockhash).to_string(),
+            mine: genesis.to_string(),
+        }
+        .into());
     }
     let slot = state.latest_slot;
     let header = match chain.header(slot) {
         Some(header) if slot <= chain.slot() => header,
         _ => return Ok(Checkpoint::OutOfReach { slot }),
     };
-    let side = |blockhash: &Hash, root: &[u8; 32]| format!("blockhash {blockhash}, state root {}", hex::encode(root));
-    if header.blockhash.to_bytes() == state.latest_blockhash && header.state_root == state.latest_state_root {
+    let side = |blockhash: &Hash, root: &[u8; 32]| {
+        format!("blockhash {blockhash}, state root {}", hex::encode(root))
+    };
+    if header.blockhash.to_bytes() == state.latest_blockhash
+        && header.state_root == state.latest_state_root
+    {
         Ok(Checkpoint::Matches { slot })
     } else {
         Ok(Checkpoint::Differs {
             slot,
-            solana: side(&Hash::new_from_array(state.latest_blockhash), &state.latest_state_root),
+            solana: side(
+                &Hash::new_from_array(state.latest_blockhash),
+                &state.latest_state_root,
+            ),
             mine: side(&header.blockhash, &header.state_root),
         })
     }
@@ -311,7 +340,10 @@ pub struct AnswersChecked {
 
 impl AnswersChecked {
     fn of(answers_from: Option<Slot>) -> AnswersChecked {
-        AnswersChecked { checked: answers_from.is_some(), from: answers_from }
+        AnswersChecked {
+            checked: answers_from.is_some(),
+            from: answers_from,
+        }
     }
 }
 
@@ -325,7 +357,10 @@ pub struct SignedReport {
 
 impl Report {
     pub fn sign(&self, key: &Keypair) -> SignedReport {
-        let message = format!("{REPORT_HEADING}\n{}", serde_json::to_string(self).expect("a report serializes"));
+        let message = format!(
+            "{REPORT_HEADING}\n{}",
+            serde_json::to_string(self).expect("a report serializes")
+        );
         let signature = b64(key.sign_message(message.as_bytes()).as_ref());
         SignedReport { message, signature }
     }
@@ -334,10 +369,19 @@ impl Report {
 impl SignedReport {
     /// The report inside, if the text is one and the key it names signed it.
     pub fn verify(&self) -> Result<Report> {
-        let body = self.message.strip_prefix(REPORT_HEADING).and_then(|rest| rest.strip_prefix('\n')).context("not an operator's report")?;
+        let body = self
+            .message
+            .strip_prefix(REPORT_HEADING)
+            .and_then(|rest| rest.strip_prefix('\n'))
+            .context("not an operator's report")?;
         let report: Report = serde_json::from_str(body).context("not an operator's report")?;
-        let key: Pubkey = report.key.parse().map_err(|_| anyhow!("the report's key isn't one"))?;
-        let signature = unb64(&self.signature).ok().and_then(|bytes| solana_signature::Signature::try_from(bytes.as_slice()).ok());
+        let key: Pubkey = report
+            .key
+            .parse()
+            .map_err(|_| anyhow!("the report's key isn't one"))?;
+        let signature = unb64(&self.signature)
+            .ok()
+            .and_then(|bytes| solana_signature::Signature::try_from(bytes.as_slice()).ok());
         let signature = signature.context("the signature isn't one")?;
         if !signature.verify(key.as_ref(), self.message.as_bytes()) {
             bail!("the signature isn't the report's key's");
@@ -358,8 +402,13 @@ pub struct Source {
 
 /// What `Source::blocks` got.
 enum Blocks {
-    Records { records: Vec<BlockRecord>, tip: Slot },
-    Pruned { from: Slot },
+    Records {
+        records: Vec<BlockRecord>,
+        tip: Slot,
+    },
+    Pruned {
+        from: Slot,
+    },
 }
 
 impl Source {
@@ -389,7 +438,10 @@ impl Source {
         }
         // A reqwest error names the URL: fine here, the address is the user's own argument
         // and the token travels in a header.
-        request.send().await.with_context(|| format!("asking {}{path}", self.base))
+        request
+            .send()
+            .await
+            .with_context(|| format!("asking {}{path}", self.base))
     }
 
     async fn ok(&self, path: &str) -> Result<reqwest::Response> {
@@ -397,7 +449,15 @@ impl Source {
         if !response.status().is_success() {
             let status = response.status();
             let said = String::from_utf8_lossy(&note(response).await).into_owned();
-            bail!("{}{path} answered {status}{}", self.base, if said.is_empty() { String::new() } else { format!(": {}", said.chars().take(200).collect::<String>()) });
+            bail!(
+                "{}{path} answered {status}{}",
+                self.base,
+                if said.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", said.chars().take(200).collect::<String>())
+                }
+            );
         }
         Ok(response)
     }
@@ -405,55 +465,117 @@ impl Source {
     /// `path`'s answer, all of it, if it is a success of at most `max` bytes.
     async fn read(&self, path: &str, max: usize) -> Result<Vec<u8>> {
         let response = self.ok(path).await?;
-        body(response, max).await.with_context(|| format!("{}{path}", self.base))
+        body(response, max)
+            .await
+            .with_context(|| format!("{}{path}", self.base))
     }
 
     pub async fn info(&self) -> Result<Info> {
-        let info: Info = serde_json::from_slice(&self.read("/sync", MAX_INFO_BYTES).await?).with_context(|| format!("{}/sync didn't answer as a neuron-node does", self.base))?;
+        let info: Info = serde_json::from_slice(&self.read("/sync", MAX_INFO_BYTES).await?)
+            .with_context(|| format!("{}/sync didn't answer as a neuron-node does", self.base))?;
         if info.version != sync::VERSION {
-            bail!("{} speaks version {} of this, and this neuron-node version {}", self.base, info.version, sync::VERSION);
+            bail!(
+                "{} speaks version {} of this, and this neuron-node version {}",
+                self.base,
+                info.version,
+                sync::VERSION
+            );
         }
         Ok(info)
     }
 
     /// Download `path` to `dest` (through a `.part` file), spending `budget`. Returns the
     /// sha256 of what was written.
-    pub(crate) async fn download(&self, path: &str, dest: &Path, budget: &mut u64) -> Result<String> {
+    pub(crate) async fn download(
+        &self,
+        path: &str,
+        dest: &Path,
+        budget: &mut u64,
+    ) -> Result<String> {
         let mut response = self.ok(path).await?;
         if response.content_length().is_some_and(|len| len > *budget) {
-            bail!("{}{path} is {} MB, more than is left of the download limit", self.base, response.content_length().unwrap_or(0) / 1_000_000);
+            bail!(
+                "{}{path} is {} MB, more than is left of the download limit",
+                self.base,
+                response.content_length().unwrap_or(0) / 1_000_000
+            );
         }
         let part = PathBuf::from(format!("{}.part", dest.display()));
-        let mut file = tokio::fs::File::create(&part).await.with_context(|| format!("creating {}", part.display()))?;
+        let mut file = tokio::fs::File::create(&part)
+            .await
+            .with_context(|| format!("creating {}", part.display()))?;
         let mut sha = Sha256::new();
-        while let Some(chunk) = response.chunk().await.with_context(|| format!("downloading {}{path}", self.base))? {
-            *budget = budget.checked_sub(chunk.len() as u64).with_context(|| format!("{}{path} is larger than the download limit allows", self.base))?;
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .with_context(|| format!("downloading {}{path}", self.base))?
+        {
+            *budget = budget.checked_sub(chunk.len() as u64).with_context(|| {
+                format!(
+                    "{}{path} is larger than the download limit allows",
+                    self.base
+                )
+            })?;
             sha.update(&chunk);
-            file.write_all(&chunk).await.with_context(|| format!("writing {}", part.display()))?;
+            file.write_all(&chunk)
+                .await
+                .with_context(|| format!("writing {}", part.display()))?;
         }
-        file.sync_all().await.with_context(|| format!("syncing {}", part.display()))?;
+        file.sync_all()
+            .await
+            .with_context(|| format!("syncing {}", part.display()))?;
         drop(file);
-        tokio::fs::rename(&part, dest).await.with_context(|| format!("moving {} into place", part.display()))?;
+        tokio::fs::rename(&part, dest)
+            .await
+            .with_context(|| format!("moving {} into place", part.display()))?;
         Ok(hex::encode(sha.finalize()))
     }
 
     /// One JSON-RPC call to the node, at `/rpc`: a site that passes it on has it there, and a node
     /// takes it at any path. Its answer may be `max` bytes.
-    pub(crate) async fn rpc(&self, method: &str, params: serde_json::Value, max: usize) -> Result<serde_json::Value> {
-        let mut request = self.http.post(format!("{}/rpc", self.base)).json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
+    pub(crate) async fn rpc(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+        max: usize,
+    ) -> Result<serde_json::Value> {
+        let mut request = self.http.post(format!("{}/rpc", self.base)).json(
+            &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+        );
         if let Some(token) = &self.token {
             request = request.bearer_auth(token);
         }
-        let response = request.send().await.with_context(|| format!("asking {}/rpc", self.base))?;
+        let response = request
+            .send()
+            .await
+            .with_context(|| format!("asking {}/rpc", self.base))?;
         let status = response.status();
-        let said = body(response, max).await.with_context(|| format!("{}/rpc", self.base))?;
-        let mut said: serde_json::Value = serde_json::from_slice(&said).map_err(|_| anyhow!("{}/rpc answered {status}, and not as a neuron-node's RPC does", self.base))?;
+        let said = body(response, max)
+            .await
+            .with_context(|| format!("{}/rpc", self.base))?;
+        let mut said: serde_json::Value = serde_json::from_slice(&said).map_err(|_| {
+            anyhow!(
+                "{}/rpc answered {status}, and not as a neuron-node's RPC does",
+                self.base
+            )
+        })?;
         if let Some(message) = said.pointer("/error/message").and_then(|m| m.as_str()) {
-            bail!("{} answered {method} with: {}", self.base, message.chars().filter(|c| !c.is_control()).take(300).collect::<String>());
+            bail!(
+                "{} answered {method} with: {}",
+                self.base,
+                message
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(300)
+                    .collect::<String>()
+            );
         }
         match said.get_mut("result") {
             Some(result) if status.is_success() => Ok(result.take()),
-            _ => bail!("{}/rpc answered {status}, and not as a neuron-node's RPC does", self.base),
+            _ => bail!(
+                "{}/rpc answered {status}, and not as a neuron-node's RPC does",
+                self.base
+            ),
         }
     }
 
@@ -461,18 +583,31 @@ impl Source {
         let path = format!("/sync/blocks?after={after}&wait={}", wait.as_millis());
         let response = self.get(&path).await?;
         if response.status() == reqwest::StatusCode::GONE {
-            let said: serde_json::Value = serde_json::from_slice(&note(response).await).unwrap_or_default();
-            return Ok(Blocks::Pruned { from: said.get("from").and_then(|v| v.as_u64()).unwrap_or(0) });
+            let said: serde_json::Value =
+                serde_json::from_slice(&note(response).await).unwrap_or_default();
+            return Ok(Blocks::Pruned {
+                from: said.get("from").and_then(|v| v.as_u64()).unwrap_or(0),
+            });
         }
         if !response.status().is_success() {
             bail!("{}{path} answered {}", self.base, response.status());
         }
-        let tip = response.headers().get(sync::TIP_HEADER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(after);
-        let body = body(response, MAX_BLOCKS_BYTES).await.with_context(|| format!("reading blocks from {}", self.base))?;
+        let tip = response
+            .headers()
+            .get(sync::TIP_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(after);
+        let body = body(response, MAX_BLOCKS_BYTES)
+            .await
+            .with_context(|| format!("reading blocks from {}", self.base))?;
         let records = body
             .split(|&b| b == b'\n')
             .filter(|line| !line.is_empty())
-            .map(|line| serde_json::from_slice::<BlockRecord>(line).context("a block from the followed node isn't a block record"))
+            .map(|line| {
+                serde_json::from_slice::<BlockRecord>(line)
+                    .context("a block from the followed node isn't a block record")
+            })
             .collect::<Result<Vec<_>>>()?;
         Ok(Blocks::Records { records, tip })
     }
@@ -480,8 +615,16 @@ impl Source {
 
 /// All of `response`'s body (after any gzip is undone), or an error once it passes `max` bytes.
 async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
-    let too_big = || anyhow!("the answer is larger than {} KB, more than a neuron-node sends", max >> 10);
-    if response.content_length().is_some_and(|len| len > max as u64) {
+    let too_big = || {
+        anyhow!(
+            "the answer is larger than {} KB, more than a neuron-node sends",
+            max >> 10
+        )
+    };
+    if response
+        .content_length()
+        .is_some_and(|len| len > max as u64)
+    {
         return Err(too_big());
     }
     let mut out = Vec::new();
@@ -500,7 +643,9 @@ async fn note(mut response: reqwest::Response) -> Vec<u8> {
     let mut out = Vec::new();
     while out.len() < MAX_NOTE_BYTES {
         match response.chunk().await {
-            Ok(Some(chunk)) => out.extend_from_slice(&chunk[..chunk.len().min(MAX_NOTE_BYTES - out.len())]),
+            Ok(Some(chunk)) => {
+                out.extend_from_slice(&chunk[..chunk.len().min(MAX_NOTE_BYTES - out.len())])
+            }
             _ => break,
         }
     }
@@ -510,21 +655,42 @@ async fn note(mut response: reqwest::Response) -> Vec<u8> {
 /// A path the genesis file may name: `programs/<name>` or `models/<name>`, nothing that
 /// leaves the data dir.
 pub(crate) fn safe_genesis_path(file: &str) -> bool {
-    let name = file.strip_prefix("programs/").or_else(|| file.strip_prefix("models/"));
-    name.is_some_and(|n| !n.is_empty() && n != "." && n != ".." && n.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
+    let name = file
+        .strip_prefix("programs/")
+        .or_else(|| file.strip_prefix("models/"));
+    name.is_some_and(|n| {
+        !n.is_empty()
+            && n != "."
+            && n != ".."
+            && n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    })
 }
 
 /// Give a new data dir the chain's genesis: the files it names, each checked against its
 /// sha256, then the genesis file itself, last, so that a data dir with a genesis file has
 /// everything it names.
-async fn fetch_genesis(source: &Source, info: &Info, data_dir: &Path, budget: &mut u64) -> Result<()> {
-    let text = String::from_utf8(source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?).context("the followed node's genesis file isn't text")?;
-    let genesis: Genesis = serde_json::from_str(&text).context("the followed node's genesis file doesn't read as one")?;
+async fn fetch_genesis(
+    source: &Source,
+    info: &Info,
+    data_dir: &Path,
+    budget: &mut u64,
+) -> Result<()> {
+    let text = String::from_utf8(source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?)
+        .context("the followed node's genesis file isn't text")?;
+    let genesis: Genesis = serde_json::from_str(&text)
+        .context("the followed node's genesis file doesn't read as one")?;
     if genesis.genesis_blockhash != info.genesis.blockhash {
-        bail!("the followed node's genesis file is for {}, and it says its chain is {}", genesis.genesis_blockhash, info.genesis.blockhash);
+        bail!(
+            "the followed node's genesis file is for {}, and it says its chain is {}",
+            genesis.genesis_blockhash,
+            info.genesis.blockhash
+        );
     }
     genesis.check("the followed node's genesis file")?;
-    tokio::fs::create_dir_all(data_dir).await.with_context(|| format!("creating {}", data_dir.display()))?;
+    tokio::fs::create_dir_all(data_dir)
+        .await
+        .with_context(|| format!("creating {}", data_dir.display()))?;
     for (file, sha256) in genesis_files(&genesis) {
         if !safe_genesis_path(file) {
             bail!("the followed node's genesis file names {file:?}, which isn't a file in programs/ or models/");
@@ -539,13 +705,22 @@ async fn fetch_genesis(source: &Source, info: &Info, data_dir: &Path, budget: &m
         }
         tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
         let started = Instant::now();
-        let got = source.download(&format!("/sync/file/{file}"), &dest, budget).await?;
+        let got = source
+            .download(&format!("/sync/file/{file}"), &dest, budget)
+            .await?;
         if got != sha256 {
             let _ = tokio::fs::remove_file(&dest).await;
             bail!("{file} from the followed node has sha256 {got}, and its genesis file says {sha256}");
         }
-        let bytes = tokio::fs::metadata(&dest).await.map(|m| m.len()).unwrap_or(0);
-        info!("got {file}: {:.1} MB in {:.1?}, sha256 as the genesis file says", bytes as f64 / 1e6, started.elapsed());
+        let bytes = tokio::fs::metadata(&dest)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
+        info!(
+            "got {file}: {:.1} MB in {:.1?}, sha256 as the genesis file says",
+            bytes as f64 / 1e6,
+            started.elapsed()
+        );
     }
     let path = data_dir.join(GENESIS_FILE);
     let tmp = data_dir.join(format!("{GENESIS_FILE}.tmp"));
@@ -567,7 +742,8 @@ fn sha256_file(path: &Path) -> Option<String> {
 /// The genesis file the followed node has now: the one it started with, and the rule changes the
 /// chain has taken on since.
 pub(crate) async fn their_genesis(source: &Source) -> Result<Genesis> {
-    serde_json::from_slice(&source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?).context("the followed node's genesis file doesn't read as one")
+    serde_json::from_slice(&source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?)
+        .context("the followed node's genesis file doesn't read as one")
 }
 
 /// Gets the files of models added to the chain, one at a time, into their place in the data dir.
@@ -588,7 +764,13 @@ impl ModelFiles {
         let sha256 = hex::encode(file.sha256);
         let have = {
             let (dest, length) = (dest.clone(), file.length);
-            tokio::task::spawn_blocking(move || std::fs::metadata(&dest).is_ok_and(|m| m.len() == length).then(|| sha256_file(&dest)).flatten()).await?
+            tokio::task::spawn_blocking(move || {
+                std::fs::metadata(&dest)
+                    .is_ok_and(|m| m.len() == length)
+                    .then(|| sha256_file(&dest))
+                    .flatten()
+            })
+            .await?
         };
         if have.as_ref() == Some(&sha256) {
             return Ok(());
@@ -603,35 +785,65 @@ impl ModelFiles {
         }
         tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
         let started = Instant::now();
-        info!("getting model {} from {}: {:.1} MB", file.model, self.source.base(), file.length as f64 / 1e6);
+        info!(
+            "getting model {} from {}: {:.1} MB",
+            file.model,
+            self.source.base(),
+            file.length as f64 / 1e6
+        );
         // Never in place before it is checked: the node takes a file that is there as the model's.
         let new = dest.with_extension("nllm.new");
         let mut most = file.length;
-        let got = self.source.download(&format!("/sync/file/{}/{}.nllm", crate::genesis::MODELS_DIR, file.model), &new, &mut most).await?;
+        let got = self
+            .source
+            .download(
+                &format!(
+                    "/sync/file/{}/{}.nllm",
+                    crate::genesis::MODELS_DIR,
+                    file.model
+                ),
+                &new,
+                &mut most,
+            )
+            .await?;
         *budget -= file.length;
         if got != sha256 {
             let _ = tokio::fs::remove_file(&new).await;
             bail!("the file of model {} from the followed node has sha256 {got}, and the chain says {sha256}", file.model);
         }
-        tokio::fs::rename(&new, &dest).await.with_context(|| format!("moving {} into place", new.display()))?;
+        tokio::fs::rename(&new, &dest)
+            .await
+            .with_context(|| format!("moving {} into place", new.display()))?;
         let dir = dest.parent().expect("a path in a folder").to_path_buf();
         tokio::task::spawn_blocking(move || sync_dir(&dir)).await??;
-        info!("got model {}: {:.1} MB in {:.1?}, sha256 as the chain says", file.model, file.length as f64 / 1e6, started.elapsed());
+        info!(
+            "got model {}: {:.1} MB in {:.1?}, sha256 as the chain says",
+            file.model,
+            file.length as f64 / 1e6,
+            started.elapsed()
+        );
         Ok(())
     }
 
     /// Get the files of the models the chain announces, ahead of the blocks that add them, for
     /// as long as it is polled.
     async fn keep_getting(&self, node: &Node) {
-        let Some(upcoming) = node.upcoming() else { return std::future::pending().await };
+        let Some(upcoming) = node.upcoming() else {
+            return std::future::pending().await;
+        };
         let mut left: BTreeMap<Pubkey, (Instant, String)> = BTreeMap::new();
         let mut got = BTreeSet::new();
         loop {
             for (file, from_slot) in upcoming.missing() {
                 // One that is here already is being prepared, or is the announced file and isn't
                 // a model this node can run, which getting it again won't change.
-                let here = got.contains(&file.model) && models::path(&self.data_dir, &file.model).exists();
-                if here || left.get(&file.model).is_some_and(|(at, _)| at.elapsed() < MODELS_RETRY) {
+                let here =
+                    got.contains(&file.model) && models::path(&self.data_dir, &file.model).exists();
+                if here
+                    || left
+                        .get(&file.model)
+                        .is_some_and(|(at, _)| at.elapsed() < MODELS_RETRY)
+                {
                     continue;
                 }
                 match self.get(&file, &mut self.max_bytes.clone()).await {
@@ -654,7 +866,9 @@ impl ModelFiles {
 
 /// The data dir has no block and no snapshot of its own yet.
 fn is_new(data_dir: &Path) -> Result<bool> {
-    Ok(snapshot::list(data_dir)?.is_empty() && list_archives(data_dir)?.is_empty() && std::fs::metadata(blocks_path(data_dir)).map_or(true, |m| m.len() == 0))
+    Ok(snapshot::list(data_dir)?.is_empty()
+        && list_archives(data_dir)?.is_empty()
+        && std::fs::metadata(blocks_path(data_dir)).map_or(true, |m| m.len() == 0))
 }
 
 // ----- the follower -----
@@ -687,11 +901,21 @@ impl Follower {
         let info = source.info().await?;
         let data_dir = options.data_dir.clone();
         let mut budget = options.max_download_bytes;
-        let files = Arc::new(ModelFiles { source: source.clone(), data_dir: data_dir.clone(), max_bytes: options.max_download_bytes, one: Default::default() });
+        let files = Arc::new(ModelFiles {
+            source: source.clone(),
+            data_dir: data_dir.clone(),
+            max_bytes: options.max_download_bytes,
+            one: Default::default(),
+        });
 
         let mut state = read_state(&data_dir)?;
         if !Genesis::path(&data_dir).exists() {
-            info!("new data dir {}: getting the genesis of chain {} from {}", data_dir.display(), info.genesis.blockhash, source.base());
+            info!(
+                "new data dir {}: getting the genesis of chain {} from {}",
+                data_dir.display(),
+                info.genesis.blockhash,
+                source.base()
+            );
             fetch_genesis(&source, &info, &data_dir, &mut budget).await?;
         }
         let mut genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
@@ -711,8 +935,13 @@ impl Follower {
                 let data_dir = data_dir.clone();
                 tokio::task::spawn_blocking(move || store::last_slot(&data_dir)).await??
             };
-            if let Some(taken_on) = genesis.taking_on(&theirs, tip).context("taking on the followed chain's rule changes")? {
-                taken_on.replace(&data_dir).context("taking on the followed chain's rule changes")?;
+            if let Some(taken_on) = genesis
+                .taking_on(&theirs, tip)
+                .context("taking on the followed chain's rule changes")?
+            {
+                taken_on
+                    .replace(&data_dir)
+                    .context("taking on the followed chain's rule changes")?;
                 genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
                 warn!("this copy has taken on {} from slot {}, as the followed chain has: it is recorded in {} for good", c.what, c.slot, Genesis::path(&data_dir).display());
             }
@@ -725,13 +954,24 @@ impl Follower {
                 let incoming = snapshot::incoming(&data_dir);
                 tokio::fs::create_dir_all(incoming.parent().expect("a path in a folder")).await?;
                 let started = Instant::now();
-                source.download(&format!("/sync/snapshot/{}", newest.slot), &incoming, &mut budget).await?;
+                source
+                    .download(
+                        &format!("/sync/snapshot/{}", newest.slot),
+                        &incoming,
+                        &mut budget,
+                    )
+                    .await?;
                 let checked = {
                     let incoming = incoming.clone();
                     tokio::task::spawn_blocking(move || Snapshot::read(&incoming)).await?
                 };
                 let models = match checked {
-                    Ok(s) if s.genesis_blockhash.to_string() == genesis.genesis_blockhash && s.slot() == newest.slot => s.models,
+                    Ok(s)
+                        if s.genesis_blockhash.to_string() == genesis.genesis_blockhash
+                            && s.slot() == newest.slot =>
+                    {
+                        s.models
+                    }
                     other => {
                         let _ = tokio::fs::remove_file(&incoming).await;
                         match other {
@@ -740,7 +980,12 @@ impl Follower {
                         }
                     }
                 };
-                info!("got the snapshot at slot {}: {:.1} MB in {:.1?}", newest.slot, newest.bytes as f64 / 1e6, started.elapsed());
+                info!(
+                    "got the snapshot at slot {}: {:.1} MB in {:.1?}",
+                    newest.slot,
+                    newest.bytes as f64 / 1e6,
+                    started.elapsed()
+                );
                 for file in &models {
                     files.get(file, &mut budget).await?;
                 }
@@ -748,28 +993,46 @@ impl Follower {
             }
             // A new copy: it has re-executed nothing before where it starts.
             let from = given.unwrap_or(0);
-            let answers_from = (genesis.lane.is_some() && !options.lane.trust_answers).then_some(from);
-            state = Some(FollowerState { since: now_unix(), from, answers_from });
+            let answers_from =
+                (genesis.lane.is_some() && !options.lane.trust_answers).then_some(from);
+            state = Some(FollowerState {
+                since: now_unix(),
+                from,
+                answers_from,
+            });
             write_state(&data_dir, state.as_ref().expect("just set"))?;
             if let Some(slot) = given {
                 let dest = snapshot::path(&data_dir, slot);
-                tokio::fs::rename(snapshot::incoming(&data_dir), &dest).await.with_context(|| format!("moving {} into place", dest.display()))?;
+                tokio::fs::rename(snapshot::incoming(&data_dir), &dest)
+                    .await
+                    .with_context(|| format!("moving {} into place", dest.display()))?;
                 let dir = dest.parent().expect("a path in a folder").to_path_buf();
                 tokio::task::spawn_blocking(move || sync_dir(&dir)).await??;
             }
         }
         let mut state = match state {
             Some(state) => state,
-            None => bail!("{} holds a chain but no {STATE_FILE}: it isn't an operator's data dir", data_dir.display()),
+            None => bail!(
+                "{} holds a chain but no {STATE_FILE}: it isn't an operator's data dir",
+                data_dir.display()
+            ),
         };
 
-        let key_path = options.key.clone().unwrap_or_else(|| data_dir.join(KEY_FILE));
+        let key_path = options
+            .key
+            .clone()
+            .unwrap_or_else(|| data_dir.join(KEY_FILE));
         let key = if key_path.exists() {
             read_keypair(&key_path)?
         } else {
             let key = Keypair::new();
-            solana_keypair::write_keypair_file(&key, &key_path).map_err(|e| anyhow!("writing {}: {e}", key_path.display()))?;
-            info!("made this operator's key: {} ({})", key.pubkey(), key_path.display());
+            solana_keypair::write_keypair_file(&key, &key_path)
+                .map_err(|e| anyhow!("writing {}: {e}", key_path.display()))?;
+            info!(
+                "made this operator's key: {} ({})",
+                key.pubkey(),
+                key_path.display()
+            );
             key
         };
 
@@ -782,7 +1045,8 @@ impl Follower {
             rpc: options.rpc.clone(),
             ..NodeOptions::default()
         };
-        let node = tokio::task::spawn_blocking(move || Node::open(node_options, None, None)).await??;
+        let node =
+            tokio::task::spawn_blocking(move || Node::open(node_options, None, None)).await??;
         if let Some(slot) = given.filter(|&slot| node.chain().slot() < slot) {
             bail!("the snapshot at slot {slot} from the followed node didn't restore: its accounts don't hash to its state root");
         }
@@ -800,7 +1064,10 @@ impl Follower {
 
         let solana = match &options.solana {
             Some(solana) => match solana.chain_id.or(info.settlement.map(|s| s.chain_id)) {
-                Some(chain_id) => Some(Settlement::new(&SettlementConfig::reading(&solana.rpc_url, chain_id))),
+                Some(chain_id) => Some(Settlement::new(&SettlementConfig::reading(
+                    &solana.rpc_url,
+                    chain_id,
+                ))),
                 None => {
                     info!("{} doesn't post checkpoints to Solana: there is nothing there to compare with", source.base());
                     None
@@ -845,7 +1112,12 @@ impl Follower {
     /// The blocks after this node's tip, as the followed node gives them.
     async fn fetch(&mut self, wait: Duration) -> Result<Vec<BlockRecord>, FollowError> {
         let tip = self.node.chain().slot();
-        match self.source.blocks(tip, wait).await.map_err(FollowError::Source)? {
+        match self
+            .source
+            .blocks(tip, wait)
+            .await
+            .map_err(FollowError::Source)?
+        {
             Blocks::Records { records, tip } => {
                 self.source_tip = tip;
                 Ok(records)
@@ -885,7 +1157,13 @@ impl Follower {
             blocks += done;
             self.applied += done as u64;
             match ran {
-                Ok(_) if records.is_empty() => return Ok(Step::Applied { blocks, tip: self.node.chain().slot(), source_tip: self.source_tip }),
+                Ok(_) if records.is_empty() => {
+                    return Ok(Step::Applied {
+                        blocks,
+                        tip: self.node.chain().slot(),
+                        source_tip: self.source_tip,
+                    })
+                }
                 Ok(_) => return Ok(Step::Stopped),
                 Err((_, NotRun::Disagrees(d))) => return Err(FollowError::Disagrees(d)),
                 // Its file wasn't here in time. What it must be is in this copy's own state, so
@@ -904,8 +1182,15 @@ impl Follower {
                         });
                     }
                     warn!("{needed}. Getting it from the followed node");
-                    let fetched = self.files.get(&needed.file, &mut self.files.max_bytes.clone()).await;
-                    fetched.with_context(|| format!("block {} can't be run without model {model}", needed.slot)).map_err(FollowError::Source)?;
+                    let fetched = self
+                        .files
+                        .get(&needed.file, &mut self.files.max_bytes.clone())
+                        .await;
+                    fetched
+                        .with_context(|| {
+                            format!("block {} can't be run without model {model}", needed.slot)
+                        })
+                        .map_err(FollowError::Source)?;
                     got = Some(model);
                 }
             }
@@ -928,8 +1213,12 @@ impl Follower {
     /// Read the chain's newest checkpoint from Solana and compare it with this node's block.
     /// `None` without `--solana-rpc`, or when the chain isn't registered there.
     pub async fn check_solana(&mut self) -> Result<Option<Checkpoint>> {
-        let Some(solana) = &self.solana else { return Ok(None) };
-        let Some(state) = solana.fetch_state().await? else { return Ok(None) };
+        let Some(solana) = &self.solana else {
+            return Ok(None);
+        };
+        let Some(state) = solana.fetch_state().await? else {
+            return Ok(None);
+        };
         let checkpoint = compare_checkpoint(&state, &self.node.chain())?;
         if let Checkpoint::Matches { slot } = checkpoint {
             self.anchored = Some(self.anchored.map_or(slot, |a| a.max(slot)));
@@ -943,7 +1232,9 @@ impl Follower {
         // After a disagreement the chain in memory has run the block its own way: what
         // agreed ends at the block before it.
         let header = match disagreement {
-            Some(d) => chain.header(d.slot.saturating_sub(1)).unwrap_or_else(|| chain.tip()),
+            Some(d) => chain
+                .header(d.slot.saturating_sub(1))
+                .unwrap_or_else(|| chain.tip()),
             None => chain.tip(),
         };
         Report {
@@ -960,8 +1251,18 @@ impl Follower {
             checked: header.slot.saturating_sub(self.state.from),
             solana: self.anchored,
             // Kept short: a report is a small thing.
-            disagrees: disagreement.map(|d| Disagreement { slot: d.slot, details: d.details.iter().map(|s| s.chars().take(300).collect()).take(8).collect() }),
-            answers: chain.has_lane().then(|| AnswersChecked::of(self.state.answers_from)),
+            disagrees: disagreement.map(|d| Disagreement {
+                slot: d.slot,
+                details: d
+                    .details
+                    .iter()
+                    .map(|s| s.chars().take(300).collect())
+                    .take(8)
+                    .collect(),
+            }),
+            answers: chain
+                .has_lane()
+                .then(|| AnswersChecked::of(self.state.answers_from)),
             software: sync::software(),
             at: now_unix(),
         }
@@ -969,7 +1270,9 @@ impl Follower {
     }
 
     pub async fn send_report(&self, report: &SignedReport) -> Result<()> {
-        let Some(options) = &self.report else { return Ok(()) };
+        let Some(options) = &self.report else {
+            return Ok(());
+        };
         let response = self
             .source
             .http
@@ -982,22 +1285,38 @@ impl Follower {
         // Whoever collects reports answers `{"ok": true}`. A node's own RPC address answers
         // any POST as JSON-RPC, and a plain site with "not found": neither collects them.
         let status = response.status();
-        let said: serde_json::Value = serde_json::from_slice(&note(response).await).unwrap_or_default();
+        let said: serde_json::Value =
+            serde_json::from_slice(&note(response).await).unwrap_or_default();
         if said.get("ok").and_then(|v| v.as_bool()) == Some(true) && status.is_success() {
             return Ok(());
         }
-        if matches!(status, reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED) || said.get("jsonrpc").is_some() || said.is_null() {
+        if matches!(
+            status,
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) || said.get("jsonrpc").is_some()
+            || said.is_null()
+        {
             return Err(anyhow!(NobodyCollects(options.to.clone())));
         }
-        let why = said.get("message").and_then(|v| v.as_str()).map(|m| m.chars().take(200).collect::<String>());
-        bail!("{} answered {status}{}", options.to, why.map_or(String::new(), |w| format!(": {w}")))
+        let why = said
+            .get("message")
+            .and_then(|v| v.as_str())
+            .map(|m| m.chars().take(200).collect::<String>());
+        bail!(
+            "{} answered {status}{}",
+            options.to,
+            why.map_or(String::new(), |w| format!(": {w}"))
+        )
     }
 
     /// Follow until `shutdown` resolves, a block disagrees, or the followed node can no
     /// longer give the next block. Saves a snapshot on the way out. After `Ended::TakeOn` the
     /// data dir can be opened again, but whatever else holds this `node` (a server) has to let
     /// go of it: the chain in its memory may have run a block by the old rules.
-    pub async fn run(mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<Ended> {
+    pub async fn run(
+        mut self,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<Ended> {
         let (files, node) = (self.files.clone(), self.node.clone());
         let ended = tokio::select! {
             ended = self.follow(shutdown) => ended,
@@ -1010,7 +1329,10 @@ impl Follower {
         ended
     }
 
-    async fn follow(&mut self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<Ended> {
+    async fn follow(
+        &mut self,
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> Result<Ended> {
         let stop = self.stop.clone();
         let (stopping, mut stopped) = tokio::sync::watch::channel(false);
         tokio::spawn(async move {
@@ -1104,7 +1426,10 @@ impl Follower {
             }
             let tip = self.node.chain().slot();
             let caught_up = tip >= self.source_tip;
-            if self.solana.is_some() && caught_up && solana_checked.is_none_or(|at| at.elapsed() >= SOLANA_EVERY) {
+            if self.solana.is_some()
+                && caught_up
+                && solana_checked.is_none_or(|at| at.elapsed() >= SOLANA_EVERY)
+            {
                 solana_checked = Some(Instant::now());
                 let before = self.anchored;
                 match self.check_solana().await {
@@ -1112,7 +1437,12 @@ impl Follower {
                         info!("the checkpoint at slot {slot} on Solana matches this node's block")
                     }
                     Ok(Some(Checkpoint::Differs { slot, solana, mine })) => {
-                        let d = Disagreement { slot, details: vec![format!("the checkpoint on Solana says {solana}; this node has {mine}")] };
+                        let d = Disagreement {
+                            slot,
+                            details: vec![format!(
+                                "the checkpoint on Solana says {solana}; this node has {mine}"
+                            )],
+                        };
                         let report = self.report(Some(&d));
                         if let Err(e) = self.send_report(&report).await {
                             warn!("couldn't send the report of it: {e:#}");
@@ -1148,11 +1478,17 @@ impl Follower {
                 let behind = self.source_tip.saturating_sub(tip);
                 info!(
                     "slot {tip}{}: {} blocks re-executed in {:.0?}{}, all as recorded{}",
-                    if behind > 0 { format!(", {behind} behind") } else { String::new() },
+                    if behind > 0 {
+                        format!(", {behind} behind")
+                    } else {
+                        String::new()
+                    },
                     self.applied,
                     started.elapsed(),
                     self.answers_run(),
-                    self.anchored.map_or(String::new(), |slot| format!("; Solana's checkpoint at slot {slot} matched"))
+                    self.anchored.map_or(String::new(), |slot| format!(
+                        "; Solana's checkpoint at slot {slot} matched"
+                    ))
                 );
             }
         };
@@ -1164,7 +1500,12 @@ impl Follower {
                 Ok(Err(e)) => warn!("couldn't save a snapshot on the way out: {e:#}"),
                 Err(e) => warn!("couldn't save a snapshot on the way out: {e}"),
             }
-            info!("stopped at slot {}: {} blocks re-executed since this start{}, all as recorded", self.node.chain().slot(), self.applied, self.answers_run());
+            info!(
+                "stopped at slot {}: {} blocks re-executed since this start{}, all as recorded",
+                self.node.chain().slot(),
+                self.applied,
+                self.answers_run()
+            );
         }
         outcome
     }
@@ -1176,7 +1517,10 @@ impl Follower {
             return String::new();
         }
         let run = chain.answers_run();
-        format!(" with {} answers ({} positions) run again", run.answers, run.positions)
+        format!(
+            " with {} answers ({} positions) run again",
+            run.answers, run.positions
+        )
     }
 }
 
@@ -1187,13 +1531,23 @@ enum NotRun {
 }
 
 /// Re-execute `records` in order, counting them in `done`, until one can't be or `stop`.
-fn run_blocks(node: &Node, records: &[BlockRecord], stop: &AtomicBool, done: &mut usize) -> Result<(), NotRun> {
+fn run_blocks(
+    node: &Node,
+    records: &[BlockRecord],
+    stop: &AtomicBool,
+    done: &mut usize,
+) -> Result<(), NotRun> {
     for record in records {
         if stop.load(Ordering::Relaxed) {
             break;
         }
         node.hold_models(record).map_err(NotRun::Needs)?;
-        node.apply(record).map_err(|m| NotRun::Disagrees(Disagreement { slot: m.slot, details: m.details }))?;
+        node.apply(record).map_err(|m| {
+            NotRun::Disagrees(Disagreement {
+                slot: m.slot,
+                details: m.details,
+            })
+        })?;
         *done += 1;
     }
     Ok(())
@@ -1202,7 +1556,9 @@ fn run_blocks(node: &Node, records: &[BlockRecord], stop: &AtomicBool, done: &mu
 fn read_state(data_dir: &Path) -> Result<Option<FollowerState>> {
     let path = data_dir.join(STATE_FILE);
     match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).with_context(|| format!("reading {}", path.display())),
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .with_context(|| format!("reading {}", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
     }
@@ -1211,7 +1567,8 @@ fn read_state(data_dir: &Path) -> Result<Option<FollowerState>> {
 fn write_state(data_dir: &Path, state: &FollowerState) -> Result<()> {
     let path = data_dir.join(STATE_FILE);
     let tmp = data_dir.join(format!("{STATE_FILE}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(state)?).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::write(&tmp, serde_json::to_vec(state)?)
+        .with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, &path).with_context(|| format!("replacing {}", path.display()))?;
     sync_dir(data_dir)
 }
@@ -1222,10 +1579,26 @@ mod tests {
 
     #[test]
     fn a_genesis_file_can_only_name_files_in_its_two_folders() {
-        for ok in ["programs/978xckFS.so", "models/85exBgCA.nllm", "models/a-b_c.1"] {
+        for ok in [
+            "programs/978xckFS.so",
+            "models/85exBgCA.nllm",
+            "models/a-b_c.1",
+        ] {
             assert!(safe_genesis_path(ok), "{ok}");
         }
-        for bad in ["", "programs/", "programs/..", "programs/../x", "models/a/b", "../models/x", "/etc/passwd", "snapshots/x", "models/a b", "programs\\x", "models/."] {
+        for bad in [
+            "",
+            "programs/",
+            "programs/..",
+            "programs/../x",
+            "models/a/b",
+            "../models/x",
+            "/etc/passwd",
+            "snapshots/x",
+            "models/a b",
+            "programs\\x",
+            "models/.",
+        ] {
             assert!(!safe_genesis_path(bad), "{bad}");
         }
     }
@@ -1257,21 +1630,44 @@ mod tests {
             "Neuron Network: an operator's report\n{\"v\":1,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"solana\":1050,\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
         );
         assert_eq!(signed.signature, "3vC4pHkNnjjdbZe3qMpxeoarG24kkTOwD+XSl8asdLAc40MBoyjEpEECHPBETLlrVmvCWdi72Cf7I/ilPqa9DA==");
-        assert!(signed.message.starts_with("Neuron Network: an operator's report\n{"));
+        assert!(signed
+            .message
+            .starts_with("Neuron Network: an operator's report\n{"));
         assert_eq!(signed.verify().unwrap(), report);
 
         // Another key's signature, or a changed report, doesn't verify.
-        let other = Report { key: Keypair::new_from_array([8; 32]).pubkey().to_string(), ..report.clone() };
-        let forged = SignedReport { message: other.sign(&key).message, signature: signed.signature.clone() };
+        let other = Report {
+            key: Keypair::new_from_array([8; 32]).pubkey().to_string(),
+            ..report.clone()
+        };
+        let forged = SignedReport {
+            message: other.sign(&key).message,
+            signature: signed.signature.clone(),
+        };
         assert!(forged.verify().is_err());
-        let changed = SignedReport { message: signed.message.replace("\"slot\":1200", "\"slot\":1201"), signature: signed.signature.clone() };
+        let changed = SignedReport {
+            message: signed.message.replace("\"slot\":1200", "\"slot\":1201"),
+            signature: signed.signature.clone(),
+        };
         assert!(changed.verify().is_err());
-        let bare = SignedReport { message: signed.message.trim_start_matches(REPORT_HEADING).trim_start().to_string(), signature: signed.signature };
+        let bare = SignedReport {
+            message: signed
+                .message
+                .trim_start_matches(REPORT_HEADING)
+                .trim_start()
+                .to_string(),
+            signature: signed.signature,
+        };
         assert!(bare.verify().is_err());
 
         // On a chain with the model lane: version 2, which says what was done with the answers.
         // llm/operators.test.cjs checks this pair too.
-        let lane = Report { v: 2, solana: None, answers: Some(AnswersChecked::of(Some(1_100))), ..report.clone() };
+        let lane = Report {
+            v: 2,
+            solana: None,
+            answers: Some(AnswersChecked::of(Some(1_100))),
+            ..report.clone()
+        };
         let signed = lane.sign(&key);
         assert_eq!(
             signed.message,
@@ -1279,7 +1675,13 @@ mod tests {
         );
         assert_eq!(signed.signature, "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==");
         assert_eq!(signed.verify().unwrap(), lane);
-        let trusted = Report { answers: Some(AnswersChecked::of(None)), ..lane };
-        assert!(trusted.sign(&key).message.contains("\"answers\":{\"checked\":false},"));
+        let trusted = Report {
+            answers: Some(AnswersChecked::of(None)),
+            ..lane
+        };
+        assert!(trusted
+            .sign(&key)
+            .message
+            .contains("\"answers\":{\"checked\":false},"));
     }
 }

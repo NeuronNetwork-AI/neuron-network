@@ -16,7 +16,10 @@
 
 use crate::kernel::{gemm, Host, Mat};
 use neuron_llm_core::{
-    fixed::{as_i8, as_i8_mut, quantize, rd_i32, rescale, rmsnorm_eps, rmsnorm_in_place, sat32, silu, wr_i32, LOG2E_Q16},
+    fixed::{
+        as_i8, as_i8_mut, quantize, rd_i32, rescale, rmsnorm_eps, rmsnorm_in_place, sat32, silu,
+        wr_i32, LOG2E_Q16,
+    },
     forward::{attend_head, penalize, pick, Head, LayerKv, MAX_REPEAT_WINDOW},
     layout::{Config, Model, Session, SessionLayout, DONE_EOS, DONE_FULL, DONE_LIMIT},
 };
@@ -109,8 +112,16 @@ impl<'a> LayerW<'a> {
         LayerW {
             rms_att: model.bytes(base + ll.rms_att, c.dim * 4),
             rms_ffn: model.bytes(base + ll.rms_ffn, c.dim * 4),
-            q_norm: if c.qk_norm() { model.bytes(base + ll.q_norm, hs * 4) } else { &[] },
-            k_norm: if c.qk_norm() { model.bytes(base + ll.k_norm, hs * 4) } else { &[] },
+            q_norm: if c.qk_norm() {
+                model.bytes(base + ll.q_norm, hs * 4)
+            } else {
+                &[]
+            },
+            k_norm: if c.qk_norm() {
+                model.bytes(base + ll.k_norm, hs * 4)
+            } else {
+                &[]
+            },
             qkv: Mat::from_views(&[mat(ll.wq), mat(ll.wk), mat(ll.wv)]),
             wo: Mat::from_views(&[mat(ll.wo)]),
             w13: Mat::from_views(&[mat(ll.w1), mat(ll.w3)]),
@@ -121,9 +132,14 @@ impl<'a> LayerW<'a> {
 
 /// The classifier's weights: the embedding's blocks as one matrix.
 pub(crate) fn classifier(model: &Model) -> Mat {
-    let blocks: Vec<_> = (0..model.lay.n_emb).map(|b| model.mat(0, model.lay.emb_block(b))).collect();
+    let blocks: Vec<_> = (0..model.lay.n_emb)
+        .map(|b| model.mat(0, model.lay.emb_block(b)))
+        .collect();
     let m = Mat::from_views(&blocks);
-    assert_eq!(m.n, model.cfg.vocab, "the classifier's blocks cover the vocabulary");
+    assert_eq!(
+        m.n, model.cfg.vocab,
+        "the classifier's blocks cover the vocabulary"
+    );
     m
 }
 
@@ -172,7 +188,10 @@ impl<'a> Engine<'a> {
         }
         Ok(Engine {
             model,
-            layers: (0..model.cfg.n_layers).into_par_iter().map(|l| LayerW::new(model, l)).collect(),
+            layers: (0..model.cfg.n_layers)
+                .into_par_iter()
+                .map(|l| LayerW::new(model, l))
+                .collect(),
             classifier: classifier(model),
             opts,
             #[cfg(feature = "gpu")]
@@ -193,7 +212,11 @@ impl<'a> Engine<'a> {
 
     /// [`Engine::new_gpu`] on one card of several: `card` is its index in [`crate::gpu::cards`].
     #[cfg(feature = "gpu")]
-    pub fn new_card(model: &'a Model<'a>, opts: Options, card: usize) -> Result<Engine<'a>, EngineError> {
+    pub fn new_card(
+        model: &'a Model<'a>,
+        opts: Options,
+        card: usize,
+    ) -> Result<Engine<'a>, EngineError> {
         Self::on_cards(model, opts, &[Some(card)])
     }
 
@@ -202,33 +225,65 @@ impl<'a> Engine<'a> {
     /// it worked out to the next, which is `dim` numbers a word. The cards take turns, so a
     /// split model isn't faster than one card that could hold it all.
     #[cfg(feature = "gpu")]
-    pub fn new_split(model: &'a Model<'a>, opts: Options, cards: &[usize]) -> Result<Engine<'a>, EngineError> {
-        Self::on_cards(model, opts, &cards.iter().map(|&c| Some(c)).collect::<Vec<_>>())
+    pub fn new_split(
+        model: &'a Model<'a>,
+        opts: Options,
+        cards: &[usize],
+    ) -> Result<Engine<'a>, EngineError> {
+        Self::on_cards(
+            model,
+            opts,
+            &cards.iter().map(|&c| Some(c)).collect::<Vec<_>>(),
+        )
     }
 
     #[cfg(feature = "gpu")]
-    fn on_cards(model: &'a Model<'a>, opts: Options, cards: &[Option<usize>]) -> Result<Engine<'a>, EngineError> {
+    fn on_cards(
+        model: &'a Model<'a>,
+        opts: Options,
+        cards: &[Option<usize>],
+    ) -> Result<Engine<'a>, EngineError> {
         let c = model.cfg;
         let lay = &model.lay;
         if !has_layers(model) {
             return Err(EngineError::MissingWeights);
         }
         if cards.is_empty() || cards.len() > c.n_layers {
-            return Err(EngineError::Gpu(format!("{} cards for a model of {} layers", cards.len(), c.n_layers)));
+            return Err(EngineError::Gpu(format!(
+                "{} cards for a model of {} layers",
+                cards.len(),
+                c.n_layers
+            )));
         }
         // The classifier's weights, counted in layers.
         let extra = (c.dim * c.vocab).div_ceil(lay.layer_stride.max(1));
         let gpu = crate::gpu::shares(c.n_layers, extra, cards.len())
             .into_iter()
             .zip(cards)
-            .map(|(share, &card)| crate::gpu::Gpu::new(model, opts.max_rows.max(1), card, share).map_err(EngineError::Gpu))
+            .map(|(share, &card)| {
+                crate::gpu::Gpu::new(model, opts.max_rows.max(1), card, share)
+                    .map_err(EngineError::Gpu)
+            })
             .collect::<Result<Vec<_>, _>>()?;
-        let cards = gpu.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(" + ");
-        let threads = rayon::ThreadPoolBuilder::new().num_threads(CARD_THREADS).thread_name(|i| format!("card-{i}")).build().map_err(|e| EngineError::Gpu(e.to_string()))?;
+        let cards = gpu
+            .iter()
+            .map(|g| g.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let threads = rayon::ThreadPoolBuilder::new()
+            .num_threads(CARD_THREADS)
+            .thread_name(|i| format!("card-{i}"))
+            .build()
+            .map_err(|e| EngineError::Gpu(e.to_string()))?;
         Ok(Engine {
             model,
             layers: Vec::new(),
-            classifier: Mat { w: Vec::new(), m: Vec::new(), k: 0, n: 0 },
+            classifier: Mat {
+                w: Vec::new(),
+                m: Vec::new(),
+                k: 0,
+                n: 0,
+            },
             opts,
             gpu,
             cards,
@@ -268,7 +323,12 @@ impl<'a> Engine<'a> {
         if !self.gpu.is_empty() {
             return self.gpu.iter().map(|g| g.weight_bytes()).sum();
         }
-        self.classifier.bytes() + self.layers.iter().map(|l| l.qkv.bytes() + l.wo.bytes() + l.w13.bytes() + l.w2.bytes()).sum::<usize>()
+        self.classifier.bytes()
+            + self
+                .layers
+                .iter()
+                .map(|l| l.qkv.bytes() + l.wo.bytes() + l.w13.bytes() + l.w2.bytes())
+                .sum::<usize>()
     }
 
     /// Runs every session until it stops (end of turn, its token limit, or full). Each is a
@@ -280,7 +340,11 @@ impl<'a> Engine<'a> {
     }
 
     /// [`Engine::run`], calling `on_token(session, token)` for each token as it is written.
-    pub fn run_with(&self, sessions: &mut [&mut [u8]], mut on_token: impl FnMut(usize, u32) + Send) -> Result<Stats, EngineError> {
+    pub fn run_with(
+        &self,
+        sessions: &mut [&mut [u8]],
+        mut on_token: impl FnMut(usize, u32) + Send,
+    ) -> Result<Stats, EngineError> {
         self.run_picks(sessions, |p| {
             if p.written {
                 on_token(p.session, p.token)
@@ -291,7 +355,11 @@ impl<'a> Engine<'a> {
     /// [`Engine::run`], calling `on_pick` for every pick of the classifier, in order for each
     /// session: the tokens written, then the one that ended the turn or found the context full,
     /// if one did. A session that stops at its token limit ends on a token written.
-    pub fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: impl FnMut(Pick) + Send) -> Result<Stats, EngineError> {
+    pub fn run_picks(
+        &self,
+        sessions: &mut [&mut [u8]],
+        on_pick: impl FnMut(Pick) + Send,
+    ) -> Result<Stats, EngineError> {
         self.in_pool(|| self.run_in_pool(sessions, on_pick))
     }
 
@@ -306,7 +374,11 @@ impl<'a> Engine<'a> {
         rayon::scope(|_| f())
     }
 
-    fn run_in_pool(&self, sessions: &mut [&mut [u8]], mut on_pick: impl FnMut(Pick)) -> Result<Stats, EngineError> {
+    fn run_in_pool(
+        &self,
+        sessions: &mut [&mut [u8]],
+        mut on_pick: impl FnMut(Pick),
+    ) -> Result<Stats, EngineError> {
         let cfg = self.model.cfg;
         let mut lays = Vec::with_capacity(sessions.len());
         for (i, buf) in sessions.iter_mut().enumerate() {
@@ -358,7 +430,11 @@ impl<'a> Engine<'a> {
                         ss.set_layer(0);
                     } else {
                         // Only a session's last known token goes to the classifier.
-                        assert_eq!(i + d, j - 1, "a position past the question with tokens after it");
+                        assert_eq!(
+                            i + d,
+                            j - 1,
+                            "a position past the question with tokens after it"
+                        );
                         ss.set_layer(cfg.n_layers);
                         pick_rows.push((s, r.pos, last.to_vec()));
                     }
@@ -416,13 +492,27 @@ impl<'a> Engine<'a> {
             take[s] += more;
             room -= more;
         }
-        let rows = (0..sessions.len()).flat_map(|s| (0..take[s]).map(|d| Row { s, pos: start[s] + d }).collect::<Vec<_>>()).collect();
+        let rows = (0..sessions.len())
+            .flat_map(|s| {
+                (0..take[s])
+                    .map(|d| Row {
+                        s,
+                        pos: start[s] + d,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         (rows, waiting)
     }
 
     /// Every layer for `rows`, writing each position's keys and values into its session's
     /// cache. Returns the residuals after the last layer (`dim` per row).
-    fn layers_for(&self, rows: &[Row], sessions: &mut [&mut [u8]], lays: &[SessionLayout]) -> Vec<i32> {
+    fn layers_for(
+        &self,
+        rows: &[Row],
+        sessions: &mut [&mut [u8]],
+        lays: &[SessionLayout],
+    ) -> Vec<i32> {
         let c = self.model.cfg;
         let n = rows.len();
         let mut x = vec![0i32; n * c.dim];
@@ -437,7 +527,11 @@ impl<'a> Engine<'a> {
         let ms: Vec<usize> = lays.iter().map(|l| l.max_seq).collect();
         let mut work = Work::new(self.model, n);
         for (l, lw) in self.layers.iter().enumerate() {
-            let mut caches: Vec<&mut [u8]> = sessions.iter_mut().zip(lays).map(|(b, lay)| &mut b[lay.kv_block(l)..lay.kv_block(l) + lay.kv_stride]).collect();
+            let mut caches: Vec<&mut [u8]> = sessions
+                .iter_mut()
+                .zip(lays)
+                .map(|(b, lay)| &mut b[lay.kv_block(l)..lay.kv_block(l) + lay.kv_stride])
+                .collect();
             work.layer(lw, &mut x, rows, &mut caches, &ms);
         }
         x
@@ -462,7 +556,12 @@ impl<'a> Engine<'a> {
     /// The final norm and the classifier for each `(session, position, residual)`, all in one
     /// product, then each session's pick, exactly as the Step path's last unit makes it.
     /// Returns how many tokens were written.
-    fn classify(&self, picks: &[(usize, usize, Vec<i32>)], sessions: &mut [&mut [u8]], on_pick: &mut impl FnMut(Pick)) -> usize {
+    fn classify(
+        &self,
+        picks: &[(usize, usize, Vec<i32>)],
+        sessions: &mut [&mut [u8]],
+        on_pick: &mut impl FnMut(Pick),
+    ) -> usize {
         if picks.is_empty() {
             return 0;
         }
@@ -472,14 +571,17 @@ impl<'a> Engine<'a> {
         let n = picks.len();
         let x: Vec<i32> = picks.iter().flat_map(|p| p.2.iter().copied()).collect();
         let mut logits = self.logits(&x, n);
-        let tops: Vec<(usize, i32)> = logits
-            .par_chunks(vocab)
-            .map(top)
-            .collect();
+        let tops: Vec<(usize, i32)> = logits.par_chunks(vocab).map(top).collect();
         let mut written = 0;
         for (i, (s, pos, residual)) in picks.iter().enumerate() {
             let (s, pos) = (*s, *pos);
-            let pick = |token: u32, written: bool| Pick { session: s, pos, token, written, residual };
+            let pick = |token: u32, written: bool| Pick {
+                session: s,
+                pos,
+                token,
+                written,
+                residual,
+            };
             let mut ss = Session::open(c, &mut *sessions[s]).expect("checked");
             debug_assert_eq!(ss.pos(), pos);
             let row = &mut logits[i * vocab..(i + 1) * vocab];
@@ -495,7 +597,16 @@ impl<'a> Engine<'a> {
             let mut recent = [0u32; MAX_REPEAT_WINDOW];
             let nr = recent_tokens(m, ss.repeat(), pos, |i| ss.token(i), &mut recent);
             let mut rng = ss.rng();
-            let next = choose(row, tops[i].0, tops[i].1, &recent[..nr], repeat_q16, temp, min_p, &mut rng);
+            let next = choose(
+                row,
+                tops[i].0,
+                tops[i].1,
+                &recent[..nr],
+                repeat_q16,
+                temp,
+                min_p,
+                &mut rng,
+            );
             ss.set_rng(rng);
             // Where the Step path stands after its last classifier unit.
             ss.set_layer(c.n_layers + c.classifier_units() - 1);
@@ -560,7 +671,14 @@ impl<'a> Work<'a> {
     /// `caches[s]` is session `s`'s key/value cache for this layer, with room for `ms[s]`
     /// positions: the rows' keys and values are written there, and it must hold those of every
     /// position before them.
-    pub(crate) fn layer(&mut self, lw: &LayerW, x: &mut [i32], rows: &[Row], caches: &mut [&mut [u8]], ms: &[usize]) {
+    pub(crate) fn layer(
+        &mut self,
+        lw: &LayerW,
+        x: &mut [i32],
+        rows: &[Row],
+        caches: &mut [&mut [u8]],
+        ms: &[usize],
+    ) {
         let c = self.cfg;
         let (dim, hs, kvd, qd, hid) = (c.dim, c.head_size(), c.kv_dim(), c.q_dim(), c.hidden);
         let n = rows.len();
@@ -568,30 +686,43 @@ impl<'a> Work<'a> {
         // The products cut their rows out of `qa` by length, so each buffer is cut to the round.
         let (xb, amax) = (&mut self.xb[..n * dim], &mut self.amax[..n]);
         let (qa, acc) = (&mut self.qa[..], &mut self.acc[..]);
-        let (q, kv, att, hb) = (&mut self.q[..n * qd], &mut self.kv[..n * 2 * kvd], &mut self.att[..n * qd], &mut self.hb[..n * hid]);
+        let (q, kv, att, hb) = (
+            &mut self.q[..n * qd],
+            &mut self.kv[..n * 2 * kvd],
+            &mut self.att[..n * qd],
+            &mut self.hb[..n * hid],
+        );
         // Attention's inputs: norm, round to 8 bits, then q, k and v in one product.
         norm_round(&c, x, lw.rms_att, xb, qa, amax);
         gemm(qa, n, &lw.qkv, acc);
         let w = lw.qkv.n;
-        (q.par_chunks_mut(qd), kv.par_chunks_mut(2 * kvd), acc[..n * w].par_chunks(w), amax.par_iter(), rows.par_iter()).into_par_iter().for_each(|(q, kv, acc, &a, r)| {
-            let (k, v) = kv.split_at_mut(kvd);
-            for j in 0..qd {
-                q[j] = rescale(acc[j], lw.qkv.m[j], a);
-            }
-            for j in 0..kvd {
-                k[j] = rescale(acc[qd + j], lw.qkv.m[qd + j], a);
-                v[j] = rescale(acc[qd + kvd + j], lw.qkv.m[qd + kvd + j], a);
-            }
-            if c.qk_norm() {
-                for h in 0..c.n_heads {
-                    rmsnorm_in_place(&mut q[h * hs..(h + 1) * hs], lw.q_norm, c.eps());
+        (
+            q.par_chunks_mut(qd),
+            kv.par_chunks_mut(2 * kvd),
+            acc[..n * w].par_chunks(w),
+            amax.par_iter(),
+            rows.par_iter(),
+        )
+            .into_par_iter()
+            .for_each(|(q, kv, acc, &a, r)| {
+                let (k, v) = kv.split_at_mut(kvd);
+                for j in 0..qd {
+                    q[j] = rescale(acc[j], lw.qkv.m[j], a);
                 }
-                for h in 0..c.n_kv_heads {
-                    rmsnorm_in_place(&mut k[h * hs..(h + 1) * hs], lw.k_norm, c.eps());
+                for j in 0..kvd {
+                    k[j] = rescale(acc[qd + j], lw.qkv.m[qd + j], a);
+                    v[j] = rescale(acc[qd + kvd + j], lw.qkv.m[qd + kvd + j], a);
                 }
-            }
-            rotate(&c, self.rope, q, k, r.pos);
-        });
+                if c.qk_norm() {
+                    for h in 0..c.n_heads {
+                        rmsnorm_in_place(&mut q[h * hs..(h + 1) * hs], lw.q_norm, c.eps());
+                    }
+                    for h in 0..c.n_kv_heads {
+                        rmsnorm_in_place(&mut k[h * hs..(h + 1) * hs], lw.k_norm, c.eps());
+                    }
+                }
+                rotate(&c, self.rope, q, k, r.pos);
+            });
         // This layer's keys and values for every position, before any attention reads them.
         let attn2 = (c.attn_mult as i64 * LOG2E_Q16) >> 16;
         let mut tmp = [0i8; neuron_llm_core::layout::MAX_HEAD_SIZE];
@@ -609,7 +740,10 @@ impl<'a> Work<'a> {
                 }
                 wr_i32(cache.ks, base + r.pos, ksum);
                 wr_i32(cache.kam, base + r.pos, sat32((ka as i64 * attn2) >> 16));
-                let va = quantize(&v[kvh * hs..(kvh + 1) * hs], as_i8_mut(&mut cache.vc[(base + r.pos) * hs..(base + r.pos + 1) * hs]));
+                let va = quantize(
+                    &v[kvh * hs..(kvh + 1) * hs],
+                    as_i8_mut(&mut cache.vc[(base + r.pos) * hs..(base + r.pos + 1) * hs]),
+                );
                 wr_i32(cache.va, base + r.pos, va);
             }
         }
@@ -618,7 +752,13 @@ impl<'a> Work<'a> {
             let caches: Vec<&[u8]> = caches.iter().map(|b| &**b).collect();
             let heads = c.n_heads;
             att.par_chunks_mut(hs).enumerate().for_each_init(
-                || (vec![0i32; max_seq], vec![0i32; max_seq], [0i8; neuron_llm_core::layout::MAX_HEAD_SIZE]),
+                || {
+                    (
+                        vec![0i32; max_seq],
+                        vec![0i32; max_seq],
+                        [0i8; neuron_llm_core::layout::MAX_HEAD_SIZE],
+                    )
+                },
                 |(dots, sc, qh), (i, out)| {
                     let (ri, h) = (i / heads, i % heads);
                     let r = rows[ri];
@@ -626,7 +766,8 @@ impl<'a> Work<'a> {
                     let (kt, vc, ks, kam, va) = split(caches[r.s], &c, ms);
                     let base = (h / c.kv_mul()) * ms;
                     let t_len = r.pos + 1;
-                    let aq = quantize(&q[ri * qd + h * hs..ri * qd + (h + 1) * hs], &mut qh[..hs]) as i64;
+                    let aq = quantize(&q[ri * qd + h * hs..ri * qd + (h + 1) * hs], &mut qh[..hs])
+                        as i64;
                     let head = Head {
                         q: &qh[..hs],
                         aq,
@@ -644,22 +785,35 @@ impl<'a> Work<'a> {
             );
         }
         // Output projection and residual.
-        (att.par_chunks(qd), qa.par_chunks_mut(qd), amax.par_iter_mut()).into_par_iter().for_each(|(a, qa, am)| *am = quantize(a, qa));
+        (
+            att.par_chunks(qd),
+            qa.par_chunks_mut(qd),
+            amax.par_iter_mut(),
+        )
+            .into_par_iter()
+            .for_each(|(a, qa, am)| *am = quantize(a, qa));
         gemm(qa, n, &lw.wo, acc);
         add_rescaled(c.dim, x, acc, &lw.wo, amax);
         // Feed-forward (SwiGLU) and residual.
         norm_round(&c, x, lw.rms_ffn, xb, qa, amax);
         gemm(qa, n, &lw.w13, acc);
         let w = lw.w13.n;
-        (hb.par_chunks_mut(hid), acc[..n * w].par_chunks(w), qa.par_chunks_mut(hid), amax.par_iter_mut()).into_par_iter().for_each(|(hb, acc, qa, am)| {
-            let a = *am;
-            for i in 0..hid {
-                let g = rescale(acc[i], lw.w13.m[i], a);
-                let u = rescale(acc[hid + i], lw.w13.m[hid + i], a);
-                hb[i] = sat32((silu(g) as i64 * u as i64) >> 16);
-            }
-            *am = quantize(hb, qa);
-        });
+        (
+            hb.par_chunks_mut(hid),
+            acc[..n * w].par_chunks(w),
+            qa.par_chunks_mut(hid),
+            amax.par_iter_mut(),
+        )
+            .into_par_iter()
+            .for_each(|(hb, acc, qa, am)| {
+                let a = *am;
+                for i in 0..hid {
+                    let g = rescale(acc[i], lw.w13.m[i], a);
+                    let u = rescale(acc[hid + i], lw.w13.m[hid + i], a);
+                    hb[i] = sat32((silu(g) as i64 * u as i64) >> 16);
+                }
+                *am = quantize(hb, qa);
+            });
         gemm(qa, n, &lw.w2, acc);
         add_rescaled(c.dim, x, acc, &lw.w2, amax);
     }
@@ -669,19 +823,32 @@ impl<'a> Work<'a> {
 /// scale into `amax`.
 fn norm_round(c: &Config, x: &[i32], w: &[u8], xb: &mut [i32], qa: &mut [i8], amax: &mut [i32]) {
     let (dim, eps) = (c.dim, c.eps());
-    (x.par_chunks(dim), xb.par_chunks_mut(dim), qa.par_chunks_mut(dim), amax.par_iter_mut()).into_par_iter().for_each(|(x, xb, qa, am)| {
-        rmsnorm_eps(xb, x, w, eps);
-        *am = quantize(xb, qa);
-    });
+    (
+        x.par_chunks(dim),
+        xb.par_chunks_mut(dim),
+        qa.par_chunks_mut(dim),
+        amax.par_iter_mut(),
+    )
+        .into_par_iter()
+        .for_each(|(x, xb, qa, am)| {
+            rmsnorm_eps(xb, x, w, eps);
+            *am = quantize(xb, qa);
+        });
 }
 
 /// `x += rescale(acc)` for each row (a residual add after a product).
 fn add_rescaled(dim: usize, x: &mut [i32], acc: &[i32], w: &Mat, amax: &[i32]) {
-    (x.par_chunks_mut(dim), acc[..amax.len() * w.n].par_chunks(w.n), amax.par_iter()).into_par_iter().for_each(|(x, acc, &a)| {
-        for i in 0..dim {
-            x[i] = sat32(x[i] as i64 + rescale(acc[i], w.m[i], a) as i64);
-        }
-    });
+    (
+        x.par_chunks_mut(dim),
+        acc[..amax.len() * w.n].par_chunks(w.n),
+        amax.par_iter(),
+    )
+        .into_par_iter()
+        .for_each(|(x, acc, &a)| {
+            for i in 0..dim {
+                x[i] = sat32(x[i] as i64 + rescale(acc[i], w.m[i], a) as i64);
+            }
+        });
 }
 
 /// RoPE: pairs of q (every head) and k (the kv heads) turned by the position.
@@ -708,23 +875,36 @@ pub(crate) fn logits(model: &Model, classifier: &Mat, x: &[i32], n: usize) -> Ve
     let (dim, vocab) = (c.dim, c.vocab);
     let rms_final = model.bytes(model.lay.rms_final, dim * 4);
     let (mut xb, mut qa, mut amax) = (vec![0i32; n * dim], vec![0i8; n * dim], vec![0i32; n]);
-    (x.par_chunks(dim), xb.par_chunks_mut(dim), qa.par_chunks_mut(dim), amax.par_iter_mut()).into_par_iter().for_each(|(x, xb, qa, am)| {
-        rmsnorm_eps(xb, x, rms_final, c.eps());
-        *am = quantize(xb, qa);
-    });
+    (
+        x.par_chunks(dim),
+        xb.par_chunks_mut(dim),
+        qa.par_chunks_mut(dim),
+        amax.par_iter_mut(),
+    )
+        .into_par_iter()
+        .for_each(|(x, xb, qa, am)| {
+            rmsnorm_eps(xb, x, rms_final, c.eps());
+            *am = quantize(xb, qa);
+        });
     let mut logits = vec![0i32; n * vocab];
     gemm(&qa, n, classifier, &mut logits);
-    (logits.par_chunks_mut(vocab), amax.par_iter()).into_par_iter().for_each(|(row, &a)| {
-        for (j, v) in row.iter_mut().enumerate() {
-            *v = rescale(*v, classifier.m[j], a);
-        }
-    });
+    (logits.par_chunks_mut(vocab), amax.par_iter())
+        .into_par_iter()
+        .for_each(|(row, &a)| {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = rescale(*v, classifier.m[j], a);
+            }
+        });
     logits
 }
 
 /// A layer's cache with room for `ms` positions, read only: keys (turned), values, key sums, key
 /// scales, value scales. The same split as `Session::layer_kv`.
-fn split<'b>(block: &'b [u8], c: &Config, ms: usize) -> (&'b [u8], &'b [u8], &'b [u8], &'b [u8], &'b [u8]) {
+fn split<'b>(
+    block: &'b [u8],
+    c: &Config,
+    ms: usize,
+) -> (&'b [u8], &'b [u8], &'b [u8], &'b [u8], &'b [u8]) {
     let (hs, slots) = (c.head_size(), c.n_kv_heads * ms);
     let (kt, rest) = block.split_at(slots * hs);
     let (vc, rest) = rest.split_at(slots * hs);
@@ -740,7 +920,13 @@ fn split_mut<'b>(block: &'b mut [u8], c: &Config, ms: usize) -> LayerKv<'b> {
     let (vc, rest) = rest.split_at_mut(slots * hs);
     let (ks, rest) = rest.split_at_mut(slots * 4);
     let (kam, rest) = rest.split_at_mut(slots * 4);
-    LayerKv { kt, vc, ks, kam, va: &mut rest[..slots * 4] }
+    LayerKv {
+        kt,
+        vc,
+        ks,
+        kam,
+        va: &mut rest[..slots * 4],
+    }
 }
 
 /// `x` = the embedding of `tok` (a column of its classifier block), in Q16. The same as
@@ -757,14 +943,23 @@ pub(crate) fn embed(model: &Model, tok: u32, x: &mut [i32]) {
 
 /// The tokens the repetition penalty looks at when the classifier runs on `pos`, with `token(i)`
 /// the text's. The same as `forward`'s `recent_tokens`.
-pub(crate) fn recent_tokens(model: &Model, (repeat_q16, window): (u32, usize), pos: usize, token: impl Fn(usize) -> u32, recent: &mut [u32; MAX_REPEAT_WINDOW]) -> usize {
+pub(crate) fn recent_tokens(
+    model: &Model,
+    (repeat_q16, window): (u32, usize),
+    pos: usize,
+    token: impl Fn(usize) -> u32,
+    recent: &mut [u32; MAX_REPEAT_WINDOW],
+) -> usize {
     let c = model.cfg;
     let mut n = 0;
     if repeat_q16 > 1 << 16 {
         for i in (pos + 1).saturating_sub(window)..=pos {
             let t = token(i);
             let piece = model.piece(t);
-            let mark = !piece.is_empty() && piece.iter().all(|b| b.is_ascii_punctuation() || b.is_ascii_whitespace());
+            let mark = !piece.is_empty()
+                && piece
+                    .iter()
+                    .all(|b| b.is_ascii_punctuation() || b.is_ascii_whitespace());
             if t != c.bos && t != c.eos && !mark {
                 recent[n] = t;
                 n += 1;
@@ -789,7 +984,16 @@ pub(crate) fn top(row: &[i32]) -> (usize, i32) {
 /// The pick from logits `acc` whose top is `best`: the repetition penalty, then `pick`. The
 /// same as `forward`'s `choose`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn choose(acc: &mut [i32], mut best: usize, mut best_v: i32, recent: &[u32], repeat_q16: u32, temp: u32, min_p: u32, rng: &mut u64) -> u32 {
+pub(crate) fn choose(
+    acc: &mut [i32],
+    mut best: usize,
+    mut best_v: i32,
+    recent: &[u32],
+    repeat_q16: u32,
+    temp: u32,
+    min_p: u32,
+    rng: &mut u64,
+) -> u32 {
     if repeat_q16 > 1 << 16 && !recent.is_empty() {
         penalize(acc, recent, repeat_q16);
         (best, best_v) = top(acc);

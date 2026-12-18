@@ -17,22 +17,36 @@ use solana_pubkey::Pubkey;
 
 #[cfg(target_os = "solana")]
 extern "C" {
-    fn sol_infer_matmul_i8(a: *const i8, b: *const i8, out: *mut u8, dims: *const u32, flags: u64) -> u64;
+    fn sol_infer_matmul_i8(
+        a: *const i8,
+        b: *const i8,
+        out: *mut u8,
+        dims: *const u32,
+        flags: u64,
+    ) -> u64;
 }
 
 entrypoint!(process_instruction);
 
 const HEADER: usize = 13;
 
-pub fn process_instruction(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+pub fn process_instruction(
+    _program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    data: &[u8],
+) -> ProgramResult {
     if data.len() < HEADER {
         return Err(ProgramError::InvalidInstructionData);
     }
     let read_u32 = |o: usize| u32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
     let (m, k, n) = (read_u32(1), read_u32(5), read_u32(9));
     let (mu, ku, nu) = (m as usize, k as usize, n as usize);
-    let a_len = mu.checked_mul(ku).ok_or(ProgramError::InvalidInstructionData)?;
-    let b_len = ku.checked_mul(nu).ok_or(ProgramError::InvalidInstructionData)?;
+    let a_len = mu
+        .checked_mul(ku)
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    let b_len = ku
+        .checked_mul(nu)
+        .ok_or(ProgramError::InvalidInstructionData)?;
     if data.len() != HEADER + a_len + b_len {
         return Err(ProgramError::InvalidInstructionData);
     }
@@ -54,7 +68,17 @@ pub fn process_instruction(_program_id: &Pubkey, accounts: &[AccountInfo], data:
         1 => bytecode_matmul(a, b, &mut out[..out_len], mu, ku, nu),
         _ => return Err(ProgramError::InvalidInstructionData),
     }
-    msg!("matmul {}x{}x{} via {}", m, k, n, if data[0] == 0 { "sol_infer" } else { "bytecode" });
+    msg!(
+        "matmul {}x{}x{} via {}",
+        m,
+        k,
+        n,
+        if data[0] == 0 {
+            "sol_infer"
+        } else {
+            "bytecode"
+        }
+    );
     Ok(())
 }
 
@@ -76,7 +100,13 @@ fn syscall_matmul(a: &[u8], b: &[u8], out: &mut [u8], dims: [u32; 3]) -> Program
     // SAFETY: pointers come from live slices whose lengths the syscall re-derives from `dims`
     // and checks against the VM memory map.
     let rc = unsafe {
-        sol_infer_matmul_i8(a.as_ptr() as *const i8, b.as_ptr() as *const i8, out.as_mut_ptr(), dims.as_ptr(), 0)
+        sol_infer_matmul_i8(
+            a.as_ptr() as *const i8,
+            b.as_ptr() as *const i8,
+            out.as_mut_ptr(),
+            dims.as_ptr(),
+            0,
+        )
     };
     if rc == 0 {
         Ok(())

@@ -41,15 +41,34 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.is_ascii() {
         return None;
     }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
 }
 
 pub fn run(a: &Args) {
-    let need = |flag: &str| a.get(flag).unwrap_or_else(|| panic!("replay needs {flag} (llm/replay.cjs gives it everything)"));
+    let need = |flag: &str| {
+        a.get(flag)
+            .unwrap_or_else(|| panic!("replay needs {flag} (llm/replay.cjs gives it everything)"))
+    };
     let blob = read(&PathBuf::from(need("--blob")));
-    let tag: [u8; 32] = unhex(need("--tag")).and_then(|t| t.try_into().ok()).expect("--tag is 64 hex digits");
-    let prompt: Vec<u32> = need("--prompt").split(',').map(|t| t.trim().parse().expect("--prompt is token ids, comma separated")).collect();
-    let sampling = Sampling { temp_q16: a.num("--temp-q16", 0), min_p_q16: a.num("--min-p-q16", 0), seed: a.num("--seed", 0) };
+    let tag: [u8; 32] = unhex(need("--tag"))
+        .and_then(|t| t.try_into().ok())
+        .expect("--tag is 64 hex digits");
+    let prompt: Vec<u32> = need("--prompt")
+        .split(',')
+        .map(|t| {
+            t.trim()
+                .parse()
+                .expect("--prompt is token ids, comma separated")
+        })
+        .collect();
+    let sampling = Sampling {
+        temp_q16: a.num("--temp-q16", 0),
+        min_p_q16: a.num("--min-p-q16", 0),
+        seed: a.num("--seed", 0),
+    };
     let max_seq: usize = need("--max-seq").parse().expect("--max-seq");
     let units = a.get("--units").map(|u| u.parse().expect("--units"));
     let r = replay(&blob, &tag, max_seq, &prompt, sampling, units).unwrap_or_else(|e| {
@@ -87,7 +106,10 @@ mod tests {
 
     #[test]
     fn unhex_reads_what_hex_writes_and_refuses_the_rest() {
-        assert_eq!(unhex(&hex(&[0, 1, 0xab, 0xff])), Some(vec![0, 1, 0xab, 0xff]));
+        assert_eq!(
+            unhex(&hex(&[0, 1, 0xab, 0xff])),
+            Some(vec![0, 1, 0xab, 0xff])
+        );
         assert_eq!(unhex("abc"), None);
         assert_eq!(unhex("zz"), None);
         assert_eq!(unhex("é0"), None);

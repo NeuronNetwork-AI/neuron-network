@@ -98,7 +98,11 @@ fn scale_columns(w: &mut [f32], n_in: usize, factor: &[f32]) {
 fn exponents(seen: &[f32], weight: &[f32], gain: &[f32], alpha: f64) -> Vec<i8> {
     // A dimension that never moved, or that nothing reads, has no size to go by.
     let log2 = |v: f32| (v as f64).max(1e-12).log2();
-    let e: Vec<f64> = seen.iter().zip(weight).map(|(&a, &w)| alpha * log2(a) - (1.0 - alpha) * log2(w)).collect();
+    let e: Vec<f64> = seen
+        .iter()
+        .zip(weight)
+        .map(|(&a, &w)| alpha * log2(a) - (1.0 - alpha) * log2(w))
+        .collect();
     let mut sorted = e.clone();
     sorted.sort_by(f64::total_cmp);
     let median = sorted[sorted.len() / 2];
@@ -106,8 +110,14 @@ fn exponents(seen: &[f32], weight: &[f32], gain: &[f32], alpha: f64) -> Vec<i8> 
         .zip(gain)
         .map(|(v, &g)| {
             // The furthest down this gain can go and keep MIN_GAIN_UNITS of its fraction.
-            let room = ((g.abs() as f64) * 65536.0 / MIN_GAIN_UNITS).max(1e-12).log2().floor().max(0.0);
-            (v - median).round().clamp(-(MAX_EXP as f64), (MAX_EXP as f64).min(room)) as i8
+            let room = ((g.abs() as f64) * 65536.0 / MIN_GAIN_UNITS)
+                .max(1e-12)
+                .log2()
+                .floor()
+                .max(0.0);
+            (v - median)
+                .round()
+                .clamp(-(MAX_EXP as f64), (MAX_EXP as f64).min(room)) as i8
         })
         .collect()
 }
@@ -125,29 +135,57 @@ impl Balance {
             column_max(&mut w, &ck.wq[l * d * q..(l + 1) * d * q], d);
             column_max(&mut w, &ck.wk[l * d * kv..(l + 1) * d * kv], d);
             column_max(&mut w, &ck.wv[l * d * kv..(l + 1) * d * kv], d);
-            exps.extend(exponents(&seen[l * 2 * d..(l * 2 + 1) * d], &w, &ck.rms_att[l * d..(l + 1) * d], alpha));
+            exps.extend(exponents(
+                &seen[l * 2 * d..(l * 2 + 1) * d],
+                &w,
+                &ck.rms_att[l * d..(l + 1) * d],
+                alpha,
+            ));
             let mut w = std::vec![0.0f32; d];
             column_max(&mut w, &ck.w1[l * d * h..(l + 1) * d * h], d);
             column_max(&mut w, &ck.w3[l * d * h..(l + 1) * d * h], d);
-            exps.extend(exponents(&seen[(l * 2 + 1) * d..(l * 2 + 2) * d], &w, &ck.rms_ffn[l * d..(l + 1) * d], alpha));
+            exps.extend(exponents(
+                &seen[(l * 2 + 1) * d..(l * 2 + 2) * d],
+                &w,
+                &ck.rms_ffn[l * d..(l + 1) * d],
+                alpha,
+            ));
         }
-        Balance { n_layers: n, dim: d, exps }
+        Balance {
+            n_layers: n,
+            dim: d,
+            exps,
+        }
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Balance, String> {
-        let word = |i: usize| bytes.get(i * 4..i * 4 + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let word = |i: usize| {
+            bytes
+                .get(i * 4..i * 4 + 4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        };
         if bytes.get(0..4) != Some(&MAGIC[..]) || word(1) != Some(VERSION) {
             return Err("not a balance file of this version".into());
         }
         let (n_layers, dim) = (word(2).unwrap_or(0) as usize, word(3).unwrap_or(0) as usize);
-        let exps: Vec<i8> = bytes[HEADER.min(bytes.len())..].iter().map(|&b| b as i8).collect();
+        let exps: Vec<i8> = bytes[HEADER.min(bytes.len())..]
+            .iter()
+            .map(|&b| b as i8)
+            .collect();
         if n_layers == 0 || dim == 0 || n_layers.checked_mul(2 * dim) != Some(exps.len()) {
-            return Err(std::format!("a balance file for {n_layers} layers of {dim} holds {} exponents", exps.len()));
+            return Err(std::format!(
+                "a balance file for {n_layers} layers of {dim} holds {} exponents",
+                exps.len()
+            ));
         }
         if let Some(e) = exps.iter().find(|e| e.abs() > MAX_EXP) {
             return Err(std::format!("exponent {e} is outside ±{MAX_EXP}"));
         }
-        Ok(Balance { n_layers, dim, exps })
+        Ok(Balance {
+            n_layers,
+            dim,
+            exps,
+        })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -166,14 +204,22 @@ impl Balance {
         let s = ck.shape;
         let (n, d, h, kv, q) = (s.n_layers, s.dim, s.hidden, s.kv_dim(), s.q_dim());
         if (self.n_layers, self.dim) != (n, d) {
-            return Err(std::format!("the balance is for {} layers of {}, the model has {n} of {d}", self.n_layers, self.dim));
+            return Err(std::format!(
+                "the balance is for {} layers of {}, the model has {n} of {d}",
+                self.n_layers,
+                self.dim
+            ));
         }
         let pow2 = |e: i8| 2.0f32.powi(e as i32);
         for l in 0..n {
             for site in 0..2 {
                 let e = &self.exps[(l * 2 + site) * d..(l * 2 + site + 1) * d];
                 let up: Vec<f32> = e.iter().map(|&e| pow2(e)).collect();
-                let gains = if site == 0 { &mut ck.rms_att } else { &mut ck.rms_ffn };
+                let gains = if site == 0 {
+                    &mut ck.rms_att
+                } else {
+                    &mut ck.rms_ffn
+                };
                 for (g, &e) in gains[l * d..(l + 1) * d].iter_mut().zip(e) {
                     *g *= pow2(-e);
                 }
@@ -212,17 +258,34 @@ mod tests {
     /// A small model with made-up weights. `hot` dimensions get a gain 40 times the others' at
     /// both of every layer's norms, the way a big model's few loud dimensions look.
     fn model(hot: &[usize]) -> Checkpoint {
-        let shape = Shape { dim: 32, hidden: 64, n_layers: 3, n_heads: 4, n_kv_heads: 2, vocab: 64, seq_len: 32, head_dim: 0 };
+        let shape = Shape {
+            dim: 32,
+            hidden: 64,
+            n_layers: 3,
+            n_heads: 4,
+            n_kv_heads: 2,
+            vocab: 64,
+            seq_len: 32,
+            head_dim: 0,
+        };
         let mut x: u64 = 11;
         let mut rnd = |n: usize, size: f32| -> Vec<f32> {
             (0..n)
                 .map(|_| {
-                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    x = x
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
                     ((x >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 2.0 * size
                 })
                 .collect()
         };
-        let (d, h, l, v, kv) = (shape.dim, shape.hidden, shape.n_layers, shape.vocab, shape.kv_dim());
+        let (d, h, l, v, kv) = (
+            shape.dim,
+            shape.hidden,
+            shape.n_layers,
+            shape.vocab,
+            shape.kv_dim(),
+        );
         let gains = |rnd: &mut dyn FnMut(usize, f32) -> Vec<f32>| -> Vec<f32> {
             let mut g: Vec<f32> = rnd(l * d, 0.2).iter().map(|v| 1.0 + v).collect();
             for layer in 0..l {
@@ -257,7 +320,19 @@ mod tests {
     }
 
     fn texts() -> Vec<Vec<u32>> {
-        (0..4u32).map(|t| (0..24u32).map(|i| if i == 0 { 1 } else { (i * 7 + t * 13 + i * i) % 64 }).collect()).collect()
+        (0..4u32)
+            .map(|t| {
+                (0..24u32)
+                    .map(|i| {
+                        if i == 0 {
+                            1
+                        } else {
+                            (i * 7 + t * 13 + i * i) % 64
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     fn measured(ck: &Checkpoint) -> Balance {
@@ -271,7 +346,11 @@ mod tests {
     fn logit_bits(ck: &Checkpoint) -> Vec<u32> {
         let mut m = FloatModel::new(ck);
         let text = &texts()[3];
-        text.iter().enumerate().flat_map(|(pos, &t)| m.forward(t as u32, pos)).map(f32::to_bits).collect()
+        text.iter()
+            .enumerate()
+            .flat_map(|(pos, &t)| m.forward(t as u32, pos))
+            .map(f32::to_bits)
+            .collect()
     }
 
     struct Letters;
@@ -302,10 +381,17 @@ mod tests {
         let d = ck.shape.dim;
         for site in b.exps.chunks(d) {
             for &i in &hot {
-                assert!(site[i] >= 3, "a dimension 40 times the rest is divided by at least 8, got 2^{}", site[i]);
+                assert!(
+                    site[i] >= 3,
+                    "a dimension 40 times the rest is divided by at least 8, got 2^{}",
+                    site[i]
+                );
             }
             let untouched = site.iter().filter(|&&e| e == 0).count();
-            assert!(untouched >= d / 3, "the median dimension and those near it keep their scale ({untouched} of {d})");
+            assert!(
+                untouched >= d / 3,
+                "the median dimension and those near it keep their scale ({untouched} of {d})"
+            );
         }
     }
 
@@ -334,7 +420,10 @@ mod tests {
         assert_eq!(bytes.len(), HEADER + ck.shape.n_layers * 2 * ck.shape.dim);
         assert_eq!(Balance::parse(&bytes).unwrap(), b);
 
-        assert!(Balance::parse(&bytes[..bytes.len() - 1]).is_err(), "an exponent short");
+        assert!(
+            Balance::parse(&bytes[..bytes.len() - 1]).is_err(),
+            "an exponent short"
+        );
         assert!(Balance::parse(&bytes[..HEADER]).is_err(), "no exponents");
         assert!(Balance::parse(b"NBAL").is_err());
         let mut other = bytes.clone();
@@ -345,10 +434,17 @@ mod tests {
         assert!(Balance::parse(&other).is_err(), "another version");
         let mut other = bytes.clone();
         other[HEADER] = (MAX_EXP + 1) as u8;
-        assert!(Balance::parse(&other).is_err(), "an exponent past the limit");
+        assert!(
+            Balance::parse(&other).is_err(),
+            "an exponent past the limit"
+        );
 
         // Made for another shape: nothing is changed.
-        let wrong = Balance { n_layers: b.n_layers, dim: b.dim + 1, exps: std::vec![0; b.n_layers * 2 * (b.dim + 1)] };
+        let wrong = Balance {
+            n_layers: b.n_layers,
+            dim: b.dim + 1,
+            exps: std::vec![0; b.n_layers * 2 * (b.dim + 1)],
+        };
         let before = logit_bits(&ck);
         assert!(wrong.apply(&mut ck).is_err());
         assert_eq!(logit_bits(&ck), before);
@@ -359,7 +455,10 @@ mod tests {
         let mut ck = model(&[3, 17, 30]);
         let gap = |ck: &Checkpoint| -> f64 {
             let blob = convert(ck, &Letters);
-            texts().iter().map(|t| (int_bits(&blob, t, &mut Reference) - float_bits(ck, t)).abs()).sum::<f64>()
+            texts()
+                .iter()
+                .map(|t| (int_bits(&blob, t, &mut Reference) - float_bits(ck, t)).abs())
+                .sum::<f64>()
         };
         let before = gap(&ck);
         measured(&ck).apply(&mut ck).unwrap();

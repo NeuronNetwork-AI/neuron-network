@@ -1,7 +1,9 @@
 use anchor_lang::prelude::*;
 use solana_sha256_hasher::hashv;
 
-use crate::constants::{ACCOUNT_DOMAIN, DEPOSIT_DOMAIN, MAX_PROOF_LEN, NODE_PREFIX, WITHDRAWAL_DOMAIN};
+use crate::constants::{
+    ACCOUNT_DOMAIN, DEPOSIT_DOMAIN, MAX_PROOF_LEN, NODE_PREFIX, WITHDRAWAL_DOMAIN,
+};
 
 // ======================= Solana side =======================
 
@@ -166,7 +168,13 @@ pub fn withdrawal_hash(chain_id: u64, w: &Withdrawal) -> [u8; 32] {
 
 /// One account's leaf in the rollup's state root. Mirrors `account_hash` in
 /// rollup/sequencer/src/state_root.rs byte for byte.
-pub fn account_leaf(pubkey: &Pubkey, lamports: u64, owner: &Pubkey, executable: bool, data: &[u8]) -> [u8; 32] {
+pub fn account_leaf(
+    pubkey: &Pubkey,
+    lamports: u64,
+    owner: &Pubkey,
+    executable: bool,
+    data: &[u8],
+) -> [u8; 32] {
     hashv(&[
         ACCOUNT_DOMAIN,
         pubkey.as_ref(),
@@ -186,7 +194,13 @@ pub fn hash_node(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
 /// Check that `leaf` sits at `index` in a tree of `leaf_count` leaves with `root`.
 /// The tree is the rollup's state root: sha256, 0x01-prefixed nodes, an odd last
 /// node promoted unchanged, so every leaf has exactly one valid proof.
-pub fn verify_proof(leaf: &[u8; 32], index: u32, leaf_count: u32, proof: &[[u8; 32]], root: &[u8; 32]) -> bool {
+pub fn verify_proof(
+    leaf: &[u8; 32],
+    index: u32,
+    leaf_count: u32,
+    proof: &[[u8; 32]],
+    root: &[u8; 32],
+) -> bool {
     if leaf_count == 0 || index >= leaf_count || proof.len() > MAX_PROOF_LEN {
         return false;
     }
@@ -196,11 +210,15 @@ pub fn verify_proof(leaf: &[u8; 32], index: u32, leaf_count: u32, proof: &[[u8; 
     let mut used = 0usize;
     while count > 1 {
         if index % 2 == 1 {
-            let Some(sibling) = proof.get(used) else { return false };
+            let Some(sibling) = proof.get(used) else {
+                return false;
+            };
             node = hash_node(sibling, &node);
             used += 1;
         } else if index + 1 < count {
-            let Some(sibling) = proof.get(used) else { return false };
+            let Some(sibling) = proof.get(used) else {
+                return false;
+            };
             node = hash_node(&node, sibling);
             used += 1;
         }
@@ -227,7 +245,13 @@ mod tests {
                 .last()
                 .unwrap()
                 .chunks(2)
-                .map(|p| if p.len() == 2 { hash_node(&p[0], &p[1]) } else { p[0] })
+                .map(|p| {
+                    if p.len() == 2 {
+                        hash_node(&p[0], &p[1])
+                    } else {
+                        p[0]
+                    }
+                })
                 .collect();
             out.push(next);
         }
@@ -254,7 +278,10 @@ mod tests {
             let root = lv.last().unwrap()[0];
             for i in 0..n {
                 let p = proof(&lv, i as usize);
-                assert!(verify_proof(&leaves[i as usize], i, n, &p, &root), "n={n} i={i}");
+                assert!(
+                    verify_proof(&leaves[i as usize], i, n, &p, &root),
+                    "n={n} i={i}"
+                );
             }
         }
     }
@@ -270,13 +297,22 @@ mod tests {
         assert!(!verify_proof(&leaves[3], 2, 7, &p, &root), "wrong index");
         // The count shapes the path only at the right edge: the promoted last leaf.
         let last = proof(&lv, 6);
-        assert!(verify_proof(&leaves[6], 6, 7, &last, &root), "promoted leaf");
+        assert!(
+            verify_proof(&leaves[6], 6, 7, &last, &root),
+            "promoted leaf"
+        );
         assert!(!verify_proof(&leaves[6], 6, 8, &last, &root), "wrong count");
-        assert!(!verify_proof(&leaves[3], 3, 7, &p[..p.len() - 1], &root), "short proof");
+        assert!(
+            !verify_proof(&leaves[3], 3, 7, &p[..p.len() - 1], &root),
+            "short proof"
+        );
         let mut extra = p.clone();
         extra.push([0; 32]);
         assert!(!verify_proof(&leaves[3], 3, 7, &extra, &root), "long proof");
-        assert!(!verify_proof(&leaves[3], 7, 7, &p, &root), "index past the end");
+        assert!(
+            !verify_proof(&leaves[3], 7, 7, &p, &root),
+            "index past the end"
+        );
         assert!(!verify_proof(&leaves[0], 0, 0, &[], &root), "empty tree");
     }
 
@@ -300,7 +336,11 @@ mod tests {
 
     #[test]
     fn hashes_depend_on_every_field() {
-        let (a, b, c) = (Pubkey::new_from_array([1; 32]), Pubkey::new_from_array([2; 32]), Pubkey::new_from_array([3; 32]));
+        let (a, b, c) = (
+            Pubkey::new_from_array([1; 32]),
+            Pubkey::new_from_array([2; 32]),
+            Pubkey::new_from_array([3; 32]),
+        );
         let base = next_deposit_chain(&[0; 32], 0, &a, &b, &c, 5, 6);
         assert_ne!(base, next_deposit_chain(&[1; 32], 0, &a, &b, &c, 5, 6));
         assert_ne!(base, next_deposit_chain(&[0; 32], 1, &a, &b, &c, 5, 6));
@@ -309,7 +349,15 @@ mod tests {
         assert_ne!(base, next_deposit_chain(&[0; 32], 0, &a, &b, &c, 4, 6));
         assert_ne!(base, next_deposit_chain(&[0; 32], 0, &a, &b, &c, 5, 9));
 
-        let w = Withdrawal { index: 1, sender: a, recipient: b, mint: c, amount: 10, slot: 99, bump: 255 };
+        let w = Withdrawal {
+            index: 1,
+            sender: a,
+            recipient: b,
+            mint: c,
+            amount: 10,
+            slot: 99,
+            bump: 255,
+        };
         let h = withdrawal_hash(7, &w);
         assert_ne!(h, withdrawal_hash(8, &w));
         assert_ne!(h, withdrawal_hash(7, &Withdrawal { index: 2, ..w }));
@@ -318,7 +366,11 @@ mod tests {
         assert_ne!(h, withdrawal_hash(7, &Withdrawal { mint: a, ..w }));
         assert_ne!(h, withdrawal_hash(7, &Withdrawal { amount: 11, ..w }));
         assert_ne!(h, withdrawal_hash(7, &Withdrawal { slot: 100, ..w }));
-        assert_eq!(h, withdrawal_hash(7, &Withdrawal { bump: 1, ..w }), "the bump is not part of its identity");
+        assert_eq!(
+            h,
+            withdrawal_hash(7, &Withdrawal { bump: 1, ..w }),
+            "the bump is not part of its identity"
+        );
     }
 
     #[test]
@@ -396,7 +448,15 @@ mod tests {
 
         // A withdrawal record is exactly what Solana rebuilds to hash it.
         let mut bytes = Vec::new();
-        let w = Withdrawal { index: 1, sender: Pubkey::default(), recipient: Pubkey::default(), mint: Pubkey::default(), amount: 2, slot: 3, bump: 4 };
+        let w = Withdrawal {
+            index: 1,
+            sender: Pubkey::default(),
+            recipient: Pubkey::default(),
+            mint: Pubkey::default(),
+            amount: 2,
+            slot: 3,
+            bump: 4,
+        };
         w.try_serialize(&mut bytes).unwrap();
         assert_eq!(bytes.len(), 8 + Withdrawal::INIT_SPACE);
         assert_eq!(bytes.len(), 129);

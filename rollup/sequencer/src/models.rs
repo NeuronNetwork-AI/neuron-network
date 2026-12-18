@@ -7,12 +7,12 @@
 //! `[header 96 bytes][part table][first part]`, each later part `[header 48 bytes][bytes]`.
 
 use {
+    crate::rollup::rent_exempt_minimum,
     neuron_llm_core::{
         host::convert::{genesis_part_lens, genesis_part_lens_big, MAX_BIG_ACCOUNT},
         layout::{Config, Model, MAX_PARTS},
     },
     sha2::{Digest, Sha256},
-    crate::rollup::rent_exempt_minimum,
     solana_account::{AccountSharedData, WritableAccount},
     solana_pubkey::Pubkey,
 };
@@ -53,7 +53,13 @@ pub fn part_lens(blob: &[u8], big_models: bool) -> Result<Vec<usize>, String> {
 /// heads of their own size, a norm for each head's query and key, another norm epsilon, a
 /// vocabulary past 65,535 tokens or a classifier in pieces.
 pub fn needs_wide_models(blob: &[u8]) -> bool {
-    Config::read(blob).is_ok_and(|c| c.head_dim != 0 || c.features != 0 || c.eps_q32 != 0 || c.emb_blocks_per_unit != 0 || c.vocab > u16::MAX as usize)
+    Config::read(blob).is_ok_and(|c| {
+        c.head_dim != 0
+            || c.features != 0
+            || c.eps_q32 != 0
+            || c.emb_blocks_per_unit != 0
+            || c.vocab > u16::MAX as usize
+    })
 }
 
 /// A finalized model's fingerprint: the SHA-256 of the blob in one part; in several,
@@ -75,10 +81,21 @@ pub fn fingerprint(blob: &[u8], n_parts: usize) -> [u8; 32] {
 /// The accounts of `blob` as a finalized model at `model`, owned by `program`, cut into parts
 /// of `lens` bytes. Checked as FinalizeModel and SealModel check an upload: the blob parses, its
 /// length is exact, its vocabulary is well formed and no region crosses a part.
-pub fn model_accounts(program: &Pubkey, model: &Pubkey, authority: &Pubkey, blob: &[u8], lens: &[usize], big_models: bool) -> Result<Vec<(Pubkey, AccountSharedData)>, String> {
+pub fn model_accounts(
+    program: &Pubkey,
+    model: &Pubkey,
+    authority: &Pubkey,
+    blob: &[u8],
+    lens: &[usize],
+    big_models: bool,
+) -> Result<Vec<(Pubkey, AccountSharedData)>, String> {
     let n = lens.len();
     if n == 0 || n > MAX_PARTS || lens.iter().sum::<usize>() != blob.len() {
-        return Err(format!("{n} parts of {} bytes in all for a {}-byte blob", lens.iter().sum::<usize>(), blob.len()));
+        return Err(format!(
+            "{n} parts of {} bytes in all for a {}-byte blob",
+            lens.iter().sum::<usize>(),
+            blob.len()
+        ));
     }
     let mut slices = Vec::with_capacity(n);
     let mut at = 0;
@@ -88,18 +105,32 @@ pub fn model_accounts(program: &Pubkey, model: &Pubkey, authority: &Pubkey, blob
     }
     let m = Model::parse_final_parts(&slices).map_err(|e| format!("not a model: {e:?}"))?;
     if m.total_len() != blob.len() || m.len() != blob.len() {
-        return Err(format!("the blob is {} bytes, its layout says {}", blob.len(), m.len()));
+        return Err(format!(
+            "the blob is {} bytes, its layout says {}",
+            blob.len(),
+            m.len()
+        ));
     }
-    m.check_vocab(0, m.cfg.vocab + 1).map_err(|e| format!("vocabulary: {e:?}"))?;
-    m.check_regions().map_err(|e| format!("a region crosses a part: {e:?}"))?;
+    m.check_vocab(0, m.cfg.vocab + 1)
+        .map_err(|e| format!("vocabulary: {e:?}"))?;
+    m.check_regions()
+        .map_err(|e| format!("a region crosses a part: {e:?}"))?;
 
     // The model's own account is always one a program can be handed.
     let account = |data: Vec<u8>, is_part: bool| -> Result<AccountSharedData, String> {
-        let max = if is_part && big_models { MAX_BIG_MODEL_ACCOUNT } else { MAX_ACCOUNT };
+        let max = if is_part && big_models {
+            MAX_BIG_MODEL_ACCOUNT
+        } else {
+            MAX_ACCOUNT
+        };
         if data.len() > max {
             return Err(format!("an account of {} bytes; at most {max}", data.len()));
         }
-        let mut a = AccountSharedData::new_with_data(rent_exempt_minimum(data.len()), vec![0; data.len()], program);
+        let mut a = AccountSharedData::new_with_data(
+            rent_exempt_minimum(data.len()),
+            vec![0; data.len()],
+            program,
+        );
         a.data_as_mut_slice().copy_from_slice(&data);
         Ok(a)
     };

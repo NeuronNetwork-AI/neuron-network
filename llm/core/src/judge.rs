@@ -26,7 +26,18 @@ pub const PAYEE_NEW: u16 = 268;
 /// Categories, in this order, start here.
 pub const FIRST_CATEGORY: u16 = 269;
 pub const CATEGORIES: [&str; 12] = [
-    "travel", "food", "groceries", "shopping", "bills", "software", "transport", "health", "home", "education", "gifts", "events",
+    "travel",
+    "food",
+    "groceries",
+    "shopping",
+    "bills",
+    "software",
+    "transport",
+    "health",
+    "home",
+    "education",
+    "gifts",
+    "events",
 ];
 pub const LAST_SPECIAL: u16 = FIRST_CATEGORY + CATEGORIES.len() as u16 - 1;
 /// The judge model's context. A prompt plus its verdict and BOS must fit.
@@ -41,7 +52,10 @@ pub fn normalize(text: &str) -> std::string::String {
     const ALLOWED: &str = "abcdefghijklmnopqrstuvwxyz0123456789 .,:;'!?$%&/#()+-";
     const MAX_CHARS: usize = 140;
     let lower = text.to_lowercase().replace('\u{2019}', "'");
-    let kept: String = lower.chars().map(|c| if ALLOWED.contains(c) { c } else { ' ' }).collect();
+    let kept: String = lower
+        .chars()
+        .map(|c| if ALLOWED.contains(c) { c } else { ' ' })
+        .collect();
     let mut t = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.len() > MAX_CHARS {
         let cut = &t[..MAX_CHARS];
@@ -109,7 +123,14 @@ pub enum PromptError {
 }
 
 /// Builds the prompt into `out` and returns its length.
-pub fn prompt(amount: u16, payee_known: bool, category: u8, words: &[u16], vocab: usize, out: &mut [u16]) -> Result<usize, PromptError> {
+pub fn prompt(
+    amount: u16,
+    payee_known: bool,
+    category: u8,
+    words: &[u16],
+    vocab: usize,
+    out: &mut [u16],
+) -> Result<usize, PromptError> {
     if category as usize >= CATEGORIES.len() {
         return Err(PromptError::BadCategory);
     }
@@ -120,7 +141,10 @@ pub fn prompt(amount: u16, payee_known: bool, category: u8, words: &[u16], vocab
     if out.len() < n {
         return Err(PromptError::NoRoom);
     }
-    if words.iter().any(|&w| w < 3 || (FIRST_SPECIAL..=LAST_SPECIAL).contains(&w) || w as usize >= vocab) {
+    if words
+        .iter()
+        .any(|&w| w < 3 || (FIRST_SPECIAL..=LAST_SPECIAL).contains(&w) || w as usize >= vocab)
+    {
         return Err(PromptError::BadWord);
     }
     out[0] = BOS;
@@ -151,12 +175,39 @@ mod tests {
     fn assistant_words_cannot_spell_facts_or_verdicts() {
         let mut out = [0u16; MAX_PROMPT];
         let n = prompt(AMOUNT_UP_TO_2X, true, 2, &[300, 301], 1024, &mut out).unwrap();
-        assert_eq!(&out[..n], &[BOS, AMOUNT_UP_TO_2X, PAYEE_KNOWN, FIRST_CATEGORY + 2, 300, 301, END]);
+        assert_eq!(
+            &out[..n],
+            &[
+                BOS,
+                AMOUNT_UP_TO_2X,
+                PAYEE_KNOWN,
+                FIRST_CATEGORY + 2,
+                300,
+                301,
+                END
+            ]
+        );
         for bad in [0, 1, 2, APPROVE, END, PAYEE_KNOWN, LAST_SPECIAL, 1024] {
-            assert_eq!(prompt(AMOUNT_UP_TO_2X, true, 0, &[300, bad], 1024, &mut out), Err(PromptError::BadWord));
+            assert_eq!(
+                prompt(AMOUNT_UP_TO_2X, true, 0, &[300, bad], 1024, &mut out),
+                Err(PromptError::BadWord)
+            );
         }
-        assert_eq!(prompt(AMOUNT_UP_TO_2X, true, 12, &[300], 1024, &mut out), Err(PromptError::BadCategory));
-        assert_eq!(prompt(AMOUNT_UP_TO_2X, true, 0, &[300; MAX_PROMPT - 4], 1024, &mut out), Err(PromptError::TooLong));
+        assert_eq!(
+            prompt(AMOUNT_UP_TO_2X, true, 12, &[300], 1024, &mut out),
+            Err(PromptError::BadCategory)
+        );
+        assert_eq!(
+            prompt(
+                AMOUNT_UP_TO_2X,
+                true,
+                0,
+                &[300; MAX_PROMPT - 4],
+                1024,
+                &mut out
+            ),
+            Err(PromptError::TooLong)
+        );
         // Byte pieces (3..=258) are ordinary words.
         assert!(prompt(AMOUNT_UP_TO_2X, false, 0, &[3, 258], 1024, &mut out).is_ok());
     }

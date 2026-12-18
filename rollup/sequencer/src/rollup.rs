@@ -30,10 +30,13 @@ use {
         loaded_programs::{ProgramRuntimeEnvironment, ProgramRuntimeEnvironments},
         program_cache_entry::ProgramCacheEntry,
     },
-    solana_sbpf::program::BuiltinFunctionDefinition,
     solana_pubkey::Pubkey,
     solana_rent::Rent,
-    solana_sdk_ids::{bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable, compute_budget, system_program, sysvar},
+    solana_sbpf::program::BuiltinFunctionDefinition,
+    solana_sdk_ids::{
+        bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable, compute_budget, system_program,
+        sysvar,
+    },
     solana_signature::Signature,
     solana_svm::{
         account_loader::{CheckedTransactionDetails, TransactionCheckResult},
@@ -147,13 +150,19 @@ pub struct Rejection {
 
 impl Rejection {
     fn with(error: TransactionError, detail: impl Into<String>) -> Self {
-        Rejection { error, detail: Some(detail.into()) }
+        Rejection {
+            error,
+            detail: Some(detail.into()),
+        }
     }
 }
 
 impl From<TransactionError> for Rejection {
     fn from(error: TransactionError) -> Self {
-        Rejection { error, detail: None }
+        Rejection {
+            error,
+            detail: None,
+        }
     }
 }
 
@@ -192,7 +201,12 @@ impl Sanitized {
         CheckedTransaction {
             signature: *self.tx.signature(),
             compute_unit_limit: self.limits.compute_unit_limit as u64,
-            fee: fee_details(&self.tx, self.limits.get_prioritization_fee(), self.attestations).total_fee(),
+            fee: fee_details(
+                &self.tx,
+                self.limits.get_prioritization_fee(),
+                self.attestations,
+            )
+            .total_fee(),
         }
     }
 }
@@ -208,7 +222,11 @@ static FEATURE_SET: LazyLock<FeatureSet> = LazyLock::new(crate::features::chain_
 /// genesis state; the chain keeps these.
 #[allow(deprecated)]
 pub fn chain_rent() -> Rent {
-    Rent { lamports_per_byte: 3_480, exemption_threshold: 2.0f64.to_le_bytes(), burn_percent: 50 }
+    Rent {
+        lamports_per_byte: 3_480,
+        exemption_threshold: 2.0f64.to_le_bytes(),
+        burn_percent: 50,
+    }
 }
 
 /// `chain_rent().minimum_balance(len)`, also for an account over 10 MiB (a big model's unit,
@@ -329,32 +347,50 @@ fn compute_budget_request(tx: &SanitizedTransaction, discriminator: u8) -> Optio
         })
 }
 
-fn sanitize(tx: Transaction, reserved: &HashSet<Pubkey>, big_models: bool) -> Result<Sanitized, Rejection> {
+fn sanitize(
+    tx: Transaction,
+    reserved: &HashSet<Pubkey>,
+    big_models: bool,
+) -> Result<Sanitized, Rejection> {
     use TransactionError::*;
     let size = bincode::serialized_size(&tx).map_err(|_| SanitizeFailure)? as usize;
     if size > MAX_TRANSACTION_SIZE {
-        return Err(Rejection::with(SanitizeFailure, format!("transaction is {size} bytes, the limit is {MAX_TRANSACTION_SIZE}")));
+        return Err(Rejection::with(
+            SanitizeFailure,
+            format!("transaction is {size} bytes, the limit is {MAX_TRANSACTION_SIZE}"),
+        ));
     }
     let keys = tx.message.account_keys.len();
     if keys > MAX_ACCOUNT_KEYS {
-        return Err(Rejection::with(TooManyAccountLocks, format!("{keys} account keys, the limit is {MAX_ACCOUNT_KEYS}")));
+        return Err(Rejection::with(
+            TooManyAccountLocks,
+            format!("{keys} account keys, the limit is {MAX_ACCOUNT_KEYS}"),
+        ));
     }
     let required = tx.message.header.num_required_signatures as usize;
     if tx.signatures.len() != required {
         return Err(Rejection::with(
             SanitizeFailure,
-            format!("{} signatures for {required} required signers", tx.signatures.len()),
+            format!(
+                "{} signatures for {required} required signers",
+                tx.signatures.len()
+            ),
         ));
     }
     let tx = SanitizedTransaction::try_from_legacy_transaction(tx, reserved)?;
     SanitizedTransaction::validate_account_locks(tx.message(), MAX_TX_ACCOUNT_LOCKS)?;
-    if let Some(i) = SVMStaticMessage::program_instructions_iter(&tx).position(|(id, _)| bpf_loader_upgradeable::check_id(id)) {
+    if let Some(i) = SVMStaticMessage::program_instructions_iter(&tx)
+        .position(|(id, _)| bpf_loader_upgradeable::check_id(id))
+    {
         return Err(Rejection::with(
             InvalidProgramForExecution,
             format!("instruction {i} calls the upgradeable loader; deploys, upgrades and other loader-v3 instructions are disabled on the Neuron rollup (programs are deployed at genesis)"),
         ));
     }
-    let mut limits = process_compute_budget_instructions(SVMStaticMessage::program_instructions_iter(&tx), &FEATURE_SET)?;
+    let mut limits = process_compute_budget_instructions(
+        SVMStaticMessage::program_instructions_iter(&tx),
+        &FEATURE_SET,
+    )?;
     if big_models {
         // A transaction that asks for more than Solana's limits gets it, up to this chain's.
         // One that doesn't say how much it loads may load as much as the chain allows, as on
@@ -362,25 +398,42 @@ fn sanitize(tx: Transaction, reserved: &HashSet<Pubkey>, big_models: bool) -> Re
         if let Some(units) = compute_budget_request(&tx, 2) {
             limits.compute_unit_limit = units.min(BIG_MODELS_MAX_COMPUTE_UNITS);
         }
-        let loads = compute_budget_request(&tx, 4).unwrap_or(BIG_MODELS_MAX_LOADED_ACCOUNTS_BYTES).min(BIG_MODELS_MAX_LOADED_ACCOUNTS_BYTES);
-        limits.loaded_accounts_bytes = NonZeroU32::new(loads).unwrap_or(limits.loaded_accounts_bytes);
+        let loads = compute_budget_request(&tx, 4)
+            .unwrap_or(BIG_MODELS_MAX_LOADED_ACCOUNTS_BYTES)
+            .min(BIG_MODELS_MAX_LOADED_ACCOUNTS_BYTES);
+        limits.loaded_accounts_bytes =
+            NonZeroU32::new(loads).unwrap_or(limits.loaded_accounts_bytes);
     }
-    Ok(Sanitized { tx, limits, attestations: 0, seen_marker: None })
+    Ok(Sanitized {
+        tx,
+        limits,
+        attestations: 0,
+        seen_marker: None,
+    })
 }
 
 /// The legacy message a sanitized transaction was built from.
 fn legacy_message(tx: &SanitizedTransaction) -> &Message {
-    tx.message().legacy_message().expect("the rollup only builds sanitized transactions from legacy ones")
+    tx.message()
+        .legacy_message()
+        .expect("the rollup only builds sanitized transactions from legacy ones")
 }
 
-fn fee_details(tx: &SanitizedTransaction, prioritization_fee: u64, attestations: u64) -> FeeDetails {
+fn fee_details(
+    tx: &SanitizedTransaction,
+    prioritization_fee: u64,
+    attestations: u64,
+) -> FeeDetails {
     let signatures = tx
         .num_transaction_signatures()
         .saturating_add(tx.num_ed25519_signatures())
         .saturating_add(tx.num_secp256k1_signatures())
         .saturating_add(tx.num_secp256r1_signatures())
         .saturating_add(attestations);
-    FeeDetails::new(signatures.saturating_mul(LAMPORTS_PER_SIGNATURE), prioritization_fee)
+    FeeDetails::new(
+        signatures.saturating_mul(LAMPORTS_PER_SIGNATURE),
+        prioritization_fee,
+    )
 }
 
 pub struct Rollup {
@@ -446,17 +499,43 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
 
 /// A block's hash (slot 0 has its own, `genesis_blockhash`). `lane_root`: on a chain with the model
 /// lane at that slot, the root of the block's lane work, zeros when it has none.
-pub fn block_hash(parent: &Hash, slot: Slot, unix_timestamp: UnixTimestamp, state_root: &[u8; 32], transactions_root: &[u8; 32], lane_root: Option<&[u8; 32]>) -> Hash {
+pub fn block_hash(
+    parent: &Hash,
+    slot: Slot,
+    unix_timestamp: UnixTimestamp,
+    state_root: &[u8; 32],
+    transactions_root: &[u8; 32],
+    lane_root: Option<&[u8; 32]>,
+) -> Hash {
     let (slot, time) = (slot.to_le_bytes(), unix_timestamp.to_le_bytes());
     Hash::new_from_array(match lane_root {
-        None => sha256(&[b"neuron-block-v2", parent.as_ref(), &slot, &time, state_root, transactions_root]),
-        Some(lane_root) => sha256(&[b"neuron-block-v3", parent.as_ref(), &slot, &time, state_root, transactions_root, lane_root]),
+        None => sha256(&[
+            b"neuron-block-v2",
+            parent.as_ref(),
+            &slot,
+            &time,
+            state_root,
+            transactions_root,
+        ]),
+        Some(lane_root) => sha256(&[
+            b"neuron-block-v3",
+            parent.as_ref(),
+            &slot,
+            &time,
+            state_root,
+            transactions_root,
+            lane_root,
+        ]),
     })
 }
 
 /// Slot 0's blockhash: commits to the genesis time and the whole genesis state.
 fn genesis_blockhash(genesis_time: UnixTimestamp, state_root: &[u8; 32]) -> Hash {
-    Hash::new_from_array(sha256(&[b"neuron-genesis-v2", &genesis_time.to_le_bytes(), state_root]))
+    Hash::new_from_array(sha256(&[
+        b"neuron-genesis-v2",
+        &genesis_time.to_le_bytes(),
+        state_root,
+    ]))
 }
 
 /// One landed transaction in a block's transactions root.
@@ -478,7 +557,13 @@ fn transaction_leaf(outcome: &TxOutcome) -> [u8; 32] {
 /// Merkle root over the transactions that landed, in block order. Rejected
 /// transactions change nothing and are not part of the block.
 pub fn transactions_root(outcomes: &[TxOutcome]) -> [u8; 32] {
-    state_root::merkle_root(outcomes.iter().filter(|o| o.processed).map(transaction_leaf).collect())
+    state_root::merkle_root(
+        outcomes
+            .iter()
+            .filter(|o| o.processed)
+            .map(transaction_leaf)
+            .collect(),
+    )
 }
 
 impl Rollup {
@@ -499,8 +584,13 @@ impl Rollup {
         let fork_graph = Arc::new(RwLock::new(LinearForkGraph));
         // What `TransactionBatchProcessor::new` does (a test-only constructor since 4.x).
         let mut processor = TransactionBatchProcessor::new_uninitialized(0, 0);
-        processor.global_program_cache.write().unwrap().set_fork_graph(Arc::downgrade(&fork_graph));
-        processor.program_runtime_environment = infer::runtime_environment(&feature_set, config.big_models, config.wide_models);
+        processor
+            .global_program_cache
+            .write()
+            .unwrap()
+            .set_fork_graph(Arc::downgrade(&fork_graph));
+        processor.program_runtime_environment =
+            infer::runtime_environment(&feature_set, config.big_models, config.wide_models);
         let mut rollup = Self {
             accounts: AccountsDb::default(),
             _fork_graph: fork_graph,
@@ -521,7 +611,9 @@ impl Rollup {
             added: BTreeMap::new(),
         };
         rollup.write_sysvars();
-        rollup.processor.fill_missing_sysvar_cache_entries(&rollup.accounts);
+        rollup
+            .processor
+            .fill_missing_sysvar_cache_entries(&rollup.accounts);
         rollup.register_builtins();
         if config.post_quantum_activation_slot == Some(0) {
             rollup.register_post_quantum_builtin();
@@ -547,10 +639,15 @@ impl Rollup {
     /// one holds a key for it, so it can only ever have been lamports).
     pub fn schedule_post_quantum(&mut self, slot: Slot) -> Result<(), String> {
         if let Some(activation) = self.config.post_quantum_activation_slot {
-            return Err(format!("post-quantum keys already start at slot {activation}"));
+            return Err(format!(
+                "post-quantum keys already start at slot {activation}"
+            ));
         }
         if slot <= self.slot {
-            return Err(format!("post-quantum keys can only start after the tip (slot {}), not at slot {slot}", self.slot));
+            return Err(format!(
+                "post-quantum keys can only start after the tip (slot {}), not at slot {slot}",
+                self.slot
+            ));
         }
         self.config.post_quantum_activation_slot = Some(slot);
         Ok(())
@@ -558,7 +655,9 @@ impl Rollup {
 
     /// Whether the block at `slot` has post-quantum keys: their program and its admission rules.
     pub fn post_quantum_active_at(&self, slot: Slot) -> bool {
-        self.config.post_quantum_activation_slot.is_some_and(|activation| slot >= activation)
+        self.config
+            .post_quantum_activation_slot
+            .is_some_and(|activation| slot >= activation)
     }
 
     /// Add the post-quantum keys program: its account (so it is in the state root from
@@ -576,12 +675,22 @@ impl Rollup {
     /// As with post-quantum keys, lamports sent to those addresses beforehand don't stop it: no
     /// one can sign for them, so they can only ever have been lamports, and the accounts are
     /// stored whatever was there.
-    pub fn schedule_model_lane(&mut self, slot: Slot, rules: &lane::Rules, models: &[lane::ModelTerms]) -> Result<(), String> {
+    pub fn schedule_model_lane(
+        &mut self,
+        slot: Slot,
+        rules: &lane::Rules,
+        models: &[lane::ModelTerms],
+    ) -> Result<(), String> {
         if let Some(activation) = self.config.model_lane_activation_slot {
-            return Err(format!("the model lane already starts at slot {activation}"));
+            return Err(format!(
+                "the model lane already starts at slot {activation}"
+            ));
         }
         if slot <= self.slot {
-            return Err(format!("the model lane can only start after the tip (slot {}), not at slot {slot}", self.slot));
+            return Err(format!(
+                "the model lane can only start after the tip (slot {}), not at slot {slot}",
+                self.slot
+            ));
         }
         self.config.model_lane_activation_slot = Some(slot);
         self.lane_start = lane::accounts(rules, models);
@@ -590,7 +699,9 @@ impl Rollup {
 
     /// Whether the block at `slot` has the model lane.
     pub fn model_lane_active_at(&self, slot: Slot) -> bool {
-        self.config.model_lane_activation_slot.is_some_and(|activation| slot >= activation)
+        self.config
+            .model_lane_activation_slot
+            .is_some_and(|activation| slot >= activation)
     }
 
     // ----- models added after genesis (`added`) -----
@@ -631,7 +742,10 @@ impl Rollup {
 
     /// Add `model` in the block at `self.slot`.
     fn add_model(&mut self, model: &Pubkey, rules: &lane::Rules) -> Result<(), String> {
-        let prepared = self.ready.get(model).ok_or("this node doesn't hold its file")?;
+        let prepared = self
+            .ready
+            .get(model)
+            .ok_or("this node doesn't hold its file")?;
         let (record, terms) = added::apply(prepared, self.accounts.get(model), rules, self.slot)?;
         let prepared = self.ready.remove(model).expect("just read");
         self.accounts.store(*model, record);
@@ -642,12 +756,19 @@ impl Rollup {
     }
 
     fn register_lane_builtin(&self) {
-        self.add_builtin(lane::PROGRAM_ID, lane::PROGRAM_NAME, lane::Entrypoint::register);
+        self.add_builtin(
+            lane::PROGRAM_ID,
+            lane::PROGRAM_NAME,
+            lane::Entrypoint::register,
+        );
     }
 
     /// The account keys the block at `slot` won't let a transaction write.
     fn reserved_keys_at(&self, slot: Slot) -> &'static HashSet<Pubkey> {
-        reserved_keys(self.post_quantum_active_at(slot), self.model_lane_active_at(slot))
+        reserved_keys(
+            self.post_quantum_active_at(slot),
+            self.model_lane_active_at(slot),
+        )
     }
 
     /// Add a builtin program: its account and its entry in the program cache. The account is
@@ -664,16 +785,37 @@ impl Rollup {
                 rent_epoch: 0,
             }),
         );
-        self.processor.add_builtin(id, ProgramCacheEntry::new_builtin(register));
+        self.processor
+            .add_builtin(id, ProgramCacheEntry::new_builtin(register));
     }
 
     fn register_builtins(&self) {
         let builtins: [(Pubkey, &str, BuiltinFunctionRegisterer); 5] = [
-            (bpf_loader_upgradeable::id(), "solana_bpf_loader_upgradeable_program", solana_bpf_loader_program::Entrypoint::register),
-            (bpf_loader::id(), "solana_bpf_loader_program", solana_bpf_loader_program::Entrypoint::register),
-            (bpf_loader_deprecated::id(), "solana_bpf_loader_deprecated_program", solana_bpf_loader_program::Entrypoint::register),
-            (system_program::id(), "system_program", solana_system_program::system_processor::Entrypoint::register),
-            (compute_budget::id(), "compute_budget_program", solana_compute_budget_program::Entrypoint::register),
+            (
+                bpf_loader_upgradeable::id(),
+                "solana_bpf_loader_upgradeable_program",
+                solana_bpf_loader_program::Entrypoint::register,
+            ),
+            (
+                bpf_loader::id(),
+                "solana_bpf_loader_program",
+                solana_bpf_loader_program::Entrypoint::register,
+            ),
+            (
+                bpf_loader_deprecated::id(),
+                "solana_bpf_loader_deprecated_program",
+                solana_bpf_loader_program::Entrypoint::register,
+            ),
+            (
+                system_program::id(),
+                "system_program",
+                solana_system_program::system_processor::Entrypoint::register,
+            ),
+            (
+                compute_budget::id(),
+                "compute_budget_program",
+                solana_compute_budget_program::Entrypoint::register,
+            ),
         ];
         for (id, name, register) in builtins {
             self.add_builtin(id, name, register);
@@ -708,7 +850,13 @@ impl Rollup {
     }
 
     fn compute_state_root(&self) -> [u8; 32] {
-        state_root::merkle_root(self.accounts.state_leaves().into_iter().map(|(_, leaf)| leaf).collect())
+        state_root::merkle_root(
+            self.accounts
+                .state_leaves()
+                .into_iter()
+                .map(|(_, leaf)| leaf)
+                .collect(),
+        )
     }
 
     /// After a genesis/admin write: recompute the state root and, before the first
@@ -789,7 +937,12 @@ impl Rollup {
             message: message.clone(),
         };
         let post_quantum = self.post_quantum_active_at(self.slot + 1);
-        let mut sanitized = sanitize(tx, self.reserved_keys_at(self.slot + 1), self.config.big_models).map_err(|r| r.error)?;
+        let mut sanitized = sanitize(
+            tx,
+            self.reserved_keys_at(self.slot + 1),
+            self.config.big_models,
+        )
+        .map_err(|r| r.error)?;
         if post_quantum {
             sanitized.attestations = pq::count_attestations(message);
         }
@@ -801,7 +954,12 @@ impl Rollup {
     /// attestations by its message).
     pub fn check_age_and_status(&self, tx: &Transaction) -> Result<(), Rejection> {
         let signature = tx.signatures.first().copied().unwrap_or_default();
-        self.check_age_and_status_of(&tx.message.recent_blockhash, &signature, None, &HashSet::new())
+        self.check_age_and_status_of(
+            &tx.message.recent_blockhash,
+            &signature,
+            None,
+            &HashSet::new(),
+        )
     }
 
     /// `seen_marker`: what a transaction with post-quantum attestations is also remembered
@@ -817,7 +975,8 @@ impl Rollup {
             return Err(TransactionError::BlockhashNotFound.into());
         }
         let landed = self.seen_signatures.get(blockhash);
-        let seen = |s: &Signature| landed.is_some_and(|set| set.contains(s)) || in_block.contains(s);
+        let seen =
+            |s: &Signature| landed.is_some_and(|set| set.contains(s)) || in_block.contains(s);
         if seen(signature) {
             return Err(TransactionError::AlreadyProcessed.into());
         }
@@ -833,15 +992,34 @@ impl Rollup {
     /// Every admission check the next block applies before execution (except the
     /// block's compute budget and the fee payer, which the SVM checks), against the
     /// current state.
-    pub fn check_transaction(&self, tx: &Transaction, verify_signatures: bool) -> Result<CheckedTransaction, Rejection> {
-        self.admit(tx.clone(), &HashSet::new(), Verify::all_or_nothing(verify_signatures), self.slot + 1).map(|s| s.checked())
+    pub fn check_transaction(
+        &self,
+        tx: &Transaction,
+        verify_signatures: bool,
+    ) -> Result<CheckedTransaction, Rejection> {
+        self.admit(
+            tx.clone(),
+            &HashSet::new(),
+            Verify::all_or_nothing(verify_signatures),
+            self.slot + 1,
+        )
+        .map(|s| s.checked())
     }
 
     /// `check_transaction` for a transaction whose Ed25519 signatures the caller has already
     /// verified (`verify_signatures`, which needs no state, so it can run before taking a
     /// lock on the chain): every other check, post-quantum attestations included.
-    pub fn check_presigned_transaction(&self, tx: &Transaction) -> Result<CheckedTransaction, Rejection> {
-        self.admit(tx.clone(), &HashSet::new(), Verify::PostQuantumOnly, self.slot + 1).map(|s| s.checked())
+    pub fn check_presigned_transaction(
+        &self,
+        tx: &Transaction,
+    ) -> Result<CheckedTransaction, Rejection> {
+        self.admit(
+            tx.clone(),
+            &HashSet::new(),
+            Verify::PostQuantumOnly,
+            self.slot + 1,
+        )
+        .map(|s| s.checked())
     }
 
     /// Stateless checks, then the post-quantum rules that need no signature check (when the
@@ -856,7 +1034,11 @@ impl Rollup {
         block_slot: Slot,
     ) -> Result<Sanitized, Rejection> {
         let post_quantum = self.post_quantum_active_at(block_slot);
-        let mut sanitized = sanitize(tx, self.reserved_keys_at(block_slot), self.config.big_models)?;
+        let mut sanitized = sanitize(
+            tx,
+            self.reserved_keys_at(block_slot),
+            self.config.big_models,
+        )?;
         if self.config.big_models {
             self.refuse_writing_big_accounts(&sanitized)?;
         }
@@ -864,11 +1046,18 @@ impl Rollup {
             self.refuse_writing_weights(&sanitized)?;
         }
         let refused = |refusal| match refusal {
-            pq::Refusal::Malformed(detail) => Rejection::with(TransactionError::SanitizeFailure, detail),
-            pq::Refusal::Unattested(detail) => Rejection::with(TransactionError::SignatureFailure, detail),
+            pq::Refusal::Malformed(detail) => {
+                Rejection::with(TransactionError::SanitizeFailure, detail)
+            }
+            pq::Refusal::Unattested(detail) => {
+                Rejection::with(TransactionError::SignatureFailure, detail)
+            }
         };
         let attested = match post_quantum {
-            true => Some(pq::check(legacy_message(&sanitized.tx), |key| self.accounts.get(key)).map_err(refused)?),
+            true => Some(
+                pq::check(legacy_message(&sanitized.tx), |key| self.accounts.get(key))
+                    .map_err(refused)?,
+            ),
             false => None,
         };
         if let Some(attested) = &attested {
@@ -886,7 +1075,9 @@ impl Rollup {
         }
         if verify != Verify::Nothing {
             if let Some(attested) = &attested {
-                attested.verify(legacy_message(&sanitized.tx)).map_err(refused)?;
+                attested
+                    .verify(legacy_message(&sanitized.tx))
+                    .map_err(refused)?;
             }
         }
         Ok(sanitized)
@@ -904,7 +1095,12 @@ impl Rollup {
             if !message.is_writable(i) {
                 continue;
             }
-            if let Some(len) = self.accounts.get(key).map(|a| a.data().len()).filter(|&len| len > crate::models::MAX_ACCOUNT) {
+            if let Some(len) = self
+                .accounts
+                .get(key)
+                .map(|a| a.data().len())
+                .filter(|&len| len > crate::models::MAX_ACCOUNT)
+            {
                 return Err(Rejection::with(
                     TransactionError::InvalidWritableAccount,
                     format!("{key} holds {len} bytes: an account over 10 MiB can only be read"),
@@ -920,8 +1116,16 @@ impl Rollup {
     fn refuse_writing_weights(&self, sanitized: &Sanitized) -> Result<(), Rejection> {
         let message = sanitized.tx.message();
         for (i, key) in message.account_keys().iter().enumerate() {
-            if message.is_writable(i) && self.accounts.get(key).is_some_and(|a| self.added.contains_key(a.owner())) {
-                return Err(Rejection::with(TransactionError::InvalidWritableAccount, format!("{key} holds a model's weights: it can only be read")));
+            if message.is_writable(i)
+                && self
+                    .accounts
+                    .get(key)
+                    .is_some_and(|a| self.added.contains_key(a.owner()))
+            {
+                return Err(Rejection::with(
+                    TransactionError::InvalidWritableAccount,
+                    format!("{key} holds a model's weights: it can only be read"),
+                ));
             }
         }
         Ok(())
@@ -934,12 +1138,23 @@ impl Rollup {
         let signature = tx.signatures.first().copied().unwrap_or_default();
         let keys = &tx.message.account_keys;
         let accounts = OverlayAccounts::new(&self.accounts);
-        let outcome = match self.admit(tx.clone(), &HashSet::new(), Verify::all_or_nothing(verify_signatures), self.slot + 1) {
+        let outcome = match self.admit(
+            tx.clone(),
+            &HashSet::new(),
+            Verify::all_or_nothing(verify_signatures),
+            self.slot + 1,
+        ) {
             Err(rejection) => rejected(&accounts, signature, keys, rejection),
-            Ok(sanitized) => self.execute(&accounts, vec![sanitized], false).pop().expect("one outcome per transaction"),
+            Ok(sanitized) => self
+                .execute(&accounts, vec![sanitized], false)
+                .pop()
+                .expect("one outcome per transaction"),
         };
         let post_accounts = keys.iter().map(|key| (*key, accounts.get(key))).collect();
-        Simulation { outcome, post_accounts }
+        Simulation {
+            outcome,
+            post_accounts,
+        }
     }
 
     /// Genesis/admin only: write an account directly. Reflected in the next state root.
@@ -982,13 +1197,23 @@ impl Rollup {
         self.admin_changed();
     }
 
-    fn store_program(&mut self, program_id: Pubkey, elf: &[u8], upgrade_authority_address: Option<Pubkey>) {
+    fn store_program(
+        &mut self,
+        program_id: Pubkey,
+        elf: &[u8],
+        upgrade_authority_address: Option<Pubkey>,
+    ) {
         let rent = chain_rent();
         let programdata_address = get_program_data_address(&program_id);
 
-        let program_state = bincode::serialize(&UpgradeableLoaderState::Program { programdata_address })
-            .expect("program state serializes");
-        let mut program = AccountSharedData::empty(rent.minimum_balance(program_state.len()), &bpf_loader_upgradeable::id());
+        let program_state = bincode::serialize(&UpgradeableLoaderState::Program {
+            programdata_address,
+        })
+        .expect("program state serializes");
+        let mut program = AccountSharedData::empty(
+            rent.minimum_balance(program_state.len()),
+            &bpf_loader_upgradeable::id(),
+        );
         program.set_data_from_slice(&program_state);
         program.set_executable(true);
 
@@ -1001,8 +1226,10 @@ impl Rollup {
         .expect("programdata state serializes");
         programdata_bytes.resize(UpgradeableLoaderState::size_of_programdata_metadata(), 0);
         programdata_bytes.extend_from_slice(elf);
-        let mut programdata =
-            AccountSharedData::empty(rent.minimum_balance(programdata_bytes.len()), &bpf_loader_upgradeable::id());
+        let mut programdata = AccountSharedData::empty(
+            rent.minimum_balance(programdata_bytes.len()),
+            &bpf_loader_upgradeable::id(),
+        );
         programdata.set_data_from_slice(&programdata_bytes);
 
         self.accounts.store(program_id, program);
@@ -1039,18 +1266,31 @@ impl Rollup {
     ///
     /// Models added since genesis have their weights left out of `changed`: each is handed over
     /// first (`provide_model`) and named in `models`.
-    pub fn restore(&mut self, meta: RollupMeta, changed: Vec<(Pubkey, AccountSharedData)>, deleted: &[Pubkey], models: &[Pubkey]) -> Result<(), String> {
+    pub fn restore(
+        &mut self,
+        meta: RollupMeta,
+        changed: Vec<(Pubkey, AccountSharedData)>,
+        deleted: &[Pubkey],
+        models: &[Pubkey],
+    ) -> Result<(), String> {
         if self.slot != 0 {
-            return Err(format!("restore needs a rollup at genesis, this one is at slot {}", self.slot));
+            return Err(format!(
+                "restore needs a rollup at genesis, this one is at slot {}",
+                self.slot
+            ));
         }
-        if meta.recent_blockhashes.last() != Some(&meta.blockhash) || meta.recent_blockhashes.len() > MAX_RECENT_BLOCKHASHES {
+        if meta.recent_blockhashes.last() != Some(&meta.blockhash)
+            || meta.recent_blockhashes.len() > MAX_RECENT_BLOCKHASHES
+        {
             return Err("the recent blockhashes don't end at the saved blockhash".into());
         }
         for key in deleted {
             self.accounts.store(*key, AccountSharedData::default());
         }
         for model in models {
-            let prepared = self.ready.remove(model).ok_or_else(|| format!("the saved state has the model {model}, whose file isn't here"))?;
+            let prepared = self.ready.remove(model).ok_or_else(|| {
+                format!("the saved state has the model {model}, whose file isn't here")
+            })?;
             self.store_weights(prepared);
         }
         for (key, account) in changed {
@@ -1060,8 +1300,20 @@ impl Rollup {
         // it should by then: restoring across that difference would carry on under other rules
         // than the chain's. Past a mid-chain activation the program is one of the changed
         // accounts; it also has to be in the program cache, as after the activation block.
-        self.restore_builtin("post-quantum keys", &pq::PROGRAM_ID, self.config.post_quantum_activation_slot, meta.slot, Self::register_post_quantum_builtin)?;
-        self.restore_builtin("model lane", &lane::PROGRAM_ID, self.config.model_lane_activation_slot, meta.slot, Self::register_lane_builtin)?;
+        self.restore_builtin(
+            "post-quantum keys",
+            &pq::PROGRAM_ID,
+            self.config.post_quantum_activation_slot,
+            meta.slot,
+            Self::register_post_quantum_builtin,
+        )?;
+        self.restore_builtin(
+            "model lane",
+            &lane::PROGRAM_ID,
+            self.config.model_lane_activation_slot,
+            meta.slot,
+            Self::register_lane_builtin,
+        )?;
         let root = self.compute_state_root();
         if root != meta.state_root {
             let hex = |b: &[u8; 32]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
@@ -1076,8 +1328,11 @@ impl Rollup {
         self.blockhash = meta.blockhash;
         self.state_root = meta.state_root;
         self.recent_blockhashes = meta.recent_blockhashes.into_iter().collect();
-        self.seen_signatures =
-            meta.seen_signatures.into_iter().map(|(h, sigs)| (h, sigs.into_iter().collect())).collect();
+        self.seen_signatures = meta
+            .seen_signatures
+            .into_iter()
+            .map(|(h, sigs)| (h, sigs.into_iter().collect()))
+            .collect();
         // A processor for the restored slot, reading the restored clock (simulations before
         // the next block see the same slot a block at this point would have).
         let processor = self.processor.new_from(self.slot, self.epoch(self.slot));
@@ -1088,9 +1343,19 @@ impl Rollup {
 
     /// For `restore`: check that the saved state at `slot` has the builtin of a rule change that
     /// starts at `activation` exactly if it should, and put it in the program cache.
-    fn restore_builtin(&self, what: &str, id: &Pubkey, activation: Option<Slot>, slot: Slot, register: fn(&Self)) -> Result<(), String> {
+    fn restore_builtin(
+        &self,
+        what: &str,
+        id: &Pubkey,
+        activation: Option<Slot>,
+        slot: Slot,
+        register: fn(&Self),
+    ) -> Result<(), String> {
         let active = activation.is_some_and(|a| slot >= a);
-        let has_program = self.accounts.get(id).is_some_and(|a| a.executable() && *a.owner() == solana_sdk_ids::native_loader::id());
+        let has_program = self
+            .accounts
+            .get(id)
+            .is_some_and(|a| a.executable() && *a.owner() == solana_sdk_ids::native_loader::id());
         if has_program != active {
             return Err(match active {
                 true => format!("{what}: active from slot {activation:?}, but the saved state at slot {slot} has no such program"),
@@ -1113,8 +1378,13 @@ impl Rollup {
 
     /// Produce a block with an explicit timestamp (recorded in the block, so a
     /// re-execution sees the same clock). Never goes backwards.
-    pub fn produce_block_at(&mut self, txs: Vec<Transaction>, unix_timestamp: UnixTimestamp) -> Block {
-        self.produce_block_with_lane(txs, unix_timestamp, lane::LaneWork::default()).0
+    pub fn produce_block_at(
+        &mut self,
+        txs: Vec<Transaction>,
+        unix_timestamp: UnixTimestamp,
+    ) -> Block {
+        self.produce_block_with_lane(txs, unix_timestamp, lane::LaneWork::default())
+            .0
     }
 
     /// `produce_block_at`, then the model lane's work (`lane`): the expiries and answers of
@@ -1176,18 +1446,24 @@ impl Rollup {
                     runnable.push((i, sanitized));
                     outcomes.push(None);
                 }
-                Err(rejection) => outcomes.push(Some(rejected(&self.accounts, signature, &keys, rejection))),
+                Err(rejection) => {
+                    outcomes.push(Some(rejected(&self.accounts, signature, &keys, rejection)))
+                }
             }
         }
 
         if !runnable.is_empty() {
             let (indices, sanitized): (Vec<usize>, Vec<Sanitized>) = runnable.into_iter().unzip();
-            let remembered: Vec<(Hash, Option<Signature>)> =
-                sanitized.iter().map(|s| (*s.tx.message().recent_blockhash(), s.seen_marker)).collect();
+            let remembered: Vec<(Hash, Option<Signature>)> = sanitized
+                .iter()
+                .map(|s| (*s.tx.message().recent_blockhash(), s.seen_marker))
+                .collect();
             let started = Instant::now();
             let executed = self.execute(&self.accounts, sanitized, true);
             self.timings.execute = started.elapsed();
-            for ((index, (blockhash, seen_marker)), outcome) in indices.into_iter().zip(remembered).zip(executed) {
+            for ((index, (blockhash, seen_marker)), outcome) in
+                indices.into_iter().zip(remembered).zip(executed)
+            {
                 // Anything that landed (and so paid a fee) can't be replayed: not under its
                 // signature and, with a post-quantum attestation, not as the same message.
                 if outcome.processed {
@@ -1198,7 +1474,10 @@ impl Rollup {
                 outcomes[index] = Some(outcome);
             }
         }
-        let transactions: Vec<TxOutcome> = outcomes.into_iter().map(|o| o.expect("every tx has an outcome")).collect();
+        let transactions: Vec<TxOutcome> = outcomes
+            .into_iter()
+            .map(|o| o.expect("every tx has an outcome"))
+            .collect();
         let (lane, refused) = self.apply_lane(work);
 
         let started = Instant::now();
@@ -1207,7 +1486,14 @@ impl Rollup {
         let transactions_root = transactions_root(&transactions);
         let lane_root = lane::lane_root(&lane);
         let lane_root_in_hash = self.model_lane_active_at(self.slot).then_some(&lane_root);
-        self.blockhash = block_hash(&parent_blockhash, self.slot, self.unix_timestamp, &self.state_root, &transactions_root, lane_root_in_hash);
+        self.blockhash = block_hash(
+            &parent_blockhash,
+            self.slot,
+            self.unix_timestamp,
+            &self.state_root,
+            &transactions_root,
+            lane_root_in_hash,
+        );
         self.recent_blockhashes.push_back(self.blockhash);
         while self.recent_blockhashes.len() > MAX_RECENT_BLOCKHASHES {
             if let Some(expired) = self.recent_blockhashes.pop_front() {
@@ -1239,15 +1525,39 @@ impl Rollup {
             return (applied, refused);
         }
         let refuse_all = |work: lane::LaneWork, reason: &str| -> Vec<lane::Refused> {
-            let request = |conversation, request_slot| lane::Named::Request { conversation, request_slot };
+            let request = |conversation, request_slot| lane::Named::Request {
+                conversation,
+                request_slot,
+            };
             let named = work.added.iter().map(|m| lane::Named::Model(*m));
-            let named = named.chain(work.expired.iter().map(|e| request(e.conversation, e.request_slot)));
-            let named = named.chain(work.answers.iter().map(|a| request(a.conversation, a.request_slot)));
-            named.map(|what| lane::Refused { what, reason: reason.into() }).collect()
+            let named = named.chain(
+                work.expired
+                    .iter()
+                    .map(|e| request(e.conversation, e.request_slot)),
+            );
+            let named = named.chain(
+                work.answers
+                    .iter()
+                    .map(|a| request(a.conversation, a.request_slot)),
+            );
+            named
+                .map(|what| lane::Refused {
+                    what,
+                    reason: reason.into(),
+                })
+                .collect()
         };
         let rules = match self.model_lane_active_at(self.slot) {
-            false => return (applied, refuse_all(work, "the chain has no model lane at this slot")),
-            true => self.accounts.get(&lane::rules_address()).and_then(|a| lane::Rules::of(&a)),
+            false => {
+                return (
+                    applied,
+                    refuse_all(work, "the chain has no model lane at this slot"),
+                )
+            }
+            true => self
+                .accounts
+                .get(&lane::rules_address())
+                .and_then(|a| lane::Rules::of(&a)),
         };
         let Some(rules) = rules else {
             return (applied, refuse_all(work, "this chain has no lane rules"));
@@ -1255,7 +1565,10 @@ impl Rollup {
         for model in work.added {
             match self.add_model(&model, &rules) {
                 Ok(()) => applied.added.push(model),
-                Err(reason) => refused.push(lane::Refused { what: lane::Named::Model(model), reason }),
+                Err(reason) => refused.push(lane::Refused {
+                    what: lane::Named::Model(model),
+                    reason,
+                }),
             }
         }
         for e in work.expired {
@@ -1271,16 +1584,29 @@ impl Rollup {
         for a in work.answers {
             if positions + a.positions() > rules.max_positions {
                 refused.push(lane::Refused {
-                    what: lane::Named::Request { conversation: a.conversation, request_slot: a.request_slot },
-                    reason: format!("{} positions over the block's {} left of {}", a.positions(), rules.max_positions - positions, rules.max_positions),
+                    what: lane::Named::Request {
+                        conversation: a.conversation,
+                        request_slot: a.request_slot,
+                    },
+                    reason: format!(
+                        "{} positions over the block's {} left of {}",
+                        a.positions(),
+                        rules.max_positions - positions,
+                        rules.max_positions
+                    ),
                 });
                 continue;
             }
             let account = self.accounts.get(&a.conversation);
-            let model = account.as_ref().and_then(lane::Conversation::of).map(|c| c.model);
+            let model = account
+                .as_ref()
+                .and_then(lane::Conversation::of)
+                .map(|c| c.model);
             let terms = model.and_then(|m| {
                 let key = lane::model_terms_address(&m);
-                self.accounts.get(&key).and_then(|t| lane::ModelTerms::at(&key, t.owner(), t.data()))
+                self.accounts
+                    .get(&key)
+                    .and_then(|t| lane::ModelTerms::at(&key, t.owner(), t.data()))
             });
             match lane::apply_answer(&a, account, terms.as_ref(), self.slot) {
                 Ok(account) => {
@@ -1298,8 +1624,14 @@ impl Rollup {
     /// `accounts` (the live state for blocks, an overlay for simulation). For a block,
     /// programs deployed, upgraded or closed by a successful transaction go into the
     /// global program cache, as Agave's Bank does after commit.
-    fn execute(&self, accounts: &impl AccountStore, admitted: Vec<Sanitized>, commit_programs: bool) -> Vec<TxOutcome> {
-        let check_results: Vec<TransactionCheckResult> = admitted.iter().map(|s| self.check(s)).collect();
+    fn execute(
+        &self,
+        accounts: &impl AccountStore,
+        admitted: Vec<Sanitized>,
+        commit_programs: bool,
+    ) -> Vec<TxOutcome> {
+        let check_results: Vec<TransactionCheckResult> =
+            admitted.iter().map(|s| self.check(s)).collect();
         let sanitized: Vec<SanitizedTransaction> = admitted.into_iter().map(|s| s.tx).collect();
         let runtime = ProgramRuntimeEnvironment::clone(&self.processor.program_runtime_environment);
         let environment = TransactionProcessingEnvironment {
@@ -1308,7 +1640,10 @@ impl Rollup {
             alpenglow_migration_succeeded: false,
             epoch_total_stake: 0,
             feature_set: self.feature_set,
-            program_runtime_environments: ProgramRuntimeEnvironments::new(ProgramRuntimeEnvironment::clone(&runtime), runtime),
+            program_runtime_environments: ProgramRuntimeEnvironments::new(
+                ProgramRuntimeEnvironment::clone(&runtime),
+                runtime,
+            ),
             rent: chain_rent(),
         };
         // A cached program is only used if it's at least as new as its program account's
@@ -1329,9 +1664,13 @@ impl Rollup {
             drop_noop_transactions: true,
             ..Default::default()
         };
-        let output =
-            self.processor
-                .load_and_execute_sanitized_transactions(accounts, &sanitized, check_results, &environment, &config);
+        let output = self.processor.load_and_execute_sanitized_transactions(
+            accounts,
+            &sanitized,
+            check_results,
+            &environment,
+            &config,
+        );
         // None only if the SVM aborted the whole batch; fall back to reading balances.
         let (native_pre, native_post) = match output.balance_collector {
             Some(collector) => {
@@ -1346,14 +1685,19 @@ impl Rollup {
         for (i, (tx, result)) in sanitized.iter().zip(output.processing_results).enumerate() {
             let signature = *tx.signature();
             let keys: Vec<Pubkey> = tx.message().account_keys().iter().copied().collect();
-            let pre_balances = native_pre.get(i).cloned().unwrap_or_else(|| balances(accounts, &keys));
+            let pre_balances = native_pre
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| balances(accounts, &keys));
             let mut outcome = match result {
                 Ok(ProcessedTransaction::Executed(executed)) => {
                     let details = &executed.execution_details;
                     if details.status.is_ok() {
                         // Account keys are unique (validate_account_locks), so each
                         // writable account is stored exactly once.
-                        for (i, (pubkey, account)) in executed.loaded_transaction.accounts.iter().enumerate() {
+                        for (i, (pubkey, account)) in
+                            executed.loaded_transaction.accounts.iter().enumerate()
+                        {
                             if tx.is_writable(i) {
                                 accounts.store(*pubkey, account.clone());
                             }
@@ -1400,17 +1744,29 @@ impl Rollup {
                     }
                 }
                 // Not produced: `drop_noop_transactions` turns these into errors.
-                Ok(ProcessedTransaction::NoOp(no_op)) => rejected(accounts, signature, &keys, no_op.validation_error.clone().into()),
+                Ok(ProcessedTransaction::NoOp(no_op)) => rejected(
+                    accounts,
+                    signature,
+                    &keys,
+                    no_op.validation_error.clone().into(),
+                ),
                 Err(e) => rejected(accounts, signature, &keys, e.into()),
             };
-            outcome.post_balances = native_post.get(i).cloned().unwrap_or_else(|| balances(accounts, &keys));
+            outcome.post_balances = native_post
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| balances(accounts, &keys));
             outcomes.push(outcome);
         }
 
         if !modified_programs.is_empty() {
             let mut cache = self.processor.global_program_cache.write().unwrap();
             for modified in &modified_programs {
-                cache.merge(&self.processor.program_runtime_environment, self.slot, modified);
+                cache.merge(
+                    &self.processor.program_runtime_environment,
+                    self.slot,
+                    modified,
+                );
             }
         }
         outcomes
@@ -1431,23 +1787,39 @@ impl Rollup {
 #[cfg(test)]
 impl Rollup {
     /// Tests only: add a builtin program, e.g. one that invokes another by CPI.
-    pub(crate) fn add_builtin_for_tests(&self, id: Pubkey, name: &str, register: BuiltinFunctionRegisterer) {
+    pub(crate) fn add_builtin_for_tests(
+        &self,
+        id: Pubkey,
+        name: &str,
+        register: BuiltinFunctionRegisterer,
+    ) {
         self.add_builtin(id, name, register);
     }
 }
 
 fn balances(accounts: &impl AccountStore, keys: &[Pubkey]) -> Vec<u64> {
-    keys.iter().map(|k| accounts.get(k).map(|a| a.lamports()).unwrap_or(0)).collect()
+    keys.iter()
+        .map(|k| accounts.get(k).map(|a| a.lamports()).unwrap_or(0))
+        .collect()
 }
 
 /// A transaction that never reached execution: nothing changed, nothing was charged.
 /// The rollup-specific reason, if any, is its one log line.
-fn rejected(accounts: &impl AccountStore, signature: Signature, keys: &[Pubkey], rejection: Rejection) -> TxOutcome {
+fn rejected(
+    accounts: &impl AccountStore,
+    signature: Signature,
+    keys: &[Pubkey],
+    rejection: Rejection,
+) -> TxOutcome {
     let balances = balances(accounts, keys);
     TxOutcome {
         signature,
         status: Err(rejection.error),
-        logs: rejection.detail.map(|d| format!("Transaction rejected: {d}")).into_iter().collect(),
+        logs: rejection
+            .detail
+            .map(|d| format!("Transaction rejected: {d}"))
+            .into_iter()
+            .collect(),
         compute_units: 0,
         fee: 0,
         processed: false,
@@ -1466,8 +1838,23 @@ mod tests {
     /// anyone checking one from outside has to come to the same.
     #[test]
     fn a_blocks_hash_is_made_as_it_always_was() {
-        let hash = |lane_root| block_hash(&Hash::new_from_array([1; 32]), 7, 1_790_000_000, &[2; 32], &[3; 32], lane_root);
-        assert_eq!(hex::encode(hash(None)), "c9eebfa47cd9d181fac27500a4de9a6132aada86affab39e6d585fc1ffc4dc70");
-        assert_eq!(hex::encode(hash(Some(&[4; 32]))), "165af560a8ad36a3f9c82abde3562359785153bfd37004ae06b6e328838354eb");
+        let hash = |lane_root| {
+            block_hash(
+                &Hash::new_from_array([1; 32]),
+                7,
+                1_790_000_000,
+                &[2; 32],
+                &[3; 32],
+                lane_root,
+            )
+        };
+        assert_eq!(
+            hex::encode(hash(None)),
+            "c9eebfa47cd9d181fac27500a4de9a6132aada86affab39e6d585fc1ffc4dc70"
+        );
+        assert_eq!(
+            hex::encode(hash(Some(&[4; 32]))),
+            "165af560a8ad36a3f9c82abde3562359785153bfd37004ae06b6e328838354eb"
+        );
     }
 }

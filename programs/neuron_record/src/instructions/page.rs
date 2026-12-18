@@ -24,10 +24,22 @@ pub fn open_handler(ctx: Context<RecorderOnly>, header: PageHeader) -> Result<()
     let record = &mut ctx.accounts.record;
     require!(!record.open, RecordError::PageOpen);
     require!(header.index == record.page_count, RecordError::WrongPage);
-    require!(header.first_entry == record.next_entry, RecordError::WrongEntry);
-    require!(header.last_entry >= header.first_entry, RecordError::EmptyPage);
-    require!(header.prev_record_head == record.record_head, RecordError::WrongRecordHead);
-    require!(header.text_len > 0 && header.text_len <= MAX_TEXT_LEN, RecordError::BadTextLength);
+    require!(
+        header.first_entry == record.next_entry,
+        RecordError::WrongEntry
+    );
+    require!(
+        header.last_entry >= header.first_entry,
+        RecordError::EmptyPage
+    );
+    require!(
+        header.prev_record_head == record.record_head,
+        RecordError::WrongRecordHead
+    );
+    require!(
+        header.text_len > 0 && header.text_len <= MAX_TEXT_LEN,
+        RecordError::BadTextLength
+    );
     // The next page starts at `last_entry + 1`.
     require!(header.last_entry < u64::MAX, RecordError::Overflow);
 
@@ -41,13 +53,21 @@ pub fn open_handler(ctx: Context<RecorderOnly>, header: PageHeader) -> Result<()
 /// `offset` is where this piece starts, so a piece that lands twice is refused the second
 /// time. Every piece but the last is exactly `CHUNK` bytes: the text hash then depends on
 /// the text alone.
-pub fn write_handler(ctx: Context<RecorderOnly>, index: u64, offset: u32, bytes: Vec<u8>) -> Result<()> {
+pub fn write_handler(
+    ctx: Context<RecorderOnly>,
+    index: u64,
+    offset: u32,
+    bytes: Vec<u8>,
+) -> Result<()> {
     let record = &mut ctx.accounts.record;
     require!(record.open, RecordError::NoOpenPage);
     require!(index == record.page.index, RecordError::WrongPage);
     require!(offset == record.written, RecordError::WrongOffset);
     let left = record.page.text_len - record.written;
-    require!(left > 0 && bytes.len() as u64 == u64::from(left.min(CHUNK)), RecordError::WrongChunk);
+    require!(
+        left > 0 && bytes.len() as u64 == u64::from(left.min(CHUNK)),
+        RecordError::WrongChunk
+    );
 
     record.text_hash = next_text_hash(&record.text_hash, &bytes);
     record.written += bytes.len() as u32;
@@ -60,16 +80,28 @@ pub fn close_handler(ctx: Context<RecorderOnly>, index: u64) -> Result<()> {
     let record = &mut ctx.accounts.record;
     require!(record.open, RecordError::NoOpenPage);
     require!(index == record.page.index, RecordError::WrongPage);
-    require!(record.written == record.page.text_len, RecordError::TextIncomplete);
+    require!(
+        record.written == record.page.text_len,
+        RecordError::TextIncomplete
+    );
 
     let header = record.page;
     let text_hash = record.text_hash;
     let head = next_head(&record.head, &header, &text_hash);
     record.head = head;
-    record.page_count = record.page_count.checked_add(1).ok_or(RecordError::Overflow)?;
-    record.next_entry = header.last_entry.checked_add(1).ok_or(RecordError::Overflow)?;
+    record.page_count = record
+        .page_count
+        .checked_add(1)
+        .ok_or(RecordError::Overflow)?;
+    record.next_entry = header
+        .last_entry
+        .checked_add(1)
+        .ok_or(RecordError::Overflow)?;
     record.record_head = header.record_head;
-    record.text_bytes = record.text_bytes.checked_add(u64::from(header.text_len)).ok_or(RecordError::Overflow)?;
+    record.text_bytes = record
+        .text_bytes
+        .checked_add(u64::from(header.text_len))
+        .ok_or(RecordError::Overflow)?;
     record.last_posted_at = now;
     record.last = header;
     record.last_text_hash = text_hash;

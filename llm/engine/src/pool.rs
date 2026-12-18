@@ -45,7 +45,12 @@ impl std::fmt::Display for Place {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Place::Processor => f.write_str("processor"),
-            Place::Cards(c) => f.write_str(&c.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("+")),
+            Place::Cards(c) => f.write_str(
+                &c.iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join("+"),
+            ),
         }
     }
 }
@@ -58,12 +63,19 @@ pub fn places(list: &str, usable: &[usize], found: usize) -> Result<Vec<Place>, 
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim) {
         match name {
-            "all" if usable.is_empty() => return Err(format!("no graphics card the engine can use ({found} found)")),
+            "all" if usable.is_empty() => {
+                return Err(format!(
+                    "no graphics card the engine can use ({found} found)"
+                ))
+            }
             "all" => out.extend(usable.iter().map(|&i| Place::Cards(vec![i]))),
             "processor" => out.push(Place::Processor),
             _ => {
-                let cards: Result<Vec<usize>, _> = name.split('+').map(|i| i.trim().parse::<usize>()).collect();
-                let cards = cards.map_err(|_| format!("{name:?} isn't a card: name them as all, 0,1 or 0+1,2+3"))?;
+                let cards: Result<Vec<usize>, _> =
+                    name.split('+').map(|i| i.trim().parse::<usize>()).collect();
+                let cards = cards.map_err(|_| {
+                    format!("{name:?} isn't a card: name them as all, 0,1 or 0+1,2+3")
+                })?;
                 if let Some(i) = cards.iter().find(|&&i| i >= found) {
                     return Err(format!("no card {i}: this machine has {found}"));
                 }
@@ -85,7 +97,9 @@ pub fn places_here(list: &str) -> Result<Vec<Place>, String> {
 #[cfg(not(feature = "gpu"))]
 pub fn places_here(list: &str) -> Result<Vec<Place>, String> {
     if list.split(',').any(|name| name.trim() != "processor") {
-        return Err("this was built without --features gpu, so it can't use a graphics card".into());
+        return Err(
+            "this was built without --features gpu, so it can't use a graphics card".into(),
+        );
     }
     places(list, &[], 0)
 }
@@ -148,10 +162,21 @@ impl<'a> Pool<'a> {
     /// once.
     pub fn new(engines: Vec<Engine<'a>>, batch: usize) -> Pool<'a> {
         assert!(!engines.is_empty(), "a pool has at least one engine");
-        assert!(engines.iter().all(|e| std::ptr::eq(e.model(), engines[0].model())), "a pool's engines run one model");
+        assert!(
+            engines
+                .iter()
+                .all(|e| std::ptr::eq(e.model(), engines[0].model())),
+            "a pool's engines run one model"
+        );
         let states = Mutex::new(vec![State::Free; engines.len()]);
         let ran = engines.iter().map(|_| AtomicU64::new(0)).collect();
-        Pool { engines, ran, states, freed: Condvar::new(), batch: batch.max(1) }
+        Pool {
+            engines,
+            ran,
+            states,
+            freed: Condvar::new(),
+            batch: batch.max(1),
+        }
     }
 
     /// The engines, lost ones included.
@@ -166,13 +191,26 @@ impl<'a> Pool<'a> {
 
     /// How many engines still run.
     pub fn working(&self) -> usize {
-        lock(&self.states).iter().filter(|s| !matches!(s, State::Lost(_))).count()
+        lock(&self.states)
+            .iter()
+            .filter(|s| !matches!(s, State::Lost(_)))
+            .count()
     }
 
     /// The engines that failed, and what each said.
     pub fn lost(&self) -> Vec<(usize, String)> {
         let states = lock(&self.states);
-        states.iter().enumerate().filter_map(|(i, s)| if let State::Lost(why) = s { Some((i, why.clone())) } else { None }).collect()
+        states
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                if let State::Lost(why) = s {
+                    Some((i, why.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// The first free engine, waiting for one if they are all busy. An error once they have all
@@ -185,8 +223,20 @@ impl<'a> Pool<'a> {
                 return Ok(Lease { pool: self, i });
             }
             if !s.contains(&State::Busy) {
-                let why: Vec<String> = s.iter().filter_map(|s| if let State::Lost(w) = s { Some(w.clone()) } else { None }).collect();
-                return Err(EngineError::Gpu(format!("every card has failed: {}", why.join("; "))));
+                let why: Vec<String> = s
+                    .iter()
+                    .filter_map(|s| {
+                        if let State::Lost(w) = s {
+                            Some(w.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                return Err(EngineError::Gpu(format!(
+                    "every card has failed: {}",
+                    why.join("; ")
+                )));
             }
             s = self.freed.wait(s).unwrap_or_else(|e| e.into_inner());
         }
@@ -194,13 +244,20 @@ impl<'a> Pool<'a> {
 
     /// Runs `sessions` together on the first card that is free, as [`Engine::run_picks`] does.
     /// If the card fails, they run again on another.
-    pub fn run_on_one(&self, sessions: &mut [&mut [u8]], mut on_pick: impl FnMut(Pick) + Send) -> Result<Stats, EngineError> {
+    pub fn run_on_one(
+        &self,
+        sessions: &mut [&mut [u8]],
+        mut on_pick: impl FnMut(Pick) + Send,
+    ) -> Result<Stats, EngineError> {
         let cfg = self.engines[0].model().cfg;
         // Everything in front of the caches, to start again from. A card's run writes the caches
         // back only when it ends, so after one that failed they are as they were.
         let mut heads = Vec::with_capacity(sessions.len());
         for (i, buf) in sessions.iter_mut().enumerate() {
-            let kv = Session::open(cfg, buf).map_err(|_| EngineError::BadSession(i))?.lay.kv;
+            let kv = Session::open(cfg, buf)
+                .map_err(|_| EngineError::BadSession(i))?
+                .lay
+                .kv;
             heads.push(buf[..kv].to_vec());
         }
         let mut told: Vec<Vec<Told>> = vec![Vec::new(); sessions.len()];
@@ -235,7 +292,9 @@ impl<'a> Pool<'a> {
                 Ok(r) => {
                     // Stopping before a word already reported is a difference too.
                     if r.is_ok() && wrong.is_none() {
-                        wrong = (0..at.len()).find(|&s| at[s] < told[s].len()).map(|s| (s, at[s]));
+                        wrong = (0..at.len())
+                            .find(|&s| at[s] < told[s].len())
+                            .map(|s| (s, at[s]));
                     }
                     if let Some((s, pos)) = wrong {
                         return Err(EngineError::Gpu(format!("a card that failed had written other words for session {s} (seen at {pos})")));
@@ -248,8 +307,17 @@ impl<'a> Pool<'a> {
                 // A processor engine that panics is a bug, and would panic again.
                 Err(e) if engine.device().is_none() => resume_unwind(e),
                 Err(e) => {
-                    let why = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "it stopped".into());
-                    lease.lose(&format!("card {} ({}): {}", lease.i, engine.device().unwrap_or("?"), why.lines().next().unwrap_or("")));
+                    let why = e
+                        .downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_else(|| "it stopped".into());
+                    lease.lose(&format!(
+                        "card {} ({}): {}",
+                        lease.i,
+                        engine.device().unwrap_or("?"),
+                        why.lines().next().unwrap_or("")
+                    ));
                     for (buf, head) in sessions.iter_mut().zip(&heads) {
                         buf[..head.len()].copy_from_slice(head);
                     }
@@ -261,7 +329,11 @@ impl<'a> Pool<'a> {
     /// Runs `sessions` over every card: the longest first, each card taking the next few as it
     /// comes free. `on_pick` hears every pick, in order for each session, with the session's
     /// index in `sessions`; picks of sessions on different cards come as they are made.
-    pub fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: impl FnMut(Pick) + Send) -> Result<Stats, EngineError> {
+    pub fn run_picks(
+        &self,
+        sessions: &mut [&mut [u8]],
+        on_pick: impl FnMut(Pick) + Send,
+    ) -> Result<Stats, EngineError> {
         let cards = self.working().max(1);
         if cards == 1 && sessions.len() <= self.batch {
             return self.run_on_one(sessions, on_pick);
@@ -271,8 +343,16 @@ impl<'a> Pool<'a> {
         for (i, buf) in sessions.iter_mut().enumerate() {
             let ss = Session::open(cfg, buf).map_err(|_| EngineError::BadSession(i))?;
             // The positions it has left: what it may grow to, less where it stands.
-            let end = if ss.stop_at() == 0 { ss.max_seq() } else { ss.stop_at().min(ss.max_seq()) };
-            let left = if ss.done() != 0 { 0 } else { end.max(ss.n_tokens()) - ss.pos() };
+            let end = if ss.stop_at() == 0 {
+                ss.max_seq()
+            } else {
+                ss.stop_at().min(ss.max_seq())
+            };
+            let left = if ss.done() != 0 {
+                0
+            } else {
+                end.max(ss.n_tokens()) - ss.pos()
+            };
             queue.push((left, i, &mut **buf));
         }
         queue.sort_by_key(|&(left, i, _)| (std::cmp::Reverse(left), i));
@@ -291,7 +371,10 @@ impl<'a> Pool<'a> {
                         q.drain(..n).map(|(_, i, buf)| (i, buf)).unzip()
                     };
                     let ran = self.run_on_one(&mut group, |p| {
-                        let p = Pick { session: ids[p.session], ..p };
+                        let p = Pick {
+                            session: ids[p.session],
+                            ..p
+                        };
                         (lock(&on_pick))(p)
                     });
                     let mut t = lock(&total);
@@ -314,7 +397,11 @@ impl<'a> Pool<'a> {
     }
 
     /// [`Pool::run_picks`], calling `on_token(session, token)` for each token as it is written.
-    pub fn run_with(&self, sessions: &mut [&mut [u8]], mut on_token: impl FnMut(usize, u32) + Send) -> Result<Stats, EngineError> {
+    pub fn run_with(
+        &self,
+        sessions: &mut [&mut [u8]],
+        mut on_token: impl FnMut(usize, u32) + Send,
+    ) -> Result<Stats, EngineError> {
         self.run_picks(sessions, |p| {
             if p.written {
                 on_token(p.session, p.token)
@@ -325,7 +412,11 @@ impl<'a> Pool<'a> {
 
 /// An engine in each of `places`, set up at the same time. Gives the engines that started, and
 /// what stopped the others.
-pub fn open<'a>(model: &'a Model<'a>, opts: Options, places: &[Place]) -> (Vec<Engine<'a>>, Vec<(Place, String)>) {
+pub fn open<'a>(
+    model: &'a Model<'a>,
+    opts: Options,
+    places: &[Place],
+) -> (Vec<Engine<'a>>, Vec<(Place, String)>) {
     let opened: Vec<(&Place, Result<Engine<'a>, String>)> = std::thread::scope(|scope| {
         let started: Vec<_> = places
             .iter()
@@ -333,12 +424,23 @@ pub fn open<'a>(model: &'a Model<'a>, opts: Options, places: &[Place]) -> (Vec<E
                 let open = move || {
                     catch_unwind(AssertUnwindSafe(|| open_one(model, opts, place)))
                         .map_err(|_| "it failed while the model was loaded".to_string())
-                        .and_then(|r| r.map_err(|e| if let EngineError::Gpu(e) = e { e } else { format!("{e:?}") }))
+                        .and_then(|r| {
+                            r.map_err(|e| {
+                                if let EngineError::Gpu(e) = e {
+                                    e
+                                } else {
+                                    format!("{e:?}")
+                                }
+                            })
+                        })
                 };
                 (place, scope.spawn(open))
             })
             .collect();
-        started.into_iter().map(|(p, t)| (p, t.join().expect("panics are caught inside"))).collect()
+        started
+            .into_iter()
+            .map(|(p, t)| (p, t.join().expect("panics are caught inside")))
+            .collect()
     });
     let (mut engines, mut failed) = (vec![], vec![]);
     for (place, r) in opened {
@@ -350,13 +452,19 @@ pub fn open<'a>(model: &'a Model<'a>, opts: Options, places: &[Place]) -> (Vec<E
     (engines, failed)
 }
 
-fn open_one<'a>(model: &'a Model<'a>, opts: Options, place: &Place) -> Result<Engine<'a>, EngineError> {
+fn open_one<'a>(
+    model: &'a Model<'a>,
+    opts: Options,
+    place: &Place,
+) -> Result<Engine<'a>, EngineError> {
     match place {
         Place::Processor => Engine::new(model, opts),
         #[cfg(feature = "gpu")]
         Place::Cards(cards) => Engine::new_split(model, opts, cards),
         #[cfg(not(feature = "gpu"))]
-        Place::Cards(_) => Err(EngineError::Gpu("this was built without --features gpu".into())),
+        Place::Cards(_) => Err(EngineError::Gpu(
+            "this was built without --features gpu".into(),
+        )),
     }
 }
 
@@ -366,15 +474,23 @@ mod tests {
 
     #[test]
     fn a_list_of_cards_names_places() {
-        let named = |list: &str| places(list, &[0, 1, 3], 4).map(|p| p.iter().map(|p| p.to_string()).collect::<Vec<_>>());
+        let named = |list: &str| {
+            places(list, &[0, 1, 3], 4).map(|p| p.iter().map(|p| p.to_string()).collect::<Vec<_>>())
+        };
         assert_eq!(named("all").unwrap(), ["0", "1", "3"]);
         assert_eq!(named("0, 2").unwrap(), ["0", "2"]);
         assert_eq!(named("0+1,2+3").unwrap(), ["0+1", "2+3"]);
-        assert_eq!(named("all,processor").unwrap(), ["0", "1", "3", "processor"]);
+        assert_eq!(
+            named("all,processor").unwrap(),
+            ["0", "1", "3", "processor"]
+        );
         assert_eq!(named("4").unwrap_err(), "no card 4: this machine has 4");
         for bad in ["", "0,", "gpu", "0+", "-1"] {
             assert!(named(bad).is_err(), "{bad:?}");
         }
-        assert_eq!(places("all", &[], 1).unwrap_err(), "no graphics card the engine can use (1 found)");
+        assert_eq!(
+            places("all", &[], 1).unwrap_err(),
+            "no graphics card the engine can use (1 found)"
+        );
     }
 }

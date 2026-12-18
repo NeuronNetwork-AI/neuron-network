@@ -45,7 +45,12 @@ pub mod neuron_record {
     }
 
     /// The open page's next piece of text. Every piece but the last is `CHUNK` bytes.
-    pub fn write_text(ctx: Context<RecorderOnly>, index: u64, offset: u32, bytes: Vec<u8>) -> Result<()> {
+    pub fn write_text(
+        ctx: Context<RecorderOnly>,
+        index: u64,
+        offset: u32,
+        bytes: Vec<u8>,
+    ) -> Result<()> {
         page::write_handler(ctx, index, offset, bytes)
     }
 

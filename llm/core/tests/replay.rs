@@ -25,7 +25,9 @@ fn blob() -> Option<Vec<u8>> {
 
 #[test]
 fn a_replay_is_the_run_the_program_does() {
-    let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
+    let Some(blob) = blob() else {
+        return eprintln!("no weights; skipped");
+    };
     let model = Model::parse(&blob).unwrap();
     let prompt = [model.cfg.bos, 403, 407, 261, 378];
     let r = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, None).unwrap();
@@ -47,7 +49,9 @@ fn a_replay_is_the_run_the_program_does() {
 
 #[test]
 fn a_replay_can_stop_part_way_and_is_the_start_of_the_whole_run() {
-    let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
+    let Some(blob) = blob() else {
+        return eprintln!("no weights; skipped");
+    };
     let model = Model::parse(&blob).unwrap();
     let prompt = [model.cfg.bos, 403, 407, 261, 378];
     let whole = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, None).unwrap();
@@ -59,12 +63,17 @@ fn a_replay_can_stop_part_way_and_is_the_start_of_the_whole_run() {
     assert_ne!(part.session, whole.session);
     // Nothing to run: a session that has only been started.
     let none = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, Some(0)).unwrap();
-    assert_eq!((none.trace.as_str(), none.pos, none.n_tokens), ("", 0, prompt.len()));
+    assert_eq!(
+        (none.trace.as_str(), none.pos, none.n_tokens),
+        ("", 0, prompt.len())
+    );
 }
 
 #[test]
 fn the_older_cache_order_moves_regions_and_changes_no_byte() {
-    let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
+    let Some(blob) = blob() else {
+        return eprintln!("no weights; skipped");
+    };
     let model = Model::parse(&blob).unwrap();
     let prompt = [model.cfg.bos, 403, 407, 261, 378];
     let r = replay(&blob, &[7; 32], 48, &prompt, Sampling::GREEDY, None).unwrap();
@@ -76,12 +85,21 @@ fn the_older_cache_order_moves_regions_and_changes_no_byte() {
     let keys = c.n_kv_heads * lay.max_seq * c.head_size();
     assert_eq!(old[..lay.kv + keys], r.session[..lay.kv + keys]);
     // Then come layer 1's keys, and layer 0's values after every layer's keys.
-    assert_eq!(old[lay.kv + keys..lay.kv + 2 * keys], r.session[lay.kv_block(1)..lay.kv_block(1) + keys]);
+    assert_eq!(
+        old[lay.kv + keys..lay.kv + 2 * keys],
+        r.session[lay.kv_block(1)..lay.kv_block(1) + keys]
+    );
     let values = lay.kv + c.n_layers * keys;
-    assert_eq!(old[values..values + keys], r.session[lay.kv + keys..lay.kv + 2 * keys]);
+    assert_eq!(
+        old[values..values + keys],
+        r.session[lay.kv + keys..lay.kv + 2 * keys]
+    );
     // The last bytes are the last layer's value scales, as they are today.
     let scales = c.n_kv_heads * lay.max_seq * 4;
-    assert_eq!(old[old.len() - scales..], r.session[r.session.len() - scales..]);
+    assert_eq!(
+        old[old.len() - scales..],
+        r.session[r.session.len() - scales..]
+    );
     // The same bytes, in another order.
     let (mut a, mut b) = (old.clone(), r.session.clone());
     a.sort_unstable();
@@ -92,7 +110,9 @@ fn the_older_cache_order_moves_regions_and_changes_no_byte() {
 #[test]
 fn a_bad_model_or_prompt_is_an_error_not_a_panic() {
     assert!(replay(&[1, 2, 3], &[0; 32], 16, &[1], Sampling::GREEDY, None).is_err());
-    let Some(blob) = blob() else { return eprintln!("no weights; skipped") };
+    let Some(blob) = blob() else {
+        return eprintln!("no weights; skipped");
+    };
     // A prompt has to start with BOS, and a session has to fit the model's context.
     assert!(replay(&blob, &[0; 32], 16, &[5, 6], Sampling::GREEDY, None).is_err());
     assert!(replay(&blob, &[0; 32], 100_000, &[1], Sampling::GREEDY, None).is_err());

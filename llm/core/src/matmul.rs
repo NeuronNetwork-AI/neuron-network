@@ -8,13 +8,31 @@
 pub trait MatMul {
     /// `col_sums`, when given, holds `Σ_t b[t·n + j]` for each column `j` (LE i32). Kernels
     /// may use it; the result must not depend on whether it's passed.
-    fn matmul(&mut self, a: &[i8], b: &[i8], m: usize, k: usize, n: usize, out: &mut [i32], col_sums: Option<&[u8]>);
+    fn matmul(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        m: usize,
+        k: usize,
+        n: usize,
+        out: &mut [i32],
+        col_sums: Option<&[u8]>,
+    );
 
     /// The first `cols` columns of `a (1×k) · b (k×stride)` into `out[..cols]`. Kernels may
     /// also write `out[cols..stride]` (so `out` must hold `stride` values); only the first
     /// `cols` are defined. The default computes every column, which is right for the
     /// syscall: its cost per column is tiny.
-    fn matmul_cols(&mut self, a: &[i8], b: &[i8], k: usize, stride: usize, cols: usize, out: &mut [i32], col_sums: Option<&[u8]>) {
+    fn matmul_cols(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        k: usize,
+        stride: usize,
+        cols: usize,
+        out: &mut [i32],
+        col_sums: Option<&[u8]>,
+    ) {
         let _ = cols;
         self.matmul(a, b, 1, k, stride, out, col_sums);
     }
@@ -22,8 +40,13 @@ pub trait MatMul {
     /// One attention head (see [`crate::forward::attend_head`]). The default runs the core
     /// code with this kernel's matmuls; a kernel may run it natively instead (the rollup's
     /// `sol_infer_attn_i8`), as long as the result is identical.
-    fn attend(&mut self, head: &crate::forward::Head, dots: &mut [i32], att: &mut [i32], out: &mut [i32])
-    where
+    fn attend(
+        &mut self,
+        head: &crate::forward::Head,
+        dots: &mut [i32],
+        att: &mut [i32],
+        out: &mut [i32],
+    ) where
         Self: Sized,
     {
         crate::forward::attend_head(self, head, dots, att, out)
@@ -32,8 +55,13 @@ pub trait MatMul {
     /// One transformer layer (see [`crate::forward::layer_slices`]). The default runs the core
     /// code with this kernel's matmuls; a kernel may run it natively instead (the rollup's
     /// `sol_infer_layer_i8`), as long as `s.x` and the cache come out identical.
-    fn layer<P: crate::forward::Probe>(&mut self, li: &crate::forward::LayerIn, kv: &mut crate::forward::LayerKv, s: &mut crate::forward::Scratch, p: &mut P)
-    where
+    fn layer<P: crate::forward::Probe>(
+        &mut self,
+        li: &crate::forward::LayerIn,
+        kv: &mut crate::forward::LayerKv,
+        s: &mut crate::forward::Scratch,
+        p: &mut P,
+    ) where
         Self: Sized,
     {
         crate::forward::layer_slices(self, li, kv, s, p)
@@ -43,7 +71,14 @@ pub trait MatMul {
     /// [`crate::forward::classify_slices`]). The default runs the core code with this
     /// kernel's matmuls; a kernel may run it natively instead (the rollup's
     /// `sol_infer_classify_i8`), as long as it picks the same token and leaves `rng` the same.
-    fn classify(&mut self, c: &crate::forward::ClassifyIn, rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> u32
+    fn classify(
+        &mut self,
+        c: &crate::forward::ClassifyIn,
+        rng: &mut u64,
+        xb: &mut [i32],
+        qa: &mut [i8],
+        acc: &mut [i32],
+    ) -> u32
     where
         Self: Sized,
     {
@@ -54,7 +89,15 @@ pub trait MatMul {
     /// [`crate::forward::logits_part_slices`]). The default runs the core code with this
     /// kernel's matmuls; a kernel may run it natively instead (the rollup's
     /// `sol_infer_logits_i8`), as long as `logits`, the token and `rng` come out the same.
-    fn logits_part(&mut self, c: &crate::forward::LogitsIn, logits: &mut [u8], rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> Option<u32>
+    fn logits_part(
+        &mut self,
+        c: &crate::forward::LogitsIn,
+        logits: &mut [u8],
+        rng: &mut u64,
+        xb: &mut [i32],
+        qa: &mut [i8],
+        acc: &mut [i32],
+    ) -> Option<u32>
     where
         Self: Sized,
     {
@@ -66,16 +109,42 @@ pub trait MatMul {
 pub struct Reference;
 
 impl MatMul for Reference {
-    fn matmul(&mut self, a: &[i8], b: &[i8], m: usize, k: usize, n: usize, out: &mut [i32], _: Option<&[u8]>) {
+    fn matmul(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        m: usize,
+        k: usize,
+        n: usize,
+        out: &mut [i32],
+        _: Option<&[u8]>,
+    ) {
         scalar(a, b, m, k, n, out);
     }
-    fn matmul_cols(&mut self, a: &[i8], b: &[i8], k: usize, stride: usize, cols: usize, out: &mut [i32], _: Option<&[u8]>) {
+    fn matmul_cols(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        k: usize,
+        stride: usize,
+        cols: usize,
+        out: &mut [i32],
+        _: Option<&[u8]>,
+    ) {
         strided_cols(a, b, k, stride, 0, cols, out);
     }
 }
 
 /// Columns `from..to` of `a (1×k) · b (k×stride)`, one at a time.
-fn strided_cols(a: &[i8], b: &[i8], k: usize, stride: usize, from: usize, to: usize, out: &mut [i32]) {
+fn strided_cols(
+    a: &[i8],
+    b: &[i8],
+    k: usize,
+    stride: usize,
+    from: usize,
+    to: usize,
+    out: &mut [i32],
+) {
     assert!(a.len() >= k && to <= stride && b.len() >= (k - 1) * stride + to && out.len() >= to);
     for j in from..to {
         let mut acc: i32 = 0;
@@ -121,7 +190,16 @@ const LANES: u64 = 0x0000_00FF_0000_00FF;
 const SIGNS: u64 = 0x8080_8080_8080_8080;
 
 impl MatMul for Packed {
-    fn matmul(&mut self, a: &[i8], b: &[i8], m: usize, k: usize, n: usize, out: &mut [i32], col_sums: Option<&[u8]>) {
+    fn matmul(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        m: usize,
+        k: usize,
+        n: usize,
+        out: &mut [i32],
+        col_sums: Option<&[u8]>,
+    ) {
         if n == 1 {
             return dot_rows(a, b, m, k, out);
         }
@@ -131,9 +209,24 @@ impl MatMul for Packed {
         scalar(a, b, m, k, n, out)
     }
 
-    fn matmul_cols(&mut self, a: &[i8], b: &[i8], k: usize, stride: usize, cols: usize, out: &mut [i32], col_sums: Option<&[u8]>) {
+    fn matmul_cols(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        k: usize,
+        stride: usize,
+        cols: usize,
+        out: &mut [i32],
+        col_sums: Option<&[u8]>,
+    ) {
         // Whole blocks of 8 columns while they fit in a row; the rest one at a time.
-        assert!(k <= 512 && cols <= stride && a.len() >= k && b.len() >= k * stride && out.len() >= stride);
+        assert!(
+            k <= 512
+                && cols <= stride
+                && a.len() >= k
+                && b.len() >= k * stride
+                && out.len() >= stride
+        );
         if let Some(cs) = col_sums {
             assert!(cs.len() >= stride * 4);
         }
@@ -237,7 +330,15 @@ fn biased(a: &[i8]) -> ([u8; 512], i64) {
 /// Eight columns `j..j+8` of `a (1×k) · b (k×n)`, given `au = a + 128` and `sa = Σa`.
 /// Four accumulators of two 32-bit lanes: (j, j+4), (j+1, j+5), (j+2, j+6), (j+3, j+7).
 #[inline(always)]
-fn packed_block(au: &[u8], sa: i64, b: &[i8], stride: usize, j: usize, out: &mut [i32; 8], col_sums: Option<&[u8]>) {
+fn packed_block(
+    au: &[u8],
+    sa: i64,
+    b: &[i8],
+    stride: usize,
+    j: usize,
+    out: &mut [i32; 8],
+    col_sums: Option<&[u8]>,
+) {
     let k = au.len();
     let (mut c0, mut c1, mut c2, mut c3) = (0u64, 0u64, 0u64, 0u64);
     let (mut s0, mut s1, mut s2, mut s3) = (0u64, 0u64, 0u64, 0u64);
@@ -256,7 +357,12 @@ fn packed_block(au: &[u8], sa: i64, b: &[i8], stride: usize, j: usize, out: &mut
     } else {
         for &x in au {
             let w = unsafe { core::ptr::read_unaligned(p as *const u64) }.to_le() ^ SIGNS;
-            let (w0, w1, w2, w3) = (w & LANES, (w >> 8) & LANES, (w >> 16) & LANES, (w >> 24) & LANES);
+            let (w0, w1, w2, w3) = (
+                w & LANES,
+                (w >> 8) & LANES,
+                (w >> 16) & LANES,
+                (w >> 24) & LANES,
+            );
             let x = x as u64;
             c0 = c0.wrapping_add(w0.wrapping_mul(x));
             c1 = c1.wrapping_add(w1.wrapping_mul(x));
@@ -275,7 +381,12 @@ fn packed_block(au: &[u8], sa: i64, b: &[i8], stride: usize, j: usize, out: &mut
         let (c, hi) = (d % 4, d >= 4);
         let pick = |v: u64| if hi { (v >> 32) as u32 } else { v as u32 } as i64;
         out[d] = match col_sums {
-            Some(cs) => pick(lanes[c]) - 128 * sa - 16384 * k as i64 - 128 * crate::fixed::rd_i32(cs, j + d) as i64,
+            Some(cs) => {
+                pick(lanes[c])
+                    - 128 * sa
+                    - 16384 * k as i64
+                    - 128 * crate::fixed::rd_i32(cs, j + d) as i64
+            }
             None => pick(lanes[c]) - 128 * sa - 128 * pick(sums[c]),
         } as i32;
     }
@@ -294,7 +405,9 @@ mod tests {
     fn rnd(seed: &mut u64, len: usize) -> Vec<i8> {
         (0..len)
             .map(|_| {
-                *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                *seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 (*seed >> 56) as i8
             })
             .collect()
@@ -303,13 +416,30 @@ mod tests {
     #[test]
     fn packed_matches_reference() {
         let mut seed = 7;
-        for &(m, k, n) in &[(1, 64, 64), (1, 172, 64), (1, 64, 172), (1, 64, 512), (1, 3, 8), (1, 64, 13), (5, 8, 1), (1, 300, 8), (2, 16, 16), (40, 8, 1), (1, 255, 8), (1, 1, 8), (1, 513, 8), (1, 1100, 20)] {
+        for &(m, k, n) in &[
+            (1, 64, 64),
+            (1, 172, 64),
+            (1, 64, 172),
+            (1, 64, 512),
+            (1, 3, 8),
+            (1, 64, 13),
+            (5, 8, 1),
+            (1, 300, 8),
+            (2, 16, 16),
+            (40, 8, 1),
+            (1, 255, 8),
+            (1, 1, 8),
+            (1, 513, 8),
+            (1, 1100, 20),
+        ] {
             let mut a = rnd(&mut seed, m * k);
             let mut b = rnd(&mut seed, k * n);
             // Include the extremes.
             a[0] = -128;
             b[0] = -128;
-            let sums: Vec<u8> = column_sums(&b, k, n).flat_map(|s| s.to_le_bytes()).collect();
+            let sums: Vec<u8> = column_sums(&b, k, n)
+                .flat_map(|s| s.to_le_bytes())
+                .collect();
             let mut want = vec![0; m * n];
             let mut got = vec![0; m * n];
             Reference.matmul(&a, &b, m, k, n, &mut want, None);
@@ -324,16 +454,32 @@ mod tests {
     #[test]
     fn strided_columns_match_reference() {
         let mut seed = 11;
-        for &(k, stride, cols) in &[(8, 256, 1), (8, 256, 7), (8, 256, 8), (8, 256, 9), (8, 256, 200), (8, 256, 256), (8, 13, 13), (8, 12, 10), (64, 40, 33)] {
+        for &(k, stride, cols) in &[
+            (8, 256, 1),
+            (8, 256, 7),
+            (8, 256, 8),
+            (8, 256, 9),
+            (8, 256, 200),
+            (8, 256, 256),
+            (8, 13, 13),
+            (8, 12, 10),
+            (64, 40, 33),
+        ] {
             let a = rnd(&mut seed, k);
             let b = rnd(&mut seed, k * stride);
-            let sums: Vec<u8> = column_sums(&b, k, stride).flat_map(|s| s.to_le_bytes()).collect();
+            let sums: Vec<u8> = column_sums(&b, k, stride)
+                .flat_map(|s| s.to_le_bytes())
+                .collect();
             let mut want = vec![0; stride];
             Reference.matmul(&a, &b, 1, k, stride, &mut want, None);
             for cs in [Some(&sums[..]), None] {
                 let mut got = vec![0; stride];
                 Packed.matmul_cols(&a, &b, k, stride, cols, &mut got, cs);
-                assert_eq!(got[..cols], want[..cols], "k={k} stride={stride} cols={cols}");
+                assert_eq!(
+                    got[..cols],
+                    want[..cols],
+                    "k={k} stride={stride} cols={cols}"
+                );
                 let mut got = vec![0; stride];
                 Reference.matmul_cols(&a, &b, k, stride, cols, &mut got, cs);
                 assert_eq!(got[..cols], want[..cols]);
@@ -348,7 +494,9 @@ mod tests {
             let (k, n) = (MAX_PACKED_K, 8);
             let a = vec![v; k];
             let b = vec![v; k * n];
-            let sums: Vec<u8> = column_sums(&b, k, n).flat_map(|s| s.to_le_bytes()).collect();
+            let sums: Vec<u8> = column_sums(&b, k, n)
+                .flat_map(|s| s.to_le_bytes())
+                .collect();
             let want = (v as i64 * v as i64 * k as i64) as i32;
             for sums in [Some(&sums[..]), None] {
                 let mut got = vec![0; n];

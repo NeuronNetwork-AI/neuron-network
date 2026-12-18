@@ -23,7 +23,8 @@ fn converted(ckpt: &str, tok: &str) -> Option<Vec<u8>> {
 
 fn check(name: &str, blob: &[u8], scale: usize) {
     let model = Model::parse(blob).unwrap();
-    let checked = compare(&model, &specs(&model, scale)).unwrap_or_else(|m| panic!("{name}: {m:?}"));
+    let checked =
+        compare(&model, &specs(&model, scale)).unwrap_or_else(|m| panic!("{name}: {m:?}"));
     eprintln!("{name}: {checked:?}");
     assert!(checked.tokens > 0);
     #[cfg(feature = "gpu")]
@@ -36,29 +37,40 @@ fn check(name: &str, blob: &[u8], scale: usize) {
 fn check_gpu(name: &str, model: &Model, scale: usize) {
     use neuron_llm_engine::{check::compare_by, Engine, EngineError, Options};
     match Engine::new_gpu(model, Options { max_rows: 1 }) {
-        Err(EngineError::Gpu(e)) if e.starts_with("no GPU") => return eprintln!("{name}: {e}; the GPU check skipped"),
+        Err(EngineError::Gpu(e)) if e.starts_with("no GPU") => {
+            return eprintln!("{name}: {e}; the GPU check skipped")
+        }
         Err(e) => panic!("{name}: the GPU engine: {e:?}"),
         Ok(_) => {}
     }
-    let checked = compare_by(model, &specs(model, scale), |opts| Engine::new_gpu(model, opts).unwrap()).unwrap_or_else(|m| panic!("{name} on the GPU: {m:?}"));
+    let checked = compare_by(model, &specs(model, scale), |opts| {
+        Engine::new_gpu(model, opts).unwrap()
+    })
+    .unwrap_or_else(|m| panic!("{name} on the GPU: {m:?}"));
     eprintln!("{name} on the GPU: {checked:?}");
 }
 
 #[test]
 fn stories260k_engine_matches_the_step_path() {
-    let Some(blob) = converted("stories260K.bin", "tok512.bin") else { return eprintln!("no weights; skipped") };
+    let Some(blob) = converted("stories260K.bin", "tok512.bin") else {
+        return eprintln!("no weights; skipped");
+    };
     check("stories260K", &blob, 4);
 }
 
 #[test]
 fn stories15m_engine_matches_the_step_path() {
-    let Some(blob) = converted("stories15M.bin", "tokenizer.bin") else { return eprintln!("no weights; skipped") };
+    let Some(blob) = converted("stories15M.bin", "tokenizer.bin") else {
+        return eprintln!("no weights; skipped");
+    };
     check("stories15M", &blob, 1);
 }
 
 #[test]
 fn named_models_engine_matches_the_step_path() {
-    let Ok(list) = std::env::var("NEURON_LANE_MODELS") else { return };
+    let Ok(list) = std::env::var("NEURON_LANE_MODELS") else {
+        return;
+    };
     for path in list.split(',').filter(|p| !p.is_empty()) {
         let blob = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         check(path, &blob, 1);

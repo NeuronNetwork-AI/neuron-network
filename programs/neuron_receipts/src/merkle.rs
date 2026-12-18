@@ -36,11 +36,15 @@ pub fn verify_proof(
 
     while count > 1 {
         if index % 2 == 1 {
-            let Some(sibling) = proof.get(used) else { return false };
+            let Some(sibling) = proof.get(used) else {
+                return false;
+            };
             node = hash_node(sibling, &node);
             used += 1;
         } else if index + 1 < count {
-            let Some(sibling) = proof.get(used) else { return false };
+            let Some(sibling) = proof.get(used) else {
+                return false;
+            };
             node = hash_node(&node, sibling);
             used += 1;
         }
@@ -89,7 +93,13 @@ mod tests {
             let prev = levels.last().unwrap();
             let next = prev
                 .chunks(2)
-                .map(|pair| if pair.len() == 2 { hash_node(&pair[0], &pair[1]) } else { pair[0] })
+                .map(|pair| {
+                    if pair.len() == 2 {
+                        hash_node(&pair[0], &pair[1])
+                    } else {
+                        pair[0]
+                    }
+                })
                 .collect();
             levels.push(next);
         }
@@ -116,7 +126,10 @@ mod tests {
             let root = lv.last().unwrap()[0];
             for i in 0..n {
                 let p = proof(&lv, i as usize);
-                assert!(verify_proof(&leaves[i as usize], i, n, &p, &root), "n={n} i={i}");
+                assert!(
+                    verify_proof(&leaves[i as usize], i, n, &p, &root),
+                    "n={n} i={i}"
+                );
             }
         }
     }
@@ -135,13 +148,22 @@ mod tests {
         // batch, never from the caller.) The promoted last leaf must not verify
         // against a larger count.
         let last = proof(&lv, 6);
-        assert!(verify_proof(&leaves[6], 6, 7, &last, &root), "promoted leaf");
+        assert!(
+            verify_proof(&leaves[6], 6, 7, &last, &root),
+            "promoted leaf"
+        );
         assert!(!verify_proof(&leaves[6], 6, 8, &last, &root), "wrong count");
-        assert!(!verify_proof(&leaves[3], 3, 7, &p[..p.len() - 1], &root), "short proof");
+        assert!(
+            !verify_proof(&leaves[3], 3, 7, &p[..p.len() - 1], &root),
+            "short proof"
+        );
         let mut long = p.clone();
         long.push([0; 32]);
         assert!(!verify_proof(&leaves[3], 3, 7, &long, &root), "long proof");
-        assert!(!verify_proof(&leaves[3], 7, 7, &p, &root), "index out of range");
+        assert!(
+            !verify_proof(&leaves[3], 7, 7, &p, &root),
+            "index out of range"
+        );
         assert!(!verify_proof(&leaves[3], 0, 0, &[], &root), "empty tree");
     }
 
@@ -157,7 +179,11 @@ mod tests {
         assert_ne!(base, genesis_chain(&[9; 32], &[2; 32], &[3; 32], 10));
         assert_ne!(base, genesis_chain(&[1; 32], &[9; 32], &[3; 32], 10));
         assert_ne!(base, genesis_chain(&[1; 32], &[2; 32], &[9; 32], 10));
-        assert_ne!(base, genesis_chain(&[1; 32], &[2; 32], &[3; 32], 11), "re-created log");
+        assert_ne!(
+            base,
+            genesis_chain(&[1; 32], &[2; 32], &[3; 32], 11),
+            "re-created log"
+        );
     }
 
     #[test]

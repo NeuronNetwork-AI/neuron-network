@@ -127,7 +127,8 @@ use {
 };
 
 /// The lane program's address.
-pub const PROGRAM_ID: Pubkey = Pubkey::from_str_const("NeuronLane111111111111111111111111111111111");
+pub const PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("NeuronLane111111111111111111111111111111111");
 pub const PROGRAM_NAME: &str = "neuron_lane_program";
 
 pub const CONVERSATION_SEED: &[u8] = b"conversation";
@@ -240,7 +241,10 @@ pub(crate) fn wr_u64(b: &mut [u8], o: usize, v: u64) {
 
 /// A conversation's address and bump.
 pub fn conversation_address(owner: &Pubkey, id: u64) -> (Pubkey, u8) {
-    Pubkey::find_program_address(&[CONVERSATION_SEED, owner.as_ref(), &id.to_le_bytes()], &PROGRAM_ID)
+    Pubkey::find_program_address(
+        &[CONVERSATION_SEED, owner.as_ref(), &id.to_le_bytes()],
+        &PROGRAM_ID,
+    )
 }
 
 /// Where a model's terms are.
@@ -273,9 +277,24 @@ pub struct Rules {
 
 impl Rules {
     pub fn pack(&self) -> Vec<u8> {
-        let mut d = vec![0u8; if self.authority.is_some() { RULES_LEN_AUTHORITY } else { RULES_LEN }];
+        let mut d = vec![
+            0u8;
+            if self.authority.is_some() {
+                RULES_LEN_AUTHORITY
+            } else {
+                RULES_LEN
+            }
+        ];
         d[0..4].copy_from_slice(&RULES_MAGIC);
-        wr_u32(&mut d, 4, if self.authority.is_some() { RULES_VERSION_AUTHORITY } else { VERSION as u32 });
+        wr_u32(
+            &mut d,
+            4,
+            if self.authority.is_some() {
+                RULES_VERSION_AUTHORITY
+            } else {
+                VERSION as u32
+            },
+        );
         wr_u64(&mut d, 8, self.expiry_slots);
         wr_u64(&mut d, 16, self.max_positions);
         if let Some(a) = &self.authority {
@@ -296,12 +315,18 @@ impl Rules {
             }
             _ => return None,
         };
-        Some(Rules { expiry_slots: rd_u64(d, 8), max_positions: rd_u64(d, 16), authority })
+        Some(Rules {
+            expiry_slots: rd_u64(d, 8),
+            max_positions: rd_u64(d, 16),
+            authority,
+        })
     }
 
     /// The rules, as an account of the lane program's.
     pub fn of(account: &AccountSharedData) -> Option<Rules> {
-        (*account.owner() == PROGRAM_ID).then(|| Rules::unpack(account.data())).flatten()
+        (*account.owner() == PROGRAM_ID)
+            .then(|| Rules::unpack(account.data()))
+            .flatten()
     }
 }
 
@@ -333,7 +358,10 @@ impl ModelTerms {
     }
 
     pub fn unpack(d: &[u8]) -> Option<ModelTerms> {
-        if d.len() != MODEL_TERMS_LEN || d[0..4] != MODEL_TERMS_MAGIC || rd_u32(d, 4) != VERSION as u32 {
+        if d.len() != MODEL_TERMS_LEN
+            || d[0..4] != MODEL_TERMS_MAGIC
+            || rd_u32(d, 4) != VERSION as u32
+        {
             return None;
         }
         Some(ModelTerms {
@@ -348,7 +376,9 @@ impl ModelTerms {
 
     /// The terms at `key`, if that is where the terms of the model they name belong.
     pub fn at(key: &Pubkey, owner: &Pubkey, data: &[u8]) -> Option<ModelTerms> {
-        let terms = (*owner == PROGRAM_ID).then(|| ModelTerms::unpack(data)).flatten()?;
+        let terms = (*owner == PROGRAM_ID)
+            .then(|| ModelTerms::unpack(data))
+            .flatten()?;
         (model_terms_address(&terms.model) == *key).then_some(terms)
     }
 }
@@ -362,11 +392,18 @@ pub fn accounts(rules: &Rules, models: &[ModelTerms]) -> Vec<(Pubkey, AccountSha
 
 /// Where a model's terms are, and the account.
 pub(crate) fn terms_account(terms: &ModelTerms) -> (Pubkey, AccountSharedData) {
-    (model_terms_address(&terms.model), program_account(&terms.pack()))
+    (
+        model_terms_address(&terms.model),
+        program_account(&terms.pack()),
+    )
 }
 
 fn program_account(data: &[u8]) -> AccountSharedData {
-    let mut a = AccountSharedData::new_with_data(rent_exempt_minimum(data.len()), vec![0; data.len()], &PROGRAM_ID);
+    let mut a = AccountSharedData::new_with_data(
+        rent_exempt_minimum(data.len()),
+        vec![0; data.len()],
+        &PROGRAM_ID,
+    );
     a.data_as_mut_slice().copy_from_slice(data);
     a
 }
@@ -431,13 +468,17 @@ impl Conversation {
             held: rd_u64(d, 144),
             last_answer_slot: rd_u64(d, 152),
             last_fingerprint: d[160..192].try_into().unwrap(),
-            tokens: (0..n as usize).map(|i| rd_u32(d, CONVERSATION_HEADER + 4 * i)).collect(),
+            tokens: (0..n as usize)
+                .map(|i| rd_u32(d, CONVERSATION_HEADER + 4 * i))
+                .collect(),
         })
     }
 
     /// The conversation in an account of the lane program's.
     pub fn of(account: &AccountSharedData) -> Option<Conversation> {
-        (*account.owner() == PROGRAM_ID).then(|| Conversation::unpack(account.data())).flatten()
+        (*account.owner() == PROGRAM_ID)
+            .then(|| Conversation::unpack(account.data()))
+            .flatten()
     }
 
     /// Writes it over `d`, a conversation's bytes of the same capacity: every header field, the
@@ -477,7 +518,9 @@ impl Conversation {
 
     /// Lamports beyond the rent for `data_len` bytes and the fee held.
     pub fn balance(&self, lamports: u64, data_len: usize) -> u64 {
-        lamports.saturating_sub(rent_exempt_minimum(data_len)).saturating_sub(self.held)
+        lamports
+            .saturating_sub(rent_exempt_minimum(data_len))
+            .saturating_sub(self.held)
     }
 }
 
@@ -495,28 +538,55 @@ pub struct Sampling {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Parsed {
-    Open { id: u64, capacity: u32, sampling: Sampling, seed: u64 },
-    Add { tokens: Vec<u32> },
-    Ask { max_new: u32, max_fee: u64 },
+    Open {
+        id: u64,
+        capacity: u32,
+        sampling: Sampling,
+        seed: u64,
+    },
+    Add {
+        tokens: Vec<u32>,
+    },
+    Ask {
+        max_new: u32,
+        max_fee: u64,
+    },
     Cancel,
-    Rewind { keep: u32 },
-    Withdraw { lamports: u64 },
+    Rewind {
+        keep: u32,
+    },
+    Withdraw {
+        lamports: u64,
+    },
     Close,
     Announce(Announcement),
     Retract,
-    SetAuthority { hand_over: bool },
+    SetAuthority {
+        hand_over: bool,
+    },
 }
 
 fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
     let (&tag, rest) = d.split_first().ok_or("no instruction tag")?;
-    let fixed = |len: usize| if rest.len() == len { Ok(()) } else { Err("wrong length for this instruction") };
+    let fixed = |len: usize| {
+        if rest.len() == len {
+            Ok(())
+        } else {
+            Err("wrong length for this instruction")
+        }
+    };
     Ok(match tag {
         0 => {
             fixed(36)?;
             Parsed::Open {
                 id: rd_u64(rest, 0),
                 capacity: rd_u32(rest, 8),
-                sampling: Sampling { temp_q16: rd_u32(rest, 12), min_p_q16: rd_u32(rest, 16), repeat_q16: rd_u32(rest, 20), repeat_window: rd_u32(rest, 24) },
+                sampling: Sampling {
+                    temp_q16: rd_u32(rest, 12),
+                    min_p_q16: rd_u32(rest, 16),
+                    repeat_q16: rd_u32(rest, 20),
+                    repeat_window: rd_u32(rest, 24),
+                },
                 seed: rd_u64(rest, 28),
             }
         }
@@ -524,11 +594,19 @@ fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
             if rest.is_empty() || rest.len() % 4 != 0 {
                 return Err("Add takes one or more tokens of 4 bytes each");
             }
-            Parsed::Add { tokens: rest.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect() }
+            Parsed::Add {
+                tokens: rest
+                    .chunks(4)
+                    .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+                    .collect(),
+            }
         }
         2 => {
             fixed(12)?;
-            Parsed::Ask { max_new: rd_u32(rest, 0), max_fee: rd_u64(rest, 4) }
+            Parsed::Ask {
+                max_new: rd_u32(rest, 0),
+                max_fee: rd_u64(rest, 4),
+            }
         }
         3 => {
             fixed(0)?;
@@ -536,11 +614,15 @@ fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
         }
         4 => {
             fixed(4)?;
-            Parsed::Rewind { keep: rd_u32(rest, 0) }
+            Parsed::Rewind {
+                keep: rd_u32(rest, 0),
+            }
         }
         5 => {
             fixed(8)?;
-            Parsed::Withdraw { lamports: rd_u64(rest, 0) }
+            Parsed::Withdraw {
+                lamports: rd_u64(rest, 0),
+            }
         }
         6 => {
             fixed(0)?;
@@ -557,7 +639,9 @@ fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
         9 => {
             fixed(1)?;
             match rest[0] {
-                0 | 1 => Parsed::SetAuthority { hand_over: rest[0] == 1 },
+                0 | 1 => Parsed::SetAuthority {
+                    hand_over: rest[0] == 1,
+                },
                 _ => return Err("SetAuthority takes 1 (hand it over) or 0 (give it up)"),
             }
         }
@@ -570,21 +654,42 @@ pub mod instruction {
     use super::*;
 
     fn with(owner_writable: bool, owner: &Pubkey, conversation: &Pubkey) -> Vec<AccountMeta> {
-        let owner = if owner_writable { AccountMeta::new(*owner, true) } else { AccountMeta::new_readonly(*owner, true) };
+        let owner = if owner_writable {
+            AccountMeta::new(*owner, true)
+        } else {
+            AccountMeta::new_readonly(*owner, true)
+        };
         vec![AccountMeta::new(*conversation, false), owner]
     }
 
-    pub fn open(owner: &Pubkey, model: &Pubkey, id: u64, capacity: u32, sampling: Sampling, seed: u64) -> Instruction {
+    pub fn open(
+        owner: &Pubkey,
+        model: &Pubkey,
+        id: u64,
+        capacity: u32,
+        sampling: Sampling,
+        seed: u64,
+    ) -> Instruction {
         let mut data = vec![0u8];
         data.extend_from_slice(&id.to_le_bytes());
-        for v in [capacity, sampling.temp_q16, sampling.min_p_q16, sampling.repeat_q16, sampling.repeat_window] {
+        for v in [
+            capacity,
+            sampling.temp_q16,
+            sampling.min_p_q16,
+            sampling.repeat_q16,
+            sampling.repeat_window,
+        ] {
             data.extend_from_slice(&v.to_le_bytes());
         }
         data.extend_from_slice(&seed.to_le_bytes());
         let mut accounts = with(true, owner, &conversation_address(owner, id).0);
         accounts.push(AccountMeta::new_readonly(model_terms_address(model), false));
         accounts.push(AccountMeta::new_readonly(system_program::id(), false));
-        Instruction { program_id: PROGRAM_ID, accounts, data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data,
+        }
     }
 
     pub fn add(owner: &Pubkey, conversation: &Pubkey, tokens: &[u32]) -> Instruction {
@@ -592,37 +697,67 @@ pub mod instruction {
         for t in tokens {
             data.extend_from_slice(&t.to_le_bytes());
         }
-        Instruction { program_id: PROGRAM_ID, accounts: with(false, owner, conversation), data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: with(false, owner, conversation),
+            data,
+        }
     }
 
-    pub fn ask(owner: &Pubkey, conversation: &Pubkey, model: &Pubkey, max_new: u32, max_fee: u64) -> Instruction {
+    pub fn ask(
+        owner: &Pubkey,
+        conversation: &Pubkey,
+        model: &Pubkey,
+        max_new: u32,
+        max_fee: u64,
+    ) -> Instruction {
         let mut data = vec![2u8];
         data.extend_from_slice(&max_new.to_le_bytes());
         data.extend_from_slice(&max_fee.to_le_bytes());
         let mut accounts = with(true, owner, conversation);
         accounts.push(AccountMeta::new_readonly(model_terms_address(model), false));
         accounts.push(AccountMeta::new_readonly(system_program::id(), false));
-        Instruction { program_id: PROGRAM_ID, accounts, data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data,
+        }
     }
 
     pub fn cancel(owner: &Pubkey, conversation: &Pubkey) -> Instruction {
-        Instruction { program_id: PROGRAM_ID, accounts: with(false, owner, conversation), data: vec![3] }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: with(false, owner, conversation),
+            data: vec![3],
+        }
     }
 
     pub fn rewind(owner: &Pubkey, conversation: &Pubkey, keep: u32) -> Instruction {
         let mut data = vec![4u8];
         data.extend_from_slice(&keep.to_le_bytes());
-        Instruction { program_id: PROGRAM_ID, accounts: with(false, owner, conversation), data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: with(false, owner, conversation),
+            data,
+        }
     }
 
     pub fn withdraw(owner: &Pubkey, conversation: &Pubkey, lamports: u64) -> Instruction {
         let mut data = vec![5u8];
         data.extend_from_slice(&lamports.to_le_bytes());
-        Instruction { program_id: PROGRAM_ID, accounts: with(true, owner, conversation), data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: with(true, owner, conversation),
+            data,
+        }
     }
 
     pub fn close(owner: &Pubkey, conversation: &Pubkey) -> Instruction {
-        Instruction { program_id: PROGRAM_ID, accounts: with(true, owner, conversation), data: vec![6] }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts: with(true, owner, conversation),
+            data: vec![6],
+        }
     }
 
     /// Say which model is coming: signed by the lane's authority, which pays for its record.
@@ -632,28 +767,45 @@ pub mod instruction {
         let mut accounts = with(true, authority, &added::model_address(&model.sha256));
         accounts.push(AccountMeta::new_readonly(rules_address(), false));
         accounts.push(AccountMeta::new_readonly(system_program::id(), false));
-        Instruction { program_id: PROGRAM_ID, accounts, data }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data,
+        }
     }
 
     /// Take an announcement back, before the model is live.
     pub fn retract(authority: &Pubkey, model: &Pubkey) -> Instruction {
         let mut accounts = with(true, authority, model);
         accounts.push(AccountMeta::new_readonly(rules_address(), false));
-        Instruction { program_id: PROGRAM_ID, accounts, data: vec![8] }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data: vec![8],
+        }
     }
 
     /// Hand the authority to `new`, which signs too, or (`None`) give it up for good: no model
     /// can be added after that.
     pub fn set_authority(authority: &Pubkey, new: Option<&Pubkey>) -> Instruction {
-        let mut accounts = vec![AccountMeta::new(rules_address(), false), AccountMeta::new_readonly(*authority, true)];
+        let mut accounts = vec![
+            AccountMeta::new(rules_address(), false),
+            AccountMeta::new_readonly(*authority, true),
+        ];
         accounts.extend(new.map(|n| AccountMeta::new_readonly(*n, true)));
-        Instruction { program_id: PROGRAM_ID, accounts, data: vec![9, new.is_some() as u8] }
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data: vec![9, new.is_some() as u8],
+        }
     }
 }
 
 // ----- the builtin program -----
 
-declare_process_instruction!(Entrypoint, COMPUTE_UNITS, |invoke_context| { process(invoke_context) });
+declare_process_instruction!(Entrypoint, COMPUTE_UNITS, |invoke_context| {
+    process(invoke_context)
+});
 
 fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
     let parsed = {
@@ -674,25 +826,49 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
         _ => None,
     };
     if let Some(i) = rules.filter(|&i| !added::can_add(ctx, i)) {
-        ic_msg!(ctx, "Model lane: account {} isn't the rules of a lane that models can be added to", i);
+        ic_msg!(
+            ctx,
+            "Model lane: account {} isn't the rules of a lane that models can be added to",
+            i
+        );
         return Err(LaneError::Malformed.into());
     }
     match parsed {
-        Parsed::Open { id, capacity, sampling, seed } => open(ctx, id, capacity, sampling, seed),
+        Parsed::Open {
+            id,
+            capacity,
+            sampling,
+            seed,
+        } => open(ctx, id, capacity, sampling, seed),
         Parsed::Add { tokens } => {
-            ctx.consume_checked((tokens.len() as u64).div_ceil(TOKENS_PER_COMPUTE_UNIT)).map_err(|_| InstructionError::ComputationalBudgetExceeded)?;
+            ctx.consume_checked((tokens.len() as u64).div_ceil(TOKENS_PER_COMPUTE_UNIT))
+                .map_err(|_| InstructionError::ComputationalBudgetExceeded)?;
             change(ctx, |ctx, c, _| {
                 idle(ctx, c)?;
                 if c.tokens.len() + tokens.len() > c.capacity as usize {
-                    ic_msg!(ctx, "Model lane: {} more tokens don't fit ({} of {} held)", tokens.len(), c.tokens.len(), c.capacity);
+                    ic_msg!(
+                        ctx,
+                        "Model lane: {} more tokens don't fit ({} of {} held)",
+                        tokens.len(),
+                        c.tokens.len(),
+                        c.capacity
+                    );
                     return Err(LaneError::TooManyTokens.into());
                 }
                 if tokens.iter().any(|&t| t >= c.vocab) {
-                    ic_msg!(ctx, "Model lane: a token outside the model's vocabulary of {}", c.vocab);
+                    ic_msg!(
+                        ctx,
+                        "Model lane: a token outside the model's vocabulary of {}",
+                        c.vocab
+                    );
                     return Err(LaneError::BadToken.into());
                 }
                 if c.tokens.is_empty() && tokens[0] != c.bos {
-                    ic_msg!(ctx, "Model lane: a conversation starts with the model's BOS token, {}", c.bos);
+                    ic_msg!(
+                        ctx,
+                        "Model lane: a conversation starts with the model's BOS token, {}",
+                        c.bos
+                    );
                     return Err(LaneError::BadToken.into());
                 }
                 c.tokens.extend_from_slice(&tokens);
@@ -702,7 +878,10 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
         Parsed::Ask { max_new, max_fee } => ask(ctx, max_new, max_fee),
         Parsed::Cancel => change(ctx, |ctx, c, _| {
             if !c.waiting {
-                ic_msg!(ctx, "Model lane: the conversation isn't waiting on an answer");
+                ic_msg!(
+                    ctx,
+                    "Model lane: the conversation isn't waiting on an answer"
+                );
                 return Err(LaneError::NotWaiting.into());
             }
             clear_request(c);
@@ -711,7 +890,11 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
         Parsed::Rewind { keep } => change(ctx, |ctx, c, _| {
             idle(ctx, c)?;
             if keep as usize > c.tokens.len() {
-                ic_msg!(ctx, "Model lane: can't keep {keep} tokens of {}", c.tokens.len());
+                ic_msg!(
+                    ctx,
+                    "Model lane: can't keep {keep} tokens of {}",
+                    c.tokens.len()
+                );
                 return Err(LaneError::BadRewind.into());
             }
             c.tokens.truncate(keep as usize);
@@ -728,7 +911,10 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
 
 fn idle(ctx: &InvokeContext, c: &Conversation) -> Result<(), InstructionError> {
     if c.waiting {
-        ic_msg!(ctx, "Model lane: the conversation is waiting on an answer (Cancel first)");
+        ic_msg!(
+            ctx,
+            "Model lane: the conversation is waiting on an answer (Cancel first)"
+        );
         return Err(LaneError::Waiting.into());
     }
     Ok(())
@@ -752,9 +938,15 @@ fn load(ctx: &InvokeContext) -> Result<(Conversation, Pubkey, u64, usize), Instr
     }
     let signer = *ic.get_key_of_instruction_account(1)?;
     let account = ic.try_borrow_instruction_account(0)?;
-    let parsed = (*account.get_owner() == PROGRAM_ID).then(|| Conversation::unpack(account.get_data())).flatten();
+    let parsed = (*account.get_owner() == PROGRAM_ID)
+        .then(|| Conversation::unpack(account.get_data()))
+        .flatten();
     let Some(c) = parsed else {
-        ic_msg!(ctx, "Model lane: {} isn't a conversation", account.get_key());
+        ic_msg!(
+            ctx,
+            "Model lane: {} isn't a conversation",
+            account.get_key()
+        );
         return Err(LaneError::NotAConversation.into());
     };
     if c.owner != signer {
@@ -794,20 +986,39 @@ fn terms(ctx: &InvokeContext, model: Option<&Pubkey>) -> Result<ModelTerms, Inst
     match ModelTerms::at(account.get_key(), account.get_owner(), account.get_data()) {
         Some(t) if model.is_none_or(|m| *m == t.model) => Ok(t),
         _ => {
-            ic_msg!(ctx, "Model lane: {} isn't the terms of {}", account.get_key(), model.map_or("a model on the lane".into(), |m| m.to_string()));
+            ic_msg!(
+                ctx,
+                "Model lane: {} isn't the terms of {}",
+                account.get_key(),
+                model.map_or("a model on the lane".into(), |m| m.to_string())
+            );
             Err(LaneError::NoModel.into())
         }
     }
 }
 
-pub(crate) fn transfer(ctx: &mut InvokeContext, from: &Pubkey, to: &Pubkey, lamports: u64) -> Result<(), InstructionError> {
+pub(crate) fn transfer(
+    ctx: &mut InvokeContext,
+    from: &Pubkey,
+    to: &Pubkey,
+    lamports: u64,
+) -> Result<(), InstructionError> {
     if lamports == 0 {
         return Ok(());
     }
-    ctx.native_invoke_signed(solana_system_interface::instruction::transfer(from, to, lamports), &[])
+    ctx.native_invoke_signed(
+        solana_system_interface::instruction::transfer(from, to, lamports),
+        &[],
+    )
 }
 
-fn open(ctx: &mut InvokeContext, id: u64, capacity: u32, sampling: Sampling, seed: u64) -> Result<(), InstructionError> {
+fn open(
+    ctx: &mut InvokeContext,
+    id: u64,
+    capacity: u32,
+    sampling: Sampling,
+    seed: u64,
+) -> Result<(), InstructionError> {
     let terms = terms(ctx, None)?;
     let (key, owner, lamports) = {
         let ic = ctx.transaction_context.get_current_instruction_context()?;
@@ -818,29 +1029,64 @@ fn open(ctx: &mut InvokeContext, id: u64, capacity: u32, sampling: Sampling, see
         let owner = *ic.get_key_of_instruction_account(1)?;
         let account = ic.try_borrow_instruction_account(0)?;
         if *account.get_owner() != system_program::id() || !account.get_data().is_empty() {
-            ic_msg!(ctx, "Model lane: {} already holds an account", account.get_key());
+            ic_msg!(
+                ctx,
+                "Model lane: {} already holds an account",
+                account.get_key()
+            );
             return Err(LaneError::AlreadyOpen.into());
         }
         (*account.get_key(), owner, account.get_lamports())
     };
     let (address, bump) = conversation_address(&owner, id);
     if key != address {
-        ic_msg!(ctx, "Model lane: conversation {} of {} is at {}, not {}", id, owner, address, key);
+        ic_msg!(
+            ctx,
+            "Model lane: conversation {} of {} is at {}, not {}",
+            id,
+            owner,
+            address,
+            key
+        );
         return Err(LaneError::WrongAddress.into());
     }
     if capacity == 0 || capacity > terms.context {
-        ic_msg!(ctx, "Model lane: a capacity of {capacity}; the model holds 1 to {}", terms.context);
+        ic_msg!(
+            ctx,
+            "Model lane: a capacity of {capacity}; the model holds 1 to {}",
+            terms.context
+        );
         return Err(LaneError::BadCapacity.into());
     }
     if sampling.min_p_q16 > 1 << 16 || sampling.repeat_window > MAX_REPEAT_WINDOW {
-        ic_msg!(ctx, "Model lane: min_p is at most 1.0 (65536) and the repetition window at most {}", MAX_REPEAT_WINDOW);
+        ic_msg!(
+            ctx,
+            "Model lane: min_p is at most 1.0 (65536) and the repetition window at most {}",
+            MAX_REPEAT_WINDOW
+        );
         return Err(LaneError::BadSampling.into());
     }
     let len = conversation_len(capacity);
-    transfer(ctx, &owner, &key, rent_exempt_minimum(len).saturating_sub(lamports))?;
-    let seeds: &[&[u8]] = &[CONVERSATION_SEED, owner.as_ref(), &id.to_le_bytes(), &[bump]];
-    ctx.native_invoke_signed(solana_system_interface::instruction::allocate(&key, len as u64), &[seeds])?;
-    ctx.native_invoke_signed(solana_system_interface::instruction::assign(&key, &PROGRAM_ID), &[seeds])?;
+    transfer(
+        ctx,
+        &owner,
+        &key,
+        rent_exempt_minimum(len).saturating_sub(lamports),
+    )?;
+    let seeds: &[&[u8]] = &[
+        CONVERSATION_SEED,
+        owner.as_ref(),
+        &id.to_le_bytes(),
+        &[bump],
+    ];
+    ctx.native_invoke_signed(
+        solana_system_interface::instruction::allocate(&key, len as u64),
+        &[seeds],
+    )?;
+    ctx.native_invoke_signed(
+        solana_system_interface::instruction::assign(&key, &PROGRAM_ID),
+        &[seeds],
+    )?;
     let c = Conversation {
         waiting: false,
         last_ended: ENDED_NONE,
@@ -857,7 +1103,11 @@ fn open(ctx: &mut InvokeContext, id: u64, capacity: u32, sampling: Sampling, see
         repeat_q16: sampling.repeat_q16,
         repeat_window: sampling.repeat_window,
         // xorshift needs a non-zero state, as in a session.
-        rng: if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed },
+        rng: if seed == 0 {
+            0x9E37_79B9_7F4A_7C15
+        } else {
+            seed
+        },
         request_slot: 0,
         max_new: 0,
         read: 0,
@@ -875,20 +1125,41 @@ fn ask(ctx: &mut InvokeContext, max_new: u32, max_fee: u64) -> Result<(), Instru
     idle(ctx, &c)?;
     let n = c.tokens.len() as u32;
     if n == 0 || max_new == 0 || max_new > c.capacity - n {
-        ic_msg!(ctx, "Model lane: an Ask needs tokens and room for max_new ({max_new}): {n} of {} held", c.capacity);
+        ic_msg!(
+            ctx,
+            "Model lane: an Ask needs tokens and room for max_new ({max_new}): {n} of {} held",
+            c.capacity
+        );
         return Err(LaneError::BadAsk.into());
     }
     let read = n - c.answered;
     let hold = (read as u64)
         .checked_mul(terms.read_price)
-        .and_then(|r| (max_new as u64).checked_mul(terms.write_price).and_then(|w| r.checked_add(w)))
+        .and_then(|r| {
+            (max_new as u64)
+                .checked_mul(terms.write_price)
+                .and_then(|w| r.checked_add(w))
+        })
         .ok_or(LaneError::FeeTooHigh)?;
     if hold > max_fee {
-        ic_msg!(ctx, "Model lane: the fee to hold is {} lamports, over max_fee {}", hold, max_fee);
+        ic_msg!(
+            ctx,
+            "Model lane: the fee to hold is {} lamports, over max_fee {}",
+            hold,
+            max_fee
+        );
         return Err(LaneError::FeeTooHigh.into());
     }
-    let key = *ctx.transaction_context.get_current_instruction_context()?.get_key_of_instruction_account(0)?;
-    transfer(ctx, &owner, &key, hold.saturating_sub(c.balance(lamports, len)))?;
+    let key = *ctx
+        .transaction_context
+        .get_current_instruction_context()?
+        .get_key_of_instruction_account(0)?;
+    transfer(
+        ctx,
+        &owner,
+        &key,
+        hold.saturating_sub(c.balance(lamports, len)),
+    )?;
     c.waiting = true;
     c.request_slot = ctx.environment_config.sysvar_cache().get_clock()?.slot;
     c.max_new = max_new;
@@ -901,12 +1172,19 @@ fn withdraw(ctx: &mut InvokeContext, lamports: u64) -> Result<(), InstructionErr
     let (c, _, held, len) = load(ctx)?;
     let balance = c.balance(held, len);
     if lamports > balance {
-        ic_msg!(ctx, "Model lane: a balance of {} lamports, not {}", balance, lamports);
+        ic_msg!(
+            ctx,
+            "Model lane: a balance of {} lamports, not {}",
+            balance,
+            lamports
+        );
         return Err(LaneError::NotEnoughBalance.into());
     }
     let ic = ctx.transaction_context.get_current_instruction_context()?;
-    ic.try_borrow_instruction_account(0)?.checked_sub_lamports(lamports)?;
-    ic.try_borrow_instruction_account(1)?.checked_add_lamports(lamports)?;
+    ic.try_borrow_instruction_account(0)?
+        .checked_sub_lamports(lamports)?;
+    ic.try_borrow_instruction_account(1)?
+        .checked_add_lamports(lamports)?;
     Ok(())
 }
 
@@ -917,7 +1195,8 @@ fn close(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
     // handed back to the System program (an account with no lamports is gone after the
     // transaction).
     ic.try_borrow_instruction_account(0)?.set_lamports(0)?;
-    ic.try_borrow_instruction_account(1)?.checked_add_lamports(lamports)?;
+    ic.try_borrow_instruction_account(1)?
+        .checked_add_lamports(lamports)?;
     let mut account = ic.try_borrow_instruction_account(0)?;
     account.set_data_length(0)?;
     account.set_owner(system_program::id().as_ref())?;
@@ -959,7 +1238,9 @@ impl Answer {
 
     /// What it charges at these terms.
     pub fn charge(&self, terms: &ModelTerms) -> u64 {
-        (self.positions_read as u64).saturating_mul(terms.read_price).saturating_add((self.positions_written as u64).saturating_mul(terms.write_price))
+        (self.positions_read as u64)
+            .saturating_mul(terms.read_price)
+            .saturating_add((self.positions_written as u64).saturating_mul(terms.write_price))
     }
 }
 
@@ -984,7 +1265,11 @@ fn added_leaf(model: &Pubkey) -> [u8; 32] {
 }
 
 fn expired_leaf(e: &Expired) -> [u8; 32] {
-    sha256(&[b"neuron-lane-expired-v1", e.conversation.as_ref(), &e.request_slot.to_le_bytes()])
+    sha256(&[
+        b"neuron-lane-expired-v1",
+        e.conversation.as_ref(),
+        &e.request_slot.to_le_bytes(),
+    ])
 }
 
 /// An answer's leaf in its block's lane root.
@@ -1005,7 +1290,12 @@ pub fn answer_leaf(a: &Answer) -> [u8; 32] {
 }
 
 fn lane_leaves(work: &LaneWork) -> Vec<[u8; 32]> {
-    work.added.iter().map(added_leaf).chain(work.expired.iter().map(expired_leaf)).chain(work.answers.iter().map(answer_leaf)).collect()
+    work.added
+        .iter()
+        .map(added_leaf)
+        .chain(work.expired.iter().map(expired_leaf))
+        .chain(work.answers.iter().map(answer_leaf))
+        .collect()
 }
 
 /// Merkle root over a block's added models, expiries and answers, in the order they apply (all
@@ -1019,14 +1309,21 @@ pub fn lane_root(work: &LaneWork) -> [u8; 32] {
 pub fn answer_proof(work: &LaneWork, i: usize) -> (u32, u32, Vec<[u8; 32]>) {
     let leaves = lane_leaves(work);
     let index = work.added.len() + work.expired.len() + i;
-    (index as u32, leaves.len() as u32, crate::state_root::merkle_proof(&leaves, index))
+    (
+        index as u32,
+        leaves.len() as u32,
+        crate::state_root::merkle_proof(&leaves, index),
+    )
 }
 
 /// A piece of a block's lane work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named {
     /// An expiry or an answer: the request it is for.
-    Request { conversation: Pubkey, request_slot: u64 },
+    Request {
+        conversation: Pubkey,
+        request_slot: u64,
+    },
     /// An added model.
     Model(Pubkey),
 }
@@ -1034,7 +1331,10 @@ pub enum Named {
 impl std::fmt::Display for Named {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Named::Request { conversation, request_slot } => write!(f, "the {conversation} request at slot {request_slot}"),
+            Named::Request {
+                conversation,
+                request_slot,
+            } => write!(f, "the {conversation} request at slot {request_slot}"),
             Named::Model(model) => write!(f, "the model {model}"),
         }
     }
@@ -1048,24 +1348,53 @@ pub struct Refused {
 }
 
 fn refused(conversation: &Pubkey, request_slot: u64, reason: impl Into<String>) -> Refused {
-    Refused { what: Named::Request { conversation: *conversation, request_slot }, reason: reason.into() }
+    Refused {
+        what: Named::Request {
+            conversation: *conversation,
+            request_slot,
+        },
+        reason: reason.into(),
+    }
 }
 
 /// The conversation an expiry or an answer names, if it waits on that request.
-fn waiting_on(account: Option<AccountSharedData>, conversation: &Pubkey, request_slot: u64) -> Result<(AccountSharedData, Conversation), Refused> {
-    let account = account.ok_or_else(|| refused(conversation, request_slot, "no such conversation"))?;
-    let c = Conversation::of(&account).ok_or_else(|| refused(conversation, request_slot, "not a conversation"))?;
+fn waiting_on(
+    account: Option<AccountSharedData>,
+    conversation: &Pubkey,
+    request_slot: u64,
+) -> Result<(AccountSharedData, Conversation), Refused> {
+    let account =
+        account.ok_or_else(|| refused(conversation, request_slot, "no such conversation"))?;
+    let c = Conversation::of(&account)
+        .ok_or_else(|| refused(conversation, request_slot, "not a conversation"))?;
     if !c.waiting || c.request_slot != request_slot {
-        return Err(refused(conversation, request_slot, "the conversation isn't waiting on this request"));
+        return Err(refused(
+            conversation,
+            request_slot,
+            "the conversation isn't waiting on this request",
+        ));
     }
     Ok((account, c))
 }
 
 /// Expire `e` in the block at `slot`: the conversation after it, to store.
-pub fn apply_expired(e: &Expired, account: Option<AccountSharedData>, rules: &Rules, slot: u64) -> Result<AccountSharedData, Refused> {
+pub fn apply_expired(
+    e: &Expired,
+    account: Option<AccountSharedData>,
+    rules: &Rules,
+    slot: u64,
+) -> Result<AccountSharedData, Refused> {
     let (mut account, mut c) = waiting_on(account, &e.conversation, e.request_slot)?;
     if slot < e.request_slot.saturating_add(rules.expiry_slots) {
-        return Err(refused(&e.conversation, e.request_slot, format!("it has waited {} slots of the {} before it expires", slot - e.request_slot, rules.expiry_slots)));
+        return Err(refused(
+            &e.conversation,
+            e.request_slot,
+            format!(
+                "it has waited {} slots of the {} before it expires",
+                slot - e.request_slot,
+                rules.expiry_slots
+            ),
+        ));
     }
     clear_request(&mut c);
     c.pack_into(account.data_as_mut_slice());
@@ -1074,14 +1403,24 @@ pub fn apply_expired(e: &Expired, account: Option<AccountSharedData>, rules: &Ru
 
 /// Apply `a` in the block at `slot`: the conversation after it, to store. Its lamports lose
 /// the charge.
-pub fn apply_answer(a: &Answer, account: Option<AccountSharedData>, terms: Option<&ModelTerms>, slot: u64) -> Result<AccountSharedData, Refused> {
+pub fn apply_answer(
+    a: &Answer,
+    account: Option<AccountSharedData>,
+    terms: Option<&ModelTerms>,
+    slot: u64,
+) -> Result<AccountSharedData, Refused> {
     let no = |reason: String| refused(&a.conversation, a.request_slot, reason);
     let (mut account, mut c) = waiting_on(account, &a.conversation, a.request_slot)?;
-    let terms = terms.filter(|t| t.model == c.model).ok_or_else(|| no("no terms for the conversation's model".into()))?;
+    let terms = terms
+        .filter(|t| t.model == c.model)
+        .ok_or_else(|| no("no terms for the conversation's model".into()))?;
     let n = c.tokens.len() as u64;
     let written = a.tokens.len() as u64;
     if a.request_slot >= slot {
-        return Err(no(format!("a request from slot {} can't be answered in slot {slot}", a.request_slot)));
+        return Err(no(format!(
+            "a request from slot {} can't be answered in slot {slot}",
+            a.request_slot
+        )));
     }
     if a.positions_read != c.read || a.positions_written as u64 != written {
         return Err(no(format!(
@@ -1090,7 +1429,10 @@ pub fn apply_answer(a: &Answer, account: Option<AccountSharedData>, terms: Optio
         )));
     }
     if written > c.max_new as u64 || n + written > c.capacity as u64 {
-        return Err(no(format!("{written} tokens, for at most {} that fit", (c.max_new as u64).min(c.capacity as u64 - n))));
+        return Err(no(format!(
+            "{written} tokens, for at most {} that fit",
+            (c.max_new as u64).min(c.capacity as u64 - n)
+        )));
     }
     if a.tokens.iter().any(|&t| t >= c.vocab) {
         return Err(no("a token outside the vocabulary".into()));
@@ -1102,11 +1444,17 @@ pub fn apply_answer(a: &Answer, account: Option<AccountSharedData>, terms: Optio
         _ => false,
     };
     if !agrees {
-        return Err(no(format!("ended {} doesn't agree with {written} tokens written of {} asked", a.ended, c.max_new)));
+        return Err(no(format!(
+            "ended {} doesn't agree with {written} tokens written of {} asked",
+            a.ended, c.max_new
+        )));
     }
     let charge = a.charge(terms);
     if charge > c.held {
-        return Err(no(format!("it charges {charge} lamports, more than the {} held", c.held)));
+        return Err(no(format!(
+            "it charges {charge} lamports, more than the {} held",
+            c.held
+        )));
     }
     c.tokens.extend_from_slice(&a.tokens);
     c.answered = c.tokens.len() as u32;
@@ -1126,22 +1474,65 @@ mod tests {
 
     #[test]
     fn program_id_and_layouts() {
-        assert_eq!(PROGRAM_ID.to_string(), "NeuronLane111111111111111111111111111111111");
+        assert_eq!(
+            PROGRAM_ID.to_string(),
+            "NeuronLane111111111111111111111111111111111"
+        );
         assert!(!PROGRAM_ID.is_on_curve());
-        let rules = Rules { expiry_slots: 3_000, max_positions: 16_384, authority: None };
-        assert_eq!(rules.pack().len(), RULES_LEN, "a lane without an authority keeps the layout it always had");
+        let rules = Rules {
+            expiry_slots: 3_000,
+            max_positions: 16_384,
+            authority: None,
+        };
+        assert_eq!(
+            rules.pack().len(),
+            RULES_LEN,
+            "a lane without an authority keeps the layout it always had"
+        );
         assert_eq!(Rules::unpack(&rules.pack()), Some(rules));
-        let ruled = Rules { authority: Some(Pubkey::new_unique()), ..rules };
+        let ruled = Rules {
+            authority: Some(Pubkey::new_unique()),
+            ..rules
+        };
         assert_eq!(Rules::unpack(&ruled.pack()), Some(ruled));
         let mut given_up = ruled.pack();
         given_up[RULES_AUTHORITY..].fill(0);
-        assert_eq!(Rules::unpack(&given_up), Some(rules), "zeros are no authority");
+        assert_eq!(
+            Rules::unpack(&given_up),
+            Some(rules),
+            "zeros are no authority"
+        );
         assert_eq!(Rules::unpack(&ruled.pack()[..RULES_LEN]), None);
-        let terms = ModelTerms { model: Pubkey::new_unique(), read_price: 100, write_price: 1_000, vocab: 512, bos: 1, context: 256 };
+        let terms = ModelTerms {
+            model: Pubkey::new_unique(),
+            read_price: 100,
+            write_price: 1_000,
+            vocab: 512,
+            bos: 1,
+            context: 256,
+        };
         assert_eq!(ModelTerms::unpack(&terms.pack()), Some(terms));
-        assert_eq!(ModelTerms::at(&model_terms_address(&terms.model), &PROGRAM_ID, &terms.pack()), Some(terms));
-        assert_eq!(ModelTerms::at(&Pubkey::new_unique(), &PROGRAM_ID, &terms.pack()), None, "only at its own address");
-        assert_eq!(ModelTerms::at(&model_terms_address(&terms.model), &system_program::id(), &terms.pack()), None);
+        assert_eq!(
+            ModelTerms::at(
+                &model_terms_address(&terms.model),
+                &PROGRAM_ID,
+                &terms.pack()
+            ),
+            Some(terms)
+        );
+        assert_eq!(
+            ModelTerms::at(&Pubkey::new_unique(), &PROGRAM_ID, &terms.pack()),
+            None,
+            "only at its own address"
+        );
+        assert_eq!(
+            ModelTerms::at(
+                &model_terms_address(&terms.model),
+                &system_program::id(),
+                &terms.pack()
+            ),
+            None
+        );
 
         let c = Conversation {
             waiting: true,
@@ -1170,10 +1561,17 @@ mod tests {
         let mut d = vec![0xffu8; conversation_len(8)];
         c.pack_into(&mut d);
         assert_eq!(Conversation::unpack(&d), Some(c.clone()));
-        assert!(d[CONVERSATION_HEADER + 12..].iter().all(|&b| b == 0), "zeros after the tokens held");
+        assert!(
+            d[CONVERSATION_HEADER + 12..].iter().all(|&b| b == 0),
+            "zeros after the tokens held"
+        );
         assert_eq!(&d[0..4], b"NLC1");
         assert_eq!(rd_u32(&d, 84), 3);
-        assert_eq!(Conversation::unpack(&d[..d.len() - 4]), None, "the size follows the capacity");
+        assert_eq!(
+            Conversation::unpack(&d[..d.len() - 4]),
+            None,
+            "the size follows the capacity"
+        );
     }
 
     #[test]
@@ -1181,22 +1579,76 @@ mod tests {
         let owner = Pubkey::new_unique();
         let model = Pubkey::new_unique();
         let (conv, _) = conversation_address(&owner, 3);
-        let s = Sampling { temp_q16: 1, min_p_q16: 2, repeat_q16: 3, repeat_window: 4 };
-        assert_eq!(parse(&instruction::open(&owner, &model, 3, 64, s, 99).data), Ok(Parsed::Open { id: 3, capacity: 64, sampling: s, seed: 99 }));
-        assert_eq!(parse(&instruction::add(&owner, &conv, &[1, 2, 70_000]).data), Ok(Parsed::Add { tokens: vec![1, 2, 70_000] }));
-        assert_eq!(parse(&instruction::ask(&owner, &conv, &model, 12, 5_000).data), Ok(Parsed::Ask { max_new: 12, max_fee: 5_000 }));
-        assert_eq!(parse(&instruction::cancel(&owner, &conv).data), Ok(Parsed::Cancel));
-        assert_eq!(parse(&instruction::rewind(&owner, &conv, 5).data), Ok(Parsed::Rewind { keep: 5 }));
-        assert_eq!(parse(&instruction::withdraw(&owner, &conv, 8).data), Ok(Parsed::Withdraw { lamports: 8 }));
-        assert_eq!(parse(&instruction::close(&owner, &conv).data), Ok(Parsed::Close));
+        let s = Sampling {
+            temp_q16: 1,
+            min_p_q16: 2,
+            repeat_q16: 3,
+            repeat_window: 4,
+        };
+        assert_eq!(
+            parse(&instruction::open(&owner, &model, 3, 64, s, 99).data),
+            Ok(Parsed::Open {
+                id: 3,
+                capacity: 64,
+                sampling: s,
+                seed: 99
+            })
+        );
+        assert_eq!(
+            parse(&instruction::add(&owner, &conv, &[1, 2, 70_000]).data),
+            Ok(Parsed::Add {
+                tokens: vec![1, 2, 70_000]
+            })
+        );
+        assert_eq!(
+            parse(&instruction::ask(&owner, &conv, &model, 12, 5_000).data),
+            Ok(Parsed::Ask {
+                max_new: 12,
+                max_fee: 5_000
+            })
+        );
+        assert_eq!(
+            parse(&instruction::cancel(&owner, &conv).data),
+            Ok(Parsed::Cancel)
+        );
+        assert_eq!(
+            parse(&instruction::rewind(&owner, &conv, 5).data),
+            Ok(Parsed::Rewind { keep: 5 })
+        );
+        assert_eq!(
+            parse(&instruction::withdraw(&owner, &conv, 8).data),
+            Ok(Parsed::Withdraw { lamports: 8 })
+        );
+        assert_eq!(
+            parse(&instruction::close(&owner, &conv).data),
+            Ok(Parsed::Close)
+        );
         assert!(parse(&[1]).is_err(), "Add needs a token");
         assert!(parse(&[1, 0, 0]).is_err(), "tokens are 4 bytes");
         assert!(parse(&[3, 0]).is_err());
-        let a = Announcement { sha256: [5; 32], length: 77, read_price: 1, write_price: 2, from_slot: 90 };
-        assert_eq!(parse(&instruction::announce(&owner, &a).data), Ok(Parsed::Announce(a)));
-        assert_eq!(parse(&instruction::retract(&owner, &model).data), Ok(Parsed::Retract));
-        assert_eq!(parse(&instruction::set_authority(&owner, Some(&model)).data), Ok(Parsed::SetAuthority { hand_over: true }));
-        assert_eq!(parse(&instruction::set_authority(&owner, None).data), Ok(Parsed::SetAuthority { hand_over: false }));
+        let a = Announcement {
+            sha256: [5; 32],
+            length: 77,
+            read_price: 1,
+            write_price: 2,
+            from_slot: 90,
+        };
+        assert_eq!(
+            parse(&instruction::announce(&owner, &a).data),
+            Ok(Parsed::Announce(a))
+        );
+        assert_eq!(
+            parse(&instruction::retract(&owner, &model).data),
+            Ok(Parsed::Retract)
+        );
+        assert_eq!(
+            parse(&instruction::set_authority(&owner, Some(&model)).data),
+            Ok(Parsed::SetAuthority { hand_over: true })
+        );
+        assert_eq!(
+            parse(&instruction::set_authority(&owner, None).data),
+            Ok(Parsed::SetAuthority { hand_over: false })
+        );
         assert!(parse(&[9, 2]).is_err());
         assert!(parse(&[7]).is_err());
         assert!(parse(&[10]).is_err());
@@ -1206,21 +1658,37 @@ mod tests {
     // A builtin that forwards its instruction to the lane program by CPI, signing for its own
     // address `["owner"]`: what an on-chain program that owns conversations does.
     declare_process_instruction!(Proxy, 1, |invoke_context| {
-        let me = *invoke_context.transaction_context.get_current_instruction_context()?.get_program_key()?;
+        let me = *invoke_context
+            .transaction_context
+            .get_current_instruction_context()?
+            .get_program_key()?;
         let (owner, bump) = Pubkey::find_program_address(&[b"owner"], &me);
         let (data, accounts) = {
-            let ic = invoke_context.transaction_context.get_current_instruction_context()?;
+            let ic = invoke_context
+                .transaction_context
+                .get_current_instruction_context()?;
             let mut accounts = Vec::new();
             for i in 0..ic.get_number_of_instruction_accounts() {
                 let pubkey = *ic.get_key_of_instruction_account(i)?;
                 if pubkey != PROGRAM_ID {
                     let is_signer = ic.is_instruction_account_signer(i)? || pubkey == owner;
-                    accounts.push(AccountMeta { pubkey, is_signer, is_writable: ic.is_instruction_account_writable(i)? });
+                    accounts.push(AccountMeta {
+                        pubkey,
+                        is_signer,
+                        is_writable: ic.is_instruction_account_writable(i)?,
+                    });
                 }
             }
             (ic.get_instruction_data().to_vec(), accounts)
         };
-        invoke_context.native_invoke_signed(Instruction { program_id: PROGRAM_ID, accounts, data }, &[&[b"owner", &[bump]]])
+        invoke_context.native_invoke_signed(
+            Instruction {
+                program_id: PROGRAM_ID,
+                accounts,
+                data,
+            },
+            &[&[b"owner", &[bump]]],
+        )
     });
 
     #[test]
@@ -1232,10 +1700,30 @@ mod tests {
             solana_signer::Signer,
             solana_transaction::Transaction,
         };
-        let mut r = Rollup::with_config(1_790_000_000, RollupConfig { model_lane_activation_slot: Some(0), ..RollupConfig::default() });
+        let mut r = Rollup::with_config(
+            1_790_000_000,
+            RollupConfig {
+                model_lane_activation_slot: Some(0),
+                ..RollupConfig::default()
+            },
+        );
         let model = Pubkey::new_unique();
-        let rules = Rules { expiry_slots: 100, max_positions: 1_000, authority: None };
-        for (key, account) in accounts(&rules, &[ModelTerms { model, read_price: 1, write_price: 2, vocab: 100, bos: 1, context: 16 }]) {
+        let rules = Rules {
+            expiry_slots: 100,
+            max_positions: 1_000,
+            authority: None,
+        };
+        for (key, account) in accounts(
+            &rules,
+            &[ModelTerms {
+                model,
+                read_price: 1,
+                write_price: 2,
+                vocab: 100,
+                bos: 1,
+                context: 16,
+            }],
+        ) {
             r.set_account(key, account);
         }
         let proxy = Pubkey::new_from_array([0xC2; 32]);
@@ -1247,27 +1735,81 @@ mod tests {
         let (conv, _) = conversation_address(&owner, 9);
         // Each lane instruction, with the owner not signing the transaction: the proxy signs for it.
         let forward = |ix: Instruction| {
-            let mut accounts: Vec<AccountMeta> = ix.accounts.iter().map(|m| AccountMeta { is_signer: false, ..m.clone() }).collect();
+            let mut accounts: Vec<AccountMeta> = ix
+                .accounts
+                .iter()
+                .map(|m| AccountMeta {
+                    is_signer: false,
+                    ..m.clone()
+                })
+                .collect();
             accounts.push(AccountMeta::new_readonly(PROGRAM_ID, false));
-            Instruction { program_id: proxy, accounts, data: ix.data }
+            Instruction {
+                program_id: proxy,
+                accounts,
+                data: ix.data,
+            }
         };
         let ixs = [
-            forward(instruction::open(&owner, &model, 9, 8, Sampling::default(), 0)),
+            forward(instruction::open(
+                &owner,
+                &model,
+                9,
+                8,
+                Sampling::default(),
+                0,
+            )),
             forward(instruction::add(&owner, &conv, &[1, 2, 3])),
             forward(instruction::ask(&owner, &conv, &model, 2, 1_000)),
         ];
-        let tx = Transaction::new_signed_with_payer(&ixs, Some(&payer.pubkey()), &[&payer], r.latest_blockhash());
+        let tx = Transaction::new_signed_with_payer(
+            &ixs,
+            Some(&payer.pubkey()),
+            &[&payer],
+            r.latest_blockhash(),
+        );
         let block = r.produce_block(vec![tx]);
-        assert_eq!(block.transactions[0].status, Ok(()), "{:?}", block.transactions[0].logs);
+        assert_eq!(
+            block.transactions[0].status,
+            Ok(()),
+            "{:?}",
+            block.transactions[0].logs
+        );
         let c = Conversation::of(&r.get_account(&conv).unwrap()).unwrap();
-        assert_eq!((c.owner, c.waiting, c.tokens.clone(), c.held), (owner, true, vec![1, 2, 3], 3 + 2 * 2));
+        assert_eq!(
+            (c.owner, c.waiting, c.tokens.clone(), c.held),
+            (owner, true, vec![1, 2, 3], 3 + 2 * 2)
+        );
 
         // Without the program's signature the owner's instructions are refused.
         let ix = instruction::cancel(&owner, &conv);
-        let unsigned = Instruction { accounts: ix.accounts.iter().map(|m| AccountMeta { is_signer: false, ..m.clone() }).collect(), ..ix };
-        let tx = Transaction::new_signed_with_payer(&[unsigned], Some(&payer.pubkey()), &[&payer], r.latest_blockhash());
+        let unsigned = Instruction {
+            accounts: ix
+                .accounts
+                .iter()
+                .map(|m| AccountMeta {
+                    is_signer: false,
+                    ..m.clone()
+                })
+                .collect(),
+            ..ix
+        };
+        let tx = Transaction::new_signed_with_payer(
+            &[unsigned],
+            Some(&payer.pubkey()),
+            &[&payer],
+            r.latest_blockhash(),
+        );
         let block = r.produce_block(vec![tx]);
-        assert_eq!(block.transactions[0].status, Err(solana_transaction_error::TransactionError::InstructionError(0, InstructionError::MissingRequiredSignature)));
+        assert_eq!(
+            block.transactions[0].status,
+            Err(
+                solana_transaction_error::TransactionError::InstructionError(
+                    0,
+                    InstructionError::MissingRequiredSignature
+                )
+            )
+        );
     }
 
     #[test]
@@ -1283,32 +1825,118 @@ mod tests {
             positions_read: 9,
             positions_written: 2,
         };
-        let e = Expired { conversation: Pubkey::new_unique(), request_slot: 2 };
-        let work = LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![a.clone()] };
+        let e = Expired {
+            conversation: Pubkey::new_unique(),
+            request_slot: 2,
+        };
+        let work = LaneWork {
+            added: vec![],
+            expired: vec![e.clone()],
+            answers: vec![a.clone()],
+        };
         let root = lane_root(&work);
         let changed: Vec<LaneWork> = vec![
-            LaneWork { added: vec![], expired: vec![], answers: vec![a.clone()] },
-            LaneWork { added: vec![Pubkey::new_unique()], expired: vec![e.clone()], answers: vec![a.clone()] },
-            LaneWork { added: vec![], expired: vec![Expired { request_slot: 3, ..e.clone() }], answers: vec![a.clone()] },
-            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { tokens: vec![3, 5], ..a.clone() }] },
-            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { ended: ENDED_LIMIT, ..a.clone() }] },
-            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { rng: 8, ..a.clone() }] },
-            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { fingerprint: [2; 32], ..a.clone() }] },
-            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { positions_read: 8, ..a.clone() }] },
-            LaneWork { added: vec![], expired: vec![e.clone()], answers: vec![Answer { request_slot: 6, ..a.clone() }] },
+            LaneWork {
+                added: vec![],
+                expired: vec![],
+                answers: vec![a.clone()],
+            },
+            LaneWork {
+                added: vec![Pubkey::new_unique()],
+                expired: vec![e.clone()],
+                answers: vec![a.clone()],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![Expired {
+                    request_slot: 3,
+                    ..e.clone()
+                }],
+                answers: vec![a.clone()],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![e.clone()],
+                answers: vec![Answer {
+                    tokens: vec![3, 5],
+                    ..a.clone()
+                }],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![e.clone()],
+                answers: vec![Answer {
+                    ended: ENDED_LIMIT,
+                    ..a.clone()
+                }],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![e.clone()],
+                answers: vec![Answer {
+                    rng: 8,
+                    ..a.clone()
+                }],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![e.clone()],
+                answers: vec![Answer {
+                    fingerprint: [2; 32],
+                    ..a.clone()
+                }],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![e.clone()],
+                answers: vec![Answer {
+                    positions_read: 8,
+                    ..a.clone()
+                }],
+            },
+            LaneWork {
+                added: vec![],
+                expired: vec![e.clone()],
+                answers: vec![Answer {
+                    request_slot: 6,
+                    ..a.clone()
+                }],
+            },
         ];
         for w in changed {
             assert_ne!(lane_root(&w), root, "{w:?}");
         }
 
         // Each answer has a path to it, whatever else the block holds.
-        let other = Answer { request_slot: 6, ..a.clone() };
-        let full = LaneWork { added: vec![Pubkey::new_unique()], expired: vec![e.clone(), e], answers: vec![a.clone(), other.clone()] };
+        let other = Answer {
+            request_slot: 6,
+            ..a.clone()
+        };
+        let full = LaneWork {
+            added: vec![Pubkey::new_unique()],
+            expired: vec![e.clone(), e],
+            answers: vec![a.clone(), other.clone()],
+        };
         for (work, i, a) in [(&work, 0, &a), (&full, 0, &a), (&full, 1, &other)] {
             let (index, count, path) = answer_proof(work, i);
-            assert!(crate::state_root::verify_proof(&answer_leaf(a), index, count, &path, &lane_root(work)), "{work:?}");
+            assert!(
+                crate::state_root::verify_proof(
+                    &answer_leaf(a),
+                    index,
+                    count,
+                    &path,
+                    &lane_root(work)
+                ),
+                "{work:?}"
+            );
         }
         let (index, count, path) = answer_proof(&full, 0);
-        assert!(!crate::state_root::verify_proof(&answer_leaf(&other), index, count, &path, &lane_root(&full)));
+        assert!(!crate::state_root::verify_proof(
+            &answer_leaf(&other),
+            index,
+            count,
+            &path,
+            &lane_root(&full)
+        ));
     }
 }

@@ -20,7 +20,12 @@ fn transfers_lamports_and_charges_fees() {
     r.airdrop(&alice.pubkey(), 10 * SOL);
     let root_before = r.state_root();
 
-    let t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
+    let t = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)],
+        &[],
+    );
     let block = r.produce_block(vec![t]);
 
     assert_ok(&block, 0);
@@ -38,21 +43,48 @@ fn rejects_replays_stale_blockhashes_and_forged_signatures() {
     let (alice, bob) = (Keypair::new(), Keypair::new());
     r.airdrop(&alice.pubkey(), 10 * SOL);
 
-    let t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
+    let t = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)],
+        &[],
+    );
     // The same transaction twice in one block: the second is a duplicate.
     let block = r.produce_block(vec![t.clone(), t.clone()]);
     assert_ok(&block, 0);
-    assert_eq!(block.transactions[1].status, Err(TransactionError::AlreadyProcessed));
+    assert_eq!(
+        block.transactions[1].status,
+        Err(TransactionError::AlreadyProcessed)
+    );
     // And again in a later block.
     let block = r.produce_block(vec![t]);
-    assert_eq!(block.transactions[0].status, Err(TransactionError::AlreadyProcessed));
+    assert_eq!(
+        block.transactions[0].status,
+        Err(TransactionError::AlreadyProcessed)
+    );
 
-    let stale = sign(Hash::new_from_array([0x5a; 32]), &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
-    let mut forged = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), 2 * SOL)], &[]);
+    let stale = sign(
+        Hash::new_from_array([0x5a; 32]),
+        &alice,
+        &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)],
+        &[],
+    );
+    let mut forged = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob.pubkey(), 2 * SOL)],
+        &[],
+    );
     forged.signatures[0] = Signature::from([7u8; 64]);
     let block = r.produce_block(vec![stale, forged]);
-    assert_eq!(block.transactions[0].status, Err(TransactionError::BlockhashNotFound));
-    assert_eq!(block.transactions[1].status, Err(TransactionError::SignatureFailure));
+    assert_eq!(
+        block.transactions[0].status,
+        Err(TransactionError::BlockhashNotFound)
+    );
+    assert_eq!(
+        block.transactions[1].status,
+        Err(TransactionError::SignatureFailure)
+    );
 
     // Only the one good transfer happened, and rejected transactions paid nothing.
     assert_eq!(r.balance(&bob.pubkey()), SOL);
@@ -65,7 +97,12 @@ fn failed_transactions_only_pay_the_fee() {
     let (alice, bob) = (Keypair::new(), Keypair::new());
     r.airdrop(&alice.pubkey(), SOL);
 
-    let t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), 5 * SOL)], &[]);
+    let t = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob.pubkey(), 5 * SOL)],
+        &[],
+    );
     let block = r.produce_block(vec![t]);
 
     assert!(block.transactions[0].status.is_err());
@@ -77,7 +114,9 @@ fn failed_transactions_only_pay_the_fee() {
 #[test]
 fn the_clock_follows_block_time_and_never_goes_backwards() {
     let mut r = Rollup::new(GENESIS);
-    let clock = |r: &Rollup| -> Clock { bincode::deserialize(r.get_account(&Clock::id()).unwrap().data()).unwrap() };
+    let clock = |r: &Rollup| -> Clock {
+        bincode::deserialize(r.get_account(&Clock::id()).unwrap().data()).unwrap()
+    };
 
     r.produce_block_at(vec![], GENESIS + 100);
     assert_eq!(clock(&r).unix_timestamp, GENESIS + 100);
@@ -96,13 +135,22 @@ fn identical_inputs_give_identical_chains() {
         r.airdrop(&alice.pubkey(), 10 * SOL);
         let mut heads = vec![];
         for i in 1..=3u64 {
-            let t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), i * 1_000)], &[]);
+            let t = tx(
+                &r,
+                &alice,
+                &[transfer(&alice.pubkey(), &bob.pubkey(), i * 1_000)],
+                &[],
+            );
             let b = r.produce_block(vec![t]);
             heads.push((b.slot, b.blockhash, b.state_root));
         }
         heads
     };
-    assert_eq!(run(), run(), "two sequencers fed the same inputs must agree on every block");
+    assert_eq!(
+        run(),
+        run(),
+        "two sequencers fed the same inputs must agree on every block"
+    );
 }
 
 use solana_account::ReadableAccount;

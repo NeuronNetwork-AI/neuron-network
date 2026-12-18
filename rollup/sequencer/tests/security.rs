@@ -36,9 +36,19 @@ fn spl_token() -> Vec<u8> {
 }
 
 /// A hand-built message: `keys[0]` signs and pays, the last `readonly` keys are read-only.
-fn raw_tx(r: &Rollup, signer: &Keypair, keys: Vec<Pubkey>, readonly: u8, ixs: Vec<CompiledInstruction>) -> Transaction {
+fn raw_tx(
+    r: &Rollup,
+    signer: &Keypair,
+    keys: Vec<Pubkey>,
+    readonly: u8,
+    ixs: Vec<CompiledInstruction>,
+) -> Transaction {
     let message = Message {
-        header: MessageHeader { num_required_signatures: 1, num_readonly_signed_accounts: 0, num_readonly_unsigned_accounts: readonly },
+        header: MessageHeader {
+            num_required_signatures: 1,
+            num_readonly_signed_accounts: 0,
+            num_readonly_unsigned_accounts: readonly,
+        },
         account_keys: keys,
         recent_blockhash: r.latest_blockhash(),
         instructions: ixs,
@@ -76,9 +86,16 @@ fn duplicate_account_keys_are_rejected() {
         &alice,
         vec![alice.pubkey(), bob, alice.pubkey(), system_program::id()],
         1,
-        vec![CompiledInstruction { program_id_index: 3, accounts: vec![0, 1], data }],
+        vec![CompiledInstruction {
+            program_id_index: 3,
+            accounts: vec![0, 1],
+            data,
+        }],
     );
-    assert_eq!(r.simulate(&t, true).outcome.status, Err(TransactionError::AccountLoadedTwice));
+    assert_eq!(
+        r.simulate(&t, true).outcome.status,
+        Err(TransactionError::AccountLoadedTwice)
+    );
     let block = r.produce_block(vec![t]);
     assert_rejected(&block, 0, TransactionError::AccountLoadedTwice);
     assert_eq!(r.balance(&bob), 0);
@@ -98,10 +115,26 @@ fn too_many_account_keys_are_rejected_without_panicking() {
     let mut keys = vec![attacker.pubkey()];
     keys.extend((0..38).map(|_| Pubkey::new_unique()));
     keys.push(system_program::id()); // index 39
-    let t = raw_tx(&r, &attacker, keys, 39, vec![CompiledInstruction { program_id_index: 39, accounts: vec![], data: vec![] }]);
+    let t = raw_tx(
+        &r,
+        &attacker,
+        keys,
+        39,
+        vec![CompiledInstruction {
+            program_id_index: 39,
+            accounts: vec![],
+            data: vec![],
+        }],
+    );
 
-    assert_eq!(r.fee_for_message(&t.message), Err(TransactionError::TooManyAccountLocks));
-    assert_eq!(r.simulate(&t, true).outcome.status, Err(TransactionError::TooManyAccountLocks));
+    assert_eq!(
+        r.fee_for_message(&t.message),
+        Err(TransactionError::TooManyAccountLocks)
+    );
+    assert_eq!(
+        r.simulate(&t, true).outcome.status,
+        Err(TransactionError::TooManyAccountLocks)
+    );
     let block = r.produce_block(vec![t]);
     assert_rejected(&block, 0, TransactionError::TooManyAccountLocks);
 }
@@ -118,7 +151,17 @@ fn thirty_eight_account_keys_still_work() {
     keys.push(compute_budget::id()); // index 37, the last one the filters allow
     let mut data = vec![2u8]; // SetComputeUnitLimit
     data.extend_from_slice(&10_000u32.to_le_bytes());
-    let t = raw_tx(&r, &payer, keys, 37, vec![CompiledInstruction { program_id_index: 37, accounts: vec![], data }]);
+    let t = raw_tx(
+        &r,
+        &payer,
+        keys,
+        37,
+        vec![CompiledInstruction {
+            program_id_index: 37,
+            accounts: vec![],
+            data,
+        }],
+    );
     assert_eq!(r.fee_for_message(&t.message), Ok(LAMPORTS_PER_SIGNATURE));
     let block = r.produce_block(vec![t]);
     assert_ok(&block, 0);
@@ -133,7 +176,12 @@ fn extra_signatures_are_rejected() {
     let (alice, bob) = (keypair(1), keypair(2));
     r.airdrop(&alice.pubkey(), 10 * SOL);
     r.produce_block(vec![]);
-    let mut t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)], &[]);
+    let mut t = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob.pubkey(), SOL)],
+        &[],
+    );
     t.signatures.push(bob.sign_message(&t.message_data()));
     // Each signature is valid, but since the 4.x SDK `verify` refuses a count that differs from
     // the header too; the rollup's own check rejects it before verifying anyway.
@@ -146,13 +194,29 @@ fn extra_signatures_are_rejected() {
 // ---------- C3: program cache ----------
 
 /// infer_demo, bytecode mode, 1x1x1: out[0] = a * b.
-fn matmul_1x1(r: &Rollup, payer: &Keypair, program: &Pubkey, out: &Pubkey, a: u8, b: u8) -> Transaction {
+fn matmul_1x1(
+    r: &Rollup,
+    payer: &Keypair,
+    program: &Pubkey,
+    out: &Pubkey,
+    a: u8,
+    b: u8,
+) -> Transaction {
     let mut data = vec![1u8];
     for d in [1u32, 1, 1] {
         data.extend_from_slice(&d.to_le_bytes());
     }
     data.extend_from_slice(&[a, b]);
-    tx(r, payer, &[Instruction::new_with_bytes(*program, &data, vec![AccountMeta::new(*out, false)])], &[])
+    tx(
+        r,
+        payer,
+        &[Instruction::new_with_bytes(
+            *program,
+            &data,
+            vec![AccountMeta::new(*out, false)],
+        )],
+        &[],
+    )
 }
 
 fn out_value(r: &Rollup, out: &Pubkey) -> i32 {
@@ -166,10 +230,20 @@ fn out_value(r: &Rollup, out: &Pubkey) -> i32 {
 fn a_redeployed_program_runs_its_new_code_from_the_next_block() {
     let mut r = Rollup::new(GENESIS);
     let payer = keypair(1);
-    let (program, out) = (Pubkey::new_from_array([3; 32]), Pubkey::new_from_array([6; 32]));
+    let (program, out) = (
+        Pubkey::new_from_array([3; 32]),
+        Pubkey::new_from_array([6; 32]),
+    );
     r.airdrop(&payer.pubkey(), 10 * SOL);
     r.deploy_program(program, &infer_demo());
-    r.set_account(out, AccountSharedData::new_with_data(Rent::default().minimum_balance(64), vec![0; 64], &program));
+    r.set_account(
+        out,
+        AccountSharedData::new_with_data(
+            Rent::default().minimum_balance(64),
+            vec![0; 64],
+            &program,
+        ),
+    );
     let block = r.produce_block(vec![matmul_1x1(&r, &payer, &program, &out, 7, 7)]);
     assert_ok(&block, 0);
     assert_eq!(out_value(&r, &out), 49);
@@ -178,11 +252,23 @@ fn a_redeployed_program_runs_its_new_code_from_the_next_block() {
     r.deploy_program(program, &spl_token());
     let block = r.produce_block(vec![matmul_1x1(&r, &payer, &program, &out, 2, 3)]);
     let o = &block.transactions[0];
-    assert!(o.status.is_err() && o.processed, "the old code ran: {:?} {:?}", o.status, o.logs);
+    assert!(
+        o.status.is_err() && o.processed,
+        "the old code ran: {:?} {:?}",
+        o.status,
+        o.logs
+    );
     // SPL Token's own error (tag 1 is InitializeAccount, which needs four accounts).
-    let spl_token_ran = |logs: &[String]| logs.iter().any(|l| l == "Program log: Error: NotEnoughAccountKeys");
+    let spl_token_ran = |logs: &[String]| {
+        logs.iter()
+            .any(|l| l == "Program log: Error: NotEnoughAccountKeys")
+    };
     assert!(spl_token_ran(&o.logs), "{:?}", o.logs);
-    assert_eq!(out_value(&r, &out), 49, "out was not written by the old code");
+    assert_eq!(
+        out_value(&r, &out),
+        49,
+        "out was not written by the old code"
+    );
     // Simulation shares the program cache and sees the new code too.
     let sim = r.simulate(&matmul_1x1(&r, &payer, &program, &out, 4, 5), true);
     assert!(spl_token_ran(&sim.outcome.logs), "{:?}", sim.outcome.logs);
@@ -202,17 +288,67 @@ fn loader_v3_instructions_are_rejected_before_execution() {
     let elf = infer_demo();
     let buffer = keypair(4);
     let rent = Rent::default().minimum_balance(UpgradeableLoaderState::size_of_buffer(elf.len()));
-    let create = lv3::create_buffer(&payer.pubkey(), &buffer.pubkey(), &payer.pubkey(), rent, elf.len()).unwrap();
+    let create = lv3::create_buffer(
+        &payer.pubkey(),
+        &buffer.pubkey(),
+        &payer.pubkey(),
+        rent,
+        elf.len(),
+    )
+    .unwrap();
     let txs = vec![
         tx(&r, &payer, &create, &[&buffer]),
-        tx(&r, &payer, &[lv3::write(&buffer.pubkey(), &payer.pubkey(), 0, elf[..512].to_vec())], &[]),
-        tx(&r, &payer, &[lv3::upgrade(&program, &buffer.pubkey(), &payer.pubkey(), &payer.pubkey())], &[]),
-        tx(&r, &payer, &[lv3::set_upgrade_authority(&program, &payer.pubkey(), None)], &[]),
-        tx(&r, &payer, &[lv3::close_any(&buffer.pubkey(), &payer.pubkey(), Some(&payer.pubkey()), Some(&program))], &[]),
-        tx(&r, &payer, &[lv3::extend_program(&program, Some(&payer.pubkey()), 1024)], &[]),
+        tx(
+            &r,
+            &payer,
+            &[lv3::write(
+                &buffer.pubkey(),
+                &payer.pubkey(),
+                0,
+                elf[..512].to_vec(),
+            )],
+            &[],
+        ),
+        tx(
+            &r,
+            &payer,
+            &[lv3::upgrade(
+                &program,
+                &buffer.pubkey(),
+                &payer.pubkey(),
+                &payer.pubkey(),
+            )],
+            &[],
+        ),
+        tx(
+            &r,
+            &payer,
+            &[lv3::set_upgrade_authority(&program, &payer.pubkey(), None)],
+            &[],
+        ),
+        tx(
+            &r,
+            &payer,
+            &[lv3::close_any(
+                &buffer.pubkey(),
+                &payer.pubkey(),
+                Some(&payer.pubkey()),
+                Some(&program),
+            )],
+            &[],
+        ),
+        tx(
+            &r,
+            &payer,
+            &[lv3::extend_program(&program, Some(&payer.pubkey()), 1024)],
+            &[],
+        ),
     ];
     for t in &txs {
-        assert_eq!(r.simulate(t, true).outcome.status, Err(TransactionError::InvalidProgramForExecution));
+        assert_eq!(
+            r.simulate(t, true).outcome.status,
+            Err(TransactionError::InvalidProgramForExecution)
+        );
     }
     let block = r.produce_block(txs);
     for i in 0..block.transactions.len() {
@@ -239,11 +375,19 @@ fn program_cache_eviction_cannot_change_results() {
     let run = || {
         let mut r = Rollup::new(GENESIS);
         let payer = keypair(1);
-        let (p, out) = (Pubkey::new_from_array([3; 32]), Pubkey::new_from_array([6; 32]));
+        let (p, out) = (
+            Pubkey::new_from_array([3; 32]),
+            Pubkey::new_from_array([6; 32]),
+        );
         r.airdrop(&payer.pubkey(), 1_000 * SOL);
         let others: Vec<Pubkey> = (0..PROGRAMS).map(program_key).collect();
-        r.deploy_programs(std::iter::once((p, v1.as_slice())).chain(others.iter().map(|k| (*k, v1.as_slice()))));
-        r.set_account(out, AccountSharedData::new_with_data(Rent::default().minimum_balance(64), vec![0; 64], &p));
+        r.deploy_programs(
+            std::iter::once((p, v1.as_slice())).chain(others.iter().map(|k| (*k, v1.as_slice()))),
+        );
+        r.set_account(
+            out,
+            AccountSharedData::new_with_data(Rent::default().minimum_balance(64), vec![0; 64], &p),
+        );
         let block = r.produce_block(vec![matmul_1x1(&r, &payer, &p, &out, 7, 7)]);
         assert_ok(&block, 0);
 
@@ -260,7 +404,17 @@ fn program_cache_eviction_cannot_change_results() {
                     let mut data = vec![2u8];
                     data.extend_from_slice(&(200_000 + round * 100 + c as u32).to_le_bytes());
                     let program_id_index = (account_keys.len() - 1) as u8;
-                    raw_tx(&r, &payer, account_keys, keys.len() as u8 + 1, vec![CompiledInstruction { program_id_index, accounts: vec![], data }])
+                    raw_tx(
+                        &r,
+                        &payer,
+                        account_keys,
+                        keys.len() as u8 + 1,
+                        vec![CompiledInstruction {
+                            program_id_index,
+                            accounts: vec![],
+                            data,
+                        }],
+                    )
                 })
                 .collect();
             let block = r.produce_block(txs);
@@ -269,13 +423,24 @@ fn program_cache_eviction_cannot_change_results() {
             }
         }
         let block = r.produce_block(vec![matmul_1x1(&r, &payer, &p, &out, 2, 3)]);
-        (block.transactions[0].status.is_ok(), out_value(&r, &out), block.state_root, block.blockhash)
+        (
+            block.transactions[0].status.is_ok(),
+            out_value(&r, &out),
+            block.state_root,
+            block.blockhash,
+        )
     };
     let runs: Vec<_> = (0..RUNS).map(|_| run()).collect();
     for (i, (old_code_ran, out, ..)) in runs.iter().enumerate() {
-        assert!(!old_code_ran, "run {i}: the stale program ran (out = {out})");
+        assert!(
+            !old_code_ran,
+            "run {i}: the stale program ran (out = {out})"
+        );
     }
-    assert!(runs.iter().all(|r| r == &runs[0]), "identical inputs diverged: {runs:?}");
+    assert!(
+        runs.iter().all(|r| r == &runs[0]),
+        "identical inputs diverged: {runs:?}"
+    );
 }
 
 // ---------- L1: reserved accounts ----------
@@ -290,15 +455,33 @@ fn reserved_accounts_cannot_be_write_locked() {
     r.produce_block(vec![]);
     let clock_lamports = r.balance(&sysvar::clock::id());
     let block = r.produce_block(vec![
-        tx(&r, &alice, &[transfer(&alice.pubkey(), &sysvar::instructions::id(), SOL)], &[]),
-        tx(&r, &alice, &[transfer(&alice.pubkey(), &sysvar::clock::id(), SOL)], &[]),
+        tx(
+            &r,
+            &alice,
+            &[transfer(&alice.pubkey(), &sysvar::instructions::id(), SOL)],
+            &[],
+        ),
+        tx(
+            &r,
+            &alice,
+            &[transfer(&alice.pubkey(), &sysvar::clock::id(), SOL)],
+            &[],
+        ),
     ]);
     for o in &block.transactions {
-        assert!(o.processed && o.status.is_err(), "{:?} {:?}", o.status, o.logs);
+        assert!(
+            o.processed && o.status.is_err(),
+            "{:?} {:?}",
+            o.status,
+            o.logs
+        );
     }
     assert!(r.get_account(&sysvar::instructions::id()).is_none());
     assert_eq!(r.balance(&sysvar::clock::id()), clock_lamports);
-    assert_eq!(r.balance(&alice.pubkey()), 10 * SOL - 2 * LAMPORTS_PER_SIGNATURE);
+    assert_eq!(
+        r.balance(&alice.pubkey()),
+        10 * SOL - 2 * LAMPORTS_PER_SIGNATURE
+    );
 }
 
 // ---------- L4: what the blockhash commits to ----------
@@ -312,7 +495,12 @@ fn the_blockhash_commits_to_the_transactions() {
         let mut r = Rollup::new(GENESIS);
         let (alice, bob) = (keypair(1), Pubkey::new_from_array([2; 32]));
         r.airdrop(&alice.pubkey(), 10 * SOL);
-        let t = tx(&r, &alice, &[transfer(&alice.pubkey(), &bob, lamports)], &[]);
+        let t = tx(
+            &r,
+            &alice,
+            &[transfer(&alice.pubkey(), &bob, lamports)],
+            &[],
+        );
         r.produce_block_at(vec![t], GENESIS + 1)
     };
     let (ok, failed) = (block_with(0), block_with(1_000 * SOL));
@@ -349,7 +537,10 @@ fn a_block_is_capped_by_requested_compute_units() {
             tx(
                 &r,
                 &payer,
-                &[ComputeBudgetInstruction::set_compute_unit_limit(1_400_000), transfer(&payer.pubkey(), &bob, lamports)],
+                &[
+                    ComputeBudgetInstruction::set_compute_unit_limit(1_400_000),
+                    transfer(&payer.pubkey(), &bob, lamports),
+                ],
                 &[],
             )
         })
@@ -373,14 +564,27 @@ fn seen_signatures_expire_with_their_blockhash() {
     let alice = keypair(1);
     r.airdrop(&alice.pubkey(), 10 * SOL);
     r.produce_block(vec![]);
-    let t = tx(&r, &alice, &[transfer(&alice.pubkey(), &Pubkey::new_unique(), SOL)], &[]);
+    let t = tx(
+        &r,
+        &alice,
+        &[transfer(&alice.pubkey(), &Pubkey::new_unique(), SOL)],
+        &[],
+    );
     assert_ok(&r.produce_block(vec![t.clone()]), 0);
     assert_eq!(r.seen_signature_count(), 1);
-    assert_rejected(&r.produce_block(vec![t.clone()]), 0, TransactionError::AlreadyProcessed);
+    assert_rejected(
+        &r.produce_block(vec![t.clone()]),
+        0,
+        TransactionError::AlreadyProcessed,
+    );
 
     for _ in 0..149 {
         r.produce_block(vec![]);
     }
     assert_eq!(r.seen_signature_count(), 0, "expired with its blockhash");
-    assert_rejected(&r.produce_block(vec![t]), 0, TransactionError::BlockhashNotFound);
+    assert_rejected(
+        &r.produce_block(vec![t]),
+        0,
+        TransactionError::BlockhashNotFound,
+    );
 }

@@ -2,7 +2,9 @@ use anchor_lang::prelude::*;
 
 use crate::constants::RECENT_BATCHES;
 
-#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, Debug, InitSpace, PartialEq, Eq)]
+#[derive(
+    AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, Debug, InitSpace, PartialEq, Eq,
+)]
 pub struct RecentBatch {
     pub batch_index: u64,
     pub root: [u8; 32],

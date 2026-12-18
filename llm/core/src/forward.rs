@@ -3,8 +3,13 @@
 //! a unit is one layer, or the final classifier for a position.
 
 use crate::{
-    fixed::{as_i8, as_i8_mut, div0, exp2_neg_q16, exp_q16, mul_div_q16, quantize, rd_i32, rescale, rmsnorm_eps, rmsnorm_in_place, sat32, silu, wr_i32, LOG2E_Q16},
-    layout::{xorshift_star, MatView, Model, Session, DONE_EOS, DONE_FULL, DONE_LIMIT, MAX_HEAD_SIZE},
+    fixed::{
+        as_i8, as_i8_mut, div0, exp2_neg_q16, exp_q16, mul_div_q16, quantize, rd_i32, rescale,
+        rmsnorm_eps, rmsnorm_in_place, sat32, silu, wr_i32, LOG2E_Q16,
+    },
+    layout::{
+        xorshift_star, MatView, Model, Session, DONE_EOS, DONE_FULL, DONE_LIMIT, MAX_HEAD_SIZE,
+    },
     matmul::MatMul,
 };
 
@@ -39,7 +44,11 @@ impl<'a> Scratch<'a> {
     /// A scratch that holds only the residual (`cfg.dim` values in `i32s`): for a kernel that
     /// runs every layer and the classifier somewhere else and keeps its own working memory
     /// there (the rollup's syscalls). Nothing else may run on it.
-    pub fn residual_only(cfg: &crate::layout::Config, i32s: &'a mut [i32], i8s: &'a mut [i8]) -> Scratch<'a> {
+    pub fn residual_only(
+        cfg: &crate::layout::Config,
+        i32s: &'a mut [i32],
+        i8s: &'a mut [i8],
+    ) -> Scratch<'a> {
         let (x, r) = i32s.split_at_mut(cfg.dim);
         let (xb, r) = r.split_at_mut(0);
         let (xb2, r) = r.split_at_mut(0);
@@ -49,10 +58,27 @@ impl<'a> Scratch<'a> {
         let (hb, r) = r.split_at_mut(0);
         let (hb2, r) = r.split_at_mut(0);
         let (att, acc) = r.split_at_mut(0);
-        Scratch { x, xb, xb2, q, k, v, hb, hb2, att, acc, qa: &mut i8s[..0] }
+        Scratch {
+            x,
+            xb,
+            xb2,
+            q,
+            k,
+            v,
+            hb,
+            hb2,
+            att,
+            acc,
+            qa: &mut i8s[..0],
+        }
     }
 
-    pub fn new(cfg: &crate::layout::Config, max_seq: usize, i32s: &'a mut [i32], i8s: &'a mut [i8]) -> Scratch<'a> {
+    pub fn new(
+        cfg: &crate::layout::Config,
+        max_seq: usize,
+        i32s: &'a mut [i32],
+        i8s: &'a mut [i8],
+    ) -> Scratch<'a> {
         let (d, kv, hd, wide) = (cfg.dim, cfg.kv_dim(), cfg.hidden, cfg.dim.max(cfg.q_dim()));
         let (x, r) = i32s.split_at_mut(d);
         let (xb, r) = r.split_at_mut(wide);
@@ -63,7 +89,19 @@ impl<'a> Scratch<'a> {
         let (hb, r) = r.split_at_mut(hd);
         let (hb2, r) = r.split_at_mut(hd);
         let (att, acc) = r.split_at_mut(max_seq);
-        Scratch { x, xb, xb2, q, k, v, hb, hb2, att, acc, qa: i8s }
+        Scratch {
+            x,
+            xb,
+            xb2,
+            q,
+            k,
+            v,
+            hb,
+            hb2,
+            att,
+            acc,
+            qa: i8s,
+        }
     }
 }
 
@@ -99,7 +137,13 @@ pub fn step<M: MatMul>(model: &Model, ss: &mut Session, s: &mut Scratch, mm: &mu
 }
 
 /// [`step`], reporting the cost of each stage to `p`.
-pub fn step_probed<M: MatMul, P: Probe>(model: &Model, ss: &mut Session, s: &mut Scratch, mm: &mut M, p: &mut P) -> Step {
+pub fn step_probed<M: MatMul, P: Probe>(
+    model: &Model,
+    ss: &mut Session,
+    s: &mut Scratch,
+    mm: &mut M,
+    p: &mut P,
+) -> Step {
     let cfg = model.cfg;
     if ss.done() != 0 {
         return Step::Done;
@@ -172,7 +216,14 @@ fn embed(model: &Model, tok: u32, x: &mut [i32]) {
 }
 
 /// out = W · x, for x already quantized to int8 with scale `amax`.
-fn matvec<M: MatMul>(mm: &mut M, xq: &[i8], amax: i32, w: &MatView, out: &mut [i32], acc: &mut [i32]) {
+fn matvec<M: MatMul>(
+    mm: &mut M,
+    xq: &[i8],
+    amax: i32,
+    w: &MatView,
+    out: &mut [i32],
+    acc: &mut [i32],
+) {
     mm.matmul(&xq[..w.k], w.w, 1, w.k, w.n, &mut acc[..w.n], Some(w.s));
     for j in 0..w.n {
         out[j] = rescale(acc[j], rd_i32(w.m, j), amax);
@@ -182,13 +233,29 @@ fn matvec<M: MatMul>(mm: &mut M, xq: &[i8], amax: i32, w: &MatView, out: &mut [i
 /// One layer for the session's current position: its slice of the blob, the RoPE table and
 /// its part of the key/value cache, handed to the kernel (`MatMul::layer`), which runs
 /// [`layer_slices`] in bytecode or natively.
-fn run_layer<M: MatMul, P: Probe>(model: &Model, ss: &mut Session, l: usize, pos: usize, s: &mut Scratch, mm: &mut M, p: &mut P) {
+fn run_layer<M: MatMul, P: Probe>(
+    model: &Model,
+    ss: &mut Session,
+    l: usize,
+    pos: usize,
+    s: &mut Scratch,
+    mm: &mut M,
+    p: &mut P,
+) {
     let c = model.cfg;
     // The layer's weights as bytes, or where a kernel that reads them in place finds them.
-    let remote = if model.has(model.lay.layer_base(l), model.lay.layer_stride) { None } else { model.remote_layer(l) };
+    let remote = if model.has(model.lay.layer_base(l), model.lay.layer_stride) {
+        None
+    } else {
+        model.remote_layer(l)
+    };
     let li = LayerIn {
         cfg: c,
-        w: if remote.is_some() { &[] } else { model.span(model.lay.layer_base(l), model.lay.layer_stride) },
+        w: if remote.is_some() {
+            &[]
+        } else {
+            model.span(model.lay.layer_base(l), model.lay.layer_stride)
+        },
         remote,
         rope: model.span(model.lay.rope, c.seq_len * (c.head_size() / 2) * 8),
         pos,
@@ -228,8 +295,17 @@ pub struct LayerKv<'a> {
 /// One transformer layer on `s.x` (the residual for position `li.pos`, read and written),
 /// appending this position's keys and values to `kv`. The single definition of a layer: the
 /// bytecode build runs it in the program, and the rollup's `sol_infer_layer_i8` runs it natively.
-pub fn layer_slices<M: MatMul, P: Probe>(mm: &mut M, li: &LayerIn, kv: &mut LayerKv, s: &mut Scratch, p: &mut P) {
-    assert!(li.remote.is_none(), "this layer's weights aren't at hand: only a kernel that reads them in place can run it");
+pub fn layer_slices<M: MatMul, P: Probe>(
+    mm: &mut M,
+    li: &LayerIn,
+    kv: &mut LayerKv,
+    s: &mut Scratch,
+    p: &mut P,
+) {
+    assert!(
+        li.remote.is_none(),
+        "this layer's weights aren't at hand: only a kernel that reads them in place can run it"
+    );
     let c = li.cfg;
     let (dim, hs, kv_dim, q_dim, eps) = (c.dim, c.head_size(), c.kv_dim(), c.q_dim(), c.eps());
     let ll = crate::layout::Layout::new(&c).layer;
@@ -247,7 +323,12 @@ pub fn layer_slices<M: MatMul, P: Probe>(mm: &mut M, li: &LayerIn, kv: &mut Laye
     };
 
     // Attention: q, k, v from the normalized input.
-    rmsnorm_eps(&mut s.xb[..dim], s.x, &li.w[ll.rms_att..ll.rms_att + dim * 4], eps);
+    rmsnorm_eps(
+        &mut s.xb[..dim],
+        s.x,
+        &li.w[ll.rms_att..ll.rms_att + dim * 4],
+        eps,
+    );
     let amax = quantize(&s.xb[..dim], &mut s.qa[..dim]);
     p.mark("norm + quantize");
     matvec(mm, s.qa, amax, &mat(ll.wq), s.q, s.acc);
@@ -257,7 +338,10 @@ pub fn layer_slices<M: MatMul, P: Probe>(mm: &mut M, li: &LayerIn, kv: &mut Laye
 
     // Qwen3: each head's query and key RMS-normalized, with gains of their own, before RoPE.
     if c.qk_norm() {
-        let (qn, kn) = (&li.w[ll.q_norm..ll.q_norm + hs * 4], &li.w[ll.k_norm..ll.k_norm + hs * 4]);
+        let (qn, kn) = (
+            &li.w[ll.q_norm..ll.q_norm + hs * 4],
+            &li.w[ll.k_norm..ll.k_norm + hs * 4],
+        );
         for h in 0..c.n_heads {
             rmsnorm_in_place(&mut s.q[h * hs..(h + 1) * hs], qn, eps);
         }
@@ -297,7 +381,10 @@ pub fn layer_slices<M: MatMul, P: Probe>(mm: &mut M, li: &LayerIn, kv: &mut Laye
         }
         wr_i32(kv.ks, base + pos, ksum);
         wr_i32(kv.kam, base + pos, sat32((ka as i64 * attn2) >> 16));
-        let va = quantize(&s.v[kvh * hs..(kvh + 1) * hs], as_i8_mut(&mut kv.vc[(base + pos) * hs..(base + pos + 1) * hs]));
+        let va = quantize(
+            &s.v[kvh * hs..(kvh + 1) * hs],
+            as_i8_mut(&mut kv.vc[(base + pos) * hs..(base + pos + 1) * hs]),
+        );
         wr_i32(kv.va, base + pos, va);
     }
     p.mark("kv cache write");
@@ -332,7 +419,12 @@ pub fn layer_slices<M: MatMul, P: Probe>(mm: &mut M, li: &LayerIn, kv: &mut Laye
     p.mark("wo matmul");
 
     // Feed-forward (SwiGLU) and residual.
-    rmsnorm_eps(&mut s.xb[..dim], s.x, &li.w[ll.rms_ffn..ll.rms_ffn + dim * 4], eps);
+    rmsnorm_eps(
+        &mut s.xb[..dim],
+        s.x,
+        &li.w[ll.rms_ffn..ll.rms_ffn + dim * 4],
+        eps,
+    );
     let amax = quantize(&s.xb[..dim], &mut s.qa[..dim]);
     p.mark("norm + quantize");
     matvec(mm, s.qa, amax, &mat(ll.w1), s.hb, s.acc);
@@ -376,10 +468,24 @@ pub struct Head<'a> {
 ///
 /// This is the single definition of attention: the bytecode build runs it in the program,
 /// and the Neuron rollup's `sol_infer_attn_i8` syscall runs it natively.
-pub fn attend_head<M: MatMul>(mm: &mut M, h: &Head, dots: &mut [i32], att: &mut [i32], out: &mut [i32]) {
+pub fn attend_head<M: MatMul>(
+    mm: &mut M,
+    h: &Head,
+    dots: &mut [i32],
+    att: &mut [i32],
+    out: &mut [i32],
+) {
     let (hs, t_len) = (h.hs, h.t_len);
     assert!(hs <= MAX_HEAD_SIZE && t_len >= 1 && t_len <= h.ms && out.len() >= hs);
-    mm.matmul_cols(h.q, h.keys_t, hs, h.ms, t_len, &mut dots[..h.ms], Some(h.ksums));
+    mm.matmul_cols(
+        h.q,
+        h.keys_t,
+        hs,
+        h.ms,
+        t_len,
+        &mut dots[..h.ms],
+        Some(h.ksums),
+    );
     let max = scores(&dots[..t_len], h.aq, h.kam, &mut att[..t_len]);
     let mut acc = [0i64; MAX_HEAD_SIZE];
     let total = if hs == 8 {
@@ -413,7 +519,9 @@ fn scores(dot: &[i32], aq: i64, kam: &[u8], att: &mut [i32]) -> i64 {
     for t in 0..n {
         // SAFETY: t < n, checked above for all three slices.
         unsafe {
-            let k = i32::from_le(core::ptr::read_unaligned(kam.as_ptr().add(t * 4) as *const i32)) as i64;
+            let k = i32::from_le(core::ptr::read_unaligned(
+                kam.as_ptr().add(t * 4) as *const i32
+            )) as i64;
             let sc = sat32((((*dot.get_unchecked(t) as i64 * aq) >> 16) * k) >> 16) as i64;
             *att.get_unchecked_mut(t) = sc as i32;
             if sc > max {
@@ -429,10 +537,17 @@ fn scores(dot: &[i32], aq: i64, kam: &[u8], att: &mut [i32]) -> i64 {
 /// is one 8-byte load, the eight accumulators stay in registers, and positions whose weight
 /// rounds to zero are skipped (they would add exactly zero). Returns `Σ_t 2^(score_t − max)`.
 #[inline(never)]
-fn weighted_values_8(scores: &[i32], max: i64, vals: &[u8], vscale: &[u8], acc: &mut [i64; MAX_HEAD_SIZE]) -> i64 {
+fn weighted_values_8(
+    scores: &[i32],
+    max: i64,
+    vals: &[u8],
+    vscale: &[u8],
+    acc: &mut [i64; MAX_HEAD_SIZE],
+) -> i64 {
     let n = scores.len();
     assert!(vals.len() >= n * 8 && vscale.len() >= n * 4);
-    let (mut a0, mut a1, mut a2, mut a3, mut a4, mut a5, mut a6, mut a7) = (0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
+    let (mut a0, mut a1, mut a2, mut a3, mut a4, mut a5, mut a6, mut a7) =
+        (0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
     let mut total: i64 = 0;
     for (t, &sc) in scores.iter().enumerate() {
         let e = exp2_neg_q16(max - sc as i64);
@@ -443,8 +558,12 @@ fn weighted_values_8(scores: &[i32], max: i64, vals: &[u8], vscale: &[u8], acc: 
         // SAFETY: t < n, and both slices were checked to hold n entries above.
         let (vs, r) = unsafe {
             (
-                i32::from_le(core::ptr::read_unaligned(vscale.as_ptr().add(t * 4) as *const i32)) as i64,
-                i64::from_le(core::ptr::read_unaligned(vals.as_ptr().add(t * 8) as *const i64)),
+                i32::from_le(core::ptr::read_unaligned(
+                    vscale.as_ptr().add(t * 4) as *const i32
+                )) as i64,
+                i64::from_le(core::ptr::read_unaligned(
+                    vals.as_ptr().add(t * 8) as *const i64
+                )),
             )
         };
         let w = (e * vs) >> 16;
@@ -521,7 +640,16 @@ pub fn penalize(acc: &mut [i32], recent: &[u32], repeat_q16: u32) {
 /// Returns the top token and its logit (the first maximum wins ties, as in llama2.c).
 /// Scratch: `xb` and `qa` hold `dim` values, `acc` holds `vocab`.
 #[inline(always)]
-pub fn logits_slices<M: MatMul>(mm: &mut M, x: &[i32], rms: &[u8], eps: u64, blocks: &[MatView], xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> (usize, i32) {
+pub fn logits_slices<M: MatMul>(
+    mm: &mut M,
+    x: &[i32],
+    rms: &[u8],
+    eps: u64,
+    blocks: &[MatView],
+    xb: &mut [i32],
+    qa: &mut [i8],
+    acc: &mut [i32],
+) -> (usize, i32) {
     let dim = blocks[0].k;
     rmsnorm_eps(&mut xb[..dim], &x[..dim], rms, eps);
     let amax = quantize(&xb[..dim], &mut qa[..dim]);
@@ -529,7 +657,15 @@ pub fn logits_slices<M: MatMul>(mm: &mut M, x: &[i32], rms: &[u8], eps: u64, blo
     let mut best_v = i32::MIN;
     let mut off = 0;
     for e in blocks {
-        mm.matmul(&qa[..dim], e.w, 1, e.k, e.n, &mut acc[off..off + e.n], Some(e.s));
+        mm.matmul(
+            &qa[..dim],
+            e.w,
+            1,
+            e.k,
+            e.n,
+            &mut acc[off..off + e.n],
+            Some(e.s),
+        );
         for j in 0..e.n {
             let v = rescale(acc[off + j], rd_i32(e.m, j), amax);
             acc[off + j] = v;
@@ -546,7 +682,14 @@ pub fn logits_slices<M: MatMul>(mm: &mut M, x: &[i32], rms: &[u8], eps: u64, blo
 /// Picks the next token from logits `acc` (see [`crate::layout::Sampling`]): the top token
 /// when `temp` is 0, otherwise a draw that advances `rng`. Overwrites `acc` with weights.
 #[inline(always)]
-pub fn pick(acc: &mut [i32], best: usize, best_v: i32, temp: u32, min_p: u32, rng: &mut u64) -> u32 {
+pub fn pick(
+    acc: &mut [i32],
+    best: usize,
+    best_v: i32,
+    temp: u32,
+    min_p: u32,
+    rng: &mut u64,
+) -> u32 {
     if temp == 0 {
         return best as u32;
     }
@@ -574,16 +717,41 @@ pub fn pick(acc: &mut [i32], best: usize, best_v: i32, temp: u32, min_p: u32, rn
 /// The whole final unit on plain slices: logits, then the pick. This is the single
 /// definition: the bytecode build runs it in the program, and the Neuron rollup's
 /// `sol_infer_classify_i8` syscall runs it natively, so both pick the same token.
-pub fn classify_slices<M: MatMul>(mm: &mut M, c: &ClassifyIn, rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> u32 {
+pub fn classify_slices<M: MatMul>(
+    mm: &mut M,
+    c: &ClassifyIn,
+    rng: &mut u64,
+    xb: &mut [i32],
+    qa: &mut [i8],
+    acc: &mut [i32],
+) -> u32 {
     let (best, best_v) = logits_slices(mm, c.x, c.rms, c.eps, c.emb, xb, qa, acc);
     let n: usize = c.emb.iter().map(|e| e.n).sum();
-    choose(&mut acc[..n], best, best_v, c.recent, c.repeat_q16, c.temp_q16, c.min_p_q16, rng)
+    choose(
+        &mut acc[..n],
+        best,
+        best_v,
+        c.recent,
+        c.repeat_q16,
+        c.temp_q16,
+        c.min_p_q16,
+        rng,
+    )
 }
 
 /// The pick from logits `acc` whose top is `best` (`best_v`): the repetition penalty, then
 /// [`pick`]. Overwrites `acc`.
 #[inline(always)]
-fn choose(acc: &mut [i32], mut best: usize, mut best_v: i32, recent: &[u32], repeat_q16: u32, temp: u32, min_p: u32, rng: &mut u64) -> u32 {
+fn choose(
+    acc: &mut [i32],
+    mut best: usize,
+    mut best_v: i32,
+    recent: &[u32],
+    repeat_q16: u32,
+    temp: u32,
+    min_p: u32,
+    rng: &mut u64,
+) -> u32 {
     if repeat_q16 > 1 << 16 && !recent.is_empty() {
         penalize(acc, recent, repeat_q16);
         // The top token again (the first maximum wins ties, as in logits_slices).
@@ -602,7 +770,15 @@ fn choose(acc: &mut [i32], mut best: usize, mut best_v: i32, recent: &[u32], rep
 /// unit the pick from all of them, exactly as [`classify_slices`] picks from the same logits.
 /// Returns the token when it picked one. Scratch: `xb` and `qa` hold `dim` values, `acc` holds
 /// `vocab`. The single definition: the rollup's `sol_infer_logits_i8` syscall runs it natively.
-pub fn logits_part_slices<M: MatMul>(mm: &mut M, c: &LogitsIn, logits: &mut [u8], rng: &mut u64, xb: &mut [i32], qa: &mut [i8], acc: &mut [i32]) -> Option<u32> {
+pub fn logits_part_slices<M: MatMul>(
+    mm: &mut M,
+    c: &LogitsIn,
+    logits: &mut [u8],
+    rng: &mut u64,
+    xb: &mut [i32],
+    qa: &mut [i8],
+    acc: &mut [i32],
+) -> Option<u32> {
     let n: usize = c.emb.iter().map(|e| e.n).sum();
     logits_slices(mm, c.x, c.rms, c.eps, c.emb, xb, qa, &mut acc[..n]);
     for (j, &v) in acc[..n].iter().enumerate() {
@@ -620,35 +796,75 @@ pub fn logits_part_slices<M: MatMul>(mm: &mut M, c: &LogitsIn, logits: &mut [u8]
             (best, best_v) = (j, v);
         }
     }
-    Some(choose(&mut acc[..vocab], best, best_v, c.recent, c.repeat_q16, c.temp_q16, c.min_p_q16, rng))
+    Some(choose(
+        &mut acc[..vocab],
+        best,
+        best_v,
+        c.recent,
+        c.repeat_q16,
+        c.temp_q16,
+        c.min_p_q16,
+        rng,
+    ))
 }
 
 /// Final norm and classifier for the position whose residual is in `s.x`: the logits, in
 /// Q16, land in `s.acc[..vocab]`. The host's scorecard reads them, so it sees exactly the
 /// numbers the program computes before it picks a token.
-pub fn logits<M: MatMul, P: Probe>(model: &Model, s: &mut Scratch, mm: &mut M, p: &mut P) -> (usize, i32) {
+pub fn logits<M: MatMul, P: Probe>(
+    model: &Model,
+    s: &mut Scratch,
+    mm: &mut M,
+    p: &mut P,
+) -> (usize, i32) {
     let c = model.cfg;
     let blocks = classifier_blocks(model);
-    let r = logits_slices(mm, s.x, model.bytes(model.lay.rms_final, c.dim * 4), c.eps(), &blocks, s.xb, s.qa, s.acc);
+    let r = logits_slices(
+        mm,
+        s.x,
+        model.bytes(model.lay.rms_final, c.dim * 4),
+        c.eps(),
+        &blocks,
+        s.xb,
+        s.qa,
+        s.acc,
+    );
     p.mark("classifier");
     r
 }
 
 /// The classifier's blocks, in order of their columns.
 fn classifier_blocks<'a>(model: &Model<'a>) -> alloc::vec::Vec<MatView<'a>> {
-    (0..model.lay.n_emb).map(|b| model.mat(0, model.lay.emb_block(b))).collect()
+    (0..model.lay.n_emb)
+        .map(|b| model.mat(0, model.lay.emb_block(b)))
+        .collect()
 }
 
 /// Final norm and classifier, then picks the next token (see [`crate::layout::Sampling`]).
 /// The kernel may run this natively (`MatMul::classify`), with the same result.
-fn classify<M: MatMul, P: Probe>(model: &Model, ss: &mut Session, s: &mut Scratch, mm: &mut M, p: &mut P) -> u32 {
+fn classify<M: MatMul, P: Probe>(
+    model: &Model,
+    ss: &mut Session,
+    s: &mut Scratch,
+    mm: &mut M,
+    p: &mut P,
+) -> u32 {
     let c = model.cfg;
     let (temp_q16, min_p_q16) = ss.sampling();
     let blocks = classifier_blocks(model);
     let (repeat_q16, _) = ss.repeat();
     let mut recent = [0u32; MAX_REPEAT_WINDOW];
     let n = recent_tokens(model, ss, &mut recent);
-    let input = ClassifyIn { x: s.x, rms: model.bytes(model.lay.rms_final, c.dim * 4), eps: c.eps(), emb: &blocks, temp_q16, min_p_q16, recent: &recent[..n], repeat_q16 };
+    let input = ClassifyIn {
+        x: s.x,
+        rms: model.bytes(model.lay.rms_final, c.dim * 4),
+        eps: c.eps(),
+        emb: &blocks,
+        temp_q16,
+        min_p_q16,
+        recent: &recent[..n],
+        repeat_q16,
+    };
     let mut rng = ss.rng();
     let t = mm.classify(&input, &mut rng, s.xb, s.qa, s.acc);
     ss.set_rng(rng);
@@ -669,7 +885,10 @@ fn recent_tokens(model: &Model, ss: &Session, recent: &mut [u32; MAX_REPEAT_WIND
         for i in (pos + 1).saturating_sub(window)..=pos {
             let t = ss.token(i);
             let piece = model.piece(t);
-            let mark = !piece.is_empty() && piece.iter().all(|b| b.is_ascii_punctuation() || b.is_ascii_whitespace());
+            let mark = !piece.is_empty()
+                && piece
+                    .iter()
+                    .all(|b| b.is_ascii_punctuation() || b.is_ascii_whitespace());
             if t != c.bos && t != c.eos && !mark {
                 recent[n] = t;
                 n += 1;
@@ -682,16 +901,30 @@ fn recent_tokens(model: &Model, ss: &Session, recent: &mut [u32; MAX_REPEAT_WIND
 /// Unit `u` of a classifier that keeps its logits in the session (see
 /// [`logits_part_slices`]): its blocks' logits, and in the last unit the pick. The kernel may
 /// run it natively (`MatMul::logits_part`), with the same result.
-fn classify_part<M: MatMul, P: Probe>(model: &Model, ss: &mut Session, s: &mut Scratch, mm: &mut M, p: &mut P, u: usize) -> Option<u32> {
+fn classify_part<M: MatMul, P: Probe>(
+    model: &Model,
+    ss: &mut Session,
+    s: &mut Scratch,
+    mm: &mut M,
+    p: &mut P,
+    u: usize,
+) -> Option<u32> {
     let c = model.cfg;
     let range = c.classifier_blocks(u);
     let finish = u + 1 >= c.classifier_units();
-    let blocks: alloc::vec::Vec<MatView> = range.clone().map(|b| model.mat(0, model.lay.emb_block(b))).collect();
+    let blocks: alloc::vec::Vec<MatView> = range
+        .clone()
+        .map(|b| model.mat(0, model.lay.emb_block(b)))
+        .collect();
     let (temp_q16, min_p_q16) = ss.sampling();
     let (repeat_q16, _) = ss.repeat();
     let mut recent = [0u32; MAX_REPEAT_WINDOW];
     // Only the last unit picks; only it reads the vocabulary (for the penalty's punctuation).
-    let n = if finish { recent_tokens(model, ss, &mut recent) } else { 0 };
+    let n = if finish {
+        recent_tokens(model, ss, &mut recent)
+    } else {
+        0
+    };
     let input = LogitsIn {
         x: s.x,
         rms: model.bytes(model.lay.rms_final, c.dim * 4),
@@ -722,15 +955,21 @@ mod tests {
     fn weighted_values_8_matches_the_generic_loop() {
         let mut x: u64 = 3;
         let mut rnd = || {
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             x >> 33
         };
         for n in [1usize, 2, 7, 64, 255] {
             // Scores spread over ~40 binary orders of magnitude, so many weights round to 0.
-            let scores: Vec<i32> = (0..n).map(|_| (rnd() % (40 << 16)) as i32 - (20 << 16)).collect();
+            let scores: Vec<i32> = (0..n)
+                .map(|_| (rnd() % (40 << 16)) as i32 - (20 << 16))
+                .collect();
             let max = *scores.iter().max().unwrap() as i64;
             let vals: Vec<u8> = (0..n * 8).map(|_| rnd() as u8).collect();
-            let vscale: Vec<u8> = (0..n).flat_map(|_| ((rnd() % (1 << 22)) as i32).to_le_bytes()).collect();
+            let vscale: Vec<u8> = (0..n)
+                .flat_map(|_| ((rnd() % (1 << 22)) as i32).to_le_bytes())
+                .collect();
 
             let mut want = [0i64; MAX_HEAD_SIZE];
             let mut want_total = 0;

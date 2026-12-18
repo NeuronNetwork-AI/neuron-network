@@ -41,15 +41,25 @@ fn anchor_ix(name: &str, args: &[u8], mut accounts: Vec<AccountMeta>) -> Instruc
     let event_authority = Pubkey::find_program_address(&[b"__event_authority"], &ALLOWANCE).0;
     accounts.push(AccountMeta::new_readonly(event_authority, false));
     accounts.push(AccountMeta::new_readonly(ALLOWANCE, false));
-    Instruction { program_id: ALLOWANCE, accounts, data }
+    Instruction {
+        program_id: ALLOWANCE,
+        accounts,
+        data,
+    }
 }
 
 #[test]
 fn neuron_allowance_runs_unchanged_with_spl_token() {
     let mut r = Rollup::new(GENESIS);
     r.deploy_program(TOKEN, &read_program("rollup/fixtures/spl_token.so"));
-    r.deploy_program(ATA, &read_program("rollup/fixtures/spl_associated_token_account.so"));
-    r.deploy_program(ALLOWANCE, &read_program("target/deploy/neuron_allowance.so"));
+    r.deploy_program(
+        ATA,
+        &read_program("rollup/fixtures/spl_associated_token_account.so"),
+    );
+    r.deploy_program(
+        ALLOWANCE,
+        &read_program("target/deploy/neuron_allowance.so"),
+    );
 
     let owner = Keypair::new();
     let agent = Keypair::new(); // the assistant's session key: never holds SOL
@@ -65,8 +75,18 @@ fn neuron_allowance_runs_unchanged_with_spl_token() {
         &r,
         &owner,
         &[
-            create_account(&owner.pubkey(), &mint.pubkey(), Rent::default().minimum_balance(82), 82, &TOKEN),
-            Instruction::new_with_bytes(TOKEN, &init_mint, vec![AccountMeta::new(mint.pubkey(), false)]),
+            create_account(
+                &owner.pubkey(),
+                &mint.pubkey(),
+                Rent::default().minimum_balance(82),
+                82,
+                &TOKEN,
+            ),
+            Instruction::new_with_bytes(
+                TOKEN,
+                &init_mint,
+                vec![AccountMeta::new(mint.pubkey(), false)],
+            ),
         ],
         &[&mint],
     )]);
@@ -75,7 +95,11 @@ fn neuron_allowance_runs_unchanged_with_spl_token() {
     // 2. create_allowance: "$20 a week, ask me before anything over $10". Anchor CPIs into
     //    the ATA program (which CPIs into System and Token) to create the vault.
     let agent_id: [u8; 32] = Sha256::digest(b"neuron:rollup-assistant").into();
-    let allowance = Pubkey::find_program_address(&[b"allowance", owner.pubkey().as_ref(), &agent_id], &ALLOWANCE).0;
+    let allowance = Pubkey::find_program_address(
+        &[b"allowance", owner.pubkey().as_ref(), &agent_id],
+        &ALLOWANCE,
+    )
+    .0;
     let vault = ata(&allowance, &mint.pubkey());
     let mut args = agent_id.to_vec();
     args.extend_from_slice(agent.pubkey().as_ref());
@@ -161,9 +185,12 @@ fn neuron_allowance_runs_unchanged_with_spl_token() {
     let event_tag = 0x1d9a_cb51_2ea5_45e4u64.to_le_bytes();
     let keys = &t.message.account_keys;
     assert!(
-        block.transactions[0].inner_instructions[0].iter().any(|inner| {
-            keys[inner.instruction.program_id_index as usize] == ALLOWANCE && inner.instruction.data.starts_with(&event_tag)
-        }),
+        block.transactions[0].inner_instructions[0]
+            .iter()
+            .any(|inner| {
+                keys[inner.instruction.program_id_index as usize] == ALLOWANCE
+                    && inner.instruction.data.starts_with(&event_tag)
+            }),
         "no emit_cpi! event in {:?}",
         block.transactions[0].inner_instructions
     );
@@ -171,7 +198,11 @@ fn neuron_allowance_runs_unchanged_with_spl_token() {
     let state = r.get_account(&allowance).unwrap();
     let spent = u64::from_le_bytes(state.data()[192..200].try_into().unwrap());
     assert_eq!(spent, 3 * USDC, "spent_in_period");
-    assert_eq!(r.balance(&agent.pubkey()), 0, "the session key never needed SOL");
+    assert_eq!(
+        r.balance(&agent.pubkey()),
+        0,
+        "the session key never needed SOL"
+    );
 
     // 5. $12 is over the ask-first threshold: the program says no, same as on Solana.
     let block = r.produce_block(vec![tx(&r, &owner, &[spend(12 * USDC)], &[&agent])]);

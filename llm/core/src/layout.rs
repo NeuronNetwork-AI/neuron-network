@@ -81,7 +81,11 @@ impl Config {
     }
 
     pub fn head_size(&self) -> usize {
-        if self.head_dim == 0 { self.dim / self.n_heads } else { self.head_dim as usize }
+        if self.head_dim == 0 {
+            self.dim / self.n_heads
+        } else {
+            self.head_dim as usize
+        }
     }
     /// The queries' width (all heads), which is also what the output projection reads: `dim`
     /// for a model whose heads split its width.
@@ -93,15 +97,28 @@ impl Config {
     }
     /// The RMSNorm epsilon in Q32.
     pub fn eps(&self) -> u64 {
-        if self.eps_q32 == 0 { crate::fixed::EPS_Q32 } else { self.eps_q32 as u64 }
+        if self.eps_q32 == 0 {
+            crate::fixed::EPS_Q32
+        } else {
+            self.eps_q32 as u64
+        }
     }
     /// Bytes a session stores per token: 2, or 4 for a vocabulary over 65,535.
     pub fn token_bytes(&self) -> usize {
-        if self.vocab > 65535 { 4 } else { 2 }
+        if self.vocab > 65535 {
+            4
+        } else {
+            2
+        }
     }
     /// Units a generated position's classifier takes (see [`Config::emb_blocks_per_unit`]).
     pub fn classifier_units(&self) -> usize {
-        if self.emb_blocks_per_unit == 0 { 1 } else { self.emb_blocks().div_ceil(self.emb_blocks_per_unit as usize) }
+        if self.emb_blocks_per_unit == 0 {
+            1
+        } else {
+            self.emb_blocks()
+                .div_ceil(self.emb_blocks_per_unit as usize)
+        }
     }
     /// Whether the classifier writes its logits into the session, a unit at a time, and picks
     /// from there: when it takes several units, its vocabulary is over 65,535 (whose logits are
@@ -123,7 +140,11 @@ impl Config {
     }
     /// Columns per classifier block (the whole vocabulary for one block).
     pub fn emb_cols(&self) -> usize {
-        if self.emb_block_cols == 0 { self.vocab } else { self.emb_block_cols as usize }
+        if self.emb_block_cols == 0 {
+            self.vocab
+        } else {
+            self.emb_block_cols as usize
+        }
     }
     pub fn emb_blocks(&self) -> usize {
         self.vocab.div_ceil(self.emb_cols())
@@ -161,7 +182,9 @@ impl Config {
             && (self.bos as usize) < self.vocab
             && (self.eos as usize) < self.vocab
             && (self.emb_block_cols == 0
-                || (self.emb_block_cols % 8 == 0 && (self.emb_block_cols as usize) < self.vocab && self.vocab.div_ceil(self.emb_block_cols as usize) <= MAX_EMB_BLOCKS))
+                || (self.emb_block_cols % 8 == 0
+                    && (self.emb_block_cols as usize) < self.vocab
+                    && self.vocab.div_ceil(self.emb_block_cols as usize) <= MAX_EMB_BLOCKS))
             && self.attn_mult > 0;
         if ok {
             Ok(())
@@ -284,7 +307,13 @@ impl Cursor {
         o
     }
     fn mat(&mut self, k: usize, n: usize) -> Mat {
-        Mat { w: self.take(k * n), m: self.take(n * 4), s: self.take(n * 4), k, n }
+        Mat {
+            w: self.take(k * n),
+            m: self.take(n * 4),
+            s: self.take(n * 4),
+            k,
+            n,
+        }
     }
 }
 
@@ -322,7 +351,20 @@ impl Layout {
         }
         let rope = g.take(c.seq_len * (c.head_size() / 2) * 8);
         let vocab_off = g.take((c.vocab + 1) * 4);
-        Layout { layers_at, layer_stride, layer, rms_final, emb, emb_stride, emb_cols, n_emb, vocab: c.vocab, rope, vocab_off, vocab_bytes: g.0 }
+        Layout {
+            layers_at,
+            layer_stride,
+            layer,
+            rms_final,
+            emb,
+            emb_stride,
+            emb_cols,
+            n_emb,
+            vocab: c.vocab,
+            rope,
+            vocab_off,
+            vocab_bytes: g.0,
+        }
     }
 
     /// Classifier block `b`: columns `b·emb_cols ..` (the last block may be narrower).
@@ -330,10 +372,19 @@ impl Layout {
         if b == 0 {
             return self.emb;
         }
-        let (k, n) = (self.emb.k, (self.vocab - b * self.emb_cols).min(self.emb_cols));
+        let (k, n) = (
+            self.emb.k,
+            (self.vocab - b * self.emb_cols).min(self.emb_cols),
+        );
         let w = self.emb.w + b * self.emb_stride;
         let m = align8(w + k * n);
-        Mat { w, m, s: align8(m + n * 4), k, n }
+        Mat {
+            w,
+            m,
+            s: align8(m + n * 4),
+            k,
+            n,
+        }
     }
 
     pub fn layer_base(&self, l: usize) -> usize {
@@ -348,7 +399,13 @@ impl Layout {
     /// blocks its part of the classifier reads (all of them when it takes one unit), and the
     /// last of them the vocabulary too. For a prompt position the unit after the last layer
     /// reads nothing.
-    pub fn unit_regions(&self, c: &Config, layer: usize, generating: bool, tok: u32) -> Vec<(usize, usize)> {
+    pub fn unit_regions(
+        &self,
+        c: &Config,
+        layer: usize,
+        generating: bool,
+        tok: u32,
+    ) -> Vec<(usize, usize)> {
         let mut r = Vec::new();
         self.each_unit_region(c, layer, generating, tok, |at, len| {
             r.push((at, len));
@@ -359,7 +416,14 @@ impl Layout {
 
     /// [`Layout::unit_regions`] without allocating (a program's heap is never freed): calls
     /// `f(at, len)` for each region until it returns false. Returns whether it never did.
-    pub fn each_unit_region(&self, c: &Config, layer: usize, generating: bool, tok: u32, mut f: impl FnMut(usize, usize) -> bool) -> bool {
+    pub fn each_unit_region(
+        &self,
+        c: &Config,
+        layer: usize,
+        generating: bool,
+        tok: u32,
+        mut f: impl FnMut(usize, usize) -> bool,
+    ) -> bool {
         if layer < c.n_layers {
             let first = |f: &mut dyn FnMut(usize, usize) -> bool| {
                 let b = tok as usize / self.emb_cols;
@@ -368,7 +432,9 @@ impl Layout {
                     f(e.w, e.k * e.n) && f(e.m, e.n * 4)
                 }
             };
-            f(self.layer_base(layer), self.layer_stride) && f(self.rope, c.seq_len * (c.head_size() / 2) * 8) && (layer != 0 || first(&mut f))
+            f(self.layer_base(layer), self.layer_stride)
+                && f(self.rope, c.seq_len * (c.head_size() / 2) * 8)
+                && (layer != 0 || first(&mut f))
         } else if generating {
             let u = layer - c.n_layers;
             let last = u + 1 >= c.classifier_units();
@@ -416,7 +482,11 @@ pub fn regions(c: &Config, lay: &Layout, total: usize) -> impl Iterator<Item = (
         let m = lay.emb_block(b);
         [(m.w, m.k * m.n), (m.m, m.n * 4), (m.s, m.n * 4)]
     });
-    core::iter::once((0, MODEL_HEADER)).chain(layers).chain(core::iter::once((lay.rms_final, c.dim * 4))).chain(blocks).chain(tail)
+    core::iter::once((0, MODEL_HEADER))
+        .chain(layers)
+        .chain(core::iter::once((lay.rms_final, c.dim * 4)))
+        .chain(blocks)
+        .chain(tail)
 }
 
 /// A part of the blob that the caller can reach but doesn't hold as bytes: on the Neuron
@@ -476,7 +546,13 @@ impl<'a> Model<'a> {
         if total < lay.vocab_bytes {
             return Err(Error::TooShort);
         }
-        Ok(Model { cfg, lay, parts, remote: Vec::new(), total })
+        Ok(Model {
+            cfg,
+            lay,
+            parts,
+            remote: Vec::new(),
+            total,
+        })
     }
 
     /// Adds a part that can be reached without its bytes. Refused if it runs past the blob or
@@ -484,7 +560,11 @@ impl<'a> Model<'a> {
     pub fn add_remote(&mut self, part: RemotePart) -> Result<(), Error> {
         let end = part.start.checked_add(part.len).ok_or(Error::BadParts)?;
         let overlaps = |start: usize, len: usize| part.start < start + len && start < end;
-        if part.len == 0 || end > self.total || self.parts.iter().any(|&(s, p)| overlaps(s, p.len())) || self.remote.iter().any(|r| overlaps(r.start, r.len)) {
+        if part.len == 0
+            || end > self.total
+            || self.parts.iter().any(|&(s, p)| overlaps(s, p.len()))
+            || self.remote.iter().any(|r| overlaps(r.start, r.len))
+        {
             return Err(Error::BadParts);
         }
         self.remote.push(part);
@@ -494,7 +574,13 @@ impl<'a> Model<'a> {
     /// Layer `l`'s weights when its region lies in a remote part.
     pub fn remote_layer(&self, l: usize) -> Option<RemoteWeights> {
         let (at, len) = (self.lay.layer_base(l), self.lay.layer_stride);
-        self.remote.iter().find(|r| at >= r.start && at + len <= r.start + r.len).map(|r| RemoteWeights { handle: r.handle, offset: r.skip + (at - r.start) })
+        self.remote
+            .iter()
+            .find(|r| at >= r.start && at + len <= r.start + r.len)
+            .map(|r| RemoteWeights {
+                handle: r.handle,
+                offset: r.skip + (at - r.start),
+            })
     }
 
     pub fn parse(blob: &'a [u8]) -> Result<Model<'a>, Error> {
@@ -524,7 +610,10 @@ impl<'a> Model<'a> {
     /// Some of a finalized model's parts, each with where it starts in the whole blob (the
     /// part holding the header, at 0, is required). Reads outside them panic, so check
     /// [`Model::has`] (or [`Model::has_unit`]) first.
-    pub fn parse_present(mut parts: Vec<(usize, &'a [u8])>, total: usize) -> Result<Model<'a>, Error> {
+    pub fn parse_present(
+        mut parts: Vec<(usize, &'a [u8])>,
+        total: usize,
+    ) -> Result<Model<'a>, Error> {
         if parts.len() > MAX_PARTS {
             return Err(Error::BadParts);
         }
@@ -544,7 +633,9 @@ impl<'a> Model<'a> {
 
     /// Whether `len` bytes at `at` are in one of the parts present.
     pub fn has(&self, at: usize, len: usize) -> bool {
-        self.parts.iter().any(|&(start, p)| at >= start && at + len <= start + p.len())
+        self.parts
+            .iter()
+            .any(|&(start, p)| at >= start && at + len <= start + p.len())
     }
 
     /// Whether the next unit can run with the parts that are present (see
@@ -552,13 +643,22 @@ impl<'a> Model<'a> {
     /// other region is read as bytes, so it has to be here.
     pub fn has_unit(&self, layer: usize, generating: bool, tok: u32) -> bool {
         let remote = layer < self.cfg.n_layers && self.remote_layer(layer).is_some();
-        let (layer_at, stride) = (self.lay.layer_base(layer.min(self.cfg.n_layers.saturating_sub(1))), self.lay.layer_stride);
-        self.lay.each_unit_region(&self.cfg, layer, generating, tok, |at, len| self.has(at, len) || (remote && at == layer_at && len == stride))
+        let (layer_at, stride) = (
+            self.lay
+                .layer_base(layer.min(self.cfg.n_layers.saturating_sub(1))),
+            self.lay.layer_stride,
+        );
+        self.lay
+            .each_unit_region(&self.cfg, layer, generating, tok, |at, len| {
+                self.has(at, len) || (remote && at == layer_at && len == stride)
+            })
     }
 
     /// Whether `len` bytes at `at` lie inside one part.
     fn in_one_part(&self, at: usize, len: usize) -> bool {
-        self.parts.iter().any(|&(start, p)| at >= start && (at < start + p.len() || len == 0) && at + len <= start + p.len())
+        self.parts.iter().any(|&(start, p)| {
+            at >= start && (at < start + p.len() || len == 0) && at + len <= start + p.len()
+        })
     }
 
     /// Every region inside one part (always true for a single part of the right length).
@@ -581,7 +681,11 @@ impl<'a> Model<'a> {
         }
         let t = self.span(self.lay.vocab_off, n * 4);
         // rd_u32 takes a byte offset.
-        let mut prev = if from == 0 { 0 } else { rd_u32(t, (from - 1) * 4) as usize };
+        let mut prev = if from == 0 {
+            0
+        } else {
+            rd_u32(t, (from - 1) * 4) as usize
+        };
         for i in from..to.min(n) {
             let o = rd_u32(t, i * 4) as usize;
             if o < prev || self.lay.vocab_bytes + o > total {
@@ -609,7 +713,8 @@ impl<'a> Model<'a> {
 
     /// Total blob length declared by the header and vocabulary.
     pub fn len(&self) -> usize {
-        self.lay.vocab_bytes + rd_u32(self.span(self.lay.vocab_off + self.cfg.vocab * 4, 4), 0) as usize
+        self.lay.vocab_bytes
+            + rd_u32(self.span(self.lay.vocab_off + self.cfg.vocab * 4, 4), 0) as usize
     }
 
     pub fn mat(&self, base: usize, m: Mat) -> MatView<'a> {
@@ -684,10 +789,23 @@ impl SessionLayout {
         let x = g.take(c.dim * 4);
         let token_bytes = c.token_bytes();
         let tokens = g.take(max_seq * token_bytes);
-        let logits = g.take(if c.logits_in_session() { c.vocab * 4 } else { 0 });
+        let logits = g.take(if c.logits_in_session() {
+            c.vocab * 4
+        } else {
+            0
+        });
         let kv = g.0;
         let kv_stride = align8(slots * (2 * c.head_size() + 12));
-        Ok(SessionLayout { max_seq, x, tokens, token_bytes, logits, kv, kv_stride, len: kv + c.n_layers * kv_stride })
+        Ok(SessionLayout {
+            max_seq,
+            x,
+            tokens,
+            token_bytes,
+            logits,
+            kv,
+            kv_stride,
+            len: kv + c.n_layers * kv_stride,
+        })
     }
 
     /// Layer `l`'s block of the cache (offset in the whole session).
@@ -698,12 +816,20 @@ impl SessionLayout {
     /// The first account's size: everything, or with the cache in parts of `part_layers`
     /// layers each, the header, `x` and the tokens.
     pub fn head_len(&self, part_layers: usize) -> usize {
-        if part_layers == 0 { self.len } else { self.kv }
+        if part_layers == 0 {
+            self.len
+        } else {
+            self.kv
+        }
     }
 
     /// How many cache parts a session with `part_layers` layers per part has (0: none).
     pub fn n_kv_parts(&self, c: &Config, part_layers: usize) -> usize {
-        if part_layers == 0 { 0 } else { c.n_layers.div_ceil(part_layers) }
+        if part_layers == 0 {
+            0
+        } else {
+            c.n_layers.div_ceil(part_layers)
+        }
     }
 
     /// Cache part `j`'s (offset in the whole session, length): layers
@@ -751,7 +877,11 @@ pub struct Sampling {
 }
 
 impl Sampling {
-    pub const GREEDY: Sampling = Sampling { temp_q16: 0, min_p_q16: 0, seed: 0 };
+    pub const GREEDY: Sampling = Sampling {
+        temp_q16: 0,
+        min_p_q16: 0,
+        seed: 0,
+    };
 }
 
 /// The sampling generator, xorshift64*: advances `state` and returns the next value.
@@ -798,23 +928,57 @@ pub struct SessionShape {
 impl<'a> Session<'a> {
     /// Starts a generation in one account: `prompt` must begin with BOS and fit, with room for
     /// one more token.
-    pub fn init(cfg: Config, buf: &'a mut [u8], max_seq: usize, prompt: &[u32], sampling: Sampling, tag: &[u8; 32]) -> Result<Session<'a>, Error> {
-        Self::init_with(cfg, buf, SessionShape { max_seq, part_layers: 0, max_new: 0, repeat_q16: 0, repeat_window: 0 }, prompt, sampling, tag)
+    pub fn init(
+        cfg: Config,
+        buf: &'a mut [u8],
+        max_seq: usize,
+        prompt: &[u32],
+        sampling: Sampling,
+        tag: &[u8; 32],
+    ) -> Result<Session<'a>, Error> {
+        Self::init_with(
+            cfg,
+            buf,
+            SessionShape {
+                max_seq,
+                part_layers: 0,
+                max_new: 0,
+                repeat_q16: 0,
+                repeat_window: 0,
+            },
+            prompt,
+            sampling,
+            tag,
+        )
     }
 
     /// [`Session::init`] with a shape: `buf` is the head (`SessionLayout::head_len`), and the
     /// cache parts are opened with [`Session::open_parts`]. They need no clearing: a position's
     /// cache entries are always written before they are read.
-    pub fn init_with(cfg: Config, buf: &'a mut [u8], shape: SessionShape, prompt: &[u32], sampling: Sampling, tag: &[u8; 32]) -> Result<Session<'a>, Error> {
+    pub fn init_with(
+        cfg: Config,
+        buf: &'a mut [u8],
+        shape: SessionShape,
+        prompt: &[u32],
+        sampling: Sampling,
+        tag: &[u8; 32],
+    ) -> Result<Session<'a>, Error> {
         let max_seq = shape.max_seq;
         let lay = SessionLayout::new(&cfg, max_seq)?;
-        if shape.part_layers > cfg.n_layers || buf.len() != lay.head_len(shape.part_layers) || shape.repeat_window > crate::forward::MAX_REPEAT_WINDOW {
+        if shape.part_layers > cfg.n_layers
+            || buf.len() != lay.head_len(shape.part_layers)
+            || shape.repeat_window > crate::forward::MAX_REPEAT_WINDOW
+        {
             return Err(Error::BadSession);
         }
         if sampling.min_p_q16 > 1 << 16 {
             return Err(Error::BadSession);
         }
-        if prompt.is_empty() || prompt.len() >= max_seq || prompt[0] != cfg.bos || prompt.iter().any(|&t| t as usize >= cfg.vocab) {
+        if prompt.is_empty()
+            || prompt.len() >= max_seq
+            || prompt[0] != cfg.bos
+            || prompt.iter().any(|&t| t as usize >= cfg.vocab)
+        {
             return Err(Error::BadPrompt);
         }
         buf.fill(0);
@@ -824,15 +988,32 @@ impl<'a> Session<'a> {
         wr_u32(buf, h::N_PROMPT, prompt.len() as u32);
         wr_u32(buf, h::TEMP, sampling.temp_q16);
         wr_u32(buf, h::MIN_P, sampling.min_p_q16);
-        wr_u32(buf, h::STOP_AT, if shape.max_new == 0 { 0 } else { (prompt.len() + shape.max_new) as u32 });
+        wr_u32(
+            buf,
+            h::STOP_AT,
+            if shape.max_new == 0 {
+                0
+            } else {
+                (prompt.len() + shape.max_new) as u32
+            },
+        );
         wr_u32(buf, h::PART_LAYERS, shape.part_layers as u32);
         wr_u32(buf, h::REPEAT, shape.repeat_q16);
         wr_u32(buf, h::REPEAT_WINDOW, shape.repeat_window as u32);
         // xorshift needs a non-zero state.
-        let seed = if sampling.seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { sampling.seed };
+        let seed = if sampling.seed == 0 {
+            0x9E37_79B9_7F4A_7C15
+        } else {
+            sampling.seed
+        };
         buf[h::RNG..h::RNG + 8].copy_from_slice(&seed.to_le_bytes());
         buf[h::TAG..h::TAG + 32].copy_from_slice(tag);
-        let mut ss = Session { cfg, lay, buf, kv_parts: Vec::new() };
+        let mut ss = Session {
+            cfg,
+            lay,
+            buf,
+            kv_parts: Vec::new(),
+        };
         for (i, &t) in prompt.iter().enumerate() {
             ss.set_token(i, t);
         }
@@ -847,7 +1028,11 @@ impl<'a> Session<'a> {
     /// A session whose cache is in parts: the head, and the parts this transaction brought
     /// (`(index, bytes)`, any subset, each the size `SessionLayout::kv_part` gives). A layer
     /// whose part is missing can't run ([`Session::has_kv`]).
-    pub fn open_parts(cfg: Config, buf: &'a mut [u8], kv_parts: Vec<(usize, &'a mut [u8])>) -> Result<Session<'a>, Error> {
+    pub fn open_parts(
+        cfg: Config,
+        buf: &'a mut [u8],
+        kv_parts: Vec<(usize, &'a mut [u8])>,
+    ) -> Result<Session<'a>, Error> {
         if buf.len() < SESSION_HEADER || buf[0..4] != SESSION_MAGIC {
             return Err(Error::BadSession);
         }
@@ -857,16 +1042,27 @@ impl<'a> Session<'a> {
             return Err(Error::BadSession);
         }
         for (i, (j, p)) in kv_parts.iter().enumerate() {
-            if *j >= lay.n_kv_parts(&cfg, pl) || p.len() != lay.kv_part(&cfg, pl, *j).1 || kv_parts[..i].iter().any(|(k, _)| k == j) {
+            if *j >= lay.n_kv_parts(&cfg, pl)
+                || p.len() != lay.kv_part(&cfg, pl, *j).1
+                || kv_parts[..i].iter().any(|(k, _)| k == j)
+            {
                 return Err(Error::BadParts);
             }
         }
-        Ok(Session { cfg, lay, buf, kv_parts })
+        Ok(Session {
+            cfg,
+            lay,
+            buf,
+            kv_parts,
+        })
     }
 
     /// The repetition penalty's strength (Q16) and window.
     pub fn repeat(&self) -> (u32, usize) {
-        (rd_u32(self.buf, h::REPEAT), (rd_u32(self.buf, h::REPEAT_WINDOW) as usize).min(crate::forward::MAX_REPEAT_WINDOW))
+        (
+            rd_u32(self.buf, h::REPEAT),
+            (rd_u32(self.buf, h::REPEAT_WINDOW) as usize).min(crate::forward::MAX_REPEAT_WINDOW),
+        )
     }
 
     /// Layers per cache part (0: the cache is in the first account).
@@ -892,7 +1088,10 @@ impl<'a> Session<'a> {
             return Err(Error::BadSession);
         }
         let n = self.n_tokens();
-        if tokens.is_empty() || n + tokens.len() >= self.max_seq() || tokens.iter().any(|&t| t as usize >= self.cfg.vocab) {
+        if tokens.is_empty()
+            || n + tokens.len() >= self.max_seq()
+            || tokens.iter().any(|&t| t as usize >= self.cfg.vocab)
+        {
             return Err(Error::BadPrompt);
         }
         for (i, &t) in tokens.iter().enumerate() {
@@ -918,7 +1117,11 @@ impl<'a> Session<'a> {
         }
         // Positions whose cache entries are written.
         let (pos, layer) = (self.pos(), self.layer());
-        let cached = if layer >= self.cfg.n_layers { pos + 1 } else { pos };
+        let cached = if layer >= self.cfg.n_layers {
+            pos + 1
+        } else {
+            pos
+        };
         if n == 0 || n > cached {
             return Err(Error::BadPrompt);
         }
@@ -1037,7 +1240,11 @@ impl<'a> Session<'a> {
         let block: &mut [u8] = match self.get(h::PART_LAYERS) {
             0 => &mut self.buf[lay.kv_block(l)..lay.kv_block(l) + lay.kv_stride],
             pl => {
-                let (_, p) = self.kv_parts.iter_mut().find(|(j, _)| *j == l / pl).expect("layer's cache part is here");
+                let (_, p) = self
+                    .kv_parts
+                    .iter_mut()
+                    .find(|(j, _)| *j == l / pl)
+                    .expect("layer's cache part is here");
                 let at = (l % pl) * lay.kv_stride;
                 &mut p[at..at + lay.kv_stride]
             }
@@ -1047,6 +1254,12 @@ impl<'a> Session<'a> {
         let (ks, rest) = rest.split_at_mut(slots * 4);
         let (kam, rest) = rest.split_at_mut(slots * 4);
         let (va, _) = rest.split_at_mut(slots * 4);
-        crate::forward::LayerKv { kt, vc, ks, kam, va }
+        crate::forward::LayerKv {
+            kt,
+            vc,
+            ks,
+            kam,
+            va,
+        }
     }
 }

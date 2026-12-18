@@ -9,12 +9,14 @@ use {
     common::*,
     neuron_llm_core::{host::generate_int, layout::Sampling as CoreSampling, matmul::Reference},
     neuron_node::{
+        chain::replay_data_dir_checking,
         config::{GenesisConfig, GenesisLane, LaneConfig, StorageConfig},
         lane::{Answers, LaneEvent, Runner},
-        chain::replay_data_dir_checking,
         replay_data_dir, Node, NodeOptions,
     },
-    neuron_sequencer::lane::{self, conversation_address, instruction, Conversation, Sampling, ENDED_LIMIT, ENDED_TURN},
+    neuron_sequencer::lane::{
+        self, conversation_address, instruction, Conversation, Sampling, ENDED_LIMIT, ENDED_TURN,
+    },
     serde_json::json,
     solana_keypair::Keypair,
     solana_pubkey::Pubkey,
@@ -43,7 +45,10 @@ fn lane_config(dir: &PathBuf, blob: &[u8], lane: GenesisLane) -> GenesisConfig {
 }
 
 fn lane_options(dir: &PathBuf) -> NodeOptions {
-    NodeOptions { upgrades: LANE, ..options(dir) }
+    NodeOptions {
+        upgrades: LANE,
+        ..options(dir)
+    }
 }
 
 struct Chain {
@@ -58,21 +63,48 @@ impl Chain {
     }
 
     #[track_caller]
-    fn send(&mut self, signer: &Keypair, ixs: &[solana_instruction::Instruction]) -> neuron_sequencer::Block {
+    fn send(
+        &mut self,
+        signer: &Keypair,
+        ixs: &[solana_instruction::Instruction],
+    ) -> neuron_sequencer::Block {
         let bh = self.node.chain().rollup.latest_blockhash();
-        self.node.submit(Transaction::new_signed_with_payer(ixs, Some(&signer.pubkey()), &[signer], bh)).unwrap();
+        self.node
+            .submit(Transaction::new_signed_with_payer(
+                ixs,
+                Some(&signer.pubkey()),
+                &[signer],
+                bh,
+            ))
+            .unwrap();
         let block = self.block();
-        assert!(block.transactions[0].status.is_ok(), "{:?}", block.transactions[0].logs);
+        assert!(
+            block.transactions[0].status.is_ok(),
+            "{:?}",
+            block.transactions[0].logs
+        );
         block
     }
 
     fn conversation(&self, key: &Pubkey) -> Conversation {
-        Conversation::of(&self.node.chain().rollup.get_account(key).expect("the conversation")).expect("a conversation")
+        Conversation::of(
+            &self
+                .node
+                .chain()
+                .rollup
+                .get_account(key)
+                .expect("the conversation"),
+        )
+        .expect("a conversation")
     }
 
     fn lamports(&self, key: &Pubkey) -> u64 {
         use solana_account::ReadableAccount;
-        self.node.chain().rollup.get_account(key).map_or(0, |a| a.lamports())
+        self.node
+            .chain()
+            .rollup
+            .get_account(key)
+            .map_or(0, |a| a.lamports())
     }
 
     /// Blocks until one records an answer (the engine runs beside the block loop).
@@ -85,8 +117,14 @@ impl Chain {
             if !block.lane.answers.is_empty() {
                 return block;
             }
-            assert!(!ready || !block.lane.answers.is_empty(), "a ready answer wasn't put in the block");
-            assert!(started.elapsed() < Duration::from_secs(60), "no answer after a minute");
+            assert!(
+                !ready || !block.lane.answers.is_empty(),
+                "a ready answer wasn't put in the block"
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "no answer after a minute"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -100,96 +138,232 @@ fn greedy() -> Sampling {
 fn answers_are_written_recorded_charged_and_replayed() {
     let Some(blob) = blob() else { return };
     let dir = temp_dir("lane");
-    let config = lane_config(&dir, &blob, GenesisLane { expiry_slots: 1_000, max_positions: 4_096, authority: None });
-    let storage = StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 3, archive_max_bytes: 0 };
-    let options = NodeOptions { storage: Some(storage), ..lane_options(&dir) };
+    let config = lane_config(
+        &dir,
+        &blob,
+        GenesisLane {
+            expiry_slots: 1_000,
+            max_positions: 4_096,
+            authority: None,
+        },
+    );
+    let storage = StorageConfig {
+        snapshot_every_slots: 1_000_000,
+        snapshots_keep: 3,
+        archive_max_bytes: 0,
+    };
+    let options = NodeOptions {
+        storage: Some(storage),
+        ..lane_options(&dir)
+    };
     let node = Node::open(options.clone(), Some(&config), Some(faucet())).unwrap();
-    let mut chain = Chain { node, t: GENESIS + 1 };
+    let mut chain = Chain {
+        node,
+        t: GENESIS + 1,
+    };
     chain.block();
 
     // The model's terms and the rules are genesis accounts.
     {
         let c = chain.node.chain();
-        let terms = c.rollup.get_account(&lane::model_terms_address(&model())).expect("terms");
+        let terms = c
+            .rollup
+            .get_account(&lane::model_terms_address(&model()))
+            .expect("terms");
         use solana_account::ReadableAccount;
-        let terms = lane::ModelTerms::at(&lane::model_terms_address(&model()), terms.owner(), terms.data()).unwrap();
-        assert_eq!((terms.read_price, terms.write_price, terms.vocab, terms.bos), (READ, WRITE, 512, 1));
+        let terms = lane::ModelTerms::at(
+            &lane::model_terms_address(&model()),
+            terms.owner(),
+            terms.data(),
+        )
+        .unwrap();
+        assert_eq!(
+            (terms.read_price, terms.write_price, terms.vocab, terms.bos),
+            (READ, WRITE, 512, 1)
+        );
         assert!(c.genesis.upgrades.model_lane == Some(0) && c.genesis.version == 3);
     }
 
     // Turn 1: open, add the BOS and ask, in one transaction.
     let alice = alice();
     let (conv, _) = conversation_address(&alice.pubkey(), 1);
-    let ask = chain.send(&alice, &[
-        instruction::open(&alice.pubkey(), &model(), 1, CAPACITY, greedy(), 0),
-        instruction::add(&alice.pubkey(), &conv, &[1]),
-        instruction::ask(&alice.pubkey(), &conv, &model(), 24, u64::MAX),
-    ]);
+    let ask = chain.send(
+        &alice,
+        &[
+            instruction::open(&alice.pubkey(), &model(), 1, CAPACITY, greedy(), 0),
+            instruction::add(&alice.pubkey(), &conv, &[1]),
+            instruction::ask(&alice.pubkey(), &conv, &model(), 24, u64::MAX),
+        ],
+    );
     let c = chain.conversation(&conv);
     assert!(c.waiting && c.request_slot == ask.slot && c.held == READ + 24 * WRITE);
     let before = chain.lamports(&conv);
 
     let block = chain.until_answered();
     let a = block.lane.answers[0].clone();
-    let reference = generate_int(&blob, &[1], CAPACITY as usize, CoreSampling::GREEDY, &mut Reference).tokens;
-    assert_eq!(a.tokens[..], reference[..a.tokens.len()], "the lane's answer is the Step path's");
+    let reference = generate_int(
+        &blob,
+        &[1],
+        CAPACITY as usize,
+        CoreSampling::GREEDY,
+        &mut Reference,
+    )
+    .tokens;
+    assert_eq!(
+        a.tokens[..],
+        reference[..a.tokens.len()],
+        "the lane's answer is the Step path's"
+    );
     assert_eq!(a.tokens.len(), 24.min(reference.len()));
-    assert_eq!(a.ended, if reference.len() > 24 { ENDED_LIMIT } else { ENDED_TURN });
-    assert_eq!((a.positions_read, a.positions_written), (1, a.tokens.len() as u32));
+    assert_eq!(
+        a.ended,
+        if reference.len() > 24 {
+            ENDED_LIMIT
+        } else {
+            ENDED_TURN
+        }
+    );
+    assert_eq!(
+        (a.positions_read, a.positions_written),
+        (1, a.tokens.len() as u32)
+    );
     let c = chain.conversation(&conv);
     assert!(!c.waiting);
     assert_eq!(c.tokens[1..], a.tokens[..]);
-    assert_eq!((c.answered, c.last_answer_slot, c.last_fingerprint), (c.tokens.len() as u32, block.slot, a.fingerprint));
+    assert_eq!(
+        (c.answered, c.last_answer_slot, c.last_fingerprint),
+        (c.tokens.len() as u32, block.slot, a.fingerprint)
+    );
     // Charged for what it used, and the rest of the fee held is its balance.
     let charge = READ + a.tokens.len() as u64 * WRITE;
     assert_eq!(chain.lamports(&conv), before - charge);
-    assert_eq!(c.balance(chain.lamports(&conv), lane::conversation_len(CAPACITY)), 24 * WRITE + READ - charge);
+    assert_eq!(
+        c.balance(chain.lamports(&conv), lane::conversation_len(CAPACITY)),
+        24 * WRITE + READ - charge
+    );
     assert_ne!(block.lane_root, [0; 32]);
 
     // The RPC: the conversation, the block's lane work, the answer's trace.
     let got = result(&chain.node, "getConversation", json!([conv.to_string()]));
     assert_eq!(got["value"]["status"], "idle");
-    assert_eq!(got["value"]["tokens"].as_array().unwrap().len(), c.tokens.len());
-    assert!(got["value"]["text"].as_str().is_some_and(|t| !t.is_empty()), "{got}");
-    let b = result(&chain.node, "getBlock", json!([block.slot, {"transactionDetails": "none"}]));
+    assert_eq!(
+        got["value"]["tokens"].as_array().unwrap().len(),
+        c.tokens.len()
+    );
+    assert!(
+        got["value"]["text"].as_str().is_some_and(|t| !t.is_empty()),
+        "{got}"
+    );
+    let b = result(
+        &chain.node,
+        "getBlock",
+        json!([block.slot, {"transactionDetails": "none"}]),
+    );
     assert_eq!(b["neuron"]["laneRoot"], hex::encode(block.lane_root));
-    assert_eq!(b["neuron"]["answers"][0]["fingerprint"], hex::encode(a.fingerprint));
-    assert_eq!(b["neuron"]["answers"][0]["tokens"].as_array().unwrap().len(), a.tokens.len());
-    let trace = result(&chain.node, "getAnswerTrace", json!([conv.to_string(), ask.slot]));
+    assert_eq!(
+        b["neuron"]["answers"][0]["fingerprint"],
+        hex::encode(a.fingerprint)
+    );
+    assert_eq!(
+        b["neuron"]["answers"][0]["tokens"]
+            .as_array()
+            .unwrap()
+            .len(),
+        a.tokens.len()
+    );
+    let trace = result(
+        &chain.node,
+        "getAnswerTrace",
+        json!([conv.to_string(), ask.slot]),
+    );
     let steps = trace["steps"].as_array().unwrap();
-    assert_eq!(steps.last().unwrap()["fingerprint"], hex::encode(a.fingerprint));
-    assert_eq!(steps.iter().filter(|s| s["written"] == true).count(), a.tokens.len());
-    assert_eq!(result(&chain.node, "getLaneQueue", json!([]))["value"], json!([]));
+    assert_eq!(
+        steps.last().unwrap()["fingerprint"],
+        hex::encode(a.fingerprint)
+    );
+    assert_eq!(
+        steps.iter().filter(|s| s["written"] == true).count(),
+        a.tokens.len()
+    );
+    assert_eq!(
+        result(&chain.node, "getLaneQueue", json!([]))["value"],
+        json!([])
+    );
 
     // Turn 2: more words after the answer, read from the engine's kept session. A greedy
     // continuation is the Step path's from all the words so far.
     let more = [reference[0], reference[1]];
-    let ask2 = chain.send(&alice, &[instruction::add(&alice.pubkey(), &conv, &more), instruction::ask(&alice.pubkey(), &conv, &model(), 10, u64::MAX)]);
+    let ask2 = chain.send(
+        &alice,
+        &[
+            instruction::add(&alice.pubkey(), &conv, &more),
+            instruction::ask(&alice.pubkey(), &conv, &model(), 10, u64::MAX),
+        ],
+    );
     let c2 = chain.conversation(&conv);
-    assert_eq!(c2.read, more.len() as u32, "an Ask pays to read only the words since the last answer");
+    assert_eq!(
+        c2.read,
+        more.len() as u32,
+        "an Ask pays to read only the words since the last answer"
+    );
     // The balance pays first: the held fee came out of it.
     assert_eq!(c2.held, 2 * READ + 10 * WRITE);
     let a2 = chain.until_answered().lane.answers[0].clone();
     assert_eq!(a2.request_slot, ask2.slot);
-    assert_eq!(chain.node.lane_runner().unwrap().sessions(), (1, 1), "turn 2 carried on turn 1's session");
+    assert_eq!(
+        chain.node.lane_runner().unwrap().sessions(),
+        (1, 1),
+        "turn 2 carried on turn 1's session"
+    );
     let prompt = c2.tokens.clone();
-    let reference2 = generate_int(&blob, &prompt, CAPACITY as usize, CoreSampling::GREEDY, &mut Reference).tokens;
+    let reference2 = generate_int(
+        &blob,
+        &prompt,
+        CAPACITY as usize,
+        CoreSampling::GREEDY,
+        &mut Reference,
+    )
+    .tokens;
     assert_eq!(a2.tokens[..], reference2[..a2.tokens.len()]);
 
     // A sampled conversation: the same draws as a session seeded the same way.
     let (conv3, _) = conversation_address(&alice.pubkey(), 2);
-    let warm = Sampling { temp_q16: 52_429, min_p_q16: 3_277, repeat_q16: 0, repeat_window: 0 };
-    chain.send(&alice, &[
-        instruction::open(&alice.pubkey(), &model(), 2, CAPACITY, warm, 42),
-        instruction::add(&alice.pubkey(), &conv3, &[1]),
-        instruction::ask(&alice.pubkey(), &conv3, &model(), 30, u64::MAX),
-    ]);
+    let warm = Sampling {
+        temp_q16: 52_429,
+        min_p_q16: 3_277,
+        repeat_q16: 0,
+        repeat_window: 0,
+    };
+    chain.send(
+        &alice,
+        &[
+            instruction::open(&alice.pubkey(), &model(), 2, CAPACITY, warm, 42),
+            instruction::add(&alice.pubkey(), &conv3, &[1]),
+            instruction::ask(&alice.pubkey(), &conv3, &model(), 30, u64::MAX),
+        ],
+    );
     let a3 = chain.until_answered().lane.answers[0].clone();
-    let sampled = generate_int(&blob, &[1], CAPACITY as usize, CoreSampling { temp_q16: 52_429, min_p_q16: 3_277, seed: 42 }, &mut Reference).tokens;
+    let sampled = generate_int(
+        &blob,
+        &[1],
+        CAPACITY as usize,
+        CoreSampling {
+            temp_q16: 52_429,
+            min_p_q16: 3_277,
+            seed: 42,
+        },
+        &mut Reference,
+    )
+    .tokens;
     assert_eq!(a3.tokens[..], sampled[..a3.tokens.len()]);
     let tip = {
         let c = chain.node.chain();
-        (c.slot(), c.tip().blockhash, c.rollup.state_root(), c.tip().lane_root)
+        (
+            c.slot(),
+            c.tip().blockhash,
+            c.rollup.state_root(),
+            c.tip().lane_root,
+        )
     };
     assert_ne!(tip.3, [0; 32], "the tip is the block with the last answer");
     drop(chain);
@@ -197,31 +371,65 @@ fn answers_are_written_recorded_charged_and_replayed() {
     // Replay runs every answer again, on an engine of its own.
     let replayed = replay_data_dir(&dir.join("data"), |_| {}).unwrap();
     assert!(replayed.chain.checks_answers());
-    assert_eq!((replayed.chain.slot(), replayed.chain.tip().blockhash, replayed.chain.rollup.state_root(), replayed.chain.tip().lane_root), tip);
+    assert_eq!(
+        (
+            replayed.chain.slot(),
+            replayed.chain.tip().blockhash,
+            replayed.chain.rollup.state_root(),
+            replayed.chain.tip().lane_root
+        ),
+        tip
+    );
 
     // A wrong answer in the log: replay catches it by running the answer again...
     let log = dir.join("data/blocks.jsonl");
     let original = std::fs::read_to_string(&log).unwrap();
     let token = a.tokens[3];
-    let tampered = original.replacen(&format!("\"tokens\":[{}", a.tokens.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")), &format!("\"tokens\":[{}", {
-        let mut t = a.tokens.clone();
-        t[3] = (token + 1) % 512;
-        t.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")
-    }), 1);
+    let tampered = original.replacen(
+        &format!(
+            "\"tokens\":[{}",
+            a.tokens
+                .iter()
+                .map(|t| t.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        &format!("\"tokens\":[{}", {
+            let mut t = a.tokens.clone();
+            t[3] = (token + 1) % 512;
+            t.iter()
+                .map(|t| t.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        }),
+        1,
+    );
     assert_ne!(tampered, original);
     std::fs::write(&log, &tampered).unwrap();
-    let err = replay_data_dir(&dir.join("data"), |_| {}).err().expect("a wrong answer");
+    let err = replay_data_dir(&dir.join("data"), |_| {})
+        .err()
+        .expect("a wrong answer");
     let text = format!("{err:#}");
-    assert!(text.contains("answer 0") && text.contains("first different token at 3"), "{text}");
+    assert!(
+        text.contains("answer 0") && text.contains("first different token at 3"),
+        "{text}"
+    );
     // ...and a node that trusts answers only by the block hash, which commits to the answer.
-    let err = replay_data_dir_checking(&dir.join("data"), None, None, Some(Answers::Trust), |_| {}).err().expect("a wrong answer");
+    let err = replay_data_dir_checking(&dir.join("data"), None, None, Some(Answers::Trust), |_| {})
+        .err()
+        .expect("a wrong answer");
     let text = format!("{err:#}");
-    assert!(text.contains("blockhash") && !text.contains("answer 0"), "{text}");
+    assert!(
+        text.contains("blockhash") && !text.contains("answer 0"),
+        "{text}"
+    );
 
     // A wrong fingerprint, with the block hash out of the way: only running the answer sees it.
     let fp = hex::encode(a.fingerprint);
     std::fs::write(&log, original.replacen(&fp, &hex::encode([7u8; 32]), 1)).unwrap();
-    let err = replay_data_dir(&dir.join("data"), |_| {}).err().expect("a wrong fingerprint");
+    let err = replay_data_dir(&dir.join("data"), |_| {})
+        .err()
+        .expect("a wrong fingerprint");
     assert!(format!("{err:#}").contains("answer 0"), "{err:#}");
     std::fs::write(&log, &original).unwrap();
 
@@ -231,26 +439,48 @@ fn answers_are_written_recorded_charged_and_replayed() {
     drop(node);
     let node = Node::open(options, None, Some(faucet())).unwrap();
     let c = node.chain();
-    assert_eq!((c.slot(), c.tip().blockhash, c.rollup.state_root(), c.tip().lane_root), tip);
+    assert_eq!(
+        (
+            c.slot(),
+            c.tip().blockhash,
+            c.rollup.state_root(),
+            c.tip().lane_root
+        ),
+        tip
+    );
 }
 
 #[test]
 fn a_restart_finds_waiting_requests_and_a_stalled_one_expires_refunded() {
     let Some(blob) = blob() else { return };
     let dir = temp_dir("lane-restart");
-    let config = lane_config(&dir, &blob, GenesisLane { expiry_slots: 4, max_positions: 4_096, authority: None });
+    let config = lane_config(
+        &dir,
+        &blob,
+        GenesisLane {
+            expiry_slots: 4,
+            max_positions: 4_096,
+            authority: None,
+        },
+    );
     let node = Node::open(lane_options(&dir), Some(&config), Some(faucet())).unwrap();
     // Its engine stopped, so the Ask waits.
     node.lane().unwrap().stop();
-    let mut chain = Chain { node, t: GENESIS + 1 };
+    let mut chain = Chain {
+        node,
+        t: GENESIS + 1,
+    };
     chain.block();
     let alice = alice();
     let (conv, _) = conversation_address(&alice.pubkey(), 7);
-    let ask = chain.send(&alice, &[
-        instruction::open(&alice.pubkey(), &model(), 7, CAPACITY, greedy(), 0),
-        instruction::add(&alice.pubkey(), &conv, &[1]),
-        instruction::ask(&alice.pubkey(), &conv, &model(), 12, u64::MAX),
-    ]);
+    let ask = chain.send(
+        &alice,
+        &[
+            instruction::open(&alice.pubkey(), &model(), 7, CAPACITY, greedy(), 0),
+            instruction::add(&alice.pubkey(), &conv, &[1]),
+            instruction::ask(&alice.pubkey(), &conv, &model(), 12, u64::MAX),
+        ],
+    );
     let queue = result(&chain.node, "getLaneQueue", json!([]));
     assert_eq!(queue["value"][0]["conversation"], conv.to_string());
     assert_eq!(queue["value"][0]["status"], "queued");
@@ -258,16 +488,29 @@ fn a_restart_finds_waiting_requests_and_a_stalled_one_expires_refunded() {
 
     // A restart scans the chain for waiting requests and answers them.
     let node = Node::open(lane_options(&dir), None, Some(faucet())).unwrap();
-    let mut chain = Chain { node, t: GENESIS + 100 };
+    let mut chain = Chain {
+        node,
+        t: GENESIS + 100,
+    };
     let a = chain.until_answered().lane.answers[0].clone();
     assert_eq!((a.conversation, a.request_slot), (conv, ask.slot));
 
     // Another Ask, with the engine stopped again: after the rules' 4 slots it is expired and
     // its whole fee held goes back to the balance.
     chain.node.lane().unwrap().stop();
-    let balance = |chain: &Chain| chain.conversation(&conv).balance(chain.lamports(&conv), lane::conversation_len(CAPACITY));
+    let balance = |chain: &Chain| {
+        chain
+            .conversation(&conv)
+            .balance(chain.lamports(&conv), lane::conversation_len(CAPACITY))
+    };
     let before = balance(&chain);
-    let ask = chain.send(&alice, &[instruction::add(&alice.pubkey(), &conv, &[2]), instruction::ask(&alice.pubkey(), &conv, &model(), 5, u64::MAX)]);
+    let ask = chain.send(
+        &alice,
+        &[
+            instruction::add(&alice.pubkey(), &conv, &[2]),
+            instruction::ask(&alice.pubkey(), &conv, &model(), 5, u64::MAX),
+        ],
+    );
     let held = chain.conversation(&conv).held;
     assert_eq!(held, READ + 5 * WRITE);
     let lamports = chain.lamports(&conv);
@@ -285,8 +528,15 @@ fn a_restart_finds_waiting_requests_and_a_stalled_one_expires_refunded() {
     assert!(!c.waiting && c.held == 0);
     assert_eq!(chain.lamports(&conv), lamports, "nothing charged");
     // The balance paid what it could of the fee, the owner the rest; all of it is the balance now.
-    assert_eq!(balance(&chain), before.max(held), "the fee it held is the balance again");
-    assert_eq!(result(&chain.node, "getLaneQueue", json!([]))["value"], json!([]));
+    assert_eq!(
+        balance(&chain),
+        before.max(held),
+        "the fee it held is the balance again"
+    );
+    assert_eq!(
+        result(&chain.node, "getLaneQueue", json!([]))["value"],
+        json!([])
+    );
     drop(chain);
     // Replay agrees, expiry included.
     replay_data_dir(&dir.join("data"), |_| {}).unwrap();
@@ -297,7 +547,10 @@ fn prices_and_rules_need_the_lane() {
     let Some(blob) = blob() else { return };
     let other = temp_dir("lane-prices");
     let config = lane_config(&other, &blob, GenesisLane::default());
-    let err = Node::open(options(&other), Some(&config), Some(faucet())).err().expect("refused").to_string();
+    let err = Node::open(options(&other), Some(&config), Some(faucet()))
+        .err()
+        .expect("refused")
+        .to_string();
     assert!(err.contains("model_lane"), "{err}");
 }
 
@@ -311,15 +564,31 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
     let Some(blob) = blob() else { return };
     let dir = temp_dir("lane-ws");
     let config = lane_config(&dir, &blob, GenesisLane::default());
-    let node = std::sync::Arc::new(Node::open(lane_options(&dir), Some(&config), Some(faucet())).unwrap());
+    let node =
+        std::sync::Arc::new(Node::open(lane_options(&dir), Some(&config), Some(faucet())).unwrap());
     node.produce_block(GENESIS + 1);
-    let listeners = Listeners::bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let listeners = Listeners::bind("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
     let port = listeners.http.local_addr().unwrap().port();
-    tokio::spawn(server::serve(node.clone(), listeners, std::future::pending()));
-    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}", port + 1)).await.unwrap();
-    async fn next(ws: &mut (impl StreamExt<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>> + Unpin)) -> serde_json::Value {
+    tokio::spawn(server::serve(
+        node.clone(),
+        listeners,
+        std::future::pending(),
+    ));
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}", port + 1))
+        .await
+        .unwrap();
+    async fn next(
+        ws: &mut (impl StreamExt<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
+                  + Unpin),
+    ) -> serde_json::Value {
         loop {
-            let msg = tokio::time::timeout(Duration::from_secs(30), ws.next()).await.expect("ws message").unwrap().unwrap();
+            let msg = tokio::time::timeout(Duration::from_secs(30), ws.next())
+                .await
+                .expect("ws message")
+                .unwrap()
+                .unwrap();
             if let WsMessage::Text(t) = msg {
                 return serde_json::from_str(&t).unwrap();
             }
@@ -329,8 +598,15 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
     // Subscribe to the conversation before it exists: its address follows from the owner and id.
     let alice = alice();
     let (conv, _) = conversation_address(&alice.pubkey(), 3);
-    ws.send(WsMessage::text(json!({"jsonrpc": "2.0", "id": 1, "method": "laneSubscribe", "params": [conv.to_string()]}).to_string())).await.unwrap();
-    let sub = next(&mut ws).await["result"].as_u64().expect("a subscription id");
+    ws.send(WsMessage::text(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "laneSubscribe", "params": [conv.to_string()]})
+            .to_string(),
+    ))
+    .await
+    .unwrap();
+    let sub = next(&mut ws).await["result"]
+        .as_u64()
+        .expect("a subscription id");
 
     let ixs = [
         instruction::open(&alice.pubkey(), &model(), 3, CAPACITY, greedy(), 0),
@@ -338,7 +614,13 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
         instruction::ask(&alice.pubkey(), &conv, &model(), 16, u64::MAX),
     ];
     let bh = node.chain().rollup.latest_blockhash();
-    node.submit(Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh)).unwrap();
+    node.submit(Transaction::new_signed_with_payer(
+        &ixs,
+        Some(&alice.pubkey()),
+        &[&alice],
+        bh,
+    ))
+    .unwrap();
     let ask = node.produce_block(GENESIS + 2);
     assert!(ask.transactions[0].status.is_ok());
 
@@ -346,9 +628,23 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
     let mut streamed = Vec::new();
     while streamed.len() < 16 {
         let note = next(&mut ws).await;
-        assert_eq!((note["method"].as_str(), note["params"]["subscription"].as_u64()), (Some("laneNotification"), Some(sub)));
+        assert_eq!(
+            (
+                note["method"].as_str(),
+                note["params"]["subscription"].as_u64()
+            ),
+            (Some("laneNotification"), Some(sub))
+        );
         let v = &note["params"]["result"]["value"];
-        assert_eq!((v["kind"].as_str(), v["onChain"].as_bool(), v["index"].as_u64()), (Some("token"), Some(false), Some(streamed.len() as u64)), "{note}");
+        assert_eq!(
+            (
+                v["kind"].as_str(),
+                v["onChain"].as_bool(),
+                v["index"].as_u64()
+            ),
+            (Some("token"), Some(false), Some(streamed.len() as u64)),
+            "{note}"
+        );
         streamed.push(v["token"].as_u64().unwrap() as u32);
     }
     // Then the answer, once a block holds it.
@@ -363,7 +659,15 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
     };
     let note = next(&mut ws).await;
     let v = &note["params"]["result"]["value"];
-    assert_eq!((v["kind"].as_str(), v["onChain"].as_bool(), v["slot"].as_u64(), v["requestSlot"].as_u64()), (Some("answer"), Some(true), Some(block.slot), Some(ask.slot)));
+    assert_eq!(
+        (
+            v["kind"].as_str(),
+            v["onChain"].as_bool(),
+            v["slot"].as_u64(),
+            v["requestSlot"].as_u64()
+        ),
+        (Some("answer"), Some(true), Some(block.slot), Some(ask.slot))
+    );
     assert_eq!(v["tokens"], json!(streamed));
     assert_eq!(block.lane.answers[0].tokens, streamed);
 }
@@ -372,14 +676,36 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
 /// in one block, and waits for every answer.
 fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>) {
     let dir = temp_dir(name);
-    let config = lane_config(&dir, blob, GenesisLane { expiry_slots: 100_000, max_positions: 4_096, authority: None });
-    let options = NodeOptions { lane: LaneConfig { cards: Some(cards.into()), ..Default::default() }, ..lane_options(&dir) };
+    let config = lane_config(
+        &dir,
+        blob,
+        GenesisLane {
+            expiry_slots: 100_000,
+            max_positions: 4_096,
+            authority: None,
+        },
+    );
+    let options = NodeOptions {
+        lane: LaneConfig {
+            cards: Some(cards.into()),
+            ..Default::default()
+        },
+        ..lane_options(&dir)
+    };
     let node = Node::open(options, Some(&config), Some(faucet())).unwrap();
-    let mut chain = Chain { node, t: GENESIS + 1 };
+    let mut chain = Chain {
+        node,
+        t: GENESIS + 1,
+    };
     chain.block();
     let alice = alice();
     let mut events = chain.node.lane().unwrap().subscribe();
-    let warm = Sampling { temp_q16: 60_000, min_p_q16: 2_000, repeat_q16: 0, repeat_window: 0 };
+    let warm = Sampling {
+        temp_q16: 60_000,
+        min_p_q16: 2_000,
+        repeat_q16: 0,
+        repeat_window: 0,
+    };
     let bh = chain.node.chain().rollup.latest_blockhash();
     let mut keys = vec![];
     for i in 0..n {
@@ -387,13 +713,30 @@ fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>)
         let ixs = [
             instruction::open(&alice.pubkey(), &model(), i, CAPACITY, warm, 1_000 + i),
             instruction::add(&alice.pubkey(), &conv, &[1, 300 + i as u32]),
-            instruction::ask(&alice.pubkey(), &conv, &model(), 20 + (i as u32 * 7) % 40, u64::MAX),
+            instruction::ask(
+                &alice.pubkey(),
+                &conv,
+                &model(),
+                20 + (i as u32 * 7) % 40,
+                u64::MAX,
+            ),
         ];
-        chain.node.submit(Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh)).unwrap();
+        chain
+            .node
+            .submit(Transaction::new_signed_with_payer(
+                &ixs,
+                Some(&alice.pubkey()),
+                &[&alice],
+                bh,
+            ))
+            .unwrap();
         keys.push(conv);
     }
     let block = chain.block();
-    assert!(block.transactions.len() == n as usize && block.transactions.iter().all(|t| t.status.is_ok()));
+    assert!(
+        block.transactions.len() == n as usize
+            && block.transactions.iter().all(|t| t.status.is_ok())
+    );
     let mut answers = std::collections::HashMap::new();
     while answers.len() < n as usize {
         for a in chain.until_answered().lane.answers {
@@ -402,19 +745,43 @@ fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>)
     }
     let mut streamed = std::collections::HashMap::<Pubkey, Vec<u32>>::new();
     while let Ok(e) = events.try_recv() {
-        if let LaneEvent::Token { conversation, index, token, .. } = &*e {
+        if let LaneEvent::Token {
+            conversation,
+            index,
+            token,
+            ..
+        } = &*e
+        {
             let words = streamed.entry(*conversation).or_default();
-            assert_eq!(*index as usize, words.len(), "a word of {conversation} out of turn");
+            assert_eq!(
+                *index as usize,
+                words.len(),
+                "a word of {conversation} out of turn"
+            );
             words.push(*token);
         }
     }
     // Whichever copy wrote it, an answer is the Step path's, and its words were streamed to its
     // own conversation.
     for (i, key) in keys.iter().enumerate() {
-        let sampling = CoreSampling { temp_q16: warm.temp_q16, min_p_q16: warm.min_p_q16, seed: 1_000 + i as u64 };
-        let want = generate_int(blob, &[1, 300 + i as u32], CAPACITY as usize, sampling, &mut Reference).tokens;
+        let sampling = CoreSampling {
+            temp_q16: warm.temp_q16,
+            min_p_q16: warm.min_p_q16,
+            seed: 1_000 + i as u64,
+        };
+        let want = generate_int(
+            blob,
+            &[1, 300 + i as u32],
+            CAPACITY as usize,
+            sampling,
+            &mut Reference,
+        )
+        .tokens;
         let got = &answers[key].tokens;
-        assert!(got[..] == want[..got.len()] && !got.is_empty(), "answer {i}");
+        assert!(
+            got[..] == want[..got.len()] && !got.is_empty(),
+            "answer {i}"
+        );
         assert_eq!(&streamed[key], got, "answer {i} as it was streamed");
     }
     let ran = chain.node.lane_runner().unwrap().ran(&model()).unwrap();
@@ -428,13 +795,28 @@ fn several_copies_answer_at_once_and_replay_the_same() {
     let Some(blob) = blob() else { return };
     let (dir, ran) = ask_many("lane-copies", &blob, "processor,processor,processor", 60);
     assert_eq!((ran.len(), ran.iter().sum::<u64>()), (3, 60), "{ran:?}");
-    assert!(ran.iter().filter(|&&n| n > 0).count() >= 2, "one copy ran everything: {ran:?}");
+    assert!(
+        ran.iter().filter(|&&n| n > 0).count() >= 2,
+        "one copy ran everything: {ran:?}"
+    );
     let one = replay_data_dir(&dir.join("data"), |_| {}).unwrap();
     assert_eq!(one.chain.answers_run().answers, 60);
-    let genesis = neuron_node::genesis::Genesis::load(&dir.join("data")).unwrap().unwrap();
-    let config = LaneConfig { cards: Some("processor,processor".into()), ..Default::default() };
+    let genesis = neuron_node::genesis::Genesis::load(&dir.join("data"))
+        .unwrap()
+        .unwrap();
+    let config = LaneConfig {
+        cards: Some("processor,processor".into()),
+        ..Default::default()
+    };
     let runner = std::sync::Arc::new(Runner::new(&genesis, &dir.join("data"), config).unwrap());
-    let two = replay_data_dir_checking(&dir.join("data"), None, None, Some(Answers::Run(runner.clone())), |_| {}).unwrap();
+    let two = replay_data_dir_checking(
+        &dir.join("data"),
+        None,
+        None,
+        Some(Answers::Run(runner.clone())),
+        |_| {},
+    )
+    .unwrap();
     assert_eq!(two.chain.tip().blockhash, one.chain.tip().blockhash);
     assert_eq!(runner.ran(&model()).unwrap().iter().sum::<u64>(), 60);
 }
@@ -446,8 +828,17 @@ fn a_list_of_cards_that_are_not_there_is_refused() {
     for cards in ["99", "gpu", "processor,"] {
         let dir = temp_dir("lane-cards");
         let config = lane_config(&dir, &blob, GenesisLane::default());
-        let options = NodeOptions { lane: LaneConfig { cards: Some(cards.into()), ..Default::default() }, ..lane_options(&dir) };
-        let err = Node::open(options, Some(&config), Some(faucet())).err().expect("refused").to_string();
+        let options = NodeOptions {
+            lane: LaneConfig {
+                cards: Some(cards.into()),
+                ..Default::default()
+            },
+            ..lane_options(&dir)
+        };
+        let err = Node::open(options, Some(&config), Some(faucet()))
+            .err()
+            .expect("refused")
+            .to_string();
         assert!(err.contains(&format!("cards = {cards:?}")), "{err}");
     }
 }
@@ -463,5 +854,12 @@ fn cards_and_the_processor_write_one_chain() {
     }
     let (dir, ran) = ask_many("lane-gpus", &blob, "0,0,processor", 60);
     assert_eq!((ran.len(), ran.iter().sum::<u64>()), (3, 60), "{ran:?}");
-    assert_eq!(replay_data_dir(&dir.join("data"), |_| {}).unwrap().chain.answers_run().answers, 60);
+    assert_eq!(
+        replay_data_dir(&dir.join("data"), |_| {})
+            .unwrap()
+            .chain
+            .answers_run()
+            .answers,
+        60
+    );
 }

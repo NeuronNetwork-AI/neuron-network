@@ -211,7 +211,11 @@ pub struct GenesisLane {
 
 impl Default for GenesisLane {
     fn default() -> Self {
-        GenesisLane { expiry_slots: default_lane_expiry_slots(), max_positions: default_lane_max_positions(), authority: None }
+        GenesisLane {
+            expiry_slots: default_lane_expiry_slots(),
+            max_positions: default_lane_max_positions(),
+            authority: None,
+        }
     }
 }
 
@@ -357,13 +361,16 @@ pub const DEFAULT_WRITE_PRICE: u64 = 1_000;
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("reading config {}", path.display()))?;
         let mut config: Config = if path.extension().is_some_and(|e| e == "toml") {
             toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?
         } else {
             serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?
         };
-        config.expand_env().with_context(|| format!("expanding environment variables in {}", path.display()))?;
+        config
+            .expand_env()
+            .with_context(|| format!("expanding environment variables in {}", path.display()))?;
         let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
         config.resolve_paths(&base);
         config.validate()?;
@@ -383,14 +390,17 @@ impl Config {
             }
         }
         if let Some(s) = &mut self.settlement {
-            s.solana_rpc_url = expand_env(&s.solana_rpc_url).context("settlement.solana_rpc_url")?;
-            s.sequencer_keypair = expand_env_path(&s.sequencer_keypair).context("settlement.sequencer_keypair")?;
+            s.solana_rpc_url =
+                expand_env(&s.solana_rpc_url).context("settlement.solana_rpc_url")?;
+            s.sequencer_keypair =
+                expand_env_path(&s.sequencer_keypair).context("settlement.sequencer_keypair")?;
             for (name, value) in &mut s.headers {
                 *value = expand_env(value).with_context(|| format!("settlement.headers.{name}"))?;
             }
         }
         if let Some(b) = &mut self.bridge {
-            b.relayer_keypair = expand_env_path(&b.relayer_keypair).context("bridge.relayer_keypair")?;
+            b.relayer_keypair =
+                expand_env_path(&b.relayer_keypair).context("bridge.relayer_keypair")?;
         }
         Ok(())
     }
@@ -430,7 +440,12 @@ impl Config {
             if self.genesis.lane.is_some() {
                 bail!("[genesis.lane] is for a chain with the model lane: add model_lane = true to [upgrades]");
             }
-            if self.genesis.models.iter().any(|m| m.read_price.is_some() || m.write_price.is_some()) {
+            if self
+                .genesis
+                .models
+                .iter()
+                .any(|m| m.read_price.is_some() || m.write_price.is_some())
+            {
                 bail!("a model's read_price and write_price are for a chain with the model lane: add model_lane = true to [upgrades]");
             }
         }
@@ -439,7 +454,9 @@ impl Config {
                 bail!("genesis.lane.expiry_slots and genesis.lane.max_positions must be > 0");
             }
             if let Some(a) = &lane.authority {
-                a.parse::<solana_pubkey::Pubkey>().map_err(|_| anyhow::anyhow!("genesis.lane.authority isn't an address: {a:?}"))?;
+                a.parse::<solana_pubkey::Pubkey>().map_err(|_| {
+                    anyhow::anyhow!("genesis.lane.authority isn't an address: {a:?}")
+                })?;
             }
         }
         if self.lane.max_rows == 0 {
@@ -527,34 +544,63 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
         .unwrap();
         let config = Config::load(&path).unwrap();
         let s = config.settlement.unwrap();
-        assert_eq!(s.solana_rpc_url, "https://mainnet.helius-rpc.com/?api-key=abc-123");
+        assert_eq!(
+            s.solana_rpc_url,
+            "https://mainnet.helius-rpc.com/?api-key=abc-123"
+        );
         assert_eq!(s.sequencer_keypair, PathBuf::from("/keys/sequencer.json"));
         assert_eq!(s.headers["x-api-key"], "abc-123");
-        assert_eq!(config.rpc_auth_token.as_deref(), Some("0123456789abcdef0123"));
+        assert_eq!(
+            config.rpc_auth_token.as_deref(),
+            Some("0123456789abcdef0123")
+        );
         assert_eq!(config.airdrop_max_lamports, 0);
 
-        std::fs::write(&path, "data_dir = \"data\"\nrpc_auth_token = \"${NEURON_TEST_CFG_UNSET_XYZ}\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "data_dir = \"data\"\nrpc_auth_token = \"${NEURON_TEST_CFG_UNSET_XYZ}\"\n",
+        )
+        .unwrap();
         let err = format!("{:#}", Config::load(&path).unwrap_err());
-        assert!(err.contains("NEURON_TEST_CFG_UNSET_XYZ is not set"), "{err}");
+        assert!(
+            err.contains("NEURON_TEST_CFG_UNSET_XYZ is not set"),
+            "{err}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn upgrades_are_off_unless_asked_for() {
-        let dir = std::env::temp_dir().join(format!("neuron-config-upgrades-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-config-upgrades-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("node.toml");
         std::fs::write(&path, "data_dir = \"data\"\n").unwrap();
-        assert_eq!(Config::load(&path).unwrap().upgrades, UpgradesConfig::default());
+        assert_eq!(
+            Config::load(&path).unwrap().upgrades,
+            UpgradesConfig::default()
+        );
         assert!(!UpgradesConfig::default().post_quantum_keys);
-        std::fs::write(&path, "data_dir = \"data\"\n\n[upgrades]\npost_quantum_keys = true\n").unwrap();
+        std::fs::write(
+            &path,
+            "data_dir = \"data\"\n\n[upgrades]\npost_quantum_keys = true\n",
+        )
+        .unwrap();
         assert!(Config::load(&path).unwrap().upgrades.post_quantum_keys);
         // The same file as JSON, which is what the story's terminal writes.
         let json = dir.join("node.json");
-        std::fs::write(&json, r#"{ "data_dir": "data", "upgrades": { "post_quantum_keys": true } }"#).unwrap();
+        std::fs::write(
+            &json,
+            r#"{ "data_dir": "data", "upgrades": { "post_quantum_keys": true } }"#,
+        )
+        .unwrap();
         assert!(Config::load(&json).unwrap().upgrades.post_quantum_keys);
         // A misspelt upgrade is an error, not an upgrade quietly left off.
-        std::fs::write(&path, "data_dir = \"data\"\n\n[upgrades]\npost_quantum = true\n").unwrap();
+        std::fs::write(
+            &path,
+            "data_dir = \"data\"\n\n[upgrades]\npost_quantum = true\n",
+        )
+        .unwrap();
         assert!(format!("{:#}", Config::load(&path).unwrap_err()).contains("post_quantum"));
         let _ = std::fs::remove_dir_all(&dir);
     }

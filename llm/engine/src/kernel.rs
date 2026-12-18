@@ -29,7 +29,10 @@ impl Mat {
     /// outputs are theirs in order (q, k and v together, say, so one pass reads them all).
     pub fn from_views(views: &[MatView]) -> Mat {
         let k = views[0].k;
-        assert!(k >= 1 && k <= MAX_K && views.iter().all(|v| v.k == k), "every matrix reads the same inputs");
+        assert!(
+            k >= 1 && k <= MAX_K && views.iter().all(|v| v.k == k),
+            "every matrix reads the same inputs"
+        );
         let n: usize = views.iter().map(|v| v.n).sum();
         let mut w = vec![0i8; n * k];
         let mut m = Vec::with_capacity(n);
@@ -90,7 +93,12 @@ pub fn gemm(x: &[i8], rows: usize, mat: &Mat, out: &mut [i32]) {
         let (j0, j1) = (c * COLS, ((c + 1) * COLS).min(n));
         let mut j = j0;
         while j + 4 <= j1 {
-            let w = [&mat.w[j * k..(j + 1) * k], &mat.w[(j + 1) * k..(j + 2) * k], &mat.w[(j + 2) * k..(j + 3) * k], &mat.w[(j + 3) * k..(j + 4) * k]];
+            let w = [
+                &mat.w[j * k..(j + 1) * k],
+                &mat.w[(j + 1) * k..(j + 2) * k],
+                &mat.w[(j + 2) * k..(j + 3) * k],
+                &mat.w[(j + 3) * k..(j + 4) * k],
+            ];
             for r in 0..rows {
                 let s = dot4(&x[r * k..(r + 1) * k], w);
                 // SAFETY: r < rows and j + 3 < n, inside `out` (checked above); no other task
@@ -155,12 +163,36 @@ fn dot4(a: &[i8], w: [&[i8]; 4]) -> [i32; 4] {
 pub struct Host;
 
 impl MatMul for Host {
-    fn matmul(&mut self, a: &[i8], b: &[i8], m: usize, k: usize, n: usize, out: &mut [i32], col_sums: Option<&[u8]>) {
+    fn matmul(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        m: usize,
+        k: usize,
+        n: usize,
+        out: &mut [i32],
+        col_sums: Option<&[u8]>,
+    ) {
         neuron_llm_core::matmul::Reference.matmul(a, b, m, k, n, out, col_sums)
     }
 
-    fn matmul_cols(&mut self, a: &[i8], b: &[i8], k: usize, stride: usize, cols: usize, out: &mut [i32], _: Option<&[u8]>) {
-        assert!(k >= 1 && a.len() >= k && cols <= stride && b.len() >= (k - 1) * stride + cols && out.len() >= cols);
+    fn matmul_cols(
+        &mut self,
+        a: &[i8],
+        b: &[i8],
+        k: usize,
+        stride: usize,
+        cols: usize,
+        out: &mut [i32],
+        _: Option<&[u8]>,
+    ) {
+        assert!(
+            k >= 1
+                && a.len() >= k
+                && cols <= stride
+                && b.len() >= (k - 1) * stride + cols
+                && out.len() >= cols
+        );
         let out = &mut out[..cols];
         out.fill(0);
         for (t, &av) in a[..k].iter().enumerate() {
@@ -180,7 +212,9 @@ mod tests {
     fn rnd(seed: &mut u64, len: usize) -> Vec<i8> {
         (0..len)
             .map(|_| {
-                *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                *seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 (*seed >> 56) as i8
             })
             .collect()
@@ -189,7 +223,9 @@ mod tests {
     /// The model's layout: `k × n` weights, `n` multipliers and `n` column sums, as bytes.
     fn view_bytes(seed: &mut u64, k: usize, n: usize) -> (Vec<i8>, Vec<u8>, Vec<u8>) {
         let w = rnd(seed, k * n);
-        let m: Vec<u8> = (0..n as i32).flat_map(|j| (j * 7919 - 3).to_le_bytes()).collect();
+        let m: Vec<u8> = (0..n as i32)
+            .flat_map(|j| (j * 7919 - 3).to_le_bytes())
+            .collect();
         let s = vec![0u8; n * 4];
         (w, m, s)
     }
@@ -199,13 +235,28 @@ mod tests {
         let mut seed = 5;
         // Rows of 1 (a reply being written) and many (a question read in one pass); widths that
         // aren't multiples of 4 or of a thread's share; one product big enough to be shared out.
-        for &(rows, k, n) in &[(1, 64, 64), (3, 17, 13), (1, 1, 1), (7, 100, 9), (70, 64, 130), (1, 4096, 1030), (5, 2560, 300), (2, 9728, 64)] {
+        for &(rows, k, n) in &[
+            (1, 64, 64),
+            (3, 17, 13),
+            (1, 1, 1),
+            (7, 100, 9),
+            (70, 64, 130),
+            (1, 4096, 1030),
+            (5, 2560, 300),
+            (2, 9728, 64),
+        ] {
             let mut x = rnd(&mut seed, rows * k);
             let (mut w, m, s) = view_bytes(&mut seed, k, n);
             // The extremes: −128 · −128 at the start of a row.
             x[0] = -128;
             w[0] = -128;
-            let view = MatView { w: &w, m: &m, s: &s, k, n };
+            let view = MatView {
+                w: &w,
+                m: &m,
+                s: &s,
+                k,
+                n,
+            };
             let mat = Mat::from_views(&[view]);
             let mut want = vec![0i32; rows * n];
             Reference.matmul(&x, &w, rows, k, n, &mut want, None);
@@ -220,8 +271,14 @@ mod tests {
     fn matrices_side_by_side_give_each_its_own_outputs() {
         let mut seed = 9;
         let (k, rows) = (48, 4);
-        let parts: Vec<_> = [16usize, 5, 27].iter().map(|&n| (n, view_bytes(&mut seed, k, n))).collect();
-        let views: Vec<MatView> = parts.iter().map(|(n, (w, m, s))| MatView { w, m, s, k, n: *n }).collect();
+        let parts: Vec<_> = [16usize, 5, 27]
+            .iter()
+            .map(|&n| (n, view_bytes(&mut seed, k, n)))
+            .collect();
+        let views: Vec<MatView> = parts
+            .iter()
+            .map(|(n, (w, m, s))| MatView { w, m, s, k, n: *n })
+            .collect();
         let mat = Mat::from_views(&views);
         let x = rnd(&mut seed, rows * k);
         let mut got = vec![0i32; rows * mat.n];
@@ -231,7 +288,10 @@ mod tests {
             let mut want = vec![0i32; rows * n];
             Reference.matmul(&x, w, rows, k, *n, &mut want, None);
             for r in 0..rows {
-                assert_eq!(&got[r * mat.n + j0..r * mat.n + j0 + n], &want[r * n..(r + 1) * n]);
+                assert_eq!(
+                    &got[r * mat.n + j0..r * mat.n + j0 + n],
+                    &want[r * n..(r + 1) * n]
+                );
             }
             j0 += n;
         }
@@ -245,7 +305,13 @@ mod tests {
             let x = vec![v; k];
             let w = vec![-128i8; k * 4];
             let m = vec![0u8; 16];
-            let mat = Mat::from_views(&[MatView { w: &w, m: &m, s: &m, k, n: 4 }]);
+            let mat = Mat::from_views(&[MatView {
+                w: &w,
+                m: &m,
+                s: &m,
+                k,
+                n: 4,
+            }]);
             let mut got = vec![0i32; 4];
             gemm(&x, 1, &mat, &mut got);
             let want = v as i64 * -128 * k as i64;
@@ -257,14 +323,25 @@ mod tests {
     #[test]
     fn attention_columns_match_the_reference_loop() {
         let mut seed = 21;
-        for &(k, stride, cols) in &[(8, 256, 1), (8, 256, 200), (64, 2048, 1), (64, 2048, 2047), (128, 4096, 4096), (128, 40, 33)] {
+        for &(k, stride, cols) in &[
+            (8, 256, 1),
+            (8, 256, 200),
+            (64, 2048, 1),
+            (64, 2048, 2047),
+            (128, 4096, 4096),
+            (128, 40, 33),
+        ] {
             let a = rnd(&mut seed, k);
             let b = rnd(&mut seed, k * stride);
             let mut want = vec![0; stride];
             Reference.matmul_cols(&a, &b, k, stride, cols, &mut want, None);
             let mut got = vec![0; stride];
             Host.matmul_cols(&a, &b, k, stride, cols, &mut got, None);
-            assert_eq!(got[..cols], want[..cols], "k={k} stride={stride} cols={cols}");
+            assert_eq!(
+                got[..cols],
+                want[..cols],
+                "k={k} stride={stride} cols={cols}"
+            );
         }
     }
 }

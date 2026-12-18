@@ -24,7 +24,11 @@ declare_id!("2tMDBHGbzZ2WeDdErsoFANGkNJdrgxk26FQ7jvKSufmb");
 pub mod neuron_receipts {
     use super::*;
 
-    pub fn create_log(ctx: Context<CreateLog>, agent_id: [u8; 32], authority: Pubkey) -> Result<()> {
+    pub fn create_log(
+        ctx: Context<CreateLog>,
+        agent_id: [u8; 32],
+        authority: Pubkey,
+    ) -> Result<()> {
         create_log::handler(ctx, agent_id, authority)
     }
 
@@ -41,7 +45,15 @@ pub mod neuron_receipts {
         last_at: i64,
         data_hash: [u8; 32],
     ) -> Result<()> {
-        post_batch::handler(ctx, expected_batch_index, root, leaf_count, first_at, last_at, data_hash)
+        post_batch::handler(
+            ctx,
+            expected_batch_index,
+            root,
+            leaf_count,
+            first_at,
+            last_at,
+            data_hash,
+        )
     }
 
     pub fn verify_receipt(

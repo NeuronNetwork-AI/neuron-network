@@ -14,7 +14,13 @@
 
 use super::tokenizer::TextTokenizer;
 use serde_json::Value;
-use std::{collections::HashMap, format, string::{String, ToString}, sync::Mutex, vec::Vec};
+use std::{
+    collections::HashMap,
+    format,
+    string::{String, ToString},
+    sync::Mutex,
+    vec::Vec,
+};
 
 pub struct Bpe {
     vocab: HashMap<String, u32>,
@@ -34,7 +40,11 @@ pub struct Bpe {
 /// GPT-2's table from bytes to printable characters: printable Latin-1 bytes stand for
 /// themselves, the rest move up past U+0100.
 fn bytes_to_unicode() -> [char; 256] {
-    let printable = |b: u32| (b'!' as u32..=b'~' as u32).contains(&b) || (0xA1..=0xAC).contains(&b) || (0xAE..=0xFF).contains(&b);
+    let printable = |b: u32| {
+        (b'!' as u32..=b'~' as u32).contains(&b)
+            || (0xA1..=0xAC).contains(&b)
+            || (0xAE..=0xFF).contains(&b)
+    };
     let mut table = ['\0'; 256];
     let mut next = 0u32;
     for b in 0..256u32 {
@@ -62,18 +72,32 @@ pub const QWEN_PATTERN: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?
 
 /// The split `tokenizer.json` asks for, or an error for one this file doesn't implement.
 fn split_of(t: &Value) -> Result<Split, String> {
-    match t["normalizer"].as_object().and_then(|n| n.get("type")).and_then(Value::as_str) {
+    match t["normalizer"]
+        .as_object()
+        .and_then(|n| n.get("type"))
+        .and_then(Value::as_str)
+    {
         None | Some("NFC") => {}
-        Some(other) => return Err(format!("tokenizer.json: normalizer {other} isn't supported")),
+        Some(other) => {
+            return Err(format!(
+                "tokenizer.json: normalizer {other} isn't supported"
+            ))
+        }
     }
     let pre = &t["pre_tokenizer"];
     let steps: Vec<&Value> = match pre["type"].as_str() {
-        Some("Sequence") => pre["pretokenizers"].as_array().map(|a| a.iter().collect()).unwrap_or_default(),
+        Some("Sequence") => pre["pretokenizers"]
+            .as_array()
+            .map(|a| a.iter().collect())
+            .unwrap_or_default(),
         _ => std::vec![pre],
     };
     let kind = |v: &Value| v["type"].as_str().unwrap_or("").to_string();
     let kinds: Vec<String> = steps.iter().map(|v| kind(v)).collect();
-    if kinds == ["Digits", "ByteLevel"] && steps[0]["individual_digits"] == Value::Bool(true) && steps[1]["use_regex"] != Value::Bool(false) {
+    if kinds == ["Digits", "ByteLevel"]
+        && steps[0]["individual_digits"] == Value::Bool(true)
+        && steps[1]["use_regex"] != Value::Bool(false)
+    {
         return Ok(Split::Gpt2Digits);
     }
     if kinds == ["Split", "ByteLevel"]
@@ -85,7 +109,9 @@ fn split_of(t: &Value) -> Result<Split, String> {
     {
         return Ok(Split::Qwen);
     }
-    Err(format!("tokenizer.json: pre-tokenizer {kinds:?} isn't supported"))
+    Err(format!(
+        "tokenizer.json: pre-tokenizer {kinds:?} isn't supported"
+    ))
 }
 
 impl Bpe {
@@ -98,9 +124,16 @@ impl Bpe {
         }
         let split = split_of(&t)?;
         let byte_char = bytes_to_unicode();
-        let char_byte: HashMap<char, u8> = byte_char.iter().enumerate().map(|(b, &c)| (c, b as u8)).collect();
+        let char_byte: HashMap<char, u8> = byte_char
+            .iter()
+            .enumerate()
+            .map(|(b, &c)| (c, b as u8))
+            .collect();
         let mut vocab: HashMap<String, u32> = HashMap::new();
-        for (k, v) in model["vocab"].as_object().ok_or("tokenizer.json: no vocab")? {
+        for (k, v) in model["vocab"]
+            .as_object()
+            .ok_or("tokenizer.json: no vocab")?
+        {
             vocab.insert(k.clone(), v.as_u64().ok_or("bad id")? as u32);
         }
         // Added tokens (<|endoftext|> and the like) are whole tokens; they stay as their text.
@@ -112,28 +145,49 @@ impl Bpe {
             }
         }
         let mut ranks = HashMap::new();
-        for (i, m) in model["merges"].as_array().ok_or("tokenizer.json: no merges")?.iter().enumerate() {
+        for (i, m) in model["merges"]
+            .as_array()
+            .ok_or("tokenizer.json: no merges")?
+            .iter()
+            .enumerate()
+        {
             let (a, b) = match m {
                 Value::String(s) => {
                     let (a, b) = s.split_once(' ').ok_or("bad merge")?;
                     (a.to_string(), b.to_string())
                 }
-                Value::Array(p) if p.len() == 2 => (p[0].as_str().unwrap_or("").to_string(), p[1].as_str().unwrap_or("").to_string()),
+                Value::Array(p) if p.len() == 2 => (
+                    p[0].as_str().unwrap_or("").to_string(),
+                    p[1].as_str().unwrap_or("").to_string(),
+                ),
                 _ => return Err("bad merge".into()),
             };
             ranks.insert((a, b), i);
         }
-        let mut specials: Vec<(String, u32)> = special.iter().map(|(&id, s)| (s.clone(), id)).collect();
+        let mut specials: Vec<(String, u32)> =
+            special.iter().map(|(&id, s)| (s.clone(), id)).collect();
         specials.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.1.cmp(&b.1)));
         let n = vocab.values().copied().max().map_or(0, |m| m as usize + 1);
         let mut pieces = std::vec![Vec::new(); n];
         for (s, &id) in &vocab {
             pieces[id as usize] = match special.get(&id) {
                 Some(text) => text.as_bytes().to_vec(),
-                None => s.chars().map(|c| char_byte.get(&c).copied().unwrap_or(b'?')).collect(),
+                None => s
+                    .chars()
+                    .map(|c| char_byte.get(&c).copied().unwrap_or(b'?'))
+                    .collect(),
             };
         }
-        Ok(Bpe { vocab, ranks, pieces, byte_char, bos, split, specials, cache: Mutex::new(HashMap::new()) })
+        Ok(Bpe {
+            vocab,
+            ranks,
+            pieces,
+            byte_char,
+            bos,
+            split,
+            specials,
+            cache: Mutex::new(HashMap::new()),
+        })
     }
 
     pub fn vocab_size(&self) -> usize {
@@ -153,10 +207,17 @@ impl Bpe {
         if let Some(hit) = self.cache.lock().unwrap().get(piece) {
             return hit.clone();
         }
-        let mut word: Vec<String> = piece.bytes().map(|b| self.byte_char[b as usize].to_string()).collect();
+        let mut word: Vec<String> = piece
+            .bytes()
+            .map(|b| self.byte_char[b as usize].to_string())
+            .collect();
         while word.len() > 1 {
             let best = (0..word.len() - 1)
-                .filter_map(|i| self.ranks.get(&(word[i].clone(), word[i + 1].clone())).map(|&r| (r, i)))
+                .filter_map(|i| {
+                    self.ranks
+                        .get(&(word[i].clone(), word[i + 1].clone()))
+                        .map(|&r| (r, i))
+                })
                 .min();
             let Some((_, i)) = best else { break };
             let (a, b) = (word[i].clone(), word[i + 1].clone());
@@ -174,7 +235,10 @@ impl Bpe {
             }
             word = out;
         }
-        let ids: Vec<u32> = word.iter().map(|s| self.vocab.get(s).copied().unwrap_or(0)).collect();
+        let ids: Vec<u32> = word
+            .iter()
+            .map(|s| self.vocab.get(s).copied().unwrap_or(0))
+            .collect();
         self.cache.lock().unwrap().insert(piece.into(), ids.clone());
         ids
     }
@@ -214,7 +278,11 @@ fn gpt2_split<'a>(s: &'a str, out: &mut Vec<&'a str>) {
         // Contractions.
         if c == '\'' {
             let rest = &s[at(i + 1)..];
-            if let Some(n) = ["s", "t", "re", "ve", "m", "ll", "d"].iter().find(|x| rest.starts_with(**x)).map(|x| x.len()) {
+            if let Some(n) = ["s", "t", "re", "ve", "m", "ll", "d"]
+                .iter()
+                .find(|x| rest.starts_with(**x))
+                .map(|x| x.len())
+            {
                 let j = i + 1 + n;
                 out.push(&s[at(i)..at(j)]);
                 i = j;
@@ -222,7 +290,11 @@ fn gpt2_split<'a>(s: &'a str, out: &mut Vec<&'a str>) {
             }
         }
         // An optional space, then letters, digits, or other symbols.
-        let (lead, k) = if c == ' ' && i + 1 < cs.len() && !cs[i + 1].1.is_whitespace() { (1, i + 1) } else { (0, i) };
+        let (lead, k) = if c == ' ' && i + 1 < cs.len() && !cs[i + 1].1.is_whitespace() {
+            (1, i + 1)
+        } else {
+            (0, i)
+        };
         let ck = cs[k].1;
         let end = if letter(ck) {
             run(k, &letter)
@@ -241,7 +313,11 @@ fn gpt2_split<'a>(s: &'a str, out: &mut Vec<&'a str>) {
         let _ = lead;
         // Whitespace: a run, leaving its last character to the piece after it when one follows.
         let j = run(i, &|c: char| c.is_whitespace());
-        let end = if j < cs.len() && j - i > 1 { j - 1 } else { j.max(i + 1) };
+        let end = if j < cs.len() && j - i > 1 {
+            j - 1
+        } else {
+            j.max(i + 1)
+        };
         out.push(&s[at(i)..at(end)]);
         i = end;
     }
@@ -255,12 +331,24 @@ impl Class {
         use regex_syntax::hir::{Class as C, HirKind};
         let hir = regex_syntax::parse(pattern).expect("class");
         match hir.kind() {
-            HirKind::Class(C::Unicode(u)) => Class(u.ranges().iter().map(|r| (r.start(), r.end())).collect()),
+            HirKind::Class(C::Unicode(u)) => {
+                Class(u.ranges().iter().map(|r| (r.start(), r.end())).collect())
+            }
             _ => panic!("not a Unicode class: {pattern}"),
         }
     }
     fn has(&self, c: char) -> bool {
-        self.0.binary_search_by(|&(a, b)| if b < c { std::cmp::Ordering::Less } else if a > c { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }).is_ok()
+        self.0
+            .binary_search_by(|&(a, b)| {
+                if b < c {
+                    std::cmp::Ordering::Less
+                } else if a > c {
+                    std::cmp::Ordering::Greater
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .is_ok()
     }
 }
 
@@ -273,7 +361,11 @@ struct Classes {
 
 fn classes() -> &'static Classes {
     static C: std::sync::OnceLock<Classes> = std::sync::OnceLock::new();
-    C.get_or_init(|| Classes { letter: Class::of(r"\p{L}"), number: Class::of(r"\p{N}"), space: Class::of(r"\s") })
+    C.get_or_init(|| Classes {
+        letter: Class::of(r"\p{L}"),
+        number: Class::of(r"\p{N}"),
+        space: Class::of(r"\s"),
+    })
 }
 
 /// The text's pieces under [`QWEN_PATTERN`], matched leftmost-first like the regular
@@ -282,9 +374,27 @@ pub fn qwen_split(s: &str) -> Vec<&str> {
     let k = classes();
     let cs: Vec<(usize, char)> = s.char_indices().collect();
     let at = |i: usize| if i < cs.len() { cs[i].0 } else { s.len() };
-    let letter = |c: char| if c.is_ascii() { c.is_ascii_alphabetic() } else { k.letter.has(c) };
-    let number = |c: char| if c.is_ascii() { c.is_ascii_digit() } else { k.number.has(c) };
-    let space = |c: char| if c.is_ascii() { matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r') } else { k.space.has(c) };
+    let letter = |c: char| {
+        if c.is_ascii() {
+            c.is_ascii_alphabetic()
+        } else {
+            k.letter.has(c)
+        }
+    };
+    let number = |c: char| {
+        if c.is_ascii() {
+            c.is_ascii_digit()
+        } else {
+            k.number.has(c)
+        }
+    };
+    let space = |c: char| {
+        if c.is_ascii() {
+            matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')
+        } else {
+            k.space.has(c)
+        }
+    };
     let newline = |c: char| c == '\r' || c == '\n';
     let other = |c: char| !space(c) && !letter(c) && !number(c);
     let run = |mut i: usize, f: &dyn Fn(char) -> bool| {
@@ -303,7 +413,10 @@ pub fn qwen_split(s: &str) -> Vec<&str> {
             if c == '\'' {
                 let rest = &s[at(i + 1)..];
                 for x in ["s", "t", "re", "ve", "m", "ll", "d"] {
-                    if rest.len() >= x.len() && rest.is_char_boundary(x.len()) && rest[..x.len()].eq_ignore_ascii_case(x) {
+                    if rest.len() >= x.len()
+                        && rest.is_char_boundary(x.len())
+                        && rest[..x.len()].eq_ignore_ascii_case(x)
+                    {
                         break 'm i + 1 + x.len();
                     }
                 }
@@ -354,7 +467,11 @@ impl TextTokenizer for Bpe {
         // Added tokens first (a chat template's <|im_start|>), then ordinary text between them.
         let mut rest = text;
         while !rest.is_empty() {
-            let next = self.specials.iter().filter_map(|(s, id)| rest.find(s.as_str()).map(|at| (at, s.len(), *id))).min_by_key(|&(at, len, _)| (at, std::cmp::Reverse(len)));
+            let next = self
+                .specials
+                .iter()
+                .filter_map(|(s, id)| rest.find(s.as_str()).map(|at| (at, s.len(), *id)))
+                .min_by_key(|&(at, len, _)| (at, std::cmp::Reverse(len)));
             let (plain, after) = match next {
                 Some((at, len, id)) => {
                     let (plain, tail) = rest.split_at(at);
@@ -387,7 +504,10 @@ mod tests {
     #[test]
     fn splits_like_gpt2() {
         assert_eq!(split("Hello world"), ["Hello", " world"]);
-        assert_eq!(split("I'm here, ok?"), ["I", "'m", " here", ",", " ok", "?"]);
+        assert_eq!(
+            split("I'm here, ok?"),
+            ["I", "'m", " here", ",", " ok", "?"]
+        );
         assert_eq!(split("a  b"), ["a", " ", " b"]);
         assert_eq!(split("x\nY"), ["x", "\n", "Y"]);
         assert_eq!(split("in 2024!"), ["in", " ", "2", "0", "2", "4", "!"]);
@@ -398,7 +518,10 @@ mod tests {
     #[test]
     fn splits_like_qwen() {
         assert_eq!(qwen_split("Hello world"), ["Hello", " world"]);
-        assert_eq!(qwen_split("I'm here, ok?"), ["I", "'m", " here", ",", " ok", "?"]);
+        assert_eq!(
+            qwen_split("I'm here, ok?"),
+            ["I", "'m", " here", ",", " ok", "?"]
+        );
         assert_eq!(qwen_split("a  b"), ["a", " ", " b"]);
         assert_eq!(qwen_split("x\nY"), ["x", "\n", "Y"]);
         assert_eq!(qwen_split("in 2024!"), ["in", " ", "2", "0", "2", "4", "!"]);

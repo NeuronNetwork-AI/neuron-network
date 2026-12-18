@@ -25,5 +25,8 @@ pub use reread::{reread_by_layer, Claim, Next, Reread, Text, Wrong};
 /// Runs the engine's work on `n` threads instead of one per core. Call it once, before the
 /// first engine starts.
 pub fn use_threads(n: usize) -> Result<(), String> {
-    rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| e.to_string())
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(n)
+        .build_global()
+        .map_err(|e| e.to_string())
 }

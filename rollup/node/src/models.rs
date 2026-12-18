@@ -46,7 +46,11 @@ pub struct ModelFile {
 
 impl ModelFile {
     pub fn of(record: &ModelRecord) -> ModelFile {
-        ModelFile { model: record.address(), sha256: record.sha256, length: record.length }
+        ModelFile {
+            model: record.address(),
+            sha256: record.sha256,
+            length: record.length,
+        }
     }
 }
 
@@ -58,8 +62,13 @@ pub fn path(data_dir: &Path, model: &Pubkey) -> PathBuf {
 /// The model `file` names (`models/<address>.nllm`), if the chain's state knows it as one
 /// announced or added after genesis.
 pub fn asked_for(rollup: &Rollup, file: &str) -> Option<Pubkey> {
-    let address = file.strip_prefix(MODELS_DIR)?.strip_prefix('/')?.strip_suffix(".nllm")?;
-    let model = Pubkey::from_str(address).ok().filter(|m| m.to_string() == address)?;
+    let address = file
+        .strip_prefix(MODELS_DIR)?
+        .strip_prefix('/')?
+        .strip_suffix(".nllm")?;
+    let model = Pubkey::from_str(address)
+        .ok()
+        .filter(|m| m.to_string() == address)?;
     ModelRecord::of(&rollup.get_account(&model)?).map(|_| model)
 }
 
@@ -104,13 +113,19 @@ pub fn prepare(data_dir: &Path, file: &ModelFile) -> Result<Prepared, NotReady> 
     };
     let len = std::fs::metadata(&path).map_err(unread)?.len();
     if len != file.length {
-        return Err(NotReady::NotThis(format!("the file here is {len} bytes, and the model's is {}", file.length)));
+        return Err(NotReady::NotThis(format!(
+            "the file here is {len} bytes, and the model's is {}",
+            file.length
+        )));
     }
     let blob = std::fs::read(&path).map_err(unread)?;
     // The hash first: a file that isn't the announced one is that, whatever else is wrong with it.
     let sha256: [u8; 32] = Sha256::digest(&blob).into();
     if sha256 != file.sha256 {
-        return Err(NotReady::NotThis(format!("the file here has sha256 {}", hex::encode(sha256))));
+        return Err(NotReady::NotThis(format!(
+            "the file here has sha256 {}",
+            hex::encode(sha256)
+        )));
     }
     Prepared::from_blob(&blob).map_err(NotReady::NotThis)
 }
@@ -119,7 +134,10 @@ pub fn prepare(data_dir: &Path, file: &ModelFile) -> Result<Prepared, NotReady> 
 /// that it is a model. A node running there finds it.
 pub fn place(data_dir: &Path, from: &Path) -> Result<(ModelFile, Inspected, PathBuf)> {
     if !crate::genesis::Genesis::path(data_dir).exists() {
-        bail!("{} isn't a chain's data dir: it has no genesis.json", data_dir.display());
+        bail!(
+            "{} isn't a chain's data dir: it has no genesis.json",
+            data_dir.display()
+        );
     }
     let (file, seen, blob) = read(from)?;
     let dest = path(data_dir, &file.model);
@@ -128,8 +146,10 @@ pub fn place(data_dir: &Path, from: &Path) -> Result<(ModelFile, Inspected, Path
     let tmp = dest.with_extension("nllm.part");
     {
         use std::io::Write;
-        let mut out = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
-        out.write_all(&blob).with_context(|| format!("writing {}", tmp.display()))?;
+        let mut out =
+            std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        out.write_all(&blob)
+            .with_context(|| format!("writing {}", tmp.display()))?;
         out.sync_all()?;
     }
     std::fs::rename(&tmp, &dest).with_context(|| format!("moving {} into place", tmp.display()))?;
@@ -141,7 +161,15 @@ pub fn place(data_dir: &Path, from: &Path) -> Result<(ModelFile, Inspected, Path
 pub fn read(from: &Path) -> Result<(ModelFile, Inspected, Vec<u8>)> {
     let blob = std::fs::read(from).with_context(|| format!("reading {}", from.display()))?;
     let seen = inspect(&blob).map_err(|e| anyhow::anyhow!("{}: {e}", from.display()))?;
-    Ok((ModelFile { model: model_address(&seen.sha256), sha256: seen.sha256, length: seen.length }, seen, blob))
+    Ok((
+        ModelFile {
+            model: model_address(&seen.sha256),
+            sha256: seen.sha256,
+            length: seen.length,
+        },
+        seen,
+        blob,
+    ))
 }
 
 // ----- the models on their way -----
@@ -203,15 +231,27 @@ pub struct Upcoming {
 impl Upcoming {
     /// The models announced in `rollup`'s state, and a thread that gets their files ready.
     pub fn start(data_dir: &Path, rollup: &Rollup) -> Result<Arc<Upcoming>> {
-        let upcoming = Arc::new(Upcoming { data_dir: data_dir.to_path_buf(), inner: Mutex::new(Inner { models: BTreeMap::new(), stop: false }), changed: Condvar::new() });
+        let upcoming = Arc::new(Upcoming {
+            data_dir: data_dir.to_path_buf(),
+            inner: Mutex::new(Inner {
+                models: BTreeMap::new(),
+                stop: false,
+            }),
+            changed: Condvar::new(),
+        });
         rollup.scan_accounts(|key, account| {
             if *account.owner() == lane::PROGRAM_ID {
                 upcoming.note(*key, ModelRecord::of(account));
             }
         });
-        crate::upload::tidy(data_dir, |model| upcoming.inner().models.get(model).map(|e| e.file.length));
+        crate::upload::tidy(data_dir, |model| {
+            upcoming.inner().models.get(model).map(|e| e.file.length)
+        });
         let runs = upcoming.clone();
-        std::thread::Builder::new().name("models".into()).spawn(move || runs.run()).context("starting the models thread")?;
+        std::thread::Builder::new()
+            .name("models".into())
+            .spawn(move || runs.run())
+            .context("starting the models thread")?;
         Ok(upcoming)
     }
 
@@ -226,7 +266,10 @@ impl Upcoming {
         let mut inner = self.inner();
         match record.filter(|r| !r.live && r.address() == key) {
             Some(r) => {
-                let same = inner.models.get(&key).is_some_and(|e| e.from_slot == r.from_slot && e.file == ModelFile::of(&r));
+                let same = inner
+                    .models
+                    .get(&key)
+                    .is_some_and(|e| e.from_slot == r.from_slot && e.file == ModelFile::of(&r));
                 if !same {
                     let file = ModelFile::of(&r);
                     let path = path(&self.data_dir, &key);
@@ -237,7 +280,15 @@ impl Upcoming {
                         hex::encode(r.sha256),
                         path.display()
                     );
-                    inner.models.insert(key, Entry { file, from_slot: r.from_slot, status: Status::Waiting(None), late: false });
+                    inner.models.insert(
+                        key,
+                        Entry {
+                            file,
+                            from_slot: r.from_slot,
+                            status: Status::Waiting(None),
+                            late: false,
+                        },
+                    );
                     self.changed.notify_all();
                 }
                 false
@@ -256,7 +307,10 @@ impl Upcoming {
     /// The files that became ready: the rollup holds them from here on.
     pub fn take_ready(&self) -> Vec<Prepared> {
         let mut inner = self.inner();
-        let ready = inner.models.values_mut().filter(|e| matches!(e.status, Status::Ready(_)));
+        let ready = inner
+            .models
+            .values_mut()
+            .filter(|e| matches!(e.status, Status::Ready(_)));
         ready
             .filter_map(|e| match std::mem::replace(&mut e.status, Status::Held) {
                 Status::Ready(p) => Some(*p),
@@ -291,9 +345,13 @@ impl Upcoming {
         let mut inner = self.inner();
         loop {
             match inner.models.get_mut(&file.model) {
-                Some(e) if matches!(e.status, Status::Preparing) => inner = self.changed.wait(inner).unwrap_or_else(|e| e.into_inner()),
+                Some(e) if matches!(e.status, Status::Preparing) => {
+                    inner = self.changed.wait(inner).unwrap_or_else(|e| e.into_inner())
+                }
                 Some(e) if matches!(e.status, Status::Ready(_)) => {
-                    let Status::Ready(p) = std::mem::replace(&mut e.status, Status::Held) else { unreachable!() };
+                    let Status::Ready(p) = std::mem::replace(&mut e.status, Status::Held) else {
+                        unreachable!()
+                    };
                     return Ok(*p);
                 }
                 _ => break,
@@ -305,7 +363,12 @@ impl Upcoming {
 
     /// A file was put in `model`'s place: look at it now, whatever was there before.
     pub fn arrived(&self, model: &Pubkey) {
-        if let Some(e) = self.inner().models.get_mut(model).filter(|e| matches!(e.status, Status::Waiting(_))) {
+        if let Some(e) = self
+            .inner()
+            .models
+            .get_mut(model)
+            .filter(|e| matches!(e.status, Status::Waiting(_)))
+        {
             e.status = Status::Waiting(None);
         }
         self.changed.notify_all();
@@ -313,7 +376,12 @@ impl Upcoming {
 
     /// The models whose files aren't here, with the slot each was announced for.
     pub fn missing(&self) -> Vec<(ModelFile, Slot)> {
-        self.inner().models.values().filter(|e| matches!(e.status, Status::Waiting(_))).map(|e| (e.file, e.from_slot)).collect()
+        self.inner()
+            .models
+            .values()
+            .filter(|e| matches!(e.status, Status::Waiting(_)))
+            .map(|e| (e.file, e.from_slot))
+            .collect()
     }
 
     pub fn list(&self) -> Vec<UpcomingModel> {
@@ -327,7 +395,16 @@ impl Upcoming {
             Status::Waiting(Some(miss)) => Some(miss.why.clone()),
             _ => None,
         };
-        inner.models.values().map(|e| UpcomingModel { file: e.file, from_slot: e.from_slot, status: status(&e.status), why: why(&e.status) }).collect()
+        inner
+            .models
+            .values()
+            .map(|e| UpcomingModel {
+                file: e.file,
+                from_slot: e.from_slot,
+                status: status(&e.status),
+                why: why(&e.status),
+            })
+            .collect()
     }
 
     /// Stop the thread (after the file it is preparing).
@@ -343,8 +420,13 @@ impl Upcoming {
                 return;
             }
             let next = inner.models.values_mut().find_map(|e| {
-                let Status::Waiting(miss) = &e.status else { return None };
-                let written = std::fs::metadata(path(&self.data_dir, &e.file.model)).ok()?.modified().ok()?;
+                let Status::Waiting(miss) = &e.status else {
+                    return None;
+                };
+                let written = std::fs::metadata(path(&self.data_dir, &e.file.model))
+                    .ok()?
+                    .modified()
+                    .ok()?;
                 let again = match miss.as_ref().map(|m| &m.again) {
                     None => true,
                     Some(Tried::Written(then)) => *then != written,
@@ -356,30 +438,52 @@ impl Upcoming {
                 })
             });
             let Some((file, written)) = next else {
-                inner = self.changed.wait_timeout(inner, LOOK_EVERY).unwrap_or_else(|e| e.into_inner()).0;
+                inner = self
+                    .changed
+                    .wait_timeout(inner, LOOK_EVERY)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
                 continue;
             };
             drop(inner);
             let started = Instant::now();
             // A panic here would leave whoever waits for the file waiting for good.
-            let prepared = std::panic::catch_unwind(|| prepare(&self.data_dir, &file)).unwrap_or_else(|_| Err(NotReady::NotThis("preparing it panicked".into())));
+            let prepared = std::panic::catch_unwind(|| prepare(&self.data_dir, &file))
+                .unwrap_or_else(|_| Err(NotReady::NotThis("preparing it panicked".into())));
             inner = self.inner();
             let status = match prepared {
                 Ok(p) => {
-                    info!("model {} is ready: {:.1} MB in {} accounts, prepared in {:.1?}", file.model, file.length as f64 / 1e6, p.accounts(), started.elapsed());
+                    info!(
+                        "model {} is ready: {:.1} MB in {} accounts, prepared in {:.1?}",
+                        file.model,
+                        file.length as f64 / 1e6,
+                        p.accounts(),
+                        started.elapsed()
+                    );
                     Status::Ready(Box::new(p))
                 }
                 Err(e) => {
-                    warn!("model {}: {e}. It stays announced until its file is at {}", file.model, path(&self.data_dir, &file.model).display());
+                    warn!(
+                        "model {}: {e}. It stays announced until its file is at {}",
+                        file.model,
+                        path(&self.data_dir, &file.model).display()
+                    );
                     let again = match e {
                         NotReady::NotThis(_) => Tried::Written(written),
                         NotReady::NotNow(_) => Tried::Until(Instant::now() + RETRY_AFTER),
                     };
-                    Status::Waiting(Some(Miss { why: e.to_string(), again }))
+                    Status::Waiting(Some(Miss {
+                        why: e.to_string(),
+                        again,
+                    }))
                 }
             };
             // It may have been taken back meanwhile.
-            if let Some(e) = inner.models.get_mut(&file.model).filter(|e| matches!(e.status, Status::Preparing)) {
+            if let Some(e) = inner
+                .models
+                .get_mut(&file.model)
+                .filter(|e| matches!(e.status, Status::Preparing))
+            {
                 e.status = status;
             }
             self.changed.notify_all();

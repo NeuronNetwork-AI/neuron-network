@@ -113,13 +113,21 @@ pub fn routes() -> Router<Arc<Node>> {
 }
 
 pub(crate) fn refuse(status: StatusCode, error: &str, message: impl Into<String>) -> Response {
-    (status, Json(json!({"error": error, "message": message.into()}))).into_response()
+    (
+        status,
+        Json(json!({"error": error, "message": message.into()})),
+    )
+        .into_response()
 }
 
 /// To whoever follows this node, once it has run a block to another result than the one recorded:
 /// nothing it holds from there on is the chain, and it is about to stop.
 fn disagreed() -> Response {
-    refuse(StatusCode::SERVICE_UNAVAILABLE, "disagreed", "This node ran a block to another result than the one it was given, and is stopping.")
+    refuse(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "disagreed",
+        "This node ran a block to another result than the one it was given, and is stopping.",
+    )
 }
 
 async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Response {
@@ -131,9 +139,20 @@ async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Re
     let snapshots = match snapshots {
         Ok(Ok(list)) => list
             .into_iter()
-            .filter_map(|(slot, path)| Some(SnapshotInfo { slot, bytes: std::fs::metadata(path).ok()?.len() }))
+            .filter_map(|(slot, path)| {
+                Some(SnapshotInfo {
+                    slot,
+                    bytes: std::fs::metadata(path).ok()?.len(),
+                })
+            })
             .collect(),
-        _ => return refuse(StatusCode::SERVICE_UNAVAILABLE, "busy", "The snapshots can't be listed right now."),
+        _ => {
+            return refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "busy",
+                "The snapshots can't be listed right now.",
+            )
+        }
     };
     let chain = node.chain();
     if node.disagreed() {
@@ -143,10 +162,20 @@ async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Re
     Json(Info {
         version: VERSION,
         software: software(),
-        genesis: GenesisInfo { blockhash: chain.genesis.genesis_blockhash.clone(), state_root: chain.genesis.genesis_state_root.clone() },
-        tip: TipInfo { slot: tip.slot, blockhash: tip.blockhash.to_string(), state_root: hex::encode(tip.state_root) },
+        genesis: GenesisInfo {
+            blockhash: chain.genesis.genesis_blockhash.clone(),
+            state_root: chain.genesis.genesis_state_root.clone(),
+        },
+        tip: TipInfo {
+            slot: tip.slot,
+            blockhash: tip.blockhash.to_string(),
+            state_root: hex::encode(tip.state_root),
+        },
         snapshots,
-        settlement: node.options.settlement.map(|s| SettlementInfo { chain_id: s.chain_id, every_blocks: s.every_blocks }),
+        settlement: node.options.settlement.map(|s| SettlementInfo {
+            chain_id: s.chain_id,
+            every_blocks: s.every_blocks,
+        }),
         follows: node.options.follows,
     })
     .into_response()
@@ -155,14 +184,27 @@ async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Re
 /// A file of the data dir, streamed.
 async fn send_file(path: PathBuf, content_type: &'static str) -> Response {
     let Ok(file) = tokio::fs::File::open(&path).await else {
-        return refuse(StatusCode::NOT_FOUND, "none", "This node doesn't have that file.");
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "This node doesn't have that file.",
+        );
     };
     let len = file.metadata().await.ok().map(|m| m.len());
-    let mut response = Response::new(Body::from_stream(ReaderStream::with_capacity(file, 64 * 1024)));
-    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let mut response = Response::new(Body::from_stream(ReaderStream::with_capacity(
+        file,
+        64 * 1024,
+    )));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     if let Some(len) = len {
-        response.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+        response
+            .headers_mut()
+            .insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     }
     response
 }
@@ -176,11 +218,24 @@ async fn genesis(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) ->
 
 /// The files a genesis names (programs and models), by the paths it gives them.
 pub fn genesis_files(genesis: &Genesis) -> impl Iterator<Item = (&str, &str)> {
-    let programs = genesis.programs.iter().map(|p| (p.file.as_str(), p.sha256.as_str()));
-    programs.chain(genesis.models.iter().map(|m| (m.file.as_str(), m.sha256.as_str())))
+    let programs = genesis
+        .programs
+        .iter()
+        .map(|p| (p.file.as_str(), p.sha256.as_str()));
+    programs.chain(
+        genesis
+            .models
+            .iter()
+            .map(|m| (m.file.as_str(), m.sha256.as_str())),
+    )
 }
 
-async fn file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPath(path): UrlPath<String>) -> Response {
+async fn file(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    UrlPath(path): UrlPath<String>,
+) -> Response {
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
@@ -188,20 +243,38 @@ async fn file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPa
     // never a path taken from the URL.
     let named = {
         let chain = node.chain();
-        let genesis = genesis_files(&chain.genesis).find(|(file, _)| *file == path).map(|(file, _)| node.data_dir().join(file));
-        genesis.or_else(|| models::asked_for(&chain.rollup, &path).map(|model| models::path(node.data_dir(), &model)))
+        let genesis = genesis_files(&chain.genesis)
+            .find(|(file, _)| *file == path)
+            .map(|(file, _)| node.data_dir().join(file));
+        genesis.or_else(|| {
+            models::asked_for(&chain.rollup, &path)
+                .map(|model| models::path(node.data_dir(), &model))
+        })
     };
     match named {
         Some(path) => send_file(path, "application/octet-stream").await,
-        None => refuse(StatusCode::NOT_FOUND, "none", "This chain names no such file."),
+        None => refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "This chain names no such file.",
+        ),
     }
 }
 
-async fn snapshot_file(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, UrlPath(slot): UrlPath<Slot>) -> Response {
+async fn snapshot_file(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    UrlPath(slot): UrlPath<Slot>,
+) -> Response {
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
-    send_file(snapshot::path(node.data_dir(), slot), "application/octet-stream").await
+    send_file(
+        snapshot::path(node.data_dir(), slot),
+        "application/octet-stream",
+    )
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -222,7 +295,9 @@ pub struct Batch {
 #[derive(Debug, PartialEq, Eq)]
 pub enum BatchError {
     /// The block after the one asked for is gone; `from` is the oldest that can be given.
-    Pruned { from: Slot },
+    Pruned {
+        from: Slot,
+    },
     Busy,
     /// This node ran a block its own way (`Node::disagreed`): what it has isn't the chain.
     Disagreed,
@@ -248,10 +323,22 @@ fn record_of(header: &Header, txs: &[Arc<IndexedTx>], lane: Option<&LaneWork>) -
         parent_blockhash: header.parent_blockhash.to_string(),
         blockhash: header.blockhash.to_string(),
         state_root: hex::encode(header.state_root),
-        transactions: txs.iter().map(|t| TxRecord::new(&t.tx, &t.outcome)).collect(),
-        added: lane.iter().flat_map(|w| w.added.iter().map(|m| m.to_string())).collect(),
-        expired: lane.iter().flat_map(|w| w.expired.iter().map(ExpiredRecord::new)).collect(),
-        answers: lane.iter().flat_map(|w| w.answers.iter().map(AnswerRecord::new)).collect(),
+        transactions: txs
+            .iter()
+            .map(|t| TxRecord::new(&t.tx, &t.outcome))
+            .collect(),
+        added: lane
+            .iter()
+            .flat_map(|w| w.added.iter().map(|m| m.to_string()))
+            .collect(),
+        expired: lane
+            .iter()
+            .flat_map(|w| w.expired.iter().map(ExpiredRecord::new))
+            .collect(),
+        answers: lane
+            .iter()
+            .flat_map(|w| w.answers.iter().map(AnswerRecord::new))
+            .collect(),
     }
 }
 
@@ -278,7 +365,13 @@ pub fn batch(node: &Node, after: Slot, limit: usize) -> Result<Batch, BatchError
         }
         (after + 1 >= chain.first_available_slot().max(1)).then(|| {
             (after + 1..=out.tip.min(after.saturating_add(limit as u64)))
-                .map_while(|slot| Some((chain.header(slot)?.clone(), chain.block_transactions(slot), chain.block_lane(slot))))
+                .map_while(|slot| {
+                    Some((
+                        chain.header(slot)?.clone(),
+                        chain.block_transactions(slot),
+                        chain.block_lane(slot),
+                    ))
+                })
                 .collect::<Vec<_>>()
         })
     };
@@ -300,11 +393,15 @@ pub fn batch(node: &Node, after: Slot, limit: usize) -> Result<Batch, BatchError
         Ok(())
     });
     match (scanned, first) {
-        (Err(e), _) if e.downcast_ref::<Enough>().is_none() => Err(BatchError::Failed(format!("{e:#}"))),
+        (Err(e), _) if e.downcast_ref::<Enough>().is_none() => {
+            Err(BatchError::Failed(format!("{e:#}")))
+        }
         (_, Some(first)) if first != after + 1 => Err(BatchError::Pruned { from: first }),
         // Nothing on disk after `after`, though the tip is past it: the blocks were pruned
         // from memory and the log both (a short history and no archives).
-        (_, None) => Err(BatchError::Pruned { from: node.chain().first_available_slot().max(1) }),
+        (_, None) => Err(BatchError::Pruned {
+            from: node.chain().first_available_slot().max(1),
+        }),
         _ => Ok(out),
     }
 }
@@ -313,15 +410,31 @@ fn accepts_gzip(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|e| e.trim().split(';').next().is_some_and(|e| e.trim().eq_ignore_ascii_case("gzip"))))
+        .is_some_and(|v| {
+            v.split(',').any(|e| {
+                e.trim()
+                    .split(';')
+                    .next()
+                    .is_some_and(|e| e.trim().eq_ignore_ascii_case("gzip"))
+            })
+        })
 }
 
-async fn blocks(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, query: Result<Query<BlocksQuery>, axum::extract::rejection::QueryRejection>) -> Response {
+async fn blocks(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    query: Result<Query<BlocksQuery>, axum::extract::rejection::QueryRejection>,
+) -> Response {
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
     let Ok(Query(query)) = query else {
-        return refuse(StatusCode::BAD_REQUEST, "query", "Ask with ?after=<slot>, and optionally &limit=<blocks> and &wait=<milliseconds>.");
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "query",
+            "Ask with ?after=<slot>, and optionally &limit=<blocks> and &wait=<milliseconds>.",
+        );
     };
     // At the tip already: hold the request until the next block, if asked to.
     let wait = Duration::from_millis(query.wait.unwrap_or(0).min(MAX_WAIT_MS));
@@ -336,8 +449,15 @@ async fn blocks(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, que
         if !gzip || batch.lines.len() < 1024 {
             return Ok((batch.tip, batch.lines, false));
         }
-        let mut encoder = GzEncoder::new(Vec::with_capacity(batch.lines.len() / 4), Compression::fast());
-        encoder.write_all(&batch.lines).and_then(|_| encoder.finish()).map(|zipped| (batch.tip, zipped, true)).map_err(|e| BatchError::Failed(e.to_string()))
+        let mut encoder = GzEncoder::new(
+            Vec::with_capacity(batch.lines.len() / 4),
+            Compression::fast(),
+        );
+        encoder
+            .write_all(&batch.lines)
+            .and_then(|_| encoder.finish())
+            .map(|zipped| (batch.tip, zipped, true))
+            .map_err(|e| BatchError::Failed(e.to_string()))
     })
     .await;
     match gathered {

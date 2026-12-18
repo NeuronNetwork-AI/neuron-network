@@ -1,7 +1,10 @@
 use anchor_lang::prelude::*;
 use neuron_settlement::{RollupState, ROLLUP_SEED};
 
-use crate::{constants::BRIDGE_SEED, error::BridgeError, events::BridgeInitialized, program::NeuronBridge, state::Bridge};
+use crate::{
+    constants::BRIDGE_SEED, error::BridgeError, events::BridgeInitialized, program::NeuronBridge,
+    state::Bridge,
+};
 
 /// Only the program's upgrade authority may create a bridge, and only for a rollup
 /// whose settlement state already exists: the bridge pins that RollupState, and

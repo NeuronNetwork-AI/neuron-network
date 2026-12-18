@@ -16,9 +16,30 @@ fn main() {
     let mut bufs: Vec<Vec<u8>> = (0..sessions)
         .map(|i| {
             let mut buf = vec![0u8; SessionLayout::new(&c, max_seq).unwrap().len];
-            let prompt: Vec<u32> = std::iter::once(c.bos).chain((1..16).map(|j| ((j * 7919 + i * 104729) % c.vocab) as u32)).filter(|&t| t == c.bos || !c.ends(t)).collect();
-            let shape = SessionShape { max_seq, part_layers: 0, max_new: new, repeat_q16: 0, repeat_window: 0 };
-            Session::init_with(c, &mut buf, shape, &prompt, Sampling { temp_q16: 1 << 16, min_p_q16: 0, seed: 1 + i as u64 }, &[0; 32]).unwrap();
+            let prompt: Vec<u32> = std::iter::once(c.bos)
+                .chain((1..16).map(|j| ((j * 7919 + i * 104729) % c.vocab) as u32))
+                .filter(|&t| t == c.bos || !c.ends(t))
+                .collect();
+            let shape = SessionShape {
+                max_seq,
+                part_layers: 0,
+                max_new: new,
+                repeat_q16: 0,
+                repeat_window: 0,
+            };
+            Session::init_with(
+                c,
+                &mut buf,
+                shape,
+                &prompt,
+                Sampling {
+                    temp_q16: 1 << 16,
+                    min_p_q16: 0,
+                    seed: 1 + i as u64,
+                },
+                &[0; 32],
+            )
+            .unwrap();
             buf
         })
         .collect();
@@ -26,5 +47,10 @@ fn main() {
     let t = Instant::now();
     let stats = engine.run(&mut slices).unwrap();
     let s = t.elapsed().as_secs_f64();
-    println!("{} tokens written in {s:.2} s: {:.1} tokens/s ({:?})", stats.written, stats.written as f64 / s, stats);
+    println!(
+        "{} tokens written in {s:.2} s: {:.1} tokens/s ({:?})",
+        stats.written,
+        stats.written as f64 / s,
+        stats
+    );
 }

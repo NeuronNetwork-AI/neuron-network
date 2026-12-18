@@ -60,13 +60,20 @@ pub mod neuron_bridge {
         deposit::handler(ctx, amount, recipient)
     }
 
-    pub fn finalize_withdrawal(ctx: Context<FinalizeWithdrawal>, args: WithdrawalProof) -> Result<()> {
+    pub fn finalize_withdrawal(
+        ctx: Context<FinalizeWithdrawal>,
+        args: WithdrawalProof,
+    ) -> Result<()> {
         finalize_withdrawal::handler(ctx, args)
     }
 
     // ---------------- rollup side ----------------
 
-    pub fn rollup_initialize(ctx: Context<RollupInitialize>, chain_id: u64, relayer: Pubkey) -> Result<()> {
+    pub fn rollup_initialize(
+        ctx: Context<RollupInitialize>,
+        chain_id: u64,
+        relayer: Pubkey,
+    ) -> Result<()> {
         rollup::initialize_handler(ctx, chain_id, relayer)
     }
 
@@ -78,7 +85,12 @@ pub mod neuron_bridge {
         rollup::relay_deposit_handler(ctx, deposit)
     }
 
-    pub fn rollup_withdraw(ctx: Context<RollupWithdraw>, mint: Pubkey, amount: u64, recipient: Pubkey) -> Result<()> {
+    pub fn rollup_withdraw(
+        ctx: Context<RollupWithdraw>,
+        mint: Pubkey,
+        amount: u64,
+        recipient: Pubkey,
+    ) -> Result<()> {
         rollup::withdraw_handler(ctx, mint, amount, recipient)
     }
 }

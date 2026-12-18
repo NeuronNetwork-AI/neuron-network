@@ -50,13 +50,20 @@ impl Tokenizer {
         }
         let mut sorted: Vec<(Vec<u8>, u32)> = pieces.iter().cloned().zip(0u32..).collect();
         sorted.sort();
-        Ok(Tokenizer { pieces, scores, sorted })
+        Ok(Tokenizer {
+            pieces,
+            scores,
+            sorted,
+        })
     }
 
     fn lookup(&self, s: &[u8]) -> Option<u32> {
         // run.c uses bsearch over strcmp order; with duplicates it may return any match.
         // llama2.c vocabularies have unique pieces, so this is the same.
-        self.sorted.binary_search_by(|(p, _)| p.as_slice().cmp(s)).ok().map(|i| self.sorted[i].1)
+        self.sorted
+            .binary_search_by(|(p, _)| p.as_slice().cmp(s))
+            .ok()
+            .map(|i| self.sorted[i].1)
     }
 
     /// Like run.c `encode(text, bos=1, eos=0)`.

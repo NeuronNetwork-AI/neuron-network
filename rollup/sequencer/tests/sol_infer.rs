@@ -31,11 +31,21 @@ fn env() -> Env {
     let program = Pubkey::new_from_array([42; 32]);
     rollup.airdrop(&payer.pubkey(), 100 * SOL);
     rollup.deploy_program(program, &read_program("rollup/target/deploy/infer_demo.so"));
-    Env { rollup, payer, program }
+    Env {
+        rollup,
+        payer,
+        program,
+    }
 }
 
 /// One transaction: create an output account, then run the matmul into it.
-fn matmul(e: &mut Env, mode: u8, (m, k, n): (usize, usize, usize), a: &[i8], b: &[i8]) -> (Block, Vec<i32>) {
+fn matmul(
+    e: &mut Env,
+    mode: u8,
+    (m, k, n): (usize, usize, usize),
+    a: &[i8],
+    b: &[i8],
+) -> (Block, Vec<i32>) {
     let out = Keypair::new();
     let space = m * n * 4;
     let mut data = vec![mode];
@@ -47,15 +57,30 @@ fn matmul(e: &mut Env, mode: u8, (m, k, n): (usize, usize, usize), a: &[i8], b: 
 
     let ixs = [
         ComputeBudgetInstruction::set_compute_unit_limit(1_400_000),
-        create_account(&e.payer.pubkey(), &out.pubkey(), Rent::default().minimum_balance(space), space as u64, &e.program),
-        Instruction::new_with_bytes(e.program, &data, vec![AccountMeta::new(out.pubkey(), false)]),
+        create_account(
+            &e.payer.pubkey(),
+            &out.pubkey(),
+            Rent::default().minimum_balance(space),
+            space as u64,
+            &e.program,
+        ),
+        Instruction::new_with_bytes(
+            e.program,
+            &data,
+            vec![AccountMeta::new(out.pubkey(), false)],
+        ),
     ];
     let t = tx(&e.rollup, &e.payer, &ixs, &[&out]);
     let block = e.rollup.produce_block(vec![t]);
     let result = e
         .rollup
         .get_account(&out.pubkey())
-        .map(|acc| acc.data().chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        .map(|acc| {
+            acc.data()
+                .chunks(4)
+                .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        })
         .unwrap_or_default();
     (block, result)
 }
@@ -69,7 +94,10 @@ fn syscall_result_matches_the_reference() {
     let (block, out) = matmul(&mut e, SYSCALL, (m, k, n), &a, &b);
     assert_ok(&block, 0);
     assert_eq!(out, infer::matmul_i8(&a, &b, m, k, n));
-    assert!(block.transactions[0].logs.iter().any(|l| l.contains("via sol_infer")));
+    assert!(block.transactions[0]
+        .logs
+        .iter()
+        .any(|l| l.contains("via sol_infer")));
 }
 
 #[test]
@@ -83,7 +111,10 @@ fn syscall_vs_bytecode_cost() {
     let (sc_block, sc_out) = matmul(&mut e, SYSCALL, dims, &a, &b);
     assert_ok(&bc_block, 0);
     assert_ok(&sc_block, 0);
-    assert_eq!(bc_out, sc_out, "bytecode and syscall must produce identical bytes");
+    assert_eq!(
+        bc_out, sc_out,
+        "bytecode and syscall must produce identical bytes"
+    );
     assert_eq!(sc_out, infer::matmul_i8(&a, &b, m, k, n));
 
     let bc = bc_block.transactions[0].compute_units;
@@ -95,7 +126,10 @@ fn syscall_vs_bytecode_cost() {
         bc as f64 / macs as f64,
         bc as f64 / sc as f64
     );
-    assert!(sc * 5 < bc, "syscall ({sc} CU) should be far cheaper than bytecode ({bc} CU)");
+    assert!(
+        sc * 5 < bc,
+        "syscall ({sc} CU) should be far cheaper than bytecode ({bc} CU)"
+    );
 }
 
 #[test]
@@ -111,7 +145,10 @@ fn a_matmul_too_big_for_solana_fits_in_one_syscall() {
 
     // The same work in bytecode blows through Solana's 1.4M CU transaction limit.
     let (bc_block, _) = matmul(&mut e, BYTECODE, dims, &a, &b);
-    assert!(bc_block.transactions[0].status.is_err(), "bytecode should exceed the compute limit");
+    assert!(
+        bc_block.transactions[0].status.is_err(),
+        "bytecode should exceed the compute limit"
+    );
     eprintln!(
         "\n{m}x{k}x{n} ({} multiply-adds): sol_infer {sc} CU; bytecode exceeds the 1.4M CU limit\n",
         m * k * n
@@ -123,7 +160,10 @@ fn invalid_dimensions_fail_the_transaction() {
     let mut e = env();
     let (block, _) = matmul(&mut e, SYSCALL, (0, 4, 4), &[], &int8s(7, 16));
     assert!(block.transactions[0].status.is_err());
-    assert!(block.transactions[0].fee > 0, "a failed transaction still pays its fee");
+    assert!(
+        block.transactions[0].fee > 0,
+        "a failed transaction still pays its fee"
+    );
 }
 
 #[test]
@@ -148,8 +188,18 @@ fn matmul_fixed(e: &mut Env, (m, k, n): (usize, usize, usize), a: &[i8], b: &[i8
     data.extend(a.iter().map(|&x| x as u8));
     data.extend(b.iter().map(|&x| x as u8));
     let ixs = [
-        create_account(&e.payer.pubkey(), &out.pubkey(), Rent::default().minimum_balance(space), space as u64, &e.program),
-        Instruction::new_with_bytes(e.program, &data, vec![AccountMeta::new(out.pubkey(), false)]),
+        create_account(
+            &e.payer.pubkey(),
+            &out.pubkey(),
+            Rent::default().minimum_balance(space),
+            space as u64,
+            &e.program,
+        ),
+        Instruction::new_with_bytes(
+            e.program,
+            &data,
+            vec![AccountMeta::new(out.pubkey(), false)],
+        ),
     ];
     let t = tx(&e.rollup, &e.payer, &ixs, &[&out]);
     let block = e.rollup.produce_block(vec![t]);

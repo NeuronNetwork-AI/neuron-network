@@ -14,10 +14,22 @@ fn main() {
     let info = adapter.get_info();
     let f = adapter.features();
     let l = adapter.limits();
-    println!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
+    println!(
+        "adapter: {} ({:?}, {:?})",
+        info.name, info.backend, info.device_type
+    );
     println!("SHADER_INT64: {}", f.contains(wgpu::Features::SHADER_INT64));
-    println!("max_buffer_size: {} MiB, max_storage_buffer_binding_size: {} MiB", l.max_buffer_size >> 20, l.max_storage_buffer_binding_size >> 20);
-    println!("max_compute_workgroup_size_x: {}, invocations: {}, shared memory: {} KiB", l.max_compute_workgroup_size_x, l.max_compute_invocations_per_workgroup, l.max_compute_workgroup_storage_size >> 10);
+    println!(
+        "max_buffer_size: {} MiB, max_storage_buffer_binding_size: {} MiB",
+        l.max_buffer_size >> 20,
+        l.max_storage_buffer_binding_size >> 20
+    );
+    println!(
+        "max_compute_workgroup_size_x: {}, invocations: {}, shared memory: {} KiB",
+        l.max_compute_workgroup_size_x,
+        l.max_compute_invocations_per_workgroup,
+        l.max_compute_workgroup_storage_size >> 10
+    );
     let langs = instance.wgsl_language_features();
     println!("WGSL language features: {:?}", langs);
     if !f.contains(wgpu::Features::SHADER_INT64) {
@@ -48,7 +60,10 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 "#;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(src.into()) });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(src.into()),
+    });
     for m in pollster::block_on(module.get_compilation_info()).messages {
         println!("shader: {:?} {}", m.message_type, m.message);
     }
@@ -74,15 +89,45 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
             [(p >> 16) as i32, (d & 0x7fff_ffff) as i32]
         })
         .collect();
-    let ab = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: as_bytes(&a), usage: wgpu::BufferUsages::STORAGE });
+    let ab = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: as_bytes(&a),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
     let size = (want.len() * 4) as u64;
-    let ob = device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
-    let rb = device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+    let ob = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let rb = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipe.get_bind_group_layout(0),
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: ab.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: ob.as_entire_binding() }],
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: ab.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: ob.as_entire_binding(),
+            },
+        ],
     });
     let mut enc = device.create_command_encoder(&Default::default());
     {
@@ -95,9 +140,19 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
     queue.submit([enc.finish()]);
     rb.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let got: Vec<i32> = rb.slice(..).get_mapped_range().unwrap().chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+    let got: Vec<i32> = rb
+        .slice(..)
+        .get_mapped_range()
+        .unwrap()
+        .chunks(4)
+        .map(|c| i32::from_le_bytes(c.try_into().unwrap()))
+        .collect();
     let bad = got.iter().zip(&want).filter(|(g, w)| g != w).count();
-    println!("64-bit integer shader: {} of {} values differ from the processor", bad, want.len());
+    println!(
+        "64-bit integer shader: {} of {} values differ from the processor",
+        bad,
+        want.len()
+    );
 }
 
 fn as_bytes(v: &[i32]) -> &[u8] {

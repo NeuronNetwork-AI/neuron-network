@@ -163,24 +163,40 @@ impl Snapshot {
         let state_root = r.array32()?;
         let parent_blockhash = r.hash()?;
         let transactions_root = r.array32()?;
-        let lane_root = if version >= VERSION_LANE { r.array32()? } else { [0; 32] };
+        let lane_root = if version >= VERSION_LANE {
+            r.array32()?
+        } else {
+            [0; 32]
+        };
         let transaction_count = r.u64()?;
         let mut models = Vec::new();
         if version >= VERSION_MODELS {
             for _ in 0..r.u32()? {
-                models.push(ModelFile { model: Pubkey::new_from_array(r.array32()?), sha256: r.array32()?, length: r.u64()? });
+                models.push(ModelFile {
+                    model: Pubkey::new_from_array(r.array32()?),
+                    sha256: r.array32()?,
+                    length: r.u64()?,
+                });
             }
         }
-        let recent_blockhashes = (0..r.u32()?).map(|_| r.hash()).collect::<Result<Vec<_>>>()?;
+        let recent_blockhashes = (0..r.u32()?)
+            .map(|_| r.hash())
+            .collect::<Result<Vec<_>>>()?;
         let mut seen_signatures = Vec::new();
         for _ in 0..r.u32()? {
             let h = r.hash()?;
             let sigs = (0..r.u32()?)
-                .map(|_| Ok(Signature::from(<[u8; 64]>::try_from(r.take(64)?).expect("64 bytes"))))
+                .map(|_| {
+                    Ok(Signature::from(
+                        <[u8; 64]>::try_from(r.take(64)?).expect("64 bytes"),
+                    ))
+                })
                 .collect::<Result<Vec<_>>>()?;
             seen_signatures.push((h, sigs));
         }
-        let deleted = (0..r.u32()?).map(|_| Ok(Pubkey::new_from_array(r.array32()?))).collect::<Result<Vec<_>>>()?;
+        let deleted = (0..r.u32()?)
+            .map(|_| Ok(Pubkey::new_from_array(r.array32()?)))
+            .collect::<Result<Vec<_>>>()?;
         let mut changed = Vec::new();
         for _ in 0..r.u32()? {
             let key = Pubkey::new_from_array(r.array32()?);
@@ -200,9 +216,32 @@ impl Snapshot {
         if r.at != body.len() {
             bail!("{} unread bytes at the end", body.len() - r.at);
         }
-        let meta = RollupMeta { slot, unix_timestamp, blockhash, state_root, recent_blockhashes, seen_signatures };
-        let tip = Header { slot, unix_timestamp, parent_blockhash, blockhash, state_root, transactions_root, lane_root };
-        Ok(Snapshot { genesis_blockhash, meta, tip, transaction_count, models, changed, deleted })
+        let meta = RollupMeta {
+            slot,
+            unix_timestamp,
+            blockhash,
+            state_root,
+            recent_blockhashes,
+            seen_signatures,
+        };
+        let tip = Header {
+            slot,
+            unix_timestamp,
+            parent_blockhash,
+            blockhash,
+            state_root,
+            transactions_root,
+            lane_root,
+        };
+        Ok(Snapshot {
+            genesis_blockhash,
+            meta,
+            tip,
+            transaction_count,
+            models,
+            changed,
+            deleted,
+        })
     }
 
     /// Write it to the data dir (atomically) and return its path.
@@ -212,9 +251,11 @@ impl Snapshot {
         let path = dir.join(file_name(self.slot()));
         let tmp = path.with_extension("bin.tmp");
         {
-            let mut f = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+            let mut f = std::fs::File::create(&tmp)
+                .with_context(|| format!("creating {}", tmp.display()))?;
             f.write_all(&self.encode())?;
-            f.sync_all().with_context(|| format!("syncing {}", tmp.display()))?;
+            f.sync_all()
+                .with_context(|| format!("syncing {}", tmp.display()))?;
         }
         std::fs::rename(&tmp, &path)?;
         sync_dir(&dir)?;
@@ -235,16 +276,22 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.at.checked_add(n).filter(|&e| e <= self.b.len());
-        let Some(end) = end else { bail!("truncated at byte {}", self.at) };
+        let Some(end) = end else {
+            bail!("truncated at byte {}", self.at)
+        };
         let s = &self.b[self.at..end];
         self.at = end;
         Ok(s)
     }
     fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4 bytes")))
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("4 bytes"),
+        ))
     }
     fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes")))
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("8 bytes"),
+        ))
     }
     fn array32(&mut self) -> Result<[u8; 32]> {
         Ok(self.take(32)?.try_into().expect("32 bytes"))
@@ -279,10 +326,12 @@ pub fn list(data_dir: &Path) -> Result<Vec<(Slot, PathBuf)>> {
     let mut out = Vec::new();
     for entry in entries {
         let path = entry?.path();
-        let slot = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| n.strip_prefix("snapshot-")?.strip_suffix(".bin")?.parse::<Slot>().ok());
+        let slot = path.file_name().and_then(|n| n.to_str()).and_then(|n| {
+            n.strip_prefix("snapshot-")?
+                .strip_suffix(".bin")?
+                .parse::<Slot>()
+                .ok()
+        });
         if let Some(slot) = slot {
             out.push((slot, path));
         }
@@ -301,7 +350,11 @@ pub fn incoming(data_dir: &Path) -> PathBuf {
 pub fn tidy(data_dir: &Path) -> Result<()> {
     if let Ok(entries) = std::fs::read_dir(snapshot_dir(data_dir)) {
         for entry in entries.flatten() {
-            if entry.path().extension().is_some_and(|e| e == "tmp" || e == "part") {
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|e| e == "tmp" || e == "part")
+            {
                 std::fs::remove_file(entry.path())?;
             }
         }

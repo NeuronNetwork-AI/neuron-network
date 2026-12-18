@@ -31,7 +31,11 @@ const CHAIN_ID: u64 = 7;
 fn ix(name: &str, args: &[u8], accounts: Vec<AccountMeta>) -> Instruction {
     let mut data = Sha256::digest(format!("global:{name}").as_bytes())[..8].to_vec();
     data.extend_from_slice(args);
-    Instruction { program_id: BRIDGE, accounts, data }
+    Instruction {
+        program_id: BRIDGE,
+        accounts,
+        data,
+    }
 }
 
 fn pda(seeds: &[&[u8]]) -> (Pubkey, u8) {
@@ -51,11 +55,23 @@ fn ata(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
 }
 
 fn token_amount(r: &Rollup, account: &Pubkey) -> u64 {
-    u64::from_le_bytes(r.get_account(account).expect("token account").data()[64..72].try_into().unwrap())
+    u64::from_le_bytes(
+        r.get_account(account).expect("token account").data()[64..72]
+            .try_into()
+            .unwrap(),
+    )
 }
 
 /// Mirrors `next_deposit_chain` in programs/neuron_bridge.
-fn next_chain(prev: &[u8; 32], index: u64, depositor: &Pubkey, recipient: &Pubkey, mint: &Pubkey, amount: u64, decimals: u8) -> [u8; 32] {
+fn next_chain(
+    prev: &[u8; 32],
+    index: u64,
+    depositor: &Pubkey,
+    recipient: &Pubkey,
+    mint: &Pubkey,
+    amount: u64,
+    decimals: u8,
+) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(b"neuron-bridge-deposit-v1");
     h.update(prev);
@@ -109,7 +125,8 @@ fn assert_custom_error(block: &Block, i: usize, code: u32) {
     let logs = t.logs.join("\n");
     assert!(t.status.is_err(), "tx {i} should fail with {code}");
     assert!(
-        logs.contains(&format!("Error Number: {code}")) || format!("{:?}", t.status).contains(&format!("Custom({code})")),
+        logs.contains(&format!("Error Number: {code}"))
+            || format!("{:?}", t.status).contains(&format!("Custom({code})")),
         "tx {i}: expected error {code}, got {:?}\n{logs}",
         t.status
     );
@@ -169,7 +186,18 @@ fn rollup_side_relays_in_order_and_withdrawals_prove_against_the_state_root() {
         decimals: 6,
         chain: [0; 32],
     };
-    let d0 = Deposit { chain: next_chain(&[0; 32], 0, &d0.depositor, &d0.recipient, &d0.mint, d0.amount, 6), ..d0 };
+    let d0 = Deposit {
+        chain: next_chain(
+            &[0; 32],
+            0,
+            &d0.depositor,
+            &d0.recipient,
+            &d0.mint,
+            d0.amount,
+            6,
+        ),
+        ..d0
+    };
     let block = r.produce_block(vec![
         tx(&r, &intruder, &[relay(&intruder.pubkey(), &d0)], &[]),
         tx(&r, &relayer, &[relay(&relayer.pubkey(), &d0)], &[]),
@@ -180,25 +208,64 @@ fn rollup_side_relays_in_order_and_withdrawals_prove_against_the_state_root() {
     let alice_token = ata(&alice.pubkey(), &wrapped);
     assert_eq!(token_amount(&r, &alice_token), 25_000_000);
     let mint_account = r.get_account(&wrapped).unwrap();
-    assert_eq!(mint_account.data()[44], 6, "wrapped mint has the Solana mint's decimals");
+    assert_eq!(
+        mint_account.data()[44],
+        6,
+        "wrapped mint has the Solana mint's decimals"
+    );
 
     // 3. Replays, gaps and a chain value that doesn't match are refused.
-    let d1 = Deposit { index: 1, amount: 5_000_000, ..d0 };
-    let wrong_chain = Deposit { chain: [9; 32], ..Deposit { ..d1 } };
+    let d1 = Deposit {
+        index: 1,
+        amount: 5_000_000,
+        ..d0
+    };
+    let wrong_chain = Deposit {
+        chain: [9; 32],
+        ..Deposit { ..d1 }
+    };
     let block = r.produce_block(vec![
         tx(&r, &relayer, &[relay(&relayer.pubkey(), &d0)], &[]),
-        tx(&r, &relayer, &[relay(&relayer.pubkey(), &Deposit { index: 2, ..Deposit { ..d1 } })], &[]),
+        tx(
+            &r,
+            &relayer,
+            &[relay(
+                &relayer.pubkey(),
+                &Deposit {
+                    index: 2,
+                    ..Deposit { ..d1 }
+                },
+            )],
+            &[],
+        ),
         tx(&r, &relayer, &[relay(&relayer.pubkey(), &wrong_chain)], &[]),
     ]);
     assert_custom_error(&block, 0, 6010); // DepositOutOfOrder (index 0 again)
     assert_custom_error(&block, 1, 6010); // index 2 before 1
     assert_custom_error(&block, 2, 6011); // DepositChainMismatch
-    let c1 = next_chain(&d0.chain, 1, &d1.depositor, &d1.recipient, &d1.mint, d1.amount, 6);
-    let block = r.produce_block(vec![tx(&r, &relayer, &[relay(&relayer.pubkey(), &Deposit { chain: c1, ..d1 })], &[])]);
+    let c1 = next_chain(
+        &d0.chain,
+        1,
+        &d1.depositor,
+        &d1.recipient,
+        &d1.mint,
+        d1.amount,
+        6,
+    );
+    let block = r.produce_block(vec![tx(
+        &r,
+        &relayer,
+        &[relay(&relayer.pubkey(), &Deposit { chain: c1, ..d1 })],
+        &[],
+    )]);
     assert_ok(&block, 0);
     assert_eq!(token_amount(&r, &alice_token), 30_000_000);
     let rb = r.get_account(&rollup_bridge()).unwrap();
-    assert_eq!(u64::from_le_bytes(rb.data()[80..88].try_into().unwrap()), 2, "next_deposit");
+    assert_eq!(
+        u64::from_le_bytes(rb.data()[80..88].try_into().unwrap()),
+        2,
+        "next_deposit"
+    );
     assert_eq!(&rb.data()[88..120], &c1, "deposit chain matches Solana's");
 
     // 4. Withdraw 12 USDC to a Solana address: burned here, recorded forever.
@@ -223,7 +290,11 @@ fn rollup_side_relays_in_order_and_withdrawals_prove_against_the_state_root() {
     assert_ok(&block, 0);
     let withdraw_slot = block.slot;
     assert_eq!(token_amount(&r, &alice_token), 18_000_000);
-    let supply = u64::from_le_bytes(r.get_account(&wrapped).unwrap().data()[36..44].try_into().unwrap());
+    let supply = u64::from_le_bytes(
+        r.get_account(&wrapped).unwrap().data()[36..44]
+            .try_into()
+            .unwrap(),
+    );
     assert_eq!(supply, 18_000_000, "burned, not moved");
 
     // 5. The record, rebuilt from its fields the way Solana does, is a leaf of the
@@ -238,7 +309,11 @@ fn rollup_side_relays_in_order_and_withdrawals_prove_against_the_state_root() {
     expected.extend_from_slice(&12_000_000u64.to_le_bytes());
     expected.extend_from_slice(&withdraw_slot.to_le_bytes());
     expected.push(bump);
-    assert_eq!(account.data(), expected.as_slice(), "the withdrawal record's bytes");
+    assert_eq!(
+        account.data(),
+        expected.as_slice(),
+        "the withdrawal record's bytes"
+    );
 
     let mut leaf = Sha256::new();
     leaf.update(b"neuron-account-v1");
@@ -256,7 +331,13 @@ fn rollup_side_relays_in_order_and_withdrawals_prove_against_the_state_root() {
     let hashes: Vec<[u8; 32]> = leaves.iter().map(|(_, l)| *l).collect();
     let proof = state_root::merkle_proof(&hashes, index);
     let root = r.state_root();
-    assert!(state_root::verify_proof(&leaf, index as u32, hashes.len() as u32, &proof, &root));
+    assert!(state_root::verify_proof(
+        &leaf,
+        index as u32,
+        hashes.len() as u32,
+        &proof,
+        &root
+    ));
     println!(
         "withdrawal {withdrawal} proven against state root {} ({} accounts, {}-hash proof)",
         hex::encode(root),
@@ -332,7 +413,15 @@ fn a_recipient_cant_stall_the_relay() {
     let mut deposit_to = |r: &mut Rollup, recipient: &Pubkey, amount: u64| {
         let depositor = Pubkey::new_unique();
         chain = next_chain(&chain, index, &depositor, recipient, &usdc, amount, 6);
-        let d = Deposit { index, depositor, recipient: *recipient, mint: usdc, amount, decimals: 6, chain };
+        let d = Deposit {
+            index,
+            depositor,
+            recipient: *recipient,
+            mint: usdc,
+            amount,
+            decimals: 6,
+            chain,
+        };
         index += 1;
         let block = r.produce_block(vec![tx(r, &relayer, &[relay(&relayer.pubkey(), &d)], &[])]);
         assert_ok(&block, 0);
@@ -348,7 +437,10 @@ fn a_recipient_cant_stall_the_relay() {
     let set_owner = Instruction::new_with_bytes(
         TOKEN,
         &data,
-        vec![AccountMeta::new(bob_token, false), AccountMeta::new_readonly(bob.pubkey(), true)],
+        vec![
+            AccountMeta::new(bob_token, false),
+            AccountMeta::new_readonly(bob.pubkey(), true),
+        ],
     );
     assert_ok(&r.produce_block(vec![tx(&r, &bob, &[set_owner], &[])]), 0);
     // His next deposit still relays (to the same account: his choice), and so do later ones.
@@ -362,7 +454,11 @@ fn a_recipient_cant_stall_the_relay() {
     let burn = Instruction::new_with_bytes(
         TOKEN,
         &burn,
-        vec![AccountMeta::new(carol_token, false), AccountMeta::new(wrapped, false), AccountMeta::new_readonly(carol.pubkey(), true)],
+        vec![
+            AccountMeta::new(carol_token, false),
+            AccountMeta::new(wrapped, false),
+            AccountMeta::new_readonly(carol.pubkey(), true),
+        ],
     );
     let close = Instruction::new_with_bytes(
         TOKEN,
@@ -373,7 +469,10 @@ fn a_recipient_cant_stall_the_relay() {
             AccountMeta::new_readonly(carol.pubkey(), true),
         ],
     );
-    assert_ok(&r.produce_block(vec![tx(&r, &carol, &[burn, close], &[])]), 0);
+    assert_ok(
+        &r.produce_block(vec![tx(&r, &carol, &[burn, close], &[])]),
+        0,
+    );
     assert!(r.get_account(&carol_token).is_none(), "closed");
     deposit_to(&mut r, &carol.pubkey(), 3);
     assert_eq!(token_amount(&r, &carol_token), 3);

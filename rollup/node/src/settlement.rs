@@ -22,7 +22,9 @@ use {
     solana_keypair::Keypair,
     solana_loader_v3_interface::get_program_data_address,
     solana_pubkey::Pubkey,
-    solana_rpc_client::{http_sender::HttpSender, nonblocking::rpc_client::RpcClient, rpc_client::RpcClientConfig},
+    solana_rpc_client::{
+        http_sender::HttpSender, nonblocking::rpc_client::RpcClient, rpc_client::RpcClientConfig,
+    },
     solana_rpc_client_api::client_error::Error as ClientError,
     solana_sdk_ids::system_program,
     solana_signature::Signature,
@@ -33,7 +35,8 @@ use {
     tokio::sync::watch,
 };
 
-pub const PROGRAM_ID: Pubkey = Pubkey::from_str_const("GkewMsEjtawJfjikMb3EajZFgfSQdZpLXBxxVKTv3yqu");
+pub const PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("GkewMsEjtawJfjikMb3EajZFgfSQdZpLXBxxVKTv3yqu");
 pub const ROLLUP_SEED: &[u8] = b"rollup";
 
 pub const ERR_PAUSED: u32 = 6000;
@@ -47,12 +50,16 @@ pub const MAX_SLOT_GAP: u64 = 1_000_000;
 
 /// Anchor instruction discriminator: `sha256("global:<name>")[..8]`.
 pub fn discriminator(name: &str) -> [u8; 8] {
-    Sha256::digest(format!("global:{name}").as_bytes())[..8].try_into().unwrap()
+    Sha256::digest(format!("global:{name}").as_bytes())[..8]
+        .try_into()
+        .unwrap()
 }
 
 /// Anchor account discriminator: `sha256("account:<Name>")[..8]`.
 pub fn account_discriminator(name: &str) -> [u8; 8] {
-    Sha256::digest(format!("account:{name}").as_bytes())[..8].try_into().unwrap()
+    Sha256::digest(format!("account:{name}").as_bytes())[..8]
+        .try_into()
+        .unwrap()
 }
 
 /// The rollup's state PDA: `["rollup", chain_id as u64 LE]`.
@@ -102,7 +109,10 @@ pub fn post_checkpoint_ix(
     data.extend_from_slice(&prev_blockhash);
     Instruction {
         program_id: PROGRAM_ID,
-        accounts: vec![AccountMeta::new_readonly(*sequencer, true), AccountMeta::new(rollup_pda(chain_id).0, false)],
+        accounts: vec![
+            AccountMeta::new_readonly(*sequencer, true),
+            AccountMeta::new(rollup_pda(chain_id).0, false),
+        ],
         data,
     }
 }
@@ -144,7 +154,11 @@ impl RollupState {
 
     pub fn parse(data: &[u8]) -> Result<Self> {
         if data.len() < Self::MIN_LEN {
-            bail!("RollupState account is {} bytes, expected at least {}", data.len(), Self::MIN_LEN);
+            bail!(
+                "RollupState account is {} bytes, expected at least {}",
+                data.len(),
+                Self::MIN_LEN
+            );
         }
         if data[..8] != account_discriminator("RollupState") {
             bail!("account is not a RollupState (discriminator mismatch)");
@@ -153,8 +167,14 @@ impl RollupState {
         let u64_at = |o: usize| u64::from_le_bytes(data[o..o + 8].try_into().unwrap());
         let mut recent: Vec<Posted> = (0..RECENT)
             .map(|i| 233 + i * RECENT_LEN)
-            .filter(|at| data.len() >= at + RECENT_LEN && u64_at(at + 72) != 0 && data[at + 80] == 0)
-            .map(|at| Posted { slot: u64_at(at), blockhash: b32(at + 8..at + 40), state_root: b32(at + 40..at + 72) })
+            .filter(|at| {
+                data.len() >= at + RECENT_LEN && u64_at(at + 72) != 0 && data[at + 80] == 0
+            })
+            .map(|at| Posted {
+                slot: u64_at(at),
+                blockhash: b32(at + 8..at + 40),
+                state_root: b32(at + 40..at + 72),
+            })
             .collect();
         recent.sort_by_key(|c| c.slot);
         Ok(RollupState {
@@ -199,9 +219,10 @@ impl Settlement {
     pub fn new(config: &SettlementConfig) -> Self {
         let mut headers = HttpSender::default_headers();
         for (name, value) in &config.headers {
-            if let (Ok(name), Ok(mut value)) =
-                (reqwest::header::HeaderName::from_bytes(name.as_bytes()), reqwest::header::HeaderValue::from_str(value))
-            {
+            if let (Ok(name), Ok(mut value)) = (
+                reqwest::header::HeaderName::from_bytes(name.as_bytes()),
+                reqwest::header::HeaderValue::from_str(value),
+            ) {
                 value.set_sensitive(true);
                 headers.insert(name, value);
             }
@@ -212,7 +233,10 @@ impl Settlement {
             .pool_idle_timeout(RPC_TIMEOUT)
             .build()
             .expect("build the settlement RPC client");
-        let redactor = Redactor::new([config.solana_rpc_url.as_str()], config.headers.values().cloned());
+        let redactor = Redactor::new(
+            [config.solana_rpc_url.as_str()],
+            config.headers.values().cloned(),
+        );
         Settlement {
             client: RpcClient::new_sender(
                 HttpSender::new_with_client(config.solana_rpc_url.clone(), http),
@@ -242,12 +266,16 @@ impl Settlement {
             .get_account_with_commitment(&self.rollup, CommitmentConfig::confirmed())
             .await
             .map_err(|e| anyhow!(self.redact(format!("fetching RollupState: {e}"))))?;
-        response.value.map(|a| RollupState::parse(&a.data)).transpose()
+        response
+            .value
+            .map(|a| RollupState::parse(&a.data))
+            .transpose()
     }
 
     async fn send(&self, payer: &Keypair, ixs: &[Instruction]) -> Result<Signature, ClientError> {
         let blockhash = self.client.get_latest_blockhash().await?;
-        let tx = Transaction::new_signed_with_payer(ixs, Some(&payer.pubkey()), &[payer], blockhash);
+        let tx =
+            Transaction::new_signed_with_payer(ixs, Some(&payer.pubkey()), &[payer], blockhash);
         self.client.send_and_confirm_transaction(&tx).await
     }
 
@@ -258,11 +286,22 @@ impl Settlement {
         genesis_blockhash: [u8; 32],
         genesis_state_root: [u8; 32],
     ) -> Result<Signature, ClientError> {
-        let ix = initialize_ix(&admin.pubkey(), self.chain_id, sequencer, genesis_blockhash, genesis_state_root);
+        let ix = initialize_ix(
+            &admin.pubkey(),
+            self.chain_id,
+            sequencer,
+            genesis_blockhash,
+            genesis_state_root,
+        );
         self.send(admin, &[ix]).await
     }
 
-    pub async fn post_checkpoint(&self, sequencer: &Keypair, tip: &Tip, prev_blockhash: [u8; 32]) -> Result<Signature, ClientError> {
+    pub async fn post_checkpoint(
+        &self,
+        sequencer: &Keypair,
+        tip: &Tip,
+        prev_blockhash: [u8; 32],
+    ) -> Result<Signature, ClientError> {
         let ix = post_checkpoint_ix(
             &sequencer.pubkey(),
             self.chain_id,
@@ -285,7 +324,12 @@ const MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// Post checkpoints until the tip channel closes. `sequencer` is read at startup
 /// (`neuron-node` refuses to start if it can't be), so settlement never silently
 /// turns itself off.
-pub async fn run_poster(config: SettlementConfig, sequencer: Keypair, mut tips: watch::Receiver<Tip>, local_block: LocalBlock) {
+pub async fn run_poster(
+    config: SettlementConfig,
+    sequencer: Keypair,
+    mut tips: watch::Receiver<Tip>,
+    local_block: LocalBlock,
+) {
     let settlement = Settlement::new(&config);
     info!(
         "settlement: posting every {} blocks to {} (rollup state {}, sequencer {})",
@@ -392,7 +436,13 @@ pub async fn run_poster(config: SettlementConfig, sequencer: Keypair, mut tips: 
         let aligned = tip.slot - tip.slot % config.every_blocks;
         if aligned != tip.slot {
             match local_block(aligned) {
-                Some((blockhash, state_root)) => tip = Tip { slot: aligned, blockhash, state_root },
+                Some((blockhash, state_root)) => {
+                    tip = Tip {
+                        slot: aligned,
+                        blockhash,
+                        state_root,
+                    }
+                }
                 None => {
                     error!("settlement: no local block at slot {aligned}");
                     sleep_then(&mut backoff).await;
@@ -405,7 +455,13 @@ pub async fn run_poster(config: SettlementConfig, sequencer: Keypair, mut tips: 
         if tip.slot - latest_slot > MAX_SLOT_GAP {
             let slot = latest_slot + MAX_SLOT_GAP;
             match local_block(slot) {
-                Some((blockhash, state_root)) => tip = Tip { slot, blockhash, state_root },
+                Some((blockhash, state_root)) => {
+                    tip = Tip {
+                        slot,
+                        blockhash,
+                        state_root,
+                    }
+                }
                 None => {
                     error!("settlement: no local block at slot {slot}");
                     sleep_then(&mut backoff).await;
@@ -414,9 +470,15 @@ pub async fn run_poster(config: SettlementConfig, sequencer: Keypair, mut tips: 
             }
         }
 
-        match settlement.post_checkpoint(&sequencer, &tip, latest_blockhash).await {
+        match settlement
+            .post_checkpoint(&sequencer, &tip, latest_blockhash)
+            .await
+        {
             Ok(signature) => {
-                info!("settlement: checkpoint slot {} posted ({signature})", tip.slot);
+                info!(
+                    "settlement: checkpoint slot {} posted ({signature})",
+                    tip.slot
+                );
                 onchain = Some((tip.slot, tip.blockhash.to_bytes()));
                 backoff = MIN_BACKOFF;
             }
@@ -427,11 +489,17 @@ pub async fn run_poster(config: SettlementConfig, sequencer: Keypair, mut tips: 
                         warn!("settlement: checkpoint slot {} rejected ({message}); resyncing in {backoff:?}", tip.slot);
                     }
                     Some(ERR_PAUSED) => warn!("settlement: paused by the admin"),
-                    Some(ERR_SLOT_GAP_TOO_LARGE) => warn!("settlement: checkpoint slot {} is too far ahead; resyncing", tip.slot),
+                    Some(ERR_SLOT_GAP_TOO_LARGE) => warn!(
+                        "settlement: checkpoint slot {} is too far ahead; resyncing",
+                        tip.slot
+                    ),
                     Some(ERR_LATEST_INVALIDATED) => {
                         warn!("settlement: the admin invalidated the latest checkpoint; nothing is posted until the admin rewinds")
                     }
-                    _ => warn!("settlement: posting slot {} failed: {message}; retrying in {backoff:?}", tip.slot),
+                    _ => warn!(
+                        "settlement: posting slot {} failed: {message}; retrying in {backoff:?}",
+                        tip.slot
+                    ),
                 }
                 // The send may have landed despite the error: always resync. Back off
                 // first, resyncs included: an RPC node whose view lags keeps answering
@@ -460,11 +528,18 @@ mod tests {
 
     #[test]
     fn the_rpc_url_is_logged_without_its_credentials() {
-        let s = Settlement::new(&config("https://mainnet.helius-rpc.com/?api-key=0f2c9e4a-SECRET-1234"));
+        let s = Settlement::new(&config(
+            "https://mainnet.helius-rpc.com/?api-key=0f2c9e4a-SECRET-1234",
+        ));
         assert_eq!(s.url(), "https://mainnet.helius-rpc.com/?api-key=***");
-        let s = Settlement::new(&config("https://solana-mainnet.g.alchemy.com/v2/AbCdEf0123456789AbCdEf0123456789"));
+        let s = Settlement::new(&config(
+            "https://solana-mainnet.g.alchemy.com/v2/AbCdEf0123456789AbCdEf0123456789",
+        ));
         assert_eq!(s.url(), "https://solana-mainnet.g.alchemy.com/v2/***");
-        assert_eq!(s.redact("x-api-key was HEADER-SECRET-9876"), "x-api-key was ***");
+        assert_eq!(
+            s.redact("x-api-key was HEADER-SECRET-9876"),
+            "x-api-key was ***"
+        );
     }
 
     /// A real client error (connection refused) embeds the request URL; what we log doesn't.
@@ -473,18 +548,33 @@ mod tests {
         let url = "http://127.0.0.1:1/?api-key=0f2c9e4a-SECRET-1234";
         let s = Settlement::new(&config(url));
         let raw = s.client.get_slot().await.unwrap_err().to_string();
-        assert!(raw.contains("SECRET-1234"), "the raw error carries the key: {raw}");
+        assert!(
+            raw.contains("SECRET-1234"),
+            "the raw error carries the key: {raw}"
+        );
         let redacted = s.redact(&raw);
-        assert!(!redacted.contains("SECRET-1234") && redacted.contains("api-key=***"), "{redacted}");
+        assert!(
+            !redacted.contains("SECRET-1234") && redacted.contains("api-key=***"),
+            "{redacted}"
+        );
         let err = format!("{:#}", s.fetch_state().await.unwrap_err());
-        assert!(!err.contains("SECRET-1234") && err.contains("fetching RollupState"), "{err}");
+        assert!(
+            !err.contains("SECRET-1234") && err.contains("fetching RollupState"),
+            "{err}"
+        );
     }
 
     #[test]
     fn discriminators_match_the_idl() {
         // From target/idl/neuron_settlement.json.
-        assert_eq!(discriminator("initialize"), [175, 175, 109, 31, 13, 152, 155, 237]);
-        assert_eq!(discriminator("post_checkpoint"), [185, 167, 107, 161, 228, 175, 244, 98]);
+        assert_eq!(
+            discriminator("initialize"),
+            [175, 175, 109, 31, 13, 152, 155, 237]
+        );
+        assert_eq!(
+            discriminator("post_checkpoint"),
+            [185, 167, 107, 161, 228, 175, 244, 98]
+        );
     }
 
     #[test]
@@ -498,8 +588,11 @@ mod tests {
         assert_eq!(&ix.data[48..80], &[1; 32]);
         assert_eq!(&ix.data[80..112], &[2; 32]);
         let pda = Pubkey::find_program_address(&[b"rollup", &7u64.to_le_bytes()], &PROGRAM_ID).0;
-        let program_data =
-            Pubkey::find_program_address(&[PROGRAM_ID.as_ref()], &solana_sdk_ids::bpf_loader_upgradeable::id()).0;
+        let program_data = Pubkey::find_program_address(
+            &[PROGRAM_ID.as_ref()],
+            &solana_sdk_ids::bpf_loader_upgradeable::id(),
+        )
+        .0;
         assert_eq!(
             ix.accounts,
             vec![
@@ -518,7 +611,13 @@ mod tests {
         assert_eq!(&ix.data[16..48], &[3; 32]);
         assert_eq!(&ix.data[48..80], &[4; 32]);
         assert_eq!(&ix.data[80..112], &[5; 32]);
-        assert_eq!(ix.accounts, vec![AccountMeta::new_readonly(sequencer, true), AccountMeta::new(pda, false)]);
+        assert_eq!(
+            ix.accounts,
+            vec![
+                AccountMeta::new_readonly(sequencer, true),
+                AccountMeta::new(pda, false)
+            ]
+        );
     }
 
     #[test]
@@ -537,7 +636,10 @@ mod tests {
         data[224..232].copy_from_slice(&1_790_000_000i64.to_le_bytes());
         data[232] = 1;
         // Three in the recent list, as a ring leaves them: the newest first, and one invalidated.
-        for (i, (slot, tag, invalidated)) in [(120u64, 4u8, 0u8), (100, 7, 1), (110, 8, 0)].into_iter().enumerate() {
+        for (i, (slot, tag, invalidated)) in [(120u64, 4u8, 0u8), (100, 7, 1), (110, 8, 0)]
+            .into_iter()
+            .enumerate()
+        {
             let at = 233 + 81 * i;
             data[at..at + 8].copy_from_slice(&slot.to_le_bytes());
             data[at + 8..at + 40].fill(tag);
@@ -557,8 +659,16 @@ mod tests {
         assert_eq!(s.chain, [6; 32]);
         assert_eq!(s.last_posted_at, 1_790_000_000);
         assert!(s.paused);
-        let posted = |slot, tag| Posted { slot, blockhash: [tag; 32], state_root: [tag + 1; 32] };
-        assert_eq!(s.recent, [posted(110, 8), posted(120, 4)], "those that stand, by slot");
+        let posted = |slot, tag| Posted {
+            slot,
+            blockhash: [tag; 32],
+            state_root: [tag + 1; 32],
+        };
+        assert_eq!(
+            s.recent,
+            [posted(110, 8), posted(120, 4)],
+            "those that stand, by slot"
+        );
 
         data[0] ^= 1;
         assert!(RollupState::parse(&data).is_err());

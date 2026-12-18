@@ -79,8 +79,17 @@ fn plain_config(dir: &PathBuf, blob: &[u8]) -> GenesisConfig {
 
 /// The same config with the lane switched on from `slot`, as an operator adds it.
 fn lane_later(dir: &PathBuf, blob: &[u8], slot: Option<u64>) -> (GenesisConfig, UpgradesConfig) {
-    let rules = GenesisLane { authority: Some(authority().pubkey().to_string()), ..GenesisLane::default() };
-    (lane_genesis_config(dir, blob, rules), UpgradesConfig { model_lane_from: slot, ..LANE })
+    let rules = GenesisLane {
+        authority: Some(authority().pubkey().to_string()),
+        ..GenesisLane::default()
+    };
+    (
+        lane_genesis_config(dir, blob, rules),
+        UpgradesConfig {
+            model_lane_from: slot,
+            ..LANE
+        },
+    )
 }
 
 struct Chain {
@@ -111,7 +120,11 @@ impl Chain {
     fn send(&self, ixs: &[Instruction]) -> Block {
         self.node.submit(self.sign(ixs)).unwrap();
         let block = self.block();
-        assert!(block.transactions[0].status.is_ok(), "{:?}", block.transactions[0].logs);
+        assert!(
+            block.transactions[0].status.is_ok(),
+            "{:?}",
+            block.transactions[0].logs
+        );
         block
     }
 
@@ -126,17 +139,35 @@ impl Chain {
             instruction::add(&alice.pubkey(), &conv, &[1]),
             instruction::ask(&alice.pubkey(), &conv, model, 20, u64::MAX),
         ]);
-        let block = until("an answer", || Some(self.block()).filter(|b| !b.lane.answers.is_empty()));
-        let reference = generate_int(blob, &[1], CAPACITY as usize, CoreSampling::GREEDY, &mut Reference).tokens;
+        let block = until("an answer", || {
+            Some(self.block()).filter(|b| !b.lane.answers.is_empty())
+        });
+        let reference = generate_int(
+            blob,
+            &[1],
+            CAPACITY as usize,
+            CoreSampling::GREEDY,
+            &mut Reference,
+        )
+        .tokens;
         let answer = &block.lane.answers[0];
-        assert_eq!((answer.conversation, &answer.tokens[..]), (conv, &reference[..answer.tokens.len()]));
+        assert_eq!(
+            (answer.conversation, &answer.tokens[..]),
+            (conv, &reference[..answer.tokens.len()])
+        );
         assert!(answer.tokens.len() > 5, "{answer:?}");
         block
     }
 
     fn announce(&self, blob: &[u8], from_slot: u64) -> Pubkey {
         let seen = neuron_sequencer::added::inspect(blob).unwrap();
-        let a = Announcement { sha256: seen.sha256, length: seen.length, read_price: READ_PRICE, write_price: WRITE_PRICE, from_slot };
+        let a = Announcement {
+            sha256: seen.sha256,
+            length: seen.length,
+            read_price: READ_PRICE,
+            write_price: WRITE_PRICE,
+            from_slot,
+        };
         self.send(&[instruction::announce(&authority().pubkey(), &a)]);
         neuron_sequencer::added::model_address(&seen.sha256)
     }
@@ -144,7 +175,9 @@ impl Chain {
     /// Blocks until one adds `model`.
     #[track_caller]
     fn until_live(&self, model: &Pubkey) -> Block {
-        until("the model live", || Some(self.block()).filter(|b| b.lane.added.contains(model)))
+        until("the model live", || {
+            Some(self.block()).filter(|b| b.lane.added.contains(model))
+        })
     }
 
     fn tip(&self) -> (u64, String, String) {
@@ -159,7 +192,10 @@ fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
         if let Some(t) = f() {
             return t;
         }
-        assert!(started.elapsed() < Duration::from_secs(60), "no {what} after a minute");
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "no {what} after a minute"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -167,15 +203,23 @@ fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
 fn tip(node: &Node) -> (u64, String, String) {
     let chain = node.chain();
     let tip = chain.tip();
-    (tip.slot, tip.blockhash.to_string(), hex::encode(tip.state_root))
+    (
+        tip.slot,
+        tip.blockhash.to_string(),
+        hex::encode(tip.state_root),
+    )
 }
 
 fn open(options: &NodeOptions, config: Option<&GenesisConfig>) -> Chain {
-    Chain { node: Arc::new(Node::open(options.clone(), config, Some(faucet())).unwrap()) }
+    Chain {
+        node: Arc::new(Node::open(options.clone(), config, Some(faucet())).unwrap()),
+    }
 }
 
 fn open_err(options: &NodeOptions, config: Option<&GenesisConfig>) -> anyhow::Error {
-    Node::open(options.clone(), config, Some(faucet())).err().expect("refused")
+    Node::open(options.clone(), config, Some(faucet()))
+        .err()
+        .expect("refused")
 }
 
 fn place(dir: &Path, data_dir: &Path, name: &str, blob: &[u8]) -> PathBuf {
@@ -189,8 +233,15 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade");
     let data_dir = dir.join("data");
-    let storage = StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 3, archive_max_bytes: 0 };
-    let before = NodeOptions { storage: Some(storage), ..options(&dir) };
+    let storage = StorageConfig {
+        snapshot_every_slots: 1_000_000,
+        snapshots_keep: 3,
+        archive_max_bytes: 0,
+    };
+    let before = NodeOptions {
+        storage: Some(storage),
+        ..options(&dir)
+    };
 
     // The chain runs without the lane for a while.
     let chain = open(&before, Some(&plain_config(&dir, &blob)));
@@ -198,22 +249,46 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
     let to = keypair(2).pubkey();
     chain.send(&[transfer(&alice().pubkey(), &to, SOL)]);
     chain.to(4);
-    let old = (1..=4).map(|s| chain.node.chain().header(s).unwrap().blockhash).collect::<Vec<_>>();
+    let old = (1..=4)
+        .map(|s| chain.node.chain().header(s).unwrap().blockhash)
+        .collect::<Vec<_>>();
     let no_lane = call(&chain.node, "getLaneModels", json!([]));
     assert!(no_lane["error"]["message"].as_str().is_some(), "{no_lane}");
     drop(chain);
 
     // Switched on from slot 8. The genesis and the blocks so far are what they were.
     let (config, upgrades) = lane_later(&dir, &blob, Some(8));
-    let after = NodeOptions { upgrades, ..before.clone() };
+    let after = NodeOptions {
+        upgrades,
+        ..before.clone()
+    };
     let chain = open(&after, Some(&config));
     assert_eq!(chain.node.chain().genesis_hash(), genesis);
-    assert_eq!((1..=4).map(|s| chain.node.chain().header(s).unwrap().blockhash).collect::<Vec<_>>(), old);
-    assert_eq!(Genesis::load(&data_dir).unwrap().unwrap().upgrades.model_lane, Some(8));
+    assert_eq!(
+        (1..=4)
+            .map(|s| chain.node.chain().header(s).unwrap().blockhash)
+            .collect::<Vec<_>>(),
+        old
+    );
+    assert_eq!(
+        Genesis::load(&data_dir)
+            .unwrap()
+            .unwrap()
+            .upgrades
+            .model_lane,
+        Some(8)
+    );
     assert!(chain.node.chain().expects_lane() && !chain.node.chain().has_lane());
     chain.to(6);
-    let b = result(&chain.node, "getBlock", json!([6, {"transactionDetails": "none"}]));
-    assert!(b["neuron"].get("laneRoot").is_none_or(|r| r.is_null()), "{b}");
+    let b = result(
+        &chain.node,
+        "getBlock",
+        json!([6, {"transactionDetails": "none"}]),
+    );
+    assert!(
+        b["neuron"].get("laneRoot").is_none_or(|r| r.is_null()),
+        "{b}"
+    );
     drop(chain);
 
     // A restart before that slot, with the config or without it, still has it.
@@ -224,22 +299,38 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
     assert!(!chain.node.chain().has_lane());
     chain.block();
     assert!(chain.node.chain().has_lane() && chain.slot() == 8);
-    let b = result(&chain.node, "getBlock", json!([8, {"transactionDetails": "none"}]));
+    let b = result(
+        &chain.node,
+        "getBlock",
+        json!([8, {"transactionDetails": "none"}]),
+    );
     assert!(b["neuron"]["laneRoot"].is_string(), "{b}");
 
     // The model the chain has had since genesis answers on the lane.
     chain.ask(1, &lane_model(), &blob);
     let listed = result(&chain.node, "getLaneModels", json!([]));
     assert_eq!(listed["value"]["live"].as_array().unwrap().len(), 1);
-    assert_eq!(listed["value"]["live"][0]["model"], lane_model().to_string());
-    assert_eq!((&listed["value"]["fromSlot"], &listed["value"]["authority"]), (&json!(8), &json!(authority().pubkey().to_string())));
+    assert_eq!(
+        listed["value"]["live"][0]["model"],
+        lane_model().to_string()
+    );
+    assert_eq!(
+        (&listed["value"]["fromSlot"], &listed["value"]["authority"]),
+        (&json!(8), &json!(authority().pubkey().to_string()))
+    );
 
     // A new one is announced. Its slot comes and goes: it isn't live until its file is here.
     let second = second_model(&blob);
     let from_slot = chain.slot() + 3;
     let model = chain.announce(&second, from_slot);
     let listed = result(&chain.node, "getLaneModels", json!([]));
-    assert_eq!((&listed["value"]["announced"][0]["model"], &listed["value"]["announced"][0]["here"]), (&json!(model.to_string()), &json!("no file")));
+    assert_eq!(
+        (
+            &listed["value"]["announced"][0]["model"],
+            &listed["value"]["announced"][0]["here"]
+        ),
+        (&json!(model.to_string()), &json!("no file"))
+    );
     chain.to(from_slot + 2);
     // Another file in its place is left alone, and said so.
     let at = models::path(&data_dir, &model);
@@ -254,15 +345,29 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
     assert!(record.live && record.live_slot == live.slot);
     let listed = result(&chain.node, "getLaneModels", json!([]));
     assert_eq!(listed["value"]["announced"], json!([]));
-    let of = |v: &serde_json::Value| v["model"] == model.to_string() && v["liveSlot"] == live.slot && v["length"] == second.len() as u64;
-    assert!(listed["value"]["live"].as_array().unwrap().iter().any(of), "{listed}");
-    let b = result(&chain.node, "getBlock", json!([live.slot, {"transactionDetails": "none"}]));
+    let of = |v: &serde_json::Value| {
+        v["model"] == model.to_string()
+            && v["liveSlot"] == live.slot
+            && v["length"] == second.len() as u64
+    };
+    assert!(
+        listed["value"]["live"].as_array().unwrap().iter().any(of),
+        "{listed}"
+    );
+    let b = result(
+        &chain.node,
+        "getBlock",
+        json!([live.slot, {"transactionDetails": "none"}]),
+    );
     assert_eq!(b["neuron"]["added"], json!([model.to_string()]));
 
     // Both answer, each as its own weights say.
     let new = chain.ask(2, &model, &second);
     let old = chain.ask(3, &lane_model(), &blob);
-    assert_ne!(new.lane.answers[0].tokens, old.lane.answers[0].tokens, "the second model is another model");
+    assert_ne!(
+        new.lane.answers[0].tokens, old.lane.answers[0].tokens,
+        "the second model is another model"
+    );
     chain.to(chain.slot() + 2);
     let tip = chain.tip();
     chain.node.wait_for_upkeep();
@@ -270,7 +375,14 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
 
     // Replay goes through the lane's start, the new model and every answer.
     let replayed = replay_data_dir(&data_dir, |_| {}).unwrap();
-    assert_eq!((replayed.chain.slot(), replayed.chain.tip().blockhash.to_string(), hex::encode(replayed.chain.rollup.state_root())), tip);
+    assert_eq!(
+        (
+            replayed.chain.slot(),
+            replayed.chain.tip().blockhash.to_string(),
+            hex::encode(replayed.chain.rollup.state_root())
+        ),
+        tip
+    );
     assert_eq!(replayed.chain.answers_run().answers, 3);
     drop(replayed);
 
@@ -280,9 +392,20 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
     drop(chain);
     let (slot, path) = snapshot::list(&data_dir).unwrap().pop().unwrap();
     let snapshot = Snapshot::read(&path).unwrap();
-    assert_eq!((slot, snapshot.models.len(), snapshot.models[0].model), (tip.0, 1, model));
-    let largest = snapshot.changed.iter().map(|(_, a)| solana_account::ReadableAccount::data(a).len()).max().unwrap();
-    assert!(largest < second.len() / 2, "an account of {largest} bytes in the snapshot");
+    assert_eq!(
+        (slot, snapshot.models.len(), snapshot.models[0].model),
+        (tip.0, 1, model)
+    );
+    let largest = snapshot
+        .changed
+        .iter()
+        .map(|(_, a)| solana_account::ReadableAccount::data(a).len())
+        .max()
+        .unwrap();
+    assert!(
+        largest < second.len() / 2,
+        "an account of {largest} bytes in the snapshot"
+    );
     let replayed = replay_data_dir_from_checking(&data_dir, snapshot, None, |_| {}).unwrap();
     assert_eq!(hex::encode(replayed.chain.rollup.state_root()), tip.2);
     drop(replayed);
@@ -292,10 +415,19 @@ fn a_running_chain_takes_on_the_lane_and_then_a_new_model() {
     let err = open_err(&before, None);
     assert!(err.downcast_ref::<NoModelFile>().is_some(), "{err:#}");
     let text = format!("{err:#}");
-    assert!(text.contains(&at.display().to_string()) && text.contains("its file isn't here"), "{text}");
+    assert!(
+        text.contains(&at.display().to_string()) && text.contains("its file isn't here"),
+        "{text}"
+    );
     // A block that adds it can't be replayed without it either, and that isn't a mismatch.
-    let err = replay_data_dir(&data_dir, |_| {}).err().expect("no file").to_string();
-    assert!(err.contains(&format!("block {} adds the model {model}", live.slot)), "{err}");
+    let err = replay_data_dir(&data_dir, |_| {})
+        .err()
+        .expect("no file")
+        .to_string();
+    assert!(
+        err.contains(&format!("block {} adds the model {model}", live.slot)),
+        "{err}"
+    );
     std::fs::rename(dir.join("away.nllm"), &at).unwrap();
 
     // With it, the restarted chain goes on and the new model answers.
@@ -310,32 +442,72 @@ fn an_upgrade_that_cannot_be_is_refused() {
     let dir = temp_dir("upgrade-refused");
     let (config, upgrades) = lane_later(&dir, &blob, Some(8));
     // A new chain has it from genesis.
-    let err = open_err(&NodeOptions { upgrades, ..options(&dir) }, Some(&config)).to_string();
-    assert!(err.contains("a new one has the model lane from genesis"), "{err}");
+    let err = open_err(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    )
+    .to_string();
+    assert!(
+        err.contains("a new one has the model lane from genesis"),
+        "{err}"
+    );
 
     let chain = open(&options(&dir), Some(&plain_config(&dir, &blob)));
     chain.to(9);
     drop(chain);
     let untouched = std::fs::read(Genesis::path(&dir.join("data"))).unwrap();
     // A slot that has been.
-    let err = open_err(&NodeOptions { upgrades, ..options(&dir) }, Some(&config)).to_string();
+    let err = open_err(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    )
+    .to_string();
     assert!(err.contains("the chain is at slot 9 already"), "{err}");
     // A block too small for the model's longest request.
     let (mut small, upgrades) = lane_later(&dir, &blob, None);
     small.lane.as_mut().unwrap().max_positions = 16;
-    let err = open_err(&NodeOptions { upgrades, ..options(&dir) }, Some(&small)).to_string();
+    let err = open_err(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&small),
+    )
+    .to_string();
     assert!(err.contains("genesis.lane.max_positions"), "{err}");
-    assert_eq!(std::fs::read(Genesis::path(&dir.join("data"))).unwrap(), untouched, "a refused upgrade leaves the genesis file as it was");
+    assert_eq!(
+        std::fs::read(Genesis::path(&dir.join("data"))).unwrap(),
+        untouched,
+        "a refused upgrade leaves the genesis file as it was"
+    );
 
     // With no slot given it is the next block's.
-    let chain = open(&NodeOptions { upgrades, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     assert!(!chain.node.chain().has_lane());
     chain.block();
     assert!(chain.node.chain().has_lane());
     drop(chain);
     // Asked for again, with another slot, it changes nothing.
     let (config, upgrades) = lane_later(&dir, &blob, Some(50));
-    let chain = open(&NodeOptions { upgrades, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     assert_eq!(chain.node.chain().genesis.upgrades.model_lane, Some(10));
 }
 
@@ -344,13 +516,31 @@ fn an_announcement_is_taken_back_and_its_file_let_go() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade-retract");
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades: UpgradesConfig { model_lane_from: None, ..upgrades }, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades: UpgradesConfig {
+                model_lane_from: None,
+                ..upgrades
+            },
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.block();
     let second = second_model(&blob);
     let from_slot = chain.slot() + 400;
     let model = chain.announce(&second, from_slot);
     place(&dir, &dir.join("data"), "second.nllm", &second);
-    until("the file ready", || chain.node.upcoming().unwrap().list().iter().any(|m| m.status == "ready").then_some(()));
+    until("the file ready", || {
+        chain
+            .node
+            .upcoming()
+            .unwrap()
+            .list()
+            .iter()
+            .any(|m| m.status == "ready")
+            .then_some(())
+    });
     chain.block();
     assert!(chain.node.chain().rollup.holds_model(&model));
     chain.send(&[instruction::retract(&authority().pubkey(), &model)]);
@@ -371,13 +561,18 @@ fn an_announcement_is_taken_back_and_its_file_let_go() {
 async fn front(behind: Arc<Mutex<SocketAddr>>) -> SocketAddr {
     async fn pass(State(behind): State<Arc<Mutex<SocketAddr>>>, request: Request) -> Response {
         let to = *behind.lock().unwrap();
-        let path = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default();
+        let path = request
+            .uri()
+            .path_and_query()
+            .map(|p| p.as_str().to_string())
+            .unwrap_or_default();
         let response = reqwest::get(format!("http://{to}{path}")).await.unwrap();
         let (status, headers) = (response.status(), response.headers().clone());
         let mut out = response.bytes().await.unwrap().to_vec().into_response();
         *out.status_mut() = status;
         if let Some(tip) = headers.get(TIP_HEADER) {
-            out.headers_mut().insert(HeaderName::from_static(TIP_HEADER), tip.clone());
+            out.headers_mut()
+                .insert(HeaderName::from_static(TIP_HEADER), tip.clone());
         }
         out
     }
@@ -399,7 +594,11 @@ fn follow_options(addr: SocketAddr, data_dir: PathBuf) -> FollowOptions {
         report: None,
         max_download_bytes: 64 << 20,
         accept_upgrades: false,
-        storage: StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 2, archive_max_bytes: 0 },
+        storage: StorageConfig {
+            snapshot_every_slots: 1_000_000,
+            snapshots_keep: 2,
+            archive_max_bytes: 0,
+        },
         tx_history_slots: Some(500),
         rpc: RpcOptions::default(),
     }
@@ -408,7 +607,11 @@ fn follow_options(addr: SocketAddr, data_dir: PathBuf) -> FollowOptions {
 async fn follow_to(follower: &mut Follower, slot: u64) -> Result<(), FollowError> {
     let started = Instant::now();
     while follower.node.chain().slot() < slot {
-        assert!(started.elapsed() < Duration::from_secs(60), "the follower is stuck at slot {}", follower.node.chain().slot());
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the follower is stuck at slot {}",
+            follower.node.chain().slot()
+        );
         follower.step(Duration::from_millis(100)).await?;
     }
     Ok(())
@@ -425,7 +628,9 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     // Two copies from before the upgrade.
     let copies = [dir.join("copy-1"), dir.join("copy-2")];
     for copy in &copies {
-        let mut follower = Follower::open(&follow_options(addr, copy.clone())).await.unwrap();
+        let mut follower = Follower::open(&follow_options(addr, copy.clone()))
+            .await
+            .unwrap();
         follow_to(&mut follower, 5).await.unwrap();
     }
     // The old chain object keeps its server: from here on the data dir's other copy makes blocks.
@@ -434,7 +639,11 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     copy_dir(&before.data_dir, &moved.join("data"));
 
     let (config, upgrades) = lane_later(&dir, &blob, Some(9));
-    let after = NodeOptions { upgrades, data_dir: moved.join("data"), ..before.clone() };
+    let after = NodeOptions {
+        upgrades,
+        data_dir: moved.join("data"),
+        ..before.clone()
+    };
     let chain = open(&after, Some(&config));
     let addr = serve(chain.node.clone()).await;
     chain.to(10);
@@ -451,14 +660,23 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     let plain = follow_options(addr, copies[0].clone());
     let mut follower = Follower::open(&plain).await.unwrap();
     let stopped = follow_to(&mut follower, chain.slot()).await.unwrap_err();
-    assert!(matches!(&stopped, FollowError::NewRules(c) if c.slot == 9), "{stopped}");
-    assert!(stopped.to_string().contains("--accept-upgrades"), "{stopped}");
+    assert!(
+        matches!(&stopped, FollowError::NewRules(c) if c.slot == 9),
+        "{stopped}"
+    );
+    assert!(
+        stopped.to_string().contains("--accept-upgrades"),
+        "{stopped}"
+    );
     assert_eq!(tip(&follower.node).0, 8);
     drop(follower);
 
     // Told to, it takes the change on and carries on from where it was, through the new model:
     // it gets the file when the block that needs it comes.
-    let accepting = FollowOptions { accept_upgrades: true, ..plain.clone() };
+    let accepting = FollowOptions {
+        accept_upgrades: true,
+        ..plain.clone()
+    };
     let mut follower = Follower::open(&accepting).await.unwrap();
     assert_eq!(tip(&follower.node).0, 8);
     follow_to(&mut follower, chain.slot()).await.unwrap();
@@ -484,23 +702,49 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     assert!(other.contains("how the chain started"), "{other}");
 
     // A new copy gets the newest snapshot and the file of the model that came since genesis.
-    let storing = NodeOptions { storage: Some(StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 2, archive_max_bytes: 0 }), ..after.clone() };
+    let storing = NodeOptions {
+        storage: Some(StorageConfig {
+            snapshot_every_slots: 1_000_000,
+            snapshots_keep: 2,
+            archive_max_bytes: 0,
+        }),
+        ..after.clone()
+    };
     let third = dir.join("third");
     copy_dir(&after.data_dir, &third);
-    let chain = open(&NodeOptions { data_dir: third, ..storing }, None);
+    let chain = open(
+        &NodeOptions {
+            data_dir: third,
+            ..storing
+        },
+        None,
+    );
     chain.node.save_snapshot().unwrap().expect("a snapshot");
     chain.block();
     let addr = serve(chain.node.clone()).await;
     let fresh = follow_options(addr, dir.join("fresh"));
     let mut follower = Follower::open(&fresh).await.unwrap();
     assert_eq!(follower.state.from, chain.slot() - 1);
-    assert_eq!(std::fs::read(models::path(&fresh.data_dir, &model)).unwrap(), second);
+    assert_eq!(
+        std::fs::read(models::path(&fresh.data_dir, &model)).unwrap(),
+        second
+    );
     follow_to(&mut follower, chain.slot()).await.unwrap();
     assert_eq!(tip(&follower.node), chain.tip());
     // Not if that is more than it may download.
-    let tight = FollowOptions { max_download_bytes: 2 * blob.len() as u64, data_dir: dir.join("tight"), ..fresh };
-    let refused = format!("{:#}", Follower::open(&tight).await.err().expect("over the limit"));
-    assert!(refused.contains("download limit") || refused.contains("--max-download-mb"), "{refused}");
+    let tight = FollowOptions {
+        max_download_bytes: 2 * blob.len() as u64,
+        data_dir: dir.join("tight"),
+        ..fresh
+    };
+    let refused = format!(
+        "{:#}",
+        Follower::open(&tight).await.err().expect("over the limit")
+    );
+    assert!(
+        refused.contains("download limit") || refused.contains("--max-download-mb"),
+        "{refused}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -514,7 +758,10 @@ async fn a_running_follower_hears_of_the_change_and_fetches_models_ahead() {
     let behind = Arc::new(Mutex::new(serve(chain.node.clone()).await));
     let addr = front(behind.clone()).await;
     let copy = dir.join("copy");
-    let accepting = FollowOptions { accept_upgrades: true, ..follow_options(addr, copy.clone()) };
+    let accepting = FollowOptions {
+        accept_upgrades: true,
+        ..follow_options(addr, copy.clone())
+    };
     let follower = Follower::open(&accepting).await.unwrap();
     assert!(!follower.node.chain().expects_lane());
     let node = follower.node.clone();
@@ -522,7 +769,11 @@ async fn a_running_follower_hears_of_the_change_and_fetches_models_ahead() {
     let reached = |node: Arc<Node>, slot: u64| async move {
         let started = Instant::now();
         while node.chain().slot() < slot {
-            assert!(started.elapsed() < Duration::from_secs(30), "stuck at slot {}", node.chain().slot());
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "stuck at slot {}",
+                node.chain().slot()
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
@@ -530,13 +781,27 @@ async fn a_running_follower_hears_of_the_change_and_fetches_models_ahead() {
     let moved = dir.join("moved");
     copy_dir(&dir.join("data"), &moved);
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades, data_dir: moved.clone(), ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            data_dir: moved.clone(),
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.to(6);
     *behind.lock().unwrap() = serve(chain.node.clone()).await;
     // The very next block is under the new rule, sooner than it could have heard: it doesn't
     // call the block wrong, and hands the change back for the copy to be opened again.
-    let ended = tokio::time::timeout(Duration::from_secs(60), running).await.expect("it ends").unwrap().unwrap();
-    assert!(matches!(&ended, Ended::TakeOn(c) if c.slot == 4 && c.what == "the model lane"), "{ended:?}");
+    let ended = tokio::time::timeout(Duration::from_secs(60), running)
+        .await
+        .expect("it ends")
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(&ended, Ended::TakeOn(c) if c.slot == 4 && c.what == "the model lane"),
+        "{ended:?}"
+    );
     drop(node);
     let follower = Follower::open(&accepting).await.unwrap();
     assert!(follower.node.chain().expects_lane());
@@ -552,15 +817,37 @@ async fn a_running_follower_hears_of_the_change_and_fetches_models_ahead() {
     let model = chain.announce(&second, chain.slot() + 5_000);
     place(&dir, &moved, "second.nllm", &second);
     let started = Instant::now();
-    while !node.upcoming().unwrap().list().iter().any(|m| m.file.model == model && m.status == "ready") {
-        assert!(started.elapsed() < Duration::from_secs(90), "{:?}", node.upcoming().unwrap().list());
+    while !node
+        .upcoming()
+        .unwrap()
+        .list()
+        .iter()
+        .any(|m| m.file.model == model && m.status == "ready")
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(90),
+            "{:?}",
+            node.upcoming().unwrap().list()
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(std::fs::read(models::path(&copy, &model)).unwrap(), second);
-    assert!(node.chain().rollup.added_models().is_empty(), "ready isn't live");
+    assert!(
+        node.chain().rollup.added_models().is_empty(),
+        "ready isn't live"
+    );
     // It takes files from the node it follows, and from nobody else.
     let genesis = node.chain().genesis.genesis_blockhash.clone();
-    let (status, said) = piece(serve(node.clone()).await, &genesis, &model, &authority(), 0, &hex::encode(Sha256::digest(b"x")), b"x").await;
+    let (status, said) = piece(
+        serve(node.clone()).await,
+        &genesis,
+        &model,
+        &authority(),
+        0,
+        &hex::encode(Sha256::digest(b"x")),
+        b"x",
+    )
+    .await;
     assert_eq!((status, said["error"].as_str().unwrap()), (403, "follows"));
     stop.send(()).unwrap();
     assert_eq!(running.await.unwrap().unwrap(), Ended::Stopped);
@@ -571,29 +858,65 @@ async fn a_block_that_adds_what_was_not_announced_is_wrong() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade-unannounced");
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.to(3);
     let addr = serve(chain.node.clone()).await;
-    let mut follower = Follower::open(&follow_options(addr, dir.join("copy"))).await.unwrap();
+    let mut follower = Follower::open(&follow_options(addr, dir.join("copy")))
+        .await
+        .unwrap();
     follow_to(&mut follower, 3).await.unwrap();
     chain.block();
-    let lines = reqwest::get(format!("http://{addr}/sync/blocks?after=3")).await.unwrap().text().await.unwrap();
+    let lines = reqwest::get(format!("http://{addr}/sync/blocks?after=3"))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
     let mut record: BlockRecord = serde_json::from_str(lines.lines().next().unwrap()).unwrap();
     let nobody = keypair(44).pubkey();
     record.added = vec![nobody.to_string()];
     follower.node.hold_models(&record).unwrap();
-    let wrong = follower.node.apply(&record).err().expect("wrong").to_string();
+    let wrong = follower
+        .node
+        .apply(&record)
+        .err()
+        .expect("wrong")
+        .to_string();
     assert!(wrong.contains(&nobody.to_string()), "{wrong}");
     // It ran the block its own way, which isn't the chain: a node that follows this one gets
     // nothing of it, and no snapshot keeps it.
     let wrongly = serve(follower.node.clone()).await;
     for path in ["/sync", "/sync/blocks?after=0", "/sync/blocks?after=3"] {
-        assert_eq!(reqwest::get(format!("http://{wrongly}{path}")).await.unwrap().status(), 503, "{path}");
+        assert_eq!(
+            reqwest::get(format!("http://{wrongly}{path}"))
+                .await
+                .unwrap()
+                .status(),
+            503,
+            "{path}"
+        );
     }
     assert_eq!(follower.node.save_snapshot().unwrap(), None);
     // No file of it is given out, nor anything else a path could name.
-    for path in [format!("models/{nobody}.nllm"), "models/../genesis.json".into(), "models/x.nllm".into()] {
-        assert_eq!(reqwest::get(format!("http://{addr}/sync/file/{path}")).await.unwrap().status(), 404, "{path}");
+    for path in [
+        format!("models/{nobody}.nllm"),
+        "models/../genesis.json".into(),
+        "models/x.nllm".into(),
+    ] {
+        assert_eq!(
+            reqwest::get(format!("http://{addr}/sync/file/{path}"))
+                .await
+                .unwrap()
+                .status(),
+            404,
+            "{path}"
+        );
     }
 }
 
@@ -621,8 +944,19 @@ fn listing_the_models_does_not_stop_the_chain() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade-list");
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let storage = StorageConfig { snapshot_every_slots: 2, snapshots_keep: 2, archive_max_bytes: 0 };
-    let chain = open(&NodeOptions { upgrades, storage: Some(storage), ..options(&dir) }, Some(&config));
+    let storage = StorageConfig {
+        snapshot_every_slots: 2,
+        snapshots_keep: 2,
+        archive_max_bytes: 0,
+    };
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            storage: Some(storage),
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.block();
     let second = second_model(&blob);
     let model = chain.announce(&second, chain.slot() + 3);
@@ -649,12 +983,15 @@ fn listing_the_models_does_not_stop_the_chain() {
     std::thread::spawn(move || {
         for _ in 0..400 {
             let slot = node.chain().slot();
-            made.send(node.produce_block(GENESIS + slot as i64 + 1).slot).unwrap();
+            made.send(node.produce_block(GENESIS + slot as i64 + 1).slot)
+                .unwrap();
         }
     });
     let mut last = 0;
     for _ in 0..400 {
-        last = blocks.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| panic!("no block after slot {last}: the chain is stuck"));
+        last = blocks
+            .recv_timeout(Duration::from_secs(20))
+            .unwrap_or_else(|_| panic!("no block after slot {last}: the chain is stuck"));
     }
     done.store(true, std::sync::atomic::Ordering::Relaxed);
     assert!(askers.into_iter().map(|a| a.join().unwrap()).sum::<u32>() > 0);
@@ -663,8 +1000,19 @@ fn listing_the_models_does_not_stop_the_chain() {
 /// A chain with the lane and a model added to it, with a snapshot after that.
 fn with_an_added_model(dir: &PathBuf, blob: &[u8]) -> (Chain, Pubkey, Vec<u8>) {
     let (config, upgrades) = lane_later(dir, blob, None);
-    let storage = StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 2, archive_max_bytes: 0 };
-    let chain = open(&NodeOptions { upgrades, storage: Some(storage), ..options(dir) }, Some(&config));
+    let storage = StorageConfig {
+        snapshot_every_slots: 1_000_000,
+        snapshots_keep: 2,
+        archive_max_bytes: 0,
+    };
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            storage: Some(storage),
+            ..options(dir)
+        },
+        Some(&config),
+    );
     chain.block();
     let second = second_model(blob);
     let model = chain.announce(&second, chain.slot() + 3);
@@ -685,17 +1033,33 @@ async fn a_first_start_that_did_not_get_everything_can_be_tried_again() {
     let snapshot = snapshot::list(&dir.join("data")).unwrap().pop().unwrap().1;
     let genesis: u64 = ["programs", "models"]
         .iter()
-        .flat_map(|d| std::fs::read_dir(dir.join("data").join(d)).into_iter().flatten().flatten())
+        .flat_map(|d| {
+            std::fs::read_dir(dir.join("data").join(d))
+                .into_iter()
+                .flatten()
+                .flatten()
+        })
         .filter(|f| !f.path().ends_with(format!("{model}.nllm")))
         .map(|f| f.metadata().unwrap().len())
         .sum();
     let enough = genesis + std::fs::metadata(snapshot).unwrap().len() + second.len() as u64 / 2;
     let copy = dir.join("copy");
-    let tight = FollowOptions { max_download_bytes: enough, ..follow_options(addr, copy.clone()) };
-    let refused = format!("{:#}", Follower::open(&tight).await.err().expect("over the limit"));
-    assert!(refused.contains("--max-download-mb") && refused.contains(&model.to_string()), "{refused}");
+    let tight = FollowOptions {
+        max_download_bytes: enough,
+        ..follow_options(addr, copy.clone())
+    };
+    let refused = format!(
+        "{:#}",
+        Follower::open(&tight).await.err().expect("over the limit")
+    );
+    assert!(
+        refused.contains("--max-download-mb") && refused.contains(&model.to_string()),
+        "{refused}"
+    );
     // As the error says: again with more, in the same data dir.
-    let mut follower = Follower::open(&follow_options(addr, copy.clone())).await.unwrap();
+    let mut follower = Follower::open(&follow_options(addr, copy.clone()))
+        .await
+        .unwrap();
     assert_eq!(follower.state.from, chain.slot() - 1);
     follow_to(&mut follower, chain.slot()).await.unwrap();
     assert_eq!(tip(&follower.node), chain.tip());
@@ -703,17 +1067,27 @@ async fn a_first_start_that_did_not_get_everything_can_be_tried_again() {
 }
 
 /// Passes requests on to `behind`, with the genesis file and the blocks as `change` leaves them.
-async fn altered(behind: SocketAddr, change: impl Fn(&str, Vec<u8>) -> Vec<u8> + Clone + Send + Sync + 'static) -> SocketAddr {
+async fn altered(
+    behind: SocketAddr,
+    change: impl Fn(&str, Vec<u8>) -> Vec<u8> + Clone + Send + Sync + 'static,
+) -> SocketAddr {
     let app = Router::new().fallback(move |request: Request| {
         let change = change.clone();
         async move {
-            let path = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_default();
-            let response = reqwest::get(format!("http://{behind}{path}")).await.unwrap();
+            let path = request
+                .uri()
+                .path_and_query()
+                .map(|p| p.as_str().to_string())
+                .unwrap_or_default();
+            let response = reqwest::get(format!("http://{behind}{path}"))
+                .await
+                .unwrap();
             let (status, headers) = (response.status(), response.headers().clone());
             let mut out = change(&path, response.bytes().await.unwrap().to_vec()).into_response();
             *out.status_mut() = status;
             if let Some(tip) = headers.get(TIP_HEADER) {
-                out.headers_mut().insert(HeaderName::from_static(TIP_HEADER), tip.clone());
+                out.headers_mut()
+                    .insert(HeaderName::from_static(TIP_HEADER), tip.clone());
             }
             out
         }
@@ -732,31 +1106,61 @@ async fn a_genesis_that_does_not_hold_together_is_not_taken_on() {
     chain.to(3);
     let addr = serve(chain.node.clone()).await;
     let copy = dir.join("copy");
-    let mut follower = Follower::open(&follow_options(addr, copy.clone())).await.unwrap();
+    let mut follower = Follower::open(&follow_options(addr, copy.clone()))
+        .await
+        .unwrap();
     follow_to(&mut follower, 3).await.unwrap();
     drop(follower);
     let good = std::fs::read_to_string(Genesis::path(&copy)).unwrap();
 
     let (config, _) = lane_later(&dir, &blob, None);
-    let upgraded = Genesis::load(&dir.join("data")).unwrap().unwrap().with_model_lane_from(&dir.join("data"), 9, &config).unwrap();
+    let upgraded = Genesis::load(&dir.join("data"))
+        .unwrap()
+        .unwrap()
+        .with_model_lane_from(&dir.join("data"), 9, &config)
+        .unwrap();
     type Break = fn(&mut Genesis);
     let breaks: [(&str, Break); 4] = [
         ("no rules", |g| g.lane = None),
         ("no prices", |g| g.models[0].read_price = None),
-        ("an authority that isn't a key", |g| g.lane.as_mut().unwrap().authority = Some("nobody".into())),
+        ("an authority that isn't a key", |g| {
+            g.lane.as_mut().unwrap().authority = Some("nobody".into())
+        }),
         ("the wrong version", |g| g.version = 2),
     ];
     for (what, spoil) in breaks {
         let mut bad = upgraded.clone();
         spoil(&mut bad);
         let bad = serde_json::to_vec(&bad).unwrap();
-        let from = altered(addr, move |path, body| if path == "/sync/genesis.json" { bad.clone() } else { body }).await;
-        let accepting = FollowOptions { accept_upgrades: true, ..follow_options(from, copy.clone()) };
+        let from = altered(addr, move |path, body| {
+            if path == "/sync/genesis.json" {
+                bad.clone()
+            } else {
+                body
+            }
+        })
+        .await;
+        let accepting = FollowOptions {
+            accept_upgrades: true,
+            ..follow_options(from, copy.clone())
+        };
         assert!(Follower::open(&accepting).await.is_err(), "{what}");
-        assert_eq!(std::fs::read_to_string(Genesis::path(&copy)).unwrap(), good, "{what}: the copy's own genesis file stays");
+        assert_eq!(
+            std::fs::read_to_string(Genesis::path(&copy)).unwrap(),
+            good,
+            "{what}: the copy's own genesis file stays"
+        );
         // A new copy doesn't keep it either.
         let new = dir.join(format!("new {what}"));
-        assert!(Follower::open(&FollowOptions { data_dir: new.clone(), ..accepting }).await.is_err(), "{what}");
+        assert!(
+            Follower::open(&FollowOptions {
+                data_dir: new.clone(),
+                ..accepting
+            })
+            .await
+            .is_err(),
+            "{what}"
+        );
         assert!(!Genesis::path(&new).exists(), "{what}");
     }
     // The copy still opens.
@@ -768,13 +1172,25 @@ async fn a_model_this_build_cannot_run_ends_the_copy_instead_of_spinning() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade-cannot-run");
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.block();
     // A file of a kind no build of today knows, as a later one might add.
     let mut later = second_model(&blob);
     later[..4].copy_from_slice(b"NEXT");
     let sha256: [u8; 32] = Sha256::digest(&later).into();
-    let announced = Announcement { sha256, length: later.len() as u64, read_price: 1, write_price: 1, from_slot: chain.slot() + 3 };
+    let announced = Announcement {
+        sha256,
+        length: later.len() as u64,
+        read_price: 1,
+        write_price: 1,
+        from_slot: chain.slot() + 3,
+    };
     chain.send(&[instruction::announce(&authority().pubkey(), &announced)]);
     let model = neuron_sequencer::added::model_address(&sha256);
     let at = models::path(&dir.join("data"), &model);
@@ -800,11 +1216,21 @@ async fn a_model_this_build_cannot_run_ends_the_copy_instead_of_spinning() {
         out
     })
     .await;
-    let follower = Follower::open(&follow_options(from, dir.join("copy"))).await.unwrap();
+    let follower = Follower::open(&follow_options(from, dir.join("copy")))
+        .await
+        .unwrap();
     let node = follower.node.clone();
-    let ended = tokio::time::timeout(Duration::from_secs(30), follower.run(std::future::pending())).await.expect("it ends by itself");
+    let ended = tokio::time::timeout(
+        Duration::from_secs(30),
+        follower.run(std::future::pending()),
+    )
+    .await
+    .expect("it ends by itself");
     let why = format!("{:#}", ended.unwrap_err());
-    assert!(why.contains(&model.to_string()) && why.contains("update neuron-node"), "{why}");
+    assert!(
+        why.contains(&model.to_string()) && why.contains("update neuron-node"),
+        "{why}"
+    );
     assert_eq!(tip(&node).0, announced.from_slot - 1);
 }
 
@@ -816,11 +1242,18 @@ fn a_file_that_could_not_be_read_is_tried_again() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade-unreadable");
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.block();
     let second = second_model(&blob);
     let at = place(&dir, &dir.join("data"), "second.nllm", &second);
-    let readable = |mode: u32| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).unwrap();
+    let readable =
+        |mode: u32| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).unwrap();
     readable(0o000);
     if std::fs::read(&at).is_ok() {
         return; // This user reads everything.
@@ -841,12 +1274,23 @@ fn a_model_named_twice_is_needed_once() {
     let Some(blob) = stories260k() else { return };
     let dir = temp_dir("upgrade-twice");
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.block();
     let model = chain.announce(&second_model(&blob), chain.slot() + 100);
     let slot = chain.block().slot;
     let path = neuron_node::store::blocks_path(&dir.join("data"));
-    let last = std::fs::read_to_string(path).unwrap().lines().last().unwrap().to_string();
+    let last = std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .last()
+        .unwrap()
+        .to_string();
     let mut record: BlockRecord = serde_json::from_str(&last).unwrap();
     assert_eq!(record.slot, slot);
     record.added = vec![model.to_string(); 5];
@@ -861,12 +1305,24 @@ struct Program(std::process::Child);
 impl Program {
     fn follow(from: SocketAddr, data_dir: &Path, more: &[&str]) -> Program {
         let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_neuron-node"));
-        c.args(["follow", "--from", &format!("http://{from}"), "--data-dir"]).arg(data_dir).args(["--no-solana", "--no-report"]).args(more);
-        Program(c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap())
+        c.args(["follow", "--from", &format!("http://{from}"), "--data-dir"])
+            .arg(data_dir)
+            .args(["--no-solana", "--no-report"])
+            .args(more);
+        Program(
+            c.stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
     }
 
     fn terminate(&self) {
-        assert!(std::process::Command::new("kill").args(["-TERM", &self.0.id().to_string()]).status().unwrap().success());
+        assert!(std::process::Command::new("kill")
+            .args(["-TERM", &self.0.id().to_string()])
+            .status()
+            .unwrap()
+            .success());
     }
 
     async fn ended(&mut self, within: Duration) -> Option<std::process::ExitStatus> {
@@ -905,16 +1361,28 @@ async fn a_copy_that_is_still_starting_stops_when_told_to() {
                 asked.notify_one();
                 std::future::pending::<()>().await;
             }
-            reqwest::get(format!("http://{behind}{path}")).await.unwrap().bytes().await.unwrap().to_vec().into_response()
+            reqwest::get(format!("http://{behind}{path}"))
+                .await
+                .unwrap()
+                .bytes()
+                .await
+                .unwrap()
+                .to_vec()
+                .into_response()
         }
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let mut program = Program::follow(addr, &dir.join("copy"), &[]);
-    tokio::time::timeout(Duration::from_secs(30), asked.notified()).await.expect("it asks for the files");
+    tokio::time::timeout(Duration::from_secs(30), asked.notified())
+        .await
+        .expect("it asks for the files");
     program.terminate();
-    let status = program.ended(Duration::from_secs(10)).await.expect("it stops");
+    let status = program
+        .ended(Duration::from_secs(10))
+        .await
+        .expect("it stops");
     assert!(status.success(), "{status}");
 }
 
@@ -925,12 +1393,22 @@ impl Kept {
     /// The body of the answer, or `None` once the other side has closed the connection.
     async fn get(&mut self, path: &str) -> Option<String> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        self.0.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).await.ok()?;
+        self.0
+            .write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+            .await
+            .ok()?;
         let mut got = Vec::new();
         loop {
             let text = String::from_utf8_lossy(&got).into_owned();
             if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                let len = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).expect("a length");
+                let len = head
+                    .lines()
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                    })
+                    .expect("a length");
                 if body.len() >= len {
                     return Some(body.to_string());
                 }
@@ -963,11 +1441,22 @@ async fn a_copy_that_takes_the_change_on_lets_go_of_what_it_was() {
             port += 2;
         }
     };
-    let mut program = Program::follow(addr, &dir.join("copy"), &["--accept-upgrades", "--rpc-addr", &rpc.to_string()]);
-    let tip_of = |info: &str| serde_json::from_str::<serde_json::Value>(info).ok().and_then(|v| v["tip"]["slot"].as_u64());
+    let mut program = Program::follow(
+        addr,
+        &dir.join("copy"),
+        &["--accept-upgrades", "--rpc-addr", &rpc.to_string()],
+    );
+    let tip_of = |info: &str| {
+        serde_json::from_str::<serde_json::Value>(info)
+            .ok()
+            .and_then(|v| v["tip"]["slot"].as_u64())
+    };
     let started = Instant::now();
     let mut kept = loop {
-        assert!(started.elapsed() < Duration::from_secs(30), "its RPC doesn't answer");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "its RPC doesn't answer"
+        );
         if let Ok(s) = tokio::net::TcpStream::connect(rpc).await {
             let mut kept = Kept(s);
             if kept.get("/sync").await.as_deref().and_then(tip_of) == Some(3) {
@@ -982,7 +1471,14 @@ async fn a_copy_that_takes_the_change_on_lets_go_of_what_it_was() {
     let moved = dir.join("moved");
     copy_dir(&dir.join("data"), &moved);
     let (config, upgrades) = lane_later(&dir, &blob, None);
-    let chain = open(&NodeOptions { upgrades, data_dir: moved, ..options(&dir) }, Some(&config));
+    let chain = open(
+        &NodeOptions {
+            upgrades,
+            data_dir: moved,
+            ..options(&dir)
+        },
+        Some(&config),
+    );
     chain.to(6);
     let blockhash = chain.node.chain().header(4).unwrap().blockhash.to_string();
     *behind.lock().unwrap() = serve(chain.node.clone()).await;
@@ -990,14 +1486,28 @@ async fn a_copy_that_takes_the_change_on_lets_go_of_what_it_was() {
     // On the connection from before: never that block, and once the copy is open again, nothing.
     let started = Instant::now();
     loop {
-        assert!(started.elapsed() < Duration::from_secs(60), "the connection to the chain as it was is still open");
-        let Some(blocks) = kept.get("/sync/blocks?after=3").await else { break };
-        assert!(blocks.lines().filter(|l| l.contains("\"slot\":4")).all(|l| l.contains(&blockhash)), "a block run by the old rules: {blocks}");
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the connection to the chain as it was is still open"
+        );
+        let Some(blocks) = kept.get("/sync/blocks?after=3").await else {
+            break;
+        };
+        assert!(
+            blocks
+                .lines()
+                .filter(|l| l.contains("\"slot\":4"))
+                .all(|l| l.contains(&blockhash)),
+            "a block run by the old rules: {blocks}"
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let started = Instant::now();
     loop {
-        assert!(started.elapsed() < Duration::from_secs(30), "the copy isn't at the tip");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the copy isn't at the tip"
+        );
         if let Ok(info) = reqwest::get(format!("http://{rpc}/sync")).await {
             let info: serde_json::Value = info.json().await.unwrap();
             if info["tip"]["slot"] == 6 {
@@ -1008,27 +1518,59 @@ async fn a_copy_that_takes_the_change_on_lets_go_of_what_it_was() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     program.terminate();
-    assert!(program.ended(Duration::from_secs(20)).await.expect("it stops").success());
+    assert!(program
+        .ended(Duration::from_secs(20))
+        .await
+        .expect("it stops")
+        .success());
 }
 
 // ----- a model's file, sent to the node -----
 
 /// A chain with the lane and a model announced on it, whose file isn't there.
-fn with_an_announced_model(dir: &PathBuf, blob: &[u8], storage: bool) -> (Chain, NodeOptions, models::ModelFile, Vec<u8>) {
+fn with_an_announced_model(
+    dir: &PathBuf,
+    blob: &[u8],
+    storage: bool,
+) -> (Chain, NodeOptions, models::ModelFile, Vec<u8>) {
     let (config, upgrades) = lane_later(dir, blob, None);
-    let storage = storage.then_some(StorageConfig { snapshot_every_slots: 1_000_000, snapshots_keep: 3, archive_max_bytes: 0 });
-    let options = NodeOptions { upgrades, storage, ..options(dir) };
+    let storage = storage.then_some(StorageConfig {
+        snapshot_every_slots: 1_000_000,
+        snapshots_keep: 3,
+        archive_max_bytes: 0,
+    });
+    let options = NodeOptions {
+        upgrades,
+        storage,
+        ..options(dir)
+    };
     let chain = open(&options, Some(&config));
     chain.to(2);
     let second = second_model(blob);
     let model = chain.announce(&second, chain.slot() + 3);
-    let file = models::ModelFile { model, sha256: Sha256::digest(&second).into(), length: second.len() as u64 };
+    let file = models::ModelFile {
+        model,
+        sha256: Sha256::digest(&second).into(),
+        length: second.len() as u64,
+    };
     (chain, options, file, second)
 }
 
 /// One piece, signed by `key` as if it had `sha256`. The answer's status and body.
-async fn piece(addr: SocketAddr, genesis: &str, model: &Pubkey, key: &Keypair, at: u64, sha256: &str, bytes: &[u8]) -> (u16, serde_json::Value) {
-    let signature = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, key.sign_message(upload::message(genesis, model, at, sha256).as_bytes()).as_ref());
+async fn piece(
+    addr: SocketAddr,
+    genesis: &str,
+    model: &Pubkey,
+    key: &Keypair,
+    at: u64,
+    sha256: &str,
+    bytes: &[u8],
+) -> (u16, serde_json::Value) {
+    let signature = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        key.sign_message(upload::message(genesis, model, at, sha256).as_bytes())
+            .as_ref(),
+    );
     let sent = reqwest::Client::new()
         .post(format!("http://{addr}/sync/upload/{model}?at={at}"))
         .header(upload::SHA_HEADER, sha256)
@@ -1048,9 +1590,20 @@ async fn a_models_file_is_sent_to_the_node_by_the_key_that_adds_models() {
     let addr = serve(chain.node.clone()).await;
     let to = format!("http://{addr}");
     let mut said = Vec::new();
-    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| said.push(l.to_string())).await.unwrap();
-    assert_eq!((there.status.as_str(), there.have, there.from_slot), ("ready", file.length, chain.slot() + 2), "{said:?}");
-    assert_eq!(std::fs::read(models::path(chain.node.data_dir(), &file.model)).unwrap(), second);
+    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| {
+        said.push(l.to_string())
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        (there.status.as_str(), there.have, there.from_slot),
+        ("ready", file.length, chain.slot() + 2),
+        "{said:?}"
+    );
+    assert_eq!(
+        std::fs::read(models::path(chain.node.data_dir(), &file.model)).unwrap(),
+        second
+    );
     assert!(!upload::partial(chain.node.data_dir(), &file.model).exists());
     // It goes live from there and answers as its own weights do.
     let chain = tokio::task::spawn_blocking(move || {
@@ -1060,7 +1613,11 @@ async fn a_models_file_is_sent_to_the_node_by_the_key_that_adds_models() {
         (chain, second)
     });
     let (chain, second) = chain.await.unwrap();
-    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| panic!("{l}")).await.unwrap();
+    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| {
+        panic!("{l}")
+    })
+    .await
+    .unwrap();
     assert_eq!(there.status, "live");
     drop(chain);
 }
@@ -1076,29 +1633,121 @@ async fn nobody_else_can_send_a_models_file_and_pieces_go_in_order() {
     let first = &second[..1000];
     let sha = |b: &[u8]| hex::encode(Sha256::digest(b));
     let (key, stranger) = (authority(), keypair(9));
-    let no = |got: (u16, serde_json::Value), status: u16, error: &str| assert_eq!((got.0, got.1["error"].as_str()), (status, Some(error)), "{}", got.1);
+    let no = |got: (u16, serde_json::Value), status: u16, error: &str| {
+        assert_eq!(
+            (got.0, got.1["error"].as_str()),
+            (status, Some(error)),
+            "{}",
+            got.1
+        )
+    };
 
     // Another key's signature; this key's for another place, another piece and another chain.
-    no(piece(addr, &genesis, &file.model, &stranger, 0, &sha(first), first).await, 403, "signature");
-    no(piece(addr, &Pubkey::new_unique().to_string(), &file.model, &key, 0, &sha(first), first).await, 403, "signature");
-    let moved = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, key.sign_message(upload::message(&genesis, &file.model, 1000, &sha(first)).as_bytes()).as_ref());
-    let sent = reqwest::Client::new().post(format!("http://{addr}/sync/upload/{}?at=0", file.model)).header(upload::SHA_HEADER, sha(first)).header(upload::SIGNATURE_HEADER, moved).body(first.to_vec());
+    no(
+        piece(
+            addr,
+            &genesis,
+            &file.model,
+            &stranger,
+            0,
+            &sha(first),
+            first,
+        )
+        .await,
+        403,
+        "signature",
+    );
+    no(
+        piece(
+            addr,
+            &Pubkey::new_unique().to_string(),
+            &file.model,
+            &key,
+            0,
+            &sha(first),
+            first,
+        )
+        .await,
+        403,
+        "signature",
+    );
+    let moved = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        key.sign_message(upload::message(&genesis, &file.model, 1000, &sha(first)).as_bytes())
+            .as_ref(),
+    );
+    let sent = reqwest::Client::new()
+        .post(format!("http://{addr}/sync/upload/{}?at=0", file.model))
+        .header(upload::SHA_HEADER, sha(first))
+        .header(upload::SIGNATURE_HEADER, moved)
+        .body(first.to_vec());
     assert_eq!(sent.send().await.unwrap().status(), 403);
-    assert_eq!(reqwest::Client::new().post(format!("http://{addr}/sync/upload/{}?at=0", file.model)).body(first.to_vec()).send().await.unwrap().status(), 403);
+    assert_eq!(
+        reqwest::Client::new()
+            .post(format!("http://{addr}/sync/upload/{}?at=0", file.model))
+            .body(first.to_vec())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
     // Bytes that aren't the ones signed for, and more than the file has.
-    no(piece(addr, &genesis, &file.model, &key, 0, &sha(first), &second[1..1001]).await, 400, "piece");
+    no(
+        piece(
+            addr,
+            &genesis,
+            &file.model,
+            &key,
+            0,
+            &sha(first),
+            &second[1..1001],
+        )
+        .await,
+        400,
+        "piece",
+    );
     let long = [&second[..], b"more"].concat();
-    no(piece(addr, &genesis, &file.model, &key, 0, &sha(&long), &long).await, 413, "size");
+    no(
+        piece(addr, &genesis, &file.model, &key, 0, &sha(&long), &long).await,
+        413,
+        "size",
+    );
     // A model nobody announced, and one from genesis.
-    no(piece(addr, &genesis, &Pubkey::new_unique(), &key, 0, &sha(first), first).await, 404, "none");
-    no(piece(addr, &genesis, &lane_model(), &key, 0, &sha(first), first).await, 404, "none");
+    no(
+        piece(
+            addr,
+            &genesis,
+            &Pubkey::new_unique(),
+            &key,
+            0,
+            &sha(first),
+            first,
+        )
+        .await,
+        404,
+        "none",
+    );
+    no(
+        piece(addr, &genesis, &lane_model(), &key, 0, &sha(first), first).await,
+        404,
+        "none",
+    );
     // None of that stored a byte.
     assert!(!part.exists());
 
     // In order, and told where the next one goes.
-    no(piece(addr, &genesis, &file.model, &key, 1000, &sha(first), first).await, 409, "at");
+    no(
+        piece(addr, &genesis, &file.model, &key, 1000, &sha(first), first).await,
+        409,
+        "at",
+    );
     let (status, got) = piece(addr, &genesis, &file.model, &key, 0, &sha(first), first).await;
-    assert_eq!((status, got["have"].as_u64(), got["status"].as_str()), (200, Some(1000), Some("no file")), "{got}");
+    assert_eq!(
+        (status, got["have"].as_u64(), got["status"].as_str()),
+        (200, Some(1000), Some("no file")),
+        "{got}"
+    );
     let again = piece(addr, &genesis, &file.model, &key, 0, &sha(first), first).await;
     assert_eq!((again.0, again.1["have"].as_u64()), (409, Some(1000)));
     assert_eq!(std::fs::read(&part).unwrap(), first);
@@ -1106,7 +1755,11 @@ async fn nobody_else_can_send_a_models_file_and_pieces_go_in_order() {
     // Taken back: what had arrived goes too.
     chain.send(&[instruction::retract(&key.pubkey(), &file.model)]);
     assert!(!part.exists());
-    no(piece(addr, &genesis, &file.model, &key, 1000, &sha(first), first).await, 404, "none");
+    no(
+        piece(addr, &genesis, &file.model, &key, 1000, &sha(first), first).await,
+        404,
+        "none",
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1115,20 +1768,55 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
     let dir = temp_dir("upload-again");
     let (chain, options, file, second) = with_an_announced_model(&dir, &blob, true);
     let genesis = chain.node.chain().genesis.genesis_blockhash.clone();
-    let (data_dir, part) = (chain.node.data_dir().to_path_buf(), upload::partial(chain.node.data_dir(), &file.model));
+    let (data_dir, part) = (
+        chain.node.data_dir().to_path_buf(),
+        upload::partial(chain.node.data_dir(), &file.model),
+    );
     let sha = |b: &[u8]| hex::encode(Sha256::digest(b));
     let restart = |chain: Chain| {
         chain.node.save_snapshot().unwrap();
         drop(chain);
-        open(&NodeOptions { upgrades: UpgradesConfig::default(), ..options.clone() }, None)
+        open(
+            &NodeOptions {
+                upgrades: UpgradesConfig::default(),
+                ..options.clone()
+            },
+            None,
+        )
     };
 
     // Cut off part of the way: the node still has it after a restart, and the rest is sent.
     let addr = serve(chain.node.clone()).await;
-    assert_eq!(piece(addr, &genesis, &file.model, &authority(), 0, &sha(&second[..70_000]), &second[..70_000]).await.0, 200);
-    std::fs::write(data_dir.join("models").join(format!("{}.nllm.upload", Pubkey::new_unique())), b"of a model nobody announced").unwrap();
+    assert_eq!(
+        piece(
+            addr,
+            &genesis,
+            &file.model,
+            &authority(),
+            0,
+            &sha(&second[..70_000]),
+            &second[..70_000]
+        )
+        .await
+        .0,
+        200
+    );
+    std::fs::write(
+        data_dir
+            .join("models")
+            .join(format!("{}.nllm.upload", Pubkey::new_unique())),
+        b"of a model nobody announced",
+    )
+    .unwrap();
     let chain = restart(chain);
-    assert_eq!(std::fs::read_dir(data_dir.join("models")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|e| e == "upload")).count(), 1);
+    assert_eq!(
+        std::fs::read_dir(data_dir.join("models"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|e| e == "upload"))
+            .count(),
+        1
+    );
     let addr = serve(chain.node.clone()).await;
     let mut said = Vec::new();
 
@@ -1136,11 +1824,34 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
     // and takes the file from the start.
     let mut wrong = second.clone();
     wrong[200_000] ^= 1;
-    let e = upload::send(&format!("http://{addr}"), None, &authority(), &file, &wrong, 50_000, |l| said.push(l.to_string())).await.unwrap_err();
-    assert!(format!("{e}").contains("can't use the file: the file here has sha256"), "{e}");
+    let e = upload::send(
+        &format!("http://{addr}"),
+        None,
+        &authority(),
+        &file,
+        &wrong,
+        50_000,
+        |l| said.push(l.to_string()),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{e}").contains("can't use the file: the file here has sha256"),
+        "{e}"
+    );
     assert_eq!(said[0], "0.1 MB of it are there already");
     assert!(!part.exists());
-    let there = upload::send(&format!("http://{addr}"), None, &authority(), &file, &second, 50_000, |_| ()).await.unwrap();
+    let there = upload::send(
+        &format!("http://{addr}"),
+        None,
+        &authority(),
+        &file,
+        &second,
+        50_000,
+        |_| (),
+    )
+    .await
+    .unwrap();
     assert_eq!(there.status, "ready");
 
     // Whole, and stopped before it was put in its place: the next start does that.

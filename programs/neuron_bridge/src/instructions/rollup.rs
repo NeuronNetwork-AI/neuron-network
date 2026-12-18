@@ -51,7 +51,11 @@ pub struct RollupInitialize<'info> {
     pub system_program: Program<'info, System>,
 }
 
-pub fn initialize_handler(ctx: Context<RollupInitialize>, chain_id: u64, relayer: Pubkey) -> Result<()> {
+pub fn initialize_handler(
+    ctx: Context<RollupInitialize>,
+    chain_id: u64,
+    relayer: Pubkey,
+) -> Result<()> {
     let rb = &mut ctx.accounts.rollup_bridge;
     rb.admin = ctx.accounts.admin.key();
     rb.relayer = relayer;
@@ -60,7 +64,12 @@ pub fn initialize_handler(ctx: Context<RollupInitialize>, chain_id: u64, relayer
     rb.deposit_chain = [0; 32];
     rb.withdrawal_count = 0;
     rb.bump = ctx.bumps.rollup_bridge;
-    emit!(RollupBridgeInitialized { rollup_bridge: rb.key(), chain_id, admin: rb.admin, relayer });
+    emit!(RollupBridgeInitialized {
+        rollup_bridge: rb.key(),
+        chain_id,
+        admin: rb.admin,
+        relayer
+    });
     Ok(())
 }
 
@@ -79,7 +88,11 @@ pub fn set_relayer_handler(ctx: Context<RollupAdmin>, relayer: Pubkey) -> Result
     let rb = &mut ctx.accounts.rollup_bridge;
     let old_relayer = rb.relayer;
     rb.relayer = relayer;
-    emit!(RelayerChanged { rollup_bridge: rb.key(), old_relayer, new_relayer: relayer });
+    emit!(RelayerChanged {
+        rollup_bridge: rb.key(),
+        old_relayer,
+        new_relayer: relayer
+    });
     Ok(())
 }
 
@@ -142,7 +155,10 @@ pub struct RelayDeposit<'info> {
 
 pub fn relay_deposit_handler(ctx: Context<RelayDeposit>, deposit: RelayedDeposit) -> Result<()> {
     let rb = &ctx.accounts.rollup_bridge;
-    require!(deposit.index == rb.next_deposit, BridgeError::DepositOutOfOrder);
+    require!(
+        deposit.index == rb.next_deposit,
+        BridgeError::DepositOutOfOrder
+    );
     let chain = next_deposit_chain(
         &rb.deposit_chain,
         deposit.index,
@@ -185,7 +201,10 @@ pub fn relay_deposit_handler(ctx: Context<RelayDeposit>, deposit: RelayedDeposit
     )?;
 
     let rb = &mut ctx.accounts.rollup_bridge;
-    rb.next_deposit = deposit.index.checked_add(1).ok_or(BridgeError::MathOverflow)?;
+    rb.next_deposit = deposit
+        .index
+        .checked_add(1)
+        .ok_or(BridgeError::MathOverflow)?;
     rb.deposit_chain = chain;
     emit!(DepositRelayed {
         rollup_bridge: rb.key(),
@@ -235,9 +254,17 @@ pub struct RollupWithdraw<'info> {
 
 /// Burn `amount` wrapped tokens of Solana `mint`, payable on Solana to token
 /// accounts owned by `recipient`.
-pub fn withdraw_handler(ctx: Context<RollupWithdraw>, mint: Pubkey, amount: u64, recipient: Pubkey) -> Result<()> {
+pub fn withdraw_handler(
+    ctx: Context<RollupWithdraw>,
+    mint: Pubkey,
+    amount: u64,
+    recipient: Pubkey,
+) -> Result<()> {
     require!(amount > 0, BridgeError::ZeroAmount);
-    require!(recipient != Pubkey::default(), BridgeError::InvalidRecipient);
+    require!(
+        recipient != Pubkey::default(),
+        BridgeError::InvalidRecipient
+    );
 
     token::burn(
         CpiContext::new(

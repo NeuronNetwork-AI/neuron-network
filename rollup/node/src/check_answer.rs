@@ -91,9 +91,18 @@ fn doesnt_hold(e: impl std::fmt::Display) -> CheckError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settled {
     /// The block leads to this checkpoint, `blocks` blocks later, which is on Solana.
-    OnSolana { chain_id: u64, genesis: Hash, checkpoint: Slot, blocks: u64 },
+    OnSolana {
+        chain_id: u64,
+        genesis: Hash,
+        checkpoint: Slot,
+        blocks: u64,
+    },
     /// The newest checkpoint on Solana is of an earlier block.
-    NotYet { chain_id: u64, genesis: Hash, newest: Slot },
+    NotYet {
+        chain_id: u64,
+        genesis: Hash,
+        newest: Slot,
+    },
     /// The node says its chain posts no checkpoints.
     PostsNone,
     /// Not asked for.
@@ -125,23 +134,47 @@ pub struct Checked {
 pub async fn check_answer(options: &CheckOptions, say: impl Fn(&str)) -> Result<Checked> {
     // The same address is right whether or not it ends in /rpc.
     let from = options.from.trim_end_matches('/');
-    let source = Source::new(from.strip_suffix("/rpc").unwrap_or(from), options.token.clone())?;
+    let source = Source::new(
+        from.strip_suffix("/rpc").unwrap_or(from),
+        options.token.clone(),
+    )?;
 
     // 1. The answer, and what shows that its block holds it.
-    let config = options.slot.map_or(json!({}), |slot| json!({ "slot": slot }));
-    let got = source.rpc("getAnswerProof", json!([options.conversation.to_string(), config]), MAX_ANSWER_BYTES).await?;
+    let config = options
+        .slot
+        .map_or(json!({}), |slot| json!({ "slot": slot }));
+    let got = source
+        .rpc(
+            "getAnswerProof",
+            json!([options.conversation.to_string(), config]),
+            MAX_ANSWER_BYTES,
+        )
+        .await?;
     if got.is_null() {
-        let what = options.slot.map_or("no answer".into(), |slot| format!("no answer in block {slot}, and none to a question in it,"));
-        return Err(anyhow!("{} has {what} for conversation {}. It may be older than the blocks that node keeps", source.base(), options.conversation).into());
+        let what = options.slot.map_or("no answer".into(), |slot| {
+            format!("no answer in block {slot}, and none to a question in it,")
+        });
+        return Err(anyhow!(
+            "{} has {what} for conversation {}. It may be older than the blocks that node keeps",
+            source.base(),
+            options.conversation
+        )
+        .into());
     }
-    let proof: AnswerProof = serde_json::from_value(got).context("the node's answer isn't a proof")?;
-    let asked_for = proof.answer.conversation == options.conversation && options.slot.is_none_or(|s| s == proof.slot || s == proof.answer.request_slot);
+    let proof: AnswerProof =
+        serde_json::from_value(got).context("the node's answer isn't a proof")?;
+    let asked_for = proof.answer.conversation == options.conversation
+        && options
+            .slot
+            .is_none_or(|s| s == proof.slot || s == proof.answer.request_slot);
     if !asked_for || proof.slot < 2 {
         return Err(doesnt_hold("the node gave the proof of another answer"));
     }
     let mut headers = headers(&source, proof.slot - 1, 2).await?;
     linked(&headers).map_err(doesnt_hold)?;
-    let Recorded { question, answer } = proof.verify(&headers[0], &headers[1]).map_err(doesnt_hold)?;
+    let Recorded { question, answer } = proof
+        .verify(&headers[0], &headers[1])
+        .map_err(doesnt_hold)?;
 
     // 2. The checkpoint on Solana its block leads to.
     let settled = match &options.solana {
@@ -157,16 +190,40 @@ pub async fn check_answer(options: &CheckOptions, say: impl Fn(&str)) -> Result<
     };
     let fetched = match options.model.is_some() || path.exists() {
         true => None,
-        false => Some(fetch_model(&source, &question.model, &path, options.max_download_bytes, &say).await?),
+        false => Some(
+            fetch_model(
+                &source,
+                &question.model,
+                &path,
+                options.max_download_bytes,
+                &say,
+            )
+            .await?,
+        ),
     };
     let from = source.base().to_string();
     let file = fetched.clone().unwrap_or_else(|| path.clone());
-    say(&format!("reading {} words through the model", question.tokens.len() + answer.tokens.len()));
-    let read = tokio::task::spawn_blocking(move || read(proof, question, answer, &before, &file, fetched.is_some().then_some(from), settled));
+    say(&format!(
+        "reading {} words through the model",
+        question.tokens.len() + answer.tokens.len()
+    ));
+    let read = tokio::task::spawn_blocking(move || {
+        read(
+            proof,
+            question,
+            answer,
+            &before,
+            &file,
+            fetched.is_some().then_some(from),
+            settled,
+        )
+    });
     let mut checked = read.await.context("the check stopped")??;
     if checked.model_file != path {
         // Fetched, and the model the question was put to: kept for the next check.
-        tokio::fs::rename(&checked.model_file, &path).await.with_context(|| format!("moving {} into place", path.display()))?;
+        tokio::fs::rename(&checked.model_file, &path)
+            .await
+            .with_context(|| format!("moving {} into place", path.display()))?;
         sync_dir(path.parent().expect("a path in a folder"))?;
         checked.model_file = path;
     }
@@ -177,11 +234,26 @@ pub async fn check_answer(options: &CheckOptions, say: impl Fn(&str)) -> Result<
 async fn headers(source: &Source, slot: Slot, count: u64) -> Result<Vec<BlockHeader>> {
     let mut out: Vec<BlockHeader> = Vec::new();
     while (out.len() as u64) < count {
-        let (next, limit) = (slot + out.len() as u64, MAX_HEADERS.min(count - out.len() as u64));
-        let got = source.rpc("getBlockHeaders", json!([next, { "limit": limit }]), MAX_ANSWER_BYTES).await?;
-        let got: Vec<BlockHeader> = serde_json::from_value(got).context("the node's answer isn't a list of block headers")?;
+        let (next, limit) = (
+            slot + out.len() as u64,
+            MAX_HEADERS.min(count - out.len() as u64),
+        );
+        let got = source
+            .rpc(
+                "getBlockHeaders",
+                json!([next, { "limit": limit }]),
+                MAX_ANSWER_BYTES,
+            )
+            .await?;
+        let got: Vec<BlockHeader> = serde_json::from_value(got)
+            .context("the node's answer isn't a list of block headers")?;
         if got.is_empty() {
-            return Err(anyhow!("{} hasn't got to block {} yet, which is on Solana already: try again when it has", source.base(), slot + count - 1).into());
+            return Err(anyhow!(
+                "{} hasn't got to block {} yet, which is on Solana already: try again when it has",
+                source.base(),
+                slot + count - 1
+            )
+            .into());
         }
         if got[0].slot != next || got.len() as u64 > limit {
             return Err(doesnt_hold(format!("the node was asked for the headers of {limit} blocks from {next} on, and gave others")));
@@ -193,20 +265,39 @@ async fn headers(source: &Source, slot: Slot, count: u64) -> Result<Vec<BlockHea
 
 /// Follow the blocks from the answer's (the last of `headers`, which hold it and the one before)
 /// to the first checkpoint on Solana after it.
-async fn settle(source: &Source, solana: &SolanaOptions, slot: Slot, headers_: &mut Vec<BlockHeader>) -> Result<Settled> {
+async fn settle(
+    source: &Source,
+    solana: &SolanaOptions,
+    slot: Slot,
+    headers_: &mut Vec<BlockHeader>,
+) -> Result<Settled> {
     let chain_id = match solana.chain_id {
         Some(id) => id,
-        None => match source.info().await.context("asking the node where its chain posts checkpoints (--chain-id says it here)")?.settlement {
+        None => match source
+            .info()
+            .await
+            .context("asking the node where its chain posts checkpoints (--chain-id says it here)")?
+            .settlement
+        {
             Some(s) => s.chain_id,
             None => return Ok(Settled::PostsNone),
         },
     };
     let settlement = Settlement::new(&SettlementConfig::reading(&solana.rpc_url, chain_id));
     let state = settlement.fetch_state().await?;
-    let state = state.with_context(|| format!("no chain is registered under id {chain_id} on Solana at {}", settlement.url()))?;
+    let state = state.with_context(|| {
+        format!(
+            "no chain is registered under id {chain_id} on Solana at {}",
+            settlement.url()
+        )
+    })?;
     let genesis = Hash::new_from_array(state.genesis_blockhash);
     let Some(checkpoint) = checkpoint_after(&state, slot) else {
-        return Ok(Settled::NotYet { chain_id, genesis, newest: state.latest_slot });
+        return Ok(Settled::NotYet {
+            chain_id,
+            genesis,
+            newest: state.latest_slot,
+        });
     };
     let blocks = checkpoint.slot - slot;
     if blocks > MAX_BLOCKS_TO_CHECKPOINT {
@@ -220,7 +311,10 @@ async fn settle(source: &Source, solana: &SolanaOptions, slot: Slot, headers_: &
     if blocks > 0 {
         headers_.extend(headers(source, slot + 1, blocks).await?);
     }
-    let last = *linked(headers_).map_err(doesnt_hold)?.last().expect("two headers at least");
+    let last = *linked(headers_)
+        .map_err(doesnt_hold)?
+        .last()
+        .expect("two headers at least");
     let state_root = headers_.last().expect("two headers at least").state_root;
     if last.to_bytes() != checkpoint.blockhash || state_root != checkpoint.state_root {
         return Err(doesnt_hold(format!(
@@ -230,7 +324,12 @@ async fn settle(source: &Source, solana: &SolanaOptions, slot: Slot, headers_: &
             Hash::new_from_array(checkpoint.blockhash)
         )));
     }
-    Ok(Settled::OnSolana { chain_id, genesis, checkpoint: checkpoint.slot, blocks })
+    Ok(Settled::OnSolana {
+        chain_id,
+        genesis,
+        checkpoint: checkpoint.slot,
+        blocks,
+    })
 }
 
 /// The first checkpoint that stands at `slot` or after it.
@@ -240,34 +339,64 @@ fn checkpoint_after(state: &RollupState, slot: Slot) -> Option<Posted> {
 
 /// Get `model`'s file from the node, beside its place at `path`: it goes there once it is known to
 /// be the model's. Returns where it is.
-async fn fetch_model(source: &Source, model: &Pubkey, path: &Path, max_bytes: u64, say: &impl Fn(&str)) -> Result<PathBuf> {
+async fn fetch_model(
+    source: &Source,
+    model: &Pubkey,
+    path: &Path,
+    max_bytes: u64,
+    say: &impl Fn(&str),
+) -> Result<PathBuf> {
     // A model placed at genesis goes by the name the genesis file gives it, and one added since by
     // its address.
     let genesis = their_genesis(source).await.context("asking the node for its genesis file, to find the model (--model gives a file that is here)")?;
-    let file = match genesis.models.iter().find(|m| m.address == model.to_string()) {
+    let file = match genesis
+        .models
+        .iter()
+        .find(|m| m.address == model.to_string())
+    {
         Some(m) => m.file.clone(),
         None => format!("{MODELS_DIR}/{model}.nllm"),
     };
     if !safe_genesis_path(&file) {
-        return Err(doesnt_hold(format!("the node's genesis file names {file:?}, which isn't a file in {MODELS_DIR}/")));
+        return Err(doesnt_hold(format!(
+            "the node's genesis file names {file:?}, which isn't a file in {MODELS_DIR}/"
+        )));
     }
     let dir = path.parent().context("the folder for models")?;
-    tokio::fs::create_dir_all(dir).await.with_context(|| format!("creating {}", dir.display()))?;
-    say(&format!("getting model {model} from {} (kept in {} for the next check)", source.base(), dir.display()));
+    tokio::fs::create_dir_all(dir)
+        .await
+        .with_context(|| format!("creating {}", dir.display()))?;
+    say(&format!(
+        "getting model {model} from {} (kept in {} for the next check)",
+        source.base(),
+        dir.display()
+    ));
     let new = path.with_extension("nllm.new");
     let mut left = max_bytes;
-    source.download(&format!("/sync/file/{file}"), &new, &mut left).await.context("the model's file (--max-download-mb sets the most it may be)")?;
+    source
+        .download(&format!("/sync/file/{file}"), &new, &mut left)
+        .await
+        .context("the model's file (--max-download-mb sets the most it may be)")?;
     Ok(new)
 }
 
 /// Check that `file` is the model the question was put to, and read the answer through it.
 /// `fetched`: the node it came from just now.
-fn read(proof: AnswerProof, question: Conversation, answer: Answer, before: &BlockHeader, file: &Path, fetched: Option<String>, settled: Settled) -> Result<Checked> {
+fn read(
+    proof: AnswerProof,
+    question: Conversation,
+    answer: Answer,
+    before: &BlockHeader,
+    file: &Path,
+    fetched: Option<String>,
+    settled: Settled,
+) -> Result<Checked> {
     let started = Instant::now();
     let opened = File::open(file).with_context(|| format!("opening {}", file.display()))?;
     // SAFETY: the file is only read. If something else changes it meanwhile, the words come out
     // wrong or the process is stopped; nothing here relies on its bytes staying the same.
-    let blob = unsafe { memmap2::Mmap::map(&opened) }.with_context(|| format!("reading {}", file.display()))?;
+    let blob = unsafe { memmap2::Mmap::map(&opened) }
+        .with_context(|| format!("reading {}", file.display()))?;
     // Before anything of it is run: it may have come from a node nobody knows.
     match proof.names_model(&question, before, &blob) {
         Ok(()) => {}
@@ -276,9 +405,17 @@ fn read(proof: AnswerProof, question: Conversation, answer: Answer, before: &Blo
             return Err(match fetched {
                 Some(from) => {
                     let _ = std::fs::remove_file(file);
-                    doesnt_hold(format!("the file {from} gives for model {} isn't it: {why}", question.model))
+                    doesnt_hold(format!(
+                        "the file {from} gives for model {} isn't it: {why}",
+                        question.model
+                    ))
                 }
-                None => anyhow!("{} isn't model {}, which the question was put to: {why}", file.display(), question.model).into(),
+                None => anyhow!(
+                    "{} isn't model {}, which the question was put to: {why}",
+                    file.display(),
+                    question.model
+                )
+                .into(),
             });
         }
     }
@@ -306,10 +443,16 @@ struct Compared {
 }
 
 fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Compared> {
-    let model = Model::parse_final(blob).map_err(|e| anyhow!("the file isn't a model this neuron-node can run: {e:?}"))?;
+    let model = Model::parse_final(blob)
+        .map_err(|e| anyhow!("the file isn't a model this neuron-node can run: {e:?}"))?;
     let from = question.tokens.len();
     let text = Text {
-        tokens: question.tokens.iter().chain(&answer.tokens).copied().collect(),
+        tokens: question
+            .tokens
+            .iter()
+            .chain(&answer.tokens)
+            .copied()
+            .collect(),
         max_seq: question.capacity as usize,
         temp_q16: question.temp_q16,
         min_p_q16: question.min_p_q16,
@@ -330,11 +473,18 @@ fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Comp
         }],
     };
     let mut fingerprint = fingerprint_start(&answer.conversation, answer.request_slot);
-    let found = reread_by_layer(&model, std::slice::from_ref(&text), Options::default(), |_, p| {
-        fingerprint = fingerprint_step(&fingerprint, p.pos, p.token, p.residual);
-    });
+    let found = reread_by_layer(
+        &model,
+        std::slice::from_ref(&text),
+        Options::default(),
+        |_, p| {
+            fingerprint = fingerprint_step(&fingerprint, p.pos, p.token, p.residual);
+        },
+    );
     let found = found.map_err(|e| match e {
-        EngineError::BadSession(_) => doesnt_hold("the recorded text can't be a conversation with this model"),
+        EngineError::BadSession(_) => {
+            doesnt_hold("the recorded text can't be a conversation with this model")
+        }
         e => anyhow!("the engine: {e:?}").into(),
     })?;
     let word = |t: u32| format!("{:?} (token {t})", words(&model, 0, &[t]));
@@ -357,8 +507,16 @@ fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Comp
     // The question's last turn: what was added since the answer before it.
     let turn = question.answered.min(from as u32) as usize;
     Ok(Compared {
-        question_text: words(&model, turn.checked_sub(1).map_or(0, |i| question.tokens[i]), &question.tokens[turn..]),
-        answer_text: words(&model, question.tokens.last().copied().unwrap_or(0), &answer.tokens),
+        question_text: words(
+            &model,
+            turn.checked_sub(1).map_or(0, |i| question.tokens[i]),
+            &question.tokens[turn..],
+        ),
+        answer_text: words(
+            &model,
+            question.tokens.last().copied().unwrap_or(0),
+            &answer.tokens,
+        ),
         read: found.positions,
         wrong,
     })
@@ -366,6 +524,13 @@ fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Comp
 
 /// `tokens` as text fit for a terminal.
 fn words(model: &Model, before: u32, tokens: &[u32]) -> String {
-    let known: Vec<u32> = tokens.iter().copied().filter(|&t| (t as usize) < model.cfg.vocab).collect();
-    String::from_utf8_lossy(&neuron_llm_core::host::decode(model, before, &known)).chars().filter(|c| !c.is_control() || *c == '\n').collect()
+    let known: Vec<u32> = tokens
+        .iter()
+        .copied()
+        .filter(|&t| (t as usize) < model.cfg.vocab)
+        .collect();
+    String::from_utf8_lossy(&neuron_llm_core::host::decode(model, before, &known))
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect()
 }

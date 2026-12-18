@@ -32,9 +32,12 @@ use {
     },
 };
 
-pub const PROGRAM_ID: Pubkey = Pubkey::from_str_const("3a9bnLetTB5TRzRmLW3c6tcKQ6Qcb9cU73BhaS4Qc4ji");
-pub const TOKEN_PROGRAM_ID: Pubkey = Pubkey::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-pub const ATA_PROGRAM_ID: Pubkey = Pubkey::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+pub const PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("3a9bnLetTB5TRzRmLW3c6tcKQ6Qcb9cU73BhaS4Qc4ji");
+pub const TOKEN_PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+pub const ATA_PROGRAM_ID: Pubkey =
+    Pubkey::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
 pub const BRIDGE_SEED: &[u8] = b"bridge";
 pub const DEPOSIT_SEED: &[u8] = b"deposit";
@@ -49,24 +52,47 @@ pub fn bridge_pda(chain_id: u64) -> Pubkey {
     Pubkey::find_program_address(&[BRIDGE_SEED, &chain_id.to_le_bytes()], &PROGRAM_ID).0
 }
 pub fn deposit_pda(bridge: &Pubkey, index: u64) -> Pubkey {
-    Pubkey::find_program_address(&[DEPOSIT_SEED, bridge.as_ref(), &index.to_le_bytes()], &PROGRAM_ID).0
+    Pubkey::find_program_address(
+        &[DEPOSIT_SEED, bridge.as_ref(), &index.to_le_bytes()],
+        &PROGRAM_ID,
+    )
+    .0
 }
 pub fn rollup_bridge_pda(chain_id: u64) -> Pubkey {
     Pubkey::find_program_address(&[ROLLUP_BRIDGE_SEED, &chain_id.to_le_bytes()], &PROGRAM_ID).0
 }
 pub fn wrapped_mint_pda(rollup_bridge: &Pubkey, mint: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[WRAPPED_SEED, rollup_bridge.as_ref(), mint.as_ref()], &PROGRAM_ID).0
+    Pubkey::find_program_address(
+        &[WRAPPED_SEED, rollup_bridge.as_ref(), mint.as_ref()],
+        &PROGRAM_ID,
+    )
+    .0
 }
 pub fn withdrawal_pda(chain_id: u64, index: u64) -> Pubkey {
-    Pubkey::find_program_address(&[WITHDRAWAL_SEED, &chain_id.to_le_bytes(), &index.to_le_bytes()], &PROGRAM_ID).0
+    Pubkey::find_program_address(
+        &[
+            WITHDRAWAL_SEED,
+            &chain_id.to_le_bytes(),
+            &index.to_le_bytes(),
+        ],
+        &PROGRAM_ID,
+    )
+    .0
 }
 pub fn associated_token(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[owner.as_ref(), TOKEN_PROGRAM_ID.as_ref(), mint.as_ref()], &ATA_PROGRAM_ID).0
+    Pubkey::find_program_address(
+        &[owner.as_ref(), TOKEN_PROGRAM_ID.as_ref(), mint.as_ref()],
+        &ATA_PROGRAM_ID,
+    )
+    .0
 }
 
 fn check_discriminator(data: &[u8], name: &str, min_len: usize) -> Result<()> {
     if data.len() < min_len {
-        bail!("{name} account is {} bytes, expected at least {min_len}", data.len());
+        bail!(
+            "{name} account is {} bytes, expected at least {min_len}",
+            data.len()
+        );
     }
     if data[..8] != account_discriminator(name) {
         bail!("account is not a {name} (discriminator mismatch)");
@@ -200,7 +226,12 @@ const LAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Relay deposits until the process exits. `relayer` is read at startup
 /// (`neuron-node` refuses to start if it can't be).
-pub async fn run_relayer(settlement_config: SettlementConfig, config: BridgeConfig, relayer: Keypair, node: Arc<Node>) {
+pub async fn run_relayer(
+    settlement_config: SettlementConfig,
+    config: BridgeConfig,
+    relayer: Keypair,
+    node: Arc<Node>,
+) {
     let chain_id = settlement_config.chain_id;
     let solana = Settlement::new(&settlement_config);
     let bridge = bridge_pda(chain_id);
@@ -244,7 +275,11 @@ pub async fn run_relayer(settlement_config: SettlementConfig, config: BridgeConf
         }
 
         // Solana side: how many deposits are final.
-        let state = match solana.client.get_account_with_commitment(&bridge, CommitmentConfig::finalized()).await {
+        let state = match solana
+            .client
+            .get_account_with_commitment(&bridge, CommitmentConfig::finalized())
+            .await
+        {
             Ok(r) => match r.value.map(|a| BridgeState::parse(&a.data)).transpose() {
                 Ok(Some(state)) => state,
                 Ok(None) => {
@@ -267,11 +302,20 @@ pub async fn run_relayer(settlement_config: SettlementConfig, config: BridgeConf
         }
 
         let end = state.deposit_count.min(rb.next_deposit + MAX_BATCH);
-        let keys: Vec<Pubkey> = (rb.next_deposit..end).map(|i| deposit_pda(&bridge, i)).collect();
-        let accounts = match solana.client.get_multiple_accounts_with_commitment(&keys, CommitmentConfig::finalized()).await {
+        let keys: Vec<Pubkey> = (rb.next_deposit..end)
+            .map(|i| deposit_pda(&bridge, i))
+            .collect();
+        let accounts = match solana
+            .client
+            .get_multiple_accounts_with_commitment(&keys, CommitmentConfig::finalized())
+            .await
+        {
             Ok(r) => r.value,
             Err(e) => {
-                warn!("{}", solana.redact(format!("bridge: reading deposits: {e}")));
+                warn!(
+                    "{}",
+                    solana.redact(format!("bridge: reading deposits: {e}"))
+                );
                 continue;
             }
         };
@@ -280,7 +324,11 @@ pub async fn run_relayer(settlement_config: SettlementConfig, config: BridgeConf
             match account.map(|a| DepositRecord::parse(&a.data)) {
                 Some(Ok(d)) if d.index == i => deposits.push(d),
                 Some(Ok(d)) => {
-                    error!("bridge: deposit record {} says index {}; not relaying", deposit_pda(&bridge, i), d.index);
+                    error!(
+                        "bridge: deposit record {} says index {}; not relaying",
+                        deposit_pda(&bridge, i),
+                        d.index
+                    );
                     break;
                 }
                 Some(Err(e)) => {
@@ -298,7 +346,12 @@ pub async fn run_relayer(settlement_config: SettlementConfig, config: BridgeConf
         let mut sent: Vec<(u64, Signature)> = Vec::new();
         for d in &deposits {
             let ix = relay_deposit_ix(&relayer.pubkey(), chain_id, d);
-            let tx = Transaction::new_signed_with_payer(&[ix], Some(&relayer.pubkey()), &[&relayer], blockhash);
+            let tx = Transaction::new_signed_with_payer(
+                &[ix],
+                Some(&relayer.pubkey()),
+                &[&relayer],
+                blockhash,
+            );
             match node.submit(tx) {
                 Ok(signature) => sent.push((d.index, signature)),
                 Err(e) => {
@@ -318,7 +371,9 @@ pub async fn run_relayer(settlement_config: SettlementConfig, config: BridgeConf
                             "bridge: relayed deposit {index} at rollup slot {} ({signature})",
                             status.slot
                         ),
-                        Some(err) => error!("bridge: deposit {index} failed on the rollup: {err} ({signature})"),
+                        Some(err) => error!(
+                            "bridge: deposit {index} failed on the rollup: {err} ({signature})"
+                        ),
                     }
                     break;
                 }
@@ -340,18 +395,40 @@ mod tests {
     fn discriminators_match_the_idl() {
         // From target/idl/neuron_bridge.json.
         let idl: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/idl/neuron_bridge.json"))
-                .expect("target/idl/neuron_bridge.json: run `anchor build` at the repo root"),
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../target/idl/neuron_bridge.json"
+            ))
+            .expect("target/idl/neuron_bridge.json: run `anchor build` at the repo root"),
         )
         .unwrap();
         let disc = |section: &str, name: &str| -> Vec<u8> {
-            let entry = idl[section].as_array().unwrap().iter().find(|e| e["name"] == name).unwrap();
-            entry["discriminator"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u8).collect()
+            let entry = idl[section]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["name"] == name)
+                .unwrap();
+            entry["discriminator"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_u64().unwrap() as u8)
+                .collect()
         };
-        assert_eq!(disc("instructions", "rollup_relay_deposit"), discriminator("rollup_relay_deposit"));
+        assert_eq!(
+            disc("instructions", "rollup_relay_deposit"),
+            discriminator("rollup_relay_deposit")
+        );
         assert_eq!(disc("accounts", "Bridge"), account_discriminator("Bridge"));
-        assert_eq!(disc("accounts", "Deposit"), account_discriminator("Deposit"));
-        assert_eq!(disc("accounts", "RollupBridge"), account_discriminator("RollupBridge"));
+        assert_eq!(
+            disc("accounts", "Deposit"),
+            account_discriminator("Deposit")
+        );
+        assert_eq!(
+            disc("accounts", "RollupBridge"),
+            account_discriminator("RollupBridge")
+        );
     }
 
     #[test]
@@ -364,7 +441,12 @@ mod tests {
         data[121..153].fill(5);
         assert_eq!(
             BridgeState::parse(&data).unwrap(),
-            BridgeState { chain_id: 7, paused: true, deposit_count: 42, deposit_chain: [5; 32] }
+            BridgeState {
+                chain_id: 7,
+                paused: true,
+                deposit_count: 42,
+                deposit_chain: [5; 32]
+            }
         );
 
         let mut data = vec![0u8; 162];
@@ -391,7 +473,10 @@ mod tests {
         data[72..80].copy_from_slice(&7u64.to_le_bytes());
         data[80..88].copy_from_slice(&11u64.to_le_bytes());
         let rb = RollupBridgeState::parse(&data).unwrap();
-        assert_eq!((rb.relayer, rb.chain_id, rb.next_deposit), (Pubkey::new_from_array([4; 32]), 7, 11));
+        assert_eq!(
+            (rb.relayer, rb.chain_id, rb.next_deposit),
+            (Pubkey::new_from_array([4; 32]), 7, 11)
+        );
     }
 
     #[test]
@@ -415,7 +500,10 @@ mod tests {
         let wrapped = wrapped_mint_pda(&rb, &d.mint);
         assert_eq!(ix.accounts[1].pubkey, rb);
         assert_eq!(ix.accounts[2].pubkey, wrapped);
-        assert_eq!(ix.accounts[4].pubkey, associated_token(&d.recipient, &wrapped));
+        assert_eq!(
+            ix.accounts[4].pubkey,
+            associated_token(&d.recipient, &wrapped)
+        );
         assert!(ix.accounts[0].is_signer && ix.accounts[0].is_writable);
     }
 }

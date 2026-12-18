@@ -31,13 +31,22 @@ pub fn handler(
 
     require!(!rollup.paused, SettlementError::Paused);
     // A checkpoint built on an invalidated one would carry its bad state forward.
-    require!(!rollup.latest_invalidated(), SettlementError::LatestInvalidated);
-    require!(slot > rollup.latest_slot, SettlementError::SlotNotIncreasing);
+    require!(
+        !rollup.latest_invalidated(),
+        SettlementError::LatestInvalidated
+    );
+    require!(
+        slot > rollup.latest_slot,
+        SettlementError::SlotNotIncreasing
+    );
     require!(
         slot <= rollup.latest_slot.saturating_add(MAX_SLOT_GAP),
         SettlementError::SlotGapTooLarge
     );
-    require!(prev_blockhash == rollup.latest_blockhash, SettlementError::WrongParent);
+    require!(
+        prev_blockhash == rollup.latest_blockhash,
+        SettlementError::WrongParent
+    );
 
     let index = rollup.checkpoint_count;
     let chain = next_chain(&rollup.chain, slot, &blockhash, &state_root);

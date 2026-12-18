@@ -17,7 +17,10 @@ use {
     crate::{
         lane::LaneEvent,
         node::{BlockEvent, Node},
-        rpc::{self, error_json, RpcError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR},
+        rpc::{
+            self, error_json, RpcError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST,
+            METHOD_NOT_FOUND, PARSE_ERROR,
+        },
         util::constant_time_eq,
     },
     axum::{
@@ -61,16 +64,24 @@ pub struct Listeners {
 
 impl Listeners {
     pub async fn bind(rpc_addr: SocketAddr) -> anyhow::Result<Self> {
-        let http = TcpListener::bind(rpc_addr).await.map_err(|e| anyhow::anyhow!("binding RPC {rpc_addr}: {e}"))?;
+        let http = TcpListener::bind(rpc_addr)
+            .await
+            .map_err(|e| anyhow::anyhow!("binding RPC {rpc_addr}: {e}"))?;
         let rpc_addr = http.local_addr()?;
         let ws_addr = ws_addr(rpc_addr);
-        let ws = TcpListener::bind(ws_addr).await.map_err(|e| anyhow::anyhow!("binding websocket {ws_addr}: {e}"))?;
+        let ws = TcpListener::bind(ws_addr)
+            .await
+            .map_err(|e| anyhow::anyhow!("binding websocket {ws_addr}: {e}"))?;
         Ok(Listeners { http, ws })
     }
 }
 
 /// Serve HTTP and WebSocket until `shutdown` resolves.
-pub async fn serve(node: Arc<Node>, listeners: Listeners, shutdown: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
+pub async fn serve(
+    node: Arc<Node>,
+    listeners: Listeners,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     let mut http = Router::new()
         .route("/", post(http_rpc).get(health))
         .route("/health", get(health))
@@ -83,7 +94,10 @@ pub async fn serve(node: Arc<Node>, listeners: Listeners, shutdown: impl Future<
     if let Some(cors) = cors_layer(&node.options.rpc.cors_origins) {
         http = http.layer(cors);
     }
-    let ws = Router::new().route("/", get(ws_upgrade)).fallback(get(ws_upgrade)).with_state(node.clone());
+    let ws = Router::new()
+        .route("/", get(ws_upgrade))
+        .fallback(get(ws_upgrade))
+        .with_state(node.clone());
 
     if node.options.rpc.auth_token.is_some() {
         info!("RPC authentication: bearer token required");
@@ -130,7 +144,9 @@ fn cors_layer(origins: &[String]) -> Option<CorsLayer> {
 
 /// The request carries the configured token (`Authorization: Bearer`, or `?token=`).
 pub(crate) fn authorized(node: &Node, headers: &HeaderMap, uri: &Uri) -> bool {
-    let Some(expected) = node.options.rpc.auth_token.as_deref() else { return true };
+    let Some(expected) = node.options.rpc.auth_token.as_deref() else {
+        return true;
+    };
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -138,25 +154,43 @@ pub(crate) fn authorized(node: &Node, headers: &HeaderMap, uri: &Uri) -> bool {
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, token)| token.trim().to_string());
     let query = || {
-        uri.query().and_then(|q| url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "token").map(|(_, v)| v.into_owned()))
+        uri.query().and_then(|q| {
+            url::form_urlencoded::parse(q.as_bytes())
+                .find(|(k, _)| k == "token")
+                .map(|(_, v)| v.into_owned())
+        })
     };
-    bearer.or_else(query).is_some_and(|token| constant_time_eq(token.as_bytes(), expected.as_bytes()))
+    bearer
+        .or_else(query)
+        .is_some_and(|token| constant_time_eq(token.as_bytes(), expected.as_bytes()))
 }
 
 pub(crate) fn unauthorized() -> Response {
     let body = rpc::error_response(
         Value::Null,
-        &RpcError::new(INVALID_REQUEST, "Unauthorized: this RPC requires `Authorization: Bearer <token>` (or ?token=<token>)"),
+        &RpcError::new(
+            INVALID_REQUEST,
+            "Unauthorized: this RPC requires `Authorization: Bearer <token>` (or ?token=<token>)",
+        ),
     );
-    (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")], Json(body)).into_response()
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, "Bearer")],
+        Json(body),
+    )
+        .into_response()
 }
 
 /// A browser's WebSocket `Origin` must be allowed explicitly (browsers don't apply
 /// CORS to WebSockets). Non-browser clients send no `Origin`.
 fn origin_allowed(node: &Node, headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(header::ORIGIN) else { return true };
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
     let allowed = &node.options.rpc.cors_origins;
-    allowed.iter().any(|o| o == "*" || o.as_bytes() == origin.as_bytes())
+    allowed
+        .iter()
+        .any(|o| o == "*" || o.as_bytes() == origin.as_bytes())
 }
 
 /// `ok` while blocks are being produced; 503 `behind` once they stop (see `Node::health`).
@@ -167,7 +201,12 @@ async fn health(State(node): State<Arc<Node>>) -> Response {
     }
 }
 
-async fn http_rpc(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, body: Bytes) -> Response {
+async fn http_rpc(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    body: Bytes,
+) -> Response {
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
@@ -175,7 +214,10 @@ async fn http_rpc(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, b
     match tokio::task::spawn_blocking(move || rpc::handle_body(&node, &body)).await {
         Ok(value) => Json(value).into_response(),
         Err(_) => {
-            let body = rpc::error_response(Value::Null, &RpcError::new(INTERNAL_ERROR, "Internal error"));
+            let body = rpc::error_response(
+                Value::Null,
+                &RpcError::new(INTERNAL_ERROR, "Internal error"),
+            );
             (StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response()
         }
     }
@@ -190,22 +232,37 @@ impl Drop for WsSlot {
     }
 }
 
-async fn ws_upgrade(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri, ws: WebSocketUpgrade) -> Response {
+async fn ws_upgrade(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    ws: WebSocketUpgrade,
+) -> Response {
     if !authorized(&node, &headers, &uri) {
         return unauthorized();
     }
     if !origin_allowed(&node, &headers) {
-        return (StatusCode::FORBIDDEN, "origin not allowed (rpc_cors_origins)").into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            "origin not allowed (rpc_cors_origins)",
+        )
+            .into_response();
     }
     if !node.try_reserve_ws_connection() {
-        return (StatusCode::SERVICE_UNAVAILABLE, "too many websocket connections").into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "too many websocket connections",
+        )
+            .into_response();
     }
     let slot = WsSlot(node.clone());
     let max = node.options.rpc.max_ws_message_bytes;
-    ws.max_message_size(max).max_frame_size(max).on_upgrade(move |socket| async move {
-        let _slot = slot;
-        ws_session(node, socket).await
-    })
+    ws.max_message_size(max)
+        .max_frame_size(max)
+        .on_upgrade(move |socket| async move {
+            let _slot = slot;
+            ws_session(node, socket).await
+        })
 }
 
 static NEXT_SUBSCRIPTION: AtomicU64 = AtomicU64::new(1);
@@ -227,7 +284,11 @@ fn notification(method: &str, subscription: u64, result: Value) -> Message {
 }
 
 fn signature_notification(subscription: u64, slot: u64, err: Value) -> Message {
-    notification("signatureNotification", subscription, json!({"context": {"slot": slot}, "value": {"err": err}}))
+    notification(
+        "signatureNotification",
+        subscription,
+        json!({"context": {"slot": slot}, "value": {"err": err}}),
+    )
 }
 
 async fn ws_session(node: Arc<Node>, socket: WebSocket) {
@@ -309,9 +370,18 @@ async fn ws_session(node: Arc<Node>, socket: WebSocket) {
 
 /// Returns the response, if the message was a request (notifications such as
 /// web3.js's heartbeat `ping` have no id and get none).
-fn handle_ws_request(node: &Node, subs: &mut HashMap<u64, Subscription>, req: Value, notes: &mut Vec<Message>) -> Option<Value> {
+fn handle_ws_request(
+    node: &Node,
+    subs: &mut HashMap<u64, Subscription>,
+    req: Value,
+    notes: &mut Vec<Message>,
+) -> Option<Value> {
     let id = req.get("id").cloned();
-    let method = req.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
+    let method = req
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let result = ws_call(node, subs, &method, &params, notes);
     let id = id?;
@@ -331,12 +401,22 @@ fn ws_call(
     let param = |i: usize| params.as_array().and_then(|a| a.get(i));
     let max = node.options.rpc.max_ws_subscriptions;
     if method.ends_with("Subscribe") && subs.len() >= max {
-        return Err(RpcError::new(INVALID_REQUEST, format!("Too many subscriptions on this connection (max {max})")));
+        return Err(RpcError::new(
+            INVALID_REQUEST,
+            format!("Too many subscriptions on this connection (max {max})"),
+        ));
     }
     match method {
         "signatureSubscribe" => {
-            let s = param(0).and_then(Value::as_str).ok_or_else(|| RpcError::new(INVALID_PARAMS, "Invalid params: expected a signature"))?;
-            let signature = Signature::from_str(s).map_err(|_| RpcError::new(INVALID_PARAMS, format!("Invalid param: {s} is not a valid signature")))?;
+            let s = param(0).and_then(Value::as_str).ok_or_else(|| {
+                RpcError::new(INVALID_PARAMS, "Invalid params: expected a signature")
+            })?;
+            let signature = Signature::from_str(s).map_err(|_| {
+                RpcError::new(
+                    INVALID_PARAMS,
+                    format!("Invalid param: {s} is not a valid signature"),
+                )
+            })?;
             let id = NEXT_SUBSCRIPTION.fetch_add(1, Ordering::Relaxed);
             // Already processed: notify right away (after the subscription id), and
             // the subscription ends, as on Solana.
@@ -365,10 +445,22 @@ fn ws_call(
                         .and_then(Value::as_array)
                         .filter(|a| a.len() == 1)
                         .and_then(|a| a[0].as_str())
-                        .ok_or_else(|| RpcError::new(INVALID_PARAMS, "Invalid params: mentions takes exactly one pubkey"))?;
-                    LogsFilter::Mentions(Pubkey::from_str(key).map_err(|_| RpcError::new(INVALID_PARAMS, format!("Invalid pubkey: {key}")))?)
+                        .ok_or_else(|| {
+                            RpcError::new(
+                                INVALID_PARAMS,
+                                "Invalid params: mentions takes exactly one pubkey",
+                            )
+                        })?;
+                    LogsFilter::Mentions(Pubkey::from_str(key).map_err(|_| {
+                        RpcError::new(INVALID_PARAMS, format!("Invalid pubkey: {key}"))
+                    })?)
                 }
-                _ => return Err(RpcError::new(INVALID_PARAMS, "Invalid params: expected \"all\" or {\"mentions\": [pubkey]}")),
+                _ => {
+                    return Err(RpcError::new(
+                        INVALID_PARAMS,
+                        "Invalid params: expected \"all\" or {\"mentions\": [pubkey]}",
+                    ))
+                }
             };
             let id = NEXT_SUBSCRIPTION.fetch_add(1, Ordering::Relaxed);
             subs.insert(id, Subscription::Logs(filter));
@@ -376,32 +468,60 @@ fn ws_call(
         }
         "laneSubscribe" => {
             if node.lane().is_none() {
-                return Err(RpcError::new(METHOD_NOT_FOUND, "this node makes no blocks with the model lane"));
+                return Err(RpcError::new(
+                    METHOD_NOT_FOUND,
+                    "this node makes no blocks with the model lane",
+                ));
             }
-            let s = param(0).and_then(Value::as_str).ok_or_else(|| RpcError::new(INVALID_PARAMS, "Invalid params: expected a conversation's address"))?;
-            let key = Pubkey::from_str(s).map_err(|_| RpcError::new(INVALID_PARAMS, format!("Invalid pubkey: {s}")))?;
+            let s = param(0).and_then(Value::as_str).ok_or_else(|| {
+                RpcError::new(
+                    INVALID_PARAMS,
+                    "Invalid params: expected a conversation's address",
+                )
+            })?;
+            let key = Pubkey::from_str(s)
+                .map_err(|_| RpcError::new(INVALID_PARAMS, format!("Invalid pubkey: {s}")))?;
             let id = NEXT_SUBSCRIPTION.fetch_add(1, Ordering::Relaxed);
             subs.insert(id, Subscription::Lane(key));
             Ok(json!(id))
         }
         "signatureUnsubscribe" | "slotUnsubscribe" | "logsUnsubscribe" | "laneUnsubscribe" => {
-            let id = param(0).and_then(Value::as_u64).ok_or_else(|| RpcError::new(INVALID_PARAMS, "Invalid params: expected a subscription id"))?;
+            let id = param(0).and_then(Value::as_u64).ok_or_else(|| {
+                RpcError::new(INVALID_PARAMS, "Invalid params: expected a subscription id")
+            })?;
             // A fired signature subscription is already gone; unsubscribing it is fine.
             subs.remove(&id);
             Ok(json!(true))
         }
         "" => Err(RpcError::new(INVALID_REQUEST, "Invalid request")),
-        other => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {other}"))),
+        other => Err(RpcError::new(
+            METHOD_NOT_FOUND,
+            format!("Method not found: {other}"),
+        )),
     }
 }
 
-fn block_notifications(event: &BlockEvent, subs: &mut HashMap<u64, Subscription>, out: &mut Vec<Message>) {
+fn block_notifications(
+    event: &BlockEvent,
+    subs: &mut HashMap<u64, Subscription>,
+    out: &mut Vec<Message>,
+) {
     let mut fired = Vec::new();
     for (&id, sub) in subs.iter() {
         match sub {
             Subscription::Signature(signature) => {
-                if let Some(t) = event.landed.iter().find(|t| &t.outcome.signature == signature) {
-                    let err = t.outcome.status.as_ref().err().map(error_json).unwrap_or(Value::Null);
+                if let Some(t) = event
+                    .landed
+                    .iter()
+                    .find(|t| &t.outcome.signature == signature)
+                {
+                    let err = t
+                        .outcome
+                        .status
+                        .as_ref()
+                        .err()
+                        .map(error_json)
+                        .unwrap_or(Value::Null);
                     out.push(signature_notification(id, event.slot, err));
                     fired.push(id);
                 } else if let Some((_, e)) = event.rejected.iter().find(|(s, _)| s == signature) {
@@ -410,7 +530,11 @@ fn block_notifications(event: &BlockEvent, subs: &mut HashMap<u64, Subscription>
                 }
             }
             Subscription::Slot => {
-                out.push(notification("slotNotification", id, json!({"parent": event.parent, "root": event.slot, "slot": event.slot})));
+                out.push(notification(
+                    "slotNotification",
+                    id,
+                    json!({"parent": event.parent, "root": event.slot, "slot": event.slot}),
+                ));
             }
             Subscription::Logs(filter) => {
                 for t in &event.landed {
@@ -419,7 +543,13 @@ fn block_notifications(event: &BlockEvent, subs: &mut HashMap<u64, Subscription>
                         LogsFilter::Mentions(key) => t.tx.message.account_keys.contains(key),
                     };
                     if matches {
-                        let err = t.outcome.status.as_ref().err().map(error_json).unwrap_or(Value::Null);
+                        let err = t
+                            .outcome
+                            .status
+                            .as_ref()
+                            .err()
+                            .map(error_json)
+                            .unwrap_or(Value::Null);
                         out.push(notification(
                             "logsNotification",
                             id,
@@ -438,12 +568,27 @@ fn block_notifications(event: &BlockEvent, subs: &mut HashMap<u64, Subscription>
 
 /// A conversation's answer as it goes: each token as it is written (`onChain: false`), then
 /// the answer in the block it lands in, or the request's expiry.
-fn lane_notifications(event: &LaneEvent, subs: &HashMap<u64, Subscription>, out: &mut Vec<Message>) {
+fn lane_notifications(
+    event: &LaneEvent,
+    subs: &HashMap<u64, Subscription>,
+    out: &mut Vec<Message>,
+) {
     let value = match event {
-        LaneEvent::Token { request_slot, index, token, .. } => {
+        LaneEvent::Token {
+            request_slot,
+            index,
+            token,
+            ..
+        } => {
             json!({"kind": "token", "requestSlot": request_slot, "index": index, "token": token, "onChain": false})
         }
-        LaneEvent::Answered { request_slot, slot, tokens, ended, .. } => {
+        LaneEvent::Answered {
+            request_slot,
+            slot,
+            tokens,
+            ended,
+            ..
+        } => {
             let ended = match ended {
                 1 => "turn",
                 2 => "full",
@@ -451,11 +596,17 @@ fn lane_notifications(event: &LaneEvent, subs: &HashMap<u64, Subscription>, out:
             };
             json!({"kind": "answer", "requestSlot": request_slot, "slot": slot, "tokens": tokens, "ended": ended, "onChain": true})
         }
-        LaneEvent::Expired { request_slot, slot, .. } => json!({"kind": "expired", "requestSlot": request_slot, "slot": slot, "onChain": true}),
+        LaneEvent::Expired {
+            request_slot, slot, ..
+        } => json!({"kind": "expired", "requestSlot": request_slot, "slot": slot, "onChain": true}),
     };
     for (&id, sub) in subs {
         if matches!(sub, Subscription::Lane(key) if key == event.conversation()) {
-            out.push(notification("laneNotification", id, json!({"value": value, "conversation": event.conversation().to_string()})));
+            out.push(notification(
+                "laneNotification",
+                id,
+                json!({"value": value, "conversation": event.conversation().to_string()}),
+            ));
         }
     }
 }

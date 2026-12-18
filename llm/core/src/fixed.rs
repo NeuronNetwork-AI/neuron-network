@@ -129,7 +129,12 @@ pub fn exp2_neg_q16(y: i64) -> i64 {
     let i = (f >> 8) as usize;
     let r = f & 0xFF;
     // SAFETY: f < 2^16, so i <= 255 and i + 1 <= 256 are inside the 257-entry table.
-    let (v0, v1) = unsafe { (*EXP2_NEG_Q30.get_unchecked(i), *EXP2_NEG_Q30.get_unchecked(i + 1)) };
+    let (v0, v1) = unsafe {
+        (
+            *EXP2_NEG_Q30.get_unchecked(i),
+            *EXP2_NEG_Q30.get_unchecked(i + 1),
+        )
+    };
     let v = v0 - (((v0 - v1) * r) >> 8);
     (v >> 14) >> n
 }
@@ -224,7 +229,11 @@ pub fn silu(x: i32) -> i32 {
     let x = x as i64;
     let e = exp_q16(-x.abs());
     let den = (ONE + e) as u64;
-    let sig = if x >= 0 { ((ONE as u64) << 16) / den } else { ((e as u64) << 16) / den } as i64;
+    let sig = if x >= 0 {
+        ((ONE as u64) << 16) / den
+    } else {
+        ((e as u64) << 16) / den
+    } as i64;
     sat32((x * sig) >> 16)
 }
 
@@ -287,7 +296,10 @@ mod tests {
             let x = -(i as i64) * 700; // 0 .. ~-21.4
             let got = exp_q16(x) as f64 / 65536.0;
             let want = (x as f64 / 65536.0).exp();
-            assert!((got - want).abs() < 2.0 / 65536.0 + want * 1e-4, "x={x} got={got} want={want}");
+            assert!(
+                (got - want).abs() < 2.0 / 65536.0 + want * 1e-4,
+                "x={x} got={got} want={want}"
+            );
         }
     }
 

@@ -34,15 +34,39 @@ use {
     std::path::{Path, PathBuf},
 };
 
-const ON: UpgradesConfig = UpgradesConfig { post_quantum_keys: true, big_models: false, wide_models: false, model_lane: false, model_lane_from: None };
-const OFF: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: false, model_lane_from: None };
+const ON: UpgradesConfig = UpgradesConfig {
+    post_quantum_keys: true,
+    big_models: false,
+    wide_models: false,
+    model_lane: false,
+    model_lane_from: None,
+};
+const OFF: UpgradesConfig = UpgradesConfig {
+    post_quantum_keys: false,
+    big_models: false,
+    wide_models: false,
+    model_lane: false,
+    model_lane_from: None,
+};
 const NATIVE_LOADER: &str = "NativeLoader1111111111111111111111111111111";
 
 // ----- helpers -----
 
-fn try_open(dir: &PathBuf, upgrades: UpgradesConfig, storage: Option<StorageConfig>) -> anyhow::Result<Node> {
+fn try_open(
+    dir: &PathBuf,
+    upgrades: UpgradesConfig,
+    storage: Option<StorageConfig>,
+) -> anyhow::Result<Node> {
     let config = genesis_config(dir);
-    Node::open(NodeOptions { upgrades, storage, ..options(dir) }, Some(&config), Some(faucet()))
+    Node::open(
+        NodeOptions {
+            upgrades,
+            storage,
+            ..options(dir)
+        },
+        Some(&config),
+        Some(faucet()),
+    )
 }
 
 fn open(dir: &PathBuf, upgrades: UpgradesConfig, storage: Option<StorageConfig>) -> Node {
@@ -72,7 +96,11 @@ fn pq_key(n: u8) -> PqKey {
     let signing = SigningKey::<MlDsa44>::from_seed(&[n; 32].into());
     let public = signing.verifying_key().encode().to_vec();
     let hash = pq::key_hash(SCHEME_ML_DSA_44, &public);
-    PqKey { signing, public, hash }
+    PqKey {
+        signing,
+        public,
+        hash,
+    }
 }
 
 impl PqKey {
@@ -80,7 +108,12 @@ impl PqKey {
     /// the key `named` (its own hash, unless a test is forging).
     fn attest(&self, message: &Message, signer: &Pubkey, named: &[u8; 32]) -> Vec<u8> {
         let digest = pq::signing_digest(&pq::message_digest(message), signer, named);
-        self.signing.expanded_key().sign_deterministic(&digest, pq::SIGNING_CONTEXT).expect("signs").encode().to_vec()
+        self.signing
+            .expanded_key()
+            .sign_deterministic(&digest, pq::SIGNING_CONTEXT)
+            .expect("signs")
+            .encode()
+            .to_vec()
     }
 }
 
@@ -89,17 +122,32 @@ fn blockhash(node: &Node) -> Hash {
 }
 
 /// `ixs` paid and signed by `payer`, with its post-quantum attestation when `key` is given.
-fn build(blockhash: Hash, payer: &Keypair, ixs: &[Instruction], key: Option<&PqKey>) -> Transaction {
+fn build(
+    blockhash: Hash,
+    payer: &Keypair,
+    ixs: &[Instruction],
+    key: Option<&PqKey>,
+) -> Transaction {
     let me = payer.pubkey();
     let mut all = Vec::new();
     if let Some(key) = key {
-        all.push(pq::instruction::attest(&me, SCHEME_ML_DSA_44, &key.hash, &[0u8; pq::ML_DSA_44_SIGNATURE_LEN]));
+        all.push(pq::instruction::attest(
+            &me,
+            SCHEME_ML_DSA_44,
+            &key.hash,
+            &[0u8; pq::ML_DSA_44_SIGNATURE_LEN],
+        ));
     }
     all.extend_from_slice(ixs);
     let mut message = Message::new_with_blockhash(&all, Some(&me), &blockhash);
     if let Some(key) = key {
         let signature = key.attest(&message, &me, &key.hash);
-        assert!(pq::instruction::set_attestation_signature(&mut message, &me, &key.hash, &signature));
+        assert!(pq::instruction::set_attestation_signature(
+            &mut message,
+            &me,
+            &key.hash,
+            &signature
+        ));
     }
     Transaction::new(&[payer], message, blockhash)
 }
@@ -117,11 +165,28 @@ fn register(blockhash: Hash, owner: &Keypair, key: &PqKey) -> Transaction {
         space as u64,
         &pq::PROGRAM_ID,
     );
-    build(blockhash, owner, &[create, pq::instruction::register(&me, SCHEME_ML_DSA_44, &key.public)], Some(key))
+    build(
+        blockhash,
+        owner,
+        &[
+            create,
+            pq::instruction::register(&me, SCHEME_ML_DSA_44, &key.public),
+        ],
+        Some(key),
+    )
 }
 
 fn require(blockhash: Hash, owner: &Keypair, key: &PqKey) -> Transaction {
-    build(blockhash, owner, &[pq::instruction::set_required(&owner.pubkey(), true, &key.hash)], Some(key))
+    build(
+        blockhash,
+        owner,
+        &[pq::instruction::set_required(
+            &owner.pubkey(),
+            true,
+            &key.hash,
+        )],
+        Some(key),
+    )
 }
 
 fn bob() -> Pubkey {
@@ -131,7 +196,12 @@ fn bob() -> Pubkey {
 /// A payment from `payer` to bob, a different amount each slot (so no two are the same).
 fn pay(node: &Node, payer: &Keypair, key: Option<&PqKey>) -> Transaction {
     let lamports = SOL / 100 + node.chain().slot();
-    build(blockhash(node), payer, &[transfer(&payer.pubkey(), &bob(), lamports)], key)
+    build(
+        blockhash(node),
+        payer,
+        &[transfer(&payer.pubkey(), &bob(), lamports)],
+        key,
+    )
 }
 
 /// The next block, holding `txs`, each of which must be accepted and succeed.
@@ -146,7 +216,13 @@ fn next_block(node: &Node, txs: Vec<Transaction>) -> Block {
     let time = GENESIS + node.chain().slot() as i64 + 1;
     let block = node.produce_block(time);
     for (i, t) in block.transactions.iter().enumerate() {
-        assert!(t.status.is_ok(), "slot {} tx {i}: {:?}\n{}", block.slot, t.status, t.logs.join("\n"));
+        assert!(
+            t.status.is_ok(),
+            "slot {} tx {i}: {:?}\n{}",
+            block.slot,
+            t.status,
+            t.logs.join("\n")
+        );
     }
     block
 }
@@ -159,7 +235,12 @@ fn tip(node: &Node) -> (u64, String, [u8; 32]) {
 
 /// The program's account as the RPC reports it (null: none).
 fn program(node: &Node) -> Value {
-    result(node, "getAccountInfo", json!([pq::PROGRAM_ID.to_string(), {"encoding": "base64"}]))["value"].clone()
+    result(
+        node,
+        "getAccountInfo",
+        json!([pq::PROGRAM_ID.to_string(), {"encoding": "base64"}]),
+    )["value"]
+        .clone()
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -168,7 +249,11 @@ fn b64(bytes: &[u8]) -> String {
 
 fn send(node: &Node, tx: &Transaction, skip_preflight: bool) -> Value {
     let wire = b64(&bincode::serialize(tx).unwrap());
-    call(node, "sendTransaction", json!([wire, {"encoding": "base64", "skipPreflight": skip_preflight}]))
+    call(
+        node,
+        "sendTransaction",
+        json!([wire, {"encoding": "base64", "skipPreflight": skip_preflight}]),
+    )
 }
 
 /// `tx` is refused when submitted, as a signature failure that says why.
@@ -187,7 +272,12 @@ fn assert_refused(node: &Node, tx: &Transaction, why: &str) {
     for skip_preflight in [false, true] {
         let response = send(node, tx, skip_preflight);
         assert_eq!(response["error"]["code"], -32003, "{response}");
-        assert!(response["error"]["message"].as_str().is_some_and(|m| m.contains(why)), "{response}");
+        assert!(
+            response["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains(why)),
+            "{response}"
+        );
     }
 }
 
@@ -216,7 +306,10 @@ fn a_new_chain_has_them_from_genesis() {
 
     // Keys work from the first block.
     let (alice, key) = (alice(), pq_key(1));
-    assert_eq!(next_block(&node, vec![register(blockhash(&node), &alice, &key)]).slot, 1);
+    assert_eq!(
+        next_block(&node, vec![register(blockhash(&node), &alice, &key)]).slot,
+        1
+    );
     next_block(&node, vec![require(blockhash(&node), &alice, &key)]);
     assert_refused(&node, &pay(&node, &alice, None), REQUIRED);
     next_block(&node, vec![pay(&node, &alice, Some(&key))]);
@@ -231,7 +324,10 @@ fn a_new_chain_has_them_from_genesis() {
         assert_refused(&node, &pay(&node, &alice, None), REQUIRED);
     }
     let replayed = replay_data_dir(&data(&dir), |_| {}).unwrap();
-    assert_eq!((replayed.blocks, replayed.chain.tip().blockhash.to_string()), (3, before.1));
+    assert_eq!(
+        (replayed.blocks, replayed.chain.tip().blockhash.to_string()),
+        (3, before.1)
+    );
 }
 
 // ----- a chain that was already running -----
@@ -271,7 +367,11 @@ fn an_existing_chain_takes_them_on_from_its_next_block() {
     assert_eq!(node.chain().genesis.upgrades.post_quantum_keys, Some(5));
     assert_eq!(node.chain().genesis_hash(), genesis_hash);
     assert_eq!(tip(&node), before);
-    assert_eq!(program(&node), Value::Null, "the program appears with slot 5's block, not before");
+    assert_eq!(
+        program(&node),
+        Value::Null,
+        "the program appears with slot 5's block, not before"
+    );
 
     // Slot 5 is the first block with keys: a registration sent now lands in it.
     let block = next_block(&node, vec![register(blockhash(&node), &alice, &key)]);
@@ -279,20 +379,43 @@ fn an_existing_chain_takes_them_on_from_its_next_block() {
     assert_eq!(program(&node)["owner"], NATIVE_LOADER);
     // An attestation costs one more signature fee, and the fee RPC knows it.
     let attested = pay(&node, &alice, Some(&key));
-    let fee = result(&node, "getFeeForMessage", json!([b64(&bincode::serialize(&attested.message).unwrap())]));
+    let fee = result(
+        &node,
+        "getFeeForMessage",
+        json!([b64(&bincode::serialize(&attested.message).unwrap())]),
+    );
     assert_eq!(fee["value"], 10_000);
     // Until alice requires her key, she can still sign with Ed25519 alone.
-    next_block(&node, vec![pay(&node, &alice, None), require(blockhash(&node), &alice, &key)]);
+    next_block(
+        &node,
+        vec![
+            pay(&node, &alice, None),
+            require(blockhash(&node), &alice, &key),
+        ],
+    );
     assert_refused(&node, &pay(&node, &alice, None), REQUIRED);
     // An attestation that names her key but was signed by another one.
     let mut forged = pay(&node, &alice, Some(&key));
     let by_other = other_key.attest(&forged.message, &alice.pubkey(), &key.hash);
-    assert!(pq::instruction::set_attestation_signature(&mut forged.message, &alice.pubkey(), &key.hash, &by_other));
-    let forged = Transaction::new(&[&alice], forged.message.clone(), forged.message.recent_blockhash);
+    assert!(pq::instruction::set_attestation_signature(
+        &mut forged.message,
+        &alice.pubkey(),
+        &key.hash,
+        &by_other
+    ));
+    let forged = Transaction::new(
+        &[&alice],
+        forged.message.clone(),
+        forged.message.recent_blockhash,
+    );
     assert_refused(&node, &forged, "doesn't verify");
     // Signed with both, it lands. Accounts without a key (the faucet here) carry on as before.
     assert!(send(&node, &attested, false).get("result").is_some());
-    assert!(call(&node, "requestAirdrop", json!([bob().to_string(), SOL])).get("result").is_some());
+    assert!(
+        call(&node, "requestAirdrop", json!([bob().to_string(), SOL]))
+            .get("result")
+            .is_some()
+    );
     assert_eq!(next_block(&node, vec![]).transactions.len(), 2);
     let after = tip(&node);
     assert_eq!(after.0, 7);
@@ -309,13 +432,28 @@ fn an_existing_chain_takes_them_on_from_its_next_block() {
 
     // Anyone replaying from genesis with the data dir gets the same seven blocks...
     let replayed = replay_data_dir(&data(&dir), |_| {}).unwrap();
-    assert_eq!((replayed.blocks, replayed.chain.tip().blockhash.to_string(), replayed.chain.tip().state_root), (7, after.1.clone(), after.2));
+    assert_eq!(
+        (
+            replayed.blocks,
+            replayed.chain.tip().blockhash.to_string(),
+            replayed.chain.tip().state_root
+        ),
+        (7, after.1.clone(), after.2)
+    );
     drop(replayed);
     // ...and only with the slot the chain recorded: the block there commits to it.
     let mismatch_at = |genesis: &Value| {
-        std::fs::write(Genesis::path(&data(&dir)), serde_json::to_vec_pretty(genesis).unwrap()).unwrap();
-        let err = replay_data_dir(&data(&dir), |_| {}).err().expect("the replay fails");
-        err.downcast_ref::<Mismatch>().unwrap_or_else(|| panic!("not a mismatch: {err:#}")).slot
+        std::fs::write(
+            Genesis::path(&data(&dir)),
+            serde_json::to_vec_pretty(genesis).unwrap(),
+        )
+        .unwrap();
+        let err = replay_data_dir(&data(&dir), |_| {})
+            .err()
+            .expect("the replay fails");
+        err.downcast_ref::<Mismatch>()
+            .unwrap_or_else(|| panic!("not a mismatch: {err:#}"))
+            .slot
     };
     let mut later = genesis.clone();
     later["upgrades"]["post_quantum_keys"] = json!(6);
@@ -323,7 +461,11 @@ fn an_existing_chain_takes_them_on_from_its_next_block() {
     let mut earlier = genesis.clone();
     earlier["upgrades"]["post_quantum_keys"] = json!(4);
     assert_eq!(mismatch_at(&earlier), 4);
-    assert_eq!(mismatch_at(&serde_json::from_slice(&old_file).unwrap()), 5, "nor without the upgrade");
+    assert_eq!(
+        mismatch_at(&serde_json::from_slice(&old_file).unwrap()),
+        5,
+        "nor without the upgrade"
+    );
 }
 
 // ----- snapshots -----
@@ -331,7 +473,13 @@ fn an_existing_chain_takes_them_on_from_its_next_block() {
 #[test]
 fn snapshots_restore_on_either_side_of_the_switch() {
     let dir = temp_dir("pq-snapshots");
-    let storage = || Some(StorageConfig { snapshot_every_slots: 4, snapshots_keep: 8, archive_max_bytes: 0 });
+    let storage = || {
+        Some(StorageConfig {
+            snapshot_every_slots: 4,
+            snapshots_keep: 8,
+            archive_max_bytes: 0,
+        })
+    };
     let (alice, key) = (alice(), pq_key(1));
     {
         let node = open(&dir, OFF, storage());
@@ -342,8 +490,14 @@ fn snapshots_restore_on_either_side_of_the_switch() {
     }
     // The node starts from the snapshot at slot 4 and replays slot 5; the upgrade is slot 6.
     let node = open(&dir, ON, storage());
-    assert_eq!(genesis_json(&dir)["upgrades"], json!({"post_quantum_keys": 6}));
-    assert_eq!(next_block(&node, vec![register(blockhash(&node), &alice, &key)]).slot, 6);
+    assert_eq!(
+        genesis_json(&dir)["upgrades"],
+        json!({"post_quantum_keys": 6})
+    );
+    assert_eq!(
+        next_block(&node, vec![register(blockhash(&node), &alice, &key)]).slot,
+        6
+    );
     next_block(&node, vec![require(blockhash(&node), &alice, &key)]);
     next_block(&node, vec![pay(&node, &alice, Some(&key))]); // slot 8: a snapshot
     next_block(&node, vec![pay(&node, &alice, Some(&key))]);
@@ -351,8 +505,17 @@ fn snapshots_restore_on_either_side_of_the_switch() {
     node.wait_for_upkeep();
     drop(node);
     let snapshots = snapshot::list(&data(&dir)).unwrap();
-    assert_eq!(snapshots.iter().map(|(slot, _)| *slot).collect::<Vec<_>>(), vec![4, 8]);
-    let same_tip = |chain: &neuron_node::Chain| (chain.tip().slot, chain.tip().blockhash.to_string(), chain.tip().state_root) == after;
+    assert_eq!(
+        snapshots.iter().map(|(slot, _)| *slot).collect::<Vec<_>>(),
+        vec![4, 8]
+    );
+    let same_tip = |chain: &neuron_node::Chain| {
+        (
+            chain.tip().slot,
+            chain.tip().blockhash.to_string(),
+            chain.tip().state_root,
+        ) == after
+    };
 
     // From the snapshot taken after the switch: the program is one of its accounts, and
     // alice's key is still required.
@@ -360,13 +523,35 @@ fn snapshots_restore_on_either_side_of_the_switch() {
     assert_eq!((replayed.from_snapshot, replayed.blocks), (Some(8), 1));
     assert!(same_tip(&replayed.chain));
     let unattested = build(hash, &alice, &[transfer(&alice.pubkey(), &bob(), 1)], None);
-    let attested = build(hash, &alice, &[transfer(&alice.pubkey(), &bob(), 1)], Some(&key));
-    assert_eq!(replayed.chain.rollup.check_transaction(&unattested, true).unwrap_err().error, TransactionError::SignatureFailure);
-    assert!(replayed.chain.rollup.check_transaction(&attested, true).is_ok());
+    let attested = build(
+        hash,
+        &alice,
+        &[transfer(&alice.pubkey(), &bob(), 1)],
+        Some(&key),
+    );
+    assert_eq!(
+        replayed
+            .chain
+            .rollup
+            .check_transaction(&unattested, true)
+            .unwrap_err()
+            .error,
+        TransactionError::SignatureFailure
+    );
+    assert!(replayed
+        .chain
+        .rollup
+        .check_transaction(&attested, true)
+        .is_ok());
     drop(replayed);
 
     // From the snapshot taken before it, across the switch; and from genesis.
-    let replayed = replay_data_dir_from(&data(&dir), Snapshot::read(&snapshots[0].1).unwrap(), |_| {}).unwrap();
+    let replayed = replay_data_dir_from(
+        &data(&dir),
+        Snapshot::read(&snapshots[0].1).unwrap(),
+        |_| {},
+    )
+    .unwrap();
     assert_eq!((replayed.from_snapshot, replayed.blocks), (Some(4), 5));
     assert!(same_tip(&replayed.chain));
     drop(replayed);
@@ -381,11 +566,30 @@ fn snapshots_restore_on_either_side_of_the_switch() {
     let mut without = genesis_json(&dir);
     without.as_object_mut().unwrap().remove("upgrades");
     without["version"] = json!(2);
-    std::fs::write(Genesis::path(&data(&dir)), serde_json::to_vec_pretty(&without).unwrap()).unwrap();
-    let err = restore_data_dir(&data(&dir), None, None, |_| {}).err().expect("refused");
-    assert_eq!(err.downcast_ref::<Mismatch>().map(|m| m.slot), Some(6), "{err:#}");
-    let err = replay_data_dir_from(&data(&dir), Snapshot::read(&snapshots[1].1).unwrap(), |_| {}).err().expect("refused");
-    assert!(format!("{err:#}").contains("has the post-quantum keys program"), "{err:#}");
+    std::fs::write(
+        Genesis::path(&data(&dir)),
+        serde_json::to_vec_pretty(&without).unwrap(),
+    )
+    .unwrap();
+    let err = restore_data_dir(&data(&dir), None, None, |_| {})
+        .err()
+        .expect("refused");
+    assert_eq!(
+        err.downcast_ref::<Mismatch>().map(|m| m.slot),
+        Some(6),
+        "{err:#}"
+    );
+    let err = replay_data_dir_from(
+        &data(&dir),
+        Snapshot::read(&snapshots[1].1).unwrap(),
+        |_| {},
+    )
+    .err()
+    .expect("refused");
+    assert!(
+        format!("{err:#}").contains("has the post-quantum keys program"),
+        "{err:#}"
+    );
 }
 
 // ----- interrupted starts -----
@@ -395,8 +599,19 @@ fn snapshots_restore_on_either_side_of_the_switch() {
 /// same chain, asked again or not: the keys start at the recorded slot.
 #[test]
 fn stopping_right_after_the_slot_is_recorded_loses_nothing() {
-    for storage in [None, Some(StorageConfig { snapshot_every_slots: 3, snapshots_keep: 8, archive_max_bytes: 0 })] {
-        let dir = temp_dir(if storage.is_some() { "pq-recorded-then-stopped-snapshots" } else { "pq-recorded-then-stopped" });
+    for storage in [
+        None,
+        Some(StorageConfig {
+            snapshot_every_slots: 3,
+            snapshots_keep: 8,
+            archive_max_bytes: 0,
+        }),
+    ] {
+        let dir = temp_dir(if storage.is_some() {
+            "pq-recorded-then-stopped-snapshots"
+        } else {
+            "pq-recorded-then-stopped"
+        });
         let alice = alice();
         let node = open(&dir, OFF, storage.clone());
         for _ in 0..4 {
@@ -407,14 +622,20 @@ fn stopping_right_after_the_slot_is_recorded_loses_nothing() {
 
         // Asked for and recorded, and the process ends before a block.
         let node = open(&dir, ON, storage.clone());
-        assert_eq!(genesis_json(&dir)["upgrades"], json!({"post_quantum_keys": 5}));
+        assert_eq!(
+            genesis_json(&dir)["upgrades"],
+            json!({"post_quantum_keys": 5})
+        );
         assert_eq!(node.chain().slot(), 4);
         node.wait_for_upkeep();
         drop(node);
 
         // Started again without asking: slot 5 is still where the keys begin.
         let node = open(&dir, OFF, storage.clone());
-        assert_eq!(node.chain().rollup.config().post_quantum_activation_slot, Some(5));
+        assert_eq!(
+            node.chain().rollup.config().post_quantum_activation_slot,
+            Some(5)
+        );
         assert!(program(&node).is_null());
         assert_eq!(next_block(&node, vec![pay(&node, &alice, None)]).slot, 5);
         assert!(!program(&node).is_null());
@@ -424,11 +645,20 @@ fn stopping_right_after_the_slot_is_recorded_loses_nothing() {
         drop(node);
         if storage.is_none() {
             let replayed = replay_data_dir(&data(&dir), |_| {}).unwrap();
-            assert_eq!((replayed.chain.tip().blockhash.to_string(), replayed.chain.tip().state_root), (after.1.clone(), after.2));
+            assert_eq!(
+                (
+                    replayed.chain.tip().blockhash.to_string(),
+                    replayed.chain.tip().state_root
+                ),
+                (after.1.clone(), after.2)
+            );
         }
         let node = open(&dir, ON, storage.clone());
         assert_eq!(tip(&node), after);
-        assert_eq!(genesis_json(&dir)["upgrades"], json!({"post_quantum_keys": 5}));
+        assert_eq!(
+            genesis_json(&dir)["upgrades"],
+            json!({"post_quantum_keys": 5})
+        );
     }
 }
 
@@ -445,7 +675,10 @@ fn a_tip_behind_the_recorded_slot_still_switches_at_it() {
     }
     drop(node);
     drop(open(&dir, ON, None));
-    assert_eq!(genesis_json(&dir)["upgrades"], json!({"post_quantum_keys": 5}));
+    assert_eq!(
+        genesis_json(&dir)["upgrades"],
+        json!({"post_quantum_keys": 5})
+    );
 
     // Lose the last two blocks.
     let log = data(&dir).join("blocks.jsonl");
@@ -463,7 +696,13 @@ fn a_tip_behind_the_recorded_slot_still_switches_at_it() {
     let after = tip(&node);
     drop(node);
     let replayed = replay_data_dir(&data(&dir), |_| {}).unwrap();
-    assert_eq!((replayed.chain.tip().blockhash.to_string(), replayed.chain.tip().state_root), (after.1, after.2));
+    assert_eq!(
+        (
+            replayed.chain.tip().blockhash.to_string(),
+            replayed.chain.tip().state_root
+        ),
+        (after.1, after.2)
+    );
 }
 
 // ----- the genesis file -----
@@ -484,9 +723,15 @@ fn a_genesis_file_is_read_strictly() {
     // Version 2 is what a neuron-node from before upgrades reads, and all it reads: a chain
     // with an upgrade is version 3 so that such a node refuses it. The two always agree.
     refused(&|g| g["version"] = json!(2), "lists upgrades");
-    refused(&|g| drop(g.as_object_mut().unwrap().remove("upgrades")), "lists no upgrades");
+    refused(
+        &|g| drop(g.as_object_mut().unwrap().remove("upgrades")),
+        "lists no upgrades",
+    );
     // An upgrade this neuron-node doesn't know is a rule it can't apply.
-    refused(&|g| g["upgrades"]["something_newer"] = json!(7), "something_newer");
+    refused(
+        &|g| g["upgrades"]["something_newer"] = json!(7),
+        "something_newer",
+    );
     refused(&|g| g["version"] = json!(4), "genesis version 4");
     // Taking the upgrade out altogether is another genesis state.
     refused(
