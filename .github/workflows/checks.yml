@@ -1,6 +1,6 @@
 # The quick checks, on every push to main and every pull request: types, the terminal's tests,
-# the wallet check-up's tests, the post-quantum key formats, and that the README's tests table
-# matches the code.
+# the wallet check-up's tests, the post-quantum key formats, that the README's tests table
+# matches the code, and that the Rust code is formatted.
 # The Rust suites and the validator suites aren't here yet (see README.md, "Tests").
 name: Checks
 
@@ -50,3 +50,18 @@ jobs:
         run: node llm/pq.test.cjs
       - name: README tests table matches the code
         run: npm run readme:check
+
+  format:
+    name: Rust formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The toolchain rust-toolchain.toml pins, with its rustfmt.
+      - name: Rust toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal --component rustfmt
+      - name: Every Rust file is formatted
+        run: npm run fmt:check

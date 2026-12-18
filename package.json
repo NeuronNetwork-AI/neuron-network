@@ -3,6 +3,8 @@
   "scripts": {
     "lint:fix": "prettier */*.js \"*/**/*{.js,.ts}\" -w",
     "lint": "prettier */*.js \"*/**/*{.js,.ts}\" --check",
+    "fmt": "git ls-files -z '*.rs' | xargs -0 rustfmt --edition 2021",
+    "fmt:check": "git ls-files -z '*.rs' | xargs -0 rustfmt --edition 2021 --check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "sync-idl": "mkdir -p sdk/idl site/explorer/idl && cp target/idl/*.json target/types/*.ts sdk/idl/ && cp target/idl/*.json site/explorer/idl/",
     "build:plugin": "esbuild plugins/agent/src/plugin.ts --bundle --platform=node --format=cjs --target=node20 --packages=external --outfile=plugins/agent/dist/plugin.cjs --log-level=warning",

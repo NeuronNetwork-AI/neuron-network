@@ -229,7 +229,7 @@ Checked by scripts of their own:
 | Checkpoints on a local validator | `npm run rollup:settlement-e2e` |
 | A deposit and a withdrawal through the bridge, end to end | `npm run rollup:bridge-e2e` |
 
-The push checks are the type check, the terminal's tests, the story replay's tests, the post-quantum format check and the tests table check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds. The Rust and validator suites aren't in the workflow, so run the ones your change touches before merging.
+The push checks are the type check, the terminal's tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds. The Rust and validator suites aren't in the workflow, so run the ones your change touches before merging.
 
 ## Contributing
 

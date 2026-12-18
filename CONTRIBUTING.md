@@ -36,7 +36,10 @@ npm run terminal:test
 npm run llm:replay:test
 node llm/pq.test.cjs
 npm run readme:check
+npm run fmt:check
 ```
+
+Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't.
 
 The longer suites aren't run on GitHub yet. Run the ones your change touches:
 
