@@ -1,0 +1,28 @@
+name: Lend a graphics card
+description: Ask to join the invited operators whose cards write answers for the chain.
+title: "Operator: "
+labels: [operator]
+body:
+  - type: input
+    id: address
+    attributes:
+      label: Your machine's address
+      description: The address your machine prints on its first start (docker logs neuron-operator). It is public and holds no funds.
+    validations:
+      required: true
+  - type: input
+    id: card
+    attributes:
+      label: Your graphics card
+      description: Make, model and memory, for example "NVIDIA RTX 4070, 12 GB".
+    validations:
+      required: true
+  - type: checkboxes
+    id: understood
+    attributes:
+      label: Before you ask
+      options:
+        - label: I understand nothing is paid for writing answers yet.
+          required: true
+        - label: I understand a machine is out after three wrong answers.
+          required: true

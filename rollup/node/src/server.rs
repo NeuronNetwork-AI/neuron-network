@@ -89,6 +89,8 @@ pub async fn serve(
         .merge(crate::sync::routes())
         // Models' files, from the key that adds models (`crate::upload`).
         .merge(crate::upload::routes())
+        // Requests for operators' machines to write, and their answers (`crate::outside`).
+        .merge(crate::outside::routes())
         .fallback(post(http_rpc))
         .with_state(node.clone());
     if let Some(cors) = cors_layer(&node.options.rpc.cors_origins) {
@@ -107,9 +109,17 @@ pub async fn serve(
     info!("PubSub on ws://{}", listeners.ws.local_addr()?);
 
     let (tx, rx) = tokio::sync::watch::channel(false);
-    tokio::spawn(async move {
-        shutdown.await;
-        let _ = tx.send(true);
+    tokio::spawn({
+        let node = node.clone();
+        async move {
+            shutdown.await;
+            // An operator's machine holds a call open for work, for longer than a block takes.
+            // The servers below wait for every open call, so those end first.
+            if let Some(lane) = node.lane() {
+                lane.close();
+            }
+            let _ = tx.send(true);
+        }
     });
     let wait = |mut rx: tokio::sync::watch::Receiver<bool>| async move {
         let _ = rx.wait_for(|stop| *stop).await;

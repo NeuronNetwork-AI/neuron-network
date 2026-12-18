@@ -1,0 +1,143 @@
+// node --test llm/work.test.cjs
+//
+// work.cjs: what the driver passes on from an operator's machine that writes answers. The last
+// test runs a real neuron-node with stories260K that writes nothing itself, behind a small server
+// that passes things on as terminal.cjs does, and `neuron-node write` beside it as another machine
+// would run it: it gets the chain's files through /sync, the list of models through /rpc and its
+// work through /sync/work, and the answer it writes lands in a block. Skipped without the node or
+// the weights.
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const http = require("http");
+const os = require("os");
+const path = require("path");
+const { spawn } = require("child_process");
+const { Keypair } = require("@solana/web3.js");
+const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
+const { LaneSession } = require("./lane.cjs");
+const { pass } = require("./pass.cjs");
+const { operatorKeys, passWork, WORK } = require("./work.cjs");
+
+const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
+const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
+const BLOB = path.join(REPO, "llm/weights/stories260K.nllm");
+const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "llm/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
+
+const address = () => Keypair.generate().publicKey.toBase58();
+const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
+/** What a call was answered with: the status, and the reason's name when it was turned down. */
+const said = async (r) => [r.status, r.status === 200 || r.status === 204 ? null : (await r.json()).error];
+
+test("LANE_OPERATORS is a list of keys", () => {
+  const [a, b] = [address(), address()];
+  assert.deepStrictEqual(operatorKeys(undefined), []);
+  assert.deepStrictEqual(operatorKeys(" \n"), []);
+  assert.deepStrictEqual(operatorKeys(`${a},${b}`), [a, b]);
+  assert.deepStrictEqual(operatorKeys(` ${a}\n${b}, ${a} `), [a, b], "each key once");
+  assert.throws(() => operatorKeys(`${a} someone`), /"someone" isn't a key/);
+  assert.throws(() => operatorKeys(`${a}${b}`), /isn't a key/);
+});
+
+test("only the three calls under /sync/work are passed on", () => {
+  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers"]) assert.ok(WORK.test(url), url);
+  for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
+});
+
+test("what is no call, or longer than the node reads, stops at the driver", async () => {
+  // Nothing listens here, so whatever is passed on finds the node down.
+  const server = http.createServer((req, res) => passWork(req, res, "http://127.0.0.1:1"));
+  const url = await listen(server);
+  const post = (route, body) => fetch(url + route, { method: "POST", body });
+  try {
+    assert.deepStrictEqual(await said(await fetch(`${url}/sync/work/take`)), [404, "none"]);
+    assert.deepStrictEqual(await said(await post("/sync/work/give", "x")), [404, "none"]);
+    assert.deepStrictEqual(await said(await post("/sync/work/take", "")), [413, "size"]);
+    assert.deepStrictEqual(await said(await post("/sync/work/take", Buffer.alloc(64 * 1024 + 1))), [413, "size"]);
+    assert.deepStrictEqual(await said(await post("/sync/work/answers", Buffer.alloc(4 * 1024 * 1024 + 1))), [413, "size"]);
+    assert.deepStrictEqual(await said(await post("/sync/work/take", Buffer.alloc(64 * 1024))), [502, "down"]);
+    assert.deepStrictEqual(await said(await post("/sync/work/words?x=1", Buffer.alloc(4 * 1024 * 1024))), [502, "down"]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+/** The parts of terminal.cjs's server an operator's machine uses: its calls, which work.cjs
+ *  passes on, the downloads under /sync, and lookups at /rpc. */
+function serve(node) {
+  const seen = { take: 0, words: 0, answers: 0 };
+  const server = http.createServer(async (req, res) => {
+    const [url] = req.url.split("?");
+    const route = WORK.exec(url);
+    if (route) {
+      seen[route[1]] += 1;
+      return passWork(req, res, node.url);
+    }
+    if (req.method === "GET" && (url === "/sync" || url.startsWith("/sync/"))) return pass(req, res, new URL(req.url, node.url), {});
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const r = await fetch(node.url, { method: "POST", headers: { "content-type": "application/json" }, body: Buffer.concat(chunks) });
+    res.writeHead(r.status, { "content-type": "application/json" });
+    res.end(Buffer.from(await r.arrayBuffer()));
+  });
+  return listen(server).then((url) => ({ server, seen, url }));
+}
+
+test("an operator's machine writes the answer through the driver, and nobody else's call is taken", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-work-js-"));
+  const machine = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-writer-js-"));
+  const key = Keypair.generate();
+  const keyFile = path.join(machine, "key.json");
+  fs.writeFileSync(keyFile, JSON.stringify([...key.secretKey]));
+  // The node lists the machine's key and writes nothing itself, so an answer is the machine's.
+  const node = await startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], lane: { operators: { keys: [key.publicKey.toBase58()], writeHere: false } } });
+  const { server, seen, url } = await serve(node);
+  const writer = spawn(NODE_BIN, ["write", "--for", url, "--data-dir", path.join(machine, "data"), "--key", keyFile, "--cards", "processor"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, RUST_LOG: "info" } });
+  let log = "";
+  writer.stderr.on("data", (d) => (log += d));
+  const left = new Promise((resolve) => writer.on("exit", (code, signal) => resolve(code ?? signal)));
+  try {
+    const info = loadInfo(256);
+    const tok = new Tokenizer(info);
+    const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, pollMs: 25 });
+    const prompt = tok.encode("Once upon a time, there was a little dog");
+    const s = await LaneSession.create(llm, { address: node.models[0], info: { max_seq: 256 }, vocab: tok.vocab }, { prompt, maxNew: 24, sampling: { temp: 0 }, id: 1 });
+    const r = await Promise.race([
+      s.run(),
+      left.then((how) => {
+        throw new Error(`the machine stopped (${how}) before it wrote the answer:\n${log}`);
+      }),
+    ]);
+    assert.ok(r.tokens.length > 0 && r.tokens.length <= 24, `${r.tokens.length} tokens`);
+    assert.deepStrictEqual((await s.read()).tokens, [...prompt, ...r.tokens]);
+    assert.ok(seen.take > 0 && seen.answers > 0, JSON.stringify(seen));
+
+    // A key the node doesn't list, and the listed key without its signature: the node's refusals.
+    const call = (headers, body = "{}") => fetch(`${url}/sync/work/take`, { method: "POST", headers, body });
+    const unsigned = Buffer.alloc(64).toString("base64");
+    assert.deepStrictEqual(await said(await call({ "x-neuron-key": address(), "x-neuron-signature": unsigned })), [403, "key"]);
+    assert.deepStrictEqual(await said(await call({})), [403, "key"]);
+    assert.deepStrictEqual(await said(await call({ "x-neuron-key": key.publicKey.toBase58(), "x-neuron-signature": unsigned })), [403, "signature"]);
+
+    // Asked to stop, the machine gives back what it holds and leaves.
+    writer.kill("SIGINT");
+    assert.strictEqual(await left, 0, log);
+  } finally {
+    writer.kill("SIGKILL");
+    server.close();
+    server.closeAllConnections();
+    node.stop();
+    await node.done;
+  }
+  try {
+    // What the key has done is kept beside the chain.
+    const standing = JSON.parse(fs.readFileSync(path.join(work, "data", "lane-operators.json"), "utf8"));
+    assert.deepStrictEqual(standing[key.publicKey.toBase58()], { written: 1, late: 0, wrong: 0 });
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(machine, { recursive: true, force: true });
+  }
+});

@@ -115,7 +115,8 @@ fn signed<'info>(
 }
 
 /// Starts the judge on `prompt` in `session`, a fresh account of the model program, with
-/// the allowance as the session's authority.
+/// the allowance as the session's authority. The session signed the transaction, and its
+/// signature goes on to the model program, which asks for it.
 pub fn start<'info>(
     allowance: &Account<'info, Allowance>,
     session: &AccountInfo<'info>,
@@ -143,7 +144,7 @@ pub fn start<'info>(
     let instruction = Instruction {
         program_id: LLM_PROGRAM,
         accounts: vec![
-            AccountMeta::new(session.key(), false),
+            AccountMeta::new(session.key(), true),
             AccountMeta::new_readonly(judge.key(), false),
             AccountMeta::new_readonly(allowance.key(), true),
         ],

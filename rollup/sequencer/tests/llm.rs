@@ -99,7 +99,15 @@ fn setup(so: &str, blob: &[u8]) -> (Env, usize) {
             space as u64,
             &e.program,
         ),
-        ix(e.program, 0, &(blob.len() as u32).to_le_bytes(), accts()),
+        ix(
+            e.program,
+            0,
+            &(blob.len() as u32).to_le_bytes(),
+            vec![
+                AccountMeta::new(model_key, true),
+                AccountMeta::new_readonly(payer_key, true),
+            ],
+        ),
     ];
     let model_kp = keypair(10);
     let b = one(&init, &[&model_kp], &mut e);
@@ -236,7 +244,7 @@ fn generate_with(
             3,
             &start_body(max_seq as u16, sampling, prompt),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -474,7 +482,7 @@ fn llm_model_is_locked_and_authority_checked() {
             0,
             &64u32.to_le_bytes(),
             vec![
-                AccountMeta::new(other.pubkey(), false),
+                AccountMeta::new(other.pubkey(), true),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
         ),
@@ -515,7 +523,7 @@ fn llm_model_is_locked_and_authority_checked() {
             3,
             &start_body(16, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(other.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -585,7 +593,7 @@ fn close_returns_deposits(so: &str) {
             0,
             &64u32.to_le_bytes(),
             vec![
-                AccountMeta::new(loading.pubkey(), false),
+                AccountMeta::new(loading.pubkey(), true),
                 AccountMeta::new_readonly(payer, true),
             ],
         ),
@@ -641,7 +649,7 @@ fn close_returns_deposits(so: &str) {
             3,
             &start_body(16, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(model, false),
                 AccountMeta::new_readonly(payer, true),
             ],
@@ -748,7 +756,7 @@ fn lockstep<M: neuron_llm_core::matmul::MatMul>(so: &str, mm: &mut M, units: usi
             3,
             &start_body(max_seq as u16, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -861,7 +869,7 @@ fn profile_token(so: &str, at: usize) -> (Vec<(String, u64, u64)>, u64) {
             3,
             &start_body(max_seq as u16, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -976,7 +984,7 @@ fn llm_many_steps_per_block() {
             3,
             &start_body(max_seq as u16, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -1106,7 +1114,7 @@ fn llm_bytecode_unit_costs() {
             3,
             &start_body(max_seq as u16, sampling, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -1256,7 +1264,7 @@ fn llm_vocab_32k_classifier_cost() {
             3,
             &start_body(max_seq as u16, sampling, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -1382,10 +1390,10 @@ fn upload_parts_lens(so: &str, blob: &[u8], lens: &[usize], chunk: usize) -> Par
         ));
     }
     let mut init_accts = vec![
-        AccountMeta::new(e.model.pubkey(), false),
+        AccountMeta::new(e.model.pubkey(), true),
         AccountMeta::new_readonly(e.payer.pubkey(), true),
     ];
-    init_accts.extend(parts.iter().map(|p| AccountMeta::new(p.pubkey(), false)));
+    init_accts.extend(parts.iter().map(|p| AccountMeta::new(p.pubkey(), true)));
     let mut body = (blob.len() as u32).to_le_bytes().to_vec();
     body.push(n as u8);
     ixs.push(ix(e.program, 0, &body, init_accts));
@@ -1630,7 +1638,7 @@ fn llm_parts_are_checked() {
             3,
             &start_body(64, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(model, false),
                 AccountMeta::new_readonly(payer, true),
             ],
@@ -1975,7 +1983,7 @@ fn start_story(
     }
     let body = start_with_body(max_seq, part_layers, max_new, sampling, repeat, prompt);
     let mut accts = vec![
-        AccountMeta::new(session.pubkey(), false),
+        AccountMeta::new(session.pubkey(), true),
         AccountMeta::new_readonly(e.model.pubkey(), false),
         AccountMeta::new_readonly(e.payer.pubkey(), true),
     ];
@@ -2297,6 +2305,7 @@ fn llm_story_session_append_and_rewind() {
 /// cache parts that are new or already the session's. A model, or someone else's session, is
 /// never taken over, even when its size fits.
 fn session_start_takes_only_new_or_own_accounts(so: &str) {
+    const NOT_SIGNER: u32 = 0x4c01;
     const WRONG_AUTHORITY: u32 = 0x4c03;
     const ALREADY_INITIALIZED: u32 = 0x4c05;
     const WRONG_KV_PART: u32 = 0x4c0e;
@@ -2309,18 +2318,20 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
     e.rollup.airdrop(&stranger.pubkey(), 10 * SOL);
     let max_seq = 16;
     let space = SESSION_PREFIX + SessionLayout::new(&cfg, max_seq).unwrap().len;
-    let start = |acct: Pubkey, who: Pubkey| {
+    // `signs`: the account's own signature, which a new account's first start needs.
+    let start_as = |acct: Pubkey, signs: bool, who: Pubkey| {
         ix(
             program,
             3,
             &start_body(max_seq as u16, Sampling::GREEDY, &[1]),
             vec![
-                AccountMeta::new(acct, false),
+                AccountMeta::new(acct, signs),
                 AccountMeta::new_readonly(model, false),
                 AccountMeta::new_readonly(who, true),
             ],
         )
     };
+    let start = |acct: Pubkey, who: Pubkey| start_as(acct, false, who);
     let data = |e: &Env, k: &Pubkey| e.rollup.get_account(k).unwrap().data().to_vec();
 
     // A model still loading, exactly a session's size: neither a stranger nor the model's own
@@ -2339,7 +2350,7 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
             0,
             &((space - MODEL_HEADER) as u32).to_le_bytes(),
             vec![
-                AccountMeta::new(loading.pubkey(), false),
+                AccountMeta::new(loading.pubkey(), true),
                 AccountMeta::new_readonly(payer, true),
             ],
         ),
@@ -2400,7 +2411,7 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
     );
     assert_ok(
         &one(
-            &[create, start(session.pubkey(), payer)],
+            &[create, start_as(session.pubkey(), true, payer)],
             &[&session],
             &mut e,
         ),
@@ -2418,8 +2429,9 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
     );
     assert_ok(&one(&[start(session.pubkey(), payer)], &[], &mut e), 0);
 
-    // A cache part's address holding a model. Whoever holds the session's key can put one
-    // there, but starting the session must not reset it into a cache part.
+    // A cache part's address holding a model. The address has no key to sign with, so no
+    // instruction makes a model there, and one is placed directly. Starting the session must
+    // not reset it into a cache part.
     let story = keypair(15);
     let (story_seq, part_layers) = (32usize, 2usize);
     let lay = SessionLayout::new(&cfg, story_seq).unwrap();
@@ -2450,7 +2462,8 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
         &program,
     )];
     ixs.extend((0..keys.len()).map(create_part));
-    ixs.push(ix(
+    assert_ok(&one(&ixs, &[&story], &mut e), 0);
+    let init = ix(
         program,
         0,
         &((lens[0] - MODEL_HEADER) as u32).to_le_bytes(),
@@ -2458,28 +2471,46 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
             AccountMeta::new(keys[0], false),
             AccountMeta::new_readonly(payer, true),
         ],
-    ));
-    assert_ok(&one(&ixs, &[&story], &mut e), 0);
-    let mut accts = vec![
-        AccountMeta::new(story.pubkey(), false),
-        AccountMeta::new_readonly(model, false),
-        AccountMeta::new_readonly(payer, true),
-    ];
-    accts.extend(keys.iter().map(|k| AccountMeta::new(*k, false)));
-    let start_story = ix(
-        program,
-        9,
-        &start_with_body(story_seq, part_layers, 0, Sampling::GREEDY, (0, 0), &[1]),
-        accts,
     );
-    let before = data(&e, &keys[0]);
-    let b = one(&[start_story.clone()], &[], &mut e);
+    let b = one(&[init], &[], &mut e);
+    assert!(
+        failed_with(&b, NOT_SIGNER),
+        "a model made at a cache part's address: {:?}",
+        b.transactions[0].status
+    );
+    // The loading model's header from above, for an account of the cache part's size.
+    let mut held = data(&e, &loading.pubkey())[..MODEL_HEADER].to_vec();
+    held[8..12].copy_from_slice(&((lens[0] - MODEL_HEADER) as u32).to_le_bytes());
+    held.resize(lens[0], 0);
+    let acct = solana_account::Account {
+        lamports: rent(lens[0]),
+        data: held.clone(),
+        owner: program,
+        executable: false,
+        rent_epoch: 0,
+    };
+    e.rollup.set_account(keys[0], acct.into());
+    let start_story = |signs: bool| {
+        let mut accts = vec![
+            AccountMeta::new(story.pubkey(), signs),
+            AccountMeta::new_readonly(model, false),
+            AccountMeta::new_readonly(payer, true),
+        ];
+        accts.extend(keys.iter().map(|k| AccountMeta::new(*k, false)));
+        ix(
+            program,
+            9,
+            &start_with_body(story_seq, part_layers, 0, Sampling::GREEDY, (0, 0), &[1]),
+            accts,
+        )
+    };
+    let b = one(&[start_story(true)], &[&story], &mut e);
     assert!(
         failed_with(&b, WRONG_KV_PART),
         "a model reset into a cache part: {:?}",
         b.transactions[0].status
     );
-    assert_eq!(data(&e, &keys[0]), before);
+    assert_eq!(data(&e, &keys[0]), held);
 
     // With the model gone and a new account in its place, the session starts, and its
     // authority can restart it with the same cache parts.
@@ -2495,7 +2526,7 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
     );
     assert_ok(&one(&[close], &[], &mut e), 0);
     assert_ok(&one(&[create_part(0)], &[&story], &mut e), 0);
-    assert_ok(&one(&[start_story.clone()], &[], &mut e), 0);
+    assert_ok(&one(&[start_story(true)], &[&story], &mut e), 0);
     let step = [
         ComputeBudgetInstruction::set_compute_unit_limit(TX_CU_LIMIT),
         ix(
@@ -2513,7 +2544,7 @@ fn session_start_takes_only_new_or_own_accounts(so: &str) {
         ),
     ];
     assert_ok(&one(&step, &[], &mut e), 0);
-    assert_ok(&one(&[start_story], &[], &mut e), 0);
+    assert_ok(&one(&[start_story(false)], &[], &mut e), 0);
 }
 
 #[test]
@@ -2524,6 +2555,206 @@ fn llm_session_start_takes_only_new_or_own_accounts_in_bytecode() {
 #[test]
 fn llm_session_start_takes_only_new_or_own_accounts_on_the_rollup() {
     session_start_takes_only_new_or_own_accounts("rollup/target/deploy/neuron_llm_rollup.so");
+}
+
+/// A new account becomes a model, a part or a session only in an instruction it signs, so
+/// whoever sees one made can't claim it first and close it for its deposit.
+fn new_accounts_are_claimed_only_with_their_signature(so: &str) {
+    const NOT_SIGNER: u32 = 0x4c01;
+    let blob = model_blob();
+    let (mut e, _) = setup(so, &blob);
+    let (payer, program, model) = (e.payer.pubkey(), e.program, e.model.pubkey());
+    let cfg = Model::parse(&blob).unwrap().cfg;
+    let rent = |space: usize| Rent::default().minimum_balance(space);
+    let stranger = keypair(13);
+    e.rollup.airdrop(&stranger.pubkey(), 10 * SOL);
+    let refused = |b: &Block, what: &str| {
+        assert!(
+            failed_with(b, NOT_SIGNER),
+            "{what}: {:?}",
+            b.transactions[0].status
+        );
+    };
+    // Still empty, with its whole deposit.
+    let untouched = |e: &Env, key: &Pubkey, space: usize| {
+        let account = e.rollup.get_account(key).unwrap();
+        account.data().len() == space
+            && account.data().iter().all(|&b| b == 0)
+            && e.rollup.balance(key) == rent(space)
+    };
+
+    // An account made for a model, in a transaction of its own.
+    let made = keypair(40);
+    let model_space = MODEL_HEADER + 64;
+    let create = create_account(
+        &payer,
+        &made.pubkey(),
+        rent(model_space),
+        model_space as u64,
+        &program,
+    );
+    assert_ok(&one(&[create], &[&made], &mut e), 0);
+    let init = |signs: bool, who: Pubkey| {
+        ix(
+            program,
+            0,
+            &64u32.to_le_bytes(),
+            vec![
+                AccountMeta::new(made.pubkey(), signs),
+                AccountMeta::new_readonly(who, true),
+            ],
+        )
+    };
+    let b = one(&[init(false, stranger.pubkey())], &[&stranger], &mut e);
+    refused(&b, "a stranger makes a new account their model");
+
+    // Nor is it a part of the stranger's own model.
+    let theirs = keypair(41);
+    let their_space = MODEL_HEADER + 32 + 64;
+    let part_len = model_space - PART_HEADER;
+    let mut body = ((64 + part_len) as u32).to_le_bytes().to_vec();
+    body.push(2);
+    let as_part = [
+        create_account(
+            &stranger.pubkey(),
+            &theirs.pubkey(),
+            rent(their_space),
+            their_space as u64,
+            &program,
+        ),
+        ix(
+            program,
+            0,
+            &body,
+            vec![
+                AccountMeta::new(theirs.pubkey(), true),
+                AccountMeta::new_readonly(stranger.pubkey(), true),
+                AccountMeta::new(made.pubkey(), false),
+            ],
+        ),
+    ];
+    let b = one(&as_part, &[&stranger, &theirs], &mut e);
+    refused(&b, "a stranger makes a new account a part of their model");
+    assert!(untouched(&e, &made.pubkey(), model_space));
+
+    // An account made for a session: not a stranger's, and not its maker's either until the
+    // account itself signs.
+    let max_seq = 16;
+    let session = keypair(42);
+    let session_space = SESSION_PREFIX + SessionLayout::new(&cfg, max_seq).unwrap().len;
+    let create = create_account(
+        &payer,
+        &session.pubkey(),
+        rent(session_space),
+        session_space as u64,
+        &program,
+    );
+    assert_ok(&one(&[create], &[&session], &mut e), 0);
+    let start = |signs: bool, who: Pubkey| {
+        ix(
+            program,
+            3,
+            &start_body(max_seq as u16, Sampling::GREEDY, &[1]),
+            vec![
+                AccountMeta::new(session.pubkey(), signs),
+                AccountMeta::new_readonly(model, false),
+                AccountMeta::new_readonly(who, true),
+            ],
+        )
+    };
+    let b = one(&[start(false, stranger.pubkey())], &[&stranger], &mut e);
+    refused(&b, "a stranger starts a session in a new account");
+    let b = one(&[start(false, payer)], &[], &mut e);
+    refused(&b, "a session starts in a new account that didn't sign");
+    assert!(untouched(&e, &session.pubkey(), session_space));
+
+    // A story session's accounts, made before it starts, as they are when they're too big
+    // for one transaction: the head, and cache parts at addresses that have no key.
+    let story = keypair(43);
+    let (story_seq, part_layers) = (32usize, 2usize);
+    let lay = SessionLayout::new(&cfg, story_seq).unwrap();
+    let head = SESSION_PREFIX + lay.head_len(part_layers);
+    let seed = |j: usize| format!("kv{j}");
+    let keys: Vec<Pubkey> = (0..lay.n_kv_parts(&cfg, part_layers))
+        .map(|j| Pubkey::create_with_seed(&story.pubkey(), &seed(j), &program).unwrap())
+        .collect();
+    let lens: Vec<usize> = (0..keys.len())
+        .map(|j| KV_PART_HEADER + lay.kv_part(&cfg, part_layers, j).1)
+        .collect();
+    let mut ixs = vec![create_account(
+        &payer,
+        &story.pubkey(),
+        rent(head),
+        head as u64,
+        &program,
+    )];
+    ixs.extend((0..keys.len()).map(|j| {
+        solana_system_interface::instruction::create_account_with_seed(
+            &payer,
+            &keys[j],
+            &story.pubkey(),
+            &seed(j),
+            rent(lens[j]),
+            lens[j] as u64,
+            &program,
+        )
+    }));
+    assert_ok(&one(&ixs, &[&story], &mut e), 0);
+    let start_story = |signs: bool, who: Pubkey| {
+        let mut accts = vec![
+            AccountMeta::new(story.pubkey(), signs),
+            AccountMeta::new_readonly(model, false),
+            AccountMeta::new_readonly(who, true),
+        ];
+        accts.extend(keys.iter().map(|k| AccountMeta::new(*k, false)));
+        ix(
+            program,
+            9,
+            &start_with_body(story_seq, part_layers, 0, Sampling::GREEDY, (0, 0), &[1]),
+            accts,
+        )
+    };
+    let b = one(
+        &[start_story(false, stranger.pubkey())],
+        &[&stranger],
+        &mut e,
+    );
+    refused(&b, "a stranger starts a story session in new accounts");
+    let part_as_model = ix(
+        program,
+        0,
+        &((lens[0] - MODEL_HEADER) as u32).to_le_bytes(),
+        vec![
+            AccountMeta::new(keys[0], false),
+            AccountMeta::new_readonly(stranger.pubkey(), true),
+        ],
+    );
+    let b = one(&[part_as_model], &[&stranger], &mut e);
+    refused(&b, "a stranger makes a new cache part their model");
+    assert!(untouched(&e, &story.pubkey(), head));
+    assert!(keys
+        .iter()
+        .zip(&lens)
+        .all(|(k, &len)| untouched(&e, k, len)));
+
+    // Each account's maker claims it with the account's signature. After that a session
+    // restarts for its authority alone.
+    assert_ok(&one(&[init(true, payer)], &[&made], &mut e), 0);
+    assert_ok(&one(&[start(true, payer)], &[&session], &mut e), 0);
+    assert_ok(&one(&[start(false, payer)], &[], &mut e), 0);
+    assert_ok(&one(&[start_story(true, payer)], &[&story], &mut e), 0);
+    assert_ok(&one(&[start_story(false, payer)], &[], &mut e), 0);
+    assert_eq!(e.rollup.balance(&stranger.pubkey()), 10 * SOL);
+}
+
+#[test]
+fn llm_new_accounts_are_claimed_only_with_their_signature_in_bytecode() {
+    new_accounts_are_claimed_only_with_their_signature("rollup/target/deploy/neuron_llm.so");
+}
+
+#[test]
+fn llm_new_accounts_are_claimed_only_with_their_signature_on_the_rollup() {
+    new_accounts_are_claimed_only_with_their_signature("rollup/target/deploy/neuron_llm_rollup.so");
 }
 
 /// Puts a finalized model straight into the chain's state, the way a model is set at genesis
@@ -2692,7 +2923,7 @@ impl Placed {
         let space = SESSION_PREFIX + SessionLayout::new(&cfg, max_seq).unwrap().len;
         let e = &mut self.e;
         let accounts = vec![
-            AccountMeta::new(session.pubkey(), false),
+            AccountMeta::new(session.pubkey(), true),
             AccountMeta::new_readonly(e.model.pubkey(), false),
             AccountMeta::new_readonly(e.payer.pubkey(), true),
         ];
@@ -2946,7 +3177,7 @@ fn llm_wide_model_matches_the_host() {
                 9,
                 &body,
                 vec![
-                    AccountMeta::new(session.pubkey(), false),
+                    AccountMeta::new(session.pubkey(), true),
                     AccountMeta::new_readonly(e.model.pubkey(), false),
                     AccountMeta::new_readonly(e.payer.pubkey(), true),
                 ],
@@ -3407,7 +3638,7 @@ fn llm_smollm2_360m_on_the_rollup() {
             3,
             &start_body(max_seq as u16, sampling, &prompt),
             vec![
-                AccountMeta::new(session.pubkey(), false),
+                AccountMeta::new(session.pubkey(), true),
                 AccountMeta::new_readonly(e.model.pubkey(), false),
                 AccountMeta::new_readonly(e.payer.pubkey(), true),
             ],
@@ -3525,12 +3756,12 @@ fn llm_smollm2_long_story_session() {
     body.extend_from_slice(&repeat.1.to_le_bytes());
     body.extend(prompt.iter().flat_map(|t| t.to_le_bytes()));
     let mut accts = vec![
-        AccountMeta::new(session.pubkey(), false),
+        AccountMeta::new(session.pubkey(), true),
         AccountMeta::new_readonly(e.model.pubkey(), false),
         AccountMeta::new_readonly(e.payer.pubkey(), true),
     ];
     accts.extend(kv.keys.iter().map(|k| AccountMeta::new(*k, false)));
-    assert_ok(&one(&[ix(e.program, 9, &body, accts)], &[], e), 0);
+    assert_ok(&one(&[ix(e.program, 9, &body, accts)], &[&session], e), 0);
 
     // The host does the same in one buffer: start, run, append, run, ...
     let blob = big.blob.clone();

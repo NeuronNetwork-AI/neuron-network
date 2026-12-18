@@ -6,8 +6,11 @@
 //! as pieces of the judge's vocabulary, and those can never be a fact or a verdict.
 //!
 //! The session account is made by the caller in the same transaction, empty and owned by
-//! the model program (it is too big to make from inside this program). It must be made in
-//! the same transaction: an empty session left lying around could be started by anyone.
+//! the model program (it is too big to make from inside this program), and it signs this
+//! instruction: the model program starts a session in a new account only with that account's
+//! signature. Make it in the same transaction all the same. The copy of the model program on
+//! Solana's main network is final and from before that rule, and there an empty session left
+//! lying around can be started by anyone.
 //! `settle_judged` reads the answer once the model has written it.
 
 use anchor_lang::prelude::*;
@@ -66,9 +69,9 @@ pub struct AskJudge<'info> {
     pub request: Box<Account<'info, SpendRequest>>,
 
     /// An empty account owned by the model program, made in this transaction. It becomes
-    /// the judge's session for this request.
+    /// the judge's session for this request, and signs for that.
     /// CHECK: `judge::start` refuses one that isn't empty; the model program checks its size.
-    #[account(mut, owner = LLM_PROGRAM @ NeuronError::WrongSession)]
+    #[account(mut, signer, owner = LLM_PROGRAM @ NeuronError::WrongSession)]
     pub session: UncheckedAccount<'info>,
 
     /// The allowance's judge, a model account of the model program.

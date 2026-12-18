@@ -448,18 +448,29 @@ impl Source {
         let response = self.get(path).await?;
         if !response.status().is_success() {
             let status = response.status();
-            let said = String::from_utf8_lossy(&note(response).await).into_owned();
-            bail!(
-                "{}{path} answered {status}{}",
-                self.base,
-                if said.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {}", said.chars().take(200).collect::<String>())
-                }
-            );
+            return Err(self.refusal(path, status, &note(response).await));
         }
         Ok(response)
+    }
+
+    /// What to say of an answer to `path` that isn't a success: its status, and the start of
+    /// what came with it.
+    pub(crate) fn refusal(
+        &self,
+        path: &str,
+        status: reqwest::StatusCode,
+        said: &[u8],
+    ) -> anyhow::Error {
+        let said = String::from_utf8_lossy(said);
+        anyhow!(
+            "{}{path} answered {status}{}",
+            self.base,
+            if said.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", said.chars().take(200).collect::<String>())
+            }
+        )
     }
 
     /// `path`'s answer, all of it, if it is a success of at most `max` bytes.
@@ -529,6 +540,26 @@ impl Source {
             .await
             .with_context(|| format!("moving {} into place", part.display()))?;
         Ok(hex::encode(sha.finalize()))
+    }
+
+    /// `POST path` with `body` and `headers`, whatever the node answers.
+    pub(crate) async fn post(
+        &self,
+        path: &str,
+        body: String,
+        headers: &[(&str, &str)],
+    ) -> Result<reqwest::Response> {
+        let mut request = self.http.post(format!("{}{path}", self.base)).body(body);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        request
+            .send()
+            .await
+            .with_context(|| format!("asking {}{path}", self.base))
     }
 
     /// One JSON-RPC call to the node, at `/rpc`: a site that passes it on has it there, and a node
@@ -614,7 +645,7 @@ impl Source {
 }
 
 /// All of `response`'s body (after any gzip is undone), or an error once it passes `max` bytes.
-async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+pub(crate) async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
     let too_big = || {
         anyhow!(
             "the answer is larger than {} KB, more than a neuron-node sends",
@@ -639,7 +670,7 @@ async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
 
 /// The first `MAX_NOTE_BYTES` of `response`'s body: enough for an error's text or a short JSON
 /// answer. Whatever can't be read is left out.
-async fn note(mut response: reqwest::Response) -> Vec<u8> {
+pub(crate) async fn note(mut response: reqwest::Response) -> Vec<u8> {
     let mut out = Vec::new();
     while out.len() < MAX_NOTE_BYTES {
         match response.chunk().await {
@@ -670,7 +701,7 @@ pub(crate) fn safe_genesis_path(file: &str) -> bool {
 /// Give a new data dir the chain's genesis: the files it names, each checked against its
 /// sha256, then the genesis file itself, last, so that a data dir with a genesis file has
 /// everything it names.
-async fn fetch_genesis(
+pub(crate) async fn fetch_genesis(
     source: &Source,
     info: &Info,
     data_dir: &Path,
@@ -725,7 +756,12 @@ async fn fetch_genesis(
     let path = data_dir.join(GENESIS_FILE);
     let tmp = data_dir.join(format!("{GENESIS_FILE}.tmp"));
     tokio::fs::write(&tmp, text.as_bytes()).await?;
-    tokio::fs::File::open(&tmp).await?.sync_all().await?;
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
+        .await?
+        .sync_all()
+        .await?;
     tokio::fs::rename(&tmp, &path).await?;
     let data_dir = data_dir.to_path_buf();
     tokio::task::spawn_blocking(move || sync_dir(&data_dir)).await??;
@@ -747,7 +783,7 @@ pub(crate) async fn their_genesis(source: &Source) -> Result<Genesis> {
 }
 
 /// Gets the files of models added to the chain, one at a time, into their place in the data dir.
-struct ModelFiles {
+pub(crate) struct ModelFiles {
     source: Source,
     data_dir: PathBuf,
     /// The largest file taken.
@@ -756,9 +792,18 @@ struct ModelFiles {
 }
 
 impl ModelFiles {
+    pub(crate) fn new(source: Source, data_dir: PathBuf, max_bytes: u64) -> ModelFiles {
+        ModelFiles {
+            source,
+            data_dir,
+            max_bytes,
+            one: Default::default(),
+        }
+    }
+
     /// `file` is in its place after this: it was already, or it came from the followed node.
     /// Spends `budget`.
-    async fn get(&self, file: &ModelFile, budget: &mut u64) -> Result<()> {
+    pub(crate) async fn get(&self, file: &ModelFile, budget: &mut u64) -> Result<()> {
         let _one = self.one.lock().await;
         let dest = models::path(&self.data_dir, &file.model);
         let sha256 = hex::encode(file.sha256);
@@ -864,6 +909,22 @@ impl ModelFiles {
     }
 }
 
+/// The operator's key at `path`, made there when there is none yet.
+pub(crate) fn operator_key(path: &Path) -> Result<Keypair> {
+    if path.exists() {
+        return read_keypair(path);
+    }
+    let key = Keypair::new();
+    solana_keypair::write_keypair_file(&key, path)
+        .map_err(|e| anyhow!("writing {}: {e}", path.display()))?;
+    info!(
+        "made this operator's key: {} ({})",
+        key.pubkey(),
+        path.display()
+    );
+    Ok(key)
+}
+
 /// The data dir has no block and no snapshot of its own yet.
 fn is_new(data_dir: &Path) -> Result<bool> {
     Ok(snapshot::list(data_dir)?.is_empty()
@@ -901,12 +962,11 @@ impl Follower {
         let info = source.info().await?;
         let data_dir = options.data_dir.clone();
         let mut budget = options.max_download_bytes;
-        let files = Arc::new(ModelFiles {
-            source: source.clone(),
-            data_dir: data_dir.clone(),
-            max_bytes: options.max_download_bytes,
-            one: Default::default(),
-        });
+        let files = Arc::new(ModelFiles::new(
+            source.clone(),
+            data_dir.clone(),
+            options.max_download_bytes,
+        ));
 
         let mut state = read_state(&data_dir)?;
         if !Genesis::path(&data_dir).exists() {
@@ -1018,23 +1078,12 @@ impl Follower {
             ),
         };
 
-        let key_path = options
-            .key
-            .clone()
-            .unwrap_or_else(|| data_dir.join(KEY_FILE));
-        let key = if key_path.exists() {
-            read_keypair(&key_path)?
-        } else {
-            let key = Keypair::new();
-            solana_keypair::write_keypair_file(&key, &key_path)
-                .map_err(|e| anyhow!("writing {}: {e}", key_path.display()))?;
-            info!(
-                "made this operator's key: {} ({})",
-                key.pubkey(),
-                key_path.display()
-            );
-            key
-        };
+        let key = operator_key(
+            &options
+                .key
+                .clone()
+                .unwrap_or_else(|| data_dir.join(KEY_FILE)),
+        )?;
 
         let node_options = NodeOptions {
             data_dir: data_dir.clone(),

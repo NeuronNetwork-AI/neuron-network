@@ -40,6 +40,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 Railway builds the node and the model tool from source. It doesn't have the Solana SBF toolchain, so the LLM program's rollup build is checked in here.
 
 - `neuron_llm_rollup.so` sha256: `28cab0b04e4d871aaab98bf585a9434a673c42cf34cd503843c31fbf9167f59e` (story sessions: Append, Rewind, cache parts, the repetition penalty; `sol_infer_layer_i8`; Steps that bring only the parts they read).
+- This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it hasn't been refreshed.
 - To refresh it after changing `rollup/programs/neuron_llm` or `llm/core`:
 
 ```bash
@@ -577,6 +578,47 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 - The volume needs room for the file and 2 GiB more. The node refuses it otherwise and says how much
   there is. The model then stays in the node's memory, like the story's.
 - Leave operators time between the announcement and slot S: their nodes download the file before it.
+
+### Answers written on other machines
+
+Not on the service: it needs the lane. With `LANE_OPERATORS` set to the keys of operators' machines
+(addresses, with commas or spaces between them), the node gives requests on the lane to those
+machines, which write the answers on their own cards
+([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines),
+[docs/outside-cards.md](../../docs/outside-cards.md)). On such a machine, with a neuron-node built
+there (`--features gpu` to write on its graphics cards):
+
+```bash
+neuron-node write --for https://neuronnetwork.dev --data-dir D
+```
+
+- The first start makes the machine's key and prints it. Add it to `LANE_OPERATORS` and deploy: the
+  variable is read at each start, so a new key means a restart of the service. Until then the
+  machine is told its key isn't listed and asks again every half minute.
+- The machine gets the chain's genesis files and models from `/sync`, so `OPERATORS=1` has to be set
+  too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words` and
+  `/sync/work/answers`, which the driver passes on to the node as they are (`llm/work.cjs`). The
+  site passes everything under `/sync` through already.
+- The node takes a call only from a listed key, and only when that key signed it. It reads every
+  answer again on the service's processor before a block holds it, so a wrong answer never reaches
+  a block. It counts against its key, which gets no more work after the third.
+- Each call counts as one against the `/rpc` allowance. A machine that is writing sends its words
+  four times a second, and a call turned down for coming too fast is made again.
+- `LANE_WRITE_HERE=0` leaves every answer to those machines: the node writes none itself and only
+  reads them again. The story then waits whenever none of them is running. Unset, the node writes
+  beside them, the story's model included. The service refuses to start with it when
+  `LANE_OPERATORS` lists no key.
+- What each key has done (answers written, late, wrong) is in `lane-operators.json` in the node's
+  data dir. Nothing is paid for it.
+- To stop: unset `LANE_OPERATORS` and deploy. The machines are told the node gives no work and
+  stop, and the node writes every answer itself again.
+
+Tried on one computer on 2026-12-18 with the story's model: a driver started with `--lane`,
+`--operators`, one key in `LANE_OPERATORS` and `LANE_WRITE_HERE=0`, and `neuron-node write` on the
+processor beside it. The story's 87 answers were all written by that process and read again by the
+node, the story waited while the process was stopped and went on when it came back, and
+`neuron-node replay` of the chain agreed with every answer. Not tried: two computers, a graphics
+card through the driver, or the service itself.
 
 ## Operators
 

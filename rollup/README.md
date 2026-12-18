@@ -59,6 +59,7 @@ neuron-node --config node/dev.toml [--data-dir D] [--rpc-addr A] [--block-time-m
 neuron-node replay --data-dir D                 # re-execute from genesis, exit 1 on the first mismatch
 neuron-node follow --from URL --data-dir D      # follow another node: run its blocks again, make none (below)
 neuron-node check-answer --from URL <conversation> [<slot>]   # check one answer, without a copy of the chain (below)
+neuron-node write --for URL --data-dir D        # write answers for another node on this machine's cards (below)
 neuron-node info --config C                     # genesis blockhash + state root (hex, base58)
 neuron-node init-settlement --config C --admin <upgrade-authority keypair>
 ```
@@ -379,6 +380,55 @@ Rehearsed on 2026-12-17 on the laptop, with a story chain made by the neuron-nod
 | Replaying the chain from genesis | 3,038 blocks and 1,018 answers, every one the same, in 6 min 45 s |
 | A snapshot | 46 MB |
 
+### Answers written on other machines
+
+A node that makes the blocks can let other machines write answers for it. This is step 1 of [docs/outside-cards.md](../docs/outside-cards.md), and it has only run on one laptop. The machines belong to operators the node lists by key. Nothing they send is believed: one of the node's own cards reads every answer again before a block holds it. The chain's rules don't change, and nothing in a block says which machine wrote an answer.
+
+```toml
+[lane.outside]       # on the node that makes the blocks. Off unless the section is there
+keys = ["…", "…"]    # the operators' keys that may take work
+chances = 3          # wrong answers before a key gets no more work
+write_here = true    # false: this node's cards only read operators' answers again
+job_ms = 30000       # a machine's time for a request: this much,
+word_ms = 500        # and this much more for each word it may read or write
+```
+
+```bash
+neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards all] [--max-download-mb 8192]
+```
+
+**The machine.** `write` calls the node and never the other way round, so it needs no open port. It needs the chain's models and no copy of the chain.
+
+- A new data dir gets the chain's genesis files from the node, each checked against its hash, as a following node's does. A following node's data dir has them already. A model added since genesis is fetched too, and has to hash to its own address.
+- It makes an operator's key on its first start (`operator-key.json` in the data dir, or `--key`), says its address, and signs every call with it. Until the node's operator adds that address to `keys` and starts the node again, the machine asks every 30 seconds. A node without the section gives no work, and the machine stops and says so.
+- Every model is read and started before it asks for work. `--cards` is as for a node: `all` by default in a build with `--features gpu`, and `processor` in one without.
+- `NEURON_FOLLOW_TOKEN` gives the token of a node with `rpc_auth_token`.
+- Ctrl-C finishes and sends what it is writing, then tells the node it is leaving. A second one leaves at once.
+
+**How a request goes.**
+
+1. The machine asks for work when a card is free. It gets its share of the oldest waiting requests for the models it holds: at most 16 for a card, and 64 with one key at a time. A request is the conversation's account as it waits and nothing else.
+2. Each comes with a time limit, `job_ms` plus `word_ms` for every word of the conversation and every word the answer may have.
+3. Its words go to the node as they are written, and on to `laneSubscribe` as not on chain. Then the answer goes, which is the record a block holds: the words, how it ended, where the sampling stood and the work fingerprint.
+4. One of the node's cards reads the answer again in one pass ([how](../llm/engine/README.md#checking-an-answer-in-one-pass)) and compares all four. An answer that is the model's goes to the next block as one written on the node does.
+
+**When it goes wrong.**
+
+- **A wrong answer** is never recorded. It counts against the key and the request goes back in the queue for another card. Readers who were sent its words get the right ones as they are written: `laneSubscribe` sends a word again for a place it had sent one for, and what came after that place no longer stands.
+- **At `chances` wrong answers** the key gets no more work. The requests it still holds go to another card, and its machine stops and says why.
+- **A machine that still has a request when its time is up** loses it to another card. Its answer isn't taken if it comes later. That is counted as late and has no other consequence yet.
+- **A machine that never got a request** the node gave it (a call lost on the way) gets it again with its next call, or the request goes back in the queue if the machine has no room.
+- **A request goes to one key once.** With `write_here = false`, a request that every listed key has lost waits until it expires and is refunded.
+- **A node that stops** ends the calls machines hold open for work, so they don't keep it from closing. A machine whose node is away asks again every 5 seconds. A node that starts again has every waiting request back in its queue, and takes no answer to a request it gave out before it stopped.
+
+**What each key did** is in `data_dir/lane-operators.json`: answers that were the model's (`written`), requests lost to the time limit (`late`) and `wrong` answers. It is kept across restarts, so a key that is out stays out. To let one back in, stop the node, take the key's entry out of that file and start the node again. Each reply to a machine carries its own counts, and the machine's log says so when they change.
+
+**The routes** are `POST /sync/work/take`, `/sync/work/words` and `/sync/work/answers` on the RPC address, behind the same token as the RPC. They sit under `/sync` with the rest of what another machine asks a node for, and the story's driver passes them on to its node ([deploy/terminal/README.md](../deploy/terminal/README.md#answers-written-on-other-machines)). The body is the text the key signed, a heading that names the route and then a line of JSON, with the key in `X-Neuron-Key` and the signature in `X-Neuron-Signature`. The node checks that it lists the key, then the size, then the signature, and only then reads the JSON, which has to name this chain and a time within five minutes of the node's clock. What goes over them is in [`node/src/outside.rs`](node/src/outside.rs). `getLaneQueue` shows a request as `out` while a machine has it and as `reading` until one of the node's cards has read its answer.
+
+**What it adds.** Reading an answer again on a busy card takes most of the time writing it took (about 85% on the laptop's card, [measured in the design](../docs/outside-cards.md#what-outside-cards-add)). So with every answer read again, other machines add little room. This step is there to prove the plumbing, and the room comes with a later step.
+
+**Not in this step,** though the design has them: the card check at the start of `write`, test questions for a new key, the same request written by two operators with a share read again, a second look at our own machines' answers, a conversation's next question going to the machine that kept its working memory, the public log and the Operators page, and a packaged download. A node that follows another takes no machines.
+
 ### Measured
 
 With Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor (the same laptop as above):
@@ -414,6 +464,7 @@ With Qwen3-4B-Instruct-2507 on a local chain, on the laptop's processor (the sam
   - The model lane (`node/tests/lane.rs`, with stories260K): answers equal the one-step path's for a first turn, a second turn that carries on the kept session and a sampled conversation; fees and balances; the RPC methods and `laneSubscribe`; a restart finds waiting requests; a stalled request expires refunded; a snapshot keeps the tip's lane root; replay runs every answer again and catches a changed word or fingerprint, which a node that trusts answers catches only by the block hash; a follower stops at a changed answer (`node/tests/follow.rs`). The lane program and answers in blocks on their own: `sequencer/tests/lane.rs`.
   - Checking one answer (`node/tests/check_answer.rs`, with stories260K, and stories15M for a model in several accounts): right answers are found right, by their own block and by their question's, and tied to the checkpoint they lead to; a producer that records a changed word, a shorter answer, another sampling state or another fingerprint is found wrong, though every hash in its chain is right; a node that changes any part of a proof or a header, leaves a header out, or gives another answer's proof, another conversation's or another file for the model is caught; a checkpoint of another chain, none yet, and a chain nobody registered; proofs outlast their blocks' transactions and come back for the blocks run again after a restart. Twenty-three deliberate bugs put into the proofs and the check were all caught.
   - Changing a running chain (`node/tests/upgrade.rs`, with stories260K): a chain made without the lane takes it on from a set slot with its genesis and earlier blocks unchanged, across restarts; a slot that has been, and a block too small for a model's context, are refused with the genesis file untouched; a model is announced, waits for its file, ignores a wrong one, goes live and answers as its own weights do; replay, a snapshot and a restart carry both, and a missing file is named; an announcement is taken back; a following node stops before a rule it doesn't have, takes it on with `--accept-upgrades` (while running, too), gets the new model ahead of time or when a block needs it, and refuses a block that adds a model nobody announced; a model's file is sent to the node in pieces signed by the key that adds models, carries on after a restart, and is taken from nobody else and in no other order. The rules on their own: `sequencer/tests/added.rs`. From JavaScript, with the `model` commands: `llm/lane.test.cjs`, and from outside through the story's server, `llm/models.test.cjs`.
+  - Answers written on other machines (`node/tests/outside.rs`, with stories260K): two machines write every answer of a chain whose node only reads them again, one on the processor and one on the card in a build with `--features gpu`, readers are sent each word once, and replay runs every answer again and agrees; the node's cards and a machine share the questions; a machine that stops in the middle of one request and is late with another loses both to another machine, readers get no word twice, and its late answer isn't taken; a changed word (the first, the last, one in the middle) is caught each time and never reaches a block, and the key is out at the third, for a call that was waiting too, and still after a restart; what a machine has no room for, and all that a machine that leaves had, goes back in the queue and isn't counted late; a node that is told to stop ends the calls it holds open at once; reading again finds a changed word, ending, sampling state and fingerprint, and a shortened answer, beside answers left alone; a call from a key that isn't listed, with another key's signature, changed after it was signed, signed for another route or chain, or made long ago is refused. Reading on a pool of cards, and a card that fails in the middle of it: `llm/engine/tests/pool.rs`.
   - `settlement_e2e` (ignored by default): init (upgrade authority only), posting, restart and resync, and the program's WrongParent and SlotNotIncreasing errors.
 - **JS smoke** (`node/tests/smoke.cjs`): requestAirdrop + confirmTransaction, sendAndConfirmTransaction, createMint/getOrCreateAssociatedTokenAccount/mintTo/getAccount, getTransaction logs and inner instructions, a failing transfer's preflight logs, simulate, getProgramAccounts, onLogs, Anchor (`neuron_allowance` `.rpc()`, `AnchorError` NeedsApproval, `emit_cpi!` events), explorer calls (`getBlock`, `getParsedBlock`, `getBlockSignatures`, `getBlocks`, getBlocksWithLimit, `getSignaturesForAddress` with `before`/`until`, `getParsedTransaction`, the `neuron` field and an empty heartbeat block), then `replay`.
 

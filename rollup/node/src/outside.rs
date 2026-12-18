@@ -1,0 +1,607 @@
+//! Operators' machines that write answers for this node (docs/outside-cards.md): the node's end.
+//!
+//! `neuron-node write` on another machine (`crate::write`) asks this node for requests, writes
+//! their answers on its own cards and sends them back. Here is who may do that, what each key
+//! has done, and the routes such a machine calls. The queue the requests come from is
+//! `crate::lane`.
+//!
+//! Nothing a machine sends is believed. An answer waits until one of this node's own cards has
+//! read it again in one pass and found it the model's, to the byte, and only then is it ready for
+//! a block. A wrong one counts against its key, which gets no more work once it has sent
+//! `[lane.outside] chances` of them, and its request goes to another card. So does the request of
+//! a machine that runs out of time. A request goes to one key once.
+//!
+//! `POST` routes on the RPC address, behind the same token as the RPC when one is set. They sit
+//! under `/sync` with the rest of what another machine asks a chain's node for, and the story's
+//! driver passes them on as they are (llm/work.cjs). The body is the text the machine's key
+//! signed: a heading that says what it is, then a line of JSON ([`Signed`]). The key goes in
+//! `X-Neuron-Key` (base58) and the signature in `X-Neuron-Signature` (base64). They are looked at
+//! in this order, each before anything more is read: the key has to be one this node lists, the
+//! body small, the signature that key's over the body. Only then is the JSON read, and it has to
+//! name this chain and a time near this node's clock.
+//!
+//! - `/sync/work/take` ([`Take`], answered with [`Given`]): requests to write, for a machine with
+//!   room. It is held open until there are some, `waitMs` at most. A machine sends one of these at
+//!   a time, with the requests it is still writing: one this node gave it that isn't among them
+//!   was lost on the way, and comes again while the machine has room. Past that it goes back in
+//!   the queue, so a machine that leaves sends a last one with no room and gives back what it had.
+//! - `/sync/work/words` ([`Words`]): words of answers being written, which subscribers are sent
+//!   as not on chain.
+//! - `/sync/work/answers` ([`Answers`], answered with [`Received`]): finished answers, each the
+//!   record a block holds.
+//!
+//! A signed call can be sent again by whoever saw it, within the few minutes its time allows.
+//! What that shows them the chain shows already, and it puts nothing in a block: words that were
+//! sent aren't sent twice, an answer is taken once, and a `take` gives the key's own requests
+//! again. A `take` sent again can also bring the key new requests, which its machine learns of
+//! with its next call, or give back ones it is writing, whose answers then aren't taken. Whoever
+//! can see the calls can hold them up anyway: send them over HTTPS.
+
+use {
+    crate::{
+        config::OutsideConfig,
+        lane::{Job, Lane, RequestKey, Taken},
+        node::Node,
+        server::{authorized, unauthorized},
+        store::AnswerRecord,
+        sync::refuse,
+        util::{b64, now_unix, unb64},
+    },
+    anyhow::{Context, Result},
+    axum::{
+        body::to_bytes,
+        extract::{Request, State},
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+        routing::post,
+        Json, Router,
+    },
+    log::warn,
+    neuron_sequencer::lane::{conversation_len, Conversation},
+    serde::{de::DeserializeOwned, Deserialize, Serialize},
+    solana_clock::Slot,
+    solana_keypair::Keypair,
+    solana_pubkey::Pubkey,
+    solana_signature::Signature,
+    solana_signer::Signer,
+    std::{
+        collections::{BTreeMap, HashSet},
+        path::{Path, PathBuf},
+        str::FromStr,
+        sync::{Arc, Mutex, MutexGuard},
+        time::Duration,
+    },
+};
+
+/// The version of these routes and of what goes over them.
+pub const VERSION: u32 = 1;
+/// What each key has done, in the data dir.
+pub const STANDING_FILE: &str = "lane-operators.json";
+pub const KEY_HEADER: &str = "x-neuron-key";
+pub use crate::upload::SIGNATURE_HEADER;
+/// The first line of what is signed for each route, so a signature made for one is never one for
+/// another, or for anything else the key signs.
+pub const TAKE: &str = "Neuron Network: an operator's machine asks for work";
+pub const WORDS: &str = "Neuron Network: words an operator's machine is writing";
+pub const ANSWERS: &str = "Neuron Network: answers an operator's machine wrote";
+/// How far a call's time may be from this node's clock, in seconds.
+pub const MAX_CLOCK_SECS: i64 = 300;
+/// The longest a call for work is held open.
+pub const MAX_WAIT_MS: u64 = 20_000;
+/// The most of a call that is read. A `take` names the models a machine holds and at most
+/// `lane::MAX_HELD` requests; words and answers are a few bytes a token.
+const MAX_TAKE_BYTES: usize = 64 << 10;
+const MAX_WORK_BYTES: usize = 4 << 20;
+/// How long a call's body may take to arrive.
+const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+
+// ----- what goes over the routes -----
+
+/// What a machine signs: the chain it means, when, and the call.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Signed<T> {
+    pub v: u32,
+    /// The chain: its genesis blockhash.
+    pub genesis: String,
+    /// Unix seconds.
+    pub at: i64,
+    pub call: T,
+}
+
+impl<T: Serialize> Signed<T> {
+    pub fn new(genesis: &str, call: T) -> Signed<T> {
+        Signed {
+            v: VERSION,
+            genesis: genesis.to_string(),
+            at: now_unix(),
+            call,
+        }
+    }
+
+    /// The body to send, which is what `key` signs, and the signature (base64).
+    pub fn sign(&self, heading: &str, key: &Keypair) -> (String, String) {
+        let body = format!(
+            "{heading}\n{}",
+            serde_json::to_string(self).expect("a call serializes")
+        );
+        let signature = b64(key.sign_message(body.as_bytes()).as_ref());
+        (body, signature)
+    }
+}
+
+/// A request, by its conversation and the slot of its Ask.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Named {
+    pub conversation: String,
+    pub request_slot: Slot,
+}
+
+impl Named {
+    pub fn of((conversation, request_slot): &RequestKey) -> Named {
+        Named {
+            conversation: conversation.to_string(),
+            request_slot: *request_slot,
+        }
+    }
+
+    pub fn key(&self) -> Option<RequestKey> {
+        Some((address(&self.conversation)?, self.request_slot))
+    }
+}
+
+/// `/sync/work/take`: a machine has room.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Take {
+    /// The models it holds and can run, by address.
+    pub models: Vec<String>,
+    /// How many more requests it can write now.
+    pub room: usize,
+    /// The requests it is writing.
+    pub holding: Vec<Named>,
+    /// How long to hold the call open when there is nothing, `MAX_WAIT_MS` at most.
+    pub wait_ms: u64,
+}
+
+/// What `/sync/work/take` answers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Given {
+    pub jobs: Vec<JobRecord>,
+    pub standing: Standing,
+    /// Wrong answers before a key gets no more work.
+    pub chances: u64,
+}
+
+/// A request for a machine to write: the conversation's account as it waits, and nothing else.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JobRecord {
+    pub conversation: String,
+    pub request_slot: Slot,
+    /// The account's data, base64 (`neuron_sequencer::lane::Conversation`).
+    pub account: String,
+    /// How long the machine has for it. After that it goes to another card.
+    pub within_ms: u64,
+}
+
+impl JobRecord {
+    pub fn new(job: &Job) -> JobRecord {
+        let mut account = vec![0u8; conversation_len(job.state.capacity)];
+        job.state.pack_into(&mut account);
+        JobRecord {
+            conversation: job.conversation.to_string(),
+            request_slot: job.state.request_slot,
+            account: b64(&account),
+            within_ms: job.within.as_millis() as u64,
+        }
+    }
+
+    /// The request, if the account is a conversation that waits on it.
+    pub fn decode(&self) -> Option<(Pubkey, Conversation)> {
+        let state = Conversation::unpack(&unb64(&self.account).ok()?)?;
+        (state.waiting && state.request_slot == self.request_slot)
+            .then_some((address(&self.conversation)?, state))
+    }
+}
+
+/// `/sync/work/words`: words written so far, for the requests they belong to.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Words {
+    pub words: Vec<WordsRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WordsRecord {
+    pub conversation: String,
+    pub request_slot: Slot,
+    /// The place of the first of `tokens` in the answer.
+    pub from: u32,
+    pub tokens: Vec<u32>,
+}
+
+/// `/sync/work/answers`: finished answers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Answers {
+    pub answers: Vec<AnswerRecord>,
+}
+
+/// What `/sync/work/answers` answers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Received {
+    /// For each answer, in order: "taken" (it waits to be read again), "not yours" (the request
+    /// isn't that machine's any more) or "wrong" (it can't be an answer to the request).
+    pub answers: Vec<String>,
+    pub standing: Standing,
+}
+
+/// What a key has done for this node.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Standing {
+    /// Answers it sent that were the model's.
+    pub written: u64,
+    /// Requests it still had when their time was up.
+    pub late: u64,
+    /// Answers it sent that weren't the model's.
+    pub wrong: u64,
+}
+
+/// An address spelled the one way it is written.
+fn address(s: &str) -> Option<Pubkey> {
+    Pubkey::from_str(s).ok().filter(|k| k.to_string() == s)
+}
+
+// ----- the keys -----
+
+struct Book {
+    standing: BTreeMap<Pubkey, Standing>,
+    /// Changed since it was last put on disk.
+    unsaved: bool,
+}
+
+/// The operators whose machines may write for this node, and what each key has done.
+pub struct Outside {
+    /// The chain's genesis blockhash, which every call has to name.
+    genesis: String,
+    keys: HashSet<Pubkey>,
+    chances: u64,
+    writes_here: bool,
+    job: Duration,
+    word: Duration,
+    path: PathBuf,
+    book: Mutex<Book>,
+    /// Held while the file is written, so that an older state never lands after a newer one.
+    saving: Mutex<()>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Outside {
+    /// For the chain with this genesis blockhash, whose data dir keeps what the keys have done.
+    pub fn open(config: &OutsideConfig, data_dir: &Path, genesis: &str) -> Result<Outside> {
+        let path = data_dir.join(STANDING_FILE);
+        let kept: BTreeMap<String, Standing> = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("reading {}", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        };
+        let mut standing = BTreeMap::new();
+        for (key, s) in kept {
+            let key = address(&key)
+                .with_context(|| format!("{}: {key:?} isn't a key", path.display()))?;
+            standing.insert(key, s);
+        }
+        Ok(Outside {
+            genesis: genesis.to_string(),
+            keys: config.keys()?.into_iter().collect(),
+            chances: config.chances as u64,
+            writes_here: config.write_here,
+            job: Duration::from_millis(config.job_ms),
+            word: Duration::from_millis(config.word_ms),
+            path,
+            book: Mutex::new(Book {
+                standing,
+                unsaved: false,
+            }),
+            saving: Mutex::new(()),
+        })
+    }
+
+    /// Whether this node's own cards write answers too, or only read operators' again.
+    pub fn writes_here(&self) -> bool {
+        self.writes_here
+    }
+
+    pub fn lists(&self, key: &Pubkey) -> bool {
+        self.keys.contains(key)
+    }
+
+    pub fn chances(&self) -> u64 {
+        self.chances
+    }
+
+    pub fn standing(&self, key: &Pubkey) -> Standing {
+        lock(&self.book)
+            .standing
+            .get(key)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// The key has sent as many wrong answers as it had chances, and gets no more work.
+    pub fn is_out(&self, key: &Pubkey) -> bool {
+        self.standing(key).wrong >= self.chances
+    }
+
+    /// How long a machine has for the request `c` waits on: every word of the conversation may
+    /// have to be read, and the answer may take all the words it is allowed.
+    pub fn time_for(&self, c: &Conversation) -> Duration {
+        let room = (c.capacity as usize).saturating_sub(c.tokens.len());
+        let writes = match c.max_new {
+            0 => room,
+            most => room.min(most as usize),
+        };
+        self.job + self.word * (c.tokens.len() + writes) as u32
+    }
+
+    fn count(&self, key: &Pubkey, what: impl FnOnce(&mut Standing)) -> Standing {
+        let mut book = lock(&self.book);
+        let standing = book.standing.entry(*key).or_default();
+        what(standing);
+        let now = *standing;
+        book.unsaved = true;
+        now
+    }
+
+    pub(crate) fn right(&self, key: &Pubkey) {
+        self.count(key, |s| s.written += 1);
+    }
+
+    pub(crate) fn late(&self, key: &Pubkey) {
+        self.count(key, |s| s.late += 1);
+    }
+
+    /// Counts a wrong answer. `true` when it was the key's last chance.
+    pub(crate) fn wrong(&self, key: &Pubkey) -> bool {
+        let now = self.count(key, |s| s.wrong += 1);
+        if now.wrong == self.chances {
+            warn!(
+                "lane: operator {key} has sent {} wrong answers and gets no more work",
+                now.wrong
+            );
+        }
+        now.wrong >= self.chances
+    }
+
+    /// Puts what the keys have done on disk, if it has changed.
+    pub fn save(&self) {
+        let _one = lock(&self.saving);
+        let text = {
+            let mut book = lock(&self.book);
+            if !book.unsaved {
+                return;
+            }
+            book.unsaved = false;
+            let named: BTreeMap<String, Standing> = book
+                .standing
+                .iter()
+                .map(|(key, s)| (key.to_string(), *s))
+                .collect();
+            serde_json::to_vec_pretty(&named).expect("counts serialize")
+        };
+        let tmp = self.path.with_extension("json.tmp");
+        let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.path));
+        if let Err(e) = written {
+            warn!("lane: couldn't write {}: {e}", self.path.display());
+            lock(&self.book).unsaved = true;
+        }
+    }
+}
+
+// ----- the routes -----
+
+pub fn routes() -> Router<Arc<Node>> {
+    Router::new()
+        .route("/sync/work/take", post(take))
+        .route("/sync/work/words", post(words))
+        .route("/sync/work/answers", post(answers))
+}
+
+/// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
+/// token, that this node gives out work, the key, the size, the signature, and then what it says.
+async fn signed<'n, T: DeserializeOwned>(
+    node: &'n Node,
+    request: Request,
+    heading: &str,
+    max: usize,
+) -> Result<(&'n Lane, &'n Outside, Pubkey, T), Response> {
+    let (head, body) = request.into_parts();
+    if !authorized(node, &head.headers, &head.uri) {
+        return Err(unauthorized());
+    }
+    let Some((lane, outside)) = node
+        .lane()
+        .and_then(|lane| Some((&**lane, lane.outside()?)))
+    else {
+        return Err(refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "This node gives no work to other machines.",
+        ));
+    };
+    let text = |headers: &HeaderMap, name: &str| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| outside.lists(key));
+    let Some(key) = key else {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "key",
+            "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+        ));
+    };
+    let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(body, max)).await {
+        Ok(Ok(body)) => body,
+        _ => {
+            return Err(refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "size",
+                format!("A call is {max} bytes at most, and arrives within {BODY_TIMEOUT:?}."),
+            ))
+        }
+    };
+    let signature = unb64(&text(&head.headers, SIGNATURE_HEADER))
+        .ok()
+        .and_then(|bytes| Signature::try_from(bytes.as_slice()).ok());
+    if !signature.is_some_and(|s| s.verify(key.as_ref(), &body)) {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "signature",
+            "The call isn't signed by the key it names.",
+        ));
+    }
+    let call = std::str::from_utf8(&body)
+        .ok()
+        .and_then(|body| body.strip_prefix(heading)?.strip_prefix('\n'))
+        .and_then(|json| serde_json::from_str::<Signed<T>>(json).ok());
+    let Some(call) = call.filter(|call| call.v == VERSION) else {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "call",
+            format!("This isn't a call this route takes (version {VERSION})."),
+        ));
+    };
+    if call.genesis != outside.genesis {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "chain",
+            format!(
+                "The call is for chain {}, and this is chain {}.",
+                call.genesis, outside.genesis
+            ),
+        ));
+    }
+    let now = now_unix();
+    if (now - call.at).abs() > MAX_CLOCK_SECS {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "clock",
+            format!(
+                "The call says it was made at {} and this node's clock says {now}: more than {MAX_CLOCK_SECS} seconds apart.",
+                call.at
+            ),
+        ));
+    }
+    Ok((lane, outside, key, call.call))
+}
+
+fn not_a_request() -> Response {
+    refuse(
+        StatusCode::BAD_REQUEST,
+        "call",
+        "The call names something that isn't an address.",
+    )
+}
+
+async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, outside, key, call) =
+        match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let models: Option<Vec<Pubkey>> = call.models.iter().map(|m| address(m)).collect();
+    let holding: Option<Vec<RequestKey>> = call.holding.iter().map(Named::key).collect();
+    let (Some(models), Some(holding)) = (models, holding) else {
+        return not_a_request();
+    };
+    let until = tokio::time::Instant::now() + Duration::from_millis(call.wait_ms.min(MAX_WAIT_MS));
+    let _waiting = lane.caller();
+    // What it holds is as it said when it called: only then is a request it doesn't name one
+    // that was lost. Later looks give it new requests only.
+    let mut holding = Some(holding);
+    loop {
+        // Also when its last chance went while it waited here.
+        if outside.is_out(&key) {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "out",
+                format!(
+                    "This key has sent {} wrong answers, and gets no more work.",
+                    outside.standing(&key).wrong
+                ),
+            );
+        }
+        let asked = lane.asked();
+        tokio::pin!(asked);
+        asked.as_mut().enable();
+        let jobs = lane.hand_out(&key, &models, call.room, holding.take().as_deref());
+        let wait = jobs.is_empty() && call.room > 0 && !lane.is_closed();
+        if !wait || tokio::time::Instant::now() >= until {
+            return Json(Given {
+                jobs: jobs.iter().map(JobRecord::new).collect(),
+                standing: outside.standing(&key),
+                chances: outside.chances(),
+            })
+            .into_response();
+        }
+        let _ = tokio::time::timeout_at(until, asked).await;
+    }
+}
+
+async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, _, key, call) = match signed::<Words>(&node, request, WORDS, MAX_WORK_BYTES).await {
+        Ok(call) => call,
+        Err(refused) => return refused,
+    };
+    let named: Option<Vec<Pubkey>> = call
+        .words
+        .iter()
+        .map(|w| address(&w.conversation))
+        .collect();
+    let Some(named) = named else {
+        return not_a_request();
+    };
+    for (w, conversation) in call.words.iter().zip(named) {
+        lane.hear(&key, (conversation, w.request_slot), w.from, &w.tokens);
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, outside, key, call) =
+        match signed::<Answers>(&node, request, ANSWERS, MAX_WORK_BYTES).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let sent: Result<Vec<_>, _> = call.answers.iter().map(AnswerRecord::decode).collect();
+    let Ok(sent) = sent else {
+        return not_a_request();
+    };
+    let took = sent.into_iter().map(|answer| {
+        match lane.take_answer(&key, answer) {
+            Taken::Yes => "taken",
+            Taken::NotYours => "not yours",
+            Taken::Wrong => "wrong",
+        }
+        .to_string()
+    });
+    Json(Received {
+        answers: took.collect(),
+        standing: outside.standing(&key),
+    })
+    .into_response()
+}

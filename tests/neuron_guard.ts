@@ -233,7 +233,10 @@ describe("neuron_allowance: the judge and lookalike addresses", () => {
 
   type Asked = { request: PublicKey; session: PublicKey; signature: string };
 
-  /** The assistant asks the judge: makes the session account and the request in one transaction. */
+  /**
+   * The assistant asks the judge: makes the session account and the request in one
+   * transaction, which the session account signs.
+   */
   async function ask(
     a: Assistant,
     destination: PublicKey,
@@ -278,7 +281,7 @@ describe("neuron_allowance: the judge and lookalike addresses", () => {
         }),
         ...before,
       ])
-      .signers(opts.before ? [a.agent] : [a.agent, session])
+      .signers([a.agent, session])
       .rpc();
     return { request, session: session.publicKey, signature };
   }
@@ -900,7 +903,7 @@ describe("neuron_allowance: the judge and lookalike addresses", () => {
       const startOwn = new TransactionInstruction({
         programId: LLM_PROGRAM_ID,
         keys: [
-          { pubkey: own.publicKey, isSigner: false, isWritable: true },
+          { pubkey: own.publicKey, isSigner: true, isWritable: true },
           { pubkey: judge, isSigner: false, isWritable: false },
           { pubkey: owner.publicKey, isSigner: true, isWritable: false },
         ],
@@ -985,6 +988,74 @@ describe("neuron_allowance: the judge and lookalike addresses", () => {
       expect((await runJudge(shared.publicKey)).verdict).to.equal("block");
       const event = await judged(await settle(a, asked, storeUsdc));
       expect(event.outcome).to.deep.equal({ refused: {} });
+    });
+
+    it("a request takes a new session account only with that account's signature", async () => {
+      const a = await newAssistant("judge-unsigned");
+      const good = sample("approve", 263, true);
+      const words = good.prompt.slice(4, -1);
+      const category = good.prompt[3] - FIRST_CATEGORY;
+      const entry = { payeeEntry: payeePda(a.allowance, store.publicKey) };
+
+      // An empty session account, made in a transaction of its own.
+      const session = Keypair.generate();
+      const space = judgeSessionSpace(cfg, words.length);
+      const lamports = await connection.getMinimumBalanceForRentExemption(
+        space
+      );
+      await provider.sendAndConfirm(
+        new Transaction().add(
+          createJudgeSessionIx(
+            owner.publicKey,
+            session.publicKey,
+            space,
+            lamports
+          )
+        ),
+        [session]
+      );
+
+      // An assistant that doesn't hold its key can't start a request in it.
+      const unsigned = await program.methods
+        .askJudge(usd(15), sha256("task"), category, words)
+        .accountsPartial({
+          agent: a.agent.publicKey,
+          payer: owner.publicKey,
+          allowance: a.allowance,
+          destination: storeUsdc,
+          ...entry,
+          request: await nextRequest(a),
+          session: session.publicKey,
+          judge,
+          llmProgram: LLM_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .instruction();
+      unsigned.keys.find((k) => k.pubkey.equals(session.publicKey))!.isSigner =
+        false;
+      await expectError(
+        provider.sendAndConfirm(
+          new Transaction().add(
+            ComputeBudgetProgram.setComputeUnitLimit({
+              units: ASK_JUDGE_COMPUTE_UNITS,
+            }),
+            unsigned
+          ),
+          [a.agent]
+        ),
+        "ConstraintSigner"
+      );
+      const account = (await connection.getAccountInfo(session.publicKey))!;
+      expect(account.data.every((b) => b === 0)).to.equal(true);
+      expect(account.lamports).to.equal(lamports);
+
+      // With its signature the request goes through.
+      const asked = await ask(a, storeUsdc, 15, category, words, {
+        ...entry,
+        session,
+        before: [],
+      });
+      expect((await runJudge(asked.session)).verdict).to.equal("approve");
     });
 
     it("a request still with the judge can be withdrawn, and its session closes with it", async () => {

@@ -13,6 +13,7 @@ use {
         genesis::Genesis,
         lane::{Answers, Lane, Runner},
         models::{self, ModelNeeded, Upcoming},
+        outside::Outside,
         snapshot,
         store::{list_archives, tidy_archives, BlockLog, BlockRecord},
         util::now_unix,
@@ -463,12 +464,41 @@ impl Node {
         // answers from the blocks it follows.
         let lane = match (&runner, &chain.genesis.lane) {
             (Some(runner), Some(record)) if !options.follows => {
-                let lane = Lane::new(runner.clone(), record.rules()?);
+                let outside = match &options.lane.outside {
+                    Some(config) => {
+                        let outside =
+                            Outside::open(config, &data_dir, &chain.genesis.genesis_blockhash)?;
+                        info!(
+                            "model lane: {} operators' keys may write answers{}",
+                            config.keys.len(),
+                            if config.write_here {
+                                ""
+                            } else {
+                                ", and this node's cards only read them again"
+                            }
+                        );
+                        Some(outside)
+                    }
+                    None => None,
+                };
+                let lane = Lane::new(runner.clone(), record.rules()?, outside);
                 lane.scan(&chain.rollup);
                 lane.spawn();
                 Some(lane)
             }
-            _ => None,
+            _ => {
+                if options.lane.outside.is_some() {
+                    warn!(
+                        "[lane.outside] changes nothing: {}",
+                        if options.follows {
+                            "this node follows another, which is the one that takes answers"
+                        } else {
+                            "this chain has no model lane"
+                        }
+                    );
+                }
+                None
+            }
         };
         let upcoming = match chain.expects_lane() {
             true => Some(Upcoming::start(&data_dir, &chain.rollup)?),

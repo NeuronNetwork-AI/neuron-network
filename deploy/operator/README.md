@@ -1,0 +1,46 @@
+# deploy/operator
+
+The package an operator runs so their graphics card writes the model's answers for the chain. It runs `neuron-node write` ([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines), [docs/outside-cards.md](../../docs/outside-cards.md)), built with the engine on the card. The Operators page tells operators how to use it.
+
+## What it needs
+
+- Linux and Docker.
+- A graphics card with Vulkan. An NVIDIA card needs NVIDIA's driver and the NVIDIA Container Toolkit. An AMD card uses the Mesa driver in the image.
+- About 4 GB of disk for Qwen3-4B, and a card with room for it.
+
+This package is for Linux. Docker on Windows passes an NVIDIA card through for CUDA, not Vulkan, so the engine would see no card there. Windows runs the program itself instead (below).
+
+## Build and run
+
+```bash
+docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
+docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
+docker logs neuron-operator
+```
+
+On an AMD card, `--device /dev/dri` replaces `--gpus all`.
+
+- The first start makes the machine's key in the `neuron-operator` volume and prints its address. That address goes on the node's list (`LANE_OPERATORS` on the `terminal` service) before the machine gets work. It asks every 30 seconds until then.
+- The machine calls the node and needs no open port.
+- Another chain's node: `docker run ... neuron-operator --for <its address>`.
+- To update, build again and start a new container with the same volume. The key and the models carry over.
+
+## On Windows
+
+No package: the program is built from the code and run in PowerShell. It needs Git, Rust installed with the GNU setup, and MinGW-w64 (the UCRT build from winlibs.com) with its `mingw64\bin` on PATH.
+
+```powershell
+.\rustup-init.exe -y --default-host x86_64-pc-windows-gnu
+git clone https://github.com/NeuronNetwork-AI/neuron-network.git
+cd neuron-network\rollup
+cargo build --release --locked -p neuron-node --features gpu
+.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
+```
+
+- Tried on one PC with an RTX 3060, against a test chain on the same PC with the small test model (stories260K): it got the model, started it on the card and asked for work. It wrote no answers in that test.
+- With Qwen3-4B, the card stopped mid-answer on that PC ("Parent device is lost"). Windows may be resetting a card that stays busy for more than 2 seconds. That hasn't been checked.
+- The MSVC setup of Rust hasn't been tried.
+
+## Joining
+
+Operators are invited for now. A request to join is an issue made from the "Lend a graphics card" template. To let a machine in, add its address to `LANE_OPERATORS` on the `terminal` service and deploy it ([terminal/README.md](../terminal/README.md#answers-written-on-other-machines)).

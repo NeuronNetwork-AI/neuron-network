@@ -18,6 +18,8 @@ A deploy of `terminal` restarts the live story's process. Read [`terminal/README
 
 [`.github/workflows/deploy-site.yml`](../.github/workflows/deploy-site.yml) can deploy `site` when the site changes on `main`. It needs the repo secret `RAILWAY_TOKEN` and skips without it.
 
+[`operator/`](operator/README.md) isn't a service of ours. It is the package an operator runs on their own Linux machine so its graphics card writes answers for the chain. On Windows the program runs without it.
+
 ## Staging
 
 A second Railway environment, `staging`, runs the same services from the `staging` branch, with a chain of its own. Try a change there before it goes to `main`, above all a switch on the terminal that can't be turned back off. Each service deploys itself when the branch changes.

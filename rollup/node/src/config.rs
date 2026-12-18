@@ -101,6 +101,10 @@ pub struct LaneConfig {
     /// blocks after the snapshot it starts from.
     #[serde(default = "default_lane_proof_slots")]
     pub proof_slots: u64,
+    /// Operators' machines that write answers for this node, on a node that makes the blocks
+    /// (`[lane.outside]`). Without it only the node's own cards write.
+    #[serde(default)]
+    pub outside: Option<OutsideConfig>,
 }
 
 impl Default for LaneConfig {
@@ -112,7 +116,45 @@ impl Default for LaneConfig {
             cache_mb: default_lane_cache_mb(),
             trust_answers: false,
             proof_slots: default_lane_proof_slots(),
+            outside: None,
         }
+    }
+}
+
+/// Who may write answers for this node from another machine (`neuron-node write`,
+/// `crate::outside`), and what such a machine is given. Every answer one sends is read again on
+/// this node's own cards before a block holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideConfig {
+    /// The operators' keys that may take work (base58): what `neuron-node write` prints when it
+    /// starts.
+    pub keys: Vec<String>,
+    /// Wrong answers before a key gets no more work.
+    #[serde(default = "default_outside_chances")]
+    pub chances: u32,
+    /// Whether this node's own cards write answers as well. `false`: they only read operators'
+    /// answers again, and a request waits until an operator's machine takes it.
+    #[serde(default = "default_outside_write_here")]
+    pub write_here: bool,
+    /// The time a machine has for a request: `job_ms`, and `word_ms` more for every word the
+    /// request may read or write. After that the request goes to another card.
+    #[serde(default = "default_outside_job_ms")]
+    pub job_ms: u64,
+    #[serde(default = "default_outside_word_ms")]
+    pub word_ms: u64,
+}
+
+impl OutsideConfig {
+    /// The keys, parsed.
+    pub fn keys(&self) -> Result<Vec<solana_pubkey::Pubkey>> {
+        self.keys
+            .iter()
+            .map(|k| {
+                k.parse()
+                    .map_err(|_| anyhow::anyhow!("lane.outside.keys: {k:?} isn't a key"))
+            })
+            .collect()
     }
 }
 
@@ -345,6 +387,20 @@ fn default_lane_proof_slots() -> u64 {
 fn default_lane_cache_mb() -> usize {
     2_048
 }
+fn default_outside_chances() -> u32 {
+    3
+}
+fn default_outside_write_here() -> bool {
+    true
+}
+/// Half a minute to get going, and half a second a word: a 200-word answer to a 50-word question
+/// has about two and a half minutes. No card but one laptop's has been measured.
+fn default_outside_job_ms() -> u64 {
+    30_000
+}
+fn default_outside_word_ms() -> u64 {
+    500
+}
 /// 3,000 slots: 20 minutes at a block every 400 ms.
 pub fn default_lane_expiry_slots() -> u64 {
     3_000
@@ -461,6 +517,12 @@ impl Config {
         }
         if self.lane.max_rows == 0 {
             bail!("lane.max_rows must be > 0");
+        }
+        if let Some(outside) = &self.lane.outside {
+            outside.keys()?;
+            if outside.chances == 0 {
+                bail!("lane.outside.chances must be > 0");
+            }
         }
         if self.block_time_ms == 0 {
             bail!("block_time_ms must be > 0");
@@ -602,6 +664,47 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
         )
         .unwrap();
         assert!(format!("{:#}", Config::load(&path).unwrap_err()).contains("post_quantum"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn operators_keys_are_listed_and_checked() {
+        let dir =
+            std::env::temp_dir().join(format!("neuron-config-outside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("node.toml");
+        let load = |outside: &str| {
+            std::fs::write(
+                &path,
+                format!("data_dir = \"data\"\n\n[lane.outside]\n{outside}\n"),
+            )
+            .unwrap();
+            Config::load(&path).map_err(|e| format!("{e:#}"))
+        };
+        assert_eq!(LaneConfig::default().outside, None);
+        let key = solana_pubkey::Pubkey::new_unique();
+        let outside = load(&format!("keys = [\"{key}\"]"))
+            .unwrap()
+            .lane
+            .outside
+            .unwrap();
+        assert_eq!(outside.keys().unwrap(), [key]);
+        assert_eq!(
+            (
+                outside.chances,
+                outside.write_here,
+                outside.job_ms,
+                outside.word_ms
+            ),
+            (3, true, 30_000, 500)
+        );
+        let err = load("keys = [\"someone\"]").unwrap_err();
+        assert!(err.contains("\"someone\" isn't a key"), "{err}");
+        let err = load(&format!("keys = [\"{key}\"]\nchances = 0")).unwrap_err();
+        assert!(err.contains("chances must be > 0"), "{err}");
+        // A setting this version doesn't have is an error, not one quietly left off.
+        let err = load(&format!("keys = [\"{key}\"]\ncheck = \"all\"")).unwrap_err();
+        assert!(err.contains("check"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -9,8 +9,8 @@ use neuron_llm_core::{
     layout::{Model, Sampling, Session},
 };
 use neuron_llm_engine::{
-    check::{compare_pool, new_session, specs, step_run, Spec},
-    Engine, EngineError, Options, Pool,
+    check::{answered, compare_pool, new_session, specs, step_run, Spec},
+    reread_by_layer, Engine, EngineError, Options, Pool, Reread, Text,
 };
 
 fn stories260k() -> Option<Vec<u8>> {
@@ -116,6 +116,70 @@ fn batches_from_several_callers_wait_for_a_free_engine() {
     assert!(bufs == want);
 }
 
+/// A pick as a check reports it: the claim, the text, the position, the token, whether it was
+/// written, and the residual.
+type Read = (usize, usize, usize, u32, bool, Vec<i32>);
+
+/// The answers of `n` sessions as texts, then the same texts with a word changed in each, and
+/// what reading them a layer at a time finds and reports.
+fn texts_to_read(model: &Model, n: usize) -> (Vec<Text>, Reread, Vec<Read>) {
+    let engine = Engine::new(model, Options::default()).unwrap();
+    let mut texts = answered(&engine, &many(model, n)).texts;
+    for (i, t) in texts.clone().into_iter().enumerate() {
+        let mut bad = t;
+        let c = bad.claims[0];
+        bad.tokens[c.from + i % c.len] ^= 1;
+        texts.push(bad);
+    }
+    let mut picks = vec![];
+    let want = reread_by_layer(model, &texts, Options::default(), |c, p| {
+        picks.push((c, p.session, p.pos, p.token, p.written, p.residual.to_vec()))
+    })
+    .unwrap();
+    assert!(want.claims[..n].iter().flatten().all(Option::is_none));
+    assert!(want.claims[n..].iter().flatten().all(Option::is_some));
+    (texts, want, picks)
+}
+
+/// A pool reads answers again as one engine does, while its other engines write.
+#[test]
+fn a_pool_reads_answers_again_beside_its_writing() {
+    let Some(blob) = stories260k() else {
+        return eprintln!("no weights; skipped");
+    };
+    let model = Model::parse(&blob).unwrap();
+    let (texts, want, want_picks) = texts_to_read(&model, 12);
+    let pool = Pool::new(
+        (0..2)
+            .map(|_| Engine::new(&model, Options::default()).unwrap())
+            .collect(),
+        8,
+    );
+    std::thread::scope(|scope| {
+        let writing = scope.spawn(|| spread(&pool, &model, &many(&model, 20), |_| {}));
+        for _ in 0..3 {
+            let mut picks = vec![];
+            let got = pool
+                .reread(&texts, |c, p| {
+                    picks.push((c, p.session, p.pos, p.token, p.written, p.residual.to_vec()))
+                })
+                .unwrap();
+            assert_eq!(got, want);
+            assert!(picks == want_picks, "the picks a check reports");
+        }
+        writing.join().unwrap();
+    });
+    // A check isn't a run: only the sessions written count.
+    assert_eq!(pool.ran().iter().sum::<u64>(), 20);
+    let mut bad = texts[0].clone();
+    bad.max_seq = model.cfg.seq_len + 1;
+    assert_eq!(
+        pool.reread(&[texts[1].clone(), bad], |_, _| {})
+            .unwrap_err(),
+        EngineError::BadSession(1)
+    );
+}
+
 /// A session that isn't one is named by its place in the caller's list, whichever engine met it.
 #[test]
 fn a_bad_session_is_named_by_its_place() {
@@ -214,6 +278,43 @@ mod cards {
         pool.engines()[1].lose_card();
         let mut buf = new_session(&model, &many(&model, 1)[0]);
         let err = pool.run_with(&mut [&mut buf[..]], |_, _| {}).unwrap_err();
+        assert!(
+            matches!(&err, EngineError::Gpu(e) if e.starts_with("every card has failed")),
+            "{err:?}"
+        );
+    }
+
+    /// A card fails while it reads answers again. The other card reads them from the start, and
+    /// the caller hears every pick once.
+    #[test]
+    fn a_card_that_fails_hands_its_reading_to_another() {
+        let Some(blob) = stories260k() else {
+            return eprintln!("no weights; skipped");
+        };
+        let Some(c) = card() else { return };
+        let model = Model::parse(&blob).unwrap();
+        let (texts, want, want_picks) = texts_to_read(&model, 12);
+        let (engines, _) = open(
+            &model,
+            Options::default(),
+            &[Place::Cards(vec![c]), Place::Cards(vec![c])],
+        );
+        let pool = Pool::new(engines, 4);
+        let mut picks = vec![];
+        let got = pool
+            .reread(&texts, |c, p| {
+                picks.push((c, p.session, p.pos, p.token, p.written, p.residual.to_vec()));
+                if picks.len() == 30 {
+                    pool.engines()[0].lose_card();
+                }
+            })
+            .unwrap();
+        assert_eq!(got, want);
+        assert!(picks == want_picks, "the picks a check reports");
+        let lost = pool.lost();
+        assert_eq!((lost.len(), lost[0].0), (1, 0), "{lost:?}");
+        pool.engines()[1].lose_card();
+        let err = pool.reread(&texts, |_, _| {}).unwrap_err();
         assert!(
             matches!(&err, EngineError::Gpu(e) if e.starts_with("every card has failed")),
             "{err:?}"

@@ -23,9 +23,14 @@
 //!   `create_with_seed(session, "kv{j}", this program)`, so only the session's own key can make
 //!   it and no other account can stand in for it.
 //!
+//! A new account becomes a model, a part or a session only in an instruction it signs
+//! itself. Without that, anyone could claim an account between the transaction that made it
+//! and the one that first uses it, then close it and keep its deposit. A cache part has no
+//! key to sign with: its address is its claim, and only its session's start takes it.
+//!
 //! ## Instructions (first byte)
 //! - `0` InitModel `[blob_len u32]`, or `[blob_len u32][n_parts u8]`: accounts
-//!   `[model w, authority s, part 1 w, …]`. Each part's length is its account's size minus
+//!   `[model w s, authority s, part 1 w s, …]`. Each part's length is its account's size minus
 //!   its header; together they must make `blob_len`.
 //! - `1` WriteModel `[offset u32][bytes]` (offset in the whole blob): accounts
 //!   `[model w, authority s]`, or `[model, authority s, part w]` for bytes in that part.
@@ -39,8 +44,9 @@
 //!   (fingerprint `h = SHA-256(h ‖ chunk)` from 32 zero bytes, chunk by chunk), then checking
 //!   the vocabulary offsets, 8,192 at a time.
 //! - `3` StartSession `[max_seq u16][temp_q16 u32][min_p_q16 u32][seed u64][prompt u16…]`:
-//!   accounts `[session w, model, authority s]`. A new session, or a restart by its authority.
-//!   An account that already holds anything else (a model, a part, a cache part) is refused.
+//!   accounts `[session w, model, authority s]`. A new session, whose account signs too, or
+//!   a restart by its authority. An account that already holds anything else (a model, a
+//!   part, a cache part) is refused.
 //! - `4` Step `[max_units u16][budget u32]`: accounts `[session w, model, part 1, …]`, the
 //!   model's parts and the session's cache parts (writable) that its next units read, in any
 //!   order. A model
@@ -1046,6 +1052,7 @@ fn init_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progra
         return Err(ProgramError::NotEnoughAccountKeys);
     };
     writable_owned(model, program_id)?;
+    signer(model)?;
     signer(authority)?;
     let blob_len = u32_at(d, 0)? as usize;
     let n = if d.len() > 4 { d[4] as usize } else { 1 };
@@ -1062,6 +1069,7 @@ fn init_model(program_id: &Pubkey, accounts: &[AccountInfo], d: &[u8]) -> Progra
         .ok_or(LlmError::BadLength)?;
     for (i, p) in parts[..n - 1].iter().enumerate() {
         writable_owned(p, program_id)?;
+        signer(p)?;
         let mut pd = p.try_borrow_mut_data()?;
         if pd.len() <= PART_HEADER {
             return Err(LlmError::BadLength.into());
@@ -1407,7 +1415,7 @@ fn begin_session(
     // A new account, or a restart by the session's authority. Every account this program
     // writes starts with a nonzero magic (model, part, cache part) or with its session's
     // authority, so an account whose first 32 bytes are zero has never been used, and
-    // anything else must be a session that the signer owns.
+    // anything else must be a session that the signer owns. A new account signs for itself.
     if owner.iter().any(|&b| b != 0) {
         if Session::tag(body).is_none() {
             return Err(LlmError::AlreadyInitialized.into());
@@ -1415,6 +1423,8 @@ fn begin_session(
         if &*owner != authority.key.as_ref() {
             return Err(LlmError::WrongAuthority.into());
         }
+    } else {
+        signer(session)?;
     }
     owner.copy_from_slice(authority.key.as_ref());
     let model_key: [u8; 32] = model.key.to_bytes();

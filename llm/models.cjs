@@ -14,9 +14,9 @@
 // So the key that adds models never has to be on the server.
 "use strict";
 
-const http = require("http");
 const { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { PROGRAM_ID } = require("./lane.cjs");
+const { pass, refuse } = require("./pass.cjs");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 // The lane program's instructions (rollup/sequencer/src/lane.rs): the tag, and the data's length.
@@ -87,34 +87,18 @@ async function fundAuthority(llm, authority, { min = 0.1 * LAMPORTS_PER_SOL, top
 /** Passes a request under /sync/upload/ (GET: how far the file is; POST: the next piece) on to the
  *  node at `nodeUrl` as it is, and its answer back. */
 function passUpload(req, res, nodeUrl) {
-  const fail = (status, error, message) => {
-    if (res.headersSent) return res.destroy();
-    res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ error, message }));
-    req.resume();
-  };
   const [url, query = ""] = (req.url || "").split("?");
-  if (!UPLOAD.test(url)) return fail(404, "none", "There is no such model to send.");
+  if (!UPLOAD.test(url)) return refuse(req, res, 404, "none", "There is no such model to send.");
   const at = new URLSearchParams(query).get("at") || "";
   const length = Number(req.headers["content-length"] ?? NaN);
   const headers = {};
   if (req.method === "POST") {
-    if (!/^\d{1,15}$/.test(at)) return fail(400, "query", "Say where the piece goes: ?at=<offset>.");
-    if (!(length >= 1 && length <= PIECE_MAX)) return fail(413, "size", `A piece is 1 to ${PIECE_MAX} bytes, and says how long it is.`);
+    if (!/^\d{1,15}$/.test(at)) return refuse(req, res, 400, "query", "Say where the piece goes: ?at=<offset>.");
+    if (!(length >= 1 && length <= PIECE_MAX)) return refuse(req, res, 413, "size", `A piece is 1 to ${PIECE_MAX} bytes, and says how long it is.`);
     headers["Content-Length"] = length;
     for (const h of ["x-neuron-sha256", "x-neuron-signature"]) if (req.headers[h]) headers[h] = req.headers[h];
   }
-  const up = http.request(new URL(url + (req.method === "POST" ? `?at=${at}` : ""), nodeUrl), { method: req.method, headers }, (r) => {
-    res.writeHead(r.statusCode, { "Content-Type": r.headers["content-type"] || "application/json", "Cache-Control": "no-store" });
-    r.pipe(res);
-    // The node can answer before it has read the piece (it turned it down): let the rest go by.
-    req.unpipe(up);
-    req.resume();
-  });
-  up.on("error", () => fail(502, "down", "The chain isn't answering right now"));
-  res.on("close", () => up.destroy());
-  if (req.method === "POST") req.pipe(up);
-  else up.end();
+  pass(req, res, new URL(url + (req.method === "POST" ? `?at=${at}` : ""), nodeUrl), headers);
 }
 
 module.exports = { readRules, isNotice, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD, RULES };

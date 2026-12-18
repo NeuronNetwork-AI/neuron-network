@@ -1,0 +1,674 @@
+//! `neuron-node write`: an operator's machine that writes answers for a node
+//! (docs/outside-cards.md). The node's end is `crate::outside`.
+//!
+//! The machine calls the node, never the other way round, so it works from behind a home router.
+//! It asks for requests when a card is free, writes their answers with the same engine the node
+//! runs, and sends them back signed with the operator's key. A request is a conversation as it
+//! waits on the chain and nothing else, so the machine needs the chain's models and no copy of
+//! the chain.
+//!
+//! - **Starting.** A new data dir gets the chain's genesis files, each checked against the sha256
+//!   the genesis file gives, as a following node's does. The files of models added since are
+//!   fetched and checked against the hash the model's address is made from. Every model is read
+//!   and started before any work is asked for, and one that doesn't start isn't offered.
+//! - **Writing.** One call for work is open at a time. What it brings is shared out over the
+//!   cards that are free, at most `lane::MAX_BATCH` requests to a card. Words go to the node as
+//!   they are written, and each answer when it is whole.
+//! - **Being checked.** The node reads every answer again on its own cards. Each of its replies
+//!   says how many of this key's answers were right, late and wrong, and the machine says so when
+//!   that changes. A key that has used up its chances gets no more work, and the machine stops.
+//! - **Leaving.** Told to finish, it asks for no more, sends what it is writing, and tells the
+//!   node it holds nothing, so that a request it never got goes to another card at once. A
+//!   machine that just stops says nothing: what it had goes to another card when its time is up.
+
+use {
+    crate::{
+        config::LaneConfig,
+        follow::{self, fetch_genesis, operator_key, ModelFiles, Source, KEY_FILE},
+        genesis::Genesis,
+        lane::{Request, RequestKey, Runner, MAX_BATCH},
+        models::ModelFile,
+        outside::{
+            Answers, Given, Named, Received, Signed, Standing, Take, Words, WordsRecord, ANSWERS,
+            KEY_HEADER, MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
+        },
+        store::AnswerRecord,
+        util::parse_hex32,
+    },
+    anyhow::{anyhow, bail, Context, Result},
+    log::{debug, error, info, warn},
+    neuron_sequencer::{added::model_address, lane::Answer},
+    serde::{de::DeserializeOwned, Deserialize, Serialize},
+    serde_json::json,
+    solana_keypair::Keypair,
+    solana_pubkey::Pubkey,
+    solana_signer::Signer,
+    std::{
+        collections::{BTreeMap, HashSet},
+        path::PathBuf,
+        str::FromStr,
+        sync::{Arc, Mutex},
+        time::Duration,
+    },
+    tokio::{
+        sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore},
+        task::JoinSet,
+    },
+};
+
+/// How often the words written since the last time go to the node.
+const WORDS_EVERY: Duration = Duration::from_millis(250);
+/// How long to wait before asking again after a call that didn't get through.
+const RETRY_AFTER: Duration = Duration::from_secs(5);
+/// How often to ask a node that doesn't list this machine's key yet.
+const UNLISTED_EVERY: Duration = Duration::from_secs(30);
+/// How many times a batch's answers are sent before they are given up.
+const ANSWER_TRIES: u32 = 5;
+/// The most of a node's reply that is read: a call for work brings at most `lane::MAX_HELD`
+/// conversations.
+const MAX_REPLY_BYTES: usize = 64 << 20;
+
+#[derive(Debug, Clone)]
+pub struct WriteOptions {
+    /// The node to write for: its RPC address, or a site that passes /sync and /rpc on.
+    pub from: String,
+    /// That node's `rpc_auth_token`, if it has one.
+    pub token: Option<String>,
+    /// Where the chain's genesis files, the models and the operator's key are kept.
+    pub data_dir: PathBuf,
+    /// The operator's keypair. `None`: `operator-key.json` in the data dir, made on the first
+    /// start.
+    pub key: Option<PathBuf>,
+    /// The most a new data dir may download, and the largest model fetched later.
+    pub max_download_bytes: u64,
+    /// Where this machine's engine runs, as `[lane]` says it for a node.
+    pub lane: LaneConfig,
+}
+
+/// What a writer is asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    Write,
+    /// Take no more work, and send what is being written.
+    Finish,
+    /// Leave now. What was in hand goes to another card once its time is up.
+    Stop,
+}
+
+/// A call the node didn't take.
+#[derive(Debug, thiserror::Error)]
+pub enum CallError {
+    /// It refused, and said why: `error` is the reason's name (`crate::outside`). The same call
+    /// would be refused again.
+    #[error("{message}")]
+    Refused {
+        status: u16,
+        error: String,
+        message: String,
+    },
+    /// It didn't get through, or whatever stands before the node was busy or down: worth
+    /// another try.
+    #[error(transparent)]
+    Other(#[from] anyhow::Error),
+}
+
+/// A node's `/sync/work` routes, called with an operator's key.
+pub struct Client {
+    source: Source,
+    key: Keypair,
+    /// The chain: its genesis blockhash.
+    genesis: String,
+}
+
+impl Client {
+    pub fn new(source: Source, key: Keypair, genesis: &str) -> Client {
+        Client {
+            source,
+            key,
+            genesis: genesis.to_string(),
+        }
+    }
+
+    pub fn key(&self) -> Pubkey {
+        self.key.pubkey()
+    }
+
+    /// Signs `call` and sends it. `None`: the node took it and had nothing to say.
+    async fn call<T: Serialize, R: DeserializeOwned>(
+        &self,
+        path: &str,
+        heading: &str,
+        call: T,
+    ) -> Result<Option<R>, CallError> {
+        let (body, signature) = Signed::new(&self.genesis, call).sign(heading, &self.key);
+        let key = self.key.pubkey().to_string();
+        let response = self
+            .source
+            .post(
+                path,
+                body,
+                &[
+                    (KEY_HEADER, key.as_str()),
+                    (SIGNATURE_HEADER, signature.as_str()),
+                ],
+            )
+            .await?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            #[derive(Deserialize)]
+            struct Said {
+                error: String,
+                message: String,
+            }
+            let said = follow::note(response).await;
+            // Too many calls at once, or a server in front that can't reach the node, passes.
+            let passes =
+                status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
+            return Err(match serde_json::from_slice::<Said>(&said) {
+                Ok(Said { error, message }) if !passes => CallError::Refused {
+                    status: status.as_u16(),
+                    error,
+                    message,
+                },
+                _ => self.source.refusal(path, status, &said).into(),
+            });
+        }
+        let said = follow::body(response, MAX_REPLY_BYTES)
+            .await
+            .with_context(|| format!("{}{path}", self.source.base()))?;
+        let said = serde_json::from_slice(&said).with_context(|| {
+            format!(
+                "{}{path} didn't answer as a neuron-node does",
+                self.source.base()
+            )
+        })?;
+        Ok(Some(said))
+    }
+
+    fn answered<R>(&self, path: &str, said: Option<R>) -> Result<R, CallError> {
+        said.ok_or_else(|| anyhow!("{}{path} answered nothing", self.source.base()).into())
+    }
+
+    /// Asks for requests to write (`/sync/work/take`).
+    pub async fn take(&self, take: Take) -> Result<Given, CallError> {
+        let said = self.call("/sync/work/take", TAKE, take).await?;
+        self.answered("/sync/work/take", said)
+    }
+
+    /// Sends words written so far (`/sync/work/words`).
+    pub async fn words(&self, words: Vec<WordsRecord>) -> Result<(), CallError> {
+        self.call::<_, serde_json::Value>("/sync/work/words", WORDS, Words { words })
+            .await
+            .map(|_| ())
+    }
+
+    /// Sends finished answers (`/sync/work/answers`).
+    pub async fn answers(&self, answers: &[Answer]) -> Result<Received, CallError> {
+        let answers = answers.iter().map(AnswerRecord::new).collect();
+        let said = self
+            .call("/sync/work/answers", ANSWERS, Answers { answers })
+            .await?;
+        self.answered("/sync/work/answers", said)
+    }
+}
+
+/// What a card's thread tells the task that talks to the node, in the order it happened.
+enum Note {
+    /// The `index`th word of the answer to a request.
+    Word(RequestKey, u32, u32),
+    /// A batch is done: its answers, and the requests it couldn't write.
+    Done {
+        answers: Vec<Answer>,
+        dropped: Vec<RequestKey>,
+    },
+}
+
+/// An operator's machine, ready to write for a node.
+pub struct Writer {
+    client: Arc<Client>,
+    runner: Arc<Runner>,
+    /// The models it holds and has started.
+    models: Vec<Pubkey>,
+    /// What the node last said of this key.
+    standing: Mutex<Option<Standing>>,
+}
+
+impl Writer {
+    /// Opens the data dir, giving a new one the chain's genesis files, gets the models the chain
+    /// has added since, and starts every model on this machine's cards.
+    pub async fn open(options: &WriteOptions) -> Result<Writer> {
+        let source = Source::new(&options.from, options.token.clone())?;
+        let info = source.info().await?;
+        let data_dir = options.data_dir.clone();
+        let mut budget = options.max_download_bytes;
+        if !Genesis::path(&data_dir).exists() {
+            info!(
+                "new data dir {}: getting the genesis of chain {} from {}",
+                data_dir.display(),
+                info.genesis.blockhash,
+                source.base()
+            );
+            fetch_genesis(&source, &info, &data_dir, &mut budget).await?;
+        }
+        let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
+        if genesis.genesis_blockhash != info.genesis.blockhash {
+            bail!(
+                "{} holds chain {}, and {} is chain {}: write for that one from another data dir",
+                data_dir.display(),
+                genesis.genesis_blockhash,
+                source.base(),
+                info.genesis.blockhash
+            );
+        }
+        let key = operator_key(
+            &options
+                .key
+                .clone()
+                .unwrap_or_else(|| data_dir.join(KEY_FILE)),
+        )?;
+
+        // The chain's models: those of the genesis file are in the data dir by now.
+        let live = source
+            .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
+            .await
+            .context("asking the node for the chain's models")?;
+        #[derive(Deserialize)]
+        struct Live {
+            model: String,
+            sha256: Option<String>,
+            length: Option<u64>,
+        }
+        let live: Vec<Live> = serde_json::from_value(live["value"]["live"].clone())
+            .context("the node's list of models")?;
+        let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);
+        let mut held = Vec::new();
+        for m in &live {
+            let model =
+                Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
+            if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
+                // Added since genesis: its address is made from its file's hash, so the file
+                // that hashes to it is the model, whatever the node says.
+                let sha256 = parse_hex32(sha256)?;
+                if model_address(&sha256) != model {
+                    bail!(
+                        "the node says model {model} has a file whose hash gives another address"
+                    );
+                }
+                let file = ModelFile {
+                    model,
+                    sha256,
+                    length,
+                };
+                if let Err(e) = files
+                    .get(&file, &mut options.max_download_bytes.clone())
+                    .await
+                {
+                    warn!("model {model} isn't offered: {e:#}");
+                    continue;
+                }
+            }
+            held.push(model);
+        }
+
+        let runner = {
+            let (genesis, data_dir, lane) =
+                (genesis.clone(), data_dir.clone(), options.lane.clone());
+            tokio::task::spawn_blocking(move || Runner::new(&genesis, &data_dir, lane)).await??
+        };
+        let runner = Arc::new(runner);
+        let mut models = Vec::new();
+        for model in held {
+            let runner = runner.clone();
+            match tokio::task::spawn_blocking(move || runner.warm(&model)).await? {
+                Ok(()) => models.push(model),
+                Err(e) => warn!("model {model} isn't offered: {e}"),
+            }
+        }
+        if models.is_empty() {
+            bail!(
+                "none of the chain's {} models runs on this machine",
+                live.len()
+            );
+        }
+        info!(
+            "writing for {} with the operator's key {}: {} models on {} copies",
+            source.base(),
+            key.pubkey(),
+            models.len(),
+            runner.copies()
+        );
+        Ok(Writer {
+            client: Arc::new(Client::new(source, key, &genesis.genesis_blockhash)),
+            runner,
+            models,
+            standing: Mutex::new(None),
+        })
+    }
+
+    /// The operator's key, which the node has to list before it gives this machine work.
+    pub fn key(&self) -> Pubkey {
+        self.client.key()
+    }
+
+    /// The models this machine holds and has started.
+    pub fn models(&self) -> &[Pubkey] {
+        &self.models
+    }
+
+    /// Says what the node knows of this key, when that has changed.
+    fn hear(&self, now: Standing, chances: Option<u64>) {
+        let mut said = self.standing.lock().unwrap_or_else(|e| e.into_inner());
+        let before = said.replace(now).unwrap_or(now);
+        if now.wrong > before.wrong {
+            let of = chances.map_or(String::new(), |c| format!(" of {c} chances"));
+            error!(
+                "the node read an answer from this machine again and it wasn't the model's: {} wrong{of}. Check this machine's cards before it writes more",
+                now.wrong
+            );
+        }
+        if now.late > before.late {
+            warn!(
+                "{} requests were still with this machine when their time was up, and went to another card",
+                now.late
+            );
+        }
+    }
+
+    /// Writes for the node until `pace` says to finish or stop, or the node takes no more from
+    /// this key.
+    pub async fn run(&self, mut pace: watch::Receiver<Pace>) -> Result<()> {
+        let cards = Arc::new(Semaphore::new(self.runner.copies()));
+        let holding: Arc<Mutex<HashSet<RequestKey>>> = Arc::default();
+        let (notes, heard) = mpsc::unbounded_channel();
+        let sender = tokio::spawn(send(self.client.clone(), heard, holding.clone()));
+        let mut batches = JoinSet::new();
+        // What the log has said of the node, so that it says it once and not with every try.
+        let (mut unlisted, mut unreached) = (false, false);
+
+        let ended = loop {
+            // A free card first, then work for every card that is free.
+            let mut free: Vec<OwnedSemaphorePermit> = tokio::select! {
+                biased;
+                _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
+                card = cards.clone().acquire_owned() => vec![card.expect("never closed")],
+            };
+            while let Ok(card) = cards.clone().try_acquire_owned() {
+                free.push(card);
+            }
+            while let Some(ended) = batches.try_join_next() {
+                if let Err(e) = ended {
+                    error!("a card's thread stopped: {e}");
+                }
+            }
+            let room = free.len() * MAX_BATCH;
+            let take = Take {
+                models: self.models.iter().map(|m| m.to_string()).collect(),
+                room,
+                holding: lock(&holding).iter().map(Named::of).collect(),
+                wait_ms: MAX_WAIT_MS,
+            };
+            let given = tokio::select! {
+                biased;
+                _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
+                given = self.client.take(take) => given,
+            };
+            let wait = match given {
+                Ok(given) => {
+                    if std::mem::take(&mut unlisted) {
+                        info!("the node lists this machine's key now");
+                    }
+                    if std::mem::take(&mut unreached) {
+                        info!("the node answers again");
+                    }
+                    self.hear(given.standing, Some(given.chances));
+                    let mut requests = Vec::new();
+                    for job in &given.jobs {
+                        match job.decode() {
+                            Some((conversation, state))
+                                if self.models.contains(&state.model) && requests.len() < room =>
+                            {
+                                if lock(&holding).insert((conversation, state.request_slot)) {
+                                    requests.push(Request {
+                                        conversation,
+                                        state,
+                                    });
+                                }
+                            }
+                            _ => warn!(
+                                "the node gave a request this machine can't take ({} at slot {}): left alone",
+                                job.conversation, job.request_slot
+                            ),
+                        }
+                    }
+                    if !requests.is_empty() {
+                        let each = requests.len().div_ceil(free.len()).min(MAX_BATCH);
+                        for batch in requests.chunks(each) {
+                            let card = free.pop().expect("a card for each batch");
+                            let (runner, notes) = (self.runner.clone(), notes.clone());
+                            let batch = batch.to_vec();
+                            batches.spawn_blocking(move || write(&runner, batch, &notes, card));
+                        }
+                    }
+                    continue;
+                }
+                Err(CallError::Refused { error, message, .. }) if error == "out" => {
+                    break Err(anyhow!("{message} Check this machine's cards, then ask the node's operator to let the key back in."));
+                }
+                Err(CallError::Refused { error, .. }) if error == "key" => {
+                    if !std::mem::replace(&mut unlisted, true) {
+                        warn!(
+                            "the node doesn't list this machine's key yet: its operator adds {} to [lane.outside] keys. Asking again every {UNLISTED_EVERY:?}",
+                            self.key()
+                        );
+                    }
+                    UNLISTED_EVERY
+                }
+                Err(CallError::Refused {
+                    status: 404,
+                    message,
+                    ..
+                }) => {
+                    break Err(anyhow!("{message}"));
+                }
+                Err(e) => {
+                    if std::mem::replace(&mut unreached, true) {
+                        debug!("asking for work: {e:#}");
+                    } else {
+                        warn!("asking for work: {e:#}. Asking again every {RETRY_AFTER:?}");
+                    }
+                    RETRY_AFTER
+                }
+            };
+            drop(free);
+            tokio::select! {
+                biased;
+                _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
+                _ = tokio::time::sleep(wait) => {}
+            }
+        };
+
+        // What is being written is finished and sent, unless told to leave now.
+        drop(notes);
+        let in_hand = lock(&holding).len();
+        if in_hand > 0 && ended.is_ok() {
+            info!("finishing the {in_hand} requests in hand");
+        }
+        let finish = async {
+            while batches.join_next().await.is_some() {}
+            let _ = sender.await;
+            if ended.is_ok() {
+                // The node may count requests as this machine's that never reached it: the call
+                // for work that was open when it was told to finish can have brought some.
+                let leaving = Take {
+                    models: Vec::new(),
+                    room: 0,
+                    holding: lock(&holding).iter().map(Named::of).collect(),
+                    wait_ms: 0,
+                };
+                if let Err(e) = self.client.take(leaving).await {
+                    warn!("couldn't tell the node this machine is leaving: {e:#}");
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = told(&mut pace, |p| *p == Pace::Stop) => {}
+            _ = finish => {}
+        }
+        ended
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Resolves once `pace` is one that `is` holds for. If nobody is left to set it, never.
+async fn told(pace: &mut watch::Receiver<Pace>, is: impl FnMut(&Pace) -> bool) {
+    if pace.wait_for(is).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Writes a batch on one card, telling `notes` of each word as it comes and of the answers at
+/// the end. The card is free again when this returns.
+fn write(
+    runner: &Runner,
+    batch: Vec<Request>,
+    notes: &mpsc::UnboundedSender<Note>,
+    _card: OwnedSemaphorePermit,
+) {
+    let keys: Vec<RequestKey> = batch
+        .iter()
+        .map(|r| (r.conversation, r.state.request_slot))
+        .collect();
+    let mut counts = vec![0u32; batch.len()];
+    let results = runner.run_batch(&batch, |i, token| {
+        let _ = notes.send(Note::Word(keys[i], counts[i], token));
+        counts[i] += 1;
+    });
+    let (mut answers, mut dropped) = (Vec::new(), Vec::new());
+    for (key, result) in keys.into_iter().zip(results) {
+        match result {
+            Ok(written) => answers.push(written.answer),
+            Err(e) => {
+                warn!("can't write the {} request at slot {}: {e}", key.0, key.1);
+                dropped.push(key);
+            }
+        }
+    }
+    let _ = notes.send(Note::Done { answers, dropped });
+}
+
+/// Passes on to the node what the cards' threads report, in order: words every `WORDS_EVERY`,
+/// and a batch's answers after the last of its words.
+async fn send(
+    client: Arc<Client>,
+    mut notes: mpsc::UnboundedReceiver<Note>,
+    holding: Arc<Mutex<HashSet<RequestKey>>>,
+) {
+    // The words not sent yet, for each request: the place of the first, and the words.
+    let mut words: BTreeMap<RequestKey, (u32, Vec<u32>)> = BTreeMap::new();
+    let mut tick = tokio::time::interval(WORDS_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            note = notes.recv() => match note {
+                Some(Note::Word(request, index, token)) => {
+                    words.entry(request).or_insert((index, Vec::new())).1.push(token);
+                }
+                Some(Note::Done { answers, dropped }) => {
+                    send_words(&client, &mut words).await;
+                    let done: Vec<RequestKey> = answers
+                        .iter()
+                        .map(|a| (a.conversation, a.request_slot))
+                        .chain(dropped)
+                        .collect();
+                    send_answers(&client, &answers).await;
+                    let mut holding = lock(&holding);
+                    for request in &done {
+                        // Words that never got through have no use once the answer has gone.
+                        words.remove(request);
+                        holding.remove(request);
+                    }
+                }
+                None => return send_words(&client, &mut words).await,
+            },
+            _ = tick.tick(), if !words.is_empty() => send_words(&client, &mut words).await,
+        }
+    }
+}
+
+/// Sends the words waiting. They are kept for the next try when the node can't be reached.
+async fn send_words(client: &Client, words: &mut BTreeMap<RequestKey, (u32, Vec<u32>)>) {
+    if words.is_empty() {
+        return;
+    }
+    let records = words
+        .iter()
+        .map(
+            |((conversation, request_slot), (from, tokens))| WordsRecord {
+                conversation: conversation.to_string(),
+                request_slot: *request_slot,
+                from: *from,
+                tokens: tokens.clone(),
+            },
+        )
+        .collect();
+    match client.words(records).await {
+        Ok(()) | Err(CallError::Refused { .. }) => words.clear(),
+        Err(CallError::Other(_)) => {}
+    }
+}
+
+/// Sends a batch's answers, again after a while when the node can't be reached, and says what the
+/// node made of each.
+async fn send_answers(client: &Client, answers: &[Answer]) {
+    if answers.is_empty() {
+        return;
+    }
+    for tried in 1..=ANSWER_TRIES {
+        match client.answers(answers).await {
+            Ok(received) => {
+                for (a, took) in answers.iter().zip(&received.answers) {
+                    match took.as_str() {
+                        "taken" => {}
+                        "wrong" => error!(
+                            "the node says what this machine sent for the {} request at slot {} can't be an answer to it",
+                            a.conversation, a.request_slot
+                        ),
+                        _ => warn!(
+                            "the {} request at slot {} was no longer this machine's when its answer arrived",
+                            a.conversation, a.request_slot
+                        ),
+                    }
+                }
+                let taken = received.answers.iter().filter(|t| *t == "taken").count();
+                info!(
+                    "sent {} answers, {taken} taken to be read again; so far {} right, {} late, {} wrong",
+                    answers.len(),
+                    received.standing.written,
+                    received.standing.late,
+                    received.standing.wrong
+                );
+                return;
+            }
+            Err(CallError::Refused { message, .. }) => {
+                return warn!("the node didn't take {} answers: {message}", answers.len());
+            }
+            Err(CallError::Other(e)) if tried < ANSWER_TRIES => {
+                warn!(
+                    "sending {} answers: {e:#}; again in {RETRY_AFTER:?}",
+                    answers.len()
+                );
+                tokio::time::sleep(RETRY_AFTER).await;
+            }
+            Err(CallError::Other(e)) => {
+                return warn!("{} answers couldn't be sent: {e:#}", answers.len());
+            }
+        }
+    }
+}

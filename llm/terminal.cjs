@@ -46,9 +46,11 @@ const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
+const { writers } = require("./writers.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("./lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
+const { operatorKeys, passWork, WORK } = require("./work.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -292,8 +294,9 @@ const READ_METHODS = new Set([
   "getBlocksWithLimit", "getEpochInfo", "getFirstAvailableBlock", "getGenesisHash", "getHealth",
   "getMultipleAccounts", "getSignatureStatuses", "getSignaturesForAddress", "getSlot",
   "getTransaction", "getTransactionCount", "getVersion",
-  // The model lane's conversations, decoded (a chain without the lane answers with an error).
-  "getConversation",
+  // The model lane's conversations, decoded (a chain without the lane answers with an error), and
+  // its models, which `neuron-node write` asks for before it gets them.
+  "getConversation", "getLaneModels",
   // What `neuron-node check-answer` reads to check one answer (docs/checking-answers.md).
   "getAnswerProof", "getBlockHeaders",
 ]);
@@ -671,12 +674,17 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, follow.list());
+        else sendJson(res, 200, { ...follow.list(), writers: laneWriters() });
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
         else if (!rpcAllowed(clientOf(req), 5)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else passUpload(req, res, rpc.url());
+      } else if (WORK.test(url) && req.method === "POST") {
+        // A machine that writes answers. The node takes a call only from a key it lists.
+        if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
+        else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else passWork(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
         else proxySync(req, res, rpc.url);
@@ -1022,13 +1030,22 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // model's context can be longer than. Both are read once, when the lane starts, and can't be set
 // afterwards: without a key no model can be added, and one with a longer context never can.
 // The key's owner announces a model and sends its file through this server (models.cjs).
+// LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
+// (`neuron-node write`; work.cjs), with commas or spaces between them. The node gives them
+// requests and reads each answer again before a block holds it. It writes beside them unless
+// LANE_WRITE_HERE=0, which leaves every answer to them. Both are read at each start.
 const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
 const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
 const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
+const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
+const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
+const LANE_CHANCES = 3;
+const laneWriters = () => (LANE && LANE_OPERATORS.length ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
 }
+if (!LANE_WRITE_HERE && !LANE_OPERATORS.length) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and LANE_OPERATORS lists none");
 if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
 
@@ -1047,7 +1064,7 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OPERATORS.length ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
@@ -1065,6 +1082,7 @@ async function bootLane(node, llm) {
   console.error(`model lane: since block ${node.laneFrom}; a block's answers hold up to ${rules.maxPositions} words; ${key ? `${key} can add models` : "no key can add models"}`);
   if (LANE_AUTHORITY && LANE_AUTHORITY !== key) console.error(`LANE_AUTHORITY (${LANE_AUTHORITY}) does nothing: this chain's lane has its rules already`);
   if (LANE_MAX_POSITIONS && LANE_MAX_POSITIONS !== rules.maxPositions) console.error(`LANE_MAX_POSITIONS (${LANE_MAX_POSITIONS}) does nothing: this chain's lane has its rules already`);
+  if (LANE_OPERATORS.length) console.error(`model lane: operators' machines write answers under ${LANE_OPERATORS.join(", ")}; this node ${LANE_WRITE_HERE ? "writes beside them" : "writes none itself"}`);
   // Not worth stopping the story for: it is tried again at the next start.
   await fundAuthority(llm, rules.authority).catch((e) => console.error(`couldn't put SOL on the key that adds models: ${e.message}`));
 }

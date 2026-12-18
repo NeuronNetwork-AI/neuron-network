@@ -188,9 +188,11 @@ Each card has two threads of its own. With one shared set of threads, a machine 
 
 **When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed.
 
+**Reading beside writing.** `Pool::reread` reads finished answers in one pass ("Checking an answer in one pass" above) on whichever copy is free, while the others write. A card that fails in the middle hands the reading to another the same way. The node uses it to read again what other machines wrote ([`rollup/README.md`](../../rollup/README.md#answers-written-on-other-machines)).
+
 **A model split over cards.** `Engine::new_split` gives each card a stretch of the layers, with those layers' caches, for a model too big for one card. Each card hands the next one the layers' output, which for Qwen3-4B is 10 KB a word. The cards take turns, so splitting a model makes room for it and doesn't speed it up.
 
-The tests ([`tests/pool.rs`](tests/pool.rs)) hold every copy to the Step path on its own, then the sessions spread over all of them. They also take a card away in the middle of a run. There is one graphics card in the laptop, so it was opened twice to stand in for two. Qwen3-4B split that way passed the check, read the long question in 15.1 seconds and wrote one reply at 21.4 tokens a second, about the same as on one card. How much faster several real cards are together hasn't been measured.
+The tests ([`tests/pool.rs`](tests/pool.rs)) hold every copy to the Step path on its own, then the sessions spread over all of them. They also take a card away in the middle of a run, and in the middle of a reading. There is one graphics card in the laptop, so it was opened twice to stand in for two. Qwen3-4B split that way passed the check, read the long question in 15.1 seconds and wrote one reply at 21.4 tokens a second, about the same as on one card. How much faster several real cards are together hasn't been measured.
 
 The node takes the same list of cards as `neuron-llm lane --cards` and runs a batch of requests on each ("Several cards" in [`rollup/README.md`](../../rollup/README.md#the-model-lane)).
 

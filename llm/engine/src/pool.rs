@@ -7,13 +7,14 @@
 //! [`Pool::run_picks`] spreads a set of sessions: each free card takes the next few, so a
 //! faster card takes more of them. [`Pool::run_on_one`] runs a batch on the first free card,
 //! for a caller that keeps a queue of its own and wants its batches to finish on their own.
+//! [`Pool::reread`] checks finished answers on the first free card (`crate::reread`).
 //!
 //! A card can fail in the middle of a run. The pool then stops using it, says so
 //! ([`Pool::lost`]), and runs its sessions again on another card from where they started. The
 //! words already reported are not reported twice. If the second card's words differ from them,
 //! the first card was writing wrong words before it failed, and the run is an error.
 
-use crate::{engine::EngineError, Engine, Options, Pick, Stats};
+use crate::{engine::EngineError, Engine, Options, Pick, Reread, Stats, Text};
 use neuron_llm_core::layout::{Model, Session};
 use std::{
     collections::VecDeque,
@@ -157,6 +158,63 @@ impl Told {
     }
 }
 
+/// What the caller has heard of a piece of work, pick by pick. A card that takes the work over
+/// from one that failed makes every pick again from the first: the caller doesn't hear those
+/// twice, and one that differs shows the failed card had been writing other words.
+struct Heard {
+    told: Vec<Vec<Told>>,
+    /// How far the card now working is in each session's picks.
+    at: Vec<usize>,
+    /// A session where it made another pick than the caller heard, and the position.
+    other: Option<(usize, usize)>,
+    /// A panic of the caller's own, kept to be passed on: it isn't the card's.
+    caller: Option<Box<dyn std::any::Any + Send>>,
+}
+
+impl Heard {
+    fn new(sessions: usize) -> Heard {
+        Heard {
+            told: vec![Vec::new(); sessions],
+            at: vec![0; sessions],
+            other: None,
+            caller: None,
+        }
+    }
+
+    /// A card starts on the work, from the first pick.
+    fn start(&mut self) {
+        self.at.fill(0);
+        self.other = None;
+    }
+
+    /// Tells the caller of `p`, unless it has heard it.
+    fn pass(&mut self, p: &Pick, tell: impl FnOnce()) {
+        let (s, now) = (p.session, Told::of(p));
+        self.at[s] += 1;
+        if let Some(before) = self.told[s].get(self.at[s] - 1) {
+            if *before != now {
+                self.other.get_or_insert((s, p.pos));
+            }
+            return;
+        }
+        self.told[s].push(now);
+        if let Err(e) = catch_unwind(AssertUnwindSafe(tell)) {
+            self.caller = Some(e);
+            resume_unwind(Box::new(()));
+        }
+    }
+
+    /// Where the card's work differs from what the caller heard. For work that came to its end,
+    /// stopping before a pick the caller heard is a difference too.
+    fn differs(&self, ended: bool) -> Option<(usize, usize)> {
+        self.other.or_else(|| {
+            (0..self.at.len())
+                .find(|&s| ended && self.at[s] < self.told[s].len())
+                .map(|s| (s, self.at[s]))
+        })
+    }
+}
+
 impl<'a> Pool<'a> {
     /// A pool of `engines`, all made for the same model. Each runs at most `batch` sessions at
     /// once.
@@ -242,67 +300,32 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Runs `sessions` together on the first card that is free, as [`Engine::run_picks`] does.
-    /// If the card fails, they run again on another.
-    pub fn run_on_one(
+    /// Does a piece of work over `sessions` sessions on the first card that is free: `run(engine,
+    /// work, heard)`, which passes every pick through `heard`. If the card fails, `put_back(work)`
+    /// leaves the work as it was before, and another card does it. Returns the card's index with
+    /// what `run` gave.
+    fn on_a_card<W, T>(
         &self,
-        sessions: &mut [&mut [u8]],
-        mut on_pick: impl FnMut(Pick) + Send,
-    ) -> Result<Stats, EngineError> {
-        let cfg = self.engines[0].model().cfg;
-        // Everything in front of the caches, to start again from. A card's run writes the caches
-        // back only when it ends, so after one that failed they are as they were.
-        let mut heads = Vec::with_capacity(sessions.len());
-        for (i, buf) in sessions.iter_mut().enumerate() {
-            let kv = Session::open(cfg, buf)
-                .map_err(|_| EngineError::BadSession(i))?
-                .lay
-                .kv;
-            heads.push(buf[..kv].to_vec());
-        }
-        let mut told: Vec<Vec<Told>> = vec![Vec::new(); sessions.len()];
+        sessions: usize,
+        work: &mut W,
+        mut run: impl FnMut(&Engine<'a>, &mut W, &mut Heard) -> Result<T, EngineError>,
+        mut put_back: impl FnMut(&mut W),
+    ) -> Result<(usize, T), EngineError> {
+        let mut heard = Heard::new(sessions);
         loop {
             let lease = self.take()?;
             let engine = &self.engines[lease.i];
-            let mut at = vec![0usize; sessions.len()];
-            let mut wrong = None;
-            let mut caller = None;
-            let ran = catch_unwind(AssertUnwindSafe(|| {
-                engine.run_picks(sessions, |p| {
-                    let (s, now) = (p.session, Told::of(&p));
-                    at[s] += 1;
-                    if let Some(before) = told[s].get(at[s] - 1) {
-                        if *before != now {
-                            wrong.get_or_insert((s, p.pos));
-                        }
-                        return;
-                    }
-                    told[s].push(now);
-                    // A panic of the caller's own is passed on, not blamed on the card.
-                    if let Err(e) = catch_unwind(AssertUnwindSafe(|| on_pick(p))) {
-                        caller = Some(e);
-                        resume_unwind(Box::new(()));
-                    }
-                })
-            }));
-            if let Some(e) = caller {
+            heard.start();
+            let ran = catch_unwind(AssertUnwindSafe(|| run(engine, work, &mut heard)));
+            if let Some(e) = heard.caller.take() {
                 resume_unwind(e);
             }
             match ran {
                 Ok(r) => {
-                    // Stopping before a word already reported is a difference too.
-                    if r.is_ok() && wrong.is_none() {
-                        wrong = (0..at.len())
-                            .find(|&s| at[s] < told[s].len())
-                            .map(|s| (s, at[s]));
-                    }
-                    if let Some((s, pos)) = wrong {
+                    if let Some((s, pos)) = heard.differs(r.is_ok()) {
                         return Err(EngineError::Gpu(format!("a card that failed had written other words for session {s} (seen at {pos})")));
                     }
-                    if r.is_ok() {
-                        self.ran[lease.i].fetch_add(sessions.len() as u64, Relaxed);
-                    }
-                    return r;
+                    return r.map(|done| (lease.i, done));
                 }
                 // A processor engine that panics is a bug, and would panic again.
                 Err(e) if engine.device().is_none() => resume_unwind(e),
@@ -318,12 +341,64 @@ impl<'a> Pool<'a> {
                         engine.device().unwrap_or("?"),
                         why.lines().next().unwrap_or("")
                     ));
-                    for (buf, head) in sessions.iter_mut().zip(&heads) {
-                        buf[..head.len()].copy_from_slice(head);
-                    }
+                    put_back(work);
                 }
             }
         }
+    }
+
+    /// Runs `sessions` together on the first card that is free, as [`Engine::run_picks`] does.
+    /// If the card fails, they run again on another.
+    pub fn run_on_one(
+        &self,
+        sessions: &mut [&mut [u8]],
+        on_pick: impl FnMut(Pick) + Send,
+    ) -> Result<Stats, EngineError> {
+        let cfg = self.engines[0].model().cfg;
+        // Everything in front of the caches, to start again from. A card's run writes the caches
+        // back only when it ends, so after one that failed they are as they were.
+        let mut heads = Vec::with_capacity(sessions.len());
+        for (i, buf) in sessions.iter_mut().enumerate() {
+            let kv = Session::open(cfg, buf)
+                .map_err(|_| EngineError::BadSession(i))?
+                .lay
+                .kv;
+            heads.push(buf[..kv].to_vec());
+        }
+        let count = sessions.len();
+        let (card, stats) = self.on_a_card(
+            count,
+            &mut (sessions, on_pick),
+            |engine, (sessions, on_pick), heard| {
+                engine.run_picks(sessions, |p| heard.pass(&p, || on_pick(p)))
+            },
+            |(sessions, _)| {
+                for (buf, head) in sessions.iter_mut().zip(&heads) {
+                    buf[..head.len()].copy_from_slice(head);
+                }
+            },
+        )?;
+        self.ran[card].fetch_add(count as u64, Relaxed);
+        Ok(stats)
+    }
+
+    /// Reads `texts` on the first card that is free, as [`Engine::reread`] does: `on_pick` hears
+    /// the same picks, with a text's index as the session. If the card fails, another reads them
+    /// from the start, and `on_pick` hears none of them twice.
+    pub fn reread(
+        &self,
+        texts: &[Text],
+        mut on_pick: impl FnMut(usize, Pick) + Send,
+    ) -> Result<Reread, EngineError> {
+        self.on_a_card(
+            texts.len(),
+            &mut on_pick,
+            |engine, on_pick, heard| {
+                engine.reread(texts, |claim, p| heard.pass(&p, || on_pick(claim, p)))
+            },
+            |_| {},
+        )
+        .map(|(_, found)| found)
     }
 
     /// Runs `sessions` over every card: the longest first, each card taking the next few as it

@@ -305,9 +305,10 @@ export type NeuronAllowance = {
           "name": "session",
           "docs": [
             "An empty account owned by the model program, made in this transaction. It becomes",
-            "the judge's session for this request."
+            "the judge's session for this request, and signs for that."
           ],
-          "writable": true
+          "writable": true,
+          "signer": true
         },
         {
           "name": "judge",

@@ -168,10 +168,10 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
       <table>
         <thead><tr><th>Tag</th><th>Instruction</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td>0</td><td>InitModel</td><td>Claims a fresh model account (and its part accounts) and records its authority.</td></tr>
+          <tr><td>0</td><td>InitModel</td><td>Claims a fresh model account (and its part accounts) and records its authority. Every account it claims signs.</td></tr>
           <tr><td>1</td><td>WriteModel</td><td>Writes a chunk of the blob, in the model account or the part that holds it. Authority only, while loading.</td></tr>
           <tr><td>2</td><td>FinalizeModel</td><td>One part: validates the blob, stores its SHA-256, and locks it for good. Several: after SealModel, checks that no matrix crosses parts and locks the model and its parts.</td></tr>
-          <tr><td>3</td><td>StartSession</td><td>Starts a generation from a prompt (BOS first), with greedy or seeded sampling. A restart needs the session's authority.</td></tr>
+          <tr><td>3</td><td>StartSession</td><td>Starts a generation from a prompt (BOS first), with greedy or seeded sampling. A new session's account signs. A restart needs the session's authority.</td></tr>
           <tr><td>4</td><td>Step</td><td>Runs layers until the story ends, the unit limit is hit, or the compute left can't fit the costliest unit so far. Anyone can call it, passing the model's parts in order. Each generated token is written to the log. A 32,000-token vocabulary needs a 256 KB heap (ComputeBudget RequestHeapFrame).</td></tr>
           <tr><td>5</td><td>CloseModel</td><td>Deletes a model that is still loading or sealing, and every part, and returns their deposits. Authority only. A finalized model can't be closed.</td></tr>
           <tr><td>6</td><td>CloseSession</td><td>Deletes a session and returns its deposit, at any point. The session's authority only. The story stays in the transaction logs.</td></tr>
@@ -182,6 +182,7 @@ node llm/run-chain.cjs --cluster devnet --greedy        # upload once, then a ve
         </tbody>
       </table>
       <p>A token is one unit per layer, then the classifier (six for stories260K, seven for stories15M). They can span transactions, so a token too big for one transaction still completes.</p>
+      <p>A new account becomes a model, a part or a session only in an instruction it signs itself, so nobody else can claim an account between the transaction that makes it and the one that first uses it. A cache part has no key to sign with, and only its session's start takes it. The copy of the program on Solana's main network and on devnet is from before this rule and takes an empty account from whoever names it first, so there an account is made and claimed in one transaction.</p>
 
       <h2 id="run">Run it</h2>
 <pre><code>npm run llm:fetch               # weights (sha256-checked)

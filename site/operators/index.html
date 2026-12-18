@@ -34,8 +34,26 @@
   <div class="site-header" data-site-header data-root="../" data-current="operators" data-section="Operators"></div>
   <main class="ops" id="main">
     <header class="ops__head">
-      <p class="hud">Operators</p>
-      <h1>Who else runs the chain?</h1>
+      <div class="ops__copy">
+        <h1>Lend your graphics card</h1>
+        <p class="lead">Your card writes the language model's answers for Neuron Network. Copy the setup for your computer and paste it into an AI coding agent. It sets the machine up and gives you the address to ask to join with.</p>
+        <div class="ops__actions">
+          <button type="button" class="btn btn--primary" data-copy-agent="linux"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Linux setup</span></button>
+          <button type="button" class="btn btn--secondary" data-copy-agent="windows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Windows setup</span></button>
+        </div>
+        <p class="ops__note">Operators are invited for now. To set it up by hand, follow <a href="#lend-h">the steps below</a>.</p>
+      </div>
+      <figure class="term" aria-label="What the program prints when it starts">
+        <div class="term__bar" aria-hidden="true"><i></i><i></i><i></i><span>neuron-node write</span></div>
+        <pre class="term__body"><span class="term__dim">made this operator's key:</span> AB8h…zbVP
+<span class="term__dim">got model</span> FDmz…8JWp<span class="term__dim">: sha256 as the chain says</span>
+<span class="term__dim">model ready in 4.9s, on</span> NVIDIA GeForce RTX 4060
+<span class="term__ok">writing for https://neuronnetwork.dev</span></pre>
+      </figure>
+    </header>
+
+    <header class="ops__sub">
+      <h2>Who else runs the chain?</h2>
       <p class="lead">An operator runs Neuron Network's software on their own computer. Their node runs every block again, the language model included, and signs a report of what it got.</p>
     </header>
 
@@ -64,6 +82,28 @@
       </div>
       <p class="panel__note" role="status" aria-live="polite" data-note><span class="wait">Loading the list…</span></p>
       <p class="panel__fine" data-more hidden></p>
+    </section>
+
+    <section class="card panel" aria-labelledby="cards-h" data-cards hidden>
+      <div class="panel__top">
+        <h2 class="panel__h" id="cards-h">Cards writing answers</h2>
+        <p class="hud" data-cards-counts></p>
+      </div>
+      <div class="rows">
+        <table class="rows__t">
+          <thead>
+            <tr>
+              <th scope="col">Operator</th>
+              <th scope="col" class="num">Answers written</th>
+              <th scope="col" class="num">Late</th>
+              <th scope="col" class="num">Wrong</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody data-card-rows></tbody>
+        </table>
+      </div>
+      <p class="panel__fine">Every answer an operator's card writes is read again on one of our cards before a block holds it. A wrong answer is never recorded.</p>
     </section>
 
     <section class="about" aria-label="About operators">
@@ -106,9 +146,92 @@ npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1</code></p
         <li>To update a node, stop it, run <code>git pull</code> in the <code>neuron-network</code> folder, and start it again with the command above. It builds the new version first, then carries on with the same copy and key.</li>
       </ul>
     </section>
+
+    <section class="run" aria-labelledby="lend-h">
+      <h2 id="lend-h">Lend a graphics card</h2>
+      <p>An operator's card can also write the model's answers for the chain. Operators are invited for now, so a machine starts writing once its address is on our list.</p>
+      <ul class="facts">
+        <li>The model is Qwen3-4B, a 4 GB download. A card with 8 GB of memory should be enough. That hasn't been measured on many cards yet.</li>
+      </ul>
+
+      <h3>On Linux</h3>
+        <template data-agent="linux">
+Set up this Linux machine to lend its graphics card to Neuron Network. It runs the network's operator package in Docker. Ask me before you install or change anything other than what these steps name.
+
+1. Check that Docker works: `docker info`.
+2. Check the graphics card's driver. For an NVIDIA card, `nvidia-smi` has to list the card. Then check that Docker can use it: `docker run --rm --gpus all ubuntu nvidia-smi`. If that fails, install the NVIDIA Container Toolkit and restart Docker. An AMD card uses the Mesa driver inside the package and needs nothing more.
+3. Build the package. It takes a few minutes the first time:
+   docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
+4. Start it. On an AMD card, use `--device /dev/dri` in place of `--gpus all`:
+   docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
+5. Read its log with `docker logs neuron-operator`. On its first start it prints "made this operator's key: " followed by the machine's address.
+6. Give me that address. I ask to join with it here: https://github.com/NeuronNetwork-AI/neuron-network/issues/new?template=operator.yml
+
+Good to know: until the address is on the network's list, the machine asks every 30 seconds and does nothing else. It needs no open port. Its key is kept in the `neuron-operator` volume, signs the machine's work and holds no funds, so keep that volume.
+        </template>
+      <p>You need Docker and a graphics card with its driver. An NVIDIA card also needs the NVIDIA Container Toolkit. Build the package from the code on GitHub. It takes a few minutes the first time:</p>
+      <div class="cmd">
+        <button type="button" class="copy" data-copy-card>Copy</button>
+        <pre><code>docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main</code></pre>
+      </div>
+      <p>Start it. On an AMD card, use <code>--device /dev/dri</code> in place of <code>--gpus all</code>:</p>
+      <div class="cmd">
+        <button type="button" class="copy" data-copy-card>Copy</button>
+        <pre><code>docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator</code></pre>
+      </div>
+      <p>Find your machine's address in what it prints:</p>
+      <div class="cmd">
+        <button type="button" class="copy" data-copy-card>Copy</button>
+        <pre><code>docker logs neuron-operator</code></pre>
+      </div>
+
+      <h3>On Windows</h3>
+        <template data-agent="windows">
+Set up this Windows PC to lend its graphics card to Neuron Network. It builds the network's program from its code and runs it. Use PowerShell. Ask me before you install or change anything other than what these steps name.
+
+1. Check that Git is installed: `git --version`. If not, install Git for Windows.
+2. Install Rust with the GNU setup: download rustup-init.exe from https://rustup.rs and run `.\rustup-init.exe -y --default-host x86_64-pc-windows-gnu`. Then open a new PowerShell so `cargo` is found.
+3. Install MinGW-w64 from https://winlibs.com: the UCRT build for 64-bit Windows. Unzip it and put its `mingw64\bin` folder on PATH. `gcc --version` and `dlltool --version` have to work in a new PowerShell.
+4. Get the code and build the program. The first build takes a while:
+   git clone https://github.com/NeuronNetwork-AI/neuron-network.git
+   cd neuron-network\rollup
+   cargo build --release --locked -p neuron-node --features gpu
+5. Start it, and leave its window open:
+   .\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
+6. On its first start it prints "made this operator's key: " followed by the PC's address, and the name of the graphics card the model loaded on. Give me both. I ask to join with the address here: https://github.com/NeuronNetwork-AI/neuron-network/issues/new?template=operator.yml
+
+Good to know: until the address is on the network's list, the program asks every 30 seconds and does nothing else. It needs no open port. Ctrl-C stops it. Its key is in the neuron-operator folder in my home folder, signs the PC's work and holds no funds, so keep that folder.
+        </template>
+      <p>You need Git, Rust and MinGW-w64, and a current driver for your card. The program is built from the code on GitHub, in PowerShell. Install Rust with the GNU setup (<code>rustup-init.exe --default-host x86_64-pc-windows-gnu</code>), and put MinGW-w64's <code>mingw64\bin</code> folder on PATH. Then:</p>
+      <div class="cmd">
+        <button type="button" class="copy" data-copy-card>Copy</button>
+        <pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
+cd neuron-network\rollup
+cargo build --release --locked -p neuron-node --features gpu</code></pre>
+      </div>
+      <p>Start it and leave the window open. It prints your PC's address on its first start:</p>
+      <div class="cmd">
+        <button type="button" class="copy" data-copy-card>Copy</button>
+        <pre><code>.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre>
+      </div>
+      <ul class="facts">
+        <li>Windows has been tried with the small test model only. With Qwen3-4B the card stopped mid-answer on the one PC tried. Windows may be resetting a card that stays busy for more than 2 seconds. That hasn't been checked.</li>
+      </ul>
+
+      <h3>Then</h3>
+      <p><a href="https://github.com/NeuronNetwork-AI/neuron-network/issues/new?template=operator.yml">Ask to join</a> with your machine's address.</p>
+      <ul class="facts">
+        <li>Once its address is added, the machine takes work by itself. It checks every 30 seconds, and it needs no open port.</li>
+        <li>It sees only questions that are already public on the chain.</li>
+        <li>Every answer it writes is read again on one of our cards. After three wrong answers it gets no more work.</li>
+        <li>Its key signs the machine's work and holds no funds.</li>
+        <li>Nothing is paid for writing answers yet.</li>
+      </ul>
+    </section>
   </main>
   <div data-site-footer data-root="../"></div>
   <script src="../chrome.js"></script>
+  <script src="cards.js" defer></script>
   <script src="operators.js" defer></script>
 </body>
 </html>

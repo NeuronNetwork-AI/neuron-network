@@ -1,0 +1,1009 @@
+//! Operators' machines writing answers for a node (docs/outside-cards.md): `neuron-node write`
+//! against a local chain, with every answer read again on the node's own cards before a
+//! block holds it. A machine that stops in the middle of a request, one that is late, and one
+//! built to change a word. Uses stories260K (llm/fetch.sh); skipped without the weights.
+
+mod common;
+
+use {
+    common::*,
+    neuron_llm_core::{host::generate_int, layout::Sampling as CoreSampling, matmul::Reference},
+    neuron_llm_engine::Wrong,
+    neuron_node::{
+        config::{GenesisLane, LaneConfig, OutsideConfig},
+        follow::Source,
+        genesis::Genesis,
+        lane::{misshapen, Differs, LaneEvent, Request, Runner},
+        outside::{
+            Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
+            STANDING_FILE, TAKE,
+        },
+        replay_data_dir,
+        write::{CallError, Client, Pace, WriteOptions, Writer},
+        Node, NodeOptions,
+    },
+    neuron_sequencer::lane::{
+        conversation_address, instruction, Answer, Conversation, Sampling, ENDED_LIMIT, ENDED_TURN,
+    },
+    serde_json::{json, Value},
+    solana_keypair::Keypair,
+    solana_pubkey::Pubkey,
+    solana_signer::Signer,
+    solana_transaction::Transaction,
+    std::{
+        collections::HashMap,
+        path::PathBuf,
+        sync::Arc,
+        time::{Duration, Instant},
+    },
+    tokio::sync::watch,
+};
+
+const CAPACITY: u32 = 96;
+const WARM: Sampling = Sampling {
+    temp_q16: 60_000,
+    min_p_q16: 2_000,
+    repeat_q16: 0,
+    repeat_window: 0,
+};
+
+/// Who may write for the node, with the settings' defaults but for `write_here`: the node's own
+/// cards only read again, so every answer in these tests is an operator's unless a test says so.
+fn outside(keys: &[&Keypair]) -> OutsideConfig {
+    OutsideConfig {
+        keys: keys.iter().map(|k| k.pubkey().to_string()).collect(),
+        chances: 3,
+        write_here: false,
+        job_ms: 30_000,
+        word_ms: 500,
+    }
+}
+
+/// A chain with the model lane whose node is served over HTTP, and its blocks made by hand.
+struct Net {
+    dir: PathBuf,
+    node: Arc<Node>,
+    url: String,
+    genesis: String,
+    blob: Vec<u8>,
+    t: i64,
+    /// Each question's conversation.
+    asked: HashMap<Pubkey, u64>,
+}
+
+impl Net {
+    async fn open(name: &str, outside: Option<OutsideConfig>) -> Option<Net> {
+        let blob = stories260k()?;
+        let dir = temp_dir(name);
+        let config = lane_genesis_config(
+            &dir,
+            &blob,
+            GenesisLane {
+                expiry_slots: 100_000,
+                max_positions: 4_096,
+                authority: None,
+            },
+        );
+        let options = NodeOptions {
+            upgrades: LANE,
+            lane: LaneConfig {
+                outside,
+                ..Default::default()
+            },
+            ..options(&dir)
+        };
+        let node = Arc::new(Node::open(options, Some(&config), Some(faucet())).unwrap());
+        let addr = serve(node.clone()).await;
+        let genesis = node.chain().genesis.genesis_blockhash.clone();
+        let mut net = Net {
+            dir,
+            node,
+            url: format!("http://{addr}"),
+            genesis,
+            blob,
+            t: GENESIS + 1,
+            asked: HashMap::new(),
+        };
+        net.block();
+        Some(net)
+    }
+
+    fn block(&mut self) -> neuron_sequencer::Block {
+        self.t += 1;
+        self.node.produce_block(self.t)
+    }
+
+    /// What question `i` holds, how many words it asks for, and the seed it is sampled with.
+    fn question(i: u64) -> ([u32; 2], u32, u64) {
+        ([1, 300 + i as u32], 20 + (i as u32 * 7) % 40, 1_000 + i)
+    }
+
+    /// Questions `ids`, each in a conversation of its own, all in one block.
+    fn ask(&mut self, ids: std::ops::Range<u64>) -> Vec<Pubkey> {
+        let alice = alice();
+        let bh = self.node.chain().rollup.latest_blockhash();
+        let mut conversations = Vec::new();
+        for i in ids {
+            let (conv, _) = conversation_address(&alice.pubkey(), i);
+            let (words, max_new, seed) = Net::question(i);
+            let ixs = [
+                instruction::open(&alice.pubkey(), &lane_model(), i, CAPACITY, WARM, seed),
+                instruction::add(&alice.pubkey(), &conv, &words),
+                instruction::ask(&alice.pubkey(), &conv, &lane_model(), max_new, u64::MAX),
+            ];
+            let tx = Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh);
+            self.node.submit(tx).unwrap();
+            self.asked.insert(conv, i);
+            conversations.push(conv);
+        }
+        let block = self.block();
+        assert!(
+            block.transactions.len() == conversations.len()
+                && block.transactions.iter().all(|t| t.status.is_ok())
+        );
+        conversations
+    }
+
+    /// The answer the Step path writes to question `i`.
+    fn want(&self, i: u64) -> Vec<u32> {
+        let (words, max_new, seed) = Net::question(i);
+        let sampling = CoreSampling {
+            temp_q16: WARM.temp_q16,
+            min_p_q16: WARM.min_p_q16,
+            seed,
+        };
+        let mut all = generate_int(
+            &self.blob,
+            &words,
+            CAPACITY as usize,
+            sampling,
+            &mut Reference,
+        )
+        .tokens;
+        all.truncate(max_new as usize);
+        all
+    }
+
+    /// Makes blocks until `n` answers have been recorded, and holds each to the Step path's.
+    async fn answered(&mut self, n: usize) -> HashMap<Pubkey, Answer> {
+        let started = Instant::now();
+        let mut answers = HashMap::new();
+        while answers.len() < n {
+            for a in self.block().lane.answers {
+                assert_eq!(
+                    a.tokens,
+                    self.want(self.asked[&a.conversation]),
+                    "the answer a block records is the model's"
+                );
+                answers.insert(a.conversation, a);
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(120),
+                "{} of {n} answers after two minutes; the queue: {}",
+                answers.len(),
+                result(&self.node, "getLaneQueue", json!([]))["value"]
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        answers
+    }
+
+    /// The node's `/sync/work` routes, called with `key`.
+    fn client(&self, key: &Keypair) -> Client {
+        Client::new(
+            Source::new(&self.url, None).unwrap(),
+            key.insecure_clone(),
+            &self.genesis,
+        )
+    }
+
+    /// `neuron-node write` for this node with `key`, on `cards`.
+    async fn writer(&self, name: &str, key: &Keypair, cards: &str) -> Writer {
+        let data_dir = self.dir.join(name);
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let key_file = self.dir.join(format!("{name}-key.json"));
+        solana_keypair::write_keypair_file(key, &key_file).unwrap();
+        let options = WriteOptions {
+            from: self.url.clone(),
+            token: None,
+            data_dir,
+            key: Some(key_file),
+            max_download_bytes: 1 << 30,
+            lane: LaneConfig {
+                cards: Some(cards.into()),
+                ..Default::default()
+            },
+        };
+        let writer = Writer::open(&options).await.unwrap();
+        assert_eq!(
+            (writer.key(), writer.models()),
+            (key.pubkey(), &[lane_model()][..])
+        );
+        writer
+    }
+
+    fn standing(&self, key: &Keypair) -> Standing {
+        self.node
+            .lane()
+            .unwrap()
+            .outside()
+            .unwrap()
+            .standing(&key.pubkey())
+    }
+
+    /// Waits until the node has `want` for `key`: its cards read answers again on their own time.
+    async fn until_standing(&self, key: &Keypair, want: Standing) {
+        let started = Instant::now();
+        while self.standing(key) != want {
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "{:?} after a minute, and not {want:?}",
+                self.standing(key)
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn queue(&self) -> Vec<(String, String)> {
+        result(&self.node, "getLaneQueue", json!([]))["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["conversation"].as_str().unwrap().to_string(),
+                    e["status"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// Runs `writer` until told otherwise. Send `Pace::Finish` and wait for the task to end it.
+fn start(
+    writer: Writer,
+) -> (
+    watch::Sender<Pace>,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    let (pace, paced) = watch::channel(Pace::Write);
+    (pace, tokio::spawn(async move { writer.run(paced).await }))
+}
+
+/// An engine of the test's own, for a machine built to misbehave: what an honest one would send.
+struct Honest(Runner);
+
+impl Honest {
+    fn new(net: &Net) -> Honest {
+        let data = net.dir.join("data");
+        let genesis = Genesis::load(&data).unwrap().unwrap();
+        Honest(Runner::new(&genesis, &data, LaneConfig::default()).unwrap())
+    }
+
+    fn answer(&self, conversation: Pubkey, state: &Conversation) -> Answer {
+        let request = Request {
+            conversation,
+            state: state.clone(),
+        };
+        self.0.run(&[request], |_, _| {}).remove(0).unwrap().answer
+    }
+}
+
+/// A call for work that doesn't wait.
+fn take(room: usize, holding: &[(Pubkey, u64)]) -> Take {
+    Take {
+        models: vec![lane_model().to_string()],
+        room,
+        holding: holding.iter().map(Named::of).collect(),
+        wait_ms: 0,
+    }
+}
+
+/// The words subscribers were sent for each conversation, as a reader would hold them: a word
+/// sent for a place takes it, and what stood after it goes.
+fn as_read(
+    events: &mut tokio::sync::broadcast::Receiver<Arc<LaneEvent>>,
+) -> (HashMap<Pubkey, Vec<u32>>, usize) {
+    let mut words: HashMap<Pubkey, Vec<u32>> = HashMap::new();
+    let mut sent = 0;
+    while let Ok(e) = events.try_recv() {
+        if let LaneEvent::Token {
+            conversation,
+            index,
+            token,
+            ..
+        } = &*e
+        {
+            let w = words.entry(*conversation).or_default();
+            assert!(*index as usize <= w.len(), "a word out of turn");
+            w.truncate(*index as usize);
+            w.push(*token);
+            sent += 1;
+        }
+    }
+    (words, sent)
+}
+
+/// Where the second machine writes: this machine's card when the test is built with one
+/// (`--features gpu`), so two kinds of hardware write one chain's answers.
+fn second_place() -> String {
+    #[cfg(feature = "gpu")]
+    if let Ok(places) = neuron_llm_engine::pool::places_here("all") {
+        return places[0].to_string();
+    }
+    "processor".into()
+}
+
+/// Two machines write every answer of a chain whose node only reads them again. A node that
+/// replays the chain runs every answer once more and agrees.
+#[tokio::test(flavor = "multi_thread")]
+async fn operators_machines_write_and_the_node_reads_every_answer_again() {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open("outside", Some(outside(&[&a, &b]))).await else {
+        return;
+    };
+    let first = net.writer("writer-a", &a, "processor").await;
+    let second = net.writer("writer-b", &b, &second_place()).await;
+    let mut events = net.node.lane().unwrap().subscribe();
+    let conversations = net.ask(0..40);
+    assert!(
+        net.queue().iter().all(|(_, status)| status == "queued"),
+        "the node's own cards write nothing here"
+    );
+    let (first, second) = (start(first), start(second));
+    let answers = net.answered(40).await;
+
+    // The node's cards wrote none of them, and read all of them.
+    let lane = net.node.lane().unwrap();
+    assert_eq!(
+        lane.runner()
+            .ran(&lane_model())
+            .unwrap()
+            .iter()
+            .sum::<u64>(),
+        0
+    );
+    let (did_a, did_b) = (net.standing(&a), net.standing(&b));
+    assert_eq!(
+        (
+            did_a.written + did_b.written,
+            did_a.late + did_b.late,
+            did_a.wrong + did_b.wrong
+        ),
+        (40, 0, 0),
+        "{did_a:?} {did_b:?}"
+    );
+    assert!(
+        did_a.written > 0 && did_b.written > 0,
+        "{did_a:?} {did_b:?}"
+    );
+    // Readers were sent each answer's words as they were written, once.
+    let (words, sent) = as_read(&mut events);
+    for conv in &conversations {
+        assert_eq!(words[conv], answers[conv].tokens);
+    }
+    assert_eq!(
+        sent,
+        answers.values().map(|a| a.tokens.len()).sum::<usize>()
+    );
+    // The trace of an operator's answer is that of the card that read it again.
+    let conv = conversations[0];
+    let trace = lane.trace(&conv, answers[&conv].request_slot).unwrap();
+    assert_eq!(
+        trace.last().unwrap().fingerprint,
+        answers[&conv].fingerprint
+    );
+    assert_eq!(
+        trace.iter().filter(|s| s.written).count(),
+        answers[&conv].tokens.len()
+    );
+
+    for (pace, ended) in [first, second] {
+        pace.send(Pace::Finish).unwrap();
+        ended.await.unwrap().unwrap();
+    }
+    assert_eq!(
+        replay_data_dir(&net.dir.join("data"), |_| {})
+            .unwrap()
+            .chain
+            .answers_run()
+            .answers,
+        40
+    );
+}
+
+/// The node's own cards and an operator's machine share the questions.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_nodes_cards_write_beside_an_operators_machine() {
+    let a = keypair(40);
+    let config = OutsideConfig {
+        write_here: true,
+        ..outside(&[&a])
+    };
+    let Some(mut net) = Net::open("outside-beside", Some(config)).await else {
+        return;
+    };
+    let (pace, ended) = start(net.writer("writer", &a, "processor").await);
+    // The machine is waiting for work when the questions land.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    net.ask(0..60);
+    net.answered(60).await;
+    let here: u64 = net
+        .node
+        .lane_runner()
+        .unwrap()
+        .ran(&lane_model())
+        .unwrap()
+        .iter()
+        .sum();
+    let there = net.standing(&a);
+    assert_eq!((here + there.written, there.wrong), (60, 0), "{there:?}");
+    assert!(here > 0 && there.written > 0, "{here} here, {there:?}");
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// A machine stops in the middle of one request and is late with another. Both go to another
+/// machine when their time is up, readers get no word twice, and the answer that comes late is
+/// not taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
+    let (slow, good) = (keypair(42), keypair(43));
+    let config = OutsideConfig {
+        job_ms: 1_500,
+        word_ms: 0,
+        ..outside(&[&slow, &good])
+    };
+    let Some(mut net) = Net::open("outside-late", Some(config)).await else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    let mut events = net.node.lane().unwrap().subscribe();
+    net.ask(0..2);
+
+    let machine = net.client(&slow);
+    let given = machine.take(take(2, &[])).await.unwrap();
+    assert_eq!((given.jobs.len(), given.chances), (2, 3));
+    assert!(given.jobs.iter().all(|j| j.within_ms == 1_500));
+    assert!(net.queue().iter().all(|(_, status)| status == "out"));
+    let jobs: Vec<(Pubkey, Conversation)> =
+        given.jobs.iter().map(|j| j.decode().unwrap()).collect();
+    // A call lost on the way: what the machine doesn't say it holds comes again, with the time
+    // that is left, and what it does say it holds doesn't.
+    let held = (jobs[0].0, jobs[0].1.request_slot);
+    let again = machine.take(take(2, &[held])).await.unwrap();
+    assert_eq!(again.jobs.len(), 1);
+    assert_eq!(again.jobs[0].conversation, jobs[1].0.to_string());
+    assert!(again.jobs[0].within_ms <= 1_500);
+
+    // It writes three words of the first and stops. Of the second it sends a wrong word, then
+    // nothing until its time is up.
+    let answers: Vec<Answer> = jobs.iter().map(|(c, s)| honest.answer(*c, s)).collect();
+    let words = |i: usize, from: u32, tokens: Vec<u32>| neuron_node::outside::WordsRecord {
+        conversation: jobs[i].0.to_string(),
+        request_slot: jobs[i].1.request_slot,
+        from,
+        tokens,
+    };
+    let wrong_word = answers[1].tokens[0] ^ 1;
+    machine
+        .words(vec![
+            words(0, 0, answers[0].tokens[..3].to_vec()),
+            words(1, 0, vec![wrong_word, answers[1].tokens[1]]),
+        ])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1_700)).await;
+    net.until_standing(
+        &slow,
+        Standing {
+            written: 0,
+            late: 2,
+            wrong: 0,
+        },
+    )
+    .await;
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+    // Its answer is right and too late, and neither request comes to it again.
+    let received = machine.answers(&answers[1..]).await.unwrap();
+    assert_eq!(received.answers, ["not yours"]);
+    assert!(machine.take(take(2, &[])).await.unwrap().jobs.is_empty());
+
+    let (pace, ended) = start(net.writer("writer", &good, "processor").await);
+    let recorded = net.answered(2).await;
+    for a in &answers {
+        assert_eq!(recorded[&a.conversation], *a);
+    }
+    let (read, sent) = as_read(&mut events);
+    for a in &answers {
+        assert_eq!(read[&a.conversation], a.tokens);
+    }
+    // The three words the first machine wrote weren't sent twice, and the wrong word and the one
+    // after it were sent again.
+    let all: usize = answers.iter().map(|a| a.tokens.len()).sum();
+    assert_eq!(sent, all + 2);
+    assert_eq!(net.standing(&good).written, 2);
+    assert_eq!(net.standing(&slow).late, 2);
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// A machine built to change a word. Each answer is caught before a block, its request goes to
+/// another machine, and at the third the key gets no more work.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_word_is_caught_each_time_and_the_key_is_out_at_the_third() {
+    let (cheat, good) = (keypair(44), keypair(45));
+    let Some(mut net) = Net::open("outside-cheat", Some(outside(&[&cheat, &good]))).await else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    net.ask(0..5);
+    let machine = net.client(&cheat);
+    let wrong = |n| Standing {
+        written: 0,
+        late: 0,
+        wrong: n,
+    };
+    let mut had = Vec::new();
+
+    // The first word of one answer, then the last word of another.
+    for round in 1..=2 {
+        let given = machine.take(take(1, &[])).await.unwrap();
+        assert_eq!(given.standing, wrong(round - 1));
+        let (conversation, state) = given.jobs[0].decode().unwrap();
+        assert!(
+            !had.contains(&conversation),
+            "a request comes to a key once"
+        );
+        had.push(conversation);
+        let mut answer = honest.answer(conversation, &state);
+        let word = if round == 1 {
+            0
+        } else {
+            answer.tokens.len() - 1
+        };
+        answer.tokens[word] ^= 1;
+        let received = machine.answers(&[answer]).await.unwrap();
+        assert_eq!(received.answers, ["taken"]);
+        net.until_standing(&cheat, wrong(round)).await;
+    }
+    // The other three in hand for the third: a changed word in one, and the rest never answered.
+    let given = machine.take(take(3, &[])).await.unwrap();
+    let mine: Vec<(Pubkey, Conversation)> =
+        given.jobs.iter().map(|j| j.decode().unwrap()).collect();
+    assert_eq!(mine.len(), 3);
+    assert!(mine
+        .iter()
+        .all(|(conversation, _)| !had.contains(conversation)));
+    // A call of its own is waiting for more when its last chance goes. (The pause lets that call
+    // reach the node first. It is refused the same way if it doesn't.)
+    let waiting = tokio::spawn({
+        let machine = net.client(&cheat);
+        let holding: Vec<(Pubkey, u64)> = mine.iter().map(|(c, s)| (*c, s.request_slot)).collect();
+        let call = Take {
+            wait_ms: 10_000,
+            ..take(1, &holding)
+        };
+        async move { machine.take(call).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut answer = honest.answer(mine[0].0, &mine[0].1);
+    let middle = answer.tokens.len() / 2;
+    answer.tokens[middle] ^= 1;
+    machine.answers(&[answer]).await.unwrap();
+    net.until_standing(&cheat, wrong(3)).await;
+
+    // It is out: no more work, for the call that was waiting or for a new one, and the requests
+    // it still held are back in the queue.
+    for refused in [
+        waiting.await.unwrap().unwrap_err(),
+        machine.take(take(1, &[])).await.unwrap_err(),
+    ] {
+        assert!(
+            matches!(&refused, CallError::Refused { status: 403, error, .. } if error == "out"),
+            "{refused:?}"
+        );
+    }
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+    let received = machine
+        .answers(&[honest.answer(mine[1].0, &mine[1].1)])
+        .await
+        .unwrap();
+    assert_eq!(received.answers, ["not yours"]);
+    assert!(net
+        .node
+        .lane()
+        .unwrap()
+        .outside()
+        .unwrap()
+        .is_out(&cheat.pubkey()));
+
+    // None of it reached a block: another machine writes all five, and each is the model's.
+    let (pace, ended) = start(net.writer("writer", &good, "processor").await);
+    net.answered(5).await;
+    assert_eq!(net.standing(&good).written, 5);
+    assert_eq!(net.standing(&cheat), wrong(3));
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+
+    // What the keys did is kept with the chain, so the key is still out after a restart.
+    let started = Instant::now();
+    let kept = loop {
+        let file = std::fs::read(net.dir.join("data").join(STANDING_FILE)).unwrap_or_default();
+        let kept: Value = serde_json::from_slice(&file).unwrap_or_default();
+        if kept[good.pubkey().to_string()]["written"] == 5 {
+            break kept;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{kept}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert_eq!(kept[cheat.pubkey().to_string()]["wrong"], 3);
+    let reopened = Outside::open(
+        &outside(&[&cheat, &good]),
+        &net.dir.join("data"),
+        &net.genesis,
+    )
+    .unwrap();
+    assert!(reopened.is_out(&cheat.pubkey()) && !reopened.is_out(&good.pubkey()));
+    assert_eq!(reopened.standing(&good.pubkey()).written, 5);
+}
+
+/// A machine is given no more than it has room for. What the node counts as its own past that
+/// goes back in the queue, and isn't held against the key: so does everything a machine that
+/// leaves had.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_machine_has_no_room_for_goes_back_in_the_queue() {
+    let key = keypair(48);
+    let Some(mut net) = Net::open("outside-room", Some(outside(&[&key]))).await else {
+        return;
+    };
+    net.ask(0..3);
+    let statuses = |net: &Net| -> Vec<String> { net.queue().into_iter().map(|e| e.1).collect() };
+    let machine = net.client(&key);
+    let given = machine.take(take(3, &[])).await.unwrap();
+    let jobs: Vec<(Pubkey, Conversation)> =
+        given.jobs.iter().map(|j| j.decode().unwrap()).collect();
+    assert_eq!(statuses(&net), ["out", "out", "out"]);
+
+    // It says it is writing the first and has room for one more. Of the two that were lost on
+    // the way to it, the older comes again and the other goes back.
+    let first = (jobs[0].0, jobs[0].1.request_slot);
+    let again = machine.take(take(1, &[first])).await.unwrap();
+    assert_eq!(again.jobs.len(), 1);
+    assert_eq!(again.jobs[0].conversation, jobs[1].0.to_string());
+    assert_eq!(statuses(&net), ["out", "out", "queued"]);
+
+    // A machine that leaves has no room and holds nothing. `neuron-node write` says so once it
+    // is told to finish: here before it has asked for anything, so all of it goes back.
+    let writer = net.writer("writer", &key, "processor").await;
+    let (_pace, paced) = watch::channel(Pace::Finish);
+    writer.run(paced).await.unwrap();
+    assert_eq!(statuses(&net), ["queued", "queued", "queued"]);
+    assert_eq!(net.standing(&key), Standing::default());
+
+    // None of it counted as late, so the requests come to the key again.
+    assert_eq!(machine.take(take(3, &[])).await.unwrap().jobs.len(), 3);
+}
+
+/// A machine's call for work is held open for longer than a block takes. A node that is told to
+/// stop ends it at once, so that the call doesn't keep the node's server from closing, and gives
+/// out nothing after that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_stops_lets_go_of_the_calls_it_holds() {
+    let key = keypair(49);
+    let Some(mut net) = Net::open("outside-stop", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (addr, served) = serve_until(net.node.clone(), async {
+        let _ = stopped.await;
+    })
+    .await;
+    let machine = Client::new(
+        Source::new(&format!("http://{addr}"), None).unwrap(),
+        key.insecure_clone(),
+        &net.genesis,
+    );
+    let waiting = tokio::spawn(async move {
+        let call = Take {
+            wait_ms: 20_000,
+            ..take(1, &[])
+        };
+        machine.take(call).await
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!waiting.is_finished(), "the call waits for work");
+
+    let told = Instant::now();
+    stop.send(()).unwrap();
+    let given = waiting.await.unwrap().unwrap();
+    served.await.unwrap().unwrap();
+    assert!(given.jobs.is_empty());
+    assert!(
+        told.elapsed() < Duration::from_secs(5),
+        "the server took {:?} to close",
+        told.elapsed()
+    );
+    // Through a server that is still up: a request is waiting, and the machine gets none.
+    net.ask(0..1);
+    let given = net.client(&key).take(take(1, &[])).await.unwrap();
+    assert!(given.jobs.is_empty());
+}
+
+/// Reading an answer again finds every way it can differ from what the model writes, and says
+/// nothing against the answer the model does write.
+#[test]
+fn reading_again_finds_whatever_was_changed() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("outside-read");
+    let config = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let options = NodeOptions {
+        upgrades: LANE,
+        ..options(&dir)
+    };
+    let node = Node::open(options, Some(&config), Some(faucet())).unwrap();
+    // The node writes nothing: the requests stay as their Asks left them.
+    node.lane().unwrap().stop();
+    node.produce_block(GENESIS + 1);
+    let alice = alice();
+    let bh = node.chain().rollup.latest_blockhash();
+    let mut requests = Vec::new();
+    for i in 0..4u64 {
+        let (conv, _) = conversation_address(&alice.pubkey(), i);
+        // Two are sampled, and two are greedy with a penalty on words just used.
+        let sampling = if i % 2 == 0 {
+            WARM
+        } else {
+            Sampling {
+                temp_q16: 0,
+                min_p_q16: 0,
+                repeat_q16: 75_000,
+                repeat_window: 16,
+            }
+        };
+        let ixs = [
+            instruction::open(&alice.pubkey(), &lane_model(), i, CAPACITY, sampling, 7 + i),
+            instruction::add(&alice.pubkey(), &conv, &[1, 300 + i as u32]),
+            instruction::ask(&alice.pubkey(), &conv, &lane_model(), 30, u64::MAX),
+        ];
+        let tx = Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh);
+        node.submit(tx).unwrap();
+        requests.push(conv);
+    }
+    let block = node.produce_block(GENESIS + 2);
+    assert!(block.transactions.iter().all(|t| t.status.is_ok()));
+    let requests: Vec<Request> = requests
+        .into_iter()
+        .map(|conversation| Request {
+            conversation,
+            state: Conversation::of(&node.chain().rollup.get_account(&conversation).unwrap())
+                .unwrap(),
+        })
+        .collect();
+
+    let runner = node.lane_runner().unwrap();
+    let written: Vec<_> = runner
+        .run(&requests, |_, _| {})
+        .into_iter()
+        .map(|w| w.unwrap())
+        .collect();
+    let ran = runner.ran(&lane_model()).unwrap();
+    let read = |sent: &[(&Request, &Answer)]| -> Vec<Result<Option<Differs>, String>> {
+        runner
+            .read_again(sent)
+            .into_iter()
+            .map(|r| r.map(|reading| reading.differs))
+            .collect()
+    };
+
+    // As written: nothing differs, and the card that reads makes the picks the writer made.
+    let pairs: Vec<(&Request, &Answer)> = requests
+        .iter()
+        .zip(&written)
+        .map(|(r, w)| (r, &w.answer))
+        .collect();
+    for (i, reading) in runner.read_again(&pairs).into_iter().enumerate() {
+        let (reading, w) = (reading.unwrap(), &written[i]);
+        assert_eq!((reading.differs, &reading.trace), (None, &w.trace));
+        assert_eq!(misshapen(&requests[i].state, &w.answer), None);
+        assert!(w.answer.tokens.len() > 5, "{} words", w.answer.tokens.len());
+    }
+
+    // One thing changed in each, all read in one pass beside one left alone.
+    let a = |i: usize| written[i].answer.clone();
+    let (mut word, mut ending, mut rng, mut fingerprint, mut short) =
+        (a(0), a(1), a(2), a(3), a(0));
+    word.tokens[5] ^= 1;
+    ending.ended = if ending.ended == ENDED_LIMIT {
+        ENDED_TURN
+    } else {
+        ENDED_LIMIT
+    };
+    rng.rng ^= 8;
+    fingerprint.fingerprint[31] ^= 1;
+    short.tokens.pop();
+    let found = read(&[
+        (&requests[0], &word),
+        (&requests[1], &ending),
+        (&requests[2], &rng),
+        (&requests[3], &fingerprint),
+        (&requests[0], &short),
+        (&requests[1], &written[1].answer),
+    ]);
+    assert!(
+        matches!(found[0], Ok(Some(Differs::Text(Wrong::At { word: 5, .. })))),
+        "{:?}",
+        found[0]
+    );
+    assert!(
+        matches!(found[1], Ok(Some(Differs::Text(Wrong::At { .. })))),
+        "{:?}",
+        found[1]
+    );
+    assert!(
+        matches!(found[2], Ok(Some(Differs::Text(Wrong::Rng { .. })))),
+        "{:?}",
+        found[2]
+    );
+    assert_eq!(found[3], Ok(Some(Differs::Fingerprint)));
+    assert!(
+        matches!(found[4], Ok(Some(Differs::Text(Wrong::At { word, .. }))) if word == short.tokens.len()),
+        "{:?}",
+        found[4]
+    );
+    assert_eq!(found[5], Ok(None));
+
+    // What can't be read at all doesn't stop the others from being read.
+    let (mut unknown, mut other) = (a(2), a(3));
+    unknown.tokens[0] = 512;
+    other.request_slot += 1;
+    let found = read(&[
+        (&requests[2], &unknown),
+        (&requests[3], &other),
+        (&requests[3], &written[3].answer),
+    ]);
+    assert!(found[0].is_err() && found[1].is_err(), "{found:?}");
+    assert_eq!(found[2], Ok(None));
+    // The queue sees these before a card's time goes on them.
+    let state = &requests[2].state;
+    assert!(misshapen(state, &unknown).is_some());
+    let (mut long, mut counts) = (a(2), a(2));
+    long.tokens.push(3);
+    counts.positions_written += 1;
+    ending = a(2);
+    ending.ended = 0;
+    for bad in [&long, &counts, &ending] {
+        assert!(misshapen(state, bad).is_some(), "{bad:?}");
+    }
+    // Reading is not writing: no session was run for any of it.
+    assert_eq!(runner.ran(&lane_model()).unwrap(), ran);
+}
+
+/// One signed call, as sent, and what the node answers.
+async fn post(url: &str, path: &str, key: &Pubkey, body: String, signature: &str) -> (u16, Value) {
+    let response = reqwest::Client::new()
+        .post(format!("{url}{path}"))
+        .header(KEY_HEADER, key.to_string())
+        .header(SIGNATURE_HEADER, signature)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+/// The routes take calls signed by a key the node lists, for this chain and this route, made
+/// just now, and nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_listed_keys_own_calls_are_taken() {
+    let (listed, stranger) = (keypair(46), keypair(47));
+    let Some(net) = Net::open("outside-calls", Some(outside(&[&listed]))).await else {
+        return;
+    };
+    let call = |genesis: &str, at: i64| Signed {
+        at,
+        ..Signed::new(genesis, take(1, &[]))
+    };
+    let now = neuron_node::util::now_unix();
+    let good = call(&net.genesis, now);
+    let (body, signature) = good.sign(TAKE, &listed);
+    let refused = |said: (u16, Value)| (said.0, said.1["error"].as_str().unwrap_or("").to_string());
+
+    let said = post(
+        &net.url,
+        "/sync/work/take",
+        &listed.pubkey(),
+        body.clone(),
+        &signature,
+    )
+    .await;
+    assert_eq!((said.0, &said.1["jobs"]), (200, &json!([])), "{said:?}");
+
+    // A key the node doesn't list, whatever it signs.
+    let (theirs, their_signature) = good.sign(TAKE, &stranger);
+    let said = post(
+        &net.url,
+        "/sync/work/take",
+        &stranger.pubkey(),
+        theirs,
+        &their_signature,
+    )
+    .await;
+    assert_eq!(refused(said), (403, "key".into()));
+    // A listed key's name on someone else's signature.
+    let said = post(
+        &net.url,
+        "/sync/work/take",
+        &listed.pubkey(),
+        body.clone(),
+        &their_signature,
+    )
+    .await;
+    assert_eq!(refused(said), (403, "signature".into()));
+    // A call changed after it was signed.
+    let changed = body.replace("\"room\":1", "\"room\":16");
+    assert_ne!(changed, body);
+    let said = post(
+        &net.url,
+        "/sync/work/take",
+        &listed.pubkey(),
+        changed,
+        &signature,
+    )
+    .await;
+    assert_eq!(refused(said), (403, "signature".into()));
+    // A call signed for one route, sent to another.
+    let said = post(
+        &net.url,
+        "/sync/work/answers",
+        &listed.pubkey(),
+        body.clone(),
+        &signature,
+    )
+    .await;
+    assert_eq!(refused(said), (400, "call".into()));
+    let (as_answers, s) = good.sign(ANSWERS, &listed);
+    let said = post(
+        &net.url,
+        "/sync/work/answers",
+        &listed.pubkey(),
+        as_answers,
+        &s,
+    )
+    .await;
+    assert_eq!(refused(said), (400, "call".into()));
+    // Another chain's, and one made too long ago.
+    let (elsewhere, s) = call(&Pubkey::new_unique().to_string(), now).sign(TAKE, &listed);
+    let said = post(&net.url, "/sync/work/take", &listed.pubkey(), elsewhere, &s).await;
+    assert_eq!(refused(said), (409, "chain".into()));
+    let (old, s) = call(&net.genesis, now - 1_000).sign(TAKE, &listed);
+    let said = post(&net.url, "/sync/work/take", &listed.pubkey(), old, &s).await;
+    assert_eq!(refused(said), (409, "clock".into()));
+    // More than a call ever is.
+    let (big, s) = Signed::new(
+        &net.genesis,
+        Take {
+            models: vec![lane_model().to_string(); 4_000],
+            ..take(1, &[])
+        },
+    )
+    .sign(TAKE, &listed);
+    let said = post(&net.url, "/sync/work/take", &listed.pubkey(), big, &s).await;
+    assert_eq!(refused(said), (413, "size".into()));
+
+    // A node that takes no operators' machines has no such routes to speak of.
+    let Some(alone) = Net::open("outside-none", None).await else {
+        return;
+    };
+    let (body, signature) = call(&alone.genesis, now).sign(TAKE, &listed);
+    let said = post(
+        &alone.url,
+        "/sync/work/take",
+        &listed.pubkey(),
+        body,
+        &signature,
+    )
+    .await;
+    assert_eq!(refused(said), (404, "none".into()));
+}
