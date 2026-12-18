@@ -756,7 +756,12 @@ pub(crate) async fn fetch_genesis(
     let path = data_dir.join(GENESIS_FILE);
     let tmp = data_dir.join(format!("{GENESIS_FILE}.tmp"));
     tokio::fs::write(&tmp, text.as_bytes()).await?;
-    tokio::fs::File::open(&tmp).await?.sync_all().await?;
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
+        .await?
+        .sync_all()
+        .await?;
     tokio::fs::rename(&tmp, &path).await?;
     let data_dir = data_dir.to_path_buf();
     tokio::task::spawn_blocking(move || sync_dir(&data_dir)).await??;

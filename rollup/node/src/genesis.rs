@@ -33,7 +33,13 @@ pub const GENESIS_VERSION: u32 = 2;
 /// where it would otherwise carry the chain on under the old rules.
 pub const GENESIS_VERSION_UPGRADED: u32 = 3;
 
+#[cfg(not(unix))]
+pub fn sync_dir(_dir: &Path) -> Result<()> {
+    Ok(())
+}
+
 /// fsync a directory, so entries created or renamed in it survive a crash.
+#[cfg(unix)]
 pub fn sync_dir(dir: &Path) -> Result<()> {
     std::fs::File::open(dir)
         .and_then(|d| d.sync_all())

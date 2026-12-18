@@ -534,7 +534,14 @@ fn run(args: RunArgs) -> Result<()> {
     })
 }
 
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    info!("shutting down");
+}
+
 /// Ctrl-C or a kill (SIGTERM: what a host sends before stopping the process).
+#[cfg(unix)]
 async fn shutdown_signal() {
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("a SIGTERM handler");
