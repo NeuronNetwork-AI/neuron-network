@@ -14,7 +14,8 @@ use {
     neuron_sequencer::{
         added::ModelRecord,
         lane::{self, Answer, Conversation, Expired, ModelTerms, Rules},
-        reserved_account_keys, sanitize_transaction, Rejection, Simulation, MAX_RECENT_BLOCKHASHES, MAX_TRANSACTION_SIZE,
+        reserved_account_keys, sanitize_transaction, Rejection, Simulation, MAX_RECENT_BLOCKHASHES,
+        MAX_TRANSACTION_SIZE,
     },
     serde_json::{json, Value},
     solana_account::{AccountSharedData, ReadableAccount},
@@ -35,8 +36,10 @@ pub const SOLANA_CORE_VERSION: &str = "3.0.13";
 pub const FEATURE_SET: u32 = 3_604_001_754;
 pub const SLOTS_PER_EPOCH: u64 = 432_000;
 
-pub const TOKEN_PROGRAM: Pubkey = Pubkey::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
-pub const TOKEN_2022_PROGRAM: Pubkey = Pubkey::from_str_const("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+pub const TOKEN_PROGRAM: Pubkey =
+    Pubkey::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+pub const TOKEN_2022_PROGRAM: Pubkey =
+    Pubkey::from_str_const("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 
 // JSON-RPC error codes (the Solana-specific ones match agave's rpc custom_error).
 pub const PARSE_ERROR: i64 = -32700;
@@ -82,7 +85,11 @@ pub struct RpcError {
 
 impl RpcError {
     pub fn new(code: i64, message: impl Into<String>) -> Self {
-        RpcError { code, message: message.into(), data: None }
+        RpcError {
+            code,
+            message: message.into(),
+            data: None,
+        }
     }
     pub fn invalid_params(message: impl Into<String>) -> Self {
         Self::new(INVALID_PARAMS, message)
@@ -103,14 +110,29 @@ type RpcResult = Result<Value, RpcError>;
 /// Handle an HTTP body: a single request or a batch (of at most `max_batch`).
 pub fn handle_body(node: &Node, body: &[u8]) -> Value {
     match serde_json::from_slice::<Value>(body) {
-        Ok(Value::Array(requests)) if requests.len() > node.options.rpc.max_batch => error_response(
-            Value::Null,
-            &RpcError::new(INVALID_REQUEST, format!("Batch of {} requests exceeds the limit of {}", requests.len(), node.options.rpc.max_batch)),
-        ),
-        Ok(Value::Array(requests)) if !requests.is_empty() => {
-            Value::Array(requests.into_iter().map(|r| handle_request_catching(node, r)).collect())
+        Ok(Value::Array(requests)) if requests.len() > node.options.rpc.max_batch => {
+            error_response(
+                Value::Null,
+                &RpcError::new(
+                    INVALID_REQUEST,
+                    format!(
+                        "Batch of {} requests exceeds the limit of {}",
+                        requests.len(),
+                        node.options.rpc.max_batch
+                    ),
+                ),
+            )
         }
-        Ok(Value::Array(_)) => error_response(Value::Null, &RpcError::new(INVALID_REQUEST, "Invalid request")),
+        Ok(Value::Array(requests)) if !requests.is_empty() => Value::Array(
+            requests
+                .into_iter()
+                .map(|r| handle_request_catching(node, r))
+                .collect(),
+        ),
+        Ok(Value::Array(_)) => error_response(
+            Value::Null,
+            &RpcError::new(INVALID_REQUEST, "Invalid request"),
+        ),
         Ok(request) => handle_request_catching(node, request),
         Err(_) => error_response(Value::Null, &RpcError::new(PARSE_ERROR, "Parse error")),
     }
@@ -120,8 +142,10 @@ pub fn handle_body(node: &Node, body: &[u8]) -> Value {
 /// (the panic itself is logged by the panic hook).
 pub fn handle_request_catching(node: &Node, request: Value) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle_request(node, request)))
-        .unwrap_or_else(|_| error_response(id, &RpcError::new(INTERNAL_ERROR, "Internal error")))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle_request(node, request)
+    }))
+    .unwrap_or_else(|_| error_response(id, &RpcError::new(INTERNAL_ERROR, "Internal error")))
 }
 
 pub fn handle_request(node: &Node, request: Value) -> Value {
@@ -148,7 +172,10 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
             Ok(()) => Ok(json!("ok")),
             Err(age) => Err(RpcError {
                 code: NODE_UNHEALTHY,
-                message: format!("Node is unhealthy: no block produced for {:.1}s", age.as_secs_f64()),
+                message: format!(
+                    "Node is unhealthy: no block produced for {:.1}s",
+                    age.as_secs_f64()
+                ),
                 data: Some(json!({"numSlotsBehind": null})),
             }),
         },
@@ -165,21 +192,30 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
                     "Invalid param: data length {size} exceeds the maximum account size {MAX_ACCOUNT_DATA_LEN}"
                 )));
             }
-            Ok(json!(neuron_sequencer::chain_rent().minimum_balance(size as usize)))
+            Ok(json!(
+                neuron_sequencer::chain_rent().minimum_balance(size as usize)
+            ))
         }
         "getFeeForMessage" => get_fee_for_message(&node.chain(), p),
         "getRecentPrioritizationFees" => Ok(json!([])),
         "getTransactionCount" => Ok(json!(node.chain().transaction_count())),
-        "getFirstAvailableBlock" | "minimumLedgerSlot" => Ok(json!(node.chain().first_available_slot())),
+        "getFirstAvailableBlock" | "minimumLedgerSlot" => {
+            Ok(json!(node.chain().first_available_slot()))
+        }
         "getBlockTime" => {
             let slot = p.u64_at(0)?;
             let chain = node.chain();
             match chain.header(slot) {
                 Some(h) => Ok(json!(h.unix_timestamp)),
-                None => Err(RpcError::new(BLOCK_NOT_AVAILABLE, format!("Block not available for slot {slot}"))),
+                None => Err(RpcError::new(
+                    BLOCK_NOT_AVAILABLE,
+                    format!("Block not available for slot {slot}"),
+                )),
             }
         }
-        "getIdentity" => Ok(json!({"identity": node.faucet_pubkey().unwrap_or_default().to_string()})),
+        "getIdentity" => {
+            Ok(json!({"identity": node.faucet_pubkey().unwrap_or_default().to_string()}))
+        }
 
         // blocks (what a block explorer needs)
         "getBlock" => get_block(node, p),
@@ -207,9 +243,14 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
             let keys = p.array_at(0)?;
             let enc = AccountEncoding::from_config(p.config(1))?;
             if keys.len() > 100 {
-                return Err(RpcError::invalid_params("Too many inputs provided; max 100"));
+                return Err(RpcError::invalid_params(
+                    "Too many inputs provided; max 100",
+                ));
             }
-            let pubkeys = keys.iter().map(parse_pubkey).collect::<Result<Vec<_>, _>>()?;
+            let pubkeys = keys
+                .iter()
+                .map(parse_pubkey)
+                .collect::<Result<Vec<_>, _>>()?;
             let chain = node.chain();
             let mut budget = ResponseBudget::new(node);
             let mut values = Vec::with_capacity(pubkeys.len());
@@ -255,7 +296,10 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
         "getLaneModels" => get_lane_models(node),
         "getAnswerTrace" => get_answer_trace(node, p),
 
-        _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {method}"))),
+        _ => Err(RpcError::new(
+            METHOD_NOT_FOUND,
+            format!("Method not found: {method}"),
+        )),
     }
 }
 
@@ -269,23 +313,27 @@ impl<'a> Params<'a> {
         self.0.as_array().and_then(|a| a.get(i))
     }
     fn str_at(&self, i: usize) -> Result<&'a str, RpcError> {
-        self.at(i)
-            .and_then(Value::as_str)
-            .ok_or_else(|| RpcError::invalid_params(format!("Invalid params: expected a string at position {i}")))
+        self.at(i).and_then(Value::as_str).ok_or_else(|| {
+            RpcError::invalid_params(format!("Invalid params: expected a string at position {i}"))
+        })
     }
     fn u64_at(&self, i: usize) -> Result<u64, RpcError> {
-        self.at(i)
-            .and_then(Value::as_u64)
-            .ok_or_else(|| RpcError::invalid_params(format!("Invalid params: expected an integer at position {i}")))
+        self.at(i).and_then(Value::as_u64).ok_or_else(|| {
+            RpcError::invalid_params(format!(
+                "Invalid params: expected an integer at position {i}"
+            ))
+        })
     }
     fn array_at(&self, i: usize) -> Result<&'a Vec<Value>, RpcError> {
-        self.at(i)
-            .and_then(Value::as_array)
-            .ok_or_else(|| RpcError::invalid_params(format!("Invalid params: expected an array at position {i}")))
+        self.at(i).and_then(Value::as_array).ok_or_else(|| {
+            RpcError::invalid_params(format!("Invalid params: expected an array at position {i}"))
+        })
     }
     fn pubkey_at(&self, i: usize) -> Result<Pubkey, RpcError> {
         let s = self.str_at(i)?;
-        Pubkey::from_str(s).map_err(|_| RpcError::invalid_params(format!("Invalid param: {s} is not a valid pubkey")))
+        Pubkey::from_str(s).map_err(|_| {
+            RpcError::invalid_params(format!("Invalid param: {s} is not a valid pubkey"))
+        })
     }
     /// The config object at position `i` (an empty object if absent).
     fn config(&self, i: usize) -> Config<'a> {
@@ -309,13 +357,20 @@ impl<'a> Config<'a> {
 }
 
 fn parse_pubkey(v: &Value) -> Result<Pubkey, RpcError> {
-    let s = v.as_str().ok_or_else(|| RpcError::invalid_params("Invalid param: expected a pubkey string"))?;
-    Pubkey::from_str(s).map_err(|_| RpcError::invalid_params(format!("Invalid param: {s} is not a valid pubkey")))
+    let s = v
+        .as_str()
+        .ok_or_else(|| RpcError::invalid_params("Invalid param: expected a pubkey string"))?;
+    Pubkey::from_str(s)
+        .map_err(|_| RpcError::invalid_params(format!("Invalid param: {s} is not a valid pubkey")))
 }
 
 fn parse_signature(v: &Value) -> Result<Signature, RpcError> {
-    let s = v.as_str().ok_or_else(|| RpcError::invalid_params("Invalid param: expected a signature string"))?;
-    Signature::from_str(s).map_err(|_| RpcError::invalid_params(format!("Invalid param: {s} is not a valid signature")))
+    let s = v
+        .as_str()
+        .ok_or_else(|| RpcError::invalid_params("Invalid param: expected a signature string"))?;
+    Signature::from_str(s).map_err(|_| {
+        RpcError::invalid_params(format!("Invalid param: {s} is not a valid signature"))
+    })
 }
 
 fn context(chain: &Chain) -> Value {
@@ -375,14 +430,19 @@ fn get_latest_blockhash(chain: &Chain) -> RpcResult {
 
 fn is_blockhash_valid(chain: &Chain, p: Params) -> RpcResult {
     let s = p.str_at(0)?;
-    let hash = Hash::from_str(s).map_err(|_| RpcError::invalid_params(format!("Invalid param: {s} is not a valid hash")))?;
-    Ok(with_context(chain, json!(chain.rollup.is_blockhash_valid(&hash))))
+    let hash = Hash::from_str(s)
+        .map_err(|_| RpcError::invalid_params(format!("Invalid param: {s} is not a valid hash")))?;
+    Ok(with_context(
+        chain,
+        json!(chain.rollup.is_blockhash_valid(&hash)),
+    ))
 }
 
 fn get_fee_for_message(chain: &Chain, p: Params) -> RpcResult {
-    let bytes = unb64(p.str_at(0)?).map_err(|e| RpcError::invalid_params(format!("invalid message: {e}")))?;
-    let message: VersionedMessage =
-        bincode::deserialize(&bytes).map_err(|e| RpcError::invalid_params(format!("invalid message: {e}")))?;
+    let bytes = unb64(p.str_at(0)?)
+        .map_err(|e| RpcError::invalid_params(format!("invalid message: {e}")))?;
+    let message: VersionedMessage = bincode::deserialize(&bytes)
+        .map_err(|e| RpcError::invalid_params(format!("invalid message: {e}")))?;
     let fee = match message {
         VersionedMessage::Legacy(m) => chain.rollup.fee_for_message(&m).ok(),
         VersionedMessage::V0(_) | VersionedMessage::V1(_) => None,
@@ -410,12 +470,18 @@ impl AccountEncoding {
         let data = match config.str("encoding").unwrap_or("base64") {
             "base58" => DataEncoding::Base58,
             "base64" | "base64+zstd" | "jsonParsed" | "binary" => DataEncoding::Base64,
-            other => return Err(RpcError::invalid_params(format!("Invalid encoding: {other}"))),
+            other => {
+                return Err(RpcError::invalid_params(format!(
+                    "Invalid encoding: {other}"
+                )))
+            }
         };
         let slice = config.get("dataSlice").map(|s| {
             (
-                usize::try_from(s.get("offset").and_then(Value::as_u64).unwrap_or(0)).unwrap_or(usize::MAX),
-                usize::try_from(s.get("length").and_then(Value::as_u64).unwrap_or(0)).unwrap_or(usize::MAX),
+                usize::try_from(s.get("offset").and_then(Value::as_u64).unwrap_or(0))
+                    .unwrap_or(usize::MAX),
+                usize::try_from(s.get("length").and_then(Value::as_u64).unwrap_or(0))
+                    .unwrap_or(usize::MAX),
             )
         });
         Ok(AccountEncoding { data, slice })
@@ -490,19 +556,35 @@ enum Filter {
 impl Filter {
     fn parse(v: &Value) -> Result<Self, RpcError> {
         if let Some(size) = v.get("dataSize") {
-            let size = size.as_u64().ok_or_else(|| RpcError::invalid_params("Invalid dataSize filter"))?;
-            return Ok(Filter::DataSize(usize::try_from(size).unwrap_or(usize::MAX)));
+            let size = size
+                .as_u64()
+                .ok_or_else(|| RpcError::invalid_params("Invalid dataSize filter"))?;
+            return Ok(Filter::DataSize(
+                usize::try_from(size).unwrap_or(usize::MAX),
+            ));
         }
         if let Some(m) = v.get("memcmp") {
-            let offset = usize::try_from(m.get("offset").and_then(Value::as_u64).unwrap_or(0)).unwrap_or(usize::MAX);
+            let offset = usize::try_from(m.get("offset").and_then(Value::as_u64).unwrap_or(0))
+                .unwrap_or(usize::MAX);
             let raw = m
                 .get("bytes")
                 .and_then(Value::as_str)
                 .ok_or_else(|| RpcError::invalid_params("Invalid memcmp filter: missing bytes"))?;
-            let bytes = match m.get("encoding").and_then(Value::as_str).unwrap_or("base58") {
-                "base58" => bs58::decode(raw).into_vec().map_err(|e| RpcError::invalid_params(format!("Invalid memcmp bytes: {e}")))?,
-                "base64" => unb64(raw).map_err(|e| RpcError::invalid_params(format!("Invalid memcmp bytes: {e}")))?,
-                other => return Err(RpcError::invalid_params(format!("Invalid memcmp encoding: {other}"))),
+            let bytes = match m
+                .get("encoding")
+                .and_then(Value::as_str)
+                .unwrap_or("base58")
+            {
+                "base58" => bs58::decode(raw)
+                    .into_vec()
+                    .map_err(|e| RpcError::invalid_params(format!("Invalid memcmp bytes: {e}")))?,
+                "base64" => unb64(raw)
+                    .map_err(|e| RpcError::invalid_params(format!("Invalid memcmp bytes: {e}")))?,
+                other => {
+                    return Err(RpcError::invalid_params(format!(
+                        "Invalid memcmp encoding: {other}"
+                    )))
+                }
             };
             return Ok(Filter::Memcmp { offset, bytes });
         }
@@ -525,9 +607,18 @@ fn get_program_accounts(node: &Node, p: Params) -> RpcResult {
     let config = p.config(1);
     let enc = AccountEncoding::from_config(config)?;
     let filters = match config.get("filters") {
-        Some(Value::Array(fs)) if fs.len() > 4 => return Err(RpcError::invalid_params("Too many filters provided; max 4")),
-        Some(Value::Array(fs)) => fs.iter().map(Filter::parse).collect::<Result<Vec<_>, _>>()?,
-        Some(_) => return Err(RpcError::invalid_params("Invalid filters: expected an array")),
+        Some(Value::Array(fs)) if fs.len() > 4 => {
+            return Err(RpcError::invalid_params("Too many filters provided; max 4"))
+        }
+        Some(Value::Array(fs)) => fs
+            .iter()
+            .map(Filter::parse)
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => {
+            return Err(RpcError::invalid_params(
+                "Invalid filters: expected an array",
+            ))
+        }
         None => Vec::new(),
     };
     let _permit = node.heavy_permit().map_err(busy)?;
@@ -541,13 +632,19 @@ fn get_program_accounts(node: &Node, p: Params) -> RpcResult {
                 result = Err(e);
                 return false;
             }
-            out.push(json!({"pubkey": pubkey.to_string(), "account": encode_account(account, &enc)}));
+            out.push(
+                json!({"pubkey": pubkey.to_string(), "account": encode_account(account, &enc)}),
+            );
         }
         true
     });
     result?;
     let value = Value::Array(out);
-    Ok(if config.bool("withContext") { with_context(&chain, value) } else { value })
+    Ok(if config.bool("withContext") {
+        with_context(&chain, value)
+    } else {
+        value
+    })
 }
 
 /// `getAccountProof(pubkey, {slot?})`: the account's leaf, position and sibling
@@ -557,7 +654,14 @@ fn get_program_accounts(node: &Node, p: Params) -> RpcResult {
 /// What `neuron_bridge`'s `finalize_withdrawal` checks on Solana.
 fn get_account_proof(node: &Node, p: Params) -> RpcResult {
     let pubkey = p.pubkey_at(0)?;
-    let slot = p.config(1).get("slot").map(|v| v.as_u64().ok_or_else(|| RpcError::invalid_params("Invalid slot"))).transpose()?;
+    let slot = p
+        .config(1)
+        .get("slot")
+        .map(|v| {
+            v.as_u64()
+                .ok_or_else(|| RpcError::invalid_params("Invalid slot"))
+        })
+        .transpose()?;
     let _permit = node.heavy_permit().map_err(busy)?;
     // Take what we need under the chain lock, then build the proof (O(accounts)
     // hashing) without holding it, so block production never waits on a proof.
@@ -578,9 +682,14 @@ fn get_account_proof(node: &Node, p: Params) -> RpcResult {
         (snapshot, chain.rollup.get_account(&pubkey))
     };
     let Some(proof) = snapshot.prove(&pubkey) else {
-        return Err(RpcError::invalid_params(format!("Account {pubkey} is not in the state at slot {}", snapshot.slot)));
+        return Err(RpcError::invalid_params(format!(
+            "Account {pubkey} is not in the state at slot {}",
+            snapshot.slot
+        )));
     };
-    let unchanged = current.as_ref().is_some_and(|a| neuron_sequencer::state_root::account_hash(&pubkey, a) == proof.leaf);
+    let unchanged = current
+        .as_ref()
+        .is_some_and(|a| neuron_sequencer::state_root::account_hash(&pubkey, a) == proof.leaf);
     let Some(account) = current.filter(|_| unchanged) else {
         return Err(RpcError::invalid_params(format!(
             "Account {pubkey} changed after slot {}; prove it against a later snapshot",
@@ -616,7 +725,11 @@ fn ui_token_amount(amount: u64, decimals: u8) -> Value {
         let digits = format!("{:0>width$}", amount, width = decimals as usize + 1);
         let (int, frac) = digits.split_at(digits.len() - decimals as usize);
         let frac = frac.trim_end_matches('0');
-        if frac.is_empty() { int.to_string() } else { format!("{int}.{frac}") }
+        if frac.is_empty() {
+            int.to_string()
+        } else {
+            format!("{int}.{frac}")
+        }
     };
     json!({
         "amount": amount.to_string(),
@@ -645,7 +758,10 @@ fn get_token_account_balance(chain: &Chain, p: Params) -> RpcResult {
     let data = account.data();
     let mint = Pubkey::try_from(&data[0..32]).unwrap();
     let amount = u64::from_le_bytes(data[64..72].try_into().unwrap());
-    Ok(with_context(chain, ui_token_amount(amount, mint_decimals(chain, &mint)?)))
+    Ok(with_context(
+        chain,
+        ui_token_amount(amount, mint_decimals(chain, &mint)?),
+    ))
 }
 
 fn get_token_supply(chain: &Chain, p: Params) -> RpcResult {
@@ -662,11 +778,15 @@ fn get_token_supply(chain: &Chain, p: Params) -> RpcResult {
 
 fn get_token_accounts_by_owner(node: &Node, p: Params) -> RpcResult {
     let owner = p.pubkey_at(0)?;
-    let filter = p.at(1).ok_or_else(|| RpcError::invalid_params("Invalid params: missing mint or programId"))?;
+    let filter = p
+        .at(1)
+        .ok_or_else(|| RpcError::invalid_params("Invalid params: missing mint or programId"))?;
     let mint = filter.get("mint").map(parse_pubkey).transpose()?;
     let program = filter.get("programId").map(parse_pubkey).transpose()?;
     if mint.is_none() && program.is_none() {
-        return Err(RpcError::invalid_params("Invalid params: expected mint or programId"));
+        return Err(RpcError::invalid_params(
+            "Invalid params: expected mint or programId",
+        ));
     }
     let enc = AccountEncoding::from_config(p.config(2))?;
     let _permit = node.heavy_permit().map_err(busy)?;
@@ -676,10 +796,15 @@ fn get_token_accounts_by_owner(node: &Node, p: Params) -> RpcResult {
     let mut result = Ok(());
     chain.rollup.scan_accounts_while(|pubkey, account| {
         let data = account.data();
-        if !is_token_program(account.owner()) || data.len() < 165 || data[32..64] != owner.to_bytes() {
+        if !is_token_program(account.owner())
+            || data.len() < 165
+            || data[32..64] != owner.to_bytes()
+        {
             return true;
         }
-        if program.is_some_and(|p| &p != account.owner()) || mint.is_some_and(|m| data[0..32] != m.to_bytes()) {
+        if program.is_some_and(|p| &p != account.owner())
+            || mint.is_some_and(|m| data[0..32] != m.to_bytes())
+        {
             return true;
         }
         // Mints and multisigs are not 165+ bytes with an owner at 32..64 and state at 108.
@@ -703,7 +828,9 @@ fn get_token_accounts_by_owner(node: &Node, p: Params) -> RpcResult {
 /// then the decoded length (`MAX_TRANSACTION_SIZE`).
 fn decode_transaction(encoded: &str, encoding: &str) -> Result<Transaction, RpcError> {
     let too_large = |what: &str, len: usize, max: usize| {
-        RpcError::invalid_params(format!("{what} transaction too large: {len} bytes (max: {what} {max} bytes)"))
+        RpcError::invalid_params(format!(
+            "{what} transaction too large: {len} bytes (max: {what} {max} bytes)"
+        ))
     };
     let bytes = match encoding {
         "base58" if encoded.len() > MAX_BASE58_SIZE => {
@@ -722,8 +849,9 @@ fn decode_transaction(encoded: &str, encoding: &str) -> Result<Transaction, RpcE
     if bytes.len() > MAX_TRANSACTION_SIZE {
         return Err(too_large("decoded", bytes.len(), MAX_TRANSACTION_SIZE));
     }
-    let versioned: VersionedTransaction = bincode::deserialize(&bytes)
-        .map_err(|e| RpcError::invalid_params(format!("failed to deserialize VersionedTransaction: {e}")))?;
+    let versioned: VersionedTransaction = bincode::deserialize(&bytes).map_err(|e| {
+        RpcError::invalid_params(format!("failed to deserialize VersionedTransaction: {e}"))
+    })?;
     versioned
         .into_legacy_transaction()
         .ok_or_else(|| RpcError::invalid_params("Transaction version (0) is not supported: the Neuron rollup accepts legacy transactions"))
@@ -757,7 +885,10 @@ fn simulation_json(sim: &Simulation, accounts: Value, replacement: Value, inner:
 fn signature_failure(detail: Option<&str>) -> RpcError {
     let message = "Transaction signature verification failure";
     match detail {
-        Some(detail) => RpcError::new(TRANSACTION_SIGNATURE_VERIFICATION_FAILURE, format!("{message}: {detail}")),
+        Some(detail) => RpcError::new(
+            TRANSACTION_SIGNATURE_VERIFICATION_FAILURE,
+            format!("{message}: {detail}"),
+        ),
         None => RpcError::new(TRANSACTION_SIGNATURE_VERIFICATION_FAILURE, message),
     }
 }
@@ -765,7 +896,8 @@ fn signature_failure(detail: Option<&str>) -> RpcError {
 /// The reason a simulated transaction was refused before execution, when the rollup gave
 /// one: it is such an outcome's one log line.
 fn refusal_detail(logs: &[String]) -> Option<&str> {
-    logs.first().and_then(|line| line.strip_prefix("Transaction rejected: "))
+    logs.first()
+        .and_then(|line| line.strip_prefix("Transaction rejected: "))
 }
 
 /// A transaction refused by the admission checks, as Agave reports each kind: bad
@@ -773,7 +905,9 @@ fn refusal_detail(logs: &[String]) -> Option<&str> {
 fn rejection_error(r: &Rejection) -> RpcError {
     match &r.error {
         TransactionError::SignatureFailure => signature_failure(r.detail.as_deref()),
-        TransactionError::SanitizeFailure => RpcError::invalid_params(format!("invalid transaction: {r}")),
+        TransactionError::SanitizeFailure => {
+            RpcError::invalid_params(format!("invalid transaction: {r}"))
+        }
         e => RpcError {
             code: SEND_TRANSACTION_PREFLIGHT_FAILURE,
             message: format!("Transaction rejected: {r}"),
@@ -797,14 +931,19 @@ fn send_transaction(node: &Node, p: Params) -> RpcResult {
     let config = p.config(1);
     let tx = decode_transaction(p.str_at(0)?, config.str("encoding").unwrap_or("base58"))?;
     if tx.signatures.len() != tx.message.header.num_required_signatures as usize {
-        return Err(RpcError::new(TRANSACTION_SIGNATURE_LEN_MISMATCH, "Transaction signature length mismatch"));
+        return Err(RpcError::new(
+            TRANSACTION_SIGNATURE_LEN_MISMATCH,
+            "Transaction signature length mismatch",
+        ));
     }
     sanitize_transaction(&tx).map_err(|r| rejection_error(&r))?;
     if !config.bool("skipPreflight") {
         let sim = node.simulate(&tx, true).map_err(busy)?;
         match &sim.outcome.status {
             Ok(()) => {}
-            Err(TransactionError::SignatureFailure) => return Err(signature_failure(refusal_detail(&sim.outcome.logs))),
+            Err(TransactionError::SignatureFailure) => {
+                return Err(signature_failure(refusal_detail(&sim.outcome.logs)))
+            }
             Err(e) => {
                 return Err(RpcError {
                     code: SEND_TRANSACTION_PREFLIGHT_FAILURE,
@@ -836,14 +975,18 @@ fn simulate_transaction(node: &Node, p: Params) -> RpcResult {
     let sig_verify = config.bool("sigVerify");
     let replace = config.bool("replaceRecentBlockhash");
     if sig_verify && replace {
-        return Err(RpcError::invalid_params("sigVerify may not be used with replaceRecentBlockhash"));
+        return Err(RpcError::invalid_params(
+            "sigVerify may not be used with replaceRecentBlockhash",
+        ));
     }
     let account_addrs = match config.get("accounts") {
         Some(a) => {
             let addrs = a
                 .get("addresses")
                 .and_then(Value::as_array)
-                .ok_or_else(|| RpcError::invalid_params("Invalid accounts config: expected addresses"))?
+                .ok_or_else(|| {
+                    RpcError::invalid_params("Invalid accounts config: expected addresses")
+                })?
                 .iter()
                 .map(parse_pubkey)
                 .collect::<Result<Vec<_>, _>>()?;
@@ -874,7 +1017,9 @@ fn simulate_transaction(node: &Node, p: Params) -> RpcResult {
                         Some((_, a)) => a.clone(),
                         None => chain.rollup.get_account(addr),
                     };
-                    account.map(|a| encode_account(&a, &enc)).unwrap_or(Value::Null)
+                    account
+                        .map(|a| encode_account(&a, &enc))
+                        .unwrap_or(Value::Null)
                 })
                 .collect(),
         ),
@@ -885,13 +1030,18 @@ fn simulate_transaction(node: &Node, p: Params) -> RpcResult {
     } else {
         Value::Null
     };
-    Ok(with_context(&chain, simulation_json(&sim, accounts, replacement, inner)))
+    Ok(with_context(
+        &chain,
+        simulation_json(&sim, accounts, replacement, inner),
+    ))
 }
 
 fn get_signature_statuses(chain: &Chain, p: Params) -> RpcResult {
     let sigs = p.array_at(0)?;
     if sigs.len() > 256 {
-        return Err(RpcError::invalid_params("Too many inputs provided; max 256"));
+        return Err(RpcError::invalid_params(
+            "Too many inputs provided; max 256",
+        ));
     }
     let mut values = Vec::with_capacity(sigs.len());
     for s in sigs {
@@ -949,8 +1099,15 @@ pub fn transaction_with_meta_json(t: &IndexedTx, encoding: &str) -> RpcResult {
             "message": parsed_message_json(message),
         }),
         "base64" => json!([b64(&bincode::serialize(&t.tx).unwrap()), "base64"]),
-        "base58" => json!([bs58::encode(bincode::serialize(&t.tx).unwrap()).into_string(), "base58"]),
-        other => return Err(RpcError::invalid_params(format!("Invalid encoding: {other}"))),
+        "base58" => json!([
+            bs58::encode(bincode::serialize(&t.tx).unwrap()).into_string(),
+            "base58"
+        ]),
+        other => {
+            return Err(RpcError::invalid_params(format!(
+                "Invalid encoding: {other}"
+            )))
+        }
     };
     let mut meta = json!({
         "err": err_value(&o.status),
@@ -967,7 +1124,8 @@ pub fn transaction_with_meta_json(t: &IndexedTx, encoding: &str) -> RpcResult {
         "computeUnitsConsumed": o.compute_units,
     });
     if let Some(r) = &o.return_data {
-        meta["returnData"] = json!({"programId": r.program_id.to_string(), "data": [b64(&r.data), "base64"]});
+        meta["returnData"] =
+            json!({"programId": r.program_id.to_string(), "data": [b64(&r.data), "base64"]});
     }
     Ok(json!({
         "version": "legacy",
@@ -980,7 +1138,12 @@ pub fn transaction_with_meta_json(t: &IndexedTx, encoding: &str) -> RpcResult {
 /// CPIs, `[{index, instructions: [{programIdIndex, accounts, data, stackHeight}]}]`
 /// (or, for jsonParsed, partially decoded with pubkeys).
 pub fn inner_instructions_json(list: &InnerInstructionsList, m: &Message, parsed: bool) -> Value {
-    let key = |i: u8| m.account_keys.get(i as usize).map(|k| k.to_string()).unwrap_or_default();
+    let key = |i: u8| {
+        m.account_keys
+            .get(i as usize)
+            .map(|k| k.to_string())
+            .unwrap_or_default()
+    };
     Value::Array(
         list.iter()
             .enumerate()
@@ -1097,7 +1260,9 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
         }
     };
     if !matches!(encoding, "json" | "jsonParsed" | "base64" | "base58") {
-        return Err(RpcError::invalid_params(format!("Invalid encoding: {encoding}. Supported: json, jsonParsed, base58, base64")));
+        return Err(RpcError::invalid_params(format!(
+            "Invalid encoding: {encoding}. Supported: json, jsonParsed, base58, base64"
+        )));
     }
     let details = match config.str("transactionDetails").unwrap_or("full") {
         "full" => TransactionDetails::Full,
@@ -1110,21 +1275,39 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
             )))
         }
     };
-    let rewards = config.get("rewards").and_then(Value::as_bool).unwrap_or(true);
+    let rewards = config
+        .get("rewards")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
 
     // Take what's needed under the chain lock; encode after releasing it.
     let (header, txs, lane) = {
         let chain = node.chain();
         if slot > chain.slot() {
-            return Err(RpcError::new(BLOCK_NOT_AVAILABLE, format!("Block not available for slot {slot}")));
+            return Err(RpcError::new(
+                BLOCK_NOT_AVAILABLE,
+                format!("Block not available for slot {slot}"),
+            ));
         }
         let first = chain.first_available_slot();
         if slot < first {
             return Err(block_cleaned_up(slot, first));
         }
-        let header = chain.header(slot).cloned().expect("a header for every slot up to the tip");
-        let txs = if details == TransactionDetails::None { Vec::new() } else { chain.block_transactions(slot) };
-        let lane = chain.rollup.model_lane_active_at(slot).then(|| chain.block_lane(slot).map(|w| (*w).clone()).unwrap_or_default());
+        let header = chain
+            .header(slot)
+            .cloned()
+            .expect("a header for every slot up to the tip");
+        let txs = if details == TransactionDetails::None {
+            Vec::new()
+        } else {
+            chain.block_transactions(slot)
+        };
+        let lane = chain.rollup.model_lane_active_at(slot).then(|| {
+            chain
+                .block_lane(slot)
+                .map(|w| (*w).clone())
+                .unwrap_or_default()
+        });
         (header, txs, lane)
     };
 
@@ -1144,7 +1327,8 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
         block["neuron"]["laneRoot"] = json!(hex::encode(header.lane_root));
         block["neuron"]["added"] = work.added.iter().map(|m| m.to_string()).collect();
         block["neuron"]["expired"] = Value::Array(work.expired.iter().map(expired_json).collect());
-        block["neuron"]["answers"] = Value::Array(work.answers.iter().map(|a| answer_json(node, a)).collect());
+        block["neuron"]["answers"] =
+            Value::Array(work.answers.iter().map(|a| answer_json(node, a)).collect());
     }
     match details {
         TransactionDetails::Full => {
@@ -1167,14 +1351,21 @@ fn get_block(node: &Node, p: Params) -> RpcResult {
                     ),
                 ));
             }
-            let transactions = txs.iter().map(|t| transaction_with_meta_json(t, encoding)).collect::<Result<Vec<_>, _>>()?;
+            let transactions = txs
+                .iter()
+                .map(|t| transaction_with_meta_json(t, encoding))
+                .collect::<Result<Vec<_>, _>>()?;
             block["transactions"] = Value::Array(transactions);
         }
         TransactionDetails::Accounts => {
-            block["transactions"] = Value::Array(txs.iter().map(|t| accounts_mode_json(t)).collect());
+            block["transactions"] =
+                Value::Array(txs.iter().map(|t| accounts_mode_json(t)).collect());
         }
         TransactionDetails::Signatures => {
-            block["signatures"] = json!(txs.iter().map(|t| t.outcome.signature.to_string()).collect::<Vec<_>>());
+            block["signatures"] = json!(txs
+                .iter()
+                .map(|t| t.outcome.signature.to_string())
+                .collect::<Vec<_>>());
         }
         TransactionDetails::None => {}
     }
@@ -1214,16 +1405,18 @@ fn get_blocks(chain: &Chain, p: Params, with_limit: bool) -> RpcResult {
     } else {
         // The second param is the end slot, or the config object when it's omitted.
         match p.at(1) {
-            Some(v) if v.is_number() => BlocksEnd::Slot(Some(
-                v.as_u64().ok_or_else(|| RpcError::invalid_params("Invalid params: expected an integer at position 1"))?,
-            )),
+            Some(v) if v.is_number() => BlocksEnd::Slot(Some(v.as_u64().ok_or_else(|| {
+                RpcError::invalid_params("Invalid params: expected an integer at position 1")
+            })?)),
             _ => BlocksEnd::Slot(None),
         }
     };
-    Ok(match block_range(start, end, chain.slot(), chain.first_available_slot())? {
-        Some((first, last)) => json!((first..=last).collect::<Vec<u64>>()),
-        None => json!([]),
-    })
+    Ok(
+        match block_range(start, end, chain.slot(), chain.first_available_slot())? {
+            Some((first, last)) => json!((first..=last).collect::<Vec<u64>>()),
+            None => json!([]),
+        },
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1237,11 +1430,18 @@ pub enum BlocksEnd {
 /// The inclusive slot range getBlocks / getBlocksWithLimit return (`None`: empty), with
 /// Agave's checks: `end` is clamped to the tip *before* the 500,000-slot range check,
 /// and a limit over 500,000 is refused. Slots before `first` (pruned) are left out.
-pub fn block_range(start: u64, end: BlocksEnd, tip: u64, first: u64) -> Result<Option<(u64, u64)>, RpcError> {
+pub fn block_range(
+    start: u64,
+    end: BlocksEnd,
+    tip: u64,
+    first: u64,
+) -> Result<Option<(u64, u64)>, RpcError> {
     let end = match end {
         BlocksEnd::Limit(limit) => {
             if limit > MAX_BLOCKS_RANGE {
-                return Err(RpcError::invalid_params(format!("Limit too large; max {MAX_BLOCKS_RANGE}")));
+                return Err(RpcError::invalid_params(format!(
+                    "Limit too large; max {MAX_BLOCKS_RANGE}"
+                )));
             }
             if limit == 0 {
                 return Ok(None);
@@ -1249,12 +1449,16 @@ pub fn block_range(start: u64, end: BlocksEnd, tip: u64, first: u64) -> Result<O
             start.max(first).saturating_add(limit - 1).min(tip)
         }
         BlocksEnd::Slot(end) => {
-            let end = end.unwrap_or_else(|| start.saturating_add(MAX_BLOCKS_RANGE)).min(tip);
+            let end = end
+                .unwrap_or_else(|| start.saturating_add(MAX_BLOCKS_RANGE))
+                .min(tip);
             if end < start {
                 return Ok(None);
             }
             if end - start > MAX_BLOCKS_RANGE {
-                return Err(RpcError::invalid_params(format!("Slot range too large; max {MAX_BLOCKS_RANGE}")));
+                return Err(RpcError::invalid_params(format!(
+                    "Slot range too large; max {MAX_BLOCKS_RANGE}"
+                )));
             }
             end
         }
@@ -1270,14 +1474,19 @@ fn get_signatures_for_address(chain: &Chain, p: Params) -> RpcResult {
     let config = p.config(1);
     let limit = match config.get("limit") {
         None => MAX_SIGNATURES_FOR_ADDRESS,
-        Some(v) => v.as_u64().ok_or_else(|| RpcError::invalid_params(format!("Invalid limit; max {MAX_SIGNATURES_FOR_ADDRESS}")))?,
+        Some(v) => v.as_u64().ok_or_else(|| {
+            RpcError::invalid_params(format!("Invalid limit; max {MAX_SIGNATURES_FOR_ADDRESS}"))
+        })?,
     };
     if limit == 0 || limit > MAX_SIGNATURES_FOR_ADDRESS {
-        return Err(RpcError::invalid_params(format!("Invalid limit; max {MAX_SIGNATURES_FOR_ADDRESS}")));
+        return Err(RpcError::invalid_params(format!(
+            "Invalid limit; max {MAX_SIGNATURES_FOR_ADDRESS}"
+        )));
     }
     let before = config.get("before").map(parse_signature).transpose()?;
     let until = config.get("until").map(parse_signature).transpose()?;
-    let txs = chain.signatures_for_address(&address, limit as usize, before.as_ref(), until.as_ref());
+    let txs =
+        chain.signatures_for_address(&address, limit as usize, before.as_ref(), until.as_ref());
     Ok(Value::Array(
         txs.iter()
             .map(|t| {
@@ -1300,7 +1509,9 @@ fn request_airdrop(node: &Node, p: Params) -> RpcResult {
     match node.request_airdrop(&to, lamports) {
         Ok(signature) => Ok(json!(signature.to_string())),
         Err(e @ AirdropError::TooLarge { .. }) => Err(RpcError::invalid_params(e.to_string())),
-        Err(e @ (AirdropError::Failed(..) | AirdropError::Busy)) => Err(RpcError::new(INTERNAL_ERROR, e.to_string())),
+        Err(e @ (AirdropError::Failed(..) | AirdropError::Busy)) => {
+            Err(RpcError::new(INTERNAL_ERROR, e.to_string()))
+        }
         Err(e) => Err(RpcError::new(INVALID_REQUEST, e.to_string())),
     }
 }
@@ -1353,7 +1564,10 @@ fn get_conversation(node: &Node, p: Params) -> RpcResult {
         }
         (chain.rollup.get_account(&key), context(&chain))
     };
-    let value = match account.as_ref().and_then(|a| Conversation::of(a).map(|c| (c, a.lamports(), a.data().len()))) {
+    let value = match account
+        .as_ref()
+        .and_then(|a| Conversation::of(a).map(|c| (c, a.lamports(), a.data().len())))
+    {
         None => Value::Null,
         Some((c, lamports, len)) => json!({
             "owner": c.owner.to_string(),
@@ -1379,7 +1593,12 @@ fn get_conversation(node: &Node, p: Params) -> RpcResult {
 
 /// `getLaneQueue`: the requests waiting, in the order they run and land.
 fn get_lane_queue(node: &Node) -> RpcResult {
-    let lane = node.lane().ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, "this node makes no blocks with the model lane"))?;
+    let lane = node.lane().ok_or_else(|| {
+        RpcError::new(
+            METHOD_NOT_FOUND,
+            "this node makes no blocks with the model lane",
+        )
+    })?;
     let entries: Vec<Value> = lane
         .entries()
         .into_iter()
@@ -1399,10 +1618,14 @@ fn get_lane_queue(node: &Node) -> RpcResult {
 /// `getLaneModels`: the models on the lane, which a conversation can be opened with, and those
 /// announced and not live yet; with the key that may add models (null: none can be added).
 fn get_lane_models(node: &Node) -> RpcResult {
-    let _permit = node.heavy_permit().map_err(|_| RpcError::new(INTERNAL_ERROR, "server busy; retry"))?;
+    let _permit = node
+        .heavy_permit()
+        .map_err(|_| RpcError::new(INTERNAL_ERROR, "server busy; retry"))?;
     let upcoming = node.upcoming().map(|u| u.list()).unwrap_or_default();
     let chain = node.chain();
-    let Some(from) = chain.genesis.upgrades.model_lane else { return Err(no_lane()) };
+    let Some(from) = chain.genesis.upgrades.model_lane else {
+        return Err(no_lane());
+    };
     // Every account of the lane's is small; a model's weights belong to the model's address. The
     // accounts are locked while they are scanned, so nothing else of them is read until after.
     let (mut terms, mut records, mut rules) = (Vec::new(), HashMap::new(), None);
@@ -1463,7 +1686,12 @@ fn get_lane_models(node: &Node) -> RpcResult {
 fn get_answer_trace(node: &Node, p: Params) -> RpcResult {
     let key = p.pubkey_at(0)?;
     let request_slot = p.u64_at(1)?;
-    let lane = node.lane().ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, "this node makes no blocks with the model lane"))?;
+    let lane = node.lane().ok_or_else(|| {
+        RpcError::new(
+            METHOD_NOT_FOUND,
+            "this node makes no blocks with the model lane",
+        )
+    })?;
     Ok(match lane.trace(&key, request_slot) {
         None => Value::Null,
         Some(trace) => {
@@ -1503,17 +1731,35 @@ mod tests {
         // The cap: at most 500,000 slots past start (500,001 slots), else -32602.
         assert_eq!(range(0, Some(500_000)).unwrap(), Some((0, 500_000)));
         let err = range(0, Some(500_001)).unwrap_err();
-        assert_eq!((err.code, err.message.as_str()), (INVALID_PARAMS, "Slot range too large; max 500000"));
+        assert_eq!(
+            (err.code, err.message.as_str()),
+            (INVALID_PARAMS, "Slot range too large; max 500000")
+        );
         // No end: start + 500,000.
         assert_eq!(range(7, None).unwrap(), Some((7, 500_007)));
         // `end` is clamped to the tip before the check, as Agave does.
-        assert_eq!(block_range(0, BlocksEnd::Slot(Some(u64::MAX)), 100, 0).unwrap(), Some((0, 100)));
-        assert_eq!(block_range(1_999_000, BlocksEnd::Slot(Some(5_000_000)), tip, 0).unwrap(), Some((1_999_000, tip)));
+        assert_eq!(
+            block_range(0, BlocksEnd::Slot(Some(u64::MAX)), 100, 0).unwrap(),
+            Some((0, 100))
+        );
+        assert_eq!(
+            block_range(1_999_000, BlocksEnd::Slot(Some(5_000_000)), tip, 0).unwrap(),
+            Some((1_999_000, tip))
+        );
         assert!(block_range(0, BlocksEnd::Slot(Some(5_000_000)), tip, 0).is_err());
-        assert_eq!(block_range(tip + 1, BlocksEnd::Slot(None), tip, 0).unwrap(), None);
+        assert_eq!(
+            block_range(tip + 1, BlocksEnd::Slot(None), tip, 0).unwrap(),
+            None
+        );
         // Pruned slots are left out.
-        assert_eq!(block_range(0, BlocksEnd::Slot(Some(50)), 100, 40).unwrap(), Some((40, 50)));
-        assert_eq!(block_range(0, BlocksEnd::Slot(Some(30)), 100, 40).unwrap(), None);
+        assert_eq!(
+            block_range(0, BlocksEnd::Slot(Some(50)), 100, 40).unwrap(),
+            Some((40, 50))
+        );
+        assert_eq!(
+            block_range(0, BlocksEnd::Slot(Some(30)), 100, 40).unwrap(),
+            None
+        );
 
         let limit = |start, limit| block_range(start, BlocksEnd::Limit(limit), tip, 0);
         assert_eq!(limit(5, 3).unwrap(), Some((5, 7)));
@@ -1521,16 +1767,31 @@ mod tests {
         assert_eq!(limit(tip - 1, 10).unwrap(), Some((tip - 1, tip)));
         assert_eq!(limit(0, 500_000).unwrap(), Some((0, 499_999)));
         let err = limit(0, 500_001).unwrap_err();
-        assert_eq!((err.code, err.message.as_str()), (INVALID_PARAMS, "Limit too large; max 500000"));
-        assert_eq!(block_range(0, BlocksEnd::Limit(5), 100, 40).unwrap(), Some((40, 44)));
+        assert_eq!(
+            (err.code, err.message.as_str()),
+            (INVALID_PARAMS, "Limit too large; max 500000")
+        );
+        assert_eq!(
+            block_range(0, BlocksEnd::Limit(5), 100, 40).unwrap(),
+            Some((40, 44))
+        );
     }
 
     #[test]
     fn transaction_errors_use_solana_json() {
         use solana_instruction_error::InstructionError;
         let e = TransactionError::InstructionError(0, InstructionError::Custom(6002));
-        assert_eq!(error_json(&e), json!({"InstructionError": [0, {"Custom": 6002}]}));
-        assert_eq!(error_json(&TransactionError::BlockhashNotFound), json!("BlockhashNotFound"));
-        assert_eq!(e.to_string(), "Error processing Instruction 0: custom program error: 0x1772");
+        assert_eq!(
+            error_json(&e),
+            json!({"InstructionError": [0, {"Custom": 6002}]})
+        );
+        assert_eq!(
+            error_json(&TransactionError::BlockhashNotFound),
+            json!("BlockhashNotFound")
+        );
+        assert_eq!(
+            e.to_string(),
+            "Error processing Instruction 0: custom program error: 0x1772"
+        );
     }
 }

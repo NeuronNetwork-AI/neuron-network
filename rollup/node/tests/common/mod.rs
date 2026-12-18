@@ -2,7 +2,10 @@
 
 use {
     neuron_node::{
-        config::{GenesisAccount, GenesisConfig, GenesisLane, GenesisModel, GenesisProgram, UpgradesConfig},
+        config::{
+            GenesisAccount, GenesisConfig, GenesisLane, GenesisModel, GenesisProgram,
+            UpgradesConfig,
+        },
         rpc, Node, NodeOptions,
     },
     serde_json::{json, Value},
@@ -28,9 +31,11 @@ pub fn rollup_dir() -> PathBuf {
 /// A fresh, empty directory under rollup/target/tmp.
 pub fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = rollup_dir()
-        .join("target/tmp/node-tests")
-        .join(format!("{name}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let dir = rollup_dir().join("target/tmp/node-tests").join(format!(
+        "{name}-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -55,12 +60,28 @@ pub fn genesis_config(dir: &PathBuf) -> GenesisConfig {
     GenesisConfig {
         genesis_time: Some(GENESIS),
         accounts: vec![
-            GenesisAccount { pubkey: Some(alice().pubkey().to_string()), keypair: None, lamports: 100 * SOL },
-            GenesisAccount { pubkey: None, keypair: Some(faucet_path.clone()), lamports: 1_000 * SOL },
+            GenesisAccount {
+                pubkey: Some(alice().pubkey().to_string()),
+                keypair: None,
+                lamports: 100 * SOL,
+            },
+            GenesisAccount {
+                pubkey: None,
+                keypair: Some(faucet_path.clone()),
+                lamports: 1_000 * SOL,
+            },
         ],
         programs: vec![
-            GenesisProgram { program_id: TOKEN.to_string(), path: rollup_dir().join("fixtures/spl_token.so"), upgrade_authority: None },
-            GenesisProgram { program_id: ATA.to_string(), path: rollup_dir().join("fixtures/spl_associated_token_account.so"), upgrade_authority: None },
+            GenesisProgram {
+                program_id: TOKEN.to_string(),
+                path: rollup_dir().join("fixtures/spl_token.so"),
+                upgrade_authority: None,
+            },
+            GenesisProgram {
+                program_id: ATA.to_string(),
+                path: rollup_dir().join("fixtures/spl_associated_token_account.so"),
+                upgrade_authority: None,
+            },
         ],
         faucet_keypair: Some(faucet_path),
         models: vec![],
@@ -69,7 +90,12 @@ pub fn genesis_config(dir: &PathBuf) -> GenesisConfig {
 }
 
 pub fn options(dir: &PathBuf) -> NodeOptions {
-    NodeOptions { data_dir: dir.join("data"), block_time_ms: 50, empty_block_ms: 2_000, ..NodeOptions::default() }
+    NodeOptions {
+        data_dir: dir.join("data"),
+        block_time_ms: 50,
+        empty_block_ms: 2_000,
+        ..NodeOptions::default()
+    }
 }
 
 /// Open (or reopen) the node in `dir`.
@@ -80,13 +106,19 @@ pub fn open_node(dir: &PathBuf) -> Node {
 
 /// One JSON-RPC call through the same dispatcher the HTTP server uses.
 pub fn call(node: &Node, method: &str, params: Value) -> Value {
-    rpc::handle_request(node, json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+    rpc::handle_request(
+        node,
+        json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+    )
 }
 
 #[track_caller]
 pub fn result(node: &Node, method: &str, params: Value) -> Value {
     let response = call(node, method, params);
-    assert!(response.get("error").is_none(), "{method} failed: {response}");
+    assert!(
+        response.get("error").is_none(),
+        "{method} failed: {response}"
+    );
     response["result"].clone()
 }
 
@@ -122,7 +154,11 @@ pub fn mint_to(mint: &Pubkey, dest: &Pubkey, authority: &Pubkey, amount: u64) ->
     Instruction::new_with_bytes(
         TOKEN,
         &data,
-        vec![AccountMeta::new(*mint, false), AccountMeta::new(*dest, false), AccountMeta::new_readonly(*authority, true)],
+        vec![
+            AccountMeta::new(*mint, false),
+            AccountMeta::new(*dest, false),
+            AccountMeta::new_readonly(*authority, true),
+        ],
     )
 }
 
@@ -132,14 +168,23 @@ pub fn token_transfer(source: &Pubkey, dest: &Pubkey, owner: &Pubkey, amount: u6
     Instruction::new_with_bytes(
         TOKEN,
         &data,
-        vec![AccountMeta::new(*source, false), AccountMeta::new(*dest, false), AccountMeta::new_readonly(*owner, true)],
+        vec![
+            AccountMeta::new(*source, false),
+            AccountMeta::new(*dest, false),
+            AccountMeta::new_readonly(*owner, true),
+        ],
     )
 }
 
-
 // ---------- the model lane ----------
 
-pub const LANE: UpgradesConfig = UpgradesConfig { post_quantum_keys: false, big_models: false, wide_models: false, model_lane: true, model_lane_from: None };
+pub const LANE: UpgradesConfig = UpgradesConfig {
+    post_quantum_keys: false,
+    big_models: false,
+    wide_models: false,
+    model_lane: true,
+    model_lane_from: None,
+};
 pub const READ_PRICE: u64 = 100;
 pub const WRITE_PRICE: u64 = 1_000;
 
@@ -147,12 +192,18 @@ pub const WRITE_PRICE: u64 = 1_000;
 pub fn stories260k() -> Option<Vec<u8>> {
     use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
     let weights = rollup_dir().join("../llm/weights");
-    let (Ok(ck), Ok(tk)) = (std::fs::read(weights.join("stories260K.bin")), std::fs::read(weights.join("tok512.bin"))) else {
+    let (Ok(ck), Ok(tk)) = (
+        std::fs::read(weights.join("stories260K.bin")),
+        std::fs::read(weights.join("tok512.bin")),
+    ) else {
         eprintln!("no weights; skipped");
         return None;
     };
     let ck = Checkpoint::parse(&ck).unwrap();
-    Some(convert(&ck, &Tokenizer::parse(&tk, ck.shape.vocab).unwrap()))
+    Some(convert(
+        &ck,
+        &Tokenizer::parse(&tk, ck.shape.vocab).unwrap(),
+    ))
 }
 
 /// The address stories260K is placed at.
@@ -166,7 +217,11 @@ pub fn lane_genesis_config(dir: &PathBuf, blob: &[u8], lane: GenesisLane) -> Gen
     std::fs::write(dir.join("stories260K.nllm"), blob).unwrap();
     let program = Pubkey::new_from_array([77; 32]);
     let mut config = genesis_config(dir);
-    config.programs.push(GenesisProgram { program_id: program.to_string(), path: rollup_dir().join("target/deploy/neuron_llm_rollup.so"), upgrade_authority: None });
+    config.programs.push(GenesisProgram {
+        program_id: program.to_string(),
+        path: rollup_dir().join("target/deploy/neuron_llm_rollup.so"),
+        upgrade_authority: None,
+    });
     config.models.push(GenesisModel {
         path: dir.join("stories260K.nllm"),
         address: lane_model().to_string(),

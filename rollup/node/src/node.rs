@@ -2,8 +2,14 @@
 
 use {
     crate::{
-        chain::{replay_data_dir_checking, restore_data_dir_checking, Chain, IndexedTx, Mismatch, ProofSnapshotOptions},
-        config::{GenesisConfig, LaneConfig, StorageConfig, UpgradesConfig, DEFAULT_AIRDROP_MAX_LAMPORTS, DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS},
+        chain::{
+            replay_data_dir_checking, restore_data_dir_checking, Chain, IndexedTx, Mismatch,
+            ProofSnapshotOptions,
+        },
+        config::{
+            GenesisConfig, LaneConfig, StorageConfig, UpgradesConfig, DEFAULT_AIRDROP_MAX_LAMPORTS,
+            DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS,
+        },
         genesis::Genesis,
         lane::{Answers, Lane, Runner},
         models::{self, ModelNeeded, Upcoming},
@@ -13,7 +19,12 @@ use {
     },
     anyhow::{bail, Result},
     log::{error, info, warn},
-    neuron_sequencer::{added::ModelRecord, lane::{Conversation, Named}, sanitize_transaction, verify_signatures, Block, Rejection, Simulation, MAX_BLOCK_COMPUTE_UNITS},
+    neuron_sequencer::{
+        added::ModelRecord,
+        lane::{Conversation, Named},
+        sanitize_transaction, verify_signatures, Block, Rejection, Simulation,
+        MAX_BLOCK_COMPUTE_UNITS,
+    },
     solana_clock::Slot,
     solana_compute_budget_interface::ComputeBudgetInstruction,
     solana_hash::Hash,
@@ -76,7 +87,10 @@ impl Default for RpcOptions {
             auth_token: None,
             cors_origins: Vec::new(),
             max_batch: 100,
-            max_concurrent_heavy: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 16),
+            max_concurrent_heavy: std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .clamp(2, 16),
             heavy_wait: Duration::from_secs(2),
             max_response_bytes: 16 * 1024 * 1024,
             max_ws_connections: 1_024,
@@ -179,7 +193,9 @@ pub enum SubmitError {
     MempoolFull,
     #[error("{0}")]
     Rejected(Rejection),
-    #[error("this node follows the chain and makes no blocks: send transactions to the node it follows")]
+    #[error(
+        "this node follows the chain and makes no blocks: send transactions to the node it follows"
+    )]
     Follower,
 }
 
@@ -198,7 +214,10 @@ pub struct Permit<'a>(&'a Limiter);
 
 impl Limiter {
     pub fn new(permits: usize) -> Self {
-        Limiter { available: Mutex::new(permits.max(1)), freed: Condvar::new() }
+        Limiter {
+            available: Mutex::new(permits.max(1)),
+            freed: Condvar::new(),
+        }
     }
 
     /// Wait up to `wait` for a permit.
@@ -210,7 +229,11 @@ impl Limiter {
             if now >= deadline {
                 return None;
             }
-            available = self.freed.wait_timeout(available, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
+            available = self
+                .freed
+                .wait_timeout(available, deadline - now)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
         *available -= 1;
         Some(Permit(self))
@@ -265,17 +288,32 @@ impl Drop for Node {
 impl Node {
     /// Open (or create) the data dir: genesis, then replay every recorded block. A block
     /// that doesn't re-execute to its recorded hashes stops the node from starting.
-    pub fn open(options: NodeOptions, genesis_config: Option<&GenesisConfig>, faucet: Option<Keypair>) -> Result<Node> {
+    pub fn open(
+        options: NodeOptions,
+        genesis_config: Option<&GenesisConfig>,
+        faucet: Option<Keypair>,
+    ) -> Result<Node> {
         let data_dir = options.data_dir.clone();
-        let (genesis, created) = Genesis::load_or_create(&data_dir, genesis_config, options.upgrades)?;
+        let (genesis, created) =
+            Genesis::load_or_create(&data_dir, genesis_config, options.upgrades)?;
         if created {
-            info!("created genesis in {}: blockhash {}", data_dir.display(), genesis.genesis_blockhash);
+            info!(
+                "created genesis in {}: blockhash {}",
+                data_dir.display(),
+                genesis.genesis_blockhash
+            );
         }
         match (&faucet, genesis.faucet_pubkey()?) {
             (Some(kp), Some(pk)) if kp.pubkey() != pk => {
-                bail!("faucet keypair {} is not the genesis faucet {pk}", kp.pubkey())
+                bail!(
+                    "faucet keypair {} is not the genesis faucet {pk}",
+                    kp.pubkey()
+                )
             }
-            (Some(kp), None) => bail!("faucet keypair {} given but genesis has no faucet", kp.pubkey()),
+            (Some(kp), None) => bail!(
+                "faucet keypair {} given but genesis has no faucet",
+                kp.pubkey()
+            ),
             _ => {}
         }
 
@@ -284,7 +322,13 @@ impl Node {
             Some(_) => Some(Arc::new(Runner::new(&genesis, &data_dir, options.lane)?)),
             None => None,
         };
-        let answers_by = |r: &Arc<Runner>| if options.lane.trust_answers { Answers::Trust } else { Answers::Run(r.clone()) };
+        let answers_by = |r: &Arc<Runner>| {
+            if options.lane.trust_answers {
+                Answers::Trust
+            } else {
+                Answers::Run(r.clone())
+            }
+        };
         let answers = runner.as_ref().map(answers_by);
         if options.lane.trust_answers && runner.is_some() {
             warn!("lane: recorded answers are applied without being run again (trust_answers): this node can't tell a wrong answer");
@@ -294,15 +338,30 @@ impl Node {
         let replayed = if options.storage.is_some() {
             tidy_archives(&data_dir)?;
             snapshot::tidy(&data_dir)?;
-            restore_data_dir_checking(&data_dir, options.tx_history_slots, options.proof_snapshots, answers, |_| {})?
+            restore_data_dir_checking(
+                &data_dir,
+                options.tx_history_slots,
+                options.proof_snapshots,
+                answers,
+                |_| {},
+            )?
         } else {
-            replay_data_dir_checking(&data_dir, options.tx_history_slots, options.proof_snapshots, answers, |_| {})?
+            replay_data_dir_checking(
+                &data_dir,
+                options.tx_history_slots,
+                options.proof_snapshots,
+                answers,
+                |_| {},
+            )?
         };
         if let Some(reason) = &replayed.torn_tail {
             warn!("dropping an incomplete last block record ({reason})");
         }
         if let Some(slot) = replayed.from_snapshot {
-            info!("started from the snapshot at slot {slot}, with {} blocks of history before it", replayed.history);
+            info!(
+                "started from the snapshot at slot {slot}, with {} blocks of history before it",
+                replayed.history
+            );
         }
         if replayed.blocks > 0 || replayed.from_snapshot.is_some() {
             info!(
@@ -313,8 +372,15 @@ impl Node {
                 hex::encode(replayed.chain.rollup.state_root())
             );
         }
-        let log = BlockLog::open(&data_dir, replayed.valid_len, replayed.active_first, replayed.active_last)?;
-        let last_snapshot = snapshot::list(&data_dir)?.last().map_or(0, |(slot, _)| *slot);
+        let log = BlockLog::open(
+            &data_dir,
+            replayed.valid_len,
+            replayed.active_first,
+            replayed.active_last,
+        )?;
+        let last_snapshot = snapshot::list(&data_dir)?
+            .last()
+            .map_or(0, |(slot, _)| *slot);
         let mut chain = replayed.chain;
         // An upgrade asked for that this chain doesn't have yet starts with its next block.
         // The block log is settled by now (an incomplete last record is gone), so the tip is
@@ -352,11 +418,17 @@ impl Node {
         }
         match chain.genesis.upgrades.model_lane {
             Some(0) => info!("model lane: part of this chain from genesis"),
-            Some(slot) if slot <= chain.slot() => info!("model lane: part of this chain from slot {slot}"),
-            Some(slot) => info!("model lane: starts at slot {slot}, {} blocks from now", slot - chain.slot()),
+            Some(slot) if slot <= chain.slot() => {
+                info!("model lane: part of this chain from slot {slot}")
+            }
+            Some(slot) => info!(
+                "model lane: starts at slot {slot}, {} blocks from now",
+                slot - chain.slot()
+            ),
             None if options.upgrades.model_lane => {
                 let config = genesis_config.cloned().unwrap_or_default();
-                let slot = chain.start_model_lane(&data_dir, options.upgrades.model_lane_from, &config)?;
+                let slot =
+                    chain.start_model_lane(&data_dir, options.upgrades.model_lane_from, &config)?;
                 let r = Arc::new(Runner::new(&chain.genesis, &data_dir, options.lane)?);
                 chain.set_answers(answers_by(&r));
                 runner = Some(r);
@@ -370,7 +442,10 @@ impl Node {
             }
             None => {}
         }
-        if let (Some(asked), Some(slot)) = (options.upgrades.model_lane_from, chain.genesis.upgrades.model_lane) {
+        if let (Some(asked), Some(slot)) = (
+            options.upgrades.model_lane_from,
+            chain.genesis.upgrades.model_lane,
+        ) {
             if asked != slot {
                 warn!("[upgrades] model_lane_from = {asked} changes nothing: the chain has recorded slot {slot}");
             }
@@ -390,7 +465,11 @@ impl Node {
             true => Some(Upcoming::start(&data_dir, &chain.rollup)?),
             false => None,
         };
-        let tip = Tip { slot: chain.slot(), blockhash: chain.tip().blockhash, state_root: chain.tip().state_root };
+        let tip = Tip {
+            slot: chain.slot(),
+            blockhash: chain.tip().blockhash,
+            state_root: chain.tip().state_root,
+        };
         let (events, _) = broadcast::channel(1024);
         Ok(Node {
             chain: RwLock::new(chain),
@@ -428,7 +507,10 @@ impl Node {
         let snapshot = {
             let chain = self.chain();
             let slot = chain.slot();
-            if self.disagreed() || slot == 0 || slot <= *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) {
+            if self.disagreed()
+                || slot == 0
+                || slot <= *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner())
+            {
                 return Ok(None);
             }
             chain.snapshot()
@@ -469,18 +551,22 @@ impl Node {
     /// newest snapshots, and delete the oldest archives past `archive_max_bytes` (never one
     /// the oldest kept snapshot doesn't cover).
     fn spawn_maintenance(&self) {
-        let Some(storage) = self.options.storage.clone() else { return };
+        let Some(storage) = self.options.storage.clone() else {
+            return;
+        };
         if self.maintaining.swap(true, Ordering::AcqRel) {
             return;
         }
         let data_dir = self.data_dir().to_path_buf();
         let busy = self.maintaining.clone();
-        let spawned = std::thread::Builder::new().name("storage".into()).spawn(move || {
-            if let Err(e) = maintain(&data_dir, &storage) {
-                warn!("storage upkeep: {e:#}");
-            }
-            busy.store(false, Ordering::Release);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("storage".into())
+            .spawn(move || {
+                if let Err(e) = maintain(&data_dir, &storage) {
+                    warn!("storage upkeep: {e:#}");
+                }
+                busy.store(false, Ordering::Release);
+            });
         if let Err(e) = spawned {
             warn!("storage upkeep: can't start a thread: {e}");
             self.maintaining.store(false, Ordering::Release);
@@ -539,8 +625,13 @@ impl Node {
     /// Healthy while blocks keep coming: `Err(age of the last block)` once none was
     /// produced for `HEALTH_STALE_INTERVALS` empty-block intervals.
     pub fn health(&self) -> Result<(), Duration> {
-        let age = self.last_block.lock().unwrap_or_else(|e| e.into_inner()).elapsed();
-        let interval = Duration::from_millis(self.options.empty_block_ms.max(self.options.block_time_ms));
+        let age = self
+            .last_block
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .elapsed();
+        let interval =
+            Duration::from_millis(self.options.empty_block_ms.max(self.options.block_time_ms));
         if age > interval * HEALTH_STALE_INTERVALS {
             Err(age)
         } else {
@@ -558,7 +649,11 @@ impl Node {
     /// Pair with `release_ws_connection`.
     pub fn try_reserve_ws_connection(&self) -> bool {
         let max = self.options.rpc.max_ws_connections;
-        self.ws_connections.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < max).then_some(n + 1)).is_ok()
+        self.ws_connections
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < max).then_some(n + 1)
+            })
+            .is_ok()
     }
 
     pub fn release_ws_connection(&self) {
@@ -600,18 +695,31 @@ impl Node {
         // waiting for a block.
         // What it asks for is read here too: on a chain with big models a transaction may
         // ask for more compute than the stateless checks know of.
-        let checked = self.chain().rollup.check_presigned_transaction(&tx).map_err(SubmitError::Rejected)?;
-        let bytes = bincode::serialized_size(&tx).map(|n| n as usize).unwrap_or(usize::MAX);
+        let checked = self
+            .chain()
+            .rollup
+            .check_presigned_transaction(&tx)
+            .map_err(SubmitError::Rejected)?;
+        let bytes = bincode::serialized_size(&tx)
+            .map(|n| n as usize)
+            .unwrap_or(usize::MAX);
         let mut mempool = self.mempool();
         if mempool.pending.contains(&signature) {
             return Ok(signature);
         }
-        if mempool.txs.len() >= MAX_MEMPOOL || mempool.bytes.saturating_add(bytes) > MAX_MEMPOOL_BYTES {
+        if mempool.txs.len() >= MAX_MEMPOOL
+            || mempool.bytes.saturating_add(bytes) > MAX_MEMPOOL_BYTES
+        {
             return Err(SubmitError::MempoolFull);
         }
         mempool.pending.insert(signature);
         mempool.bytes += bytes;
-        mempool.txs.push_back(Pending { tx, signature, bytes, compute_units: checked.compute_unit_limit });
+        mempool.txs.push_back(Pending {
+            tx,
+            signature,
+            bytes,
+            compute_units: checked.compute_unit_limit,
+        });
         Ok(signature)
     }
 
@@ -624,7 +732,9 @@ impl Node {
             let mut units = 0u64;
             let mut txs = Vec::new();
             while let Some(next) = mempool.txs.front() {
-                if txs.len() >= MAX_BLOCK_TXS || units + next.compute_units > MAX_BLOCK_COMPUTE_UNITS {
+                if txs.len() >= MAX_BLOCK_TXS
+                    || units + next.compute_units > MAX_BLOCK_COMPUTE_UNITS
+                {
                     break;
                 }
                 let next = mempool.txs.pop_front().expect("front exists");
@@ -662,7 +772,9 @@ impl Node {
         let keys = written_keys(&chain, &block);
         self.note_models(&mut chain, &block, &keys);
         let rollup = &chain.rollup;
-        lane.after_block(&block, keys, &refused, |key| rollup.get_account(key).as_ref().and_then(Conversation::of));
+        lane.after_block(&block, keys, &refused, |key| {
+            rollup.get_account(key).as_ref().and_then(Conversation::of)
+        });
         self.commit(chain, &block, &record);
         block
     }
@@ -676,7 +788,9 @@ impl Node {
     /// restart is back at the last block that agreed).
     pub fn apply(&self, record: &BlockRecord) -> Result<Block, Mismatch> {
         let mut chain = self.chain.write().unwrap();
-        let (block, own) = chain.replay_recorded(record).inspect_err(|_| self.disagreed.store(true, Ordering::Release))?;
+        let (block, own) = chain
+            .replay_recorded(record)
+            .inspect_err(|_| self.disagreed.store(true, Ordering::Release))?;
         if self.upcoming.is_some() {
             let keys = written_keys(&chain, &block);
             self.note_models(&mut chain, &block, &keys);
@@ -698,7 +812,12 @@ impl Node {
                 Some(upcoming) => upcoming.get(&file),
                 None => models::prepare(self.data_dir(), &file),
             };
-            let prepared = prepared.map_err(|why| ModelNeeded { slot: record.slot, file, path: models::path(self.data_dir(), &file.model), why })?;
+            let prepared = prepared.map_err(|why| ModelNeeded {
+                slot: record.slot,
+                file,
+                path: models::path(self.data_dir(), &file.model),
+                why,
+            })?;
             self.chain.write().unwrap().rollup.provide_model(prepared);
         }
         Ok(())
@@ -706,12 +825,21 @@ impl Node {
 
     /// After a block: the models it added, and those its transactions announced or took back.
     fn note_models(&self, chain: &mut Chain, block: &Block, keys: &[Pubkey]) {
-        let Some(upcoming) = &self.upcoming else { return };
+        let Some(upcoming) = &self.upcoming else {
+            return;
+        };
         for model in &block.lane.added {
-            info!("model {model} is live from slot {}: every byte of it is in the chain's state", block.slot);
+            info!(
+                "model {model} is live from slot {}: every byte of it is in the chain's state",
+                block.slot
+            );
         }
         for key in keys.iter().chain(&block.lane.added) {
-            let record = chain.rollup.get_account(key).as_ref().and_then(ModelRecord::of);
+            let record = chain
+                .rollup
+                .get_account(key)
+                .as_ref()
+                .and_then(ModelRecord::of);
             if upcoming.note(*key, record) && record.is_none() {
                 chain.rollup.drop_model(key);
             }
@@ -719,7 +847,12 @@ impl Node {
     }
 
     /// Persist a block the chain has just run, then publish it.
-    fn commit(&self, chain: std::sync::RwLockWriteGuard<'_, Chain>, block: &Block, record: &BlockRecord) {
+    fn commit(
+        &self,
+        chain: std::sync::RwLockWriteGuard<'_, Chain>,
+        block: &Block,
+        record: &BlockRecord,
+    ) {
         let timings = chain.rollup.last_block_timings();
         // Persist before anyone can observe the block. If the block can't be written,
         // the in-memory state is ahead of the log: stop rather than diverge.
@@ -748,7 +881,11 @@ impl Node {
 
         // A follower says how far it is every so often (`crate::follow`), not once a block.
         if !block.transactions.is_empty() && !self.options.follows {
-            let failed = block.transactions.iter().filter(|o| o.status.is_err()).count();
+            let failed = block
+                .transactions
+                .iter()
+                .filter(|o| o.status.is_err())
+                .count();
             info!(
                 "slot {} txs {} ({} failed) state root {} (ran in {} ms, root in {} ms)",
                 block.slot,
@@ -760,8 +897,17 @@ impl Node {
             );
         }
         let _ = self.events.send(Arc::new(event));
-        self.tip.send_replace(Tip { slot: block.slot, blockhash: block.blockhash, state_root: block.state_root });
-        if self.options.storage.as_ref().is_some_and(|s| block.slot % s.snapshot_every_slots == 0) {
+        self.tip.send_replace(Tip {
+            slot: block.slot,
+            blockhash: block.blockhash,
+            state_root: block.state_root,
+        });
+        if self
+            .options
+            .storage
+            .as_ref()
+            .is_some_and(|s| block.slot % s.snapshot_every_slots == 0)
+        {
             // A snapshot that can't be written isn't fatal: the log still has every block.
             if let Err(e) = self.save_snapshot() {
                 error!("snapshot at slot {} failed: {e:#}", block.slot);
@@ -780,7 +926,10 @@ impl Node {
             return Err(AirdropError::Disabled);
         }
         if lamports > max {
-            return Err(AirdropError::TooLarge { requested: lamports, max });
+            return Err(AirdropError::TooLarge {
+                requested: lamports,
+                max,
+            });
         }
         let blockhash = self.chain().rollup.latest_blockhash();
         // The same (recipient, amount, blockhash) gives the same signature, which the
@@ -788,10 +937,17 @@ impl Node {
         for nonce in 0..1_000u32 {
             let mut ixs = Vec::new();
             if nonce > 0 {
-                ixs.push(ComputeBudgetInstruction::set_compute_unit_limit(200_000 + nonce));
+                ixs.push(ComputeBudgetInstruction::set_compute_unit_limit(
+                    200_000 + nonce,
+                ));
             }
             ixs.push(transfer(&faucet.pubkey(), to, lamports));
-            let tx = Transaction::new_signed_with_payer(&ixs, Some(&faucet.pubkey()), &[faucet], blockhash);
+            let tx = Transaction::new_signed_with_payer(
+                &ixs,
+                Some(&faucet.pubkey()),
+                &[faucet],
+                blockhash,
+            );
             let signature = tx.signatures[0];
             if self.is_pending(&signature) || self.chain().status(&signature).is_some() {
                 continue;
@@ -854,7 +1010,11 @@ impl Node {
 /// conversation writable, and an announcement its model's record.
 fn written_keys(chain: &Chain, block: &Block) -> Vec<Pubkey> {
     let mut keys = Vec::new();
-    for outcome in block.transactions.iter().filter(|o| o.processed && o.status.is_ok()) {
+    for outcome in block
+        .transactions
+        .iter()
+        .filter(|o| o.processed && o.status.is_ok())
+    {
         if let Some(t) = chain.get_transaction(&outcome.signature) {
             let (h, n) = (&t.tx.message.header, t.tx.message.account_keys.len());
             let signers = h.num_required_signatures as usize;
@@ -862,7 +1022,14 @@ fn written_keys(chain: &Chain, block: &Block) -> Vec<Pubkey> {
                 true => i < signers.saturating_sub(h.num_readonly_signed_accounts as usize),
                 false => i < n.saturating_sub(h.num_readonly_unsigned_accounts as usize),
             };
-            keys.extend(t.tx.message.account_keys.iter().enumerate().filter(|(i, _)| writable(*i)).map(|(_, k)| *k));
+            keys.extend(
+                t.tx.message
+                    .account_keys
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| writable(*i))
+                    .map(|(_, k)| *k),
+            );
         }
     }
     keys
@@ -895,7 +1062,12 @@ fn maintain(data_dir: &Path, storage: &StorageConfig) -> Result<()> {
             }
             total -= a.bytes();
             std::fs::remove_file(&a.path)?;
-            info!("deleted archived blocks {}..={} (over the {} MB budget)", a.first, a.last, storage.archive_max_bytes / 1_000_000);
+            info!(
+                "deleted archived blocks {}..={} (over the {} MB budget)",
+                a.first,
+                a.last,
+                storage.archive_max_bytes / 1_000_000
+            );
         }
     }
     Ok(())
@@ -907,7 +1079,9 @@ pub enum AirdropError {
     NoFaucet,
     #[error("airdrops are disabled on this node (airdrop_max_lamports = 0)")]
     Disabled,
-    #[error("airdrop failed: {requested} lamports is more than this node's per-request limit of {max}")]
+    #[error(
+        "airdrop failed: {requested} lamports is more than this node's per-request limit of {max}"
+    )]
     TooLarge { requested: u64, max: u64 },
     #[error("airdrop failed: {0}")]
     Failed(TransactionError, Vec<String>),
