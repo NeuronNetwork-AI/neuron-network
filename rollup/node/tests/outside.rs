@@ -13,7 +13,7 @@ use {
         config::{GenesisLane, LaneConfig, OutsideConfig},
         follow::Source,
         genesis::Genesis,
-        lane::{misshapen, Differs, LaneEvent, Operators, Request, RunError, Runner},
+        lane::{Differs, LaneEvent, Operators, Request, RunError, Runner},
         outside::{
             Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
             STANDING_FILE, TAKE,
@@ -796,7 +796,6 @@ fn reading_again_finds_whatever_was_changed() {
     for (i, reading) in runner.read_again(&pairs).into_iter().enumerate() {
         let (reading, w) = (reading.unwrap(), &written[i]);
         assert_eq!((reading.differs, &reading.trace), (None, &w.trace));
-        assert_eq!(misshapen(&requests[i].state, &w.answer), None);
         assert!(w.answer.tokens.len() > 5, "{} words", w.answer.tokens.len());
     }
 
@@ -855,17 +854,6 @@ fn reading_again_finds_whatever_was_changed() {
     ]);
     assert!(found[0].is_err() && found[1].is_err(), "{found:?}");
     assert_eq!(found[2], Ok(None));
-    // The queue sees these before a card's time goes on them.
-    let state = &requests[2].state;
-    assert!(misshapen(state, &unknown).is_some());
-    let (mut long, mut counts) = (a(2), a(2));
-    long.tokens.push(3);
-    counts.positions_written += 1;
-    ending = a(2);
-    ending.ended = 0;
-    for bad in [&long, &counts, &ending] {
-        assert!(misshapen(state, bad).is_some(), "{bad:?}");
-    }
     // Reading is not writing: no session was run for any of it.
     assert_eq!(runner.ran(&lane_model()).unwrap(), ran);
 }

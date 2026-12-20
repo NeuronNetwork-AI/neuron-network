@@ -7,8 +7,8 @@ mod shell;
 pub use {
     adapters::runner::Runner,
     core::{
-        answer::{answer_text, ended_name, ended_named, misshapen, Differs, Reading, Written},
-        error::{Misshapen, RunError},
+        answer::{answer_text, ended_name, ended_named, Differs, Reading, Written},
+        error::RunError,
         event::LaneEvent,
         fingerprint::{fingerprint_start, fingerprint_step, TraceStep},
         queue::{Call, Heard, Job, QueueEntry, MAX_BATCH, MAX_HELD},
