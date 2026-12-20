@@ -5,7 +5,7 @@ mod ports;
 mod shell;
 
 pub use {
-    adapters::runner::Runner,
+    adapters::{card_check::ModelCopy, runner::Runner},
     core::{
         answer::{answer_text, ended_name, ended_named, Differs, Reading, Written},
         error::RunError,

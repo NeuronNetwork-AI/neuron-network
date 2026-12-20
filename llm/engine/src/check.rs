@@ -6,8 +6,8 @@
 //! So must the tokens each run wrote.
 
 use crate::{
-    reread_by_layer, Claim, Engine, EngineError, Next, Options, Pick, Pool, Reread, Stats, Text,
-    Wrong,
+    card_check::RunsModel, Claim, Engine, EngineError, Next, Options, Pick, Pool, Reread, Stats,
+    Text, Wrong,
 };
 use neuron_llm_core::{
     forward::{step, Scratch, Step},
@@ -96,9 +96,7 @@ fn apply_turn(model: &Model, specs: &[Spec], bufs: &mut [Vec<u8>], t: usize) -> 
         .collect()
 }
 
-/// What one way of running produced: each session's bytes after each turn, and the tokens
-/// each turn wrote.
-struct Run {
+pub(crate) struct Run {
     bufs: Vec<Vec<Vec<u8>>>,
     tokens: Vec<Vec<Vec<u32>>>,
 }
@@ -107,7 +105,7 @@ fn turns(specs: &[Spec]) -> usize {
     1 + specs.iter().map(|s| s.turns.len()).max().unwrap_or(0)
 }
 
-fn by_steps(model: &Model, specs: &[Spec]) -> Run {
+pub(crate) fn by_steps(model: &Model, specs: &[Spec]) -> Run {
     let mut bufs: Vec<Vec<u8>> = specs.iter().map(|s| new_session(model, s)).collect();
     let mut run = Run {
         bufs: vec![],
@@ -130,10 +128,13 @@ fn by_steps(model: &Model, specs: &[Spec]) -> Run {
     run
 }
 
-/// `groups` lists which sessions run together in one call of the engine.
-fn by_engine(engine: &Engine, specs: &[Spec], groups: &[Vec<usize>]) -> Run {
+fn by_engine(engine: &impl RunsModel, specs: &[Spec], groups: &[Vec<usize>]) -> Run {
     by_calls(engine.model(), specs, groups, |slices, on_token| {
-        engine.run_with(slices, on_token)
+        engine.run_picks(slices, &mut |p| {
+            if p.written {
+                on_token(p.session, p.token)
+            }
+        })
     })
 }
 
@@ -250,15 +251,19 @@ pub fn compare_by<'a>(
     Ok(checked)
 }
 
-/// [`compare`] with an engine already loaded, for a model too big to load twice: the sessions
-/// all together, then each on its own.
 pub fn compare_with(engine: &Engine, specs: &[Spec]) -> Result<Checked, Mismatch> {
-    let model = engine.model();
-    let want = by_steps(model, specs);
+    compare_card(engine, specs, &by_steps(engine.model(), specs))
+}
+
+pub(crate) fn compare_card(
+    engine: &impl RunsModel,
+    specs: &[Spec],
+    want: &Run,
+) -> Result<Checked, Mismatch> {
     let all: Vec<usize> = (0..specs.len()).collect();
     let alone: Vec<Vec<usize>> = all.iter().map(|&i| vec![i]).collect();
-    compare_runs(&want, &by_engine(engine, specs, &[all]), "together")?;
-    compare_runs(&want, &by_engine(engine, specs, &alone), "each alone")?;
+    compare_runs(want, &by_engine(engine, specs, &[all]), "together")?;
+    compare_runs(want, &by_engine(engine, specs, &alone), "each alone")?;
     let mut checked = Checked {
         sessions: specs.len(),
         turns: turns(specs),
@@ -364,9 +369,7 @@ pub struct Answered {
     pub session: Vec<usize>,
 }
 
-/// Runs `specs` and keeps every answer with the text it stands in. A conversation that was
-/// rewound is two texts: up to where it stopped, and the one that went on from the rewind.
-pub fn answered(engine: &Engine, specs: &[Spec]) -> Answered {
+pub fn answered(engine: &impl RunsModel, specs: &[Spec]) -> Answered {
     let cfg = engine.model().cfg;
     let mut out = Answered::default();
     for (i, spec) in specs.iter().enumerate() {
@@ -413,7 +416,7 @@ pub fn answered(engine: &Engine, specs: &[Spec]) -> Answered {
             let (from, rng) = (ss.n_tokens(), ss.rng());
             let mut turn = vec![];
             engine
-                .run_picks(&mut [&mut buf[..]], |p| turn.push(heard(&p)))
+                .run_picks(&mut [&mut buf[..]], &mut |p| turn.push(heard(&p)))
                 .expect("the engine runs it");
             let ss = Session::open(cfg, &mut buf).expect("a session");
             text.tokens = (0..ss.n_tokens()).map(|i| ss.token(i)).collect();
@@ -432,9 +435,7 @@ pub fn answered(engine: &Engine, specs: &[Spec]) -> Answered {
     out
 }
 
-/// What a check of each claim has to say, worked out by writing every answer again from the words
-/// before it.
-fn verdicts(engine: &Engine, texts: &[Text]) -> Vec<Vec<Option<Wrong>>> {
+fn verdicts(engine: &impl RunsModel, texts: &[Text]) -> Vec<Vec<Option<Wrong>>> {
     let cfg = engine.model().cfg;
     let claims: Vec<(&Text, &Claim)> = texts
         .iter()
@@ -472,7 +473,11 @@ fn verdicts(engine: &Engine, texts: &[Text]) -> Vec<Vec<Option<Wrong>>> {
     let mut model: Vec<Vec<Next>> = vec![vec![]; claims.len()];
     let mut slices: Vec<&mut [u8]> = bufs.iter_mut().map(|b| b.as_mut_slice()).collect();
     engine
-        .run_with(&mut slices, |s, t| model[s].push(Next::Word(t)))
+        .run_picks(&mut slices, &mut |p| {
+            if p.written {
+                model[p.session].push(Next::Word(p.token))
+            }
+        })
         .expect("the engine runs these");
     let mut found = claims
         .iter()
@@ -508,19 +513,13 @@ fn verdicts(engine: &Engine, texts: &[Text]) -> Vec<Vec<Option<Wrong>>> {
         .collect()
 }
 
-/// Every answer of `specs` read again in one pass, by `engine` and a layer at a time. As they
-/// were written, all must pass with the picks the writer reported. Then they are altered in the
-/// ways a record can be (a word, its length, why it ended, its limit, the generator, the
-/// sampling), and what the check says must be what writing the answer again says. `every`:
-/// every answer altered in every way, for a small model; otherwise the ways are shared out over
-/// the conversations.
 pub fn compare_reread(
-    engine: &Engine,
+    engine: &impl RunsModel,
     specs: &[Spec],
     every: bool,
     checked: &mut Checked,
 ) -> Result<(), Mismatch> {
-    let (model, opts) = (engine.model(), engine.options());
+    let model = engine.model();
     let written = answered(engine, specs);
     type Hear<'h> = &'h mut (dyn FnMut(usize, Pick) + Send);
     type Way<'w> = (
@@ -530,7 +529,7 @@ pub fn compare_reread(
     let ways: [Way; 2] = [
         ("read again", &|texts, hear| engine.reread(texts, hear)),
         ("read again a layer at a time", &|texts, hear| {
-            reread_by_layer(model, texts, opts, hear)
+            engine.reread_on_processor(texts, hear)
         }),
     ];
     let fail = |how: String, text: usize, turn: usize| {
@@ -587,7 +586,6 @@ pub fn compare_reread(
             );
         }
     }
-    // Many in one call: what is wrong with one says nothing of another.
     for some in altered.chunks(64) {
         let texts: Vec<Text> = some.iter().map(|(_, _, t)| t.clone()).collect();
         let want = verdicts(engine, &texts);

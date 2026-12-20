@@ -1,3 +1,4 @@
+pub mod card_check;
 mod copies;
 mod loaded;
 mod reading;

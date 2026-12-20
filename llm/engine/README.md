@@ -65,6 +65,14 @@ llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --hf qwen3
 
 `npm run llm:lane-check` runs `--check` on every converted model in llm/weights.
 
+### Checking each card on its own
+
+`--check` stops at the first card that fails. `neuron-node write` has to know which cards are good, so it calls `card_check::check_each` ([`src/card_check.rs`](src/card_check.rs)), which gives a verdict for every card. All of them are held to one run of the Step path. Each card runs the sessions together and each alone, then its answers are read again in one pass as written and altered, each way of altering shared out over the conversations.
+
+- **It differs:** the verdict names the way of running, the session, the turn and the first byte or words that don't match.
+- **It crashes:** each card has a thread of its own, so a lost card ends its own check and no other.
+- **It stops responding:** a card that gives no pick for the time limit while it holds work has failed. Its thread can't be stopped, so it is left behind until the program ends. The time the processor takes for its own part doesn't count, and a copy on the processor has no limit.
+
 ## Measured
 
 These were measured on a laptop with an Apple M4 Pro: 14 cores (10 performance and 4 efficiency), 24 GB of memory and about 273 GB/s of memory bandwidth. Each figure is a range over two runs of `--bench`. In the second run, two chain nodes from other work were also running on the same machine and used about two cores, so the low end of each range is the busier machine.

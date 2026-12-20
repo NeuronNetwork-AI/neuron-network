@@ -21,6 +21,7 @@ docker logs neuron-operator
 On an AMD card, `--device /dev/dri` replaces `--gpus all`.
 
 - The first start makes the machine's key in the `neuron-operator` volume and prints its address. That address goes on the node's list (`LANE_OPERATORS` on the `terminal` service) before the machine gets work. It asks every 30 seconds until then.
+- Every start checks each card before it asks for work ([how](../../rollup/README.md#answers-written-on-other-machines)). The log names a card that fails and what it got wrong, and the other cards still work. If none passes, the program stops, and Docker's `--restart unless-stopped` starts it and the check again: look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
 - The machine calls the node and needs no open port.
 - Another chain's node: `docker run ... neuron-operator --for <its address>`.
 - To update, build again and start a new container with the same volume. The key and the models carry over.
@@ -38,7 +39,7 @@ cargo build --release --locked -p neuron-node --features gpu
 ```
 
 - Tried on one PC with an RTX 3060, against a test chain on the same PC with the small test model (stories260K): it got the model, started it on the card and asked for work. It wrote no answers in that test.
-- With Qwen3-4B, the card stopped mid-answer on that PC ("Parent device is lost"). Windows may be resetting a card that stays busy for more than 2 seconds. That hasn't been checked.
+- With Qwen3-4B, the card stopped mid-answer on that PC ("Parent device is lost"). Windows may be resetting a card that stays busy for more than 2 seconds. That hasn't been checked. A card that stops like that during the check at the start now counts as failed and isn't offered. That hasn't been tried on Windows.
 - The MSVC setup of Rust hasn't been tried.
 
 ## Joining

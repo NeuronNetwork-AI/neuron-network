@@ -1,5 +1,5 @@
 use {
-    super::copies::Copies,
+    super::{card_check::ModelCopy, copies::Copies},
     crate::{
         config::LaneConfig,
         genesis::Genesis,
@@ -7,6 +7,7 @@ use {
     },
     anyhow::Result,
     neuron_llm_core::host::decode,
+    neuron_llm_engine::card_check::RunsModel,
     solana_pubkey::Pubkey,
     std::{
         path::Path,
@@ -54,6 +55,14 @@ impl Runner {
 
     pub fn warm(&self, model: &Pubkey) -> Result<(), RunError> {
         self.copies.of(model).map(|_| ())
+    }
+
+    pub fn keep_cards_that_pass<C: RunsModel + Send + Sync + 'static>(
+        &self,
+        models: &[Pubkey],
+        wrap: impl Fn(ModelCopy) -> C,
+    ) -> Result<Vec<Pubkey>, RunError> {
+        self.copies.keep_cards_that_pass(models, wrap)
     }
 
     pub fn decode(&self, model: &Pubkey, tokens: &[u32]) -> Option<String> {

@@ -7,10 +7,6 @@
 //! waits on the chain and nothing else, so the machine needs the chain's models and no copy of
 //! the chain.
 //!
-//! - **Starting.** A new data dir gets the chain's genesis files, each checked against the sha256
-//!   the genesis file gives, as a following node's does. The files of models added since are
-//!   fetched and checked against the hash the model's address is made from. Every model is read
-//!   and started before any work is asked for, and one that doesn't start isn't offered.
 //! - **Writing.** One call for work is open at a time. What it brings is shared out over the
 //!   cards that are free, at most `lane::MAX_BATCH` requests to a card. Words go to the node as
 //!   they are written, and each answer when it is whole.
@@ -26,7 +22,7 @@ use {
         config::LaneConfig,
         follow::{self, fetch_genesis, operator_key, ModelFiles, Source, KEY_FILE},
         genesis::Genesis,
-        lane::{Request, RequestKey, Runner, MAX_BATCH},
+        lane::{ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
         models::ModelFile,
         outside::{
             Answers, Given, Named, Received, Signed, Standing, Take, Words, WordsRecord, ANSWERS,
@@ -37,6 +33,7 @@ use {
     },
     anyhow::{anyhow, bail, Context, Result},
     log::{debug, error, info, warn},
+    neuron_llm_engine::card_check::RunsModel,
     neuron_sequencer::{added::model_address, lane::Answer},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
     serde_json::json,
@@ -237,9 +234,14 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Opens the data dir, giving a new one the chain's genesis files, gets the models the chain
-    /// has added since, and starts every model on this machine's cards.
     pub async fn open(options: &WriteOptions) -> Result<Writer> {
+        Writer::open_with(options, |card| card).await
+    }
+
+    pub async fn open_with<C: RunsModel + Send + Sync + 'static>(
+        options: &WriteOptions,
+        wrap: impl Fn(ModelCopy) -> C + Send + 'static,
+    ) -> Result<Writer> {
         let source = Source::new(&options.from, options.token.clone())?;
         let info = source.info().await?;
         let data_dir = options.data_dir.clone();
@@ -270,7 +272,6 @@ impl Writer {
                 .unwrap_or_else(|| data_dir.join(KEY_FILE)),
         )?;
 
-        // The chain's models: those of the genesis file are in the data dir by now.
         let live = source
             .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
             .await
@@ -289,8 +290,6 @@ impl Writer {
             let model =
                 Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
             if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
-                // Added since genesis: its address is made from its file's hash, so the file
-                // that hashes to it is the model, whatever the node says.
                 let sha256 = parse_hex32(sha256)?;
                 if model_address(&sha256) != model {
                     bail!(
@@ -331,6 +330,16 @@ impl Writer {
             bail!(
                 "none of the chain's {} models runs on this machine",
                 live.len()
+            );
+        }
+        let checked = runner.clone();
+        let models =
+            tokio::task::spawn_blocking(move || checked.keep_cards_that_pass(&models, wrap))
+                .await?
+                .map_err(|e| anyhow!(e))?;
+        if models.is_empty() {
+            bail!(
+                "no card of this machine passed its check, so it asks for no work. The log says what each one got wrong"
             );
         }
         info!(

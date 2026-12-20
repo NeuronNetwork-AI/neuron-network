@@ -6,7 +6,7 @@ use {
     log::warn,
     neuron_llm_core::layout::Model,
     neuron_llm_engine::{Engine, EngineError, Pick, Pool, Text, Wrong},
-    std::sync::Mutex,
+    std::{collections::BTreeMap, sync::Mutex},
 };
 
 #[derive(Clone, Copy)]
@@ -18,16 +18,43 @@ pub enum Spread {
 pub struct Loaded {
     pub model: &'static Model<'static>,
     pool: Pool<'static>,
+    places: Vec<usize>,
     reported_lost: Mutex<usize>,
 }
 
 impl Loaded {
-    pub fn new(model: &'static Model<'static>, engines: Vec<Engine<'static>>) -> Loaded {
+    pub fn new(
+        model: &'static Model<'static>,
+        engines: Vec<Engine<'static>>,
+        places: Vec<usize>,
+    ) -> Loaded {
         Loaded {
             model,
             pool: Pool::new(engines, MAX_BATCH),
+            places,
             reported_lost: Mutex::new(0),
         }
+    }
+
+    pub fn places(&self) -> &[usize] {
+        &self.places
+    }
+
+    pub fn engine(&self, index: usize) -> &Engine<'static> {
+        &self.pool.engines()[index]
+    }
+
+    pub fn working(&self) -> usize {
+        self.pool.working()
+    }
+
+    pub fn retire(&self, failed: &BTreeMap<usize, String>) {
+        for (engine, place) in self.places.iter().enumerate() {
+            if let Some(why) = failed.get(place) {
+                self.pool.retire(engine, why);
+            }
+        }
+        *lock(&self.reported_lost) = self.pool.lost().len();
     }
 
     pub fn ran(&self) -> Vec<u64> {

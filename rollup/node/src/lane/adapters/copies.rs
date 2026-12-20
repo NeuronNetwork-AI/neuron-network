@@ -15,7 +15,7 @@ use {
     },
     solana_pubkey::Pubkey,
     std::{
-        collections::HashMap,
+        collections::{BTreeSet, HashMap},
         path::{Path, PathBuf},
         str::FromStr,
         sync::{Arc, Mutex},
@@ -31,6 +31,7 @@ pub struct Copies {
     data_dir: PathBuf,
     options: Options,
     places: Vec<Place>,
+    dropped: Mutex<BTreeSet<usize>>,
     loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
     models: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
     not_models: Mutex<HashMap<Pubkey, (FileVersion, RunError)>>,
@@ -50,6 +51,7 @@ impl Copies {
                 max_rows: config.max_rows,
             },
             places,
+            dropped: Mutex::default(),
             loaded: Mutex::default(),
             models: Mutex::default(),
             not_models: Mutex::default(),
@@ -57,7 +59,15 @@ impl Copies {
     }
 
     pub fn count(&self) -> usize {
-        self.places.len()
+        self.places.len() - lock(&self.dropped).len()
+    }
+
+    pub fn place(&self, index: usize) -> &Place {
+        &self.places[index]
+    }
+
+    pub fn keep_only(&self, keep: impl Fn(usize) -> bool) {
+        *lock(&self.dropped) = (0..self.places.len()).filter(|&i| !keep(i)).collect();
     }
 
     pub fn started(&self, model: &Pubkey) -> Option<Arc<Loaded>> {
@@ -129,8 +139,16 @@ impl Copies {
             started.elapsed(),
             devices.collect::<Vec<_>>().join(", ")
         );
-        Ok(Loaded::new(model, engines))
+        let places = places_that_started(&self.places, &failed);
+        Ok(Loaded::new(model, engines, places))
     }
+}
+
+fn places_that_started(places: &[Place], failed: &[(Place, String)]) -> Vec<usize> {
+    let mut failed = failed.iter().map(|(place, _)| place).peekable();
+    (0..places.len())
+        .filter(|&i| failed.next_if(|&place| *place == places[i]).is_none())
+        .collect()
 }
 
 fn places(config: &LaneConfig) -> Result<Vec<Place>> {

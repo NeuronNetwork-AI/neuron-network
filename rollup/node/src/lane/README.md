@@ -21,6 +21,7 @@ lane.after_block(landed, |key| conversation_at(key));
 - A copy of a model runs on a place: a card, several cards that split one copy, or the processor.
 - A model is read from disk by the first request that needs it and kept for the node's life. Only requests for the same model wait for that.
 - A card that isn't there stops the node at the start. A card without room for a model is left out for that model only. A card that fails in a run hands its batch to another and isn't used again until a restart.
+- A card that fails its check with one model is dropped for all of them, because a card that adds wrong can't be trusted with any. `copies()` no longer counts it. Only `neuron-node write` asks for this check. How a card is judged is in [llm/engine](../../../../llm/engine/README.md#checking-each-card-on-its-own).
 - One text the engine can't read stops a whole reading pass, so it is taken out and the rest are read again.
 - A kept session always reads at least the last word again, because the classifier has to run on it. A turn that stopped at its limit picked its last word without running it through the layers, so that word isn't in the kept session yet.
 - An answer waiting to be read comes before any request waiting to be written, because it is nearer to a block.

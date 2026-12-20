@@ -10,6 +10,7 @@
 //! An answer that is already written can be checked in one pass, on far less than it took to
 //! write it (see `reread`).
 
+pub mod card_check;
 pub mod check;
 mod engine;
 #[cfg(feature = "gpu")]

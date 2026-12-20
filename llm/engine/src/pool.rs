@@ -129,10 +129,17 @@ struct Lease<'p, 'a> {
 
 impl Lease<'_, '_> {
     fn lose(&self, why: &str) {
-        lock(&self.pool.states)[self.i] = State::Lost(why.to_string());
-        // Whoever waits for a card has to look again: this may have been the last one.
-        self.pool.freed.notify_all();
+        self.pool.retire(self.i, why);
     }
+}
+
+pub(crate) fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+    let said = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("it stopped");
+    said.lines().next().unwrap_or_default().to_string()
 }
 
 impl Drop for Lease<'_, '_> {
@@ -300,10 +307,11 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Does a piece of work over `sessions` sessions on the first card that is free: `run(engine,
-    /// work, heard)`, which passes every pick through `heard`. If the card fails, `put_back(work)`
-    /// leaves the work as it was before, and another card does it. Returns the card's index with
-    /// what `run` gave.
+    pub fn retire(&self, engine: usize, why: &str) {
+        lock(&self.states)[engine] = State::Lost(why.to_string());
+        self.freed.notify_all();
+    }
+
     fn on_a_card<W, T>(
         &self,
         sessions: usize,
@@ -327,19 +335,13 @@ impl<'a> Pool<'a> {
                     }
                     return r.map(|done| (lease.i, done));
                 }
-                // A processor engine that panics is a bug, and would panic again.
-                Err(e) if engine.device().is_none() => resume_unwind(e),
-                Err(e) => {
-                    let why = e
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_else(|| "it stopped".into());
+                Err(panic) if engine.device().is_none() => resume_unwind(panic),
+                Err(panic) => {
                     lease.lose(&format!(
                         "card {} ({}): {}",
                         lease.i,
                         engine.device().unwrap_or("?"),
-                        why.lines().next().unwrap_or("")
+                        panic_text(&*panic)
                     ));
                     put_back(work);
                 }

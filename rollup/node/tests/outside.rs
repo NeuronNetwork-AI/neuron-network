@@ -7,13 +7,23 @@ mod common;
 
 use {
     common::*,
-    neuron_llm_core::{host::generate_int, layout::Sampling as CoreSampling, matmul::Reference},
-    neuron_llm_engine::Wrong,
+    neuron_llm_core::{
+        host::generate_int,
+        layout::{Model, Sampling as CoreSampling},
+        matmul::Reference,
+    },
+    neuron_llm_engine::{
+        card_check::{OnClaimPick, OnPick, RunsModel},
+        EngineError, Options, Pick, Reread, Stats, Text, Wrong,
+    },
     neuron_node::{
         config::{GenesisLane, LaneConfig, OutsideConfig},
         follow::Source,
         genesis::Genesis,
-        lane::{Call, Differs, LaneEvent, Operators, QueueEntry, Request, RunError, Runner, Taken},
+        lane::{
+            Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request, RunError, Runner,
+            Taken,
+        },
         outside::{
             Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
             STANDING_FILE, TAKE,
@@ -197,13 +207,12 @@ impl Net {
         )
     }
 
-    /// `neuron-node write` for this node with `key`, on `cards`.
-    async fn writer(&self, name: &str, key: &Keypair, cards: &str) -> Writer {
+    fn write_options(&self, name: &str, key: &Keypair, cards: &str) -> WriteOptions {
         let data_dir = self.dir.join(name);
         std::fs::create_dir_all(&data_dir).unwrap();
         let key_file = self.dir.join(format!("{name}-key.json"));
         solana_keypair::write_keypair_file(key, &key_file).unwrap();
-        let options = WriteOptions {
+        WriteOptions {
             from: self.url.clone(),
             token: None,
             data_dir,
@@ -213,7 +222,11 @@ impl Net {
                 cards: Some(cards.into()),
                 ..Default::default()
             },
-        };
+        }
+    }
+
+    async fn writer(&self, name: &str, key: &Keypair, cards: &str) -> Writer {
+        let options = self.write_options(name, key, cards);
         let writer = Writer::open(&options).await.unwrap();
         assert_eq!(
             (writer.key(), writer.models()),
@@ -282,6 +295,98 @@ impl Honest {
         };
         self.0.run(&[request], |_, _| {}).remove(0).unwrap().answer
     }
+}
+
+struct FaultyAt {
+    places: &'static [usize],
+    copy: ModelCopy,
+}
+
+impl RunsModel for FaultyAt {
+    fn model(&self) -> &Model<'_> {
+        self.copy.model()
+    }
+
+    fn options(&self) -> Options {
+        self.copy.options()
+    }
+
+    fn can_freeze(&self) -> bool {
+        self.copy.can_freeze()
+    }
+
+    fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: OnPick) -> Result<Stats, EngineError> {
+        let faulty = self.places.contains(&self.copy.place());
+        self.copy.run_picks(sessions, &mut |p| {
+            let token = p.token ^ faulty as u32;
+            on_pick(Pick { token, ..p })
+        })
+    }
+
+    fn reread(&self, texts: &[Text], on_pick: OnClaimPick) -> Result<Reread, EngineError> {
+        self.copy.reread(texts, on_pick)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_fails_its_check_gets_no_requests_and_the_others_write_them_all() {
+    let Some(mut net) = Net::open("cards-one-faulty", Some(outside(&[&keypair(40)]))).await else {
+        return;
+    };
+    let data = net.dir.join("data");
+    let genesis = Genesis::load(&data).unwrap().unwrap();
+    let config = LaneConfig {
+        cards: Some("processor,processor,processor".into()),
+        ..Default::default()
+    };
+    let runner = Runner::new(&genesis, &data, config).unwrap();
+    assert_eq!(runner.copies(), 3);
+
+    let offered =
+        runner.keep_cards_that_pass(&[lane_model()], |copy| FaultyAt { places: &[0], copy });
+
+    assert_eq!((offered, runner.copies()), (Ok(vec![lane_model()]), 2));
+    let conversations = net.ask(0..6);
+    let requests: Vec<Request> = conversations
+        .iter()
+        .map(|&conversation| Request {
+            conversation,
+            state: Conversation::of(&net.node.chain().rollup.get_account(&conversation).unwrap())
+                .unwrap(),
+        })
+        .collect();
+    let honest = Honest::new(&net);
+    for (request, written) in requests.iter().zip(runner.run(&requests, |_, _| {})) {
+        assert_eq!(
+            written.unwrap().answer,
+            honest.answer(request.conversation, &request.state)
+        );
+    }
+    let ran = runner.ran(&lane_model()).unwrap();
+    assert_eq!((ran[0], ran[1] + ran[2]), (0, 6), "{ran:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_whose_cards_all_fail_stops_and_asks_for_no_work() {
+    let key = keypair(40);
+    let Some(mut net) = Net::open("cards-all-faulty", Some(outside(&[&key]))).await else {
+        return;
+    };
+    net.ask(0..2);
+    let options = net.write_options("writer", &key, "processor,processor");
+
+    let opened = Writer::open_with(&options, |copy| FaultyAt {
+        places: &[0, 1],
+        copy,
+    })
+    .await;
+
+    let said = opened.err().expect("no card passed").to_string();
+    assert!(
+        said.contains("no card of this machine passed its check, so it asks for no work"),
+        "{said}"
+    );
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
 }
 
 /// A call for work that doesn't wait.
