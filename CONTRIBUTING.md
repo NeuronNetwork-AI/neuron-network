@@ -4,15 +4,36 @@ Thanks for helping with Neuron Network.
 
 - **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
-- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo, make your change on a branch, run the checks below and open a pull request.
+- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo, branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you don't need a fork: follow the steps below.
 
 The rest of this page is how we work in the repo, and it applies to pull requests too.
 
-## One branch per change
+## How a change gets in
 
-- Start a branch from `main` and name it for the change (`reader-picks`, `story-so-far`).
-- Merge it fast-forward once its checks pass. `main` stays one straight line.
-- Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the merge.
+Every change goes to `staging` first. Never push straight to `main`.
+
+1. Start a branch from the latest `staging` and name it for the change (`reader-picks`, `story-so-far`). One branch per change.
+
+   ```bash
+   git fetch origin
+   git checkout -b <branch> origin/staging
+   ```
+
+2. Make the change, and run the checks under "Before pushing".
+3. Merge it fast-forward and push `staging`. If the merge is refused, `staging` has moved: rebase your branch on `origin/staging`, run the checks again and retry.
+
+   ```bash
+   git fetch origin
+   git checkout staging
+   git merge --ff-only origin/staging
+   git merge --ff-only <branch>
+   git push origin staging
+   ```
+
+4. Look at it on the staging site. Pushing `staging` deploys its services by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)).
+5. `main` gets the change once it works on staging.
+
+Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 
 ## Commit messages
 
@@ -26,14 +47,15 @@ Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
 
 Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
-## Before merging
+## Before pushing
 
-GitHub is set to run these on every push to `main`, but it doesn't start them yet (see "Not yet" in the README). Until it does, run them yourself. They take a few seconds:
+Run these yourself before every push to `staging`. GitHub is set to run them on pull requests and on pushes to `main` only, and it doesn't start them yet (see "Not yet" in the README). They take a few seconds, after one `npm ci` with Node 22 (with Node 24, `npm ci` refuses the lock file). The type check also needs `mkdir -p target/types && cp sdk/idl/*.ts target/types/` once, if you haven't run `anchor build`:
 
 ```bash
 npm run typecheck
 npm run terminal:test
 npm run llm:replay:test
+npm run checkup:test
 node llm/pq.test.cjs
 npm run readme:check
 npm run fmt:check
