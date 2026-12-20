@@ -144,7 +144,9 @@ impl Queue {
         let entry = self.waiting.get(&turn(heard.request))?;
         let (state, _) = entry.held_by(key)?;
         let places = heard.from..room(state) as u32;
-        let words = places.zip(heard.tokens);
+        let vocab = state.vocab;
+        let known = heard.tokens.iter().take_while(|&&token| token < vocab);
+        let words = places.zip(known);
         let told = words.filter_map(|(index, &token)| self.tell(heard.request, index, token));
         Some(told.collect())
     }

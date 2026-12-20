@@ -648,6 +648,15 @@ fn an_answer_that_cannot_be_one_counts_as_wrong_and_the_last_chance_takes_all_ba
 }
 
 #[test]
+fn subscribers_never_get_a_word_the_model_does_not_have_or_what_follows_it() {
+    let mut desk = Desk::new();
+    desk.ask(1, 1);
+    desk.take(&operator(1), 1, None);
+    assert!(desk.hear(&operator(1), 0, &[VOCAB - 1, VOCAB, 5]));
+    assert_eq!(desk.words(), [(0, VOCAB - 1)]);
+}
+
+#[test]
 fn subscribers_get_each_word_once_and_a_changed_word_replaces_what_followed() {
     let mut desk = Desk::new();
     desk.ask(1, 1);
