@@ -31,7 +31,7 @@ Every change goes to `staging` first. Never push straight to `main`. From a fork
    ```
 
 4. Look at it on the staging site. Pushing `staging` deploys the site, the terminal and the wallet check-up there by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)). If you don't have the address, ask in the issue.
-5. `main` gets the change once it works on staging, merged fast-forward, so `main` stays one straight line.
+5. `main` gets the change once it works on staging, merged fast-forward with no new merge commit. That brings in everything on `staging`, so all of it has to work first.
 
 Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 
@@ -45,7 +45,7 @@ Explorer: decode post-quantum key instructions and show who signed with which ke
 Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
 ```
 
-Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
+Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
 ## Before pushing
 
@@ -68,16 +68,22 @@ npm run readme:check
 npm run fmt:check
 ```
 
-Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't.
+Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-The longer suites aren't run on GitHub yet. Run the ones your change touches:
+The longer suites aren't run on GitHub yet. They need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+
+- They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run rollup:build-programs` and `npm run llm:build-programs`. An old build fails tests the code would pass.
+- Fetch the small models once with `npm run llm:fetch`. Without them, the tests that need a model pass without testing anything.
+
+Then run the suites your change touches:
 
 | You changed | Run |
 |---|---|
-| `rollup/` or `llm/core/` | `npm run rollup:test` and `npm run llm:test` |
+| `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
 | `programs/`, `sdk/` or `plugins/` | `cargo test` and `anchor test` |
 | `llm/pq.cjs` or the keys code in `rollup/sequencer` | `node llm/pq.chain.test.cjs` |
 | The bridge | `npm run rollup:bridge-e2e` |
+| Settlement on Solana | `npm run rollup:settlement-e2e` |
 
 A new file that `llm/terminal.cjs` needs must also be added to the `COPY llm/...` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile), or the live service starts without it.
 
