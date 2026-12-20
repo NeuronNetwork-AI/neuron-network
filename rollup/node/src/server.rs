@@ -15,7 +15,7 @@
 
 use {
     crate::{
-        lane::LaneEvent,
+        lane::{ended_name, LaneEvent},
         node::{BlockEvent, Node},
         rpc::{
             self, error_json, RpcError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST,
@@ -599,11 +599,7 @@ fn lane_notifications(
             ended,
             ..
         } => {
-            let ended = match ended {
-                1 => "turn",
-                2 => "full",
-                _ => "limit",
-            };
+            let ended = ended_name(*ended).unwrap_or("limit");
             json!({"kind": "answer", "requestSlot": request_slot, "slot": slot, "tokens": tokens, "ended": ended, "onChain": true})
         }
         LaneEvent::Expired {
