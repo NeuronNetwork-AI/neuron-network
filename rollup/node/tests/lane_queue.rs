@@ -2,7 +2,10 @@ use {
     neuron_node::{
         config::{LaneConfig, OutsideConfig},
         genesis::Genesis,
-        lane::{Call, Heard, Job, Landed, Lane, LaneEvent, RequestKey, Runner, Taken, MAX_HELD},
+        lane::{
+            Call, Heard, Job, Landed, Lane, LaneEvent, Operators, RequestKey, Runner, Taken,
+            MAX_HELD,
+        },
         outside::{Outside, Standing},
     },
     neuron_sequencer::{
@@ -12,11 +15,12 @@ use {
     serde_json::json,
     solana_pubkey::Pubkey,
     std::{
+        path::{Path, PathBuf},
         sync::{
             atomic::{AtomicUsize, Ordering},
-            Arc,
+            Arc, OnceLock, Weak,
         },
-        time::Duration,
+        time::{Duration, Instant},
     },
     tokio::sync::broadcast::Receiver,
 };
@@ -85,23 +89,66 @@ struct Desk {
     events: Receiver<Arc<LaneEvent>>,
 }
 
+fn new_dir() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/tmp/node-tests")
+        .join(format!(
+            "lane-queue-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn lane_with(dir: &Path, operators: Arc<dyn Operators>) -> Arc<Lane> {
+    let genesis: Genesis = serde_json::from_value(json!({
+        "version": 1, "genesis_time": 0, "accounts": [], "programs": [], "faucet": null,
+        "genesis_blockhash": "", "genesis_state_root": "",
+    }))
+    .unwrap();
+    let runner = Runner::new(&genesis, dir, LaneConfig::default()).unwrap();
+    let rules = Rules {
+        expiry_slots: EXPIRY_SLOTS,
+        max_positions: 100,
+        authority: None,
+    };
+    Lane::new(Arc::new(runner), rules, Some(operators))
+}
+
+struct Change<'c> {
+    work: LaneWork,
+    refused: &'c [Refused],
+    now: &'c [(Pubkey, Option<Conversation>)],
+}
+
+fn land(lane: &Lane, change: Change) {
+    let block = Block {
+        slot: 50,
+        unix_timestamp: 0,
+        parent_blockhash: Default::default(),
+        blockhash: Default::default(),
+        state_root: [0; 32],
+        transactions_root: [0; 32],
+        transactions: vec![],
+        lane: change.work,
+        lane_root: [0; 32],
+    };
+    let landed = Landed {
+        block: &block,
+        refused: change.refused,
+        written: change.now.iter().map(|(key, _)| *key).collect(),
+    };
+    lane.after_block(landed, |key| {
+        let mut now = change.now.iter();
+        now.find(|(k, _)| k == key).and_then(|(_, c)| c.clone())
+    });
+}
+
 impl Desk {
     fn new() -> Desk {
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../target/tmp/node-tests")
-            .join(format!(
-                "lane-queue-{}-{}",
-                std::process::id(),
-                N.fetch_add(1, Ordering::Relaxed)
-            ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let genesis: Genesis = serde_json::from_value(json!({
-            "version": 1, "genesis_time": 0, "accounts": [], "programs": [], "faucet": null,
-            "genesis_blockhash": "", "genesis_state_root": "",
-        }))
-        .unwrap();
-        let runner = Runner::new(&genesis, &dir, LaneConfig::default()).unwrap();
+        let dir = new_dir();
         let outside = OutsideConfig {
             keys: vec![],
             chances: CHANCES,
@@ -109,13 +156,8 @@ impl Desk {
             job_ms: JOB_MS,
             word_ms: 0,
         };
-        let rules = Rules {
-            expiry_slots: EXPIRY_SLOTS,
-            max_positions: 100,
-            authority: None,
-        };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
-        let lane = Lane::new(Arc::new(runner), rules, Some(outside.clone()));
+        let lane = lane_with(&dir, outside.clone());
         let events = lane.subscribe();
         Desk {
             lane,
@@ -124,32 +166,18 @@ impl Desk {
         }
     }
 
-    fn block(&self, lane: LaneWork, refused: &[Refused], now: &[(Pubkey, Option<Conversation>)]) {
-        let block = Block {
-            slot: 50,
-            unix_timestamp: 0,
-            parent_blockhash: Default::default(),
-            blockhash: Default::default(),
-            state_root: [0; 32],
-            transactions_root: [0; 32],
-            transactions: vec![],
-            lane,
-            lane_root: [0; 32],
-        };
-        let landed = Landed {
-            block: &block,
-            refused,
-            written: now.iter().map(|(key, _)| *key).collect(),
-        };
-        self.lane.after_block(landed, |key| {
-            now.iter()
-                .find(|(k, _)| k == key)
-                .and_then(|(_, c)| c.clone())
-        });
+    fn block(&self, work: LaneWork, refused: &[Refused]) {
+        let now = &[];
+        land(&self.lane, Change { work, refused, now });
     }
 
     fn set(&self, conversation: Pubkey, now: Option<Conversation>) {
-        self.block(LaneWork::default(), &[], &[(conversation, now)]);
+        let change = Change {
+            work: LaneWork::default(),
+            refused: &[],
+            now: &[(conversation, now)],
+        };
+        land(&self.lane, change);
     }
 
     fn ask(&self, n: u8, request_slot: u64) -> RequestKey {
@@ -209,6 +237,64 @@ impl Desk {
     }
 }
 
+#[derive(Default)]
+struct AsksWhileSaving {
+    lane: OnceLock<Weak<Lane>>,
+    asked: OnceLock<()>,
+}
+
+impl Operators for AsksWhileSaving {
+    fn writes_here(&self) -> bool {
+        true
+    }
+    fn is_out(&self, _: &Pubkey) -> bool {
+        false
+    }
+    fn time_for(&self, _: &Conversation) -> Duration {
+        Duration::ZERO
+    }
+    fn count_right(&self, _: &Pubkey) {}
+    fn count_late(&self, _: &Pubkey) {}
+    fn count_wrong(&self, _: &Pubkey) {}
+    fn save(&self) {
+        let lane = self.lane.get().and_then(Weak::upgrade);
+        if let (Some(lane), Ok(())) = (lane, self.asked.set(())) {
+            let change = Change {
+                work: LaneWork::default(),
+                refused: &[],
+                now: &[(conversation(1), Some(waiting(1)))],
+            };
+            land(&lane, change);
+        }
+    }
+}
+
+#[test]
+fn a_request_that_arrives_while_the_standing_is_saved_is_not_left_waiting() {
+    let operators = Arc::new(AsksWhileSaving::default());
+    let lane = lane_with(&new_dir(), operators.clone());
+    operators.lane.set(Arc::downgrade(&lane)).unwrap();
+    let threads = lane.spawn();
+    let no_model_to_run_it = "failed";
+    let started = Instant::now();
+    while !lane
+        .entries()
+        .iter()
+        .any(|e| e.status == no_model_to_run_it)
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            lane.entries()
+        );
+        std::thread::yield_now();
+    }
+    lane.stop();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+}
+
 #[test]
 fn requests_wait_in_the_order_their_asks_landed() {
     let desk = Desk::new();
@@ -263,7 +349,7 @@ fn a_request_a_block_refused_leaves_the_queue() {
         },
         reason: String::new(),
     };
-    desk.block(LaneWork::default(), &[refused], &[]);
+    desk.block(LaneWork::default(), &[refused]);
     assert_eq!(desk.lane.entries().len(), 1);
     assert_eq!(desk.lane.entries()[0].conversation, requests[1].0);
 }
@@ -297,7 +383,7 @@ fn subscribers_hear_what_a_block_answered_and_expired() {
         }],
         ..LaneWork::default()
     };
-    desk.block(work, &[], &[]);
+    desk.block(work, &[]);
     assert_eq!(
         *desk.events.try_recv().unwrap(),
         LaneEvent::Answered {

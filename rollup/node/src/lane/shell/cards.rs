@@ -59,22 +59,22 @@ impl Lane {
 
     fn next_work(&self) -> Option<Work> {
         let mut state = self.state();
-        loop {
-            if state.is_stopped {
-                return None;
-            }
+        let mut is_saved = false;
+        while !state.is_stopped {
             self.reclaim(&mut state, Instant::now());
             if let Some(work) = self.pick_work(&mut state) {
                 return Some(work);
             }
-            drop(state);
-            self.save_standing();
-            state = self.state();
-            if state.is_stopped {
-                return None;
+            if is_saved {
+                state = self.wait_for_work(state);
+            } else {
+                drop(state);
+                self.save_standing();
+                state = self.state();
             }
-            state = self.wait_for_work(state);
+            is_saved = !is_saved;
         }
+        None
     }
 
     fn pick_work(&self, state: &mut State) -> Option<Work> {

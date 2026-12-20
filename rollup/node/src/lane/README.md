@@ -29,7 +29,7 @@ lane.after_block(landed, |key| conversation_at(key));
 - **Never let the card change an answer.** The engine's sums are exact, so every place writes the same bytes. A conversation carried on from a kept session gives the same answer as a new one.
 - **Never believe an operator's machine.** Its answer reaches a block only after one of this node's own cards has read it again and found it the model's, to the byte.
 - **Never give a request to the same key twice** once that key was late or wrong with it. A request given back, or lost on the way, doesn't count against the key.
-- **Never call the operators' book while holding its file.** `Operators::save` writes to disk, so it is called with the queue free.
+- **Never save the operators' book with the queue held.** `Operators::save` writes to disk. A thread that has saved looks at the queue again before it waits, because a request may have come in meanwhile.
 - **Never change the fingerprint.** It is recorded in blocks, and every checker computes it too.
 
 ## The work fingerprint

@@ -206,13 +206,13 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | Solana programs, unit tests | `programs/` | 56 | `cargo test` | No |
 | The rollup's sequencer | `rollup/sequencer/` | 141 (7 only run when asked for) | `npm run rollup:test` | No |
-| The rollup's node | `rollup/node/` | 179 (1 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's node | `rollup/node/` | 180 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 23 | `npm run llm:test` | No |
 | The terminal's driver | `llm/*.test.cjs` | 161 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **775** | | |
+| **All** | | **776** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
