@@ -6,6 +6,7 @@ use {
             check_answers, Call, Heard, Job, Landed, Lane, LaneEvent, Operators, Request,
             RequestKey, RunError, Runner, Taken, MAX_HELD,
         },
+        models,
         outside::{Outside, Standing},
     },
     neuron_sequencer::{
@@ -15,6 +16,8 @@ use {
     serde_json::json,
     solana_pubkey::Pubkey,
     std::{
+        fs::Permissions,
+        os::unix::fs::PermissionsExt,
         path::{Path, PathBuf},
         sync::{
             atomic::{AtomicUsize, Ordering},
@@ -312,6 +315,24 @@ fn each_answer_gets_its_own_reason_for_not_being_read() {
     let [Err(RunError::ModelFile { .. }), Err(RunError::OtherRequest)] = &readings[..] else {
         panic!("{readings:?}");
     };
+}
+
+#[test]
+fn a_file_that_is_not_a_model_is_read_once_until_it_changes() {
+    let dir = new_dir();
+    let runner = runner_without_models(&dir);
+    let file = models::path(&dir, &model());
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"not a model").unwrap();
+    let not_a_model = runner.warm(&model());
+    assert!(matches!(not_a_model, Err(RunError::NotAModel { .. })));
+    std::fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(runner.warm(&model()), not_a_model);
+    std::fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
+    std::fs::write(&file, b"another file").unwrap();
+    std::fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
+    let cannot_open = runner.warm(&model());
+    assert!(matches!(cannot_open, Err(RunError::ModelFile { .. })));
 }
 
 #[test]

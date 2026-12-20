@@ -19,11 +19,12 @@ use {
         path::{Path, PathBuf},
         str::FromStr,
         sync::{Arc, Mutex},
-        time::Instant,
+        time::{Instant, SystemTime},
     },
 };
 
 type LoadOnce = Arc<Mutex<Option<Arc<Loaded>>>>;
+type FileVersion = (u64, SystemTime);
 
 pub struct Copies {
     genesis_files: HashMap<Pubkey, PathBuf>,
@@ -32,6 +33,7 @@ pub struct Copies {
     places: Vec<Place>,
     loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
     models: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
+    not_models: Mutex<HashMap<Pubkey, (FileVersion, RunError)>>,
 }
 
 impl Copies {
@@ -50,6 +52,7 @@ impl Copies {
             places,
             loaded: Mutex::default(),
             models: Mutex::default(),
+            not_models: Mutex::default(),
         })
     }
 
@@ -82,8 +85,19 @@ impl Copies {
         if let Some(model) = self.model_in_memory(address) {
             return Ok(model);
         }
+        let file = self.file(address);
+        let version = version_of(&file);
+        if let Some((refused, why)) = lock(&self.not_models).get(address) {
+            if version.as_ref() == Some(refused) {
+                return Err(why.clone());
+            }
+        }
         let started = Instant::now();
-        let model = read_for_good(address, &self.file(address))?;
+        let read = read_for_good(address, &file);
+        if let (Some(version), Err(why @ RunError::NotAModel { .. })) = (version, &read) {
+            lock(&self.not_models).insert(*address, (version, why.clone()));
+        }
+        let model = read?;
         info!("lane: read model {address} in {:.1?}", started.elapsed());
         lock(&self.models).insert(*address, model);
         Ok(model)
@@ -132,6 +146,11 @@ fn places(config: &LaneConfig) -> Result<Vec<Place>> {
     }
     let cards = pool::places_here("all").map_err(|e| anyhow::anyhow!("[lane] gpu = true: {e}"))?;
     Ok(cards.into_iter().take(1).collect())
+}
+
+fn version_of(file: &Path) -> Option<FileVersion> {
+    let found = std::fs::metadata(file).ok()?;
+    Some((found.len(), found.modified().ok()?))
 }
 
 fn read_for_good(address: &Pubkey, file: &Path) -> Result<&'static Model<'static>, RunError> {
