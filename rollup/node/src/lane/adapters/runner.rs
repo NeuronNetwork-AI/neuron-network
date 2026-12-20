@@ -1,5 +1,8 @@
 use {
-    super::{card_check::ModelCopy, copies::Copies},
+    super::{
+        card_check::{ModelCopy, Offered},
+        copies::Copies,
+    },
     crate::{
         config::LaneConfig,
         genesis::Genesis,
@@ -61,7 +64,7 @@ impl Runner {
         &self,
         models: &[Pubkey],
         wrap: impl Fn(ModelCopy) -> C,
-    ) -> Result<Vec<Pubkey>, RunError> {
+    ) -> Result<Offered, RunError> {
         self.copies.keep_cards_that_pass(models, wrap)
     }
 

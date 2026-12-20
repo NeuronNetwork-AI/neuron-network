@@ -43,7 +43,10 @@ use {
     std::{
         collections::HashMap,
         path::PathBuf,
-        sync::Arc,
+        sync::{
+            atomic::{AtomicUsize, Ordering::SeqCst},
+            Arc,
+        },
         time::{Duration, Instant},
     },
     tokio::sync::watch,
@@ -297,12 +300,12 @@ impl Honest {
     }
 }
 
-struct FaultyAt {
-    places: &'static [usize],
+struct MaybeFaulty {
+    faulty: bool,
     copy: ModelCopy,
 }
 
-impl RunsModel for FaultyAt {
+impl RunsModel for MaybeFaulty {
     fn model(&self) -> &Model<'_> {
         self.copy.model()
     }
@@ -316,9 +319,8 @@ impl RunsModel for FaultyAt {
     }
 
     fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: OnPick) -> Result<Stats, EngineError> {
-        let faulty = self.places.contains(&self.copy.place());
         self.copy.run_picks(sessions, &mut |p| {
-            let token = p.token ^ faulty as u32;
+            let token = p.token ^ self.faulty as u32;
             on_pick(Pick { token, ..p })
         })
     }
@@ -329,12 +331,16 @@ impl RunsModel for FaultyAt {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_that_fails_its_check_gets_no_requests_and_the_others_write_them_all() {
+async fn a_card_that_fails_with_one_model_gets_no_requests_for_any_and_the_others_write_them_all() {
     let Some(mut net) = Net::open("cards-one-faulty", Some(outside(&[&keypair(40)]))).await else {
         return;
     };
     let data = net.dir.join("data");
-    let genesis = Genesis::load(&data).unwrap().unwrap();
+    let mut genesis = Genesis::load(&data).unwrap().unwrap();
+    let (good, other) = (lane_model(), keypair(21).pubkey());
+    let mut same_file = genesis.models[0].clone();
+    same_file.address = other.to_string();
+    genesis.models.push(same_file);
     let config = LaneConfig {
         cards: Some("processor,processor,processor".into()),
         ..Default::default()
@@ -342,28 +348,49 @@ async fn a_card_that_fails_its_check_gets_no_requests_and_the_others_write_them_
     let runner = Runner::new(&genesis, &data, config).unwrap();
     assert_eq!(runner.copies(), 3);
 
-    let offered =
-        runner.keep_cards_that_pass(&[lane_model()], |copy| FaultyAt { places: &[0], copy });
-
-    assert_eq!((offered, runner.copies()), (Ok(vec![lane_model()]), 2));
-    let conversations = net.ask(0..6);
-    let requests: Vec<Request> = conversations
-        .iter()
-        .map(|&conversation| Request {
-            conversation,
-            state: Conversation::of(&net.node.chain().rollup.get_account(&conversation).unwrap())
-                .unwrap(),
+    let checked = AtomicUsize::new(0);
+    let offered = runner
+        .keep_cards_that_pass(&[good, other], |copy| MaybeFaulty {
+            faulty: checked.fetch_add(1, SeqCst) >= 3 && copy.place() == 0,
+            copy,
         })
-        .collect();
+        .unwrap();
+
+    assert_eq!((offered.models, runner.copies()), (vec![good, other], 2));
+    let why = format!(
+        "the processor failed its check with model {other}: its work isn't the model's: together: tokens"
+    );
+    assert!(
+        offered.failed.len() == 1 && offered.failed[0].starts_with(&why),
+        "{:?}",
+        offered.failed
+    );
+    let conversations = net.ask(0..6);
     let honest = Honest::new(&net);
-    for (request, written) in requests.iter().zip(runner.run(&requests, |_, _| {})) {
-        assert_eq!(
-            written.unwrap().answer,
-            honest.answer(request.conversation, &request.state)
-        );
+    for model in [good, other] {
+        let requests: Vec<Request> = conversations
+            .iter()
+            .map(|&conversation| {
+                let account = net.node.chain().rollup.get_account(&conversation).unwrap();
+                let mut state = Conversation::of(&account).unwrap();
+                state.model = model;
+                Request {
+                    conversation,
+                    state,
+                }
+            })
+            .collect();
+        for (request, written) in requests.iter().zip(runner.run(&requests, |_, _| {})) {
+            let mut asked = request.state.clone();
+            asked.model = good;
+            assert_eq!(
+                written.unwrap().answer,
+                honest.answer(request.conversation, &asked)
+            );
+        }
+        let ran = runner.ran(&model).unwrap();
+        assert_eq!((ran[0], ran[1] + ran[2]), (0, 6), "{ran:?}");
     }
-    let ran = runner.ran(&lane_model()).unwrap();
-    assert_eq!((ran[0], ran[1] + ran[2]), (0, 6), "{ran:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -375,15 +402,13 @@ async fn a_machine_whose_cards_all_fail_stops_and_asks_for_no_work() {
     net.ask(0..2);
     let options = net.write_options("writer", &key, "processor,processor");
 
-    let opened = Writer::open_with(&options, |copy| FaultyAt {
-        places: &[0, 1],
-        copy,
-    })
-    .await;
+    let opened = Writer::open_with(&options, |copy| MaybeFaulty { faulty: true, copy }).await;
 
     let said = opened.err().expect("no card passed").to_string();
     assert!(
-        said.contains("no card of this machine passed its check, so it asks for no work"),
+        said.starts_with(
+            "no card of this machine passed its check, so it asks for no work: the processor failed"
+        ),
         "{said}"
     );
     assert!(net.queue().iter().all(|(_, status)| status == "queued"));

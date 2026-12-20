@@ -4,7 +4,7 @@ use {
     log::{error, info},
     neuron_llm_core::layout::Model,
     neuron_llm_engine::{
-        card_check::{check_each, CardFault, OnClaimPick, OnPick, RunsModel},
+        card_check::{check_each, CardFault, OnClaimPick, OnPick, RunsModel, Silence},
         check::specs,
         Engine, EngineError, Options, Reread, Stats, Text,
     },
@@ -55,6 +55,12 @@ impl RunsModel for ModelCopy {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Offered {
+    pub models: Vec<Pubkey>,
+    pub failed: Vec<String>,
+}
+
 #[derive(Default)]
 struct Verdicts {
     passed: BTreeSet<usize>,
@@ -66,7 +72,7 @@ impl Copies {
         &self,
         models: &[Pubkey],
         wrap: impl Fn(ModelCopy) -> C,
-    ) -> Result<Vec<Pubkey>, RunError> {
+    ) -> Result<Offered, RunError> {
         let loaded = models
             .iter()
             .map(|model| Ok((*model, self.of(model)?)))
@@ -81,8 +87,11 @@ impl Copies {
         self.keep_only(|place| {
             verdicts.passed.contains(&place) && !verdicts.failed.contains_key(&place)
         });
-        let offered = loaded.iter().filter(|(_, copies)| copies.working() > 0);
-        Ok(offered.map(|(model, _)| *model).collect())
+        let runnable = loaded.iter().filter(|(_, copies)| copies.working() > 0);
+        Ok(Offered {
+            models: runnable.map(|(model, _)| *model).collect(),
+            failed: verdicts.failed.into_values().collect(),
+        })
     }
 
     fn check_with<C: RunsModel + Send + Sync + 'static>(
@@ -110,7 +119,7 @@ impl Copies {
             copies.model,
             checked.into_iter().map(wrap).collect(),
             &specs(copies.model, 1),
-            SILENCE_LIMIT,
+            Silence::of(SILENCE_LIMIT),
         );
         info!("checked with model {model} in {:.1?}", started.elapsed());
         for ((place, card), verdict) in names.into_iter().zip(found) {
@@ -119,8 +128,10 @@ impl Copies {
     }
 
     fn card_name(&self, copy: &ModelCopy) -> String {
-        let device = copy.engine().device().unwrap_or("the processor");
-        format!("{} ({device})", self.place(copy.place()))
+        match copy.engine().device() {
+            Some(device) => format!("card {} ({device})", self.place(copy.place())),
+            None => "the processor".into(),
+        }
     }
 }
 

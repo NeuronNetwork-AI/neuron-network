@@ -8,7 +8,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         mpsc::{channel, Receiver, RecvTimeoutError},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -90,24 +90,49 @@ impl std::fmt::Display for CardFault {
     }
 }
 
-#[derive(Clone, Default)]
-struct LastSign(Arc<Mutex<Option<Instant>>>);
+pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Silence {
+    pub limit: Duration,
+    pub clock: Clock,
+}
+
+impl Silence {
+    pub fn of(limit: Duration) -> Silence {
+        Silence {
+            limit,
+            clock: Arc::new(Instant::now),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct LastSign {
+    at: Arc<Mutex<Option<Instant>>>,
+    silence: Silence,
+}
 
 impl LastSign {
-    fn at(&self) -> MutexGuard<'_, Option<Instant>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    fn set(&self, at: Option<Instant>) {
+        *self.at.lock().unwrap_or_else(|e| e.into_inner()) = at;
     }
 
-    fn now(&self) {
-        *self.at() = Some(Instant::now());
+    fn given(&self) {
+        self.set(Some((self.silence.clock)()));
     }
 
-    fn none_expected(&self) {
-        *self.at() = None;
+    fn expected_during<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.given();
+        let done = work();
+        self.set(None);
+        done
     }
 
-    fn silent_for(&self, limit: Duration) -> bool {
-        self.at().is_some_and(|last| last.elapsed() > limit)
+    fn is_overdue(&self) -> bool {
+        let last = *self.at.lock().unwrap_or_else(|e| e.into_inner());
+        let now = (self.silence.clock)();
+        last.is_some_and(|last| now.saturating_duration_since(last) > self.silence.limit)
     }
 }
 
@@ -130,23 +155,29 @@ impl<C: RunsModel + Sync> RunsModel for Watched<C> {
     }
 
     fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: OnPick) -> Result<Stats, EngineError> {
-        self.last_sign.now();
-        let ran = self.card.run_picks(sessions, &mut |p| {
-            self.last_sign.now();
-            on_pick(p)
-        });
-        self.last_sign.none_expected();
-        ran
+        self.last_sign.expected_during(|| {
+            self.card.run_picks(sessions, &mut |p| {
+                self.last_sign.given();
+                on_pick(p)
+            })
+        })
     }
 
     fn reread(&self, texts: &[Text], on_pick: OnClaimPick) -> Result<Reread, EngineError> {
-        self.last_sign.now();
-        let read = self.card.reread(texts, &mut |claim, p| {
-            self.last_sign.now();
-            on_pick(claim, p)
-        });
-        self.last_sign.none_expected();
-        read
+        self.last_sign.expected_during(|| {
+            self.card.reread(texts, &mut |claim, p| {
+                self.last_sign.given();
+                on_pick(claim, p)
+            })
+        })
+    }
+
+    fn reread_on_processor(
+        &self,
+        texts: &[Text],
+        on_pick: OnClaimPick,
+    ) -> Result<Reread, EngineError> {
+        self.card.reread_on_processor(texts, on_pick)
     }
 }
 
@@ -157,7 +188,7 @@ struct Running {
 }
 
 impl Running {
-    fn verdict(self, silence: Duration) -> Result<(), CardFault> {
+    fn verdict(self) -> Result<(), CardFault> {
         loop {
             match self.verdict.recv_timeout(LOOK_EVERY) {
                 Ok(verdict) => return verdict,
@@ -165,9 +196,9 @@ impl Running {
                     return Err(CardFault::Stopped("its thread ended".into()))
                 }
                 Err(RecvTimeoutError::Timeout)
-                    if self.can_freeze && self.last_sign.silent_for(silence) =>
+                    if self.last_sign.is_overdue() && self.can_freeze =>
                 {
-                    return Err(CardFault::Silent(silence))
+                    return Err(CardFault::Silent(self.last_sign.silence.limit))
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -179,14 +210,17 @@ pub fn check_each<C: RunsModel + Send + Sync + 'static>(
     model: &Model,
     cards: Vec<C>,
     specs: &[Spec],
-    silence: Duration,
+    silence: Silence,
 ) -> Vec<Result<(), CardFault>> {
     let expected = Arc::new((by_steps(model, specs), specs.to_vec()));
     let running: Vec<Running> = cards
         .into_iter()
         .map(|card| {
             let (tell, verdict) = channel();
-            let last_sign = LastSign::default();
+            let last_sign = LastSign {
+                at: Arc::default(),
+                silence: silence.clone(),
+            };
             let can_freeze = card.can_freeze();
             let watched = Watched {
                 card,
@@ -209,5 +243,5 @@ pub fn check_each<C: RunsModel + Send + Sync + 'static>(
             }
         })
         .collect();
-    running.into_iter().map(|r| r.verdict(silence)).collect()
+    running.into_iter().map(Running::verdict).collect()
 }

@@ -45,6 +45,8 @@ The sessions cover these cases:
 
 After every turn, every byte of every session must match: its tokens, sampling generator, place, residual and the whole key/value cache. So must the tokens each run wrote.
 
+The answers are then read again in one pass, as written and altered. A conversation that was rewound is read as two texts: up to where it stopped, and the one that went on from the rewind. Many altered texts go in one call, because what is wrong with one says nothing of another.
+
 The tests (`cargo test --release -p neuron-llm-engine`, part of `npm run llm:test`) are:
 
 - the kernel against `Reference`, including the longest row at its extremes;
@@ -194,7 +196,7 @@ Peak memory for Qwen3-4B was 13.1 GB. Of that, 4.0 GB is the model file and 4.0 
 
 Each card has two threads of its own. With one shared set of threads, a machine with more cards than processor threads would leave some of them idle, since each run holds a thread while it waits for its card.
 
-**When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed.
+**When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed. A copy on the processor that panics is a bug and would panic again, so its panic is passed on and no other copy takes the work.
 
 **Reading beside writing.** `Pool::reread` reads finished answers in one pass ("Checking an answer in one pass" above) on whichever copy is free, while the others write. A card that fails in the middle hands the reading to another the same way. The node uses it to read again what other machines wrote ([`rollup/README.md`](../../rollup/README.md#answers-written-on-other-machines)).
 

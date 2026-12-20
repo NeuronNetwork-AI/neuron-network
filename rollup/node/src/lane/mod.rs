@@ -5,7 +5,10 @@ mod ports;
 mod shell;
 
 pub use {
-    adapters::{card_check::ModelCopy, runner::Runner},
+    adapters::{
+        card_check::{ModelCopy, Offered},
+        runner::Runner,
+    },
     core::{
         answer::{answer_text, ended_name, ended_named, Differs, Reading, Written},
         error::RunError,

@@ -333,15 +333,17 @@ impl Writer {
             );
         }
         let checked = runner.clone();
-        let models =
+        let offered =
             tokio::task::spawn_blocking(move || checked.keep_cards_that_pass(&models, wrap))
                 .await?
                 .map_err(|e| anyhow!(e))?;
-        if models.is_empty() {
+        if offered.models.is_empty() {
             bail!(
-                "no card of this machine passed its check, so it asks for no work. The log says what each one got wrong"
+                "no card of this machine passed its check, so it asks for no work: {}",
+                offered.failed.join("; ")
             );
         }
+        let models = offered.models;
         info!(
             "writing for {} with the operator's key {}: {} models on {} copies",
             source.base(),
