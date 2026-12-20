@@ -1,6 +1,11 @@
 use {
-    super::{loaded::Loaded, lock::lock},
-    crate::{config::LaneConfig, genesis::Genesis, lane::core::error::RunError, models},
+    super::loaded::Loaded,
+    crate::{
+        config::LaneConfig,
+        genesis::Genesis,
+        lane::{core::error::RunError, lock::lock},
+        models,
+    },
     anyhow::{bail, Result},
     log::{info, warn},
     neuron_llm_core::layout::Model,
@@ -18,15 +23,15 @@ use {
     },
 };
 
-type Slot = Arc<Mutex<Option<Arc<Loaded>>>>;
+type LoadOnce = Arc<Mutex<Option<Arc<Loaded>>>>;
 
 pub struct Copies {
     genesis_files: HashMap<Pubkey, PathBuf>,
     data_dir: PathBuf,
     options: Options,
     places: Vec<Place>,
-    loaded: Mutex<HashMap<Pubkey, Slot>>,
-    read: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
+    loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
+    models: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
 }
 
 impl Copies {
@@ -44,7 +49,7 @@ impl Copies {
             },
             places,
             loaded: Mutex::default(),
-            read: Mutex::default(),
+            models: Mutex::default(),
         })
     }
 
@@ -53,34 +58,34 @@ impl Copies {
     }
 
     pub fn started(&self, model: &Pubkey) -> Option<Arc<Loaded>> {
-        let slot = lock(&self.loaded).get(model)?.clone();
-        let loaded = lock(&slot).clone();
+        let load = lock(&self.loaded).get(model)?.clone();
+        let loaded = lock(&load).clone();
         loaded
     }
 
     pub fn of(&self, model: &Pubkey) -> Result<Arc<Loaded>, RunError> {
-        let slot = lock(&self.loaded).entry(*model).or_default().clone();
-        let mut slot = lock(&slot);
-        if let Some(loaded) = &*slot {
+        let load = lock(&self.loaded).entry(*model).or_default().clone();
+        let mut load = lock(&load);
+        if let Some(loaded) = &*load {
             return Ok(loaded.clone());
         }
         let loaded = Arc::new(self.start(model, self.model(model)?)?);
-        *slot = Some(loaded.clone());
+        *load = Some(loaded.clone());
         Ok(loaded)
     }
 
-    pub fn read(&self, model: &Pubkey) -> Option<&'static Model<'static>> {
-        lock(&self.read).get(model).copied()
+    pub fn model_in_memory(&self, model: &Pubkey) -> Option<&'static Model<'static>> {
+        lock(&self.models).get(model).copied()
     }
 
     fn model(&self, address: &Pubkey) -> Result<&'static Model<'static>, RunError> {
-        if let Some(model) = self.read(address) {
+        if let Some(model) = self.model_in_memory(address) {
             return Ok(model);
         }
         let started = Instant::now();
         let model = read_for_good(address, &self.file(address))?;
         info!("lane: read model {address} in {:.1?}", started.elapsed());
-        lock(&self.read).insert(*address, model);
+        lock(&self.models).insert(*address, model);
         Ok(model)
     }
 

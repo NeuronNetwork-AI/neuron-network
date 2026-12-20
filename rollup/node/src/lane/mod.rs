@@ -1,5 +1,6 @@
 mod adapters;
 mod core;
+mod lock;
 mod ports;
 mod shell;
 

@@ -1,7 +1,7 @@
 use {
     super::{operators::Late, *},
-    crate::lane::{core::request::Request, ports::Operators},
-    neuron_sequencer::lane::{Answer, ENDED_TURN},
+    crate::lane::core::{fixtures, request::Request},
+    neuron_sequencer::lane::Answer,
     std::time::{Duration, Instant},
 };
 
@@ -12,48 +12,10 @@ const RULES: Rules = Rules {
     authority: None,
 };
 
-struct SameTimeForAll;
-
-impl Operators for SameTimeForAll {
-    fn writes_here(&self) -> bool {
-        true
-    }
-    fn is_out(&self, _: &Pubkey) -> bool {
-        false
-    }
-    fn time_for(&self, _: &Conversation) -> Duration {
-        JOB
-    }
-    fn count_right(&self, _: &Pubkey) {}
-    fn count_late(&self, _: &Pubkey) {}
-    fn count_wrong(&self, _: &Pubkey) {}
-    fn save(&self) {}
-}
-
 fn waiting(request_slot: u64) -> Conversation {
     Conversation {
-        waiting: true,
-        last_ended: 0,
-        bump: 0,
-        owner: Pubkey::default(),
-        model: Pubkey::default(),
-        id: 0,
-        capacity: 10,
-        answered: 0,
-        vocab: 512,
-        bos: 1,
-        temp_q16: 0,
-        min_p_q16: 0,
-        repeat_q16: 0,
-        repeat_window: 0,
-        rng: 0,
         request_slot,
-        max_new: 5,
-        read: 2,
-        held: 0,
-        last_answer_slot: 0,
-        last_fingerprint: [0; 32],
-        tokens: vec![1, 300],
+        ..fixtures::waiting()
     }
 }
 
@@ -61,12 +23,7 @@ fn answer((conversation, request_slot): RequestKey, words: usize) -> Answer {
     Answer {
         conversation,
         request_slot,
-        tokens: vec![4; words],
-        ended: ENDED_TURN,
-        rng: 0,
-        fingerprint: [0; 32],
-        positions_read: 2,
-        positions_written: words as u32,
+        ..fixtures::answer(&vec![4; words])
     }
 }
 
@@ -83,15 +40,15 @@ fn ask(queue: &mut Queue, slot: u64) -> RequestKey {
 fn hand_out(queue: &mut Queue, key: &Pubkey, now: Instant) -> usize {
     let call = Call {
         models: &[Pubkey::default()],
-        room: 9,
+        room: 99,
         holding: None,
     };
-    let moment = Moment {
+    let sharing = Sharing {
         now,
         callers: 1,
-        operators: &SameTimeForAll,
+        time_for: &|_| JOB,
     };
-    queue.hand_out(key, &call, &moment).jobs.len()
+    queue.hand_out(key, &call, &sharing).jobs.len()
 }
 
 fn send_for_reading(queue: &mut Queue, slot: u64) -> (RequestKey, SentAnswer) {
@@ -127,6 +84,45 @@ fn a_card_takes_its_share_of_the_oldest_requests() {
         [("running", 0), ("running", 0), ("queued", 7)]
     );
     assert_eq!(queue.queued(), 1);
+}
+
+#[test]
+fn a_card_takes_at_most_one_batch_at_a_time() {
+    let mut queue = Queue::default();
+    let requests: Vec<_> = (1..=MAX_BATCH as u64 + 1)
+        .map(|slot| ask(&mut queue, slot))
+        .collect();
+    let batch: Vec<_> = queue.take_batch(1).iter().map(Request::key).collect();
+    assert_eq!(batch, requests[..MAX_BATCH]);
+}
+
+#[test]
+fn a_card_reads_at_most_one_batch_of_answers_at_a_time() {
+    let mut queue = Queue::default();
+    let requests: Vec<_> = (1..=MAX_BATCH as u64 + 1)
+        .map(|slot| ask(&mut queue, slot))
+        .collect();
+    for _ in 0..2 {
+        hand_out(&mut queue, &operator(1), Instant::now());
+    }
+    for request in &requests {
+        queue
+            .take_answer(&operator(1), answer(*request, 3))
+            .unwrap();
+    }
+    assert_eq!(queue.take_sent().len(), MAX_BATCH);
+    assert_eq!(queue.take_sent().len(), 1);
+    assert!(queue.take_sent().is_empty());
+}
+
+#[test]
+fn a_request_taken_out_can_come_back() {
+    let mut queue = Queue::default();
+    let request = ask(&mut queue, 1);
+    queue.remove(request);
+    assert!(queue.entries().is_empty());
+    ask(&mut queue, 1);
+    assert_eq!(statuses(&queue), [("queued", 7)]);
 }
 
 #[test]

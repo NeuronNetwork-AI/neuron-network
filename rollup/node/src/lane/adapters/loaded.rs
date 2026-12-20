@@ -1,6 +1,8 @@
 use {
-    super::lock::lock,
-    crate::lane::core::{fingerprint::WorkTrace, queue::MAX_BATCH},
+    crate::lane::{
+        core::{fingerprint::WorkTrace, queue::MAX_BATCH},
+        lock::lock,
+    },
     log::warn,
     neuron_llm_core::layout::Model,
     neuron_llm_engine::{Engine, EngineError, Pick, Pool, Text, Wrong},

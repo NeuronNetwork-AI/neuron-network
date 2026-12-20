@@ -7,7 +7,7 @@ mod tests;
 pub use {
     cards::SentAnswer,
     entry::{QueueEntry, Verdict},
-    operators::{Call, Heard, Job, Moment, NotTaken},
+    operators::{Call, Heard, Job, NotTaken, Sharing},
 };
 
 use {
@@ -22,9 +22,9 @@ use {
 pub const MAX_BATCH: usize = 16;
 pub const MAX_HELD: usize = 4 * MAX_BATCH;
 
-type Place = (Slot, Pubkey);
+type Turn = (Slot, Pubkey);
 
-fn place((conversation, request_slot): RequestKey) -> Place {
+fn turn((conversation, request_slot): RequestKey) -> Turn {
     (request_slot, conversation)
 }
 
@@ -34,7 +34,7 @@ fn share(queued: usize, takers: usize) -> usize {
 
 #[derive(Default)]
 pub struct Queue {
-    waiting: BTreeMap<Place, Entry>,
+    waiting: BTreeMap<Turn, Entry>,
     slot_of: HashMap<Pubkey, Slot>,
 }
 
@@ -53,13 +53,13 @@ impl Queue {
             return false;
         };
         self.slot_of.insert(conversation, state.request_slot);
-        let place = (state.request_slot, conversation);
-        self.waiting.insert(place, Entry::new(state));
+        let turn = turn((conversation, state.request_slot));
+        self.waiting.insert(turn, Entry::new(state));
         true
     }
 
     pub fn remove(&mut self, request: RequestKey) {
-        if self.waiting.remove(&place(request)).is_some() {
+        if self.waiting.remove(&turn(request)).is_some() {
             self.slot_of.remove(&request.0);
         }
     }
@@ -98,7 +98,7 @@ impl Queue {
     }
 
     pub fn tell(&mut self, request: RequestKey, index: u32, token: u32) -> Option<LaneEvent> {
-        let entry = self.waiting.get_mut(&place(request))?;
+        let entry = self.waiting.get_mut(&turn(request))?;
         let (conversation, request_slot) = request;
         entry
             .tell(index as usize, token)

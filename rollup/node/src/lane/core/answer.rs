@@ -1,5 +1,8 @@
 use {
-    super::{error::Misshapen, fingerprint::TraceStep},
+    super::{
+        error::Misshapen,
+        fingerprint::{TraceStep, WorkTrace},
+    },
     neuron_llm_core::layout::{DONE_EOS, DONE_FULL, DONE_LIMIT},
     neuron_llm_engine::{Claim, Next, Text, Wrong},
     neuron_sequencer::lane::{Answer, Conversation, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
@@ -61,6 +64,17 @@ pub struct Written {
 pub struct Reading {
     pub differs: Option<Differs>,
     pub trace: Vec<TraceStep>,
+}
+
+impl Reading {
+    pub fn of(answer: &Answer, wrong: Option<Wrong>, work: WorkTrace) -> Reading {
+        let is_same_work = work.fingerprint == answer.fingerprint;
+        let other_work = (!is_same_work).then_some(Differs::Fingerprint);
+        Reading {
+            differs: wrong.map(Differs::Text).or(other_work),
+            trace: work.steps,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

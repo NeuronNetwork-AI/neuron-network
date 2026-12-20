@@ -91,13 +91,10 @@ impl Entry {
     }
 
     pub fn start_writing(&mut self) -> Option<Conversation> {
-        match mem::replace(&mut self.status, Status::Running) {
-            Status::Queued(state) => Some(state),
-            other => {
-                self.status = other;
-                None
-            }
-        }
+        self.change(|status| match status {
+            Status::Queued(state) => (Status::Running, Some(state)),
+            other => (other, None),
+        })
     }
 
     pub fn finish_writing(&mut self, answer: Option<Answer>) -> bool {
@@ -109,13 +106,10 @@ impl Entry {
     }
 
     pub fn start_reading(&mut self) -> Option<(Conversation, Answer, Pubkey)> {
-        match mem::replace(&mut self.status, Status::Reading) {
-            Status::Sent { state, answer, key } => Some((state, answer, key)),
-            other => {
-                self.status = other;
-                None
-            }
-        }
+        self.change(|status| match status {
+            Status::Sent { state, answer, key } => (Status::Reading, Some((state, answer, key))),
+            other => (other, None),
+        })
     }
 
     pub fn finish_reading(&mut self, verdict: Verdict) -> bool {
@@ -134,24 +128,30 @@ impl Entry {
     }
 
     pub fn give_to(&mut self, key: Pubkey, until: Instant) {
-        self.status = match mem::replace(&mut self.status, Status::Failed) {
-            Status::Queued(state) => Status::Out { state, key, until },
+        self.change(|status| match status {
+            Status::Queued(state) => (Status::Out { state, key, until }, ()),
             _ => unreachable!("only a queued request is given out"),
-        };
+        });
     }
 
     pub fn accept(&mut self, answer: Answer) {
-        self.status = match mem::replace(&mut self.status, Status::Failed) {
-            Status::Out { state, key, .. } => Status::Sent { state, answer, key },
+        self.change(|status| match status {
+            Status::Out { state, key, .. } => (Status::Sent { state, answer, key }, ()),
             _ => unreachable!("an answer is taken only from the key that holds its request"),
-        };
+        });
     }
 
     pub fn give_back(&mut self) {
-        self.status = match mem::replace(&mut self.status, Status::Failed) {
-            Status::Out { state, .. } => Status::Queued(state),
+        self.change(|status| match status {
+            Status::Out { state, .. } => (Status::Queued(state), ()),
             _ => unreachable!("only a request that is out comes back"),
-        };
+        });
+    }
+
+    fn change<T>(&mut self, next: impl FnOnce(Status) -> (Status, T)) -> T {
+        let (status, out) = next(mem::replace(&mut self.status, Status::Failed));
+        self.status = status;
+        out
     }
 
     pub fn take_from(&mut self, key: Pubkey) {

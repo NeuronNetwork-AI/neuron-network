@@ -1,6 +1,6 @@
 use {
     crate::lane::{
-        adapters::{lock::lock, runner::Runner},
+        adapters::runner::Runner,
         core::{
             event::LaneEvent,
             fingerprint::TraceStep,
@@ -8,6 +8,7 @@ use {
             request::RequestKey,
             traces::Traces,
         },
+        lock::lock,
         ports::Operators,
     },
     log::{info, warn},

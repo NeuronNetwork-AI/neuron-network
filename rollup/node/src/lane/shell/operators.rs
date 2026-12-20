@@ -1,7 +1,7 @@
 use {
     super::lane::{Lane, State},
     crate::lane::{
-        core::queue::{Call, Heard, Job, Moment, NotTaken},
+        core::queue::{Call, Heard, Job, NotTaken, Sharing},
         ports::Operators,
     },
     log::warn,
@@ -55,12 +55,12 @@ impl Lane {
         }
         let now = Instant::now();
         self.reclaim(&mut state, now);
-        let moment = Moment {
+        let sharing = Sharing {
             now,
             callers: state.callers,
-            operators,
+            time_for: &|question| operators.time_for(question),
         };
-        let out = state.queue.hand_out(key, call, &moment);
+        let out = state.queue.hand_out(key, call, &sharing);
         if out.gave_back {
             self.wake_all();
         }

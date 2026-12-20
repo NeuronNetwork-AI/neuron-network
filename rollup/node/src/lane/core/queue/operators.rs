@@ -1,13 +1,10 @@
 use {
-    super::{place, share, Queue, MAX_HELD},
-    crate::lane::{
-        core::{
-            answer::{misshapen, room},
-            error::Misshapen,
-            event::LaneEvent,
-            request::{request_of, RequestKey},
-        },
-        ports::Operators,
+    super::{share, turn, Queue, MAX_HELD},
+    crate::lane::core::{
+        answer::{misshapen, room},
+        error::Misshapen,
+        event::LaneEvent,
+        request::{request_of, RequestKey},
     },
     neuron_sequencer::lane::{Answer, Conversation},
     solana_pubkey::Pubkey,
@@ -35,10 +32,10 @@ pub struct Heard<'w> {
     pub tokens: &'w [u32],
 }
 
-pub struct Moment<'o> {
+pub struct Sharing<'t> {
     pub now: Instant,
     pub callers: usize,
-    pub operators: &'o dyn Operators,
+    pub time_for: &'t dyn Fn(&Conversation) -> Duration,
 }
 
 #[derive(Default)]
@@ -91,11 +88,11 @@ impl Queue {
         }
     }
 
-    pub fn hand_out(&mut self, key: &Pubkey, call: &Call, moment: &Moment) -> HandedOut {
-        let held = self.sort_held(key, call, moment.now);
+    pub fn hand_out(&mut self, key: &Pubkey, call: &Call, sharing: &Sharing) -> HandedOut {
+        let held = self.sort_held(key, call, sharing.now);
         let waiting = self.waiting.values();
         let open = waiting.filter(|entry| entry.is_open_to(key, call.models));
-        let most = share(open.count(), moment.callers)
+        let most = share(open.count(), sharing.callers)
             .min(call.room - held.lost.len())
             .min(MAX_HELD.saturating_sub(held.count));
         let mut jobs = held.lost;
@@ -103,8 +100,8 @@ impl Queue {
         let given = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
         for (&(_, conversation), entry) in given.take(most) {
             let state = entry.queued().expect("an open request is queued").clone();
-            let within = moment.operators.time_for(&state);
-            entry.give_to(*key, moment.now + within);
+            let within = (sharing.time_for)(&state);
+            entry.give_to(*key, sharing.now + within);
             jobs.push(Job {
                 conversation,
                 state,
@@ -144,7 +141,7 @@ impl Queue {
     }
 
     pub fn hear(&mut self, key: &Pubkey, heard: &Heard) -> Option<Vec<LaneEvent>> {
-        let entry = self.waiting.get(&place(heard.request))?;
+        let entry = self.waiting.get(&turn(heard.request))?;
         let (state, _) = entry.held_by(key)?;
         let places = heard.from..room(state) as u32;
         let words = places.zip(heard.tokens);
@@ -153,7 +150,7 @@ impl Queue {
     }
 
     pub fn take_answer(&mut self, key: &Pubkey, answer: Answer) -> Result<(), NotTaken> {
-        let entry = self.waiting.get_mut(&place(request_of(&answer)));
+        let entry = self.waiting.get_mut(&turn(request_of(&answer)));
         let entry = entry.ok_or(NotTaken::NotYours)?;
         let (state, _) = entry.held_by(key).ok_or(NotTaken::NotYours)?;
         if let Some(why) = misshapen(state, &answer) {

@@ -1,4 +1,6 @@
 mod copies;
 mod loaded;
-pub mod lock;
+mod reading;
+mod results;
 pub mod runner;
+mod writing;

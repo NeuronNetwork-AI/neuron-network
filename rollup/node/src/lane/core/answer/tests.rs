@@ -1,45 +1,49 @@
-use {super::*, solana_pubkey::Pubkey};
-
-const CAPACITY: u32 = 10;
-const VOCAB: u32 = 512;
+use {
+    super::*,
+    crate::lane::core::{
+        fixtures::{self, waiting, VOCAB},
+        request::request_of,
+    },
+};
 
 fn question() -> Conversation {
     Conversation {
-        waiting: true,
-        last_ended: 0,
-        bump: 0,
-        owner: Pubkey::default(),
-        model: Pubkey::default(),
-        id: 0,
-        capacity: CAPACITY,
-        answered: 0,
-        vocab: VOCAB,
-        bos: 1,
         temp_q16: 11,
         min_p_q16: 12,
         repeat_q16: 13,
         repeat_window: 14,
         rng: 15,
-        request_slot: 1,
-        max_new: 5,
-        read: 2,
-        held: 0,
-        last_answer_slot: 0,
-        last_fingerprint: [0; 32],
-        tokens: vec![1, 300],
+        ..waiting()
     }
 }
 
 fn answer(tokens: &[u32]) -> Answer {
     Answer {
-        conversation: Pubkey::default(),
-        request_slot: 1,
-        tokens: tokens.to_vec(),
-        ended: ENDED_TURN,
         rng: 16,
-        fingerprint: [0; 32],
-        positions_read: 2,
-        positions_written: tokens.len() as u32,
+        ..fixtures::answer(tokens)
+    }
+}
+
+#[test]
+fn a_reading_names_the_wrong_word_first_and_the_fingerprint_when_the_words_are_right() {
+    let right = answer(&[4]);
+    let wrong = Wrong::At {
+        word: 0,
+        claimed: Next::Word(4),
+        model: Next::Word(5),
+    };
+    let work = || WorkTrace::start(request_of(&right));
+    let same_work = Answer {
+        fingerprint: work().fingerprint,
+        ..right.clone()
+    };
+    let cases = [
+        (&right, Some(wrong), Some(Differs::Text(wrong))),
+        (&right, None, Some(Differs::Fingerprint)),
+        (&same_work, None, None),
+    ];
+    for (answer, wrong, differs) in cases {
+        assert_eq!(Reading::of(answer, wrong, work()).differs, differs);
     }
 }
 

@@ -1,7 +1,10 @@
 pub mod answer;
+pub mod difference;
 pub mod error;
 pub mod event;
 pub mod fingerprint;
+#[cfg(test)]
+pub mod fixtures;
 pub mod queue;
 pub mod request;
 pub mod session;

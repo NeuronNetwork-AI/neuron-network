@@ -1,5 +1,5 @@
 use {
-    super::{place, share, Queue, Verdict, MAX_BATCH},
+    super::{share, turn, Queue, Verdict, MAX_BATCH},
     crate::lane::core::request::{Request, RequestKey},
     neuron_sequencer::lane::Answer,
     solana_pubkey::Pubkey,
@@ -54,12 +54,12 @@ impl Queue {
     }
 
     pub fn finish_writing(&mut self, request: RequestKey, answer: Option<Answer>) -> bool {
-        let entry = self.waiting.get_mut(&place(request));
+        let entry = self.waiting.get_mut(&turn(request));
         entry.is_some_and(|entry| entry.finish_writing(answer))
     }
 
     pub fn finish_reading(&mut self, request: RequestKey, verdict: Verdict) -> bool {
-        let entry = self.waiting.get_mut(&place(request));
+        let entry = self.waiting.get_mut(&turn(request));
         entry.is_some_and(|entry| entry.finish_reading(verdict))
     }
 }
