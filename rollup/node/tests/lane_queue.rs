@@ -612,7 +612,7 @@ fn machines_waiting_at_once_share_what_is_queued() {
 }
 
 #[test]
-fn a_key_holds_at_most_four_cards_worth() {
+fn a_key_holds_at_most_four_cards_worth_lost_requests_included() {
     let desk = Desk::new();
     desk.ask_many(MAX_HELD as u8 + 2);
     let mut held = 0;
@@ -620,6 +620,8 @@ fn a_key_holds_at_most_four_cards_worth() {
         held += desk.take(&operator(1), 99, None).len();
     }
     assert_eq!(held, MAX_HELD);
+    let all_lost = desk.take(&operator(1), 99, Some(&[]));
+    assert_eq!(all_lost.len(), MAX_HELD);
 }
 
 #[test]
