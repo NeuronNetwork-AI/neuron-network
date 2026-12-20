@@ -54,6 +54,7 @@ fn kept_after_running(words_ran: usize) -> Vec<u8> {
     session.set_pos(words_ran - 1);
     session.set_layer(LAYERS);
     session.set_done(DONE_EOS);
+    session.set_rng(1);
     bytes
 }
 
