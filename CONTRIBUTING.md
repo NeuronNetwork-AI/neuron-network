@@ -73,7 +73,7 @@ Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file
 The longer suites aren't run on GitHub yet. They need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
 - They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run rollup:build-programs` and `npm run llm:build-programs`. An old build fails tests the code would pass.
-- Fetch the small models once with `npm run llm:fetch`. Without them, the tests that need a model pass without testing anything.
+- Fetch the small models once with `npm run llm:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:
 
@@ -81,7 +81,7 @@ Then run the suites your change touches:
 |---|---|
 | `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
 | `programs/`, `sdk/` or `plugins/` | `cargo test` and `anchor test` |
-| `llm/pq.cjs` or the keys code in `rollup/sequencer` | `node llm/pq.chain.test.cjs` |
+| `llm/pq.cjs` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node llm/pq.chain.test.cjs`, which runs that build |
 | The bridge | `npm run rollup:bridge-e2e` |
 | Settlement on Solana | `npm run rollup:settlement-e2e` |
 
