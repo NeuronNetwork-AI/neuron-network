@@ -224,6 +224,7 @@ type OnSave = Box<dyn Fn(&Lane, usize) + Send + Sync>;
 
 struct StandIn {
     writes_here: bool,
+    time: Duration,
     lane: OnceLock<Weak<Lane>>,
     saves: AtomicUsize,
     seen: Sender<&'static str>,
@@ -238,13 +239,15 @@ impl Operators for StandIn {
         false
     }
     fn time_for(&self, _: &Conversation) -> Duration {
-        Duration::ZERO
+        self.time
     }
     fn count_right(&self, _: &Pubkey) {}
     fn count_late(&self, _: &Pubkey) {
         let _ = self.seen.send("late");
     }
-    fn count_wrong(&self, _: &Pubkey) {}
+    fn count_wrong(&self, _: &Pubkey) {
+        let _ = self.seen.send("wrong");
+    }
     fn save(&self) {
         let _ = self.seen.send("saved");
         let lane = self.lane.get().and_then(Weak::upgrade).unwrap();
@@ -252,10 +255,15 @@ impl Operators for StandIn {
     }
 }
 
-fn lane_that_on_save(writes_here: bool, on_save: OnSave) -> (Arc<Lane>, Receiver<&'static str>) {
+fn lane_that_on_save(
+    writes_here: bool,
+    time: Duration,
+    on_save: OnSave,
+) -> (Arc<Lane>, Receiver<&'static str>) {
     let (seen, events) = channel();
     let operators = Arc::new(StandIn {
         writes_here,
+        time,
         lane: OnceLock::new(),
         saves: AtomicUsize::new(0),
         seen,
@@ -290,7 +298,7 @@ fn a_request_that_arrives_while_the_standing_is_saved_is_not_left_waiting() {
             ask_first(lane);
         }
     };
-    let (lane, _seen) = lane_that_on_save(true, Box::new(ask_on_the_first));
+    let (lane, _seen) = lane_that_on_save(true, Duration::ZERO, Box::new(ask_on_the_first));
     lane.spawn();
     wait_until_failed(&lane);
     lane.stop_within(LONG_ENOUGH);
@@ -393,17 +401,16 @@ fn take_one(lane: &Lane) -> usize {
     lane.hand_out(&operator(1), &call).len()
 }
 
-fn sees_the_late_machine_saved(calls_while_saving: usize) {
-    let hand_out_on_the_first = move |lane: &Lane, save: usize| {
+fn sees_the_count_saved(time: Duration, counted: &'static str, during_the_first_save: fn(&Lane)) {
+    let on_the_first = move |lane: &Lane, save: usize| {
         if save == 0 {
-            let taken: usize = (0..calls_while_saving).map(|_| take_one(lane)).sum();
-            assert_eq!(taken, 1);
+            during_the_first_save(lane);
         }
     };
-    let (lane, seen) = lane_that_on_save(false, Box::new(hand_out_on_the_first));
+    let (lane, seen) = lane_that_on_save(false, time, Box::new(on_the_first));
     ask_first(&lane);
     lane.spawn();
-    for expected in ["saved", "late", "saved"] {
+    for expected in ["saved", counted, "saved"] {
         assert_eq!(seen.recv_timeout(LONG_ENOUGH), Ok(expected));
     }
     lane.stop_within(LONG_ENOUGH);
@@ -411,12 +418,26 @@ fn sees_the_late_machine_saved(calls_while_saving: usize) {
 
 #[test]
 fn a_late_machine_counted_after_a_save_is_saved_before_the_thread_waits() {
-    sees_the_late_machine_saved(1);
+    sees_the_count_saved(Duration::ZERO, "late", |lane| {
+        assert_eq!(take_one(lane), 1);
+    });
 }
 
 #[test]
 fn a_late_machine_another_call_counts_during_a_save_is_saved_before_the_thread_waits() {
-    sees_the_late_machine_saved(2);
+    sees_the_count_saved(Duration::ZERO, "late", |lane| {
+        assert_eq!(take_one(lane) + take_one(lane), 1);
+    });
+}
+
+#[test]
+fn a_wrong_answer_counted_during_a_save_is_saved_before_the_thread_waits() {
+    sees_the_count_saved(LONG_ENOUGH * 6, "wrong", |lane| {
+        assert_eq!(take_one(lane), 1);
+        let no_word_of_the_model = answer((conversation(1), 1), &[VOCAB]);
+        let taken = lane.take_answer(&operator(1), no_word_of_the_model);
+        assert_eq!(taken, Taken::Wrong);
+    });
 }
 
 struct Logged(Mutex<Vec<String>>);
@@ -461,10 +482,12 @@ fn a_stop_waits_for_the_last_save_but_not_for_a_stuck_thread() {
         let _ = gate.lock().unwrap().recv();
         finished.fetch_add(1, Ordering::Relaxed);
     };
-    let (lane, seen) = lane_that_on_save(true, Box::new(wait_at_the_gate));
+    let (lane, seen) = lane_that_on_save(true, Duration::ZERO, Box::new(wait_at_the_gate));
     lane.spawn();
     assert_eq!(seen.recv_timeout(LONG_ENOUGH), Ok("saved"));
+    let stopping = Instant::now();
     lane.stop_within(Duration::from_millis(1));
+    assert!(stopping.elapsed() < LONG_ENOUGH);
     assert_eq!(saved.load(Ordering::Relaxed), 0);
     drop(go_on);
     lane.stop_within(LONG_ENOUGH);

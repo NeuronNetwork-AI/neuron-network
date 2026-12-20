@@ -633,3 +633,37 @@ fn recheck_signatures(node: &Node, subs: &mut HashMap<u64, Subscription>, out: &
         subs.remove(&id);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        neuron_sequencer::lane::{ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
+    };
+
+    #[test]
+    fn a_subscriber_is_told_how_the_answer_ended() {
+        let conversation = Pubkey::new_from_array([1; 32]);
+        let subs = HashMap::from([(7, Subscription::Lane(conversation))]);
+        for (ended, name) in [
+            (ENDED_TURN, "turn"),
+            (ENDED_FULL, "full"),
+            (ENDED_LIMIT, "limit"),
+        ] {
+            let event = LaneEvent::Answered {
+                conversation,
+                request_slot: 1,
+                slot: 2,
+                tokens: vec![4],
+                ended,
+            };
+            let mut out = Vec::new();
+            lane_notifications(&event, &subs, &mut out);
+            let [Message::Text(sent)] = &out[..] else {
+                panic!("{out:?}");
+            };
+            let sent: Value = serde_json::from_str(sent).unwrap();
+            assert_eq!(sent["params"]["result"]["value"]["ended"], name);
+        }
+    }
+}
