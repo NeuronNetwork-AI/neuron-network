@@ -13,7 +13,7 @@ use {
         config::{GenesisLane, LaneConfig, OutsideConfig},
         follow::Source,
         genesis::Genesis,
-        lane::{Differs, LaneEvent, Operators, Request, RunError, Runner},
+        lane::{Call, Differs, LaneEvent, Operators, QueueEntry, Request, RunError, Runner, Taken},
         outside::{
             Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
             STANDING_FILE, TAKE,
@@ -719,6 +719,67 @@ async fn a_node_that_stops_lets_go_of_the_calls_it_holds() {
     net.ask(0..1);
     let given = net.client(&key).take(take(1, &[])).await.unwrap();
     assert!(given.jobs.is_empty());
+}
+
+#[test]
+fn a_node_that_stops_first_writes_down_what_a_key_did() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("outside-stop");
+    let key = keypair(40);
+    let genesis = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let options = NodeOptions {
+        upgrades: LANE,
+        lane: LaneConfig {
+            outside: Some(outside(&[&key])),
+            ..Default::default()
+        },
+        ..options(&dir)
+    };
+    let node = Node::open(options, Some(&genesis), Some(faucet())).unwrap();
+    node.produce_block(GENESIS + 1);
+    let alice = alice();
+    let (conversation, _) = conversation_address(&alice.pubkey(), 0);
+    let ask = [
+        instruction::open(
+            &alice.pubkey(),
+            &lane_model(),
+            0,
+            CAPACITY,
+            Sampling::default(),
+            7,
+        ),
+        instruction::add(&alice.pubkey(), &conversation, &[1, 300]),
+        instruction::ask(&alice.pubkey(), &conversation, &lane_model(), 30, u64::MAX),
+    ];
+    let bh = node.chain().rollup.latest_blockhash();
+    let tx = Transaction::new_signed_with_payer(&ask, Some(&alice.pubkey()), &[&alice], bh);
+    node.submit(tx).unwrap();
+    node.produce_block(GENESIS + 2);
+    let lane = node.lane().unwrap();
+    let call = Call {
+        models: &[lane_model()],
+        room: 1,
+        holding: None,
+    };
+    let job = lane.hand_out(&key.pubkey(), &call).remove(0);
+    let wrong = Answer {
+        conversation,
+        request_slot: job.state.request_slot,
+        tokens: vec![3; 30],
+        ended: ENDED_LIMIT,
+        rng: 0,
+        fingerprint: [0; 32],
+        positions_read: job.state.read,
+        positions_written: 30,
+    };
+    assert_eq!(lane.take_answer(&key.pubkey(), wrong), Taken::Yes);
+    let is_sent = |entry: &QueueEntry| entry.status == "reading" && entry.positions > 0;
+    while lane.entries().iter().any(is_sent) {
+        std::thread::yield_now();
+    }
+    drop(node);
+    let book = Outside::open(&outside(&[&key]), &dir.join("data"), "").unwrap();
+    assert_eq!(book.standing(&key.pubkey()).wrong, 1);
 }
 
 /// Reading an answer again finds every way it can differ from what the model writes, and says
