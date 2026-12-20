@@ -142,7 +142,7 @@ impl Runner {
                 Err(e) => refuse(&mut results, runs.iter().map(|run| run.index), &e),
             }
         }
-        results.into_values().collect()
+        in_order(results, requests.len())
     }
 
     fn session(&self, config: Config, request: &Request) -> Result<Vec<u8>, RunError> {
@@ -183,20 +183,41 @@ impl Runner {
 
     pub fn read_again(&self, sent: &[(&Request, &Answer)]) -> Vec<Result<Reading, RunError>> {
         let mut results = Results::new();
-        let mut claimed: BTreeMap<Pubkey, Vec<Claimed>> = BTreeMap::new();
-        for (index, (request, answer)) in sent.iter().enumerate() {
-            match Claimed::new(index, request, answer) {
-                Ok(claim) => claimed.entry(request.state.model).or_default().push(claim),
-                Err(e) => drop(results.insert(index, Err(e))),
+        let (matching, others): (Vec<_>, Vec<_>) = sent
+            .iter()
+            .enumerate()
+            .partition(|(_, (request, answer))| request_of(answer) == request.key());
+        refuse(
+            &mut results,
+            others.into_iter().map(|(index, _)| index),
+            &RunError::OtherRequest,
+        );
+        let models = matching
+            .iter()
+            .map(|(i, (request, _))| (*i, request.state.model));
+        for (model, indices) in by_model(models) {
+            let loaded = match self.copies.of(&model) {
+                Ok(loaded) => loaded,
+                Err(e) => {
+                    refuse(&mut results, indices, &e);
+                    continue;
+                }
+            };
+            let mut claimed = Vec::new();
+            for index in indices {
+                let (request, answer) = sent[index];
+                match answer_text(&request.state, answer) {
+                    Some(text) => claimed.push(Claimed {
+                        index,
+                        answer,
+                        text,
+                    }),
+                    None => drop(results.insert(index, Err(RunError::Ending(answer.ended)))),
+                }
             }
+            read_together(&loaded, claimed, &mut results);
         }
-        for (model, claimed) in claimed {
-            match self.copies.of(&model) {
-                Ok(loaded) => read_together(&loaded, claimed, &mut results),
-                Err(e) => refuse(&mut results, claimed.iter().map(|c| c.index), &e),
-            }
-        }
-        results.into_values().collect()
+        in_order(results, sent.len())
     }
 }
 
@@ -211,18 +232,10 @@ impl<'r> Run<'r> {
     }
 }
 
-impl<'s> Claimed<'s> {
-    fn new(index: usize, request: &Request, answer: &'s Answer) -> Result<Claimed<'s>, RunError> {
-        if request_of(answer) != request.key() {
-            return Err(RunError::OtherRequest);
-        }
-        let text = answer_text(&request.state, answer);
-        Ok(Claimed {
-            index,
-            answer,
-            text: text.ok_or(RunError::Ending(answer.ended))?,
-        })
-    }
+fn in_order<T>(mut results: Results<T>, count: usize) -> Vec<Result<T, RunError>> {
+    let each = (0..count).map(|index| results.remove(&index));
+    each.map(|result| result.expect("every request has a result"))
+        .collect()
 }
 
 fn by_model(models: impl Iterator<Item = (usize, Pubkey)>) -> BTreeMap<Pubkey, Vec<usize>> {

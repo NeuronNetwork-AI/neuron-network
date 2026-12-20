@@ -136,21 +136,21 @@ impl Entry {
     pub fn give_to(&mut self, key: Pubkey, until: Instant) {
         self.status = match mem::replace(&mut self.status, Status::Failed) {
             Status::Queued(state) => Status::Out { state, key, until },
-            other => other,
+            _ => unreachable!("only a queued request is given out"),
         };
     }
 
     pub fn accept(&mut self, answer: Answer) {
         self.status = match mem::replace(&mut self.status, Status::Failed) {
             Status::Out { state, key, .. } => Status::Sent { state, answer, key },
-            other => other,
+            _ => unreachable!("an answer is taken only from the key that holds its request"),
         };
     }
 
     pub fn give_back(&mut self) {
         self.status = match mem::replace(&mut self.status, Status::Failed) {
             Status::Out { state, .. } => Status::Queued(state),
-            other => other,
+            _ => unreachable!("only a request that is out comes back"),
         };
     }
 

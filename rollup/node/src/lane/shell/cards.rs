@@ -167,9 +167,8 @@ impl Lane {
     fn settle(&self, state: &mut State, sent: SentAnswer, reading: Result<Reading, RunError>) {
         let request: RequestKey = sent.request.key();
         let (conversation, request_slot) = request;
-        let Some(operators) = self.operators.as_deref() else {
-            return;
-        };
+        let operators = self.operators.as_deref();
+        let operators = operators.expect("answers come only to a node that takes them");
         match reading {
             Ok(Reading {
                 differs: None,

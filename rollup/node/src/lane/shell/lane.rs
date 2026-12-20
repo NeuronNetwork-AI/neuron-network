@@ -96,11 +96,12 @@ impl Lane {
                 waiting.extend(conversation.filter(|c| c.waiting).map(|c| (*key, c)));
             }
         });
-        if !waiting.is_empty() {
-            info!("lane: {} requests waiting", waiting.len());
-        }
+        let found = waiting.len();
         for (key, conversation) in waiting {
             self.update(key, Some(conversation));
+        }
+        if found > 0 {
+            info!("lane: {found} requests waiting");
         }
     }
 

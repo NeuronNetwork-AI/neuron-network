@@ -102,9 +102,7 @@ impl Queue {
         let waiting = self.waiting.iter_mut();
         let given = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
         for (&(_, conversation), entry) in given.take(most) {
-            let Some(state) = entry.queued().cloned() else {
-                continue;
-            };
+            let state = entry.queued().expect("an open request is queued").clone();
             let within = moment.operators.time_for(&state);
             entry.give_to(*key, moment.now + within);
             jobs.push(Job {

@@ -3,8 +3,8 @@ use {
         config::{LaneConfig, OutsideConfig},
         genesis::Genesis,
         lane::{
-            Call, Heard, Job, Landed, Lane, LaneEvent, Operators, RequestKey, Runner, Taken,
-            MAX_HELD,
+            check_answers, Call, Heard, Job, Landed, Lane, LaneEvent, Operators, Request,
+            RequestKey, RunError, Runner, Taken, MAX_HELD,
         },
         outside::{Outside, Standing},
     },
@@ -103,13 +103,17 @@ fn new_dir() -> PathBuf {
     dir
 }
 
-fn lane_with(dir: &Path, operators: Arc<dyn Operators>) -> Arc<Lane> {
+fn runner_without_models(dir: &Path) -> Runner {
     let genesis: Genesis = serde_json::from_value(json!({
         "version": 1, "genesis_time": 0, "accounts": [], "programs": [], "faucet": null,
         "genesis_blockhash": "", "genesis_state_root": "",
     }))
     .unwrap();
-    let runner = Runner::new(&genesis, dir, LaneConfig::default()).unwrap();
+    Runner::new(&genesis, dir, LaneConfig::default()).unwrap()
+}
+
+fn lane_with(dir: &Path, operators: Arc<dyn Operators>) -> Arc<Lane> {
+    let runner = runner_without_models(dir);
     let rules = Rules {
         expiry_slots: EXPIRY_SLOTS,
         max_positions: 100,
@@ -290,6 +294,76 @@ fn a_request_that_arrives_while_the_standing_is_saved_is_not_left_waiting() {
     for thread in threads {
         thread.join().unwrap();
     }
+}
+
+#[test]
+fn each_answer_gets_its_own_reason_for_not_being_read() {
+    let runner = runner_without_models(&new_dir());
+    let request = Request {
+        conversation: conversation(1),
+        state: waiting(1),
+    };
+    let no_ending = Answer {
+        ended: 0,
+        ..answer(request.key(), &[4])
+    };
+    let of_another = answer((conversation(2), 1), &[4]);
+    let readings = runner.read_again(&[(&request, &no_ending), (&request, &of_another)]);
+    let [Err(RunError::ModelFile { .. }), Err(RunError::OtherRequest)] = &readings[..] else {
+        panic!("{readings:?}");
+    };
+}
+
+#[test]
+fn recorded_answers_that_cannot_be_checked_are_told_apart() {
+    let runner = runner_without_models(&new_dir());
+    let recorded = [1, 2, 3].map(|n| answer((conversation(n), 5), &[4]));
+    let details = check_answers(&runner, &recorded, |key| {
+        if *key == conversation(1) {
+            return None;
+        }
+        let asked_at = if *key == conversation(2) { 6 } else { 5 };
+        Some(waiting(asked_at))
+    });
+    assert_eq!(details.len(), 3);
+    for (i, n) in [(0, 1), (1, 2)] {
+        let not_waiting = format!(
+            "answer {i} ({} at slot 5): the conversation isn't waiting on that request",
+            conversation(n)
+        );
+        assert_eq!(details[i], not_waiting);
+    }
+    let no_model = format!("answer 2 ({}): can't run it: reading ", conversation(3));
+    assert!(details[2].starts_with(&no_model), "{}", details[2]);
+}
+
+#[test]
+fn an_answer_this_node_cannot_read_fails_its_request_and_counts_for_nobody() {
+    let desk = Desk::new();
+    let request = desk.ask(1, 1);
+    let key = operator(1);
+    desk.take(&key, 1, None);
+    assert_eq!(
+        desk.lane.take_answer(&key, answer(request, &[4])),
+        Taken::Yes
+    );
+    let threads = desk.lane.spawn();
+    let started = Instant::now();
+    while desk.statuses() != ["failed"] {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::yield_now();
+    }
+    desk.lane.stop();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    let Standing {
+        written,
+        late,
+        wrong,
+        ..
+    } = desk.outside.standing(&key);
+    assert_eq!((written, late, wrong), (0, 0, 0));
 }
 
 struct LateWhileSaving {
