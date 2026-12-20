@@ -16,15 +16,9 @@ lane.after_block(landed, |key| conversation_at(key));
 
 `Runner` also works alone: `neuron-node write` uses it on an operator's machine, and replay hands it to `check_answers` to run recorded answers again. Those callers and the node share the door because they run the same answers on the same cards.
 
-## Where things are
-
-- `adapters/copies.rs` holds the cards: which places a copy of a model can run on (a card, several cards that split one copy, or the processor), reading a model's file, and starting a copy of it on every place with room.
-- `adapters/writing.rs` and `adapters/reading.rs` run answers on those copies. Reading again is one pass over a finished answer, to see if it is what the model writes.
-- `core/queue/` decides what each request waits for and who gets it next.
-- `shell/cards.rs` has one thread for each copy, and `shell/operators.rs` answers the operators' machines.
-
 ## What isn't obvious
 
+- A copy of a model runs on a place: a card, several cards that split one copy, or the processor.
 - A model is read from disk by the first request that needs it and kept for the node's life. Only requests for the same model wait for that.
 - A card that isn't there stops the node at the start. A card without room for a model is left out for that model only. A card that fails in a run hands its batch to another and isn't used again until a restart.
 - One text the engine can't read stops a whole reading pass, so it is taken out and the rest are read again.
@@ -56,5 +50,5 @@ cargo test --release -p neuron-node --test outside
 - **Never let the card change an answer.** The engine's sums are exact, so every place writes the same bytes. A conversation carried on from a kept session gives the same answer as a new one.
 - **Never believe an operator's machine.** Its answer reaches a block only after one of this node's own cards has read it again and found it the model's, to the byte.
 - **Never give a request to the same key twice** once that key was late or wrong with it, while the node runs. A request given back, or lost on the way, doesn't count against the key.
-- **Never save the operators' book with the queue held.** `Operators::save` writes to disk. A thread that has saved looks at the queue again before it waits, and saves again if it found a late key.
+- **Never save the operators' book with the queue held.** `Operators::save` writes to disk. A thread that has saved looks at the queue again before it waits, and saves again if anything was counted meanwhile.
 - **Never change the fingerprint.** It is recorded in blocks, and every checker computes it too.
