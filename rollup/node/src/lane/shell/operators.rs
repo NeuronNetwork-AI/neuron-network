@@ -103,9 +103,9 @@ impl Lane {
         }
     }
 
-    pub(super) fn reclaim(&self, state: &mut State, now: Instant) {
+    pub(super) fn reclaim(&self, state: &mut State, now: Instant) -> bool {
         let Some(operators) = &self.operators else {
-            return;
+            return false;
         };
         let late = state.queue.reclaim(now);
         for late in &late {
@@ -116,6 +116,7 @@ impl Lane {
         if !late.is_empty() {
             self.wake_all();
         }
+        !late.is_empty()
     }
 }
 

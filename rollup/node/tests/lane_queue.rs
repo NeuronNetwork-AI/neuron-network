@@ -18,6 +18,7 @@ use {
         path::{Path, PathBuf},
         sync::{
             atomic::{AtomicUsize, Ordering},
+            mpsc::{channel, Sender},
             Arc, OnceLock, Weak,
         },
         time::{Duration, Instant},
@@ -284,6 +285,68 @@ fn a_request_that_arrives_while_the_standing_is_saved_is_not_left_waiting() {
             lane.entries()
         );
         std::thread::yield_now();
+    }
+    lane.stop();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+}
+
+struct LateWhileSaving {
+    lane: OnceLock<Weak<Lane>>,
+    handed_out: OnceLock<()>,
+    seen: Sender<&'static str>,
+}
+
+impl Operators for LateWhileSaving {
+    fn writes_here(&self) -> bool {
+        false
+    }
+    fn is_out(&self, _: &Pubkey) -> bool {
+        false
+    }
+    fn time_for(&self, _: &Conversation) -> Duration {
+        Duration::ZERO
+    }
+    fn count_right(&self, _: &Pubkey) {}
+    fn count_late(&self, _: &Pubkey) {
+        let _ = self.seen.send("late");
+    }
+    fn count_wrong(&self, _: &Pubkey) {}
+    fn save(&self) {
+        let _ = self.seen.send("saved");
+        let lane = self.lane.get().and_then(Weak::upgrade);
+        if let (Some(lane), Ok(())) = (lane, self.handed_out.set(())) {
+            let call = Call {
+                models: &[model()],
+                room: 1,
+                holding: None,
+            };
+            assert_eq!(lane.hand_out(&operator(1), &call).len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_late_machine_counted_after_a_save_is_saved_before_the_thread_waits() {
+    let (seen, events) = channel();
+    let operators = Arc::new(LateWhileSaving {
+        lane: OnceLock::new(),
+        handed_out: OnceLock::new(),
+        seen,
+    });
+    let lane = lane_with(&new_dir(), operators.clone());
+    operators.lane.set(Arc::downgrade(&lane)).unwrap();
+    let change = Change {
+        work: LaneWork::default(),
+        refused: &[],
+        now: &[(conversation(1), Some(waiting(1)))],
+    };
+    land(&lane, change);
+    let threads = lane.spawn();
+    for expected in ["saved", "late", "saved"] {
+        let event = events.recv_timeout(Duration::from_secs(10));
+        assert_eq!(event, Ok(expected));
     }
     lane.stop();
     for thread in threads {

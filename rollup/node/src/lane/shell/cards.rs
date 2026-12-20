@@ -61,18 +61,19 @@ impl Lane {
         let mut state = self.state();
         let mut is_saved = false;
         while !state.is_stopped {
-            self.reclaim(&mut state, Instant::now());
+            let has_counted_late = self.reclaim(&mut state, Instant::now());
             if let Some(work) = self.pick_work(&mut state) {
                 return Some(work);
             }
-            if is_saved {
+            if is_saved && !has_counted_late {
                 state = self.wait_for_work(state);
+                is_saved = false;
             } else {
                 drop(state);
                 self.save_standing();
                 state = self.state();
+                is_saved = true;
             }
-            is_saved = !is_saved;
         }
         None
     }
