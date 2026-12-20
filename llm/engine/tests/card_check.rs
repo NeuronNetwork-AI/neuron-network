@@ -18,6 +18,7 @@ use std::{
 
 const LIMIT: Duration = Duration::from_secs(120);
 const LOOKS: usize = 2;
+const GIVES_UP: Duration = Duration::from_secs(5);
 
 struct TestTime {
     state: Mutex<(Instant, usize)>,
@@ -52,7 +53,11 @@ impl TestTime {
     fn wait_until_looked_at(&self) {
         let state = self.state.lock().unwrap();
         let enough = state.1 + LOOKS;
-        drop(self.looked.wait_while(state, |s| s.1 < enough).unwrap());
+        drop(
+            self.looked
+                .wait_timeout_while(state, GIVES_UP, |s| s.1 < enough)
+                .unwrap(),
+        );
     }
 }
 
