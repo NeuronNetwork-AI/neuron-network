@@ -11,6 +11,7 @@
 use {
     crate::{
         chain::{Chain, IndexedTx},
+        lane::{ended_name, fingerprint_start},
         node::{AirdropError, Node, SubmitError},
         proof::BlockHeader,
         util::{b58, b64, unb64},
@@ -1717,13 +1718,6 @@ fn answer_json(node: &Node, a: &Answer) -> Value {
     })
 }
 
-fn ended_name(ended: u8) -> Value {
-    crate::lane::ENDED_NAMES
-        .iter()
-        .find(|(code, _)| *code == ended)
-        .map_or(Value::Null, |(_, name)| json!(name))
-}
-
 /// The text of `tokens`, once this node's engine has read the model.
 fn decode(node: &Node, model: &Pubkey, tokens: &[u32]) -> Option<String> {
     node.lane_runner()?.decode(model, tokens)
@@ -1867,10 +1861,10 @@ fn get_answer_trace(node: &Node, p: Params) -> RpcResult {
             "this node makes no blocks with the model lane",
         )
     })?;
-    Ok(match lane.trace(&key, request_slot) {
+    Ok(match lane.trace(&(key, request_slot)) {
         None => Value::Null,
         Some(trace) => {
-            let start = crate::lane::fingerprint_start(&key, request_slot);
+            let start = fingerprint_start(&key, request_slot);
             json!({
                 "start": hex::encode(start),
                 "steps": trace

@@ -1,6 +1,6 @@
 # The model lane's engine
 
-`neuron-llm-engine` writes a model's whole reply in one call, for many sessions at once, on every core of the processor or on a graphics card. It is milestones 1 and 2 of the model lane ([docs/model-lane.md](../../docs/model-lane.md)). There's no chain change here. A node runs the lane with it (milestone 3, [`rollup/node/src/lane.rs`](../../rollup/node/src/lane.rs)).
+`neuron-llm-engine` writes a model's whole reply in one call, for many sessions at once, on every core of the processor or on a graphics card. It is milestones 1 and 2 of the model lane ([docs/model-lane.md](../../docs/model-lane.md)). There's no chain change here. A node runs the lane with it (milestone 3, [`rollup/node/src/lane`](../../rollup/node/src/lane/README.md)).
 
 `Engine::run` runs sessions until they stop, `run_with` also hears each word as it is written, and `run_picks` hears every pick of the classifier with the hidden state it came from: the words written, then the one that ended the turn. The node hashes those picks into each answer's work fingerprint.
 

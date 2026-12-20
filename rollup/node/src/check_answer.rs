@@ -454,7 +454,7 @@ fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Comp
         std::slice::from_ref(&text),
         Options::default(),
         |_, p| {
-            fingerprint = fingerprint_step(&fingerprint, p.pos, p.token, p.residual);
+            fingerprint = fingerprint_step(&fingerprint, &p);
         },
     );
     let found = found.map_err(|e| match e {

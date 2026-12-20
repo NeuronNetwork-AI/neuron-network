@@ -13,7 +13,7 @@ use {
         config::{GenesisLane, LaneConfig, OutsideConfig},
         follow::Source,
         genesis::Genesis,
-        lane::{misshapen, Differs, LaneEvent, Request, Runner},
+        lane::{misshapen, Differs, LaneEvent, Operators, Request, RunError, Runner},
         outside::{
             Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
             STANDING_FILE, TAKE,
@@ -223,12 +223,7 @@ impl Net {
     }
 
     fn standing(&self, key: &Keypair) -> Standing {
-        self.node
-            .lane()
-            .unwrap()
-            .outside()
-            .unwrap()
-            .standing(&key.pubkey())
+        self.node.outside().unwrap().standing(&key.pubkey())
     }
 
     /// Waits until the node has `want` for `key`: its cards read answers again on their own time.
@@ -356,7 +351,9 @@ async fn operators_machines_write_and_the_node_reads_every_answer_again() {
     // The node's cards wrote none of them, and read all of them.
     let lane = net.node.lane().unwrap();
     assert_eq!(
-        lane.runner()
+        net.node
+            .lane_runner()
+            .unwrap()
             .ran(&lane_model())
             .unwrap()
             .iter()
@@ -388,7 +385,7 @@ async fn operators_machines_write_and_the_node_reads_every_answer_again() {
     );
     // The trace of an operator's answer is that of the card that read it again.
     let conv = conversations[0];
-    let trace = lane.trace(&conv, answers[&conv].request_slot).unwrap();
+    let trace = lane.trace(&(conv, answers[&conv].request_slot)).unwrap();
     assert_eq!(
         trace.last().unwrap().fingerprint,
         answers[&conv].fingerprint
@@ -610,13 +607,7 @@ async fn a_changed_word_is_caught_each_time_and_the_key_is_out_at_the_third() {
         .await
         .unwrap();
     assert_eq!(received.answers, ["not yours"]);
-    assert!(net
-        .node
-        .lane()
-        .unwrap()
-        .outside()
-        .unwrap()
-        .is_out(&cheat.pubkey()));
+    assert!(net.node.outside().unwrap().is_out(&cheat.pubkey()));
 
     // None of it reached a block: another machine writes all five, and each is the model's.
     let (pace, ended) = start(net.writer("writer", &good, "processor").await);
@@ -788,7 +779,7 @@ fn reading_again_finds_whatever_was_changed() {
         .map(|w| w.unwrap())
         .collect();
     let ran = runner.ran(&lane_model()).unwrap();
-    let read = |sent: &[(&Request, &Answer)]| -> Vec<Result<Option<Differs>, String>> {
+    let read = |sent: &[(&Request, &Answer)]| -> Vec<Result<Option<Differs>, RunError>> {
         runner
             .read_again(sent)
             .into_iter()

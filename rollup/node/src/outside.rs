@@ -40,7 +40,7 @@
 use {
     crate::{
         config::OutsideConfig,
-        lane::{Job, Lane, RequestKey, Taken},
+        lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
         node::Node,
         server::{authorized, unauthorized},
         store::AnswerRecord,
@@ -317,11 +317,6 @@ impl Outside {
         })
     }
 
-    /// Whether this node's own cards write answers too, or only read operators' again.
-    pub fn writes_here(&self) -> bool {
-        self.writes_here
-    }
-
     pub fn lists(&self, key: &Pubkey) -> bool {
         self.keys.contains(key)
     }
@@ -338,22 +333,6 @@ impl Outside {
             .unwrap_or_default()
     }
 
-    /// The key has sent as many wrong answers as it had chances, and gets no more work.
-    pub fn is_out(&self, key: &Pubkey) -> bool {
-        self.standing(key).wrong >= self.chances
-    }
-
-    /// How long a machine has for the request `c` waits on: every word of the conversation may
-    /// have to be read, and the answer may take all the words it is allowed.
-    pub fn time_for(&self, c: &Conversation) -> Duration {
-        let room = (c.capacity as usize).saturating_sub(c.tokens.len());
-        let writes = match c.max_new {
-            0 => room,
-            most => room.min(most as usize),
-        };
-        self.job + self.word * (c.tokens.len() + writes) as u32
-    }
-
     fn count(&self, key: &Pubkey, what: impl FnOnce(&mut Standing)) -> Standing {
         let mut book = lock(&self.book);
         let standing = book.standing.entry(*key).or_default();
@@ -362,17 +341,39 @@ impl Outside {
         book.unsaved = true;
         now
     }
+}
 
-    pub(crate) fn right(&self, key: &Pubkey) {
+impl Operators for Outside {
+    /// Whether this node's own cards write answers too, or only read operators' again.
+    fn writes_here(&self) -> bool {
+        self.writes_here
+    }
+
+    /// The key has sent as many wrong answers as it had chances, and gets no more work.
+    fn is_out(&self, key: &Pubkey) -> bool {
+        self.standing(key).wrong >= self.chances
+    }
+
+    /// How long a machine has for the request `c` waits on: every word of the conversation may
+    /// have to be read, and the answer may take all the words it is allowed.
+    fn time_for(&self, c: &Conversation) -> Duration {
+        let room = (c.capacity as usize).saturating_sub(c.tokens.len());
+        let writes = match c.max_new {
+            0 => room,
+            most => room.min(most as usize),
+        };
+        self.job + self.word * (c.tokens.len() + writes) as u32
+    }
+
+    fn count_right(&self, key: &Pubkey) {
         self.count(key, |s| s.written += 1);
     }
 
-    pub(crate) fn late(&self, key: &Pubkey) {
+    fn count_late(&self, key: &Pubkey) {
         self.count(key, |s| s.late += 1);
     }
 
-    /// Counts a wrong answer. `true` when it was the key's last chance.
-    pub(crate) fn wrong(&self, key: &Pubkey) -> bool {
+    fn count_wrong(&self, key: &Pubkey) {
         let now = self.count(key, |s| s.wrong += 1);
         if now.wrong == self.chances {
             warn!(
@@ -380,11 +381,10 @@ impl Outside {
                 now.wrong
             );
         }
-        now.wrong >= self.chances
     }
 
     /// Puts what the keys have done on disk, if it has changed.
-    pub fn save(&self) {
+    fn save(&self) {
         let _one = lock(&self.saving);
         let text = {
             let mut book = lock(&self.book);
@@ -431,7 +431,7 @@ async fn signed<'n, T: DeserializeOwned>(
     }
     let Some((lane, outside)) = node
         .lane()
-        .and_then(|lane| Some((&**lane, lane.outside()?)))
+        .and_then(|lane| Some((&**lane, &**node.outside()?)))
     else {
         return Err(refuse(
             StatusCode::NOT_FOUND,
@@ -548,7 +548,13 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         let asked = lane.asked();
         tokio::pin!(asked);
         asked.as_mut().enable();
-        let jobs = lane.hand_out(&key, &models, call.room, holding.take().as_deref());
+        let room = Call {
+            models: &models,
+            room: call.room,
+            holding: holding.as_deref(),
+        };
+        let jobs = lane.hand_out(&key, &room);
+        holding = None;
         let wait = jobs.is_empty() && call.room > 0 && !lane.is_closed();
         if !wait || tokio::time::Instant::now() >= until {
             return Json(Given {
@@ -576,7 +582,12 @@ async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
         return not_a_request();
     };
     for (w, conversation) in call.words.iter().zip(named) {
-        lane.hear(&key, (conversation, w.request_slot), w.from, &w.tokens);
+        let heard = Heard {
+            request: (conversation, w.request_slot),
+            from: w.from,
+            tokens: &w.tokens,
+        };
+        lane.hear(&key, &heard);
     }
     StatusCode::NO_CONTENT.into_response()
 }

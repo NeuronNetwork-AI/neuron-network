@@ -1,0 +1,144 @@
+use {
+    super::{loaded::Loaded, lock::lock},
+    crate::{config::LaneConfig, genesis::Genesis, lane::core::error::RunError, models},
+    anyhow::{bail, Result},
+    log::{info, warn},
+    neuron_llm_core::layout::Model,
+    neuron_llm_engine::{
+        pool::{self, Place},
+        Options,
+    },
+    solana_pubkey::Pubkey,
+    std::{
+        collections::HashMap,
+        path::{Path, PathBuf},
+        str::FromStr,
+        sync::{Arc, Mutex},
+        time::Instant,
+    },
+};
+
+type Slot = Arc<Mutex<Option<Arc<Loaded>>>>;
+
+pub struct Copies {
+    genesis_files: HashMap<Pubkey, PathBuf>,
+    data_dir: PathBuf,
+    options: Options,
+    places: Vec<Place>,
+    loaded: Mutex<HashMap<Pubkey, Slot>>,
+    read: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
+}
+
+impl Copies {
+    pub fn open(genesis: &Genesis, data_dir: &Path, config: &LaneConfig) -> Result<Copies> {
+        let places = places(config)?;
+        let files = genesis.models.iter().map(|model| {
+            let address = Pubkey::from_str(&model.address)?;
+            Ok((address, data_dir.join(&model.file)))
+        });
+        Ok(Copies {
+            genesis_files: files.collect::<Result<_>>()?,
+            data_dir: data_dir.to_path_buf(),
+            options: Options {
+                max_rows: config.max_rows,
+            },
+            places,
+            loaded: Mutex::default(),
+            read: Mutex::default(),
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.places.len()
+    }
+
+    pub fn started(&self, model: &Pubkey) -> Option<Arc<Loaded>> {
+        let slot = lock(&self.loaded).get(model)?.clone();
+        let loaded = lock(&slot).clone();
+        loaded
+    }
+
+    pub fn of(&self, model: &Pubkey) -> Result<Arc<Loaded>, RunError> {
+        let slot = lock(&self.loaded).entry(*model).or_default().clone();
+        let mut slot = lock(&slot);
+        if let Some(loaded) = &*slot {
+            return Ok(loaded.clone());
+        }
+        let loaded = Arc::new(self.start(model, self.model(model)?)?);
+        *slot = Some(loaded.clone());
+        Ok(loaded)
+    }
+
+    pub fn read(&self, model: &Pubkey) -> Option<&'static Model<'static>> {
+        lock(&self.read).get(model).copied()
+    }
+
+    fn model(&self, address: &Pubkey) -> Result<&'static Model<'static>, RunError> {
+        if let Some(model) = self.read(address) {
+            return Ok(model);
+        }
+        let started = Instant::now();
+        let model = read_for_good(address, &self.file(address))?;
+        info!("lane: read model {address} in {:.1?}", started.elapsed());
+        lock(&self.read).insert(*address, model);
+        Ok(model)
+    }
+
+    fn file(&self, model: &Pubkey) -> PathBuf {
+        let at_genesis = self.genesis_files.get(model).cloned();
+        at_genesis.unwrap_or_else(|| models::path(&self.data_dir, model))
+    }
+
+    fn start(&self, address: &Pubkey, model: &'static Model<'static>) -> Result<Loaded, RunError> {
+        let started = Instant::now();
+        let (engines, failed) = pool::open(model, self.options, &self.places);
+        for (place, why) in &failed {
+            warn!("lane: no copy of model {address} on {place}: {why}");
+        }
+        if engines.is_empty() {
+            let failed = failed.iter().map(|(place, why)| format!("{place}: {why}"));
+            return Err(RunError::NoCopy {
+                model: *address,
+                why: failed.collect::<Vec<_>>().join("; "),
+            });
+        }
+        let devices = engines
+            .iter()
+            .map(|e| e.device().unwrap_or("the processor"));
+        info!(
+            "lane: model {address} ready in {:.1?}, on {}",
+            started.elapsed(),
+            devices.collect::<Vec<_>>().join(", ")
+        );
+        Ok(Loaded::new(model, engines))
+    }
+}
+
+fn places(config: &LaneConfig) -> Result<Vec<Place>> {
+    if config.gpu && !cfg!(feature = "gpu") {
+        bail!("[lane] gpu = true needs a neuron-node built with --features gpu");
+    }
+    if let Some(list) = &config.cards {
+        return pool::places_here(list)
+            .map_err(|e| anyhow::anyhow!("[lane] cards = {list:?}: {e}"));
+    }
+    if !config.gpu {
+        return Ok(vec![Place::Processor]);
+    }
+    let cards = pool::places_here("all").map_err(|e| anyhow::anyhow!("[lane] gpu = true: {e}"))?;
+    Ok(cards.into_iter().take(1).collect())
+}
+
+fn read_for_good(address: &Pubkey, file: &Path) -> Result<&'static Model<'static>, RunError> {
+    let bytes = std::fs::read(file).map_err(|e| RunError::ModelFile {
+        path: file.display().to_string(),
+        why: e.to_string(),
+    })?;
+    let model = Model::parse_final(Box::leak(bytes.into_boxed_slice())).map_err(|e| {
+        RunError::NotAModel {
+            model: *address,
+            why: format!("{e:?}"),
+        }
+    })?;
+    Ok(Box::leak(Box::new(model)))
+}

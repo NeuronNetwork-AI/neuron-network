@@ -1,0 +1,204 @@
+use {
+    super::{
+        lane::{Lane, State},
+        operators::count_wrong,
+    },
+    crate::lane::core::{
+        answer::Reading,
+        error::RunError,
+        queue::{SentAnswer, Verdict},
+        request::{Request, RequestKey},
+    },
+    log::{info, warn},
+    neuron_sequencer::lane::Answer,
+    std::{
+        sync::{Arc, MutexGuard, PoisonError},
+        thread::{self, JoinHandle},
+        time::Instant,
+    },
+};
+
+enum Work {
+    Write(Vec<Request>),
+    Read(Vec<SentAnswer>),
+}
+
+impl Lane {
+    pub fn spawn(self: &Arc<Self>) -> Vec<JoinHandle<()>> {
+        let cards = 0..self.runner.copies();
+        let threads = cards.map(|card| {
+            let lane = self.clone();
+            thread::Builder::new()
+                .name(format!("lane-{card}"))
+                .spawn(move || lane.work_until_stopped())
+                .expect("spawn a lane thread")
+        });
+        threads.collect()
+    }
+
+    fn work_until_stopped(&self) {
+        while let Some(work) = self.next_work() {
+            match work {
+                Work::Write(batch) => self.write(batch),
+                Work::Read(sent) => self.read(sent),
+            }
+        }
+        self.save_standing();
+    }
+
+    fn save_standing(&self) {
+        if let Some(operators) = &self.operators {
+            operators.save();
+        }
+    }
+
+    fn writes_here(&self) -> bool {
+        let operators = self.operators.as_ref();
+        operators.is_none_or(|operators| operators.writes_here())
+    }
+
+    fn next_work(&self) -> Option<Work> {
+        let mut state = self.state();
+        loop {
+            if state.is_stopped {
+                return None;
+            }
+            self.reclaim(&mut state, Instant::now());
+            if let Some(work) = self.pick_work(&mut state) {
+                return Some(work);
+            }
+            drop(state);
+            self.save_standing();
+            state = self.state();
+            if state.is_stopped {
+                return None;
+            }
+            state = self.wait_for_work(state);
+        }
+    }
+
+    fn pick_work(&self, state: &mut State) -> Option<Work> {
+        let sent = state.queue.take_sent();
+        if !sent.is_empty() {
+            return Some(Work::Read(sent));
+        }
+        if !self.writes_here() {
+            return None;
+        }
+        let batch = state.queue.take_batch(state.idle_cards + 1);
+        if state.queue.queued() > 0 {
+            self.work.notify_one();
+        }
+        (!batch.is_empty()).then_some(Work::Write(batch))
+    }
+
+    fn wait_for_work<'l>(&self, mut state: MutexGuard<'l, State>) -> MutexGuard<'l, State> {
+        let idle = usize::from(self.writes_here());
+        state.idle_cards += idle;
+        let mut state = match state.queue.next_deadline() {
+            Some(deadline) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let woken = self.work.wait_timeout(state, left);
+                woken.unwrap_or_else(PoisonError::into_inner).0
+            }
+            None => {
+                let woken = self.work.wait(state);
+                woken.unwrap_or_else(PoisonError::into_inner)
+            }
+        };
+        state.idle_cards -= idle;
+        state
+    }
+
+    fn write(&self, batch: Vec<Request>) {
+        let started = Instant::now();
+        let mut written = vec![0u32; batch.len()];
+        let results = self.runner.run_batch(&batch, |i, token| {
+            let mut state = self.state();
+            self.publish(state.queue.tell(batch[i].key(), written[i], token));
+            written[i] += 1;
+        });
+        info!(
+            "lane: {} requests, {} tokens written in {:.1?}",
+            batch.len(),
+            written.iter().sum::<u32>(),
+            started.elapsed()
+        );
+        let mut state = self.state();
+        for (request, result) in batch.iter().zip(results) {
+            let key = request.key();
+            match result {
+                Ok(written) => {
+                    if state.queue.finish_writing(key, Some(written.answer)) {
+                        state.traces.keep(key, written.trace);
+                    }
+                }
+                Err(e) => {
+                    if state.queue.finish_writing(key, None) {
+                        warn!(
+                            "lane: can't run the {} request at slot {}: {e}",
+                            key.0, key.1
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn read(&self, sent: Vec<SentAnswer>) {
+        let started = Instant::now();
+        let pairs: Vec<(&Request, &Answer)> =
+            sent.iter().map(|s| (&s.request, &s.answer)).collect();
+        let readings = self.runner.read_again(&pairs);
+        info!(
+            "lane: {} answers from operators' machines read again in {:.1?}",
+            sent.len(),
+            started.elapsed()
+        );
+        let mut state = self.state();
+        for (sent, reading) in sent.into_iter().zip(readings) {
+            self.settle(&mut state, sent, reading);
+        }
+        drop(state);
+        self.save_standing();
+    }
+
+    fn settle(&self, state: &mut State, sent: SentAnswer, reading: Result<Reading, RunError>) {
+        let request: RequestKey = sent.request.key();
+        let (conversation, request_slot) = request;
+        let Some(operators) = self.operators.as_deref() else {
+            return;
+        };
+        match reading {
+            Ok(Reading {
+                differs: None,
+                trace,
+            }) => {
+                operators.count_right(&sent.key);
+                let right = Verdict::Right(sent.answer);
+                if state.queue.finish_reading(request, right) {
+                    state.traces.keep(request, trace);
+                }
+            }
+            Ok(Reading {
+                differs: Some(how), ..
+            }) => {
+                warn!(
+                    "lane: operator {} sent a wrong answer to the {conversation} request at slot {request_slot}: {how}",
+                    sent.key
+                );
+                count_wrong(state, operators, &sent.key);
+                let wrong = Verdict::Wrong {
+                    key: sent.key,
+                    state: sent.request.state,
+                };
+                state.queue.finish_reading(request, wrong);
+                self.wake_all();
+            }
+            Err(e) => {
+                warn!("lane: can't read the answer to the {conversation} request at slot {request_slot} again: {e}");
+                state.queue.finish_reading(request, Verdict::Unreadable);
+            }
+        }
+    }
+}

@@ -1,0 +1,112 @@
+mod cards;
+mod entry;
+mod operators;
+#[cfg(test)]
+mod tests;
+
+pub use {
+    cards::SentAnswer,
+    entry::{QueueEntry, Verdict},
+    operators::{Call, Heard, Job, Moment, NotTaken},
+};
+
+use {
+    super::{event::LaneEvent, request::RequestKey},
+    entry::Entry,
+    neuron_sequencer::lane::{Conversation, Expired, LaneWork, Rules},
+    solana_clock::Slot,
+    solana_pubkey::Pubkey,
+    std::collections::{BTreeMap, HashMap},
+};
+
+pub const MAX_BATCH: usize = 16;
+pub const MAX_HELD: usize = 4 * MAX_BATCH;
+
+type Place = (Slot, Pubkey);
+
+fn place((conversation, request_slot): RequestKey) -> Place {
+    (request_slot, conversation)
+}
+
+fn share(queued: usize, takers: usize) -> usize {
+    queued.div_ceil(takers.max(1)).min(MAX_BATCH)
+}
+
+#[derive(Default)]
+pub struct Queue {
+    waiting: BTreeMap<Place, Entry>,
+    slot_of: HashMap<Pubkey, Slot>,
+}
+
+impl Queue {
+    pub fn update(&mut self, conversation: Pubkey, now: Option<Conversation>) -> bool {
+        let now = now.filter(|state| state.waiting);
+        let asked_at = now.as_ref().map(|state| state.request_slot);
+        let known = self.slot_of.get(&conversation).copied();
+        if known.is_some() && known == asked_at {
+            return false;
+        }
+        if let Some(slot) = known {
+            self.remove((conversation, slot));
+        }
+        let Some(state) = now else {
+            return false;
+        };
+        self.slot_of.insert(conversation, state.request_slot);
+        let place = (state.request_slot, conversation);
+        self.waiting.insert(place, Entry::new(state));
+        true
+    }
+
+    pub fn remove(&mut self, request: RequestKey) {
+        if self.waiting.remove(&place(request)).is_some() {
+            self.slot_of.remove(&request.0);
+        }
+    }
+
+    pub fn has_ready(&self) -> bool {
+        self.waiting.values().any(|entry| entry.ready().is_some())
+    }
+
+    pub fn work_for(&self, slot: Slot, rules: &Rules) -> LaneWork {
+        let mut work = LaneWork::default();
+        let mut positions = 0;
+        for (&(request_slot, conversation), entry) in &self.waiting {
+            let ready = entry.ready().filter(|_| request_slot < slot);
+            if let Some(answer) = ready {
+                if positions + answer.positions() <= rules.max_positions {
+                    positions += answer.positions();
+                    work.answers.push(answer.clone());
+                }
+            } else if slot >= request_slot.saturating_add(rules.expiry_slots) {
+                work.expired.push(Expired {
+                    conversation,
+                    request_slot,
+                });
+            }
+        }
+        work
+    }
+
+    pub fn entries(&self) -> Vec<QueueEntry> {
+        let waiting = self.waiting.iter();
+        waiting
+            .map(|(&(request_slot, conversation), entry)| {
+                entry.describe((conversation, request_slot))
+            })
+            .collect()
+    }
+
+    pub fn tell(&mut self, request: RequestKey, index: u32, token: u32) -> Option<LaneEvent> {
+        let entry = self.waiting.get_mut(&place(request))?;
+        let (conversation, request_slot) = request;
+        entry
+            .tell(index as usize, token)
+            .then_some(LaneEvent::Token {
+                conversation,
+                request_slot,
+                index,
+                token,
+            })
+    }
+}

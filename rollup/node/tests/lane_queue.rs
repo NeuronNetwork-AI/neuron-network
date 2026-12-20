@@ -2,7 +2,7 @@ use {
     neuron_node::{
         config::{LaneConfig, OutsideConfig},
         genesis::Genesis,
-        lane::{Job, Lane, LaneEvent, RequestKey, Runner, Taken, MAX_HELD},
+        lane::{Call, Heard, Job, Landed, Lane, LaneEvent, RequestKey, Runner, Taken, MAX_HELD},
         outside::{Outside, Standing},
     },
     neuron_sequencer::{
@@ -81,6 +81,7 @@ fn answer((conversation, request_slot): RequestKey, tokens: &[u32]) -> Answer {
 
 struct Desk {
     lane: Arc<Lane>,
+    outside: Arc<Outside>,
     events: Receiver<Arc<LaneEvent>>,
 }
 
@@ -113,10 +114,14 @@ impl Desk {
             max_positions: 100,
             authority: None,
         };
-        let outside = Outside::open(&outside, &dir, "").unwrap();
-        let lane = Lane::new(Arc::new(runner), rules, Some(outside));
+        let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
+        let lane = Lane::new(Arc::new(runner), rules, Some(outside.clone()));
         let events = lane.subscribe();
-        Desk { lane, events }
+        Desk {
+            lane,
+            outside,
+            events,
+        }
     }
 
     fn block(&self, lane: LaneWork, refused: &[Refused], now: &[(Pubkey, Option<Conversation>)]) {
@@ -131,8 +136,12 @@ impl Desk {
             lane,
             lane_root: [0; 32],
         };
-        let keys: Vec<Pubkey> = now.iter().map(|(key, _)| *key).collect();
-        self.lane.after_block(&block, keys, refused, |key| {
+        let landed = Landed {
+            block: &block,
+            refused,
+            written: now.iter().map(|(key, _)| *key).collect(),
+        };
+        self.lane.after_block(landed, |key| {
             now.iter()
                 .find(|(k, _)| k == key)
                 .and_then(|(_, c)| c.clone())
@@ -160,7 +169,21 @@ impl Desk {
     }
 
     fn jobs(&self, key: &Pubkey, room: usize, holding: Option<&[RequestKey]>) -> Vec<Job> {
-        self.lane.hand_out(key, &[model()], room, holding)
+        let call = Call {
+            models: &[model()],
+            room,
+            holding,
+        };
+        self.lane.hand_out(key, &call)
+    }
+
+    fn hear(&self, key: &Pubkey, from: u32, tokens: &[u32]) -> bool {
+        let heard = Heard {
+            request: (conversation(1), 1),
+            from,
+            tokens,
+        };
+        self.lane.hear(key, &heard)
     }
 
     fn statuses(&self) -> Vec<&'static str> {
@@ -168,7 +191,7 @@ impl Desk {
     }
 
     fn standing(&self, key: &Pubkey) -> (u64, u64) {
-        let Standing { late, wrong, .. } = self.lane.outside().unwrap().standing(key);
+        let Standing { late, wrong, .. } = self.outside.standing(key);
         (late, wrong)
     }
 
@@ -300,8 +323,12 @@ fn subscribers_hear_what_a_block_answered_and_expired() {
 fn a_machine_gets_the_oldest_requests_for_its_models_up_to_its_room() {
     let desk = Desk::new();
     let requests = desk.ask_many(3);
-    let other = desk.lane.hand_out(&operator(1), &[operator(9)], 9, None);
-    assert!(other.is_empty());
+    let another_model = Call {
+        models: &[operator(9)],
+        room: 9,
+        holding: None,
+    };
+    assert!(desk.lane.hand_out(&operator(1), &another_model).is_empty());
     assert!(desk.take(&operator(1), 0, None).is_empty());
     let jobs = desk.jobs(&operator(1), 2, None);
     assert_eq!(jobs[0].state, waiting(1));
@@ -417,19 +444,19 @@ fn an_answer_that_cannot_be_one_counts_as_wrong_and_the_last_chance_takes_all_ba
 #[test]
 fn subscribers_get_each_word_once_and_a_changed_word_replaces_what_followed() {
     let mut desk = Desk::new();
-    let request = desk.ask(1, 1);
+    desk.ask(1, 1);
     let key = operator(1);
-    assert!(!desk.lane.hear(&key, request, 0, &[4]));
+    assert!(!desk.hear(&key, 0, &[4]));
     desk.take(&key, 1, None);
-    assert!(!desk.lane.hear(&operator(2), request, 0, &[4]));
-    assert!(desk.lane.hear(&key, request, 0, &[4, 5, 6]));
+    assert!(!desk.hear(&operator(2), 0, &[4]));
+    assert!(desk.hear(&key, 0, &[4, 5, 6]));
     assert_eq!(desk.words(), [(0, 4), (1, 5), (2, 6)]);
-    assert!(desk.lane.hear(&key, request, 0, &[4, 5, 6]));
-    assert!(desk.lane.hear(&key, request, 4, &[9]));
+    assert!(desk.hear(&key, 0, &[4, 5, 6]));
+    assert!(desk.hear(&key, 4, &[9]));
     assert_eq!(desk.words(), []);
-    assert!(desk.lane.hear(&key, request, 1, &[7, 8]));
+    assert!(desk.hear(&key, 1, &[7, 8]));
     assert_eq!(desk.words(), [(1, 7), (2, 8)]);
-    assert!(desk.lane.hear(&key, request, 3, &[9; 20]));
+    assert!(desk.hear(&key, 3, &[9; 20]));
     let last = desk.words().last().copied();
     assert_eq!(last, Some((CAPACITY - 2 - 1, 9)));
 }

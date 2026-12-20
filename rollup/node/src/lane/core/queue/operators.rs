@@ -1,0 +1,168 @@
+use {
+    super::{place, share, Queue, MAX_HELD},
+    crate::lane::{
+        core::{
+            answer::{misshapen, room},
+            error::Misshapen,
+            event::LaneEvent,
+            request::{request_of, RequestKey},
+        },
+        ports::Operators,
+    },
+    neuron_sequencer::lane::{Answer, Conversation},
+    solana_pubkey::Pubkey,
+    std::time::{Duration, Instant},
+};
+
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub conversation: Pubkey,
+    pub state: Conversation,
+    pub within: Duration,
+}
+
+#[derive(Clone, Copy)]
+pub struct Call<'c> {
+    pub models: &'c [Pubkey],
+    pub room: usize,
+    pub holding: Option<&'c [RequestKey]>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Heard<'w> {
+    pub request: RequestKey,
+    pub from: u32,
+    pub tokens: &'w [u32],
+}
+
+pub struct Moment<'o> {
+    pub now: Instant,
+    pub callers: usize,
+    pub operators: &'o dyn Operators,
+}
+
+#[derive(Default)]
+pub struct HandedOut {
+    pub jobs: Vec<Job>,
+    pub gave_back: bool,
+    pub gave_new: bool,
+}
+
+#[derive(Default)]
+struct Held {
+    count: usize,
+    lost: Vec<Job>,
+    gave_back: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Late {
+    pub key: Pubkey,
+    pub request: RequestKey,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotTaken {
+    NotYours,
+    Wrong(Misshapen),
+}
+
+impl Queue {
+    pub fn reclaim(&mut self, now: Instant) -> Vec<Late> {
+        let mut late = Vec::new();
+        for (&(request_slot, conversation), entry) in self.waiting.iter_mut() {
+            let overdue = entry.deadline().filter(|(_, until)| *until <= now);
+            if let Some((key, _)) = overdue {
+                entry.take_from(key);
+                late.push(Late {
+                    key,
+                    request: (conversation, request_slot),
+                });
+            }
+        }
+        late
+    }
+
+    pub fn take_back(&mut self, key: &Pubkey) {
+        for entry in self.waiting.values_mut() {
+            if entry.held_by(key).is_some() {
+                entry.take_from(*key);
+            }
+        }
+    }
+
+    pub fn hand_out(&mut self, key: &Pubkey, call: &Call, moment: &Moment) -> HandedOut {
+        let held = self.sort_held(key, call, moment.now);
+        let waiting = self.waiting.values();
+        let open = waiting.filter(|entry| entry.is_open_to(key, call.models));
+        let most = share(open.count(), moment.callers)
+            .min(call.room - held.lost.len())
+            .min(MAX_HELD.saturating_sub(held.count));
+        let mut jobs = held.lost;
+        let waiting = self.waiting.iter_mut();
+        let given = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
+        for (&(_, conversation), entry) in given.take(most) {
+            let Some(state) = entry.queued().cloned() else {
+                continue;
+            };
+            let within = moment.operators.time_for(&state);
+            entry.give_to(*key, moment.now + within);
+            jobs.push(Job {
+                conversation,
+                state,
+                within,
+            });
+        }
+        HandedOut {
+            jobs,
+            gave_back: held.gave_back,
+            gave_new: most > 0,
+        }
+    }
+
+    fn sort_held(&mut self, key: &Pubkey, call: &Call, now: Instant) -> Held {
+        let mut held = Held::default();
+        for (&(request_slot, conversation), entry) in self.waiting.iter_mut() {
+            let Some((state, until)) = entry.held_by(key) else {
+                continue;
+            };
+            let request = (conversation, request_slot);
+            let is_lost = call.holding.is_some_and(|said| !said.contains(&request));
+            if !is_lost {
+                held.count += 1;
+            } else if held.lost.len() < call.room {
+                held.count += 1;
+                held.lost.push(Job {
+                    conversation,
+                    state: state.clone(),
+                    within: until.saturating_duration_since(now),
+                });
+            } else {
+                entry.give_back();
+                held.gave_back = true;
+            }
+        }
+        held
+    }
+
+    pub fn hear(&mut self, key: &Pubkey, heard: &Heard) -> Option<Vec<LaneEvent>> {
+        let entry = self.waiting.get(&place(heard.request))?;
+        let (state, _) = entry.held_by(key)?;
+        let places = heard.from..room(state) as u32;
+        let words = places.zip(heard.tokens);
+        let told = words.filter_map(|(index, &token)| self.tell(heard.request, index, token));
+        Some(told.collect())
+    }
+
+    pub fn take_answer(&mut self, key: &Pubkey, answer: Answer) -> Result<(), NotTaken> {
+        let entry = self.waiting.get_mut(&place(request_of(&answer)));
+        let entry = entry.ok_or(NotTaken::NotYours)?;
+        let (state, _) = entry.held_by(key).ok_or(NotTaken::NotYours)?;
+        if let Some(why) = misshapen(state, &answer) {
+            entry.take_from(*key);
+            return Err(NotTaken::Wrong(why));
+        }
+        entry.accept(answer);
+        Ok(())
+    }
+}

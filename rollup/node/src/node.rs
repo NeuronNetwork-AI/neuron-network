@@ -11,7 +11,7 @@ use {
             DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS,
         },
         genesis::Genesis,
-        lane::{Answers, Lane, Runner},
+        lane::{Answers, Landed, Lane, Operators, Runner},
         models::{self, ModelNeeded, Upcoming},
         outside::Outside,
         snapshot,
@@ -266,6 +266,8 @@ pub struct Node {
     /// The model lane's requests and engine, on a chain with the lane that this node makes
     /// blocks for.
     lane: Option<Arc<Lane>>,
+    /// The operators whose machines write for this node, when it takes any (`[lane.outside]`).
+    outside: Option<Arc<Outside>>,
     /// The lane's engine, on a chain with the lane (a follower's too).
     runner: Option<Arc<Runner>>,
     /// The models announced on the chain and not live yet, on a chain with the lane.
@@ -462,26 +464,25 @@ impl Node {
         }
         // A node that makes blocks runs the requests waiting on the chain; a follower takes
         // answers from the blocks it follows.
+        let mut outside = None;
         let lane = match (&runner, &chain.genesis.lane) {
             (Some(runner), Some(record)) if !options.follows => {
-                let outside = match &options.lane.outside {
-                    Some(config) => {
-                        let outside =
-                            Outside::open(config, &data_dir, &chain.genesis.genesis_blockhash)?;
-                        info!(
-                            "model lane: {} operators' keys may write answers{}",
-                            config.keys.len(),
-                            if config.write_here {
-                                ""
-                            } else {
-                                ", and this node's cards only read them again"
-                            }
-                        );
-                        Some(outside)
-                    }
-                    None => None,
-                };
-                let lane = Lane::new(runner.clone(), record.rules()?, outside);
+                if let Some(config) = &options.lane.outside {
+                    let opened =
+                        Outside::open(config, &data_dir, &chain.genesis.genesis_blockhash)?;
+                    info!(
+                        "model lane: {} operators' keys may write answers{}",
+                        config.keys.len(),
+                        if config.write_here {
+                            ""
+                        } else {
+                            ", and this node's cards only read them again"
+                        }
+                    );
+                    outside = Some(Arc::new(opened));
+                }
+                let operators = outside.clone().map(|o| o as Arc<dyn Operators>);
+                let lane = Lane::new(runner.clone(), record.rules()?, operators);
                 lane.scan(&chain.rollup);
                 lane.spawn();
                 Some(lane)
@@ -524,6 +525,7 @@ impl Node {
             maintaining: Arc::new(AtomicBool::new(false)),
             disagreed: AtomicBool::new(false),
             lane,
+            outside,
             runner,
             upcoming,
             uploads: tokio::sync::Mutex::new(()),
@@ -619,6 +621,11 @@ impl Node {
     /// The model lane's queue, on a chain with the lane that this node makes blocks for.
     pub fn lane(&self) -> Option<&Arc<Lane>> {
         self.lane.as_ref()
+    }
+
+    /// The operators whose machines write for this node, when it takes any (`[lane.outside]`).
+    pub fn outside(&self) -> Option<&Arc<Outside>> {
+        self.outside.as_ref()
     }
 
     /// The model lane's engine, on a chain with the lane.
@@ -811,7 +818,12 @@ impl Node {
         let keys = written_keys(&chain, &block);
         self.note_models(&mut chain, &block, &keys);
         let rollup = &chain.rollup;
-        lane.after_block(&block, keys, &refused, |key| {
+        let landed = Landed {
+            block: &block,
+            refused: &refused,
+            written: keys,
+        };
+        lane.after_block(landed, |key| {
             rollup.get_account(key).as_ref().and_then(Conversation::of)
         });
         self.commit(chain, &block, &record);
