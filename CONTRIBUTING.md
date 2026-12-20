@@ -12,7 +12,7 @@ The rest of this page is how we work in the repo, and it applies to pull request
 
 Every change goes to `staging` first. Never push straight to `main`. From a fork, do steps 1 and 2 and open a pull request into `staging`. Steps 3 to 5 are for people who can push here.
 
-1. Start a branch from the latest `staging` and name it for the change (`reader-picks`, `story-so-far`). One branch per change.
+1. Start a branch from the latest `staging` and name it for the change (`reader-picks`, `story-so-far`). One branch per change. In a fork, sync its `staging` with this repo first (the "Sync fork" button).
 
    ```bash
    git fetch origin
@@ -45,7 +45,7 @@ Explorer: decode post-quantum key instructions and show who signed with which ke
 Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
 ```
 
-Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
+Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
 ## Before pushing
 
@@ -83,10 +83,10 @@ A new file that `llm/terminal.cjs` needs must also be added to the `COPY llm/...
 
 ## Keep the README true
 
-- A row in "What runs today" changes in the same commit as the change that makes it true. Write **Live** only after it is running and you have checked it there.
+- A row in "Project status" changes in the same commit as the change that makes it true. Write **Live** only after it is running and you have checked it there.
 - When something is unfinished, add it to "Not yet" instead of leaving it out.
 - After adding or removing a test, run `npm run readme:tests` and commit the table. The push check fails if the table and the code disagree.
-- A new top-level folder gets a README and a row in "Where things are".
+- A new top-level folder gets a README and a row in "Repository layout".
 - The picture of the live story at the top (`docs/readme/live-story.png`) is a real screenshot. Retake it when the page's look changes, and put the new date in its caption.
 
 ## Words
