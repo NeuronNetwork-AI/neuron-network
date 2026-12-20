@@ -1,5 +1,6 @@
 mod cards;
 mod entry;
+mod numbers;
 mod operators;
 #[cfg(test)]
 mod tests;

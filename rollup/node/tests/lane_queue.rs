@@ -449,6 +449,38 @@ fn a_late_machine_counted_after_a_save_is_saved_before_the_thread_waits() {
     }
 }
 
+struct Logged(Mutex<Vec<String>>);
+
+impl log::Log for Logged {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        self.0.lock().unwrap().push(record.args().to_string());
+    }
+    fn flush(&self) {}
+}
+
+#[test]
+fn the_queues_numbers_are_logged_after_a_block_and_not_after_every_block() {
+    static LOGGED: Logged = Logged(Mutex::new(Vec::new()));
+    log::set_logger(&LOGGED).unwrap();
+    log::set_max_level(log::LevelFilter::Info);
+    let desk = Desk::new();
+    let asked = [(conversation(1), Some(waiting(3)))];
+    for _ in 0..2 {
+        let change = Change {
+            work: LaneWork::default(),
+            refused: &[],
+            now: &asked,
+        };
+        land(&desk.lane, change);
+    }
+    let numbers = "lane: 1 requests in the queue, the oldest for 47 slots, 0 failed";
+    let lines = LOGGED.0.lock().unwrap();
+    assert_eq!(lines.iter().filter(|line| *line == numbers).count(), 1);
+}
+
 struct SavesSlowly {
     saving: Sender<()>,
     go_on: Mutex<Receiver<()>>,

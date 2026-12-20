@@ -67,6 +67,10 @@ impl Entry {
         }
     }
 
+    pub fn has_failed(&self) -> bool {
+        matches!(self.status, Status::Failed)
+    }
+
     pub fn deadline(&self) -> Option<(Pubkey, Instant)> {
         match &self.status {
             Status::Out { key, until, .. } => Some((*key, *until)),

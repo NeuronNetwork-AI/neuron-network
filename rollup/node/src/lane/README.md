@@ -33,6 +33,9 @@ lane.after_block(landed, |key| conversation_at(key));
 - An unreadable answer fails its request instead of going back in the queue. Anything an operator could do to cause it is refused when the answer arrives, so the fault is in the request or in this node's cards.
 - A machine waiting for work takes `asked()` before it looks with `hand_out`, so a request that arrives in between isn't missed.
 - `close()` ends the calls held open for operators' machines, because a server waits for its open calls before it stops.
+- A file that isn't a model is remembered by its size and time, so it is read again only once it changes.
+- A stopping node waits for the lane's threads, for the last save of the operators' book. The wait has a limit, so a card that hangs can't hold the node.
+- While requests wait, one log line a minute gives the queue's length, the longest wait and how many failed.
 - Which keys were late or wrong with a request is kept in memory only. After a restart, such a key can get that request once more.
 - The work fingerprint is described in [docs/model-lane.md](../../../../docs/model-lane.md#work-fingerprint). Its numbers are hashed in little-endian order: the position and the word as `u32`, the slot as `u64`, and the last layer's output as `i32`.
 

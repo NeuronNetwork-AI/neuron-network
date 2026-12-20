@@ -139,6 +139,20 @@ fn a_written_answer_is_ready_and_one_the_engine_could_not_write_failed() {
 }
 
 #[test]
+fn the_numbers_count_every_request_the_longest_wait_and_the_failures() {
+    let mut queue = Queue::default();
+    assert_eq!(queue.numbers(9), None);
+    let failed = ask(&mut queue, 4);
+    ask(&mut queue, 6);
+    queue.take_batch(2);
+    queue.finish_writing(failed, None);
+    assert_eq!(
+        queue.numbers(9).unwrap().to_string(),
+        "2 requests in the queue, the oldest for 5 slots, 1 failed"
+    );
+}
+
+#[test]
 fn an_answer_to_a_request_that_is_not_being_written_is_dropped() {
     let mut queue = Queue::default();
     let gone = ask(&mut queue, 1);
