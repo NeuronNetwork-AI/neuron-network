@@ -81,14 +81,15 @@ impl Lane {
         let mut state = self.state();
         let mut is_saved = false;
         while !state.is_stopped {
-            let has_counted_late = self.reclaim(&mut state, Instant::now());
+            self.reclaim(&mut state, Instant::now());
             if let Some(work) = self.pick_work(&mut state) {
                 return Some(work);
             }
-            if is_saved && !has_counted_late {
+            if is_saved && !state.has_unsaved_counts {
                 state = self.wait_for_work(state);
                 is_saved = false;
             } else {
+                state.has_unsaved_counts = false;
                 drop(state);
                 self.save_standing();
                 state = self.state();
@@ -195,6 +196,7 @@ impl Lane {
                 trace,
             }) => {
                 operators.count_right(&sent.key);
+                state.has_unsaved_counts = true;
                 let right = Verdict::Right(sent.answer);
                 if state.queue.finish_reading(request, right) {
                     state.traces.keep(request, trace);

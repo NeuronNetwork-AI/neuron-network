@@ -1,4 +1,17 @@
-use {super::Queue, solana_clock::Slot, std::fmt};
+use {
+    super::Queue,
+    solana_clock::Slot,
+    std::{
+        fmt,
+        time::{Duration, Instant},
+    },
+};
+
+const BETWEEN_NUMBERS: Duration = Duration::from_secs(60);
+
+pub fn are_numbers_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.duration_since(last) >= BETWEEN_NUMBERS)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Numbers {

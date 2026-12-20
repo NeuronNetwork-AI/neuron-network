@@ -4,7 +4,7 @@ use {
         core::{
             event::LaneEvent,
             fingerprint::TraceStep,
-            queue::{Queue, QueueEntry},
+            queue::{are_numbers_due, Queue, QueueEntry},
             request::RequestKey,
             traces::Traces,
         },
@@ -22,14 +22,12 @@ use {
     std::{
         collections::HashSet,
         sync::{Arc, Condvar, Mutex, MutexGuard},
-        time::{Duration, Instant},
+        time::Instant,
     },
     tokio::sync::{broadcast, Notify},
 };
 
 const EVENTS_KEPT: usize = 4_096;
-const BETWEEN_NUMBERS: Duration = Duration::from_secs(60);
-
 #[derive(Default)]
 pub(super) struct State {
     pub queue: Queue,
@@ -37,6 +35,7 @@ pub(super) struct State {
     pub idle_cards: usize,
     pub working: usize,
     pub callers: usize,
+    pub has_unsaved_counts: bool,
     pub numbers_logged: Option<Instant>,
     pub is_closed: bool,
     pub is_stopped: bool,
@@ -144,12 +143,12 @@ impl Lane {
 
     fn log_numbers(&self, slot: Slot) {
         let mut state = self.state();
-        let last = state.numbers_logged;
-        if last.is_some_and(|last| last.elapsed() < BETWEEN_NUMBERS) {
+        let now = Instant::now();
+        if !are_numbers_due(state.numbers_logged, now) {
             return;
         }
         if let Some(numbers) = state.queue.numbers(slot) {
-            state.numbers_logged = Some(Instant::now());
+            state.numbers_logged = Some(now);
             info!("lane: {numbers}");
         }
     }

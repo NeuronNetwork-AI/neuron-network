@@ -8,6 +8,7 @@ mod tests;
 pub use {
     cards::SentAnswer,
     entry::{QueueEntry, Verdict},
+    numbers::are_numbers_due,
     operators::{Call, Heard, Job, NotTaken, Sharing},
 };
 

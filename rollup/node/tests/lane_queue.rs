@@ -1,4 +1,6 @@
 use {
+    fixtures::VOCAB,
+    neuron_llm_core::layout::MODEL_MAGIC,
     neuron_node::{
         config::{LaneConfig, OutsideConfig},
         genesis::Genesis,
@@ -16,24 +18,25 @@ use {
     serde_json::json,
     solana_pubkey::Pubkey,
     std::{
-        fs::Permissions,
-        os::unix::fs::PermissionsExt,
+        fs::File,
         path::{Path, PathBuf},
         sync::{
             atomic::{AtomicUsize, Ordering},
             mpsc::{channel, Receiver, Sender},
             Arc, Mutex, OnceLock, Weak,
         },
-        time::{Duration, Instant},
+        time::{Duration, Instant, SystemTime},
     },
     tokio::sync::broadcast,
 };
 
-const CAPACITY: u32 = 10;
-const VOCAB: u32 = 512;
+#[path = "../src/lane/core/fixtures.rs"]
+mod fixtures;
+
 const EXPIRY_SLOTS: u64 = 4;
 const CHANCES: u32 = 2;
 const JOB_MS: u64 = 30_000;
+const LONG_ENOUGH: Duration = Duration::from_secs(10);
 
 fn model() -> Pubkey {
     Pubkey::new_from_array([7; 32])
@@ -49,28 +52,9 @@ fn operator(n: u8) -> Pubkey {
 
 fn waiting(request_slot: u64) -> Conversation {
     Conversation {
-        waiting: true,
-        last_ended: 0,
-        bump: 0,
-        owner: Pubkey::default(),
         model: model(),
-        id: 0,
-        capacity: CAPACITY,
-        answered: 0,
-        vocab: VOCAB,
-        bos: 1,
-        temp_q16: 0,
-        min_p_q16: 0,
-        repeat_q16: 0,
-        repeat_window: 0,
-        rng: 0,
         request_slot,
-        max_new: 5,
-        read: 2,
-        held: 0,
-        last_answer_slot: 0,
-        last_fingerprint: [0; 32],
-        tokens: vec![1, 300],
+        ..fixtures::waiting()
     }
 }
 
@@ -78,12 +62,7 @@ fn answer((conversation, request_slot): RequestKey, tokens: &[u32]) -> Answer {
     Answer {
         conversation,
         request_slot,
-        tokens: tokens.to_vec(),
-        ended: ENDED_TURN,
-        rng: 0,
-        fingerprint: [0; 32],
-        positions_read: 2,
-        positions_written: tokens.len() as u32,
+        ..fixtures::answer(tokens)
     }
 }
 
@@ -241,15 +220,19 @@ impl Desk {
     }
 }
 
-#[derive(Default)]
-struct AsksWhileSaving {
+type OnSave = Box<dyn Fn(&Lane, usize) + Send + Sync>;
+
+struct StandIn {
+    writes_here: bool,
     lane: OnceLock<Weak<Lane>>,
-    asked: OnceLock<()>,
+    saves: AtomicUsize,
+    seen: Sender<&'static str>,
+    on_save: OnSave,
 }
 
-impl Operators for AsksWhileSaving {
+impl Operators for StandIn {
     fn writes_here(&self) -> bool {
-        true
+        self.writes_here
     }
     fn is_out(&self, _: &Pubkey) -> bool {
         false
@@ -258,45 +241,59 @@ impl Operators for AsksWhileSaving {
         Duration::ZERO
     }
     fn count_right(&self, _: &Pubkey) {}
-    fn count_late(&self, _: &Pubkey) {}
+    fn count_late(&self, _: &Pubkey) {
+        let _ = self.seen.send("late");
+    }
     fn count_wrong(&self, _: &Pubkey) {}
     fn save(&self) {
-        let lane = self.lane.get().and_then(Weak::upgrade);
-        if let (Some(lane), Ok(())) = (lane, self.asked.set(())) {
-            let change = Change {
-                work: LaneWork::default(),
-                refused: &[],
-                now: &[(conversation(1), Some(waiting(1)))],
-            };
-            land(&lane, change);
-        }
+        let _ = self.seen.send("saved");
+        let lane = self.lane.get().and_then(Weak::upgrade).unwrap();
+        (self.on_save)(&lane, self.saves.fetch_add(1, Ordering::Relaxed));
+    }
+}
+
+fn lane_that_on_save(writes_here: bool, on_save: OnSave) -> (Arc<Lane>, Receiver<&'static str>) {
+    let (seen, events) = channel();
+    let operators = Arc::new(StandIn {
+        writes_here,
+        lane: OnceLock::new(),
+        saves: AtomicUsize::new(0),
+        seen,
+        on_save,
+    });
+    let lane = lane_with(&new_dir(), operators.clone());
+    operators.lane.set(Arc::downgrade(&lane)).unwrap();
+    (lane, events)
+}
+
+fn ask_first(lane: &Lane) {
+    let change = Change {
+        work: LaneWork::default(),
+        refused: &[],
+        now: &[(conversation(1), Some(waiting(1)))],
+    };
+    land(lane, change);
+}
+
+fn wait_until_failed(lane: &Lane) {
+    let started = Instant::now();
+    while !lane.entries().iter().any(|e| e.status == "failed") {
+        assert!(started.elapsed() < LONG_ENOUGH, "{:?}", lane.entries());
+        std::thread::yield_now();
     }
 }
 
 #[test]
 fn a_request_that_arrives_while_the_standing_is_saved_is_not_left_waiting() {
-    let operators = Arc::new(AsksWhileSaving::default());
-    let lane = lane_with(&new_dir(), operators.clone());
-    operators.lane.set(Arc::downgrade(&lane)).unwrap();
-    let threads = lane.spawn();
-    let no_model_to_run_it = "failed";
-    let started = Instant::now();
-    while !lane
-        .entries()
-        .iter()
-        .any(|e| e.status == no_model_to_run_it)
-    {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "{:?}",
-            lane.entries()
-        );
-        std::thread::yield_now();
-    }
-    lane.stop();
-    for thread in threads {
-        thread.join().unwrap();
-    }
+    let ask_on_the_first = |lane: &Lane, save: usize| {
+        if save == 0 {
+            ask_first(lane);
+        }
+    };
+    let (lane, _seen) = lane_that_on_save(true, Box::new(ask_on_the_first));
+    lane.spawn();
+    wait_until_failed(&lane);
+    lane.stop_within(LONG_ENOUGH);
 }
 
 #[test]
@@ -321,18 +318,25 @@ fn each_answer_gets_its_own_reason_for_not_being_read() {
 fn a_file_that_is_not_a_model_is_read_once_until_it_changes() {
     let dir = new_dir();
     let runner = runner_without_models(&dir);
-    let file = models::path(&dir, &model());
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, b"not a model").unwrap();
-    let not_a_model = runner.warm(&model());
-    assert!(matches!(not_a_model, Err(RunError::NotAModel { .. })));
-    std::fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
-    assert_eq!(runner.warm(&model()), not_a_model);
-    std::fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
-    std::fs::write(&file, b"another file").unwrap();
-    std::fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
-    let cannot_open = runner.warm(&model());
-    assert!(matches!(cannot_open, Err(RunError::ModelFile { .. })));
+    let path = models::path(&dir, &model());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let write = |start: &[u8], written_at: SystemTime| {
+        let mut bytes = [0; 256];
+        bytes[..start.len()].copy_from_slice(start);
+        std::fs::write(&path, bytes).unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        file.set_modified(written_at).unwrap();
+    };
+    let then = SystemTime::UNIX_EPOCH;
+    write(b"no model", then);
+    let first = runner.warm(&model());
+    assert!(matches!(first, Err(RunError::NotAModel { .. })));
+    write(&MODEL_MAGIC, then);
+    assert_eq!(runner.warm(&model()), first);
+    write(&MODEL_MAGIC, then + Duration::from_secs(1));
+    let read_again = runner.warm(&model());
+    assert!(matches!(read_again, Err(RunError::NotAModel { .. })));
+    assert_ne!(read_again, first);
 }
 
 #[test]
@@ -368,16 +372,9 @@ fn an_answer_this_node_cannot_read_fails_its_request_and_counts_for_nobody() {
         desk.lane.take_answer(&key, answer(request, &[4])),
         Taken::Yes
     );
-    let threads = desk.lane.spawn();
-    let started = Instant::now();
-    while desk.statuses() != ["failed"] {
-        assert!(started.elapsed() < Duration::from_secs(10));
-        std::thread::yield_now();
-    }
-    desk.lane.stop();
-    for thread in threads {
-        thread.join().unwrap();
-    }
+    desk.lane.spawn();
+    wait_until_failed(&desk.lane);
+    desk.lane.stop_within(LONG_ENOUGH);
     let Standing {
         written,
         late,
@@ -387,66 +384,39 @@ fn an_answer_this_node_cannot_read_fails_its_request_and_counts_for_nobody() {
     assert_eq!((written, late, wrong), (0, 0, 0));
 }
 
-struct LateWhileSaving {
-    lane: OnceLock<Weak<Lane>>,
-    handed_out: OnceLock<()>,
-    seen: Sender<&'static str>,
+fn take_one(lane: &Lane) -> usize {
+    let call = Call {
+        models: &[model()],
+        room: 1,
+        holding: None,
+    };
+    lane.hand_out(&operator(1), &call).len()
 }
 
-impl Operators for LateWhileSaving {
-    fn writes_here(&self) -> bool {
-        false
-    }
-    fn is_out(&self, _: &Pubkey) -> bool {
-        false
-    }
-    fn time_for(&self, _: &Conversation) -> Duration {
-        Duration::ZERO
-    }
-    fn count_right(&self, _: &Pubkey) {}
-    fn count_late(&self, _: &Pubkey) {
-        let _ = self.seen.send("late");
-    }
-    fn count_wrong(&self, _: &Pubkey) {}
-    fn save(&self) {
-        let _ = self.seen.send("saved");
-        let lane = self.lane.get().and_then(Weak::upgrade);
-        if let (Some(lane), Ok(())) = (lane, self.handed_out.set(())) {
-            let call = Call {
-                models: &[model()],
-                room: 1,
-                holding: None,
-            };
-            assert_eq!(lane.hand_out(&operator(1), &call).len(), 1);
+fn sees_the_late_machine_saved(calls_while_saving: usize) {
+    let hand_out_on_the_first = move |lane: &Lane, save: usize| {
+        if save == 0 {
+            let taken: usize = (0..calls_while_saving).map(|_| take_one(lane)).sum();
+            assert_eq!(taken, 1);
         }
+    };
+    let (lane, seen) = lane_that_on_save(false, Box::new(hand_out_on_the_first));
+    ask_first(&lane);
+    lane.spawn();
+    for expected in ["saved", "late", "saved"] {
+        assert_eq!(seen.recv_timeout(LONG_ENOUGH), Ok(expected));
     }
+    lane.stop_within(LONG_ENOUGH);
 }
 
 #[test]
 fn a_late_machine_counted_after_a_save_is_saved_before_the_thread_waits() {
-    let (seen, events) = channel();
-    let operators = Arc::new(LateWhileSaving {
-        lane: OnceLock::new(),
-        handed_out: OnceLock::new(),
-        seen,
-    });
-    let lane = lane_with(&new_dir(), operators.clone());
-    operators.lane.set(Arc::downgrade(&lane)).unwrap();
-    let change = Change {
-        work: LaneWork::default(),
-        refused: &[],
-        now: &[(conversation(1), Some(waiting(1)))],
-    };
-    land(&lane, change);
-    let threads = lane.spawn();
-    for expected in ["saved", "late", "saved"] {
-        let event = events.recv_timeout(Duration::from_secs(10));
-        assert_eq!(event, Ok(expected));
-    }
-    lane.stop();
-    for thread in threads {
-        thread.join().unwrap();
-    }
+    sees_the_late_machine_saved(1);
+}
+
+#[test]
+fn a_late_machine_another_call_counts_during_a_save_is_saved_before_the_thread_waits() {
+    sees_the_late_machine_saved(2);
 }
 
 struct Logged(Mutex<Vec<String>>);
@@ -481,53 +451,25 @@ fn the_queues_numbers_are_logged_after_a_block_and_not_after_every_block() {
     assert_eq!(lines.iter().filter(|line| *line == numbers).count(), 1);
 }
 
-struct SavesSlowly {
-    saving: Sender<()>,
-    go_on: Mutex<Receiver<()>>,
-    saves: AtomicUsize,
-}
-
-impl Operators for SavesSlowly {
-    fn writes_here(&self) -> bool {
-        true
-    }
-    fn is_out(&self, _: &Pubkey) -> bool {
-        false
-    }
-    fn time_for(&self, _: &Conversation) -> Duration {
-        Duration::ZERO
-    }
-    fn count_right(&self, _: &Pubkey) {}
-    fn count_late(&self, _: &Pubkey) {}
-    fn count_wrong(&self, _: &Pubkey) {}
-    fn save(&self) {
-        let _ = self.saving.send(());
-        let _ = self.go_on.lock().unwrap().recv();
-        self.saves.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
 #[test]
 fn a_stop_waits_for_the_last_save_but_not_for_a_stuck_thread() {
-    let (saving, has_begun) = channel();
-    let (go_on, gate) = channel();
-    let operators = Arc::new(SavesSlowly {
-        saving,
-        go_on: Mutex::new(gate),
-        saves: AtomicUsize::new(0),
-    });
-    let lane = lane_with(&new_dir(), operators.clone());
+    let (go_on, gate) = channel::<()>();
+    let gate = Mutex::new(gate);
+    let saved = Arc::new(AtomicUsize::new(0));
+    let finished = saved.clone();
+    let wait_at_the_gate = move |_: &Lane, _: usize| {
+        let _ = gate.lock().unwrap().recv();
+        finished.fetch_add(1, Ordering::Relaxed);
+    };
+    let (lane, seen) = lane_that_on_save(true, Box::new(wait_at_the_gate));
     lane.spawn();
-    has_begun.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(seen.recv_timeout(LONG_ENOUGH), Ok("saved"));
     lane.stop_within(Duration::from_millis(1));
-    assert_eq!(operators.saves.load(Ordering::Relaxed), 0);
+    assert_eq!(saved.load(Ordering::Relaxed), 0);
     drop(go_on);
-    lane.stop_within(Duration::from_secs(10));
+    lane.stop_within(LONG_ENOUGH);
     let the_one_begun_and_the_last = 2;
-    assert_eq!(
-        operators.saves.load(Ordering::Relaxed),
-        the_one_begun_and_the_last
-    );
+    assert_eq!(saved.load(Ordering::Relaxed), the_one_begun_and_the_last);
 }
 
 #[test]
@@ -775,5 +717,5 @@ fn subscribers_get_each_word_once_and_a_changed_word_replaces_what_followed() {
     assert_eq!(desk.words(), [(1, 7), (2, 8)]);
     assert!(desk.hear(&key, 3, &[9; 20]));
     let last = desk.words().last().copied();
-    assert_eq!(last, Some((CAPACITY - 2 - 1, 9)));
+    assert_eq!(last, Some((fixtures::CAPACITY - 2 - 1, 9)));
 }

@@ -139,6 +139,18 @@ fn a_written_answer_is_ready_and_one_the_engine_could_not_write_failed() {
 }
 
 #[test]
+fn the_numbers_are_due_at_first_and_then_a_minute_after_the_last() {
+    let last = Instant::now();
+    let a_minute_on = last + Duration::from_secs(60);
+    assert!(are_numbers_due(None, last));
+    assert!(!are_numbers_due(
+        Some(last),
+        a_minute_on - Duration::from_nanos(1)
+    ));
+    assert!(are_numbers_due(Some(last), a_minute_on));
+}
+
+#[test]
 fn the_numbers_count_every_request_the_longest_wait_and_the_failures() {
     let mut queue = Queue::default();
     assert_eq!(queue.numbers(9), None);

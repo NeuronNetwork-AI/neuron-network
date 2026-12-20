@@ -103,9 +103,9 @@ impl Lane {
         }
     }
 
-    pub(super) fn reclaim(&self, state: &mut State, now: Instant) -> bool {
+    pub(super) fn reclaim(&self, state: &mut State, now: Instant) {
         let Some(operators) = &self.operators else {
-            return false;
+            return;
         };
         let late = state.queue.reclaim(now);
         for late in &late {
@@ -114,14 +114,15 @@ impl Lane {
             operators.count_late(&key);
         }
         if !late.is_empty() {
+            state.has_unsaved_counts = true;
             self.wake_all();
         }
-        !late.is_empty()
     }
 }
 
 pub(super) fn count_wrong(state: &mut State, operators: &dyn Operators, key: &Pubkey) {
     operators.count_wrong(key);
+    state.has_unsaved_counts = true;
     if operators.is_out(key) {
         state.queue.take_back(key);
     }
