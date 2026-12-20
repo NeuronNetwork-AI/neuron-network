@@ -492,6 +492,12 @@ fn a_restart_finds_waiting_requests_and_a_stalled_one_expires_refunded() {
         node,
         t: GENESIS + 100,
     };
+    // No block is made until the answer is ready, or a slow machine lets the request expire.
+    let started = Instant::now();
+    while !chain.node.lane().unwrap().has_ready() {
+        assert!(started.elapsed() < Duration::from_secs(60), "no answer");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let a = chain.until_answered().lane.answers[0].clone();
     assert_eq!((a.conversation, a.request_slot), (conv, ask.slot));
 
