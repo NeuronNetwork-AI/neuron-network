@@ -21,12 +21,12 @@ use {
         path::{Path, PathBuf},
         sync::{
             atomic::{AtomicUsize, Ordering},
-            mpsc::{channel, Sender},
-            Arc, OnceLock, Weak,
+            mpsc::{channel, Receiver, Sender},
+            Arc, Mutex, OnceLock, Weak,
         },
         time::{Duration, Instant},
     },
-    tokio::sync::broadcast::Receiver,
+    tokio::sync::broadcast,
 };
 
 const CAPACITY: u32 = 10;
@@ -90,7 +90,7 @@ fn answer((conversation, request_slot): RequestKey, tokens: &[u32]) -> Answer {
 struct Desk {
     lane: Arc<Lane>,
     outside: Arc<Outside>,
-    events: Receiver<Arc<LaneEvent>>,
+    events: broadcast::Receiver<Arc<LaneEvent>>,
 }
 
 fn new_dir() -> PathBuf {
@@ -447,6 +447,55 @@ fn a_late_machine_counted_after_a_save_is_saved_before_the_thread_waits() {
     for thread in threads {
         thread.join().unwrap();
     }
+}
+
+struct SavesSlowly {
+    saving: Sender<()>,
+    go_on: Mutex<Receiver<()>>,
+    saves: AtomicUsize,
+}
+
+impl Operators for SavesSlowly {
+    fn writes_here(&self) -> bool {
+        true
+    }
+    fn is_out(&self, _: &Pubkey) -> bool {
+        false
+    }
+    fn time_for(&self, _: &Conversation) -> Duration {
+        Duration::ZERO
+    }
+    fn count_right(&self, _: &Pubkey) {}
+    fn count_late(&self, _: &Pubkey) {}
+    fn count_wrong(&self, _: &Pubkey) {}
+    fn save(&self) {
+        let _ = self.saving.send(());
+        let _ = self.go_on.lock().unwrap().recv();
+        self.saves.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn a_stop_waits_for_the_last_save_but_not_for_a_stuck_thread() {
+    let (saving, has_begun) = channel();
+    let (go_on, gate) = channel();
+    let operators = Arc::new(SavesSlowly {
+        saving,
+        go_on: Mutex::new(gate),
+        saves: AtomicUsize::new(0),
+    });
+    let lane = lane_with(&new_dir(), operators.clone());
+    lane.spawn();
+    has_begun.recv_timeout(Duration::from_secs(10)).unwrap();
+    lane.stop_within(Duration::from_millis(1));
+    assert_eq!(operators.saves.load(Ordering::Relaxed), 0);
+    drop(go_on);
+    lane.stop_within(Duration::from_secs(10));
+    let the_one_begun_and_the_last = 2;
+    assert_eq!(
+        operators.saves.load(Ordering::Relaxed),
+        the_one_begun_and_the_last
+    );
 }
 
 #[test]

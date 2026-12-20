@@ -14,7 +14,7 @@ use {
     std::{
         sync::{Arc, MutexGuard, PoisonError},
         thread::{self, JoinHandle},
-        time::Instant,
+        time::{Duration, Instant},
     },
 };
 
@@ -23,17 +23,37 @@ enum Work {
     Read(Vec<SentAnswer>),
 }
 
+struct Working(Arc<Lane>);
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        self.0.state().working -= 1;
+        self.0.ended.notify_all();
+    }
+}
+
 impl Lane {
     pub fn spawn(self: &Arc<Self>) -> Vec<JoinHandle<()>> {
         let cards = 0..self.runner.copies();
         let threads = cards.map(|card| {
-            let lane = self.clone();
+            self.state().working += 1;
+            let working = Working(self.clone());
             thread::Builder::new()
                 .name(format!("lane-{card}"))
-                .spawn(move || lane.work_until_stopped())
+                .spawn(move || working.0.work_until_stopped())
                 .expect("spawn a lane thread")
         });
         threads.collect()
+    }
+
+    pub fn stop_within(&self, limit: Duration) {
+        self.stop();
+        let working = |state: &mut State| state.working > 0;
+        let waited = self.ended.wait_timeout_while(self.state(), limit, working);
+        let working = waited.unwrap_or_else(PoisonError::into_inner).0.working;
+        if working > 0 {
+            warn!("lane: {working} threads still run {limit:?} after the stop, so what they do isn't waited for");
+        }
     }
 
     fn work_until_stopped(&self) {

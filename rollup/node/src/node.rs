@@ -277,10 +277,12 @@ pub struct Node {
     pub options: NodeOptions,
 }
 
+const LANE_STOPS_WITHIN: Duration = Duration::from_secs(10);
+
 impl Drop for Node {
     fn drop(&mut self) {
         if let Some(lane) = &self.lane {
-            lane.stop();
+            lane.stop_within(LANE_STOPS_WITHIN);
         }
         if let Some(upcoming) = &self.upcoming {
             upcoming.stop();

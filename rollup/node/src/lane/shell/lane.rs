@@ -33,6 +33,7 @@ pub(super) struct State {
     pub queue: Queue,
     pub traces: Traces,
     pub idle_cards: usize,
+    pub working: usize,
     pub callers: usize,
     pub is_closed: bool,
     pub is_stopped: bool,
@@ -44,6 +45,7 @@ pub struct Lane {
     pub(super) operators: Option<Arc<dyn Operators>>,
     state: Mutex<State>,
     pub(super) work: Condvar,
+    pub(super) ended: Condvar,
     pub(super) asked: Notify,
     events: broadcast::Sender<Arc<LaneEvent>>,
 }
@@ -66,6 +68,7 @@ impl Lane {
             operators,
             state: Mutex::default(),
             work: Condvar::new(),
+            ended: Condvar::new(),
             asked: Notify::new(),
             events: broadcast::channel(EVENTS_KEPT).0,
         })
