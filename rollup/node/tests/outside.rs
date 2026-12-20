@@ -904,7 +904,13 @@ fn a_node_that_stops_first_writes_down_what_a_key_did() {
     };
     assert_eq!(lane.take_answer(&key.pubkey(), wrong), Taken::Yes);
     let is_sent = |entry: &QueueEntry| entry.status == "reading" && entry.positions > 0;
+    let sent = Instant::now();
     while lane.entries().iter().any(is_sent) {
+        assert!(
+            sent.elapsed() < Duration::from_secs(10),
+            "no card took the answer to read: {:?}",
+            lane.entries()
+        );
         std::thread::yield_now();
     }
     drop(node);
