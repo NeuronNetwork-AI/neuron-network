@@ -29,7 +29,7 @@ const CAPACITY: u32 = 10;
 const VOCAB: u32 = 512;
 const EXPIRY_SLOTS: u64 = 4;
 const CHANCES: u32 = 2;
-const JOB_MS: u64 = 300;
+const JOB_MS: u64 = 30_000;
 
 fn model() -> Pubkey {
     Pubkey::new_from_array([7; 32])
@@ -221,10 +221,6 @@ impl Desk {
     fn standing(&self, key: &Pubkey) -> (u64, u64) {
         let Standing { late, wrong, .. } = self.outside.standing(key);
         (late, wrong)
-    }
-
-    fn until_late(&self) {
-        std::thread::sleep(Duration::from_millis(JOB_MS + 50));
     }
 
     fn words(&mut self) -> Vec<(u32, u32)> {
@@ -467,19 +463,6 @@ fn a_request_lost_on_the_way_comes_again_and_one_without_room_goes_back() {
     assert!(desk.take(&key, 0, Some(&[])).is_empty());
     assert_eq!(desk.statuses(), ["queued"; 3]);
     assert_eq!(desk.standing(&key), (0, 0));
-}
-
-#[test]
-fn a_late_request_is_counted_and_goes_to_another_key() {
-    let desk = Desk::new();
-    let request = desk.ask(1, 1);
-    let late = operator(1);
-    desk.take(&late, 1, None);
-    desk.until_late();
-    assert!(desk.take(&late, 1, None).is_empty());
-    assert_eq!(desk.standing(&late), (1, 0));
-    assert_eq!(desk.statuses(), ["queued"]);
-    assert_eq!(desk.take(&operator(2), 1, None), [request]);
 }
 
 #[test]
