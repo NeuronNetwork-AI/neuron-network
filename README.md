@@ -154,7 +154,6 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 - Post-quantum keys are off. The Solana side (checkpoints, program upgrades) uses Solana's ordinary keys.
 - A character's name is checked against a list of words, and no list catches everything.
 - Everything written to the chain is public, including readers' questions and the characters' answers. There is no private mode.
-- GitHub doesn't run the push checks yet. Run them on your machine (see [Tests](#tests)).
 
 ## Build and run
 
@@ -163,7 +162,7 @@ You need:
 - Rust 1.89.0 (pinned in `rust-toolchain.toml`)
 - Solana CLI 3.0.x, and 4.3 or newer to deploy to devnet, testnet or mainnet ([why](programs/neuron_allowance/README.md#on-devnet))
 - Anchor 0.32.1
-- Node 22 or newer
+- Node 22
 
 ```bash
 npm ci

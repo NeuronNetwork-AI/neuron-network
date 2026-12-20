@@ -4,13 +4,13 @@ Thanks for helping with Neuron Network.
 
 - **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
-- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo, branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you don't need a fork: follow the steps below.
+- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you don't need a fork: follow all the steps below.
 
 The rest of this page is how we work in the repo, and it applies to pull requests too.
 
 ## How a change gets in
 
-Every change goes to `staging` first. Never push straight to `main`.
+Every change goes to `staging` first. Never push straight to `main`. From a fork, do steps 1 and 2 and open a pull request into `staging`. Steps 3 to 5 are for people who can push here.
 
 1. Start a branch from the latest `staging` and name it for the change (`reader-picks`, `story-so-far`). One branch per change.
 
@@ -30,8 +30,8 @@ Every change goes to `staging` first. Never push straight to `main`.
    git push origin staging
    ```
 
-4. Look at it on the staging site. Pushing `staging` deploys its services by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)).
-5. `main` gets the change once it works on staging.
+4. Look at it on the staging site. Pushing `staging` deploys the site, the terminal and the wallet check-up there by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)). If you don't have the address, ask in the issue.
+5. `main` gets the change once it works on staging, merged fast-forward, so `main` stays one straight line.
 
 Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 
@@ -49,7 +49,14 @@ Say what someone using the site or the chain would notice, not which files moved
 
 ## Before pushing
 
-Run these yourself before every push to `staging`. GitHub is set to run them on pull requests and on pushes to `main` only, and it doesn't start them yet (see "Not yet" in the README). They take a few seconds, after one `npm ci` with Node 22 (with Node 24, `npm ci` refuses the lock file). The type check also needs `mkdir -p target/types && cp sdk/idl/*.ts target/types/` once, if you haven't run `anchor build`:
+Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`:
+
+```bash
+npm ci
+mkdir -p target/types && cp sdk/idl/*.ts target/types/
+```
+
+Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main`, but not on a push to `staging`:
 
 ```bash
 npm run typecheck
