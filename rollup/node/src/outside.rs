@@ -104,6 +104,7 @@ pub const UNBLOCK: &str = "Neuron Network: the invite key lets a blocked wallet 
 pub const TRIAL_ANSWERS: u64 = 100;
 pub const TRIAL_SHARE_PCT: u64 = 25;
 pub const BLOCK_AFTER: usize = 3;
+pub const GATE_FILE: &str = "lane-gate.json";
 pub const GATE: &str = "Neuron Network: the gate says which wallets may lend";
 pub const LINKS_FILE: &str = "lane-links.json";
 pub const GATE_FRESH_SECS: i64 = 300;
@@ -581,6 +582,8 @@ pub struct Outside {
     links: Mutex<BTreeMap<Pubkey, LinkRow>>,
     links_path: PathBuf,
     gate: Mutex<GateWord>,
+    gate_path: PathBuf,
+    blocked: Mutex<BTreeSet<Pubkey>>,
     chances: u64,
     writes_here: bool,
     job: Duration,
@@ -644,12 +647,28 @@ pub enum NotLinked {
     Full,
     WalletFull,
     Blocked,
+    Out,
     Disk(anyhow::Error),
 }
 
 #[derive(Debug)]
 pub enum NotGated {
     Replayed,
+    Disk(anyhow::Error),
+}
+
+fn read_gate_at(path: &Path) -> Result<i64> {
+    #[derive(Deserialize)]
+    struct Kept {
+        at: i64,
+    }
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice::<Kept>(&bytes)
+            .with_context(|| format!("reading {}", path.display()))?
+            .at),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
 }
 
 fn read_links(path: &Path) -> Result<BTreeMap<Pubkey, LinkRow>> {
@@ -719,10 +738,17 @@ impl Outside {
         let requests = read_requests(&requests_path);
         let links_path = data_dir.join(LINKS_FILE);
         let links = read_links(&links_path)?;
-        Ok(Outside {
+        let gate_path = data_dir.join(GATE_FILE);
+        let last_word = read_gate_at(&gate_path)?;
+        let outside = Outside {
             links: Mutex::new(links),
             links_path,
-            gate: Mutex::new(GateWord::default()),
+            gate: Mutex::new(GateWord {
+                at: last_word,
+                ..GateWord::default()
+            }),
+            gate_path,
+            blocked: Mutex::new(BTreeSet::new()),
             requests: Mutex::new(requests),
             requests_path,
             genesis: genesis.to_string(),
@@ -747,7 +773,9 @@ impl Outside {
             asked: Mutex::new(BTreeMap::new()),
             checking: Mutex::new(BTreeMap::new()),
             saving: Mutex::new(()),
-        })
+        };
+        outside.refresh_blocked();
+        Ok(outside)
     }
 
     /// Whether `key` may take work: the one place the list is looked at. The key that changes
@@ -792,7 +820,7 @@ impl Outside {
     }
 
     pub fn is_blocked(&self, wallet: &Pubkey) -> bool {
-        self.blocked_wallets().contains(wallet)
+        lock(&self.blocked).contains(wallet)
     }
 
     pub fn is_blocked_machine(&self, machine: &Pubkey) -> bool {
@@ -801,6 +829,15 @@ impl Outside {
     }
 
     fn blocked_wallets(&self) -> BTreeSet<Pubkey> {
+        lock(&self.blocked).clone()
+    }
+
+    fn refresh_blocked(&self) {
+        let now = self.compute_blocked();
+        *lock(&self.blocked) = now;
+    }
+
+    fn compute_blocked(&self) -> BTreeSet<Pubkey> {
         let linked: Vec<(Pubkey, Pubkey)> = lock(&self.links)
             .iter()
             .map(|(key, row)| (*key, row.wallet))
@@ -856,6 +893,7 @@ impl Outside {
             }
         }
         self.save();
+        self.refresh_blocked();
         Ok(freed)
     }
 
@@ -963,6 +1001,16 @@ impl Outside {
         if self.is_blocked(wallet) {
             return Err(NotLinked::Blocked);
         }
+        let kept = lock(&self.links).get(machine).copied();
+        if let Some(row) = kept {
+            if self.standing(machine).wrong >= self.chances {
+                return Err(NotLinked::Out);
+            }
+            if self.is_blocked(&row.wallet) {
+                return Err(NotLinked::Blocked);
+            }
+        }
+        let team_listed = lock(&self.keys).keys.contains(machine);
         let mut links = lock(&self.links);
         let before = links.get(machine).copied();
         match before {
@@ -983,12 +1031,13 @@ impl Outside {
             LinkRow {
                 wallet: *wallet,
                 at,
-                let_in: before.is_some_and(|row| row.let_in),
+                let_in: team_listed || before.is_some_and(|row| row.let_in),
             },
         );
         self.keep_links(&next).map_err(NotLinked::Disk)?;
         *links = next;
         drop(links);
+        self.refresh_blocked();
         self.settle(now);
         Ok(())
     }
@@ -1011,6 +1060,8 @@ impl Outside {
         if at <= word.at {
             return Err(NotGated::Replayed);
         }
+        put_on_disk(&self.gate_path, format!("{{\"at\": {at}}}").as_bytes())
+            .map_err(NotGated::Disk)?;
         let linked: Vec<(Pubkey, Pubkey)> = lock(&self.links)
             .iter()
             .map(|(key, row)| (*key, row.wallet))
@@ -1213,6 +1264,7 @@ impl Operators for Outside {
     fn count_wrong(&self, key: &Pubkey) {
         let now = self.count(key, |s| s.wrong += 1);
         if now.wrong == self.chances {
+            self.refresh_blocked();
             warn!(
                 "lane: operator {key} has sent {} wrong answers and gets no more work",
                 now.wrong
@@ -1772,6 +1824,13 @@ async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
             )
         }
         Err(NotLinked::Blocked) => return blocked(),
+        Err(NotLinked::Out) => {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "out",
+                "This machine was taken out for wrong answers, so it can't be linked to another wallet. The team can let it back in.",
+            )
+        }
         Err(NotLinked::Full) => {
             return refuse(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -1827,6 +1886,14 @@ async fn gate(State(node): State<Arc<Node>>, request: Request) -> Response {
             for key in &paused {
                 lane.take_back(key);
             }
+        }
+        Err(NotGated::Disk(e)) => {
+            warn!("lane: couldn't keep the gate's last word: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The gate's word couldn't be kept, so it was not taken.",
+            );
         }
         Err(NotGated::Replayed) => {
             return refuse(
