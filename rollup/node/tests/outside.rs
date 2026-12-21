@@ -32,8 +32,9 @@ use {
         },
         outside::{
             link_message, CheckedRecord, Gate, Invite, Join, Link, Named, Outside, Requests,
-            Signed, Standing, Take, ANSWERS, GATE, GATE_FRESH_SECS, INVITE, INVITED_FILE, JOIN,
-            KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE,
+            Signed, Standing, Take, Unblock, ANSWERS, GATE, GATE_FRESH_SECS, INVITE, INVITED_FILE,
+            JOIN, KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE,
+            TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
         write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
@@ -2744,4 +2745,155 @@ async fn a_writer_waits_while_its_wallet_does_not_pass_and_writes_once_it_does()
     net.answered(1).await;
     assert_eq!(net.standing(&machine).written, 3);
     task.abort();
+}
+
+async fn unblock_says(net: &Net, by: &Keypair, wallets: &[&Keypair], ahead: i64) -> (u16, Value) {
+    let call = Signed {
+        at: neuron_node::util::now_unix() + ahead,
+        ..Signed::new(
+            &net.genesis,
+            Unblock {
+                wallets: wallets.iter().map(|w| w.pubkey().to_string()).collect(),
+            },
+        )
+    };
+    let (body, signature) = call.sign(UNBLOCK, by);
+    post(
+        &net.url,
+        "/sync/work/unblock",
+        &by.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+async fn lend_all(net: &Net, machines: &[&Keypair], wallet: &Keypair, gate_key: &Keypair) {
+    for (i, machine) in machines.iter().enumerate() {
+        assert_eq!(link_to(net, machine, wallet, 5).await.0, 200);
+        join(net, machine).await;
+        assert_eq!(
+            gate_says(net, gate_key, &[wallet], 1 + i as i64).await.0,
+            200
+        );
+        assert!(net.node.outside().unwrap().lists(&machine.pubkey()));
+    }
+}
+
+fn take_out(net: &Net, machine: &Keypair) {
+    let node = net.node.outside().unwrap();
+    for _ in 0..3 {
+        node.count_wrong(&machine.pubkey());
+    }
+    assert!(node.is_out(&machine.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_machine_gets_a_quarter_share_until_it_has_100_correct_answers() {
+    let (admin, gate_key) = (keypair(140), keypair(141));
+    let (lender, team, wallet) = (keypair(142), keypair(143), keypair(144));
+    let config = OutsideConfig {
+        keys: vec![team.pubkey().to_string()],
+        ..lending(&admin, &gate_key)
+    };
+    let Some(net) = Net::open("outside-trial", Some(config)).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    assert_eq!(node.share_pct(&lender.pubkey()), 25);
+    assert_eq!(node.share_pct(&team.pubkey()), 100);
+    for _ in 0..TRIAL_ANSWERS - 1 {
+        node.count_right(&lender.pubkey());
+    }
+    assert_eq!(node.share_pct(&lender.pubkey()), 25);
+    node.count_right(&lender.pubkey());
+    assert_eq!(node.share_pct(&lender.pubkey()), 100);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wallet_whose_third_machine_is_taken_out_is_blocked_and_cannot_link_another() {
+    let (admin, gate_key) = (keypair(145), keypair(146));
+    let (one, two, three, four, fifth) = (
+        keypair(147),
+        keypair(148),
+        keypair(149),
+        keypair(150),
+        keypair(151),
+    );
+    let (wallet, other_wallet, other_machine) = (keypair(152), keypair(153), keypair(154));
+    let Some(net) = Net::open("outside-block", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend_all(&net, &[&one, &two, &three, &four], &wallet, &gate_key).await;
+    assert_eq!(link_to(&net, &other_machine, &other_wallet, 5).await.0, 200);
+    join(&net, &other_machine).await;
+    assert_eq!(
+        gate_says(&net, &gate_key, &[&wallet, &other_wallet], 9)
+            .await
+            .0,
+        200
+    );
+
+    take_out(&net, &one);
+    take_out(&net, &two);
+    assert!(!node.is_blocked(&wallet.pubkey()));
+    assert!(node.lists(&three.pubkey()) && node.lists(&four.pubkey()));
+
+    take_out(&net, &three);
+    assert!(node.is_blocked(&wallet.pubkey()));
+    assert!(!node.lists(&four.pubkey()));
+    let refused = net.client(&four).take(take(1, &[])).await.unwrap_err();
+    assert_eq!(refused_with(refused), (403, "blocked".into()));
+    assert_eq!(
+        why(link_to(&net, &fifth, &wallet, 5).await),
+        (403, "blocked".into())
+    );
+    assert_eq!(node.wallet_of(&fifth.pubkey()), None);
+    assert!(node.lists(&other_machine.pubkey()));
+    assert!(!node.is_blocked(&other_wallet.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_team_can_let_a_blocked_wallet_lend_again_and_nobody_else_can() {
+    let (admin, gate_key) = (keypair(155), keypair(156));
+    let (one, two, three, four, fifth) = (
+        keypair(157),
+        keypair(158),
+        keypair(159),
+        keypair(160),
+        keypair(161),
+    );
+    let wallet = keypair(162);
+    let Some(net) = Net::open("outside-unblock", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend_all(&net, &[&one, &two, &three, &four], &wallet, &gate_key).await;
+    for machine in [&one, &two, &three] {
+        take_out(&net, machine);
+    }
+    assert!(node.is_blocked(&wallet.pubkey()));
+
+    assert_eq!(
+        why(unblock_says(&net, &gate_key, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert_eq!(
+        why(unblock_says(&net, &one, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert!(node.is_blocked(&wallet.pubkey()));
+
+    let said = unblock_says(&net, &admin, &[&wallet], 5).await;
+    assert_eq!((said.0, said.1["machines"].as_u64()), (200, Some(3)));
+    assert_eq!(
+        why(unblock_says(&net, &admin, &[&wallet], 4).await),
+        (409, "replay".into())
+    );
+    assert!(!node.is_blocked(&wallet.pubkey()));
+    assert!(!node.is_out(&one.pubkey()));
+    assert!(node.lists(&four.pubkey()));
+    assert_eq!(link_to(&net, &fifth, &wallet, 5).await.0, 200);
 }
