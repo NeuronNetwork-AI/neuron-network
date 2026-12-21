@@ -44,6 +44,7 @@ const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
+const { Holders, HolderError, NEURON_MINT, tokenBalance } = require("./holders.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
 const { Reads } = require("./reads.cjs");
@@ -183,6 +184,19 @@ const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER
 // themselves last only until the terminal stops.
 const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
 const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
+// A model on the readers' list (TERMINAL_CHAT_MODELS) can be kept for wallets that hold NEURON
+// ("holders": true; holders.cjs). A reader signs in with a wallet (POST /feed/holder) and the
+// terminal asks Solana, at HOLDERS_RPC_URL, what the wallet holds of HOLDERS_MINT (NEURON
+// unless set, for trying this out with another token).
+const HOLDERS_RPC_URL = process.env.HOLDERS_RPC_URL || "https://api.mainnet-beta.solana.com";
+const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
+const isAddress = (a) => {
+  try {
+    return typeof a === "string" && new PublicKey(a).toBase58() === a;
+  } catch (_) {
+    return false;
+  }
+};
 const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
 // Where the site is, for the link a reader shares about their character's visit: the page it
 // opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
@@ -570,8 +584,10 @@ async function serveCard(req, res, share, [, wallet, n]) {
 }
 
 // A reader's own terminal (chats.cjs). GET /feed/chat says whether it's open and how busy it
-// is; POST /feed/chat ({ text, chat?, model? }) sends a message, in a new conversation when `chat` is
-// left out (with the model `model` names, one of the ids GET /feed/chat lists), and answers { chat, turn, ahead }; GET /feed/chat/events?chat=<id> streams that
+// is; POST /feed/chat ({ text, chat?, model?, pass? }) sends a message, in a new conversation when `chat` is
+// left out (with the model `model` names, one of the ids GET /feed/chat lists), and answers { chat, turn, ahead }.
+// A model kept for holders also needs `pass` with every message (takeHolder, below).
+// GET /feed/chat/events?chat=<id> streams that
 // conversation (Server-Sent Events): a hello with everything so far, then each thing as it
 // happens. Limits are per conversation and per reader (told apart the way /rpc tells them
 // apart).
@@ -582,9 +598,31 @@ async function takeChat(req, res, chats) {
   const { body, status } = await postedObject(req);
   if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: status === 413 ? "That message is too long to send." : "That isn't a message this page made. Send it again." });
   try {
-    sendJson(res, 200, chats.send(body.chat ?? null, body.text, clientOf(req), typeof body.model === "string" ? body.model : null));
+    const str = (v) => (typeof v === "string" ? v : null);
+    sendJson(res, 200, await chats.send(body.chat ?? null, body.text, clientOf(req), str(body.model), str(body.pass)));
   } catch (e) {
-    if (!(e instanceof ChatError)) throw e;
+    if (!(e instanceof ChatError) && !(e instanceof HolderError)) throw e;
+    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
+  }
+}
+// Signing in as a NEURON holder, for a model kept for holders, in two steps (see holders.cjs):
+// { wallet } gets back the message to sign ({ sign }); { message, signature } gets a holder a
+// pass ({ pass, wallet, until }), which the page sends with its messages to that model. A
+// signature is checked and Solana is asked for anything that looks like a sign-in, so every post
+// also counts against the viewer's and everyone's allowance of calls (rpcAllowed), five each.
+// A wallet that holds none is an ordinary answer ({ none: true, message }), not a refusal: many
+// wallets that try will hold none, and a browser writes a 403 into its console as an error.
+const HOLDERS_CLOSED = { error: "closed", message: "No model here is kept for holders right now." };
+async function takeHolder(req, res, passes) {
+  if (!passes) return sendJson(res, 404, HOLDERS_CLOSED);
+  if (!rpcAllowed(clientOf(req), 5)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 });
+  const { body, status } = await postedObject(req);
+  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't a sign-in this page made. Try again." });
+  try {
+    sendJson(res, 200, body.signature !== undefined ? await passes.signIn(body, clientOf(req)) : { sign: passes.prepare(body) });
+  } catch (e) {
+    if (!(e instanceof HolderError)) throw e;
+    if (e.code === "none") return sendJson(res, 200, { none: true, message: e.message, retryIn: e.retryIn });
     sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
   }
 }
@@ -612,7 +650,8 @@ function serveChatEvents(req, res, chats) {
 }
 
 /** The models readers may choose (TERMINAL_CHAT_MODELS: a file holding a list of { id, model,
- *  name, line, address?, system? }); with none, the chain's first model alone. */
+ *  name, line, address?, system?, holders? }); with none, the chain's first model alone.
+ *  `holders: true` keeps a model for wallets that hold NEURON (holders.cjs). */
 function readerModels(model, name) {
   const file = process.env.TERMINAL_CHAT_MODELS;
   if (!file) return [{ id: model, model, name, line: "", address: null }];
@@ -620,6 +659,7 @@ function readerModels(model, name) {
   if (!Array.isArray(list) || !list.length) throw new Error(`${file} must list at least one model`);
   for (const e of list) {
     if (!e || ![e.id, e.model, e.name, e.line].every((v) => typeof v === "string" && v)) throw new Error(`${file}: every model needs an id, a model, a name and a line`);
+    if (e.holders !== undefined && typeof e.holders !== "boolean") throw new Error(`${file}: "holders" is true or false (${e.id})`);
   }
   if (new Set(list.map((e) => e.id)).size !== list.length) throw new Error(`${file}: two models have the same id`);
   return list.map((e) => ({ address: null, ...e }));
@@ -648,7 +688,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       const origin = req.headers.origin;
       if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
       const url = (req.url || "").split("?")[0];
-      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat") && req.method === "OPTIONS") {
+      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
       } else if (url === "/rpc" && req.method === "POST") {
@@ -675,6 +715,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else sendJson(res, 200, { open: true, ...chats.info() });
       } else if (url === "/feed/chat/events" && req.method === "GET") {
         serveChatEvents(req, res, chats);
+      } else if (url === "/feed/holder" && req.method === "POST") {
+        takeHolder(req, res, chats && chats.passes).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "POST") {
         takeProfile(req, res, profile).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "GET") {
@@ -1592,15 +1634,24 @@ async function runChat() {
       if (!encoders.has(e.model)) encoders.set(e.model, new Encoder(e.model));
       const backend = chainBackend({ chain: () => chain, info: chatInfo(e.model, { maxSeq: CHAT_LIMITS.maxSeq }), enc: encoders.get(e.model), file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
       await backend.init();
-      rooms.push({ id: e.id, name: e.name, line: e.line, chats: new Chats(backend, { log: (m) => console.error(m) }) });
+      rooms.push({ id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: new Chats(backend, { log: (m) => console.error(m) }) });
+    }
+    // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
+    // use; only where the list keeps a model for holders.
+    const held = list.filter((e) => e.holders === true);
+    let passes = null;
+    if (held.length) {
+      if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
+      passes = new Holders({ chain: () => chain.node.genesis.genesis_blockhash, mint: HOLDERS_MINT, balance: (wallet) => tokenBalance(HOLDERS_RPC_URL, wallet, HOLDERS_MINT), log: (m) => console.error(m) });
+      console.error(`${held.map((e) => e.id).join(", ")} kept for wallets holding ${HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`}, asked of ${hostOf(HOLDERS_RPC_URL)}`);
     }
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();
-    chats = new ChatRooms(rooms, { live: () => liveIds });
+    chats = new ChatRooms(rooms, { live: () => liveIds, passes });
     setInterval(() => chats.sweep(), 60_000).unref();
     console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: chats && chats.passes ? chats.passes.info() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;

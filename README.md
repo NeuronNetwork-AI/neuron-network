@@ -128,6 +128,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
 | Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page) | **Live** since 2026-12-15 | [site/terminal](site/terminal), [llm/chats.cjs](llm/chats.cjs) |
+| A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The check is the driver's, not the chain's | Built. Local chain only | [llm/holders.cjs](llm/holders.cjs), [deploy/terminal](deploy/terminal/README.md#readers-own-terminals) |
 
 ### Other programs
 
@@ -207,10 +208,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 120 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 7 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 150 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 173 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **684** | | |
+| **All** | | **707** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's and the terminal's passed again with models added to a running chain. The counts come from the code (`npm run readme:tests`).

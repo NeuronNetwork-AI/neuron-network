@@ -2,15 +2,20 @@
 // word as the chain picks it. The conversation is the reader's own (llm/chats.cjs on the
 // terminal service): POST /feed/chat sends a message, GET /feed/chat/events streams the
 // conversation. Each browser tab is its own conversation, and a reload picks it up again.
+// A model on the list can be kept for wallets that hold NEURON: the reader connects a wallet
+// and signs a free message (POST /feed/holder, llm/holders.cjs), and the pass that comes back
+// goes with each message to that model.
 // Locally the terminal runs on 127.0.0.1:4174 (`npm run terminal -- --model
 // smollm2-360m-instruct --reader-terminal`).
 (() => {
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
-  const API = `${LOCAL ? "http://127.0.0.1:4174" : ""}/feed/chat`;
+  const FEED = `${LOCAL ? "http://127.0.0.1:4174" : ""}/feed`;
+  const API = `${FEED}/chat`;
   const EXPLORER = "../explorer/?network=live#/";
   const CHAT_KEY = "neuron.cli.chat"; // this tab's conversation (sessionStorage)
   const TYPED_KEY = "neuron.cli.typed"; // what this tab typed, for the arrow keys
   const MODEL_KEY = "neuron.cli.model";
+  const PASS_KEY = "neuron.cli.pass"; // this tab's holder pass: { pass, wallet, until }
 
   const $ = (s, el = document) => el.querySelector(s);
   const log = $("[data-log]");
@@ -40,7 +45,9 @@
   let busy = false; // a message is on its way or being answered
   let textMax = Number(input.maxLength) || 500;
   const turns = new Map(); // turn number -> its lines on screen
-  let models = []; // the models offered for a new chat: { id, name, line }
+  let models = []; // the models offered for a new chat: { id, name, line, holders? }
+  let wanted = null; // a holders' model waiting on the reader to connect a wallet
+  let signing = false; // a wallet is being asked to sign in
   let typed = [];
   try { typed = JSON.parse(store.get(TYPED_KEY) || "[]").slice(-50); } catch (_) {}
   let back = -1; // where the arrow keys are in `typed` (-1: not looking back)
@@ -290,6 +297,19 @@
 
   // ---- sending ----------------------------------------------------------------------------
   async function sendMessage(text, again = false) {
+    // A model kept for holders: a pass first. Without one (the page has said why), what the
+    // reader typed stays in the box for when they're signed in.
+    const to = chosen();
+    let pass = null;
+    if (to && to.holders) {
+      const p = savedPass() || (await holderPass(to));
+      if (!p) {
+        if (!input.value) input.value = text;
+        update();
+        return;
+      }
+      pass = p.pass;
+    }
     busy = true;
     update();
     // A new conversation gets a pane of its own, so what's on screen before its first message
@@ -301,7 +321,9 @@
     let r;
     let body = {};
     try {
-      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(chat ? { chat, text } : { text, ...(chosen() ? { model: chosen().id } : {}) }), signal: AbortSignal.timeout?.(20_000) });
+      const message = chat ? { chat, text } : { text, ...(to ? { model: to.id } : {}) };
+      if (pass) message.pass = pass;
+      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message), signal: AbortSignal.timeout?.(20_000) });
       body = await r.json().catch(() => ({}));
     } catch (_) {
       r = null;
@@ -311,6 +333,18 @@
       done(t);
       t.body.remove();
       busy = false;
+      if (r && body.error === "pass" && pass && !again) {
+        // The pass ran out (they last a day, and a restart of the terminal ends them): the
+        // wallet signs in again and the message goes after it.
+        store.drop(PASS_KEY);
+        t.you.remove();
+        t.model.remove();
+        note("Your sign-in has run out, so your wallet is asked again.");
+        if (await holderPass(to)) return sendMessage(text, true);
+        if (!input.value) input.value = text;
+        update();
+        return;
+      }
       if (r && body.error === "gone" && chat && !again) {
         // The conversation ended on the server (unused too long, or a restart): this message
         // starts a new one.
@@ -324,6 +358,10 @@
       }
       if (r && (body.error === "stopped" || body.error === "model")) check();
       error(r ? body.message || "The terminal didn't take that message. Send it again." : "The terminal can't be reached. Check your connection and send it again.");
+      if (r && body.error === "none") {
+        store.drop(PASS_KEY);
+        openOne();
+      }
       if (r && r.status === 404 && body.error === "closed") setOpen(false);
       update();
       return;
@@ -341,19 +379,20 @@
   // ---- the model --------------------------------------------------------------------------
   const chosen = () => models.find((m) => m.id === modelPick.value) || models[0] || null;
   const modelName = () => (chosen() ? chosen().name : "the model");
+  const aboutOf = (m) => (m ? (m.holders ? `${m.line} For wallets that hold NEURON.` : m.line) : "");
   function showModels(list) {
     models = list;
     const keep = modelPick.value || store.get(MODEL_KEY);
     modelPick.textContent = "";
-    for (const m of list) modelPick.append(Object.assign(document.createElement("option"), { value: m.id, textContent: m.name }));
+    for (const m of list) modelPick.append(Object.assign(document.createElement("option"), { value: m.id, textContent: m.holders ? `${m.name} · NEURON holders` : m.name }));
     if (list.some((m) => m.id === keep)) modelPick.value = keep;
     modelBox.hidden = list.length < 2;
-    modelAbout.textContent = chosen() ? chosen().line : "";
+    modelAbout.textContent = aboutOf(chosen());
     modelLine.hidden = !list.length;
   }
   modelPick.addEventListener("change", () => {
     store.set(MODEL_KEY, modelPick.value);
-    modelAbout.textContent = chosen() ? chosen().line : "";
+    modelAbout.textContent = aboutOf(chosen());
     if (chat || turns.size) {
       endChat();
       turns.clear();
@@ -361,9 +400,92 @@
       rule(`New conversation · ${modelName()}`);
       pane = newPane();
     }
+    // A holders' model asks for the wallet straight away, not at the first message.
+    const m = chosen();
+    if (m && m.holders && !savedPass()) holderPass(m);
     update();
   });
   modelPick.disabled = false;
+
+  // ---- signing in as a holder -------------------------------------------------------------
+  const savedPass = () => {
+    try {
+      const p = JSON.parse(store.get(PASS_KEY) || "null");
+      return p && typeof p.pass === "string" && p.until > Date.now() + 60_000 ? p : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  /** Points a reader who can't use a holders' model at one open to everyone. */
+  function openOne() {
+    const free = models.find((m) => !m.holders);
+    if (free) note(`To talk to a model open to everyone, choose ${free.name} in the Model list.`);
+  }
+  /**
+   * A holder's pass for `m`: the one this tab has, or a new one from the reader's wallet,
+   * which signs a message the terminal makes. Null when there's none (the page has said why).
+   */
+  let asked = null; // the note asking for a wallet, taken away once there is one
+  async function holderPass(m) {
+    if (signing) return null;
+    const W = window.NeuronWallet;
+    const wallet = W ? W.current() || (await W.resume()) : null;
+    const saved = savedPass();
+    if (saved && (!wallet || wallet.address === saved.wallet)) return saved;
+    if (asked) asked.remove();
+    asked = null;
+    if (!wallet) {
+      wanted = m;
+      const connect = document.createElement("button");
+      connect.type = "button";
+      connect.className = "again";
+      connect.textContent = "Connect a wallet";
+      connect.addEventListener("click", () => document.querySelector("[data-nav-connect]")?.click());
+      asked = note([`${m.name} is open to wallets that hold NEURON. `, connect, " and it carries on from here. Connecting is free and moves no funds."]);
+      return null;
+    }
+    wanted = null;
+    signing = true;
+    update();
+    try {
+      const post = async (body) => {
+        try {
+          const r = await fetch(`${FEED}/holder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
+          return await r.json();
+        } catch (_) {
+          return { message: "The terminal can't be reached. Check your connection and try again." };
+        }
+      };
+      const first = await post({ wallet: wallet.address });
+      if (!first.sign) return void error(first.message || "Signing in isn't open right now.");
+      const asking = note("Approve the message in your wallet. Signing it is free and moves no funds.");
+      let signature;
+      try {
+        signature = await wallet.sign(new TextEncoder().encode(first.sign));
+      } catch (_) {
+        asking.remove();
+        return void error("The wallet didn't sign, so nothing changed.");
+      }
+      asking.remove();
+      const second = await post({ message: first.sign, signature: W.base64(signature) });
+      if (!second.pass) {
+        error(second.message || "Signing in isn't open right now.");
+        if (second.none) openOne();
+        return null;
+      }
+      store.set(PASS_KEY, JSON.stringify({ pass: second.pass, wallet: second.wallet, until: second.until }));
+      note(`Signed in as ${short(second.wallet)}, which holds NEURON. You can talk to ${m.name} now.`);
+      return savedPass();
+    } finally {
+      signing = false;
+      update();
+    }
+  }
+  // A reader who chose a holders' model and then connected a wallet carries on.
+  window.addEventListener("neuron:wallet", () => {
+    const m = wanted && models.find((x) => x.id === wanted.id);
+    if (m && window.NeuronWallet && window.NeuronWallet.current()) holderPass(m);
+  });
 
   // ---- commands ---------------------------------------------------------------------------
   function help() {
@@ -427,9 +549,9 @@
   let checked = false; // whether the terminal has been asked yet
   function update() {
     input.disabled = !open;
-    sendBtn.disabled = !open || busy || !input.value.trim() || input.value.length > textMax;
+    sendBtn.disabled = !open || busy || signing || !input.value.trim() || input.value.length > textMax;
     input.placeholder = !open && checked ? "Not open right now" : busy ? "The model is answering…" : "Ask the model something";
-    modelPick.disabled = busy;
+    modelPick.disabled = busy || signing;
     if (open && !models.length && checked) input.placeholder = "No model is running right now";
     const n = input.value.length;
     count.textContent = n > textMax - 100 ? `${n}/${textMax}` : "";

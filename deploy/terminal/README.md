@@ -431,6 +431,39 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
   isn't offered, and one that stops being live is dropped from the page within about ten seconds;
   a chat with it says so. With no file, the chain's first model is the only one, as before.
+- **A model kept for NEURON holders.** An entry with `"holders": true` answers only wallets that
+  hold NEURON, in any amount; the others stay open to everyone, with no wallet. The page marks
+  it in the list, and choosing it asks the reader to connect a wallet and sign one message,
+  which costs nothing and moves no funds. The site has to pass `/feed/holder` through
+  (`deploy/site/Caddyfile`), so deploy the site with it.
+  - *Signing in.* The page posts the wallet's address to `/feed/holder` and gets back a short
+    message that names the wallet, this chain and the time. The wallet signs that text, never a
+    transaction, and the page posts both back. The driver checks the signature against the
+    wallet, that the message is for this chain and under five minutes old, and that it hasn't
+    been used before.
+  - *What counts as holding.* The driver asks Solana for the wallet's token accounts of the mint
+    (`getTokenAccountsByOwner`, at `confirmed`) and adds them up. Anything above zero counts.
+    Tokens a wallet has put in a pool or a lock aren't in the wallet, so they don't count.
+    `HOLDERS_RPC_URL` is the Solana RPC asked (Solana's public one for its main network unless
+    set; the log names its host and nothing else of it), and `HOLDERS_MINT` the token (NEURON
+    unless set, for trying this out with another one).
+  - *The pass.* A holder gets a random pass that lasts a day, which the page keeps in the tab and
+    sends with every message to that model, the first and each one after. The driver checks it
+    every time, and looks the wallet up again when its last answer from Solana is over ten
+    minutes old. A wallet found empty is asked about again after twenty seconds. While Solana
+    can't be asked, a known holder's last answer stands for an hour and nobody new is let in.
+    Passes are kept in memory, so a restart ends them and the page asks the wallet to sign again.
+  - *Limits.* Ten sign-ins in ten minutes from one address on the network, five passes a wallet
+    (a sixth ends its oldest), and 120 lookups a minute for everyone together (`LIMITS` in
+    `llm/holders.cjs`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
+    allowance.
+  - *Watching it.* `/feed/health` has `holders`: the passes that stand, the lookups sent to
+    Solana since the start and how many got no answer. The log says when one got none, at most
+    once a minute. If the public RPC turns the service away, set `HOLDERS_RPC_URL` to another.
+  - *What it doesn't do.* The check is the driver's, not the chain's: NEURON is on Solana, and
+    Neuron Network can't see balances there. A wallet can hand its tokens to another between two
+    looks, so each could hold a pass for up to ten minutes. And the answers are as public as
+    every other: on the chain, in the explorer, for anyone to read.
 - **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so

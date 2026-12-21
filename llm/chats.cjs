@@ -14,6 +14,8 @@
 // accounts again instead of making more.
 //
 //   Chats                      the conversations, the line and the sessions they borrow
+//   ChatRooms                  the models a reader can choose from, each with a Chats of its
+//                              own; one can be kept for NEURON holders (holders.cjs)
 //   chainBackend(...)          what Chats asks of the chain: start, append, run a reply
 //   cleanMessage(raw)          a reader's message as it will be sent, or a ChatError
 //
@@ -21,8 +23,8 @@
 // (lane.cjs LaneSession), driven the same way: a message is one transaction, and the node
 // writes the reply into a later block.
 //
-// The HTTP side is in terminal.cjs: POST /feed/chat ({ text, chat? }) sends a message and
-// GET /feed/chat/events?chat=<id> streams the conversation (Server-Sent Events).
+// The HTTP side is in terminal.cjs: POST /feed/chat ({ text, chat?, model?, pass? }) sends a
+// message and GET /feed/chat/events?chat=<id> streams the conversation (Server-Sent Events).
 "use strict";
 
 const crypto = require("crypto");
@@ -349,14 +351,20 @@ class Chats {
 
 /**
  * The models readers can choose from: `rooms` is the team's list, each { id, name, line,
- * chats } with a Chats of its own. `live()` is the set of ids of the models live on the chain
- * now. A model is offered when it is on the list and live; a chat stays in the room it was
- * opened in, so choosing another model is a new chat.
+ * chats, holders? } with a Chats of its own. `live()` is the set of ids of the models live on
+ * the chain now. A model is offered when it is on the list and live; a chat stays in the room
+ * it was opened in, so choosing another model is a new chat.
+ *
+ * A room with `holders: true` is kept for wallets that hold NEURON: every message to it, the
+ * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes.
+ * Watching a conversation needs none: its words are on the chain for anyone to read.
  */
 class ChatRooms {
-  constructor(rooms, { live = () => new Set() } = {}) {
+  constructor(rooms, { live = () => new Set(), passes = null } = {}) {
+    if (rooms.some((r) => r.holders) && !passes) throw new Error("chats: a model kept for holders needs a way to check who holds");
     this.rooms = rooms;
     this.live = live;
+    this.passes = passes;
   }
 
   isLive(room) {
@@ -364,7 +372,7 @@ class ChatRooms {
   }
 
   offered() {
-    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line }) => ({ id, name, line }));
+    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line, holders }) => ({ id, name, line, ...(holders ? { holders: true } : {}) }));
   }
 
   info() {
@@ -377,26 +385,40 @@ class ChatRooms {
     return typeof id === "string" ? this.rooms.find((r) => r.chats.chats.has(id)) || null : null;
   }
 
-  /** Like Chats.send, with `model`: the id of the model for a new chat (left out: the only one live). */
-  send(id, raw, client, model = null) {
+  /**
+   * Like Chats.send, with `model`: the id of the model for a new chat (left out: the only one
+   * live), and `pass`: the reader's holder pass, for a room kept for holders. Throws a
+   * ChatError, or a holders.cjs HolderError when the pass isn't taken.
+   */
+  async send(id, raw, client, model = null, pass = null) {
+    const room = this.roomFor(id, model);
+    if (room.holders) {
+      await this.passes.check(pass);
+      // Solana may have been asked meanwhile, and the model may have stopped running since.
+      // (A chat that ended meanwhile is turned away by Chats.send.)
+      if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+    }
+    return room.chats.send(id, raw, client);
+  }
+
+  /** The room a message goes to: conversation `id`'s, or for a new one (`id` null) `model`'s. */
+  roomFor(id, model) {
     if (id != null) {
       const room = this.roomOf(id);
       if (!room) throw new ChatError("gone", 404, "That conversation has ended.");
       if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain, so this conversation can't go on. Start a new one with another model.`);
-      return room.chats.send(id, raw, client);
+      return room;
     }
     const live = this.rooms.filter((r) => this.isLive(r));
-    let room;
     if (model == null) {
       if (live.length > 1) throw new ChatError("model", 400, "Choose a model first.");
-      room = live[0];
-      if (!room) throw new ChatError("stopped", 409, "No model is running on the chain right now. Try again later.");
-    } else {
-      room = this.rooms.find((r) => r.id === model);
-      if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
-      if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+      if (!live[0]) throw new ChatError("stopped", 409, "No model is running on the chain right now. Try again later.");
+      return live[0];
     }
-    return room.chats.send(null, raw, client);
+    const room = this.rooms.find((r) => r.id === model);
+    if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
+    if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+    return room;
   }
 
   watch(id, write) {
@@ -406,6 +428,7 @@ class ChatRooms {
 
   sweep() {
     for (const r of this.rooms) r.chats.sweep();
+    if (this.passes) this.passes.sweep();
   }
 }
 
