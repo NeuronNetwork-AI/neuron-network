@@ -6,7 +6,10 @@ use {
     crate::{
         config::LaneConfig,
         genesis::Genesis,
-        lane::core::{error::RunError, picking::Share, session::SessionCache},
+        lane::{
+            core::{error::RunError, picking::Share, session::SessionCache},
+            lock::lock,
+        },
     },
     anyhow::Result,
     neuron_llm_core::host::decode,
@@ -29,6 +32,7 @@ pub struct Runner {
     pub(super) carried_on: AtomicU64,
     pub(super) started_new: AtomicU64,
     look_shares: (Share, Share),
+    faulty: Mutex<Option<(usize, u32)>>,
 }
 
 impl Runner {
@@ -40,6 +44,7 @@ impl Runner {
             carried_on: AtomicU64::default(),
             started_new: AtomicU64::default(),
             look_shares: (config.second_look_idle, config.second_look_busy),
+            faulty: Mutex::new(None),
         })
     }
 
@@ -49,6 +54,21 @@ impl Runner {
 
     pub fn look_shares(&self) -> (Share, Share) {
         self.look_shares
+    }
+
+    pub fn fake_wrong_writes_on(&self, card: usize, answers: u32) {
+        *lock(&self.faulty) = Some((card, answers));
+    }
+
+    pub(super) fn is_card_faulty(&self, card: Option<usize>) -> bool {
+        let mut faulty = lock(&self.faulty);
+        match (card, faulty.as_mut()) {
+            (Some(card), Some((bad, left))) if *bad == card && *left > 0 => {
+                *left -= 1;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub fn take_out(&self, card: usize, why: &str) -> bool {

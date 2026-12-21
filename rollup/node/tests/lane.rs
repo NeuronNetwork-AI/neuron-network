@@ -697,6 +697,17 @@ fn ask_many_looked(
     lane: LaneConfig,
     n: u64,
 ) -> (PathBuf, Vec<u64>, neuron_node::lane::LookStatus) {
+    ask_many_on(name, blob, lane, None, n)
+}
+
+/// [`ask_many_looked`] where `faulty` is a card and how many answers it writes wrong.
+fn ask_many_on(
+    name: &str,
+    blob: &[u8],
+    lane: LaneConfig,
+    faulty: Option<(usize, u32)>,
+    n: u64,
+) -> (PathBuf, Vec<u64>, neuron_node::lane::LookStatus) {
     let dir = temp_dir(name);
     let config = lane_config(
         &dir,
@@ -712,6 +723,11 @@ fn ask_many_looked(
         ..lane_options(&dir)
     };
     let node = Node::open(options, Some(&config), Some(faucet())).unwrap();
+    if let Some((card, answers)) = faulty {
+        node.lane_runner()
+            .unwrap()
+            .fake_wrong_writes_on(card, answers);
+    }
     let mut chain = Chain {
         node,
         t: GENESIS + 1,
@@ -828,6 +844,19 @@ fn every_answer_is_read_again_on_a_second_card_when_the_shares_are_all() {
     assert!(look.has_second_card);
     assert_eq!((look.numbers.read, look.numbers.wrong), (30, 0));
     assert!(look.numbers.out.is_empty());
+}
+
+/// One card writes a wrong word. The second look on the other card finds it: the answer isn't
+/// recorded (every answer the blocks hold is the Step path's), its request is written again, and
+/// the card that wrote it is taken out of use.
+#[test]
+fn a_card_that_writes_a_wrong_answer_is_caught_by_the_second_look_and_taken_out() {
+    let Some(blob) = blob() else { return };
+    let lane = looking("processor,processor", Share::All, Share::All);
+    let (_, _, look) = ask_many_on("lane-look-wrong", &blob, lane, Some((0, 1)), 12);
+    assert_eq!(look.numbers.wrong, 1);
+    assert_eq!(look.numbers.out, [0]);
+    assert!(!look.has_second_card, "only card 1 is left");
 }
 
 /// A share of none reads nothing again, and the answers still come.
