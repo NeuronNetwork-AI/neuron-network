@@ -2301,3 +2301,447 @@ async fn a_node_that_only_reads_draws_level_0_answers_from_the_idle_share() {
     pace.send(Pace::Finish).unwrap();
     ended.await.unwrap().unwrap();
 }
+
+fn lending(admin: &Keypair, gate_key: &Keypair) -> OutsideConfig {
+    OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: Some(gate_key.pubkey().to_string()),
+        ..outside(&[])
+    }
+}
+
+fn wallet_says(wallet: &Keypair, machine: &Pubkey, genesis: &str, ago: i64) -> Link {
+    let at = neuron_node::util::now_unix() - ago;
+    let message = link_message(
+        &wallet.pubkey().to_string(),
+        &machine.to_string(),
+        genesis,
+        at,
+    );
+    Link {
+        wallet: wallet.pubkey().to_string(),
+        at,
+        signature: neuron_node::util::b64(wallet.sign_message(message.as_bytes()).as_ref()),
+    }
+}
+
+async fn link(net: &Net, machine: &Keypair, call: Link) -> (u16, Value) {
+    let (body, signature) = Signed::new(&net.genesis, call).sign(LINK, machine);
+    post(
+        &net.url,
+        "/sync/work/link",
+        &machine.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+async fn link_to(net: &Net, machine: &Keypair, wallet: &Keypair, ago: i64) -> (u16, Value) {
+    let said = wallet_says(wallet, &machine.pubkey(), &net.genesis, ago);
+    link(net, machine, said).await
+}
+
+async fn gate_says(net: &Net, by: &Keypair, wallets: &[&Keypair], ahead: i64) -> (u16, Value) {
+    let call = Signed {
+        at: neuron_node::util::now_unix() + ahead,
+        ..Signed::new(
+            &net.genesis,
+            Gate {
+                passing: wallets.iter().map(|w| w.pubkey().to_string()).collect(),
+            },
+        )
+    };
+    let (body, signature) = call.sign(GATE, by);
+    post(&net.url, "/sync/work/gate", &by.pubkey(), body, &signature).await
+}
+
+fn why(said: (u16, Value)) -> (u16, String) {
+    (said.0, said.1["error"].as_str().unwrap_or("").to_string())
+}
+
+fn refused_with(e: CallError) -> (u16, String) {
+    match e {
+        CallError::Refused { status, error, .. } => (status, error),
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn lend(net: &Net, machine: &Keypair, wallet: &Keypair, gate_key: &Keypair, ahead: i64) {
+    assert_eq!(link_to(net, machine, wallet, 5).await.0, 200);
+    assert_eq!(state(&join(net, machine).await), (200, Some("waiting")));
+    assert_eq!(gate_says(net, gate_key, &[wallet], ahead).await.0, 200);
+    assert_eq!(state(&join(net, machine).await), (200, Some("invited")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_signed_by_only_one_side_or_for_another_machine_or_chain_is_refused() {
+    let (admin, gate_key) = (keypair(80), keypair(81));
+    let (machine, other_machine, wallet, thief) =
+        (keypair(82), keypair(83), keypair(84), keypair(85));
+    let Some(net) = Net::open("outside-link-sides", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+
+    let mut by_thief = wallet_says(&thief, &machine.pubkey(), &net.genesis, 5);
+    by_thief.wallet = wallet.pubkey().to_string();
+    assert_eq!(
+        why(link(&net, &machine, by_thief).await),
+        (403, "wallet".into())
+    );
+
+    let for_other = wallet_says(&wallet, &other_machine.pubkey(), &net.genesis, 5);
+    assert_eq!(
+        why(link(&net, &machine, for_other).await),
+        (403, "wallet".into())
+    );
+
+    let for_other_chain = wallet_says(&wallet, &machine.pubkey(), "SomeOtherChain", 5);
+    assert_eq!(
+        why(link(&net, &machine, for_other_chain).await),
+        (403, "wallet".into())
+    );
+
+    let theirs = wallet_says(&wallet, &machine.pubkey(), &net.genesis, 5);
+    let (body, _) = Signed::new(&net.genesis, theirs.clone()).sign(LINK, &machine);
+    let (_, by_wallet_only) = Signed::new(&net.genesis, theirs).sign(LINK, &wallet);
+    let said = post(
+        &net.url,
+        "/sync/work/link",
+        &machine.pubkey(),
+        body,
+        &by_wallet_only,
+    )
+    .await;
+    assert_eq!(why(said), (403, "signature".into()));
+    assert_eq!(node.wallet_of(&machine.pubkey()), None);
+
+    let said = link_to(&net, &machine, &wallet, 5).await;
+    assert_eq!(said.0, 200, "{said:?}");
+    assert_eq!(said.1["wallet"], wallet.pubkey().to_string());
+    assert_eq!(said.1["state"], "linked");
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(wallet.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_sent_again_is_refused_and_does_not_point_the_machine_back_at_its_old_wallet() {
+    let (admin, gate_key) = (keypair(86), keypair(87));
+    let (machine, first, second) = (keypair(88), keypair(89), keypair(90));
+    let Some(net) = Net::open("outside-link-replay", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+
+    let old = wallet_says(&first, &machine.pubkey(), &net.genesis, 60);
+    assert_eq!(link(&net, &machine, old.clone()).await.0, 200);
+    assert_eq!(
+        why(link(&net, &machine, old.clone()).await),
+        (409, "replay".into())
+    );
+    assert_eq!(link_to(&net, &machine, &second, 30).await.0, 200);
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(second.pubkey()));
+    assert_eq!(why(link(&net, &machine, old).await), (409, "replay".into()));
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(second.pubkey()));
+
+    let stale = link_to(&net, &machine, &first, 3_600).await;
+    assert_eq!(why(stale), (409, "clock".into()));
+    let ahead = link_to(&net, &machine, &first, -3_600).await;
+    assert_eq!(why(ahead), (409, "clock".into()));
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(second.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_gates_key_says_which_wallets_pass_and_an_old_word_is_not_taken() {
+    let (admin, gate_key, machine, wallet) = (keypair(91), keypair(92), keypair(93), keypair(94));
+    let Some(net) = Net::open("outside-gate-key", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    assert_eq!(
+        why(gate_says(&net, &machine, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert_eq!(
+        why(gate_says(&net, &admin, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 5).await.0, 200);
+    assert_eq!(
+        why(gate_says(&net, &gate_key, &[], 5).await),
+        (409, "replay".into())
+    );
+    assert_eq!(
+        why(gate_says(&net, &gate_key, &[], 4).await),
+        (409, "replay".into())
+    );
+    assert_eq!(gate_says(&net, &gate_key, &[], 6).await.0, 200);
+    let said = join(&net, &gate_key).await;
+    assert_eq!(
+        why(said),
+        (403, "key".into()),
+        "the gate's key never takes work"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_machine_is_let_in_when_its_wallet_passes_and_not_when_it_does_not() {
+    let (admin, gate_key) = (keypair(95), keypair(96));
+    let (machine, poor, wallet, poor_wallet) =
+        (keypair(97), keypair(98), keypair(99), keypair(100));
+    let Some(net) = Net::open("outside-let-in", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    for (m, w) in [(&machine, &wallet), (&poor, &poor_wallet)] {
+        assert_eq!(link_to(&net, m, w, 5).await.0, 200);
+        let refused = net.client(m).take(take(1, &[])).await.unwrap_err();
+        assert_eq!(refused_with(refused), (403, "key".into()));
+    }
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert_eq!(state(&join(&net, &poor).await), (200, Some("waiting")));
+    assert!(
+        node.invited().is_empty(),
+        "no word from the gate: nobody is let in"
+    );
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    assert_eq!(
+        node.invited(),
+        [machine.pubkey()],
+        "the wallet that passes is let in and the other is not"
+    );
+    assert!(net.client(&machine).take(take(1, &[])).await.is_ok());
+    assert_eq!(state(&join(&net, &poor).await), (200, Some("waiting")));
+    assert_eq!(
+        asked(&requested(&net, &admin).await.1),
+        [poor.pubkey().to_string()]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_order_of_the_link_the_join_and_the_gate_does_not_matter() {
+    let (admin, gate_key) = (keypair(101), keypair(102));
+    let (late_link, late_gate, wallet) = (keypair(103), keypair(104), keypair(105));
+    let Some(net) = Net::open("outside-let-in-order", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    assert_eq!(state(&join(&net, &late_link).await), (200, Some("waiting")));
+    let said = link_to(&net, &late_link, &wallet, 5).await;
+    assert_eq!(
+        (said.0, said.1["state"].as_str()),
+        (200, Some("invited")),
+        "{said:?}"
+    );
+    assert!(node.lists(&late_link.pubkey()));
+
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    assert_eq!(link_to(&net, &late_gate, &wallet, 5).await.0, 200);
+    assert_eq!(state(&join(&net, &late_gate).await), (200, Some("waiting")));
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 3).await.0, 200);
+    assert!(node.lists(&late_gate.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wallet_that_stops_passing_has_its_machine_paused_and_what_it_holds_goes_to_another() {
+    let (admin, gate_key) = (keypair(106), keypair(107));
+    let (lender, team, wallet) = (keypair(108), keypair(109), keypair(110));
+    let config = OutsideConfig {
+        keys: vec![team.pubkey().to_string()],
+        ..lending(&admin, &gate_key)
+    };
+    let Some(mut net) = Net::open("outside-pause", Some(config)).await else {
+        return;
+    };
+    net.ask(0..1);
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    let held = net.client(&lender).take(take(1, &[])).await.unwrap();
+    assert_eq!(held.jobs.len(), 1, "the lender holds the request");
+    assert!(net
+        .client(&team)
+        .take(take(1, &[]))
+        .await
+        .unwrap()
+        .jobs
+        .is_empty());
+
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    assert!(!net.node.outside().unwrap().lists(&lender.pubkey()));
+    let refused = net.client(&lender).take(take(1, &[])).await.unwrap_err();
+    let CallError::Refused {
+        status,
+        error,
+        message,
+    } = refused
+    else {
+        panic!("not a refusal");
+    };
+    assert_eq!((status, error.as_str()), (403, "paused"));
+    assert!(message.contains("gate"), "{message}");
+    assert_eq!(
+        net.client(&team)
+            .take(take(1, &[]))
+            .await
+            .unwrap()
+            .jobs
+            .len(),
+        1,
+        "what it held goes to another"
+    );
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 3).await.0, 200);
+    assert!(
+        net.client(&lender).take(take(0, &[])).await.is_ok(),
+        "it carries on by itself"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_held_open_ends_with_a_clear_refusal_when_the_wallet_stops_passing() {
+    let (admin, gate_key) = (keypair(111), keypair(112));
+    let (lender, wallet) = (keypair(113), keypair(114));
+    let Some(net) = Net::open("outside-pause-held", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    let client = net.client(&lender);
+    let waiting = tokio::spawn(async move {
+        client
+            .take(Take {
+                wait_ms: 20_000,
+                ..take(1, &[])
+            })
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    let ended = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("the held call ended within seconds of the pause")
+        .unwrap();
+    let (status, error) = refused_with(ended.unwrap_err());
+    assert_eq!((status, error.as_str()), (403, "paused"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_of_a_wallets_machines_pause_and_resume_together_and_another_wallets_carry_on() {
+    let (admin, gate_key) = (keypair(115), keypair(116));
+    let (one, two, other) = (keypair(117), keypair(118), keypair(119));
+    let (wallet, other_wallet) = (keypair(120), keypair(121));
+    let Some(net) = Net::open("outside-several", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    for (m, w) in [(&one, &wallet), (&two, &wallet), (&other, &other_wallet)] {
+        assert_eq!(link_to(&net, m, w, 5).await.0, 200);
+        join(&net, m).await;
+    }
+    assert_eq!(
+        gate_says(&net, &gate_key, &[&wallet, &other_wallet], 1)
+            .await
+            .0,
+        200
+    );
+    let listed = |keys: &[&Keypair]| {
+        keys.iter()
+            .map(|k| node.lists(&k.pubkey()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&[&one, &two, &other]), [true, true, true]);
+
+    assert_eq!(gate_says(&net, &gate_key, &[&other_wallet], 2).await.0, 200);
+    assert_eq!(listed(&[&one, &two, &other]), [false, false, true]);
+    assert_eq!(
+        gate_says(&net, &gate_key, &[&wallet, &other_wallet], 3)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(listed(&[&one, &two, &other]), [true, true, true]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_the_team_removed_is_not_let_back_in_when_its_wallet_passes() {
+    let (admin, gate_key) = (keypair(122), keypair(123));
+    let (machine, wallet) = (keypair(124), keypair(125));
+    let Some(net) = Net::open("outside-removed", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend(&net, &machine, &wallet, &gate_key, 1).await;
+    assert_eq!(invite(&net, &admin, &[], &[&machine]).await.0, 200);
+    assert!(!node.lists(&machine.pubkey()));
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 2).await.0, 200);
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert_eq!(link_to(&net, &machine, &wallet, 2).await.0, 200);
+    assert!(!node.lists(&machine.pubkey()));
+    assert!(node.invited().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_fresh_word_from_the_gate_a_linked_machine_is_paused() {
+    let (admin, gate_key) = (keypair(126), keypair(127));
+    let (listed, unlinked, wallet) = (keypair(128), keypair(129), keypair(130));
+    let Some(net) = Net::open("outside-stale", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    assert_eq!(
+        invite(&net, &admin, &[&listed, &unlinked], &[]).await.0,
+        200
+    );
+    assert_eq!(link_to(&net, &listed, &wallet, 5).await.0, 200);
+    let now = neuron_node::util::now_unix();
+    assert!(!node.lists_at(&listed.pubkey(), now), "no word yet");
+    assert!(
+        node.lists_at(&unlinked.pubkey(), now),
+        "a machine with no wallet is the team's"
+    );
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    let now = neuron_node::util::now_unix();
+    assert!(node.lists_at(&listed.pubkey(), now));
+    assert!(node.lists_at(&listed.pubkey(), now + GATE_FRESH_SECS - 5));
+    assert!(
+        !node.lists_at(&listed.pubkey(), now + GATE_FRESH_SECS + 10),
+        "the word has gone stale"
+    );
+    assert!(node.lists_at(&unlinked.pubkey(), now + GATE_FRESH_SECS + 10));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_waits_while_its_wallet_does_not_pass_and_writes_once_it_does() {
+    let (admin, gate_key) = (keypair(131), keypair(132));
+    let (machine, wallet) = (keypair(133), keypair(134));
+    let Some(mut net) = Net::open("outside-writer-gate", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    assert_eq!(link_to(&net, &machine, &wallet, 5).await.0, 200);
+    let writer = net
+        .writer("writer", &machine, "processor")
+        .await
+        .asking_again_every(Duration::from_millis(50));
+    net.ask(0..2);
+    let (_pace, task) = start(writer);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    net.answered(2).await;
+    assert_eq!(net.standing(&machine).written, 2);
+
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    net.ask(2..3);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        net.queue().iter().any(|(_, status)| status == "queued"),
+        "paused: it takes nothing"
+    );
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 3).await.0, 200);
+    net.answered(1).await;
+    assert_eq!(net.standing(&machine).written, 3);
+    task.abort();
+}

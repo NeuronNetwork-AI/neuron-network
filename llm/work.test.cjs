@@ -46,6 +46,11 @@ test("only the calls under /sync/work are passed on", () => {
   for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
 });
 
+test("a machine's link to its wallet is passed on, and the gate's word never is: only the driver tells the node that", () => {
+  assert.ok(WORK.test("/sync/work/link"));
+  assert.ok(!WORK.test("/sync/work/gate"));
+});
+
 test("an address that asks to join a few times an hour is turned away, and the next hour starts again", () => {
   const limit = joinLimit({ perAddress: 3, windowMs: 1000, most: 100 });
   const results = [0, 1, 2, 3, 4].map((i) => (limit.open("1.1.1.1", i) ? (limit.count("1.1.1.1", i), true) : false));
