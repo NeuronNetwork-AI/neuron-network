@@ -544,7 +544,7 @@ gives it is when it was posted.
 Not on the service. **Don't set `MODEL_LANE` there to try it out: it can't be undone.** With
 `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on from its next block, and
 has it for good: same genesis, same registration on Solana, all its history. The story and readers'
-terminals become lane conversations (`llm/lane.cjs`;
+terminals become lane conversations (`lane-client/lane.cjs`;
 [llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
