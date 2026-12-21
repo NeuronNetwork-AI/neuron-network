@@ -73,6 +73,9 @@ COPY docs/brand/neuron-background-3000x1000.png docs/brand/neuron-background-300
 ENV NODE_ENV=production PORT=8080 NEURON_MODEL=smollm2-360m-instruct TERMINAL_STATE=/data/terminal-state.json TERMINAL_WORK=/data/chain NEURON_FONTS=/src/llm/weights/fonts
 EXPOSE 8080
 COPY deploy/terminal/start.sh deploy/terminal/start.sh
+# The models readers can choose from, used only when TERMINAL_CHAT_MODELS names this file
+# (/app/deploy/terminal/chat-models.json); see README.md, "Which models are offered".
+COPY deploy/terminal/chat-models.json deploy/terminal/chat-models.json
 # Listen on the private network (IPv6 and IPv4), pace turns for reading, and keep one chain
 # going: the node snapshots it and archives old blocks, so memory and disk stay bounded.
 CMD ["sh", "deploy/terminal/start.sh", "--host", "::", "--pause-ms", "2500", "--keep-chain"]

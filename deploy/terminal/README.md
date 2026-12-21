@@ -438,6 +438,10 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
   isn't offered, and one that stops being live is dropped from the page within about ten seconds;
   a chat with it says so. With no file, the chain's first model is the only one, as before.
+  The service's list is `deploy/terminal/chat-models.json`, in the image: SmolLM2 for everyone
+  and Qwen3-4B-Instruct for NEURON holders. It is used once `TERMINAL_CHAT_MODELS` is set to
+  `/app/deploy/terminal/chat-models.json`, and not before. Reading the 4B when the service
+  starts took 24 s and up to about 4 GB of memory on a laptop, once per start.
 - **A model kept for NEURON holders.** An entry with `"holders": true` answers only wallets that
   hold NEURON, in any amount; the others stay open to everyone, with no wallet. The page marks
   it in the list, and choosing it asks the reader to connect a wallet and sign one message,
@@ -471,6 +475,13 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     Neuron Network can't see balances there. A wallet can hand its tokens to another between two
     looks, so each could hold a pass for up to ten minutes. And the answers are as public as
     every other: on the chain, in the explorer, for anyone to read.
+  - *Tried* on a laptop (an M4 Pro), on a local chain made by the live service's build, with a
+    stand-in for Solana's answers. Qwen3-4B-Instruct was added to the running chain's lane
+    and opened on readers' terminals by itself about 30 s after it went live, while the story
+    kept writing. A holder's question was answered in 4.6 s and a follow-up in the same
+    conversation in 1.4 s; the page in a browser with a test wallet signed in, asked, and was
+    turned away for a wallet holding none. After a restart the story was back in about 25 s
+    and the 4B open again in about 47 s. How fast it answers on the service hasn't been measured.
 - **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so
