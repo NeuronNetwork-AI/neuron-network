@@ -2,6 +2,18 @@
 
 The package an operator runs so their graphics card writes the model's answers for the chain. It runs `neuron-node write` ([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines), [docs/outside-cards.md](../../docs/outside-cards.md)), built with the engine on the card. The Operators page tells operators how to use it.
 
+## Download
+
+Each version has a download for Windows, Mac (Apple chips) and Linux on the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest), with a `.sha256` file beside each. The downloads are not signed, so Windows and macOS show a warning on the first run. Check a download, unpack it and run it:
+
+```bash
+sha256sum --check neuron-node-<version>-linux-x86_64.tar.gz.sha256
+tar -xzf neuron-node-<version>-linux-x86_64.tar.gz
+./neuron-node-<version>-linux-x86_64/neuron-node write --for https://neuronnetwork.dev
+```
+
+On a Mac use `shasum -a 256 --check`. On Windows, `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `neuron-node.exe write --for https://neuronnetwork.dev` runs it. The only setup is the graphics card's driver, and on Linux the Vulkan loader (`libvulkan1` on Debian and Ubuntu; an AMD card also needs the Mesa Vulkan driver, `mesa-vulkan-drivers`). The Linux program is not the Docker package: building from the code (below) stays the other way. A new version is made by pushing a tag like `v0.1.0`, which runs [release.yml](../../.github/workflows/release.yml). Running that workflow by hand from the Actions tab builds the three downloads without publishing them.
+
 ## What it needs
 
 - Linux and Docker.
@@ -10,7 +22,7 @@ The package an operator runs so their graphics card writes the model's answers f
 
 This package is for Linux. Docker on Windows passes an NVIDIA card through for CUDA, not Vulkan, so the engine would see no card there. Windows runs the program itself instead (below).
 
-## Build and run
+## Build and run (Docker)
 
 ```bash
 docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
@@ -28,7 +40,7 @@ On an AMD card, `--device /dev/dri` replaces `--gpus all`.
 
 ## On Windows
 
-No package: the program is built from the code and run in PowerShell. It needs Git, Rust installed with the GNU setup, and MinGW-w64 (the UCRT build from winlibs.com) with its `mingw64\bin` on PATH.
+To build it yourself instead of using the download, build it from the code and run it in PowerShell. It needs Git, Rust installed with the GNU setup, and MinGW-w64 (the UCRT build from winlibs.com) with its `mingw64\bin` on PATH.
 
 ```powershell
 .\rustup-init.exe -y --default-host x86_64-pc-windows-gnu
