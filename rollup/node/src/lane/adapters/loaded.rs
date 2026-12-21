@@ -88,6 +88,23 @@ impl Loaded {
         Ok(claims.map(|of_text| of_text[0]).collect())
     }
 
+    pub fn read_claims(
+        &self,
+        texts: &[Text],
+        works: &mut [Vec<WorkTrace>],
+    ) -> Result<Vec<Vec<Option<Wrong>>>, EngineError> {
+        let found = self.pool.reread(texts, |_, pick| {
+            let claims = &texts[pick.session].claims;
+            let claim = claims
+                .iter()
+                .rposition(|c| c.from <= pick.pos + 1)
+                .unwrap_or(0);
+            works[pick.session][claim].add(&pick);
+        });
+        self.report_lost();
+        Ok(found?.claims)
+    }
+
     fn report_lost(&self) {
         let mut reported = lock(&self.reported_lost);
         let lost = self.pool.lost();

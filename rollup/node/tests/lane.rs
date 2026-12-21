@@ -835,57 +835,144 @@ fn pick(runner: &std::sync::Arc<Runner>, secret: u8, share: Share) -> Option<Ans
     })
 }
 
-/// A node that checks a share sees every answer, runs only the conversations its secret picks,
-/// and still matches every block.
+fn runner_of(data: &std::path::Path) -> std::sync::Arc<Runner> {
+    let genesis = neuron_node::genesis::Genesis::load(data).unwrap().unwrap();
+    std::sync::Arc::new(Runner::new(&genesis, data, Default::default()).unwrap())
+}
+
+struct Checked {
+    seen: u64,
+    pending: usize,
+    run_before: u64,
+    picked: u64,
+    run_after: u64,
+    pending_after: usize,
+}
+
+fn check_a_share(data: &std::path::Path, answers: Option<Answers>) -> Checked {
+    let mut replayed = replay_data_dir_checking(data, None, None, answers, |_| {}).unwrap();
+    let before = replayed.chain.answers_run();
+    let pending = replayed.chain.pending_answers();
+    replayed.chain.check_pending().unwrap();
+    Checked {
+        seen: before.seen,
+        pending,
+        run_before: before.answers,
+        picked: pending as u64 + before.answers,
+        run_after: replayed.chain.answers_run().answers,
+        pending_after: replayed.chain.pending_answers(),
+    }
+}
+
+/// A node that checks a share sees every answer, holds the conversations its secret picks, and
+/// runs them once they are due; every block still matches.
 #[test]
-fn a_node_that_checks_a_share_runs_only_the_conversations_it_picks() {
+fn a_node_that_checks_a_share_holds_the_conversations_it_picks_and_runs_them_later() {
     let Some(blob) = blob() else { return };
     let (dir, _) = ask_many("lane-picked", &blob, "processor", 60);
     let data = dir.join("data");
-    let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
-    let runner = std::sync::Arc::new(Runner::new(&genesis, &data, Default::default()).unwrap());
-    let all = replay_data_dir(&data, |_| {}).unwrap();
-    let run = |share, secret| {
-        let replayed =
-            replay_data_dir_checking(&data, None, None, pick(&runner, secret, share), |_| {})
-                .unwrap();
-        assert_eq!(replayed.chain.tip().blockhash, all.chain.tip().blockhash);
-        let run = replayed.chain.answers_run();
-        (run.seen, run.answers)
-    };
-    assert_eq!(run(Share::All, 1), (60, 60));
-    assert_eq!(run(Share::None, 1), (60, 0));
-    let (seen, half) = run(Share::Of(1, 2), 1);
-    assert_eq!(seen, 60);
-    assert!((10..=50).contains(&half), "{half}");
-    assert_ne!(run(Share::Of(1, 2), 2).1, 0);
-    assert_eq!(run(Share::Of(1, 2), 1).1, half);
+    let runner = runner_of(&data);
+    let all = check_a_share(&data, pick(&runner, 1, Share::All));
+    assert_eq!(
+        (all.seen, all.picked, all.run_after, all.pending_after),
+        (60, 60, 60, 0)
+    );
+    assert!(
+        all.pending > 0 && all.run_before > 0,
+        "some were held and some already run: {} held, {} run",
+        all.pending,
+        all.run_before
+    );
+    let few = check_a_share(&data, pick(&runner, 1, Share::Of(1, 1_000_000)));
+    assert_eq!((few.seen, few.run_after), (60, few.picked));
+    assert!(few.picked <= 2, "{}", few.picked);
+    let half = check_a_share(&data, pick(&runner, 1, Share::Of(1, 2)));
+    assert_eq!(
+        (half.seen, half.run_after, half.pending_after),
+        (60, half.picked, 0)
+    );
+    assert!((10..=50).contains(&half.picked), "{}", half.picked);
+    let other = check_a_share(&data, pick(&runner, 2, Share::Of(1, 2)));
+    assert_ne!(other.picked, 0);
+    assert_eq!(
+        check_a_share(&data, pick(&runner, 1, Share::Of(1, 2))).picked,
+        half.picked
+    );
 }
 
-/// A wrong answer in a conversation the node picked stops it, naming the first word that differs.
+/// A picked conversation waits until it has been quiet for ten minutes.
 #[test]
-fn a_wrong_answer_in_a_picked_conversation_stops_the_node() {
+fn a_picked_conversation_is_run_once_it_has_been_quiet_for_ten_minutes() {
     let Some(blob) = blob() else { return };
-    let (dir, _) = ask_many("lane-picked-wrong", &blob, "processor", 60);
+    let (dir, _) = ask_many("lane-quiet", &blob, "processor", 20);
     let data = dir.join("data");
-    let log = data.join("blocks.jsonl");
-    let original = std::fs::read_to_string(&log).unwrap();
-    let fp = original
-        .split("\"fingerprint\":\"")
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .unwrap()
-        .to_string();
-    std::fs::write(&log, original.replacen(&fp, &hex::encode([7u8; 32]), 1)).unwrap();
-    let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
-    let runner = std::sync::Arc::new(Runner::new(&genesis, &data, Default::default()).unwrap());
-    let err = replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::All), |_| {})
-        .err()
-        .expect("a wrong answer");
-    assert!(format!("{err:#}").contains("answer "), "{err:#}");
-    let skipped =
-        replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::None), |_| {});
-    assert!(format!("{:#}", skipped.err().expect("the hash")).contains("blockhash"));
+    let runner = runner_of(&data);
+    let mut replayed =
+        replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::All), |_| {}).unwrap();
+    let last = replayed.chain.tip().unix_timestamp;
+    let run = |chain: &neuron_node::Chain| chain.answers_run().answers;
+    let held = replayed.chain.pending_answers() as u64;
+    assert!(
+        held > 0,
+        "every answer was run before its conversation was quiet"
+    );
+    assert_eq!(run(&replayed.chain), 20 - held);
+    replayed.chain.check_due(last + 598).unwrap();
+    let waiting = replayed.chain.pending_answers() as u64;
+    assert!(waiting > 0, "all were run before ten minutes");
+    assert_eq!(run(&replayed.chain), 20 - waiting);
+    replayed.chain.check_due(last + 600).unwrap();
+    assert_eq!(
+        (replayed.chain.pending_answers(), run(&replayed.chain)),
+        (0, 20)
+    );
+}
+
+/// Under `auto`, a node that is far behind picks fewer conversations than one that keeps up.
+#[test]
+fn auto_picks_fewer_conversations_the_further_behind_the_node_is() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-auto", &blob, "processor", 60);
+    let data = dir.join("data");
+    let runner = runner_of(&data);
+    let held_at = |lag: u64| {
+        let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
+        let mut chain = neuron_node::Chain::new(genesis, &data).unwrap();
+        chain.set_answers(pick(&runner, 1, Share::Auto).unwrap());
+        chain.set_lag(lag);
+        let replayed = neuron_node::chain::replay_chain(chain, &data).unwrap();
+        replayed.chain.pending_answers() as u64 + replayed.chain.answers_run().answers
+    };
+    assert_eq!(held_at(0), 60);
+    let behind = held_at(400);
+    assert!(behind < 15, "{behind}");
+}
+
+/// The pass over held conversations finds a changed word and names it.
+#[test]
+fn the_pass_over_a_held_conversation_names_the_first_word_that_differs() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-pass", &blob, "processor", 20);
+    let data = dir.join("data");
+    let runner = runner_of(&data);
+    let replayed =
+        replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::All), |_| {}).unwrap();
+    let held = replayed.chain.pending_held();
+    let (runs, unread) = neuron_node::lane::runs(held.clone());
+    assert!(unread.is_empty());
+    let readings = runner.read_runs(&runs);
+    assert!(readings
+        .iter()
+        .flatten()
+        .all(|r| r.as_ref().unwrap().differs.is_none()));
+    assert_eq!(readings.iter().map(Vec::len).sum::<usize>(), 20);
+
+    let mut changed = held[held.iter().position(|h| h.answer.tokens.len() > 5).unwrap()].clone();
+    changed.answer.tokens[3] = (changed.answer.tokens[3] + 1) % 512;
+    let (runs, _) = neuron_node::lane::runs(vec![changed]);
+    let reading = runner.read_runs(&runs).remove(0).remove(0).unwrap();
+    let text = reading.differs.expect("a changed word").to_string();
+    assert!(text.starts_with("word 4 is token"), "{text}");
 }
 
 /// Cards that aren't there stop the node when it starts, not when someone asks.

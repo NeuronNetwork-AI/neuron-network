@@ -114,8 +114,24 @@ fn describe(next: &Next) -> String {
     }
 }
 
-pub fn answer_text(question: &Conversation, answer: &Answer) -> Option<Text> {
+pub fn ending_is_known(answer: &Answer) -> bool {
+    ending(answer.ended).is_some()
+}
+
+pub fn claim_of(question: &Conversation, answer: &Answer) -> Option<Claim> {
     let ended = ending(answer.ended)?.engine;
+    Some(Claim {
+        from: question.tokens.len(),
+        len: answer.tokens.len(),
+        max_new: question.max_new as usize,
+        ended,
+        rng: question.rng,
+        rng_after: answer.rng,
+    })
+}
+
+pub fn answer_text(question: &Conversation, answer: &Answer) -> Option<Text> {
+    let claim = claim_of(question, answer)?;
     Some(Text {
         tokens: [&question.tokens[..], &answer.tokens[..]].concat(),
         max_seq: question.capacity as usize,
@@ -123,14 +139,7 @@ pub fn answer_text(question: &Conversation, answer: &Answer) -> Option<Text> {
         min_p_q16: question.min_p_q16,
         repeat_q16: question.repeat_q16,
         repeat_window: question.repeat_window as usize,
-        claims: vec![Claim {
-            from: question.tokens.len(),
-            len: answer.tokens.len(),
-            max_new: question.max_new as usize,
-            ended,
-            rng: question.rng,
-            rng_after: answer.rng,
-        }],
+        claims: vec![claim],
     })
 }
 

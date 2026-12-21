@@ -15,7 +15,7 @@ use {
     crate::{
         config::GenesisConfig,
         genesis::Genesis,
-        lane::{check_answers, Answers, Runner, Share},
+        lane::{check_answers, claimed, runs, summary, Answers, Held, Pending, Runner, Share},
         models::{self, ModelFile, ModelNeeded},
         proof::{AnswerProof, Asked, AskedBefore},
         snapshot::Snapshot,
@@ -169,6 +169,7 @@ pub struct Chain {
     /// Answers run again by this chain since it was opened, and the positions they read and wrote.
     answers_run: AnswersRun,
     lag: u64,
+    pending: Pending,
 }
 
 /// What `Chain` has run again of the answers it replayed.
@@ -251,6 +252,7 @@ impl Chain {
             answers,
             answers_run: AnswersRun::default(),
             lag: 0,
+            pending: Pending::default(),
         })
     }
 
@@ -267,6 +269,73 @@ impl Chain {
             Some(Answers::Run(_)) => true,
             Some(Answers::Pick { share, .. }) => *share != Share::None,
             _ => false,
+        }
+    }
+
+    pub fn pending_answers(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub fn pending_held(&self) -> Vec<Held> {
+        self.pending.held()
+    }
+
+    pub fn check_due(&mut self, now: i64) -> Result<(), Vec<String>> {
+        let rollup = &self.rollup;
+        let closed = |key: &Pubkey| {
+            rollup
+                .get_account(key)
+                .as_ref()
+                .and_then(Conversation::of)
+                .is_none()
+        };
+        let due = self.pending.take_due(now, &closed);
+        self.check_held(due)
+    }
+
+    pub fn check_pending(&mut self) -> Result<(), Vec<String>> {
+        let all = self.pending.take_all();
+        self.check_held(all)
+    }
+
+    fn check_held(&mut self, held: Vec<Held>) -> Result<(), Vec<String>> {
+        let runner = match &self.answers {
+            Some(Answers::Pick { runner, .. }) if !held.is_empty() => runner.clone(),
+            _ => return Ok(()),
+        };
+        let (passes, unreadable) = runs(held);
+        let who = |h: &Held| {
+            format!(
+                "answer ({} at slot {})",
+                h.answer.conversation, h.answer.request_slot
+            )
+        };
+        let mut details: Vec<String> = unreadable
+            .iter()
+            .map(|h| format!("{}: it ended in a way no answer does", who(h)))
+            .collect();
+        for (pass, readings) in passes.iter().zip(runner.read_runs(&passes)) {
+            for (h, reading) in pass.held.iter().zip(readings) {
+                match reading {
+                    Ok(reading) => {
+                        self.answers_run.answers += 1;
+                        self.answers_run.positions += u64::from(h.answer.positions_read)
+                            + u64::from(h.answer.positions_written);
+                        if let Some(differs) = reading.differs {
+                            details.push(format!(
+                                "{}: recorded {}; {differs}",
+                                who(h),
+                                summary(&h.answer)
+                            ));
+                        }
+                    }
+                    Err(e) => details.push(format!("{}: can't run it: {e}", who(h))),
+                }
+            }
+        }
+        match details.is_empty() {
+            true => Ok(()),
+            false => Err(details),
         }
     }
 
@@ -983,40 +1052,52 @@ impl Chain {
         let mut ran = AnswersRun::default();
         if !work.answers.is_empty() {
             let rollup = &self.rollup;
-            let (runner, chosen) = match &self.answers {
-                Some(Answers::Run(runner)) => (Some(runner), work.answers.clone()),
+            let mut later = Vec::new();
+            let runner = match &self.answers {
+                Some(Answers::Run(runner)) => Some(runner.clone()),
                 Some(Answers::Pick {
                     runner,
                     picker,
                     share,
                 }) => {
                     let fraction = share.fraction(self.lag);
-                    let chosen = work
-                        .answers
-                        .iter()
-                        .filter(|a| picker.picks(&a.conversation, fraction))
-                        .cloned()
+                    let (asked, details) = claimed(&work.answers, |key| {
+                        rollup.get_account(key).as_ref().and_then(Conversation::of)
+                    });
+                    let picked = asked
+                        .into_iter()
+                        .filter(|(_, _, a)| picker.picks(&a.conversation, fraction));
+                    later = picked
+                        .map(|(_, request, answer)| Held {
+                            request,
+                            answer: answer.clone(),
+                        })
                         .collect();
-                    (Some(runner), chosen)
+                    if !details.is_empty() {
+                        return Err(mismatch(details));
+                    }
+                    let _ = runner;
+                    None
                 }
-                _ => (None, Vec::new()),
+                _ => None,
             };
             ran.seen = work.answers.len() as u64;
             if let Some(runner) = runner {
-                let details = check_answers(runner, &chosen, |key| {
+                let details = check_answers(&runner, &work.answers, |key| {
                     rollup.get_account(key).as_ref().and_then(Conversation::of)
                 });
                 if !details.is_empty() {
                     return Err(mismatch(details));
                 }
-                ran = AnswersRun {
-                    seen: ran.seen,
-                    answers: chosen.len() as u64,
-                    positions: chosen
-                        .iter()
-                        .map(|a| u64::from(a.positions_read) + u64::from(a.positions_written))
-                        .sum(),
-                };
+                ran.answers = work.answers.len() as u64;
+                ran.positions = work
+                    .answers
+                    .iter()
+                    .map(|a| u64::from(a.positions_read) + u64::from(a.positions_written))
+                    .sum();
+            }
+            for held in later {
+                self.pending.add(record.unix_timestamp, held);
             }
         }
         let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
@@ -1077,6 +1158,7 @@ impl Chain {
             self.answers_run.seen += ran.seen;
             self.answers_run.answers += ran.answers;
             self.answers_run.positions += ran.positions;
+            self.check_due(record.unix_timestamp).map_err(mismatch)?;
             Ok((block, own))
         } else {
             Err(mismatch(details))
@@ -1210,6 +1292,11 @@ pub fn replay_data_dir_opts(
     on_block: impl FnMut(&Block),
 ) -> Result<Replayed> {
     replay_data_dir_checking(data_dir, tx_history_slots, proof_snapshots, None, on_block)
+}
+
+/// Replay the data dir's blocks on `chain`, which the caller has set up.
+pub fn replay_chain(chain: Chain, data_dir: &Path) -> Result<Replayed> {
+    replay_after(chain, data_dir, None, None, false, |_| {})
 }
 
 /// `replay_data_dir_opts`, with recorded answers handled as `answers` says (`None`: run

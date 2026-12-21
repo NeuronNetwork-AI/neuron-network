@@ -106,7 +106,7 @@ Whatever the setting, the node still runs every transaction of every block and c
 "answers": { "mode": "picked", "from": 120400, "seen": 81200, "run": 4060 }
 ```
 
-The Operators page shows that as "checked 1 in 20 answers". Today it says an operator's node runs every block again, "the language model included". That sentence has to change before a chain with sampling goes live.
+The Operators page shows that as "checked 1 in 20 answers". Its lead says an operator's node runs every block again and checks as many of the language model's answers as it can, and each row says how many it checked.
 
 ### How likely is a wrong answer to be caught?
 
@@ -164,7 +164,7 @@ Each needs its own go.
 
 1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught. Built on 2026-12-17.
 2. **`check-answer`**, with `getAnswerProof` and `getBlockHeaders`. Built on 2026-12-17.
-3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page. Built on 2026-12-21 except the pass over a finished conversation: a picked answer is run when its block is replayed, one at a time.
+3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page. Built on 2026-12-21.
 4. **The second look,** on a node with several cards.
 
 Step 3 doesn't need a graphics card, and can be tested on a local chain with the models already converted.

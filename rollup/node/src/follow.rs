@@ -17,9 +17,9 @@
 //!   sends it to whoever collects reports. A report is this node's word: it says what the
 //!   node computed, and nothing in it proves the work was done.
 //! - **Answers.** On a chain with the model lane, re-executing a block runs its answers again
-//!   with the engine, unless the node takes them as recorded (`--trust-answers`, for a node
-//!   without the hardware). Its reports say which: from what block it has run every answer
-//!   again, or that it hasn't.
+//!   with the engine, as many as `--check-answers` says: every one, a secret share of the
+//!   conversations (`auto` takes fewer the further behind the node is), or none (for a node
+//!   without the hardware). Its reports say how many answers it saw and how many it ran.
 //! - **Rule changes.** A chain can take on a rule change from a set slot (post-quantum keys, the
 //!   model lane). This node reads the followed node's genesis file now and then, says so when
 //!   there is one, and stops before the first block under it, rather than run that block by the
