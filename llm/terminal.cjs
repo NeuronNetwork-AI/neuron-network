@@ -631,12 +631,13 @@ function readerSessionsFile(file, id, index) {
   return file.replace(/(\.json)?$/, `-${id}$1`);
 }
 
-/** The live models of the chain at `url`, as getLaneModels gives them. */
+/** The live models of the chain at `url`, as getLaneModels gives them (its `value` also holds
+ *  the lane's first block, the models announced and not live yet, and the key that adds them). */
 async function laneModelsAt(url) {
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneModels", params: [] }), signal: AbortSignal.timeout(5000) });
   const { result, error } = await r.json();
   if (error) throw new Error(error.message);
-  return result.value;
+  return result.value.live;
 }
 
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null) {
