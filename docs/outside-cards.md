@@ -29,7 +29,7 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D [--cards all]
 - **It gets the models from the chain.** Each file is downloaded once and has to match the hash the chain holds for it, as for a following node. Qwen3-4B is 4 GB.
 - **It proves its cards before it offers them.** The engine's own check (`neuron-llm lane --check`) runs on every card at the start, and a card that fails isn't offered. A card that crashes or stops responding during the check counts as failed. If none passes, the machine stops and asks for no work.
 - **It takes work when a card is free,** up to 16 questions for a card, the engine's batch. Nobody has to guess how fast a machine is: a slow one simply asks less often.
-- **It keeps each conversation's working memory,** as the node does today, so a follow-up question reads only the new words. The node offers a conversation's next question first to the operator whose card wrote its last answer.
+- **It keeps each conversation's working memory,** as the node does today, so a follow-up question reads only the new words. The node offers a conversation's next question first to whoever wrote its last answer, an operator's key or the node's own cards. Anyone else is held off for `follow_ms` (2 seconds unless set) from the first time the question is held, and after that anyone takes it. The wait doesn't apply to a first question, to a writer whose key is out, or to a writer whose latest call doesn't name the question's model. The node remembers the last writer of up to 4,096 conversations, the oldest dropped first, and nothing survives a restart.
 
 What the machine needs: Linux with Vulkan, or a Mac, and a card with 64-bit integers in its shaders. For Qwen3-4B a card with 8 GB should be enough, which hasn't been measured on a real card. NVIDIA cards have those integers under Vulkan. AMD cards haven't run the engine yet. Today it also means building from the source, so a packaged download has to come before people outside the team are asked to run this.
 
@@ -134,6 +134,7 @@ chances = 3          # wrong answers before a key stops getting work
 write_here = true    # false: the node's own cards only read operators' answers again
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
+follow_ms = 2000     # how long a conversation's next question waits for whoever wrote its last answer
 ```
 
 Proposed for the later steps:

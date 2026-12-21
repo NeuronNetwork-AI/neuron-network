@@ -391,6 +391,7 @@ chances = 3          # wrong answers before a key gets no more work
 write_here = true    # false: this node's cards only read operators' answers again
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
+follow_ms = 2000     # how long a conversation's next question waits for whoever wrote its last answer
 ```
 
 ```bash
@@ -428,7 +429,9 @@ neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards al
 
 **What it adds.** Reading an answer again on a busy card takes most of the time writing it took (about 85% on the laptop's card, [measured in the design](../docs/outside-cards.md#what-outside-cards-add)). So with every answer read again, other machines add little room. This step is there to prove the plumbing, and the room comes with a later step.
 
-**Not in this step,** though the design has them: the card check at the start of `write`, test questions for a new key, the same request written by two operators with a share read again, a second look at our own machines' answers, a conversation's next question going to the machine that kept its working memory, the public log and the Operators page, and a packaged download. A node that follows another takes no machines.
+**A conversation's next question goes first to whoever wrote its last answer.** The node remembers, for each conversation, whether an operator's key or its own cards wrote the last answer (up to 4,096 conversations, the oldest dropped first, nothing kept over a restart). Anyone else is held off from that question for `follow_ms` from the first time it is held, and after that anyone takes it. A first question, a writer whose key is out, and a writer whose latest call doesn't name the question's model hold nothing off. Set `follow_ms = 0` to turn the wait off.
+
+**Not in this step,** though the design has them: the card check at the start of `write`, test questions for a new key, the same request written by two operators with a share read again, a second look at our own machines' answers, the public log and the Operators page, and a packaged download. A node that follows another takes no machines.
 
 ### Measured
 
