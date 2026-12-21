@@ -3,10 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { writers, STANDING_FILE, INVITED_FILE } = require("./writers.cjs");
+const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const OTHER = "11111111111111111111111111111112";
 
 function dataDirWith(standing) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "writers-"));
@@ -80,4 +81,38 @@ test("a list file that holds the keys and the time of the last change is read", 
   const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
   fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_B], lastChangeAt: 5 }));
   assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_B]);
+});
+
+test("an address is waiting, let in, or not known", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_A], lastChangeAt: 5 }));
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
+  assert.equal(joinStatus(dir, [], KEY_A), "invited");
+  assert.equal(joinStatus(dir, [], KEY_B), "waiting");
+  assert.equal(joinStatus(dir, [], OTHER), "unknown");
+});
+
+test("with no files yet, the keys the driver started with are let in and nobody waits", () => {
+  const dir = dataDirWith(null);
+  assert.equal(joinStatus(dir, [KEY_A], KEY_A), "invited");
+  assert.equal(joinStatus(dir, [KEY_A], KEY_B), "unknown");
+});
+
+test("a key let in is not waiting even if its request is still in the file", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_B], lastChangeAt: 5 }));
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
+  assert.equal(joinStatus(dir, [], KEY_B), "invited");
+});
+
+test("a requests file that can't be read leaves nobody waiting", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), "{");
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(joinStatus(dir, [], KEY_B), "unknown");
+  } finally {
+    console.error = log;
+  }
 });

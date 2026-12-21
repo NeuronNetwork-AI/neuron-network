@@ -36,7 +36,7 @@
     <header class="ops__head">
       <div class="ops__copy">
         <h1>Lend your graphics card</h1>
-        <p class="lead">Your card writes the language model's answers for Neuron Network. Copy the setup for your computer and paste it into an AI coding agent. It sets the machine up and gives you the address to ask to join with.</p>
+        <p class="lead">Your card writes the language model's answers for Neuron Network. Copy the setup for your computer and paste it into an AI coding agent. It sets the machine up. The machine asks to join by itself, with no account anywhere.</p>
         <div class="ops__actions">
           <button type="button" class="btn btn--primary" data-copy-agent="linux"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Linux setup</span></button>
           <button type="button" class="btn btn--secondary" data-copy-agent="windows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Windows setup</span></button>
@@ -172,7 +172,7 @@ Set up this Linux machine to lend its graphics card to Neuron Network. It runs t
 4. Start it. On an AMD card, use `--device /dev/dri` in place of `--gpus all`:
    docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
 5. Read its log with `docker logs neuron-operator`. On its first start it prints "made this operator's key: " followed by the machine's address.
-6. Give me that address. I ask to join with it here: https://github.com/NeuronNetwork-AI/neuron-network/issues/new?template=operator.yml
+6. Give me that address, and leave the machine running. It asks to join by itself the first time it starts, so there is nothing to fill in. I can see whether it is waiting or let in by entering the address under "Has your machine been let in?" on https://neuronnetwork.dev/operators/.
 
 Good to know: until the address is on the network's list, the machine asks every 30 seconds and does nothing else. It needs no open port. Its key is kept in the `neuron-operator` volume, signs the machine's work and holds no funds, so keep that volume.
         </template>
@@ -205,7 +205,7 @@ Set up this Windows PC to lend its graphics card to Neuron Network. It builds th
    cargo build --release --locked -p neuron-node --features gpu
 5. Start it, and leave its window open:
    .\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
-6. On its first start it prints "made this operator's key: " followed by the PC's address, and the name of the graphics card the model loaded on. Give me both. I ask to join with the address here: https://github.com/NeuronNetwork-AI/neuron-network/issues/new?template=operator.yml
+6. On its first start it prints "made this operator's key: " followed by the PC's address, and the name of the graphics card the model loaded on. Give me both, and leave the program running. It asks to join by itself the first time it starts, so there is nothing to fill in. I can see whether it is waiting or let in by entering the address under "Has your machine been let in?" on https://neuronnetwork.dev/operators/.
 
 Good to know: until the address is on the network's list, the program asks every 30 seconds and does nothing else. It needs no open port. Ctrl-C stops it. Its key is in the neuron-operator folder in my home folder, signs the PC's work and holds no funds, so keep that folder.
         </template>
@@ -226,9 +226,16 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre>
       </ul>
 
       <h3>Then</h3>
-      <p><a href="https://github.com/NeuronNetwork-AI/neuron-network/issues/new?template=operator.yml">Ask to join</a> with your machine's address.</p>
+      <p>Your machine asks to join by itself the first time it starts, with a request its own key signs. The request holds the machine's address and nothing else, and no account is needed. The team lets it in from the requests it has received.</p>
+      <h4 id="status-h">Has your machine been let in?</h4>
+      <form class="status" data-status>
+        <label for="status-key">Your machine's address</label>
+        <input id="status-key" name="key" type="text" autocomplete="off" spellcheck="false" required />
+        <button type="submit" class="btn btn--secondary">Check</button>
+        <p class="status__answer" data-status-answer role="status" hidden></p>
+      </form>
       <ul class="facts">
-        <li>Once its address is added, the machine takes work by itself. It checks every 30 seconds, and it needs no open port.</li>
+        <li>Once the team has let it in, the machine takes work by itself. It checks every 30 seconds, and it needs no open port.</li>
         <li>It sees only questions that are already public on the chain.</li>
         <li>Every answer it writes is read again on one of our cards. After three wrong answers it gets no more work.</li>
         <li>Its key signs the machine's work and holds no funds.</li>

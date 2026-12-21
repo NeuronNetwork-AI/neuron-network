@@ -19,7 +19,7 @@ const { Keypair } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { pass } = require("./pass.cjs");
-const { operatorKeys, passWork, WORK } = require("./work.cjs");
+const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
 const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
@@ -41,9 +41,23 @@ test("LANE_OPERATORS is a list of keys", () => {
   assert.throws(() => operatorKeys(`${a}${b}`), /isn't a key/);
 });
 
-test("only the three calls under /sync/work are passed on", () => {
-  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers", "/sync/work/invite"]) assert.ok(WORK.test(url), url);
+test("only the calls under /sync/work are passed on", () => {
+  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers", "/sync/work/invite", "/sync/work/join", "/sync/work/requests"]) assert.ok(WORK.test(url), url);
   for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
+});
+
+test("one address asks to join a few times an hour and no more, and the next hour starts again", () => {
+  const allow = joinLimit({ perAddress: 3, windowMs: 1000, most: 100 });
+  const results = [0, 1, 2, 3, 4].map((i) => allow("1.1.1.1", i));
+  assert.deepStrictEqual(results, [true, true, true, false, false]);
+  assert.ok(allow("2.2.2.2", 5), "another address has its own count");
+  assert.ok(allow("1.1.1.1", 1001), "after the window it starts again");
+});
+
+test("the addresses the limit remembers are bounded, and a full list turns new ones away", () => {
+  const allow = joinLimit({ perAddress: 1, windowMs: 1000, most: 3 });
+  assert.deepStrictEqual(["a", "b", "c", "d"].map((a) => allow(a, 0)), [true, true, true, false]);
+  assert.ok(allow("d", 1001), "room again once the window has passed");
 });
 
 test("what is no call, or longer than the node reads, stops at the driver", async () => {

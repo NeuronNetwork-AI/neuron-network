@@ -3,6 +3,7 @@ const path = require("path");
 
 const STANDING_FILE = "lane-operators.json";
 const INVITED_FILE = "lane-invited.json";
+const REQUESTS_FILE = "lane-requests.json";
 
 function standingPath(dataDir) {
   return path.join(dataDir, STANDING_FILE);
@@ -31,6 +32,26 @@ function readInvited(dataDir, first) {
   }
 }
 
+function readRequests(dataDir) {
+  const file = path.join(dataDir, REQUESTS_FILE);
+  try {
+    const kept = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!kept || typeof kept !== "object" || Array.isArray(kept)) throw new Error("it isn't a list of requests");
+    return Object.keys(kept);
+  } catch (e) {
+    if (e.code === "ENOENT") return [];
+    console.error(`${file} can't be read (${e.message}): nobody is shown as waiting`);
+    return [];
+  }
+}
+
+/** Whether the machine at `key` is let in, waiting to be, or not known. A key the node lists is
+ *  let in whether or not its request is still kept. */
+function joinStatus(dataDir, first, key) {
+  if (readInvited(dataDir, first).includes(key)) return "invited";
+  return readRequests(dataDir).includes(key) ? "waiting" : "unknown";
+}
+
 function writerRow(key, standing, chances) {
   return { key, written: standing.written, late: standing.late, wrong: standing.wrong, out: standing.wrong >= chances };
 }
@@ -45,4 +66,4 @@ function writers(dataDir, first, chances) {
   return readInvited(dataDir, first).map((key) => writerRow(key, standing[key] || none, chances)).sort(byMostWritten);
 }
 
-module.exports = { writers, STANDING_FILE, INVITED_FILE };
+module.exports = { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE };

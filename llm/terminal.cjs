@@ -47,11 +47,11 @@ const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = requi
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
-const { writers } = require("./writers.cjs");
+const { writers, joinStatus } = require("./writers.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
-const { operatorKeys, passWork, WORK } = require("./work.cjs");
+const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -715,6 +715,12 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else sendJson(res, 200, { ...follow.list(), writers: laneWriters() });
+      } else if (url === "/feed/operators/status" && req.method === "GET") {
+        const key = new URL(req.url, "http://x").searchParams.get("key") || "";
+        if (!LANE || !LANE_OUTSIDE) sendJson(res, 404, { error: "lane", message: "This chain doesn't take requests to join." });
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
+        else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
@@ -724,6 +730,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         // A machine that writes answers. The node takes a call only from a key it lists.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
         else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else if (url === "/sync/work/join" && !joinAllowed(clientOf(req))) sendJson(res, 429, { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." });
         else passWork(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
@@ -1087,7 +1094,16 @@ const LANE_OUTSIDE = LANE_OPERATORS.length > 0 || LANE_INVITE_KEY !== null;
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
 const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
-const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
+const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
+const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
+const joinAllowed = joinLimit();
+const isAddress = (key) => {
+  try {
+    return new PublicKey(key).toBase58() === key;
+  } catch {
+    return false;
+  }
+};
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);

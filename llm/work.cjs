@@ -10,7 +10,9 @@
 //     it only when that key signed it, and reads every answer again itself before a block holds
 //     it (rollup/node/src/outside.rs).
 //   - The machine's calls, the routes under /sync/work, are passed on as they are
-//     (passWork). Anybody can send one, so none is longer than the node would read.
+//     (passWork). Anybody can send one, so none is longer than the node would read. A machine that
+//     isn't listed asks to join with /sync/work/join, signed by its own key: the node keeps the
+//     request, and one address may only send a few an hour (joinLimit).
 //
 // What the machine downloads first, the chain's genesis files and its models, it gets from /sync
 // as an operator's node does, and the list of models from /rpc.
@@ -19,9 +21,9 @@
 const { PublicKey } = require("@solana/web3.js");
 const { pass, refuse } = require("./pass.cjs");
 
-const WORK = /^\/sync\/work\/(take|words|answers|invite)$/;
+const WORK = /^\/sync\/work\/(take|words|answers|invite|join|requests)$/;
 // The most the node reads of each call (outside.rs, MAX_TAKE_BYTES and MAX_WORK_BYTES).
-const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024, invite: 64 * 1024 };
+const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024, invite: 64 * 1024, join: 1024, requests: 1024 };
 
 /** The keys LANE_OPERATORS lists: addresses, as `neuron-node write` prints its own, with commas or
  *  spaces between them. */
@@ -35,6 +37,25 @@ function operatorKeys(text) {
     }
   }
   return [...keys];
+}
+
+/** How often one address may ask to join, and for how many addresses the count is kept. The node
+ *  limits how many requests it keeps and sees only the driver's address, so the address a request
+ *  comes from is counted here. Counting is in memory: a restart starts it again. */
+function joinLimit({ perAddress = 5, windowMs = 60 * 60 * 1000, most = 10_000 } = {}) {
+  const seen = new Map();
+  return function allow(address, now = Date.now()) {
+    for (const [a, entry] of seen) if (now - entry.since >= windowMs) seen.delete(a);
+    const entry = seen.get(address);
+    if (entry) {
+      if (entry.count >= perAddress) return false;
+      entry.count += 1;
+      return true;
+    }
+    if (seen.size >= most) return false;
+    seen.set(address, { since: now, count: 1 });
+    return true;
+  };
 }
 
 /** Passes a call to one of the routes under /sync/work on to the node at `nodeUrl` as it is, and
@@ -52,4 +73,4 @@ function passWork(req, res, nodeUrl) {
   pass(req, res, new URL(url, nodeUrl), headers);
 }
 
-module.exports = { operatorKeys, passWork, WORK };
+module.exports = { operatorKeys, passWork, joinLimit, WORK };

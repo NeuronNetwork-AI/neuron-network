@@ -57,4 +57,4 @@ cargo build --release --locked -p neuron-node --features gpu
 
 ## Joining
 
-Operators are invited for now. A request to join is an issue made from the "Lend a graphics card" template. To let a machine in, the team sends `neuron-node invite --add` with its address, with no deploy ([terminal/README.md](../terminal/README.md#answers-written-on-other-machines)).
+Operators are invited for now. A machine asks to join by itself: the first time `neuron-node write` finds that the node doesn't list its key, it sends one request, signed by that key, and asks again every 30 seconds for work until it is let in. The request holds the machine's address and nothing else, so no account is needed. Whoever runs the node reads the requests with `neuron-node invite --requests` and lets a machine in with `neuron-node invite --add`, with no deploy ([terminal/README.md](../terminal/README.md#answers-written-on-other-machines)). The person sees whether the address is waiting or let in on [the Operators page](https://neuronnetwork.dev/operators/), and the machine starts writing on its own once it is.
