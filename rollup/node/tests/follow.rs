@@ -868,6 +868,76 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     );
     drop(follower);
 
+    // A node that checks a share holds the answer it picked until its conversation is quiet: a
+    // clean stop runs it first, and its report says how many it ran only in coarse steps.
+    let nearly = |name: &str| FollowOptions {
+        lane: LaneConfig {
+            check_answers: Share::Of(u32::MAX - 1, u32::MAX),
+            ..Default::default()
+        },
+        data_dir: dir.join(name),
+        ..follow_options(format!("http://{addr}"), &dir)
+    };
+    let mut follower = Follower::open(&nearly("follower-held")).await.unwrap();
+    follow_to(&mut follower, t as u64 - GENESIS as u64).await;
+    assert_eq!(
+        (
+            follower.node.chain().pending_answers(),
+            follower.node.chain().answers_run().answers
+        ),
+        (1, 0)
+    );
+    follower.finish().await.unwrap();
+    assert_eq!(
+        (
+            follower.node.chain().pending_answers(),
+            follower.node.chain().answers_run().answers
+        ),
+        (0, 1)
+    );
+    let report = follower.report(None).verify().unwrap();
+    assert_eq!(
+        report.answers,
+        Some(AnswersChecked::Counted {
+            mode: AnswersMode::Picked,
+            from: Some(0),
+            seen: 1,
+            run: 0
+        })
+    );
+    drop(follower);
+
+    // The same, on a machine whose model isn't the chain's: the stop names the answer, the first
+    // word that differs and the block that held it, and the report says so.
+    let mut follower = Follower::open(&nearly("follower-wrong-model"))
+        .await
+        .unwrap();
+    let genesis = neuron_node::genesis::Genesis::load(&dir.join("follower-wrong-model"))
+        .unwrap()
+        .unwrap();
+    let file = dir
+        .join("follower-wrong-model")
+        .join(&genesis.models[0].file);
+    let mut bytes = std::fs::read(&file).unwrap();
+    let (from, to) = (bytes.len() / 2, bytes.len() * 3 / 4);
+    for byte in &mut bytes[from..to] {
+        *byte ^= 0x01;
+    }
+    std::fs::write(&file, bytes).unwrap();
+    follow_to(&mut follower, t as u64 - GENESIS as u64).await;
+    let Err(FollowError::Disagrees(d)) = follower.finish().await else {
+        panic!("a model that isn't the chain's wasn't caught")
+    };
+    assert_eq!(d.slot, answered);
+    assert!(
+        d.details.iter().any(|d| d.contains("; word ")),
+        "{:?}",
+        d.details
+    );
+    let report = follower.report(Some(&d)).verify().unwrap();
+    assert_eq!(report.disagrees.unwrap().slot, answered);
+    drop(follower);
+
     // Through a node that changes one token of the answer: the follower stops at that block,
     // having run the answer and found another one.
     let lying = tampering(

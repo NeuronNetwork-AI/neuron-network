@@ -1,4 +1,5 @@
 use {
+    super::pending::QUIET_SECONDS,
     sha2::{Digest, Sha256},
     solana_pubkey::Pubkey,
     std::str::FromStr,
@@ -82,6 +83,16 @@ impl Picker {
         Picker { secret }
     }
 
+    pub fn delay(&self, conversation: &Pubkey) -> i64 {
+        let mut hasher = Sha256::new();
+        hasher.update(self.secret);
+        hasher.update(b"delay");
+        hasher.update(conversation.as_ref());
+        let hash = hasher.finalize();
+        let value = u64::from_be_bytes(hash[..8].try_into().expect("eight bytes"));
+        (value % QUIET_SECONDS as u64) as i64
+    }
+
     pub fn picks(&self, conversation: &Pubkey, share: Fraction) -> bool {
         let mut hasher = Sha256::new();
         hasher.update(self.secret);
@@ -90,4 +101,9 @@ impl Picker {
         let value = u64::from_be_bytes(hash[..8].try_into().expect("eight bytes"));
         u128::from(value) * u128::from(share.d) < u128::from(share.n) << 64
     }
+}
+
+pub fn coarse_run(seen: u64, run: u64) -> u64 {
+    let step = (seen / 20).max(10);
+    run / step * step
 }

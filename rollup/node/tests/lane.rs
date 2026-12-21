@@ -835,6 +835,9 @@ fn pick(runner: &std::sync::Arc<Runner>, secret: u8, share: Share) -> Option<Ans
     })
 }
 
+/// Every conversation but one in four billion: kept short of all so that picked answers are held.
+const NEARLY_ALL: Share = Share::Of(u32::MAX - 1, u32::MAX);
+
 fn runner_of(data: &std::path::Path) -> std::sync::Arc<Runner> {
     let genesis = neuron_node::genesis::Genesis::load(data).unwrap().unwrap();
     std::sync::Arc::new(Runner::new(&genesis, data, Default::default()).unwrap())
@@ -872,17 +875,12 @@ fn a_node_that_checks_a_share_holds_the_conversations_it_picks_and_runs_them_lat
     let (dir, _) = ask_many("lane-picked", &blob, "processor", 60);
     let data = dir.join("data");
     let runner = runner_of(&data);
-    let all = check_a_share(&data, pick(&runner, 1, Share::All));
+    let all = check_a_share(&data, pick(&runner, 1, NEARLY_ALL));
     assert_eq!(
         (all.seen, all.picked, all.run_after, all.pending_after),
         (60, 60, 60, 0)
     );
-    assert!(
-        all.pending > 0 && all.run_before > 0,
-        "some were held and some already run: {} held, {} run",
-        all.pending,
-        all.run_before
-    );
+    assert!(all.pending > 0, "none were held: {} run", all.run_before);
     let few = check_a_share(&data, pick(&runner, 1, Share::Of(1, 1_000_000)));
     assert_eq!((few.seen, few.run_after), (60, few.picked));
     assert!(few.picked <= 2, "{}", few.picked);
@@ -908,7 +906,7 @@ fn a_picked_conversation_is_run_once_it_has_been_quiet_for_ten_minutes() {
     let data = dir.join("data");
     let runner = runner_of(&data);
     let mut replayed =
-        replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::All), |_| {}).unwrap();
+        replay_data_dir_checking(&data, None, None, pick(&runner, 1, NEARLY_ALL), |_| {}).unwrap();
     let last = replayed.chain.tip().unix_timestamp;
     let run = |chain: &neuron_node::Chain| chain.answers_run().answers;
     let held = replayed.chain.pending_answers() as u64;
@@ -921,7 +919,7 @@ fn a_picked_conversation_is_run_once_it_has_been_quiet_for_ten_minutes() {
     let waiting = replayed.chain.pending_answers() as u64;
     assert!(waiting > 0, "all were run before ten minutes");
     assert_eq!(run(&replayed.chain), 20 - waiting);
-    replayed.chain.check_due(last + 600).unwrap();
+    replayed.chain.check_due(last + 1_200).unwrap();
     assert_eq!(
         (replayed.chain.pending_answers(), run(&replayed.chain)),
         (0, 20)
@@ -956,7 +954,7 @@ fn the_pass_over_a_held_conversation_names_the_first_word_that_differs() {
     let data = dir.join("data");
     let runner = runner_of(&data);
     let replayed =
-        replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::All), |_| {}).unwrap();
+        replay_data_dir_checking(&data, None, None, pick(&runner, 1, NEARLY_ALL), |_| {}).unwrap();
     let held = replayed.chain.pending_held();
     let (runs, unread) = neuron_node::lane::runs(held.clone());
     assert!(unread.is_empty());
@@ -973,6 +971,98 @@ fn the_pass_over_a_held_conversation_names_the_first_word_that_differs() {
     let reading = runner.read_runs(&runs).remove(0).remove(0).unwrap();
     let text = reading.differs.expect("a changed word").to_string();
     assert!(text.starts_with("word 4 is token"), "{text}");
+}
+
+/// Every answer is run as its block is replayed when the share is all of them (a node that keeps
+/// up under `auto`), so nothing is held.
+#[test]
+fn a_node_that_checks_everything_runs_each_answer_as_its_block_comes() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-all-now", &blob, "processor", 20);
+    let data = dir.join("data");
+    let runner = runner_of(&data);
+    let all = check_a_share(&data, pick(&runner, 1, Share::All));
+    assert_eq!((all.seen, all.pending, all.run_before), (20, 0, 20));
+}
+
+/// What a node holds is bounded: past the cap the oldest conversations are run early.
+#[test]
+fn what_a_node_holds_is_capped_and_the_oldest_conversations_are_run_early() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-cap", &blob, "processor", 60);
+    let data = dir.join("data");
+    let runner = runner_of(&data);
+    let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
+    let mut chain = neuron_node::Chain::new(genesis, &data).unwrap();
+    chain.set_answers(pick(&runner, 1, NEARLY_ALL).unwrap());
+    chain.set_held_cap(1_500);
+    let mut replayed = neuron_node::chain::replay_chain(chain, &data).unwrap();
+    let held = replayed.chain.pending_answers();
+    assert!((1..=10).contains(&held), "{held}");
+    assert!(replayed.chain.pending_bytes() <= 1_500);
+    assert_eq!(replayed.chain.answers_run().answers, 60 - held as u64);
+    replayed.chain.check_pending().unwrap();
+    assert_eq!(replayed.chain.answers_run().answers, 60);
+}
+
+/// A node whose model is not the chain's catches the wrong answers, however late: the mismatch
+/// is the block that held the answer, and it names the answer and the first word that differs.
+#[test]
+fn a_held_answer_the_model_does_not_write_stops_the_node_at_the_block_that_held_it() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-wrong-model", &blob, "processor", 30);
+    let data = dir.join("data");
+    let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
+    let other = dir.join("other-model");
+    std::fs::create_dir_all(&other).unwrap();
+    let mut changed = blob.clone();
+    let (from, to) = (changed.len() / 2, changed.len() * 3 / 4);
+    for byte in &mut changed[from..to] {
+        *byte ^= 0x01;
+    }
+    let file = other.join(&genesis.models[0].file);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, changed).unwrap();
+    let runner = std::sync::Arc::new(Runner::new(&genesis, &other, Default::default()).unwrap());
+    let result = replay_data_dir_checking(&data, None, None, pick(&runner, 1, NEARLY_ALL), |_| {});
+    let mismatch = match result {
+        Err(e) => e
+            .downcast_ref::<neuron_node::chain::Mismatch>()
+            .cloned()
+            .expect("a mismatch"),
+        Ok(mut replayed) => replayed.chain.check_pending().expect_err("a wrong model"),
+    };
+    let text = mismatch.details.join("\n");
+    assert!(text.contains("held in block"), "{text}");
+    assert!(text.contains("; word "), "{text}");
+    let held_in: u64 = text
+        .split("held in block ")
+        .nth(1)
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse().ok())
+        .unwrap();
+    assert_eq!(mismatch.slot, held_in);
+    let conversation = text
+        .split("answer (")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .unwrap();
+    let log = std::fs::read_to_string(data.join("blocks.jsonl")).unwrap();
+    let block = log
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|b| b["slot"] == mismatch.slot)
+        .expect("the block that held it");
+    let answered: Vec<&str> = block["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["conversation"].as_str().unwrap())
+        .collect();
+    assert!(
+        answered.contains(&conversation),
+        "{conversation} in {answered:?}"
+    );
 }
 
 /// Cards that aren't there stop the node when it starts, not when someone asks.

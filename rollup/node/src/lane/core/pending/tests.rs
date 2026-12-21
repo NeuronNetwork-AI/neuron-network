@@ -2,6 +2,7 @@ use {
     super::*,
     crate::lane::core::fixtures,
     neuron_sequencer::lane::{Conversation, ENDED_TURN},
+    solana_clock::Slot,
 };
 
 fn key(n: u8) -> Pubkey {
@@ -17,6 +18,7 @@ fn held(conversation: u8, question: &[u32], answer: &[u32]) -> Held {
         ..fixtures::waiting()
     };
     Held {
+        slot: question.len() as Slot,
         request: Request {
             conversation: key(conversation),
             state,
@@ -33,13 +35,17 @@ fn open(_: &Pubkey) -> bool {
     false
 }
 
+fn no_delay(_: &Pubkey) -> i64 {
+    0
+}
+
 #[test]
 fn an_answer_waits_until_its_conversation_has_been_quiet_for_ten_minutes() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7, 8]));
-    assert!(pending.take_due(599, &open).is_empty());
+    assert!(pending.take_due(599, &open, &no_delay).is_empty());
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending.take_due(600, &open).len(), 1);
+    assert_eq!(pending.take_due(600, &open, &no_delay).len(), 1);
     assert_eq!(pending.len(), 0);
 }
 
@@ -48,8 +54,8 @@ fn a_new_answer_restarts_the_quiet_time() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7, 8]));
     pending.add(500, held(1, &[1, 300, 7, 8, 9], &[5]));
-    assert!(pending.take_due(1_099, &open).is_empty());
-    assert_eq!(pending.take_due(1_100, &open).len(), 2);
+    assert!(pending.take_due(1_099, &open, &no_delay).is_empty());
+    assert_eq!(pending.take_due(1_100, &open, &no_delay).len(), 2);
 }
 
 #[test]
@@ -58,8 +64,8 @@ fn a_conversation_that_keeps_talking_is_checked_after_an_hour() {
     for n in 0..8 {
         pending.add(n * 500, held(1, &[1, 300 + n as u32], &[7]));
     }
-    assert!(pending.take_due(3_599, &open).is_empty());
-    assert_eq!(pending.take_due(3_600, &open).len(), 8);
+    assert!(pending.take_due(3_599, &open, &no_delay).is_empty());
+    assert_eq!(pending.take_due(3_600, &open, &no_delay).len(), 8);
 }
 
 #[test]
@@ -67,7 +73,7 @@ fn a_closed_conversation_is_checked_at_once_and_the_others_wait() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7]));
     pending.add(0, held(2, &[1, 301], &[7]));
-    let due = pending.take_due(1, &|c| *c == key(1));
+    let due = pending.take_due(1, &|c| *c == key(1), &no_delay);
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].request.conversation, key(1));
     assert_eq!(pending.conversations(), vec![key(2)]);
@@ -78,7 +84,7 @@ fn what_is_taken_for_checking_is_in_the_order_it_arrived() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7, 8]));
     pending.add(1, held(1, &[1, 300, 7, 8, 9], &[5]));
-    let taken = pending.take_due(10_000, &open);
+    let taken = pending.take_due(10_000, &open, &no_delay);
     let lens: Vec<usize> = taken.iter().map(|h| h.request.state.tokens.len()).collect();
     assert_eq!(lens, vec![2, 5]);
 }
@@ -135,4 +141,70 @@ fn an_answer_that_ended_in_no_known_way_is_given_back_unread() {
     let (runs, unreadable) = runs(vec![odd, fine]);
     assert_eq!(runs.len(), 1);
     assert_eq!(unreadable.len(), 1);
+}
+
+#[test]
+fn a_conversations_extra_delay_is_added_to_its_ten_minutes() {
+    let mut pending = Pending::default();
+    pending.add(0, held(1, &[1, 300], &[7]));
+    pending.add(0, held(2, &[1, 301], &[7]));
+    let delay = |c: &Pubkey| if *c == key(1) { 90 } else { 0 };
+    assert_eq!(pending.take_due(600, &open, &delay).len(), 1);
+    assert_eq!(pending.conversations(), vec![key(1)]);
+    assert!(pending.take_due(689, &open, &delay).is_empty());
+    assert_eq!(pending.take_due(690, &open, &delay).len(), 1);
+}
+
+#[test]
+fn the_hour_is_the_longest_wait_whatever_the_delay() {
+    let mut pending = Pending::default();
+    pending.add(0, held(1, &[1, 300], &[7]));
+    assert_eq!(pending.take_due(3_600, &open, &|_| 3_000).len(), 1);
+}
+
+#[test]
+fn what_is_held_is_counted_in_bytes_and_the_oldest_conversation_goes_first_over_the_cap() {
+    let mut pending = Pending::with_cap(40);
+    assert!(pending.add(0, held(1, &[1, 300], &[7, 8])).is_empty());
+    assert!(pending.add(1, held(2, &[1, 301], &[7, 8])).is_empty());
+    assert_eq!(pending.bytes(), 32);
+    let out = pending.add(2, held(3, &[1, 302], &[7, 8]));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].request.conversation, key(1));
+    assert_eq!(pending.conversations(), vec![key(2), key(3)]);
+    assert_eq!(pending.bytes(), 32);
+}
+
+#[test]
+fn a_conversation_larger_than_the_cap_alone_is_given_back_at_once() {
+    let mut pending = Pending::with_cap(10);
+    let out = pending.add(0, held(1, &[1, 300], &[7, 8]));
+    assert_eq!(out.len(), 1);
+    assert_eq!((pending.len(), pending.bytes()), (0, 0));
+}
+
+#[test]
+fn growing_questions_of_one_conversation_share_their_prefix() {
+    let mut pending = Pending::default();
+    pending.add(0, held(1, &[1, 300], &[7, 8]));
+    pending.add(1, held(1, &[1, 300, 7, 8, 9], &[5]));
+    pending.add(2, held(1, &[1, 300, 7, 8, 9, 5, 6], &[4, 3]));
+    assert_eq!(pending.bytes(), (7 + 2) * 4);
+    let all = pending.held();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0].request.state.tokens, vec![1, 300]);
+    assert_eq!(all[0].answer.tokens, vec![7, 8]);
+    assert_eq!(all[1].request.state.tokens, vec![1, 300, 7, 8, 9]);
+    assert_eq!(all[1].answer.tokens, vec![5]);
+    let (runs, _) = runs(pending.take_all());
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].text.tokens, vec![1, 300, 7, 8, 9, 5, 6, 4, 3]);
+}
+
+#[test]
+fn a_branch_that_does_not_continue_keeps_its_own_words() {
+    let mut pending = Pending::default();
+    pending.add(0, held(1, &[1, 300], &[7, 8]));
+    pending.add(1, held(1, &[1, 300, 6, 6, 9], &[5]));
+    assert_eq!(pending.bytes(), (4 + 6) * 4);
 }

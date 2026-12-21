@@ -5,6 +5,7 @@ use {
     },
     neuron_llm_engine::Text,
     neuron_sequencer::lane::Answer,
+    solana_clock::Slot,
     solana_pubkey::Pubkey,
     std::collections::BTreeMap,
 };
@@ -14,9 +15,11 @@ mod tests;
 
 pub const QUIET_SECONDS: i64 = 600;
 pub const LONGEST_WAIT_SECONDS: i64 = 3_600;
+pub const MAX_HELD_BYTES: usize = 128 << 20;
 
 #[derive(Debug, Clone)]
 pub struct Held {
+    pub slot: Slot,
     pub request: Request,
     pub answer: Answer,
 }
@@ -26,19 +29,70 @@ pub struct Run {
     pub held: Vec<Held>,
 }
 
+struct Stored {
+    held: Held,
+    shared: Option<(usize, usize)>,
+}
+
 struct Waiting {
     first: i64,
     last: i64,
-    held: Vec<Held>,
+    held: Vec<Stored>,
 }
 
-#[derive(Default)]
+impl Stored {
+    fn bytes(&self) -> usize {
+        match self.shared {
+            Some(_) => 0,
+            None => (self.held.request.state.tokens.len() + self.held.answer.tokens.len()) * 4,
+        }
+    }
+}
+
+impl Waiting {
+    fn bytes(&self) -> usize {
+        self.held.iter().map(Stored::bytes).sum()
+    }
+}
+
+fn restored(stored: Vec<Stored>) -> Vec<Held> {
+    let mut out: Vec<Held> = Vec::with_capacity(stored.len());
+    for mut one in stored.into_iter().rev() {
+        if let (Some((question, answer)), Some(next)) = (one.shared, out.last()) {
+            let words = &next.request.state.tokens;
+            one.held.request.state.tokens = words[..question].to_vec();
+            one.held.answer.tokens = words[question..question + answer].to_vec();
+        }
+        out.push(one.held);
+    }
+    out.reverse();
+    out
+}
+
 pub struct Pending {
     by_conversation: BTreeMap<Pubkey, Waiting>,
+    cap: usize,
+}
+
+impl Default for Pending {
+    fn default() -> Pending {
+        Pending::with_cap(MAX_HELD_BYTES)
+    }
 }
 
 impl Pending {
-    pub fn add(&mut self, now: i64, held: Held) {
+    pub fn with_cap(cap: usize) -> Pending {
+        Pending {
+            by_conversation: BTreeMap::new(),
+            cap,
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.by_conversation.values().map(Waiting::bytes).sum()
+    }
+
+    pub fn add(&mut self, now: i64, held: Held) -> Vec<Held> {
         let waiting = self
             .by_conversation
             .entry(held.request.conversation)
@@ -48,7 +102,29 @@ impl Pending {
                 held: Vec::new(),
             });
         waiting.last = now;
-        waiting.held.push(held);
+        if let Some(before) = waiting.held.last_mut() {
+            if continues(Some(&before.held), &held) {
+                let state = &mut before.held.request.state;
+                let (question, answer) = (state.tokens.len(), before.held.answer.tokens.len());
+                state.tokens = Vec::new();
+                before.held.answer.tokens = Vec::new();
+                before.shared = Some((question, answer));
+            }
+        }
+        waiting.held.push(Stored { held, shared: None });
+        let mut early = Vec::new();
+        while self.bytes() > self.cap {
+            let oldest = self
+                .by_conversation
+                .iter()
+                .min_by_key(|(_, w)| w.first)
+                .map(|(key, _)| *key);
+            match oldest.and_then(|key| self.by_conversation.remove(&key)) {
+                Some(waiting) => early.extend(restored(waiting.held)),
+                None => break,
+            }
+        }
+        early
     }
 
     pub fn len(&self) -> usize {
@@ -56,9 +132,8 @@ impl Pending {
     }
 
     pub fn held(&self) -> Vec<Held> {
-        self.by_conversation
-            .values()
-            .flat_map(|w| w.held.iter().cloned())
+        let all = self.by_conversation.values();
+        all.flat_map(|w| restored(w.held.iter().map(Stored::copy).collect()))
             .collect()
     }
 
@@ -66,13 +141,18 @@ impl Pending {
         self.by_conversation.keys().copied().collect()
     }
 
-    pub fn take_due(&mut self, now: i64, closed: &dyn Fn(&Pubkey) -> bool) -> Vec<Held> {
+    pub fn take_due(
+        &mut self,
+        now: i64,
+        closed: &dyn Fn(&Pubkey) -> bool,
+        delay: &dyn Fn(&Pubkey) -> i64,
+    ) -> Vec<Held> {
         let due: Vec<Pubkey> = self
             .by_conversation
             .iter()
             .filter(|(key, w)| {
                 closed(key)
-                    || now - w.last >= QUIET_SECONDS
+                    || now - w.last >= QUIET_SECONDS + delay(key)
                     || now - w.first >= LONGEST_WAIT_SECONDS
             })
             .map(|(key, _)| *key)
@@ -80,14 +160,21 @@ impl Pending {
         let taken = due
             .iter()
             .filter_map(|key| self.by_conversation.remove(key));
-        taken.flat_map(|w| w.held).collect()
+        taken.flat_map(|w| restored(w.held)).collect()
     }
 
     pub fn take_all(&mut self) -> Vec<Held> {
-        std::mem::take(&mut self.by_conversation)
-            .into_values()
-            .flat_map(|w| w.held)
-            .collect()
+        let all = std::mem::take(&mut self.by_conversation);
+        all.into_values().flat_map(|w| restored(w.held)).collect()
+    }
+}
+
+impl Stored {
+    fn copy(&self) -> Stored {
+        Stored {
+            held: self.held.clone(),
+            shared: self.shared,
+        }
     }
 }
 

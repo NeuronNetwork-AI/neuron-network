@@ -105,3 +105,42 @@ fn the_choice_follows_the_hash_of_the_secret_then_the_conversation() {
         );
     }
 }
+
+#[test]
+fn a_conversations_extra_delay_is_under_ten_minutes_and_follows_the_secret() {
+    let a = Picker::new([1; 32]);
+    let b = Picker::new([2; 32]);
+    let delays: Vec<i64> = (0..200).map(|i| a.delay(&conversation(i))).collect();
+    assert!(delays.iter().all(|d| (0..600).contains(d)));
+    assert!(delays.iter().any(|&d| d > 300) && delays.iter().any(|&d| d < 300));
+    assert_eq!(delays[7], Picker::new([1; 32]).delay(&conversation(7)));
+    let others: Vec<i64> = (0..200).map(|i| b.delay(&conversation(i))).collect();
+    assert_ne!(delays, others);
+}
+
+#[test]
+fn the_extra_delay_is_not_the_choice() {
+    let picker = Picker::new([5; 32]);
+    let half = Fraction { n: 1, d: 2 };
+    let picked: Vec<i64> = (0..400)
+        .filter(|&i| picker.picks(&conversation(i), half))
+        .map(|i| picker.delay(&conversation(i)))
+        .collect();
+    let others: Vec<i64> = (0..400)
+        .filter(|&i| !picker.picks(&conversation(i), half))
+        .map(|i| picker.delay(&conversation(i)))
+        .collect();
+    let mean = |v: &[i64]| v.iter().sum::<i64>() / v.len() as i64;
+    assert!((mean(&picked) - mean(&others)).abs() < 60);
+}
+
+#[test]
+fn a_reported_count_of_answers_run_is_rounded_down_to_a_twentieth_of_those_seen() {
+    assert_eq!(coarse_run(10_000, 0), 0);
+    assert_eq!(coarse_run(10_000, 499), 0);
+    assert_eq!(coarse_run(10_000, 500), 500);
+    assert_eq!(coarse_run(10_000, 1_234), 1_000);
+    assert_eq!(coarse_run(60, 7), 0);
+    assert_eq!(coarse_run(60, 12), 10);
+    assert_eq!(coarse_run(60, 60), 60);
+}

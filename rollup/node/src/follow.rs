@@ -32,7 +32,7 @@ use {
         chain::{AnswersRun, Chain},
         config::{SettlementConfig, StorageConfig},
         genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
-        lane::Share,
+        lane::{coarse_run, Share},
         models::{self, ModelFile, ModelNeeded, NotReady},
         node::{Node, NodeOptions, RpcOptions},
         settlement::{RollupState, Settlement},
@@ -377,11 +377,16 @@ pub enum AnswersChecked {
 
 impl AnswersChecked {
     fn of(state: &FollowerState) -> AnswersChecked {
+        let mode = state.answers_mode.unwrap_or(AnswersMode::None);
+        let run = match mode {
+            AnswersMode::Picked => coarse_run(state.answers_seen, state.answers_run),
+            _ => state.answers_run,
+        };
         AnswersChecked::Counted {
-            mode: state.answers_mode.unwrap_or(AnswersMode::None),
+            mode,
             from: state.answers_from,
             seen: state.answers_seen,
-            run: state.answers_run,
+            run,
         }
     }
 }
@@ -1312,6 +1317,20 @@ impl Follower {
         }
     }
 
+    pub async fn finish(&mut self) -> Result<(), FollowError> {
+        let node = self.node.clone();
+        let checked = tokio::task::spawn_blocking(move || node.check_pending())
+            .await
+            .map_err(|e| FollowError::Fatal(anyhow!("checking the held answers panicked: {e}")))?;
+        self.count_answers()?;
+        checked.map_err(|m| {
+            FollowError::Disagrees(Disagreement {
+                slot: m.slot,
+                details: m.details,
+            })
+        })
+    }
+
     fn count_answers(&mut self) -> Result<(), FollowError> {
         let now = self.node.chain().answers_run();
         if now.seen == self.counted.seen {
@@ -1620,6 +1639,20 @@ impl Follower {
                 );
             }
         };
+        let outcome = match outcome {
+            Ok(ended) => match self.finish().await {
+                Ok(()) => Ok(ended),
+                Err(FollowError::Disagrees(d)) => {
+                    let report = self.report(Some(&d));
+                    if let Err(e) = self.send_report(&report).await {
+                        warn!("couldn't send the report of it: {e:#}");
+                    }
+                    Err(anyhow!("{d}"))
+                }
+                Err(e) => Err(anyhow!("{e}")),
+            },
+            failed => failed,
+        };
         if outcome.is_ok() {
             let node = self.node.clone();
             match tokio::task::spawn_blocking(move || node.save_snapshot()).await {
@@ -1808,6 +1841,37 @@ mod tests {
         );
         assert_eq!(signed.signature, "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==");
         assert_eq!(signed.verify().unwrap(), lane);
+        let state = FollowerState {
+            since: 0,
+            from: 1_000,
+            answers_from: Some(1_100),
+            answers_mode: Some(AnswersMode::Picked),
+            answers_seen: 10_000,
+            answers_run: 1_234,
+        };
+        assert_eq!(
+            AnswersChecked::of(&state),
+            AnswersChecked::Counted {
+                mode: AnswersMode::Picked,
+                from: Some(1_100),
+                seen: 10_000,
+                run: 1_000
+            }
+        );
+        let every = FollowerState {
+            answers_mode: Some(AnswersMode::All),
+            answers_run: 10_000,
+            ..state
+        };
+        assert_eq!(
+            AnswersChecked::of(&every),
+            AnswersChecked::Counted {
+                mode: AnswersMode::All,
+                from: Some(1_100),
+                seen: 10_000,
+                run: 10_000
+            }
+        );
         let trusted = Report {
             answers: Some(AnswersChecked::Counted {
                 mode: AnswersMode::None,

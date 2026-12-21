@@ -276,11 +276,27 @@ impl Chain {
         self.pending.len()
     }
 
+    pub fn pending_bytes(&self) -> usize {
+        self.pending.bytes()
+    }
+
     pub fn pending_held(&self) -> Vec<Held> {
         self.pending.held()
     }
 
-    pub fn check_due(&mut self, now: i64) -> Result<(), Vec<String>> {
+    pub fn set_held_cap(&mut self, bytes: usize) {
+        self.pending = Pending::with_cap(bytes);
+    }
+
+    pub fn check_due(&mut self, now: i64) -> Result<(), Mismatch> {
+        self.check_due_and(now, Vec::new())
+    }
+
+    fn check_due_and(&mut self, now: i64, mut held: Vec<Held>) -> Result<(), Mismatch> {
+        let picker = match &self.answers {
+            Some(Answers::Pick { picker, .. }) => picker.clone(),
+            _ => return Ok(()),
+        };
         let rollup = &self.rollup;
         let closed = |key: &Pubkey| {
             rollup
@@ -289,16 +305,19 @@ impl Chain {
                 .and_then(Conversation::of)
                 .is_none()
         };
-        let due = self.pending.take_due(now, &closed);
-        self.check_held(due)
+        held.extend(
+            self.pending
+                .take_due(now, &closed, &|key| picker.delay(key)),
+        );
+        self.check_held(held)
     }
 
-    pub fn check_pending(&mut self) -> Result<(), Vec<String>> {
+    pub fn check_pending(&mut self) -> Result<(), Mismatch> {
         let all = self.pending.take_all();
         self.check_held(all)
     }
 
-    fn check_held(&mut self, held: Vec<Held>) -> Result<(), Vec<String>> {
+    fn check_held(&mut self, held: Vec<Held>) -> Result<(), Mismatch> {
         let runner = match &self.answers {
             Some(Answers::Pick { runner, .. }) if !held.is_empty() => runner.clone(),
             _ => return Ok(()),
@@ -306,13 +325,18 @@ impl Chain {
         let (passes, unreadable) = runs(held);
         let who = |h: &Held| {
             format!(
-                "answer ({} at slot {})",
-                h.answer.conversation, h.answer.request_slot
+                "answer ({} at slot {}, held in block {})",
+                h.answer.conversation, h.answer.request_slot, h.slot
             )
         };
-        let mut details: Vec<String> = unreadable
+        let mut wrong: Vec<(Slot, String)> = unreadable
             .iter()
-            .map(|h| format!("{}: it ended in a way no answer does", who(h)))
+            .map(|h| {
+                (
+                    h.slot,
+                    format!("{}: it ended in a way no answer does", who(h)),
+                )
+            })
             .collect();
         for (pass, readings) in passes.iter().zip(runner.read_runs(&passes)) {
             for (h, reading) in pass.held.iter().zip(readings) {
@@ -322,21 +346,24 @@ impl Chain {
                         self.answers_run.positions += u64::from(h.answer.positions_read)
                             + u64::from(h.answer.positions_written);
                         if let Some(differs) = reading.differs {
-                            details.push(format!(
-                                "{}: recorded {}; {differs}",
-                                who(h),
-                                summary(&h.answer)
-                            ));
+                            let said =
+                                format!("{}: recorded {}; {differs}", who(h), summary(&h.answer));
+                            wrong.push((h.slot, said));
                         }
                     }
-                    Err(e) => details.push(format!("{}: can't run it: {e}", who(h))),
+                    Err(e) => wrong.push((h.slot, format!("{}: can't run it: {e}", who(h)))),
                 }
             }
         }
-        match details.is_empty() {
-            true => Ok(()),
-            false => Err(details),
-        }
+        let Some(slot) = wrong.iter().map(|(slot, _)| *slot).min() else {
+            return Ok(());
+        };
+        let details = wrong
+            .into_iter()
+            .filter(|(at, _)| *at == slot)
+            .map(|(_, said)| said)
+            .collect();
+        Err(Mismatch { slot, details })
     }
 
     pub fn set_lag(&mut self, slots: u64) {
@@ -1050,6 +1077,7 @@ impl Chain {
         // Each answer is run again before the block, from its conversation as it waits: the
         // block's transactions can't change what it asks (see `crate::lane`).
         let mut ran = AnswersRun::default();
+        let mut early = Vec::new();
         if !work.answers.is_empty() {
             let rollup = &self.rollup;
             let mut later = Vec::new();
@@ -1061,23 +1089,27 @@ impl Chain {
                     share,
                 }) => {
                     let fraction = share.fraction(self.lag);
-                    let (asked, details) = claimed(&work.answers, |key| {
-                        rollup.get_account(key).as_ref().and_then(Conversation::of)
-                    });
-                    let picked = asked
-                        .into_iter()
-                        .filter(|(_, _, a)| picker.picks(&a.conversation, fraction));
-                    later = picked
-                        .map(|(_, request, answer)| Held {
-                            request,
-                            answer: answer.clone(),
-                        })
-                        .collect();
-                    if !details.is_empty() {
-                        return Err(mismatch(details));
+                    if fraction.n >= fraction.d {
+                        Some(runner.clone())
+                    } else {
+                        let (asked, details) = claimed(&work.answers, |key| {
+                            rollup.get_account(key).as_ref().and_then(Conversation::of)
+                        });
+                        if !details.is_empty() {
+                            return Err(mismatch(details));
+                        }
+                        let picked = asked
+                            .into_iter()
+                            .filter(|(_, _, a)| picker.picks(&a.conversation, fraction));
+                        later = picked
+                            .map(|(_, request, answer)| Held {
+                                slot: record.slot,
+                                request,
+                                answer: answer.clone(),
+                            })
+                            .collect();
+                        None
                     }
-                    let _ = runner;
-                    None
                 }
                 _ => None,
             };
@@ -1097,7 +1129,7 @@ impl Chain {
                     .sum();
             }
             for held in later {
-                self.pending.add(record.unix_timestamp, held);
+                early.extend(self.pending.add(record.unix_timestamp, held));
             }
         }
         let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
@@ -1158,7 +1190,7 @@ impl Chain {
             self.answers_run.seen += ran.seen;
             self.answers_run.answers += ran.answers;
             self.answers_run.positions += ran.positions;
-            self.check_due(record.unix_timestamp).map_err(mismatch)?;
+            self.check_due_and(record.unix_timestamp, early)?;
             Ok((block, own))
         } else {
             Err(mismatch(details))

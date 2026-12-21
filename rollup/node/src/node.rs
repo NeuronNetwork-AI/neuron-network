@@ -652,6 +652,10 @@ impl Node {
         self.chain.read().unwrap()
     }
 
+    pub fn check_pending(&self) -> Result<(), crate::chain::Mismatch> {
+        self.chain.write().unwrap().check_pending()
+    }
+
     pub fn set_lag(&self, slots: u64) {
         self.chain.write().unwrap().set_lag(slots);
     }
