@@ -4,13 +4,15 @@ Thanks for helping with Neuron Network.
 
 - **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
-- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you don't need a fork: follow all the steps below.
+- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you still work in a fork or on your own machine, and follow all the steps below.
 
 The rest of this page is how we work in the repo, and it applies to pull requests too.
 
 ## How a change gets in
 
 Every change goes to `staging` first. Never push straight to `main`. From a fork, do steps 1 and 2 and open a pull request into `staging`. Steps 3 to 5 are for people who can push here.
+
+This repo holds only two branches, `main` and `staging`. Keep your own branches on your machine or in your fork, and never push them here, so the branch list stays short.
 
 1. Start a branch from the latest `staging` and name it for the change (`reader-picks`, `story-so-far`). One branch per change. In a fork, sync its `staging` with this repo first (the "Sync fork" button).
 
