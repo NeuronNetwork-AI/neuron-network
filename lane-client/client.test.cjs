@@ -31,6 +31,17 @@ function tokenizerFile() {
   return { file, id: (p) => pieces.indexOf(p) };
 }
 
+async function listenWithSocketAfter(server) {
+  for (let tries = 0; tries < 20; tries++) {
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const port = server.address().port;
+    const wss = port < 65535 ? new WebSocketServer({ host: "127.0.0.1", port: port + 1 }) : null;
+    if (wss && (await new Promise((r) => wss.once("listening", () => r(true)).once("error", () => r(false))))) return { port, wss };
+    await new Promise((r) => server.close(r));
+  }
+  throw new Error("no free port with a free port after it");
+}
+
 async function standIn({ sendError = null, answer = ["hi", "ho"], level = null } = {}) {
   const tok = tokenizerFile();
   const answerIds = answer.map(tok.id);
@@ -85,9 +96,7 @@ async function standIn({ sendError = null, answer = ["hi", "ho"], level = null }
       res.end(JSON.stringify(error ? { jsonrpc: "2.0", id, error } : { jsonrpc: "2.0", id, result }));
     });
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const port = server.address().port;
-  const wss = new WebSocketServer({ host: "127.0.0.1", port: port + 1 });
+  const { port, wss } = await listenWithSocketAfter(server);
   wss.on("connection", (ws) => {
     sockets.push(ws);
     ws.on("message", (m) => {

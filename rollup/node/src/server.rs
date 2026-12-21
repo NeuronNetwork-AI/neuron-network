@@ -53,9 +53,7 @@ use {
     tower_http::cors::{AllowOrigin, Any, CorsLayer},
 };
 
-pub fn ws_addr(rpc_addr: SocketAddr) -> SocketAddr {
-    SocketAddr::new(rpc_addr.ip(), rpc_addr.port() + 1)
-}
+const PORT_PAIR_TRIES: usize = 20;
 
 pub struct Listeners {
     pub http: TcpListener,
@@ -64,15 +62,25 @@ pub struct Listeners {
 
 impl Listeners {
     pub async fn bind(rpc_addr: SocketAddr) -> anyhow::Result<Self> {
-        let http = TcpListener::bind(rpc_addr)
-            .await
-            .map_err(|e| anyhow::anyhow!("binding RPC {rpc_addr}: {e}"))?;
-        let rpc_addr = http.local_addr()?;
-        let ws_addr = ws_addr(rpc_addr);
-        let ws = TcpListener::bind(ws_addr)
-            .await
-            .map_err(|e| anyhow::anyhow!("binding websocket {ws_addr}: {e}"))?;
-        Ok(Listeners { http, ws })
+        let any_port = rpc_addr.port() == 0;
+        for _ in 0..PORT_PAIR_TRIES {
+            let http = TcpListener::bind(rpc_addr)
+                .await
+                .map_err(|e| anyhow::anyhow!("binding RPC {rpc_addr}: {e}"))?;
+            let bound = http.local_addr()?;
+            let ws = match bound.port().checked_add(1) {
+                Some(port) => TcpListener::bind(SocketAddr::new(bound.ip(), port)).await,
+                None => Err(std::io::ErrorKind::AddrNotAvailable.into()),
+            };
+            match ws {
+                Ok(ws) => return Ok(Listeners { http, ws }),
+                Err(e) if !any_port => {
+                    anyhow::bail!("binding websocket on the port after {bound}: {e}")
+                }
+                Err(_) => {}
+            }
+        }
+        anyhow::bail!("no free port with a free port after it, in {PORT_PAIR_TRIES} tries")
     }
 }
 

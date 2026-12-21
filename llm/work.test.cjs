@@ -42,7 +42,7 @@ test("LANE_OPERATORS is a list of keys", () => {
 });
 
 test("only the calls under /sync/work are passed on", () => {
-  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers", "/sync/work/invite", "/sync/work/join", "/sync/work/requests"]) assert.ok(WORK.test(url), url);
+  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers", "/sync/work/checked", "/sync/work/invite", "/sync/work/join", "/sync/work/requests"]) assert.ok(WORK.test(url), url);
   for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
 });
 
@@ -105,6 +105,19 @@ test("what is no call, or longer than the node reads, stops at the driver", asyn
     assert.deepStrictEqual(await said(await post("/sync/work/answers", Buffer.alloc(4 * 1024 * 1024 + 1))), [413, "size"]);
     assert.deepStrictEqual(await said(await post("/sync/work/take", Buffer.alloc(64 * 1024))), [502, "down"]);
     assert.deepStrictEqual(await said(await post("/sync/work/words?x=1", Buffer.alloc(4 * 1024 * 1024))), [502, "down"]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("what a machine found reading answers again is passed on, up to the 4 MB the node reads", async () => {
+  const server = http.createServer((req, res) => passWork(req, res, "http://127.0.0.1:1"));
+  const url = await listen(server);
+  const post = (body) => fetch(`${url}/sync/work/checked`, { method: "POST", body });
+  try {
+    assert.deepStrictEqual(await said(await post(Buffer.alloc(4 * 1024 * 1024))), [502, "down"]);
+    assert.deepStrictEqual(await said(await post(Buffer.alloc(4 * 1024 * 1024 + 1))), [413, "size"]);
   } finally {
     server.close();
     server.closeAllConnections();

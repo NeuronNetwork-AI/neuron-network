@@ -645,8 +645,8 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
   Letting a machine in takes its request off. Anyone can enter an address on the Operators page
   and be told whether it is waiting, let in or not known (`/feed/operators/status?key=ADDRESS`).
 - The machine gets the chain's genesis files and models from `/sync`, so `OPERATORS=1` has to be set
-  too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words` and
-  `/sync/work/answers` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`llm/work.cjs`). The
+  too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words`,
+  `/sync/work/answers` and `/sync/work/checked` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`llm/work.cjs`). The
   site passes everything under `/sync` through already.
 - The node takes a call only from a listed key, and only when that key signed it. It reads every
   answer again on the service's processor before a block holds it, so a wrong answer never reaches

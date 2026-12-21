@@ -764,7 +764,14 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
     };
     let honest = Honest::new(&net);
     let mut events = net.node.lane().unwrap().subscribe();
-    net.ask(0..2);
+    let mut ready: HashMap<Pubkey, Answer> = net
+        .ask(0..2)
+        .into_iter()
+        .map(|c| {
+            let account = net.node.chain().rollup.get_account(&c).unwrap();
+            (c, honest.answer(c, &Conversation::of(&account).unwrap()))
+        })
+        .collect();
 
     let machine = net.client(&slow);
     let given = machine.take(take(2, &[])).await.unwrap();
@@ -783,7 +790,7 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
 
     // It writes three words of the first and stops. Of the second it sends a wrong word, then
     // nothing until its time is up.
-    let answers: Vec<Answer> = jobs.iter().map(|(c, s)| honest.answer(*c, s)).collect();
+    let answers: Vec<Answer> = jobs.iter().map(|(c, _)| ready.remove(c).unwrap()).collect();
     let words = |i: usize, from: u32, tokens: Vec<u32>| neuron_node::outside::WordsRecord {
         conversation: jobs[i].0.to_string(),
         request_slot: jobs[i].1.request_slot,

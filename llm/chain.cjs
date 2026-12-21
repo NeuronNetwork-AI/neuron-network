@@ -12,7 +12,6 @@
 const { spawn, execFileSync } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
-const net = require("net");
 const path = require("path");
 const web3 = require("@solana/web3.js");
 const pq = require("./pq.cjs");
@@ -128,24 +127,10 @@ function loadInfo(maxSeq = 256, model = "stories260K") {
   return JSON.parse(execFileSync(CLI, args, { maxBuffer: 256 << 20 }).toString());
 }
 
-async function freePortPair() {
-  const listen = (port) =>
-    new Promise((resolve) => {
-      const s = net.createServer();
-      s.once("error", () => resolve(null));
-      s.listen(port, "127.0.0.1", () => resolve(s));
-    });
-  for (let i = 0; i < 50; i++) {
-    const a = await listen(0);
-    const port = a.address().port;
-    const b = await listen(port + 1);
-    a.close();
-    if (b) {
-      b.close();
-      return port;
-    }
-  }
-  throw new Error("no free port pair");
+function servedAt(logFile, from) {
+  const text = fs.readFileSync(logFile).subarray(from).toString();
+  const found = /JSON-RPC on (http:\/\/\S+)/.exec(text);
+  return found ? found[1] : null;
 }
 
 function writeKeypair(file, kp) {
@@ -260,10 +245,9 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const payer = loadKeypairFile(path.join(work, "payer.json"));
   const program = new PublicKey(meta.program);
   const modelAddresses = meta.models.map((a) => new PublicKey(a));
-  const port = rpcPort || (await freePortPair());
   const config = {
     data_dir: path.join(work, "data"),
-    rpc_addr: `127.0.0.1:${port}`,
+    rpc_addr: `127.0.0.1:${rpcPort || 0}`,
     block_time_ms: blockTimeMs,
     rpc_cors_origins: corsOrigins,
     // Long-running drivers keep only recent transactions in memory (the block log keeps all).
@@ -287,7 +271,9 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const configPath = path.join(work, "config.json");
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   // A kept chain's log keeps the last run's too (appended), so a restart's story is readable.
-  const log = fs.openSync(path.join(work, "node.log"), keep ? "a" : "w");
+  const logFile = path.join(work, "node.log");
+  const logFrom = keep && fs.existsSync(logFile) ? fs.statSync(logFile).size : 0;
+  const log = fs.openSync(logFile, keep ? "a" : "w");
   const args = ["--config", configPath, ...(settlement ? [] : ["--no-settlement"])];
   const node = spawn(NODE_BIN, args, { stdio: ["ignore", log, log], env: { ...process.env, RUST_LOG: "info" } });
   let exited = false;
@@ -310,34 +296,42 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     if (!process.listenerCount("SIGINT")) process.once("SIGINT", () => process.exit(130));
     if (!process.listenerCount("SIGTERM")) process.once("SIGTERM", () => process.exit(143));
   }
-  const url = `http://127.0.0.1:${port}`;
-  const connection = new Connection(url, "confirmed");
   // A kept chain may restore a snapshot and re-execute the blocks after it first: give it time.
   // A new one reads and hashes its models before its first block: a minute more per GB of them
   // (22 s measured for 1.7 GB).
   const modelBytes = models.reduce((a, m) => a + fs.statSync(m.path).size, 0);
   const limit = keep ? 6000 : 150 + Math.ceil((modelBytes / 2 ** 30) * 600);
-  for (let i = 0; ; i++) {
-    if (exited) throw new Error(`neuron-node exited; see ${path.join(work, "node.log")}`);
-    try {
-      if ((await connection.getSlot()) >= 1) break;
-    } catch (_) {}
-    if (i > limit) throw new Error("neuron-node did not start");
-    await sleep(100);
-  }
-  // Read once the node is up: it has written an upgrade's first slot there by now.
-  const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
-  const from = genesis.upgrades ? genesis.upgrades.post_quantum_keys : null;
-  const postQuantumFrom = from === undefined ? null : from;
-  const laneFrom = genesis.upgrades && genesis.upgrades.model_lane !== undefined ? genesis.upgrades.model_lane : null;
-  // A chain that has just taken the lane on has it from its next block (an empty one comes
-  // within seconds): its program isn't there before.
-  while (lane && (await connection.getSlot("processed")) < laneFrom) {
-    if (exited) throw new Error(`neuron-node exited; see ${path.join(work, "node.log")}`);
-    await sleep(50);
-  }
+  const up = async () => {
+    let connection = null;
+    for (let i = 0; ; i++) {
+      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      const url = connection ? null : servedAt(logFile, logFrom);
+      if (url) connection = new Connection(url, "confirmed");
+      try {
+        if (connection && (await connection.getSlot()) >= 1) break;
+      } catch (_) {}
+      if (i > limit) throw new Error("neuron-node did not start");
+      await sleep(100);
+    }
+    // Read once the node is up: it has written an upgrade's first slot there by now.
+    const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
+    const from = genesis.upgrades ? genesis.upgrades.post_quantum_keys : null;
+    const postQuantumFrom = from === undefined ? null : from;
+    const laneFrom = genesis.upgrades && genesis.upgrades.model_lane !== undefined ? genesis.upgrades.model_lane : null;
+    // A chain that has just taken the lane on has it from its next block (an empty one comes
+    // within seconds): its program isn't there before.
+    while (lane && (await connection.getSlot("processed")) < laneFrom) {
+      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      await sleep(50);
+    }
+    return { url: connection.rpcEndpoint, connection, genesis, postQuantumFrom, laneFrom };
+  };
+  const started = await up().catch(async (e) => {
+    if (node.kill("SIGKILL")) await done;
+    throw e;
+  });
   // `done` resolves once the node process has exited (after `stop()`, or a crash).
-  return { url, connection, payer, program, models: modelAddresses, genesis, postQuantumFrom, laneFrom, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
+  return { ...started, payer, program, models: modelAddresses, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
 }
 
 function laneSlot(raw) {
