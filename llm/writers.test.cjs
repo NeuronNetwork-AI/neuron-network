@@ -61,3 +61,23 @@ test("a node that keeps an empty list lists no one", () => {
   fs.writeFileSync(path.join(dir, INVITED_FILE), "[]");
   assert.deepEqual(writers(dir, [KEY_A], 3), []);
 });
+
+test("a list file that can't be read doesn't fail the whole list: the start-up keys stand in", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, INVITED_FILE), "[\"7xK");
+  const logged = [];
+  const was = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_A]);
+  } finally {
+    console.error = was;
+  }
+  assert.match(logged.join("\n"), /lane-invited\.json/);
+});
+
+test("a list file that holds the keys and the time of the last change is read", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_B], lastChangeAt: 5 }));
+  assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_B]);
+});

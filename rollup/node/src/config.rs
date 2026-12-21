@@ -564,7 +564,11 @@ impl Config {
         }
         if let Some(outside) = &self.lane.outside {
             outside.keys()?;
-            outside.invite_key()?;
+            if let Some(invite_key) = outside.invite_key()? {
+                if outside.keys()?.contains(&invite_key) {
+                    bail!("lane.outside.invite_key can't also be one of the keys that take work");
+                }
+            }
             if outside.chances == 0 {
                 bail!("lane.outside.chances must be > 0");
             }
@@ -777,6 +781,11 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
         assert!(err.contains("\"someone\" isn't a key"), "{err}");
         let err = load(&format!("keys = [\"{key}\"]\nchances = 0")).unwrap_err();
         assert!(err.contains("chances must be > 0"), "{err}");
+        let err = load(&format!("keys = [\"{key}\"]\ninvite_key = \"{key}\"")).unwrap_err();
+        assert!(
+            err.contains("invite_key can't also be one of the keys"),
+            "{err}"
+        );
         // A setting this version doesn't have is an error, not one quietly left off.
         let err = load(&format!("keys = [\"{key}\"]\ncheck = \"all\"")).unwrap_err();
         assert!(err.contains("check"), "{err}");

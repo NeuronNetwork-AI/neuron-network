@@ -35,8 +35,11 @@
 //!   a key taken off it gets no more work and its requests go back in the queue. With
 //!   `[lane.outside] open` the list isn't looked at ([`Outside::lists`]).
 //!
-//! A signed call can be sent again by whoever saw it, within the few minutes its time allows.
-//! What that shows them the chain shows already, and it puts nothing in a block: words that were
+//! A change to the list is taken only if its time is later than the last change taken, which is
+//! kept with the list, so that a captured call can't be sent again to undo a later one.
+//!
+//! Any other signed call can be sent again by whoever saw it, within the few minutes its time
+//! allows. What that shows them the chain shows already, and it puts nothing in a block: words that were
 //! sent aren't sent twice, an answer is taken once, and a `take` gives the key's own requests
 //! again. A `take` sent again can also bring the key new requests, which its machine learns of
 //! with its next call, or give back ones it is writing, whose answers then aren't taken. Whoever
@@ -61,7 +64,7 @@ use {
         routing::post,
         Json, Router,
     },
-    log::warn,
+    log::{info, warn},
     neuron_sequencer::lane::{conversation_len, Conversation},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
     solana_clock::Slot,
@@ -283,20 +286,71 @@ pub struct Invited {
     pub keys: Vec<String>,
 }
 
-fn read_invited(bytes: &[u8]) -> Result<BTreeSet<Pubkey>> {
-    let named: Vec<String> = serde_json::from_slice(bytes)?;
-    named
-        .iter()
-        .map(|k| address(k).with_context(|| format!("{k:?} isn't a key")))
-        .collect()
+/// The list as kept: the keys, and the time of the last change taken.
+struct List {
+    keys: BTreeSet<Pubkey>,
+    at: i64,
 }
 
-fn write_invited(path: &Path, keys: &BTreeSet<Pubkey>) -> Result<()> {
-    let named: Vec<String> = keys.iter().map(Pubkey::to_string).collect();
+/// What `INVITED_FILE` holds. A file that is only the keys, as the first version wrote it, has
+/// no time yet.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum KeptList {
+    Keys(Vec<String>),
+    Kept {
+        keys: Vec<String>,
+        #[serde(rename = "lastChangeAt")]
+        last_change_at: i64,
+    },
+}
+
+fn read_invited(bytes: &[u8]) -> Result<List> {
+    let (named, at) = match serde_json::from_slice(bytes)? {
+        KeptList::Keys(keys) => (keys, 0),
+        KeptList::Kept {
+            keys,
+            last_change_at,
+        } => (keys, last_change_at),
+    };
+    let keys = named
+        .iter()
+        .map(|k| address(k).with_context(|| format!("{k:?} isn't a key")))
+        .collect::<Result<_>>()?;
+    Ok(List { keys, at })
+}
+
+/// Puts the list on disk so that a crash leaves the old one or the new one: the file is on disk
+/// before it takes the old one's place, and the place is on disk after.
+fn write_invited(path: &Path, list: &List) -> Result<()> {
+    use std::io::Write;
+    let kept = KeptList::Kept {
+        keys: list.keys.iter().map(Pubkey::to_string).collect(),
+        last_change_at: list.at,
+    };
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(&named)?)
-        .and_then(|()| std::fs::rename(&tmp, path))
-        .with_context(|| format!("writing {}", path.display()))
+    let put = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(&serde_json::to_vec_pretty(&kept)?)?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, path)?;
+        match path.parent() {
+            Some(dir) => std::fs::File::open(dir)?.sync_all(),
+            None => Ok(()),
+        }
+    };
+    put().with_context(|| format!("writing {}", path.display()))
+}
+
+/// Why a change to the list wasn't taken.
+#[derive(Debug)]
+pub enum NotInvited {
+    /// Its time isn't later than the last change taken: it may be an old call sent again.
+    Replayed,
+    /// It would let the key that changes the list take work.
+    OwnKey,
+    /// The list couldn't be kept, so it is as it was.
+    Disk(anyhow::Error),
 }
 
 /// An address spelled the one way it is written.
@@ -316,7 +370,7 @@ struct Book {
 pub struct Outside {
     /// The chain's genesis blockhash, which every call has to name.
     genesis: String,
-    keys: Mutex<BTreeSet<Pubkey>>,
+    keys: Mutex<List>,
     invite_key: Option<Pubkey>,
     open: bool,
     invited_path: PathBuf,
@@ -358,10 +412,22 @@ impl Outside {
         }
         let invited_path = data_dir.join(INVITED_FILE);
         let keys = match std::fs::read(&invited_path) {
-            Ok(bytes) => read_invited(&bytes)
-                .with_context(|| format!("reading {}", invited_path.display()))?,
+            Ok(bytes) => {
+                if !config.keys.is_empty() {
+                    info!(
+                        "lane: {} exists, so the {} keys of [lane.outside] keys are ignored: it holds the list now",
+                        invited_path.display(),
+                        config.keys.len()
+                    );
+                }
+                read_invited(&bytes)
+                    .with_context(|| format!("reading {}", invited_path.display()))?
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let first: BTreeSet<Pubkey> = config.keys()?.into_iter().collect();
+                let first = List {
+                    keys: config.keys()?.into_iter().collect(),
+                    at: 0,
+                };
                 write_invited(&invited_path, &first)?;
                 first
             }
@@ -393,7 +459,7 @@ impl Outside {
 
     /// Whether `key` may take work: the one place the list is looked at.
     pub fn lists(&self, key: &Pubkey) -> bool {
-        self.open || lock(&self.keys).contains(key)
+        self.open || lock(&self.keys).keys.contains(key)
     }
 
     pub fn is_invite_key(&self, key: &Pubkey) -> bool {
@@ -401,19 +467,38 @@ impl Outside {
     }
 
     pub fn invited(&self) -> Vec<Pubkey> {
-        lock(&self.keys).iter().copied().collect()
+        lock(&self.keys).keys.iter().copied().collect()
     }
 
-    /// Lets `add` in and takes `remove` out, and keeps the list. Returns the keys that were
-    /// listed and aren't now. The list stays as it was if it can't be kept.
-    pub fn invite(&self, add: &[Pubkey], remove: &[Pubkey]) -> Result<Vec<Pubkey>> {
-        let mut keys = lock(&self.keys);
-        let mut next = keys.clone();
-        next.extend(add.iter().copied());
-        let gone: Vec<Pubkey> = remove.iter().filter(|k| next.remove(k)).copied().collect();
-        write_invited(&self.invited_path, &next)?;
-        *keys = next;
-        drop(keys);
+    /// Lets `add` in and takes `remove` out, in a change made at `at` (unix seconds), and keeps
+    /// the list. Returns the keys that were listed and aren't now. The list stays as it was if
+    /// the change isn't taken.
+    pub fn invite(
+        &self,
+        at: i64,
+        add: &[Pubkey],
+        remove: &[Pubkey],
+    ) -> Result<Vec<Pubkey>, NotInvited> {
+        let mut list = lock(&self.keys);
+        if at <= list.at {
+            return Err(NotInvited::Replayed);
+        }
+        if add.iter().any(|k| self.is_invite_key(k)) {
+            return Err(NotInvited::OwnKey);
+        }
+        let mut next = List {
+            keys: list.keys.clone(),
+            at,
+        };
+        next.keys.extend(add.iter().copied());
+        let gone: Vec<Pubkey> = remove
+            .iter()
+            .filter(|k| next.keys.remove(k))
+            .copied()
+            .collect();
+        write_invited(&self.invited_path, &next).map_err(NotInvited::Disk)?;
+        *list = next;
+        drop(list);
         let mut asked = lock(&self.asked);
         for key in &gone {
             asked.remove(key);
@@ -578,7 +663,7 @@ async fn signed<'n, T: DeserializeOwned>(
     heading: &str,
     max: usize,
     from: Who,
-) -> Result<(&'n Lane, &'n Outside, Pubkey, T), Response> {
+) -> Result<(&'n Lane, &'n Outside, Pubkey, T, i64), Response> {
     let (head, body) = request.into_parts();
     if !authorized(node, &head.headers, &head.uri) {
         return Err(unauthorized());
@@ -666,7 +751,7 @@ async fn signed<'n, T: DeserializeOwned>(
             ),
         ));
     }
-    Ok((lane, outside, key, call.call))
+    Ok((lane, outside, key, call.call, call.at))
 }
 
 fn not_a_request() -> Response {
@@ -678,7 +763,7 @@ fn not_a_request() -> Response {
 }
 
 async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, outside, key, call) =
+    let (lane, outside, key, call, _) =
         match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
@@ -752,7 +837,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
 }
 
 async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, _, key, call) =
+    let (lane, _, key, call, _) =
         match signed::<Words>(&node, request, WORDS, MAX_WORK_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
@@ -777,7 +862,7 @@ async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
 }
 
 async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, outside, key, call) =
+    let (lane, outside, key, call, _) =
         match signed::<Answers>(&node, request, ANSWERS, MAX_WORK_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
@@ -802,7 +887,7 @@ async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
 }
 
 async fn invite(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, outside, _, call) =
+    let (lane, outside, _, call, at) =
         match signed::<Invite>(&node, request, INVITE, MAX_TAKE_BYTES, Who::InviteKey).await {
             Ok(call) => call,
             Err(refused) => return refused,
@@ -812,17 +897,30 @@ async fn invite(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (Some(add), Some(remove)) = (add, remove) else {
         return not_a_request();
     };
-    let gone = match outside.invite(&add, &remove) {
-        Ok(gone) => gone,
-        Err(e) => {
-            warn!("lane: couldn't keep the list of invited keys: {e:#}");
-            return refuse(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "disk",
-                "The list couldn't be kept, so it is as it was.",
-            );
-        }
-    };
+    let gone =
+        match outside.invite(at, &add, &remove) {
+            Ok(gone) => gone,
+            Err(NotInvited::Replayed) => return refuse(
+                StatusCode::CONFLICT,
+                "replay",
+                "A change to the list has to be made later than the last one taken. Make it again.",
+            ),
+            Err(NotInvited::OwnKey) => {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    "own key",
+                    "The key that changes the list can't be on it.",
+                )
+            }
+            Err(NotInvited::Disk(e)) => {
+                warn!("lane: couldn't keep the list of invited keys: {e:#}");
+                return refuse(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "disk",
+                    "The list couldn't be kept, so it is as it was.",
+                );
+            }
+        };
     for key in &gone {
         lane.take_back(key);
     }

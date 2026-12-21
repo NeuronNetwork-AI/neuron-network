@@ -18,11 +18,16 @@ function readStanding(dataDir) {
 }
 
 function readInvited(dataDir, first) {
+  const file = path.join(dataDir, INVITED_FILE);
   try {
-    return JSON.parse(fs.readFileSync(path.join(dataDir, INVITED_FILE), "utf8"));
+    const kept = JSON.parse(fs.readFileSync(file, "utf8"));
+    const keys = Array.isArray(kept) ? kept : kept && kept.keys;
+    if (!Array.isArray(keys) || !keys.every((k) => typeof k === "string")) throw new Error("it doesn't list keys");
+    return keys;
   } catch (e) {
     if (e.code === "ENOENT") return first;
-    throw e;
+    console.error(`${file} can't be read (${e.message}): the Operators page lists the keys the driver started with`);
+    return first;
   }
 }
 

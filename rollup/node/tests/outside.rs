@@ -1409,8 +1409,8 @@ async fn an_added_machine_gets_work_on_its_next_call_and_only_the_list_key_adds(
     assert_eq!(given.jobs.len(), 1);
     let kept = std::fs::read(net.dir.join("data").join(INVITED_FILE)).unwrap();
     assert_eq!(
-        serde_json::from_slice::<Vec<String>>(&kept).unwrap(),
-        [machine.pubkey().to_string()]
+        serde_json::from_slice::<Value>(&kept).unwrap()["keys"],
+        json!([machine.pubkey().to_string()])
     );
 }
 
@@ -1455,4 +1455,83 @@ async fn a_removed_machine_gets_nothing_more_and_what_it_held_goes_to_another() 
 
     let reopened = Outside::open(&outside(&[&first]), &net.dir.join("data"), &net.genesis).unwrap();
     assert_eq!(reopened.invited(), [second.pubkey()]);
+}
+
+/// A change somebody saw go by can't be sent again to undo a later one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_captured_add_sent_again_after_a_remove_is_refused() {
+    let (admin, machine) = (keypair(66), keypair(67));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        ..outside(&[])
+    };
+    let Some(net) = Net::open("outside-invite-replay", Some(config)).await else {
+        return;
+    };
+    let now = neuron_node::util::now_unix();
+    let change = |at: i64, add: &[&Keypair], remove: &[&Keypair]| {
+        let named = |keys: &[&Keypair]| keys.iter().map(|k| k.pubkey().to_string()).collect();
+        let call = Signed {
+            at,
+            ..Signed::new(
+                &net.genesis,
+                Invite {
+                    add: named(add),
+                    remove: named(remove),
+                },
+            )
+        };
+        call.sign(INVITE, &admin)
+    };
+    let (add, add_signature) = change(now, &[&machine], &[]);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        add.clone(),
+        &add_signature,
+    )
+    .await;
+    assert_eq!(said.0, 200, "{said:?}");
+    let (remove, remove_signature) = change(now + 1, &[], &[&machine]);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        remove,
+        &remove_signature,
+    )
+    .await;
+    assert_eq!(said.0, 200, "{said:?}");
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        add,
+        &add_signature,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (409, Some("replay")),
+        "{said:?}"
+    );
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    let (own, own_signature) = change(now + 2, &[&admin], &[]);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        own,
+        &own_signature,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (400, Some("own key")),
+        "{said:?}"
+    );
 }
