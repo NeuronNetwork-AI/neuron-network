@@ -86,7 +86,8 @@ async function tokenBalance(rpcUrl, wallet, mint, options = {}) {
 /**
  * Like tokenBalance, with the block it was read at: { amount, slot }. `minSlot` makes the
  * provider answer from that block or a later one, or fail, so a read after a reconnect can't
- * go back in time. `slot` is null when the provider doesn't say.
+ * go back in time. `slot` is null when the provider doesn't say. `accounts` are the token
+ * accounts it added up.
  */
 async function tokenBalanceAt(rpcUrl, wallet, mint, { fetch = globalThis.fetch, timeoutMs = 8000, minSlot = null } = {}) {
   const r = await fetch(rpcUrl, {
@@ -99,7 +100,9 @@ async function tokenBalanceAt(rpcUrl, wallet, mint, { fetch = globalThis.fetch, 
   const body = await r.json();
   if (body.error || !body.result || !Array.isArray(body.result.value)) throw new Error(`Solana: ${body.error ? body.error.message : "no answer"}`);
   let total = 0n;
-  for (const { account } of body.result.value) {
+  const accounts = [];
+  for (const { account, pubkey } of body.result.value) {
+    if (typeof pubkey === "string") accounts.push(pubkey);
     const info = account && account.data && account.data.parsed && account.data.parsed.info;
     const amount = info && info.tokenAmount && info.tokenAmount.amount;
     // Asked for by mint, so anything else here is an answer to a different question.
@@ -107,7 +110,7 @@ async function tokenBalanceAt(rpcUrl, wallet, mint, { fetch = globalThis.fetch, 
     total += BigInt(amount);
   }
   const slot = body.result.context && Number.isInteger(body.result.context.slot) ? body.result.context.slot : null;
-  return { amount: total, slot };
+  return { amount: total, slot, accounts };
 }
 
 /**
@@ -150,11 +153,13 @@ class Holders {
    *
    * `testDay`: { ms, minWhole }, for `ms` after a wallet first signs in, `minWhole` whole NEURON
    * (of `decimals`) is enough whatever the dollar minimum; null: no test day. `seenFile`
-   * keeps when each wallet first signed in across restarts. `onWatch(wallet)` is told which
-   * wallets a feed (watch.cjs) has to watch, and `onChange(wallet, ok)` when a wallet with a
+   * keeps when each wallet first signed in across restarts, the newest `seenMax` of them (a
+   * wallet dropped from the record would get a new test day). `onWatch(wallet)` is told which
+   * wallets a feed (watch.cjs) has to watch, and may answer (a promise of) false when it
+   * couldn't be confirmed, so that wallet's balance is read again by age, and `onChange(wallet, ok)` when a wallet with a
    * pass starts or stops passing.
    */
-  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, onWatch = () => {}, onChange = () => {} }) {
+  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, seenMax = 100_000, onWatch = () => {}, onChange = () => {} }) {
     if (testDay !== null && !(testDay.ms > 0 && testDay.minWhole > 0)) throw new Error("holders: a test day has a length and a minimum above zero");
     if (minUsd !== null && !(typeof minUsd === "number" && Number.isFinite(minUsd) && minUsd > 0)) throw new Error(`holders: the minimum is a number of dollars above zero, not ${minUsd}`);
     if (minUsd !== null && typeof price !== "function") throw new Error("holders: a minimum in dollars needs a price");
@@ -189,12 +194,20 @@ class Holders {
     this.pending = new Set(); // wallets signing in now
     this.standing = new Map(); // wallet with a pass -> whether it passed last time it was looked at
     this.firstSeen = new Map(); // wallet -> when it first signed in
+    this.polled = new Set(); // wallets whose balance changes can't all be told: read again by age
     this.seenFile = seenFile;
+    this.seenMax = seenMax;
+    this.seenLines = 0;
     if (seenFile && fs.existsSync(seenFile)) {
       for (const line of fs.readFileSync(seenFile, "utf8").split("\n")) {
         const [wallet, at] = line.split(" ");
-        if (wallet && Number.isFinite(Number(at))) this.firstSeen.set(wallet, Number(at));
+        if (wallet && Number.isFinite(Number(at))) {
+          this.firstSeen.delete(wallet);
+          this.firstSeen.set(wallet, Number(at));
+          this.seenLines += 1;
+        }
       }
+      this.trimSeen();
     }
   }
 
@@ -239,9 +252,15 @@ class Holders {
     this.seen.set(signature, at);
     this.markSeen(m.wallet, now);
     this.pending.add(m.wallet);
-    this.onWatch(m.wallet);
     let held;
     try {
+      let confirmed;
+      try {
+        confirmed = await this.onWatch(m.wallet);
+      } catch (_) {
+        confirmed = false;
+      }
+      if (confirmed === false) this.polled.add(m.wallet);
       held = await this.holding(m.wallet, this.L.retryMs);
     } finally {
       this.pending.delete(m.wallet);
@@ -254,12 +273,22 @@ class Holders {
   markSeen(wallet, now) {
     if (this.firstSeen.has(wallet)) return;
     this.firstSeen.set(wallet, now);
+    this.trimSeen();
     if (!this.seenFile) return;
     try {
       fs.appendFileSync(this.seenFile, `${wallet} ${now}\n`);
+      this.seenLines += 1;
+      if (this.seenLines > 2 * this.seenMax) {
+        fs.writeFileSync(this.seenFile, [...this.firstSeen].map(([w, t]) => `${w} ${t}\n`).join(""));
+        this.seenLines = this.firstSeen.size;
+      }
     } catch (e) {
       this.log(`holders: couldn't keep when a wallet first signed in (${e.message})`);
     }
+  }
+
+  trimSeen() {
+    while (this.firstSeen.size > this.seenMax) this.firstSeen.delete(this.firstSeen.keys().next().value);
   }
 
   testDayOf(wallet) {
@@ -301,7 +330,7 @@ class Holders {
     if (typeof amount !== "bigint" || amount < 0n) return;
     const known = this.balances.get(wallet);
     if (known && typeof known.slot === "number" && typeof slot === "number" && slot < known.slot) return;
-    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.watching });
+    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.watching && !this.polled.has(wallet) });
     this.judge(wallet);
   }
 
@@ -331,8 +360,9 @@ class Holders {
       [...this.standing.keys()].map(async (wallet) => {
         try {
           this.asked += 1;
-          const amount = await this.balance(wallet);
-          this.observe(wallet, amount, null);
+          const told = await this.balance(wallet);
+          if (told && typeof told === "object" && told.covered === false) this.polled.add(wallet);
+          this.observe(wallet, told && typeof told === "object" ? told.amount : told, null);
         } catch (e) {
           this.failed += 1;
         }
@@ -402,7 +432,7 @@ class Holders {
     const now = this.now();
     const known = this.balances.get(wallet);
     if (known && now - known.at < maxAgeMs) return known.amount;
-    if (known && known.live && this.watching && this.isWatched(wallet)) return known.amount;
+    if (known && known.live && this.watching && !this.polled.has(wallet) && this.isWatched(wallet)) return known.amount;
     if (this.unknown) {
       if (known) return known.amount;
       throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
@@ -433,6 +463,10 @@ class Holders {
     let amount;
     try {
       amount = await asking;
+      if (amount && typeof amount === "object") {
+        if (amount.covered === false) this.polled.add(wallet);
+        amount = amount.amount;
+      }
       if (typeof amount !== "bigint" || amount < 0n) throw new Error("not an amount");
     } catch (_) {
       if (stands) return known.amount;
@@ -440,7 +474,7 @@ class Holders {
     }
     const told = this.balances.get(wallet);
     if (told && told.slot !== null && told.at >= now) return told.amount;
-    this.balances.set(wallet, { at: this.now(), amount, slot: null, live: this.watching });
+    this.balances.set(wallet, { at: this.now(), amount, slot: null, live: this.watching && !this.polled.has(wallet) });
     return amount;
   }
 
@@ -478,6 +512,7 @@ class Holders {
     const keep = Math.max(this.L.recheckMs, this.L.retryMs) + this.L.graceMs;
     const watched = new Set(this.watchedWallets());
     for (const wallet of this.standing.keys()) if (!watched.has(wallet)) this.standing.delete(wallet);
+    for (const wallet of this.polled) if (!watched.has(wallet)) this.polled.delete(wallet);
     for (const [wallet, b] of this.balances) if (now - b.at >= keep && !(b.live && watched.has(wallet))) this.balances.delete(wallet);
     for (const [client, times] of this.byClient) if (!times.some((t) => now - t < 600_000)) this.byClient.delete(client);
     // A signature is remembered for as long as its message would still be taken.

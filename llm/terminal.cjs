@@ -44,9 +44,9 @@ const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
-const { Holders, HolderError, NEURON_MINT, tokenBalance, tokenPrice } = require("./holders.cjs");
-const { gateSettings, Access } = require("./gate.cjs");
-const { BalanceFeed, wsProvider } = require("./watch.cjs");
+const { Holders, HolderError, NEURON_MINT, tokenBalanceAt, tokenPrice } = require("./holders.cjs");
+const { gatePlan, Access } = require("./gate.cjs");
+const { BalanceFeed, wsProvider, coveredBy } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
@@ -197,8 +197,10 @@ const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
 // A model or tool kept for NEURON holders is gated by one rule (gate.cjs): the amounts, the test
 // day and two Solana providers that tell balances as they change come from GATE_* settings, and
 // GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
-// changes. The service doesn't start without two providers.
-const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || null;
+// changes (the file shipped in the image unless set). Without two providers the service says so and keeps
+// gated models and tools closed, and serves the free ones; GATE_PROVIDERS names the two.
+const GATE_ACCESS_DEFAULT = path.join(__dirname, "..", "deploy", "terminal", "gate-access.json");
+const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || (fs.existsSync(GATE_ACCESS_DEFAULT) ? GATE_ACCESS_DEFAULT : null);
 // NEURON's price, from Jupiter's price API, is read once every GATE_PRICE_MINUTES for everyone.
 const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";
 const isAddress = (a) => {
@@ -1752,14 +1754,17 @@ async function runChat() {
     let gateFeed = null;
     if (held.length || GATE_ACCESS_FILE) {
       if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
-      const gate = gateSettings(process.env);
-      const providers = gate.providers.map((p) => wsProvider({ ...p, mint: HOLDERS_MINT }));
+      const gate = gatePlan(process.env).rule;
+      const plan = gatePlan(process.env);
+      if (plan.problem) console.error(`wallet gate (${plan.mode}): ${plan.problem}`);
       let watcher = null;
       const lookup = async (wallet) => {
+        if (!plan.providers.length) throw new Error("no Solana provider is set");
         let failure;
-        for (const p of gate.providers) {
+        for (const p of plan.providers) {
           try {
-            return await tokenBalance(p.rpc, wallet, HOLDERS_MINT);
+            const at = await tokenBalanceAt(p.rpc, wallet, HOLDERS_MINT);
+            return { amount: at.amount, slot: at.slot, covered: coveredBy(wallet, HOLDERS_MINT, at.accounts) };
           } catch (e) {
             failure = e;
           }
@@ -1775,18 +1780,21 @@ async function runChat() {
         testDay: gate.testDay ? { ms: gate.testDayMs, minWhole: gate.minNeuron } : null,
         seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
         limits: { priceMs: gate.priceMs },
-        onWatch: (wallet) => watcher && watcher.watch(wallet),
+        onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
         onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
         log: (m) => console.error(m),
       });
-      watcher = new BalanceFeed({ providers, holders: passes, log: (m) => console.error(m) });
-      await watcher.start();
-      setInterval(() => watcher.tick().catch((e) => console.error(`gate: ${e.message}`)), 5000).unref();
+      if (plan.mode === "watched") {
+        const providers = plan.providers.map((p) => wsProvider({ ...p, mint: HOLDERS_MINT }));
+        watcher = new BalanceFeed({ providers, holders: passes, log: (m) => console.error(m) });
+        await watcher.start();
+        setInterval(() => watcher.tick().catch((e) => console.error(`gate: ${e.message}`)), 5000).unref();
+        gateFeed = watcher;
+      }
       setInterval(() => passes.reprice().catch((e) => console.error(`gate: ${e.message}`)), gate.priceMs).unref();
-      gateFeed = watcher;
       const token = HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`;
       const amount = `${gate.testDay ? `${gate.minNeuron} for ${gate.testDayMs / 3600_000} hours after a wallet first signs in, then ` : ""}at least $${gate.minUsd} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
-      console.error(`wallet gate for wallets holding ${token} (${amount}), watched through ${gate.providers.map((p) => p.name).join(" and ")}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
+      console.error(`wallet gate for wallets holding ${token} (${amount}), ${plan.mode === "closed" ? "no provider, so gated models stay closed" : `${plan.mode} through ${plan.providers.map((p) => p.name).join(" and ")}`}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
     }
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();

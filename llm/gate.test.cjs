@@ -10,7 +10,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders } = require("./holders.cjs");
 const { ChatRooms } = require("./chats.cjs");
-const { gateSettings, Access } = require("./gate.cjs");
+const { gateSettings, gatePlan, Access } = require("./gate.cjs");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const DAY = 24 * 3600_000;
@@ -271,5 +271,72 @@ test("a wallet's first connect is kept across a restart, so a restart doesn't gi
     await assert.rejects(signIn(make()), { code: "none" });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the record of first connects is bounded: the oldest are dropped, in memory and in the file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-cap-"));
+  const seenFile = path.join(dir, "seen.txt");
+  const make = () => new Holders({ chain: () => CHAIN, seenFile, seenMax: 3, balance: async () => 0n });
+  try {
+    const holders = make();
+    const wallets = Array.from({ length: 8 }, () => Keypair.generate().publicKey.toBase58());
+    wallets.forEach((w, i) => holders.markSeen(w, 1000 + i));
+    assert.deepStrictEqual([...holders.firstSeen.keys()], wallets.slice(5));
+    assert.deepStrictEqual([...make().firstSeen.keys()], wallets.slice(5));
+    assert.ok(fs.readFileSync(seenFile, "utf8").trim().split("\n").length <= 6);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("with no providers set the terminal is told so and keeps gated models closed, and an old HOLDERS_RPC_URL still works as one provider", () => {
+  const none = gatePlan({});
+  assert.strictEqual(none.mode, "closed");
+  assert.match(none.problem, /GATE_PROVIDERS/);
+  assert.strictEqual(none.rule.minUsd, 50);
+  assert.deepStrictEqual(none.providers, []);
+
+  const legacy = gatePlan({ HOLDERS_RPC_URL: "https://rpc.example/x" });
+  assert.strictEqual(legacy.mode, "polled");
+  assert.deepStrictEqual(legacy.providers, [{ name: "holders-rpc", rpc: "https://rpc.example/x", ws: null }]);
+  assert.match(legacy.problem, /GATE_PROVIDERS/);
+
+  const one = gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "helius" });
+  assert.strictEqual(one.mode, "closed");
+  assert.match(one.problem, /two/);
+  assert.ok(!one.problem.includes("k)"), "no key in the message");
+
+  const both = gatePlan(ENV);
+  assert.strictEqual(both.mode, "watched");
+  assert.strictEqual(both.problem, null);
+  assert.strictEqual(both.providers.length, 2);
+  assert.throws(() => gatePlan({ ...ENV, GATE_MIN_USD: "lots" }), /GATE_MIN_USD/);
+});
+
+test("a wallet whose subscription isn't confirmed, or whose tokens sit in an account the feed can't watch, is read again by age", async () => {
+  for (const variant of ["unconfirmed", "uncovered"]) {
+    const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
+    let asked = 0;
+    const holders = new Holders({
+      chain: () => CHAIN,
+      now: () => clock.t,
+      minUsd: 50,
+      limits: { priceMs: 600_000, passMs: 7 * DAY },
+      onWatch: async () => variant !== "unconfirmed",
+      balance: async () => {
+        asked += 1;
+        return variant === "uncovered" ? { amount: NEURON(500_000), slot: null, covered: false } : NEURON(500_000);
+      },
+      price: async () => ({ usd: 0.0001, decimals: 6 }),
+    });
+    holders.setWatching(true);
+    const kp = Keypair.generate();
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const first = await holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
+    assert.strictEqual(asked, 1, variant);
+    clock.t += 11 * 60_000;
+    assert.strictEqual(await holders.check(first.pass), kp.publicKey.toBase58());
+    assert.strictEqual(asked, 2, `${variant}: read again once ten minutes are up`);
   }
 });

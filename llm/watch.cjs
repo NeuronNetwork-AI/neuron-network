@@ -33,6 +33,7 @@ class BalanceFeed {
     this.staleMs = staleMs;
     this.log = log;
     this.watched = new Set();
+    this.confirmed = new Set(); // watched wallets that at least one provider confirmed
     this.lastSlot = 0;
     this.unknown = false;
   }
@@ -44,10 +45,22 @@ class BalanceFeed {
     await this.judge();
   }
 
-  watch(wallet) {
-    if (this.watched.has(wallet)) return;
+  /** Starts watching `wallet`; resolves to whether at least one provider confirmed the subscription. */
+  async watch(wallet) {
+    if (this.watched.has(wallet)) return this.confirmed.has(wallet);
     this.watched.add(wallet);
-    for (const s of this.providers) if (s.conn) s.conn.watch(wallet);
+    const told = await Promise.all(
+      this.providers.map(async (s) => {
+        try {
+          return s.conn ? Boolean(await s.conn.watch(wallet)) : false;
+        } catch (e) {
+          return false;
+        }
+      }),
+    );
+    const ok = told.some(Boolean);
+    if (ok) this.confirmed.add(wallet);
+    return ok;
   }
 
   handlersOf(s) {
@@ -137,6 +150,7 @@ class BalanceFeed {
     for (const wallet of [...this.watched]) {
       if (wanted.has(wallet)) continue;
       this.watched.delete(wallet);
+      this.confirmed.delete(wallet);
       for (const s of this.providers) if (s.conn && s.conn.unwatch) s.conn.unwatch(wallet);
     }
     const now = this.now();
@@ -167,7 +181,7 @@ const ataOf = (wallet, mint, program) => PublicKey.findProgramAddressSync([new P
  * wallet's NEURON token accounts (the token program's and Token-2022's), reading the balance
  * again at the block a change came in. Its address and key are the service's settings.
  */
-function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket, fetch = globalThis.fetch, openMs = 10_000 }) {
+function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket, fetch = globalThis.fetch, openMs = 10_000, retryMs = 500, answerMs = 5000 }) {
   return {
     name,
     open(handlers) {
@@ -175,14 +189,40 @@ function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket,
         const socket = new WebSocketImpl(ws);
         let id = 0;
         let opened = false;
-        const asked = new Map();
+        const waiting = new Map();
         const accounts = new Map();
-        const send = (method, params, wallet) => {
-          id += 1;
-          asked.set(id, wallet);
-          socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+        const byWallet = new Map();
+        const request = (method, params) =>
+          new Promise((done) => {
+            id += 1;
+            const mine = id;
+            const timer = setTimeout(() => {
+              waiting.delete(mine);
+              done(null);
+            }, answerMs);
+            timer.unref();
+            waiting.set(mine, (m) => {
+              clearTimeout(timer);
+              done(m);
+            });
+            socket.send(JSON.stringify({ jsonrpc: "2.0", id: mine, method, params }));
+          });
+        const subscribe = async (wallet, program) => {
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            const m = await request("accountSubscribe", [ataOf(wallet, mint, program), { encoding: "jsonParsed", commitment: "confirmed" }]);
+            if (m && typeof m.result === "number") {
+              accounts.set(m.result, wallet);
+              byWallet.set(wallet, [...(byWallet.get(wallet) || []), m.result]);
+              return true;
+            }
+            await new Promise((r) => setTimeout(r, retryMs));
+          }
+          return false;
         };
-        const read = (wallet, minSlot) => tokenBalanceAt(rpc, wallet, mint, { fetch, minSlot });
+        const read = async (wallet, minSlot) => {
+          const { amount, slot } = await tokenBalanceAt(rpc, wallet, mint, { fetch, minSlot });
+          return { amount, slot };
+        };
         const timer = setTimeout(() => {
           if (!opened) {
             socket.close();
@@ -192,10 +232,18 @@ function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket,
         socket.onopen = () => {
           opened = true;
           clearTimeout(timer);
-          send("slotSubscribe", []);
+          request("slotSubscribe", []);
           resolve({
-            watch(wallet) {
-              for (const program of TOKEN_PROGRAMS) send("accountSubscribe", [ataOf(wallet, mint, program), { encoding: "jsonParsed", commitment: "confirmed" }], wallet);
+            async watch(wallet) {
+              const done = await Promise.all(TOKEN_PROGRAMS.map((program) => subscribe(wallet, program)));
+              return done.every(Boolean);
+            },
+            unwatch(wallet) {
+              for (const sub of byWallet.get(wallet) || []) {
+                accounts.delete(sub);
+                request("accountUnsubscribe", [sub]);
+              }
+              byWallet.delete(wallet);
             },
             read,
             close: () => socket.close(),
@@ -208,10 +256,10 @@ function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket,
           } catch (e) {
             return;
           }
-          if (m.id !== undefined && typeof m.result === "number") {
-            const wallet = asked.get(m.id);
-            asked.delete(m.id);
-            if (wallet) accounts.set(m.result, wallet);
+          if (m.id !== undefined && waiting.has(m.id)) {
+            const answer = waiting.get(m.id);
+            waiting.delete(m.id);
+            answer(m);
           } else if (m.method === "slotNotification" && m.params && m.params.result) {
             handlers.onSlot(m.params.result.slot);
           } else if (m.method === "accountNotification" && m.params) {
@@ -240,4 +288,10 @@ function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket,
   };
 }
 
-module.exports = { BalanceFeed, wsProvider };
+/** Whether every token account in `accounts` is one the feed watches for `wallet` (its associated accounts). */
+function coveredBy(wallet, mint, accounts) {
+  const watched = new Set(TOKEN_PROGRAMS.map((program) => ataOf(wallet, mint, program)));
+  return accounts.every((a) => watched.has(a));
+}
+
+module.exports = { BalanceFeed, wsProvider, coveredBy };

@@ -467,20 +467,29 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     once every `GATE_PRICE_MINUTES` (10) for everyone, not once a wallet, and while it can't be
     read, the last one stands for an hour; with none, nobody is let in under the minimum.
     When a wallet first signed in is kept in `wallets-seen.txt` beside the saved story, so a
-    restart doesn't give it a new test day. A wallet that falls short is told what it holds and
+    restart doesn't give it a new test day. The record holds the newest 100,000 wallets (`seenMax`), and the file is trimmed to match; a wallet dropped from it would get a new test day. A wallet that falls short is told what it holds and
     what it needs. `HOLDERS_MINT` is the token (NEURON unless set, for trying this out with
     another one). Tokens a wallet has put in a pool or a lock aren't in the wallet, so they
     don't count.
   - *Free or gated.* `GATE_ACCESS_FILE` names a file such as
     `deploy/terminal/gate-access.json`: `{ "models": { "<id>": "free" | "gated" }, "tools": {
-    "lend": "gated" } }`. Put the live copy on the service's data volume and edit it there: it
-    is read again when it changes, and the next message follows it, with no release and no
+    "lend": "gated" } }`. Without `GATE_ACCESS_FILE` the copy in the image
+    (`deploy/terminal/gate-access.json`) is used. To switch a model without a release, point
+    `GATE_ACCESS_FILE` at a copy on the service's data volume and edit it there: it is read again when it changes, and the next message follows it, with no release and no
     restart. A model the file doesn't name is gated when its entry in the models list has
     `"holders": true`. A file that is wrong when the service starts stops it; one that is wrong
     later is said in the log and the last good one stands. Only models are checked by the
     driver so far: no tool has a wallet to check yet (see "What it doesn't do").
-  - *Providers.* Wallets are watched through two Solana providers at once, so the service
-    doesn't start with fewer than two. `GATE_PROVIDERS` lists them, such as
+  - *Before pushing `staging`.* Pushing `staging` deploys the terminal by itself, so set the
+    settings below on the staging terminal service first: `GATE_PROVIDERS`, `HELIUS_API_KEY`
+    and the Solana Tracker addresses. Without them the terminal still starts and serves the
+    free models, says in its log (`wallet gate (closed): ...`) what is missing, and keeps every
+    gated model closed, since no balance can be read. If the old `HOLDERS_RPC_URL` is set and
+    `GATE_PROVIDERS` isn't, that RPC alone is used as before the gate (`polled`: asked when a
+    wallet signs in and again while its pass is used, with no watching), and the log says so.
+    `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` are no longer read: use `GATE_MIN_USD`.
+  - *Providers.* Wallets are watched through two Solana providers at once, so the gate's
+    watching needs two (see the step before). `GATE_PROVIDERS` lists them, such as
     `helius,solanatracker` (one company each, so an outage of one doesn't take out both).
     - Helius uses the existing `HELIUS_API_KEY` (the one the wallet check-up reads) and builds
       its addresses from it. `GATE_HELIUS_RPC_URL` and `GATE_HELIUS_WS_URL` override them.
@@ -500,6 +509,10 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     block for 30 s is replaced. With neither provider reachable, every wallet that was passing
     keeps its access for as long as that lasts (an unknown balance isn't a low one), and when
     one is back every wallet is read again.
+    A subscription that fails is tried again, and a wallet's balance counts as told only once a
+    provider confirmed it; a wallet whose NEURON sits in a token account that isn't its
+    associated one, or whose subscription wasn't confirmed, is read again by age instead (every
+    ten minutes). A wallet nobody holds a pass for is let go.
   - *The pass.* A holder gets a random pass that lasts a day, which the page keeps in the tab and
     sends with every message to that model, the first and each one after. The driver checks it
     every time against the balance the providers last told. Without the providers' word, it

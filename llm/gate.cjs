@@ -37,14 +37,7 @@ function provider(name, env) {
   return { name, rpc, ws };
 }
 
-/**
- * The gate's settings from the environment `env`: { minNeuron, minUsd, testDay, testDayMs,
- * priceMs, providers: [{ name, rpc, ws }] }. Throws when fewer than two different providers
- * are named, or a setting isn't one.
- */
-function gateSettings(env = process.env) {
-  const names = (env.GATE_PROVIDERS || "").split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
-  if (new Set(names).size < 2) throw new Error(`the gate needs two different Solana providers (GATE_PROVIDERS), and has ${new Set(names).size}`);
+function gateRule(env) {
   const day = env.GATE_TEST_DAY === undefined || env.GATE_TEST_DAY === "" ? "on" : env.GATE_TEST_DAY;
   if (day !== "on" && day !== "off") throw new Error(`GATE_TEST_DAY is on or off, not ${day}`);
   return {
@@ -53,8 +46,36 @@ function gateSettings(env = process.env) {
     testDay: day === "on",
     testDayMs: positive(env, "GATE_TEST_DAY_HOURS", 24) * 3600_000,
     priceMs: positive(env, "GATE_PRICE_MINUTES", 10) * 60_000,
-    providers: [...new Set(names)].map((n) => provider(n, env)),
   };
+}
+
+/**
+ * The gate's settings from the environment `env`: { minNeuron, minUsd, testDay, testDayMs,
+ * priceMs, providers: [{ name, rpc, ws }] }. Throws when fewer than two different providers
+ * are named, or a setting isn't one.
+ */
+function gateSettings(env = process.env) {
+  const names = (env.GATE_PROVIDERS || "").split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
+  if (new Set(names).size < 2) throw new Error(`the gate needs two different Solana providers (GATE_PROVIDERS), and has ${new Set(names).size}`);
+  return { ...gateRule(env), providers: [...new Set(names)].map((n) => provider(n, env)) };
+}
+
+/**
+ * What the service can do with the settings it has: { mode, rule, providers, problem }.
+ * "watched": two providers, balances told as they change. "polled": only the old
+ * HOLDERS_RPC_URL, asked when a wallet signs in and again while its pass is used, as before the
+ * gate. "closed": no provider at all, so no balance is known and gated models and tools stay
+ * closed while free ones are served. `problem` says what is missing, without any key. A wrong
+ * amount or test-day setting still throws: it is a mistake, not a missing piece.
+ */
+function gatePlan(env = process.env) {
+  const rule = gateRule(env);
+  try {
+    return { mode: "watched", rule, providers: gateSettings(env).providers, problem: null };
+  } catch (e) {
+    if (env.HOLDERS_RPC_URL) return { mode: "polled", rule, providers: [{ name: "holders-rpc", rpc: env.HOLDERS_RPC_URL, ws: null }], problem: `${e.message}; HOLDERS_RPC_URL alone is used, asked when a wallet signs in and while its pass is used` };
+    return { mode: "closed", rule, providers: [], problem: `${e.message}; no wallet can be checked, so gated models and tools stay closed` };
+  }
 }
 
 function parse(text) {
@@ -113,4 +134,4 @@ class Access {
   }
 }
 
-module.exports = { gateSettings, Access };
+module.exports = { gateSettings, gatePlan, Access };
