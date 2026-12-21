@@ -17,9 +17,11 @@ use {
     neuron_node::{
         config::{LaneConfig, StorageConfig},
         follow::{
-            compare_checkpoint, AnswersChecked, Checkpoint, FollowError, FollowOptions, Follower,
-            NobodyCollects, ReportOptions, SignedReport, SolanaOptions, Step, KEY_FILE,
+            compare_checkpoint, AnswersChecked, AnswersMode, Checkpoint, FollowError,
+            FollowOptions, Follower, NobodyCollects, ReportOptions, SignedReport, SolanaOptions,
+            Step, KEY_FILE,
         },
+        lane::Share,
         node::{RpcOptions, SubmitError},
         restore_data_dir,
         settlement::{account_discriminator, RollupState},
@@ -772,7 +774,14 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     node.wait_for_upkeep();
 
     // Followed directly, the follower runs the answer itself and ends at the same block.
-    let mut follower = Follower::open(&follow_options(format!("http://{addr}"), &dir))
+    let all = |options: FollowOptions| FollowOptions {
+        lane: LaneConfig {
+            check_answers: Share::All,
+            ..Default::default()
+        },
+        ..options
+    };
+    let mut follower = Follower::open(&all(follow_options(format!("http://{addr}"), &dir)))
         .await
         .unwrap();
     assert!(follower.node.chain().checks_answers());
@@ -781,15 +790,17 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     let run = follower.node.chain().answers_run();
     assert_eq!(run.answers, 1);
     assert!(run.positions > 1, "{run:?}");
-    // Its report is version 2 and says it ran every answer from genesis on.
+    // Its report is version 3 and says it saw one answer from genesis on, and ran it.
     let report = follower.report(None).verify().unwrap();
     assert_eq!(
         (report.v, report.answers),
         (
-            2,
-            Some(AnswersChecked {
-                checked: true,
-                from: Some(0)
+            3,
+            Some(AnswersChecked::Counted {
+                mode: AnswersMode::All,
+                from: Some(0),
+                seen: 1,
+                run: 1
             })
         )
     );
@@ -816,10 +827,12 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     assert_eq!(
         (report.v, report.answers),
         (
-            2,
-            Some(AnswersChecked {
-                checked: false,
-                from: None
+            3,
+            Some(AnswersChecked::Counted {
+                mode: AnswersMode::None,
+                from: None,
+                seen: 1,
+                run: 0
             })
         )
     );
@@ -835,18 +848,22 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     let follower = Follower::open(&again).await.unwrap();
     assert_eq!(
         follower.report(None).verify().unwrap().answers,
-        Some(AnswersChecked {
-            checked: true,
-            from: Some(at)
+        Some(AnswersChecked::Counted {
+            mode: AnswersMode::Picked,
+            from: Some(at),
+            seen: 0,
+            run: 0
         })
     );
     drop(follower);
     let follower = Follower::open(&again).await.unwrap();
     assert_eq!(
         follower.report(None).verify().unwrap().answers,
-        Some(AnswersChecked {
-            checked: true,
-            from: Some(at)
+        Some(AnswersChecked::Counted {
+            mode: AnswersMode::Picked,
+            from: Some(at),
+            seen: 0,
+            run: 0
         })
     );
     drop(follower);
@@ -862,10 +879,10 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         }),
     )
     .await;
-    let options = FollowOptions {
+    let options = all(FollowOptions {
         data_dir: dir.join("follower-lied-to"),
         ..follow_options(format!("http://{lying}"), &dir)
-    };
+    });
     let mut follower = Follower::open(&options).await.unwrap();
     let disagreement = loop {
         match follower.step(Duration::ZERO).await {
@@ -888,12 +905,14 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     );
     // The report of it: the block before agreed, with every answer run again, and this one didn't.
     let report = follower.report(Some(&disagreement)).verify().unwrap();
-    assert_eq!((report.v, report.slot), (2, answered - 1));
+    assert_eq!((report.v, report.slot), (3, answered - 1));
     assert_eq!(
         report.answers,
-        Some(AnswersChecked {
-            checked: true,
-            from: Some(0)
+        Some(AnswersChecked::Counted {
+            mode: AnswersMode::All,
+            from: Some(0),
+            seen: 0,
+            run: 0
         })
     );
     assert!(report
@@ -917,10 +936,10 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         }),
     )
     .await;
-    let options = FollowOptions {
+    let options = all(FollowOptions {
         data_dir: dir.join("follower-fingerprint"),
         ..follow_options(format!("http://{lying}"), &dir)
-    };
+    });
     let mut follower = Follower::open(&options).await.unwrap();
     let disagreement = loop {
         match follower.step(Duration::ZERO).await {

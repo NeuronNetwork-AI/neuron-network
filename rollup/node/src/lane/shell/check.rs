@@ -3,6 +3,7 @@ use {
         adapters::runner::Runner,
         core::{
             difference::{first_difference, summary},
+            picking::{Picker, Share},
             request::{request_of, Request},
         },
     },
@@ -14,6 +15,11 @@ use {
 #[derive(Clone)]
 pub enum Answers {
     Run(Arc<Runner>),
+    Pick {
+        runner: Arc<Runner>,
+        picker: Picker,
+        share: Share,
+    },
     Trust,
 }
 

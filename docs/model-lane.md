@@ -220,7 +220,7 @@ The rest of the RPC stays as it is. These are new:
 ## Checking
 
 - `neuron-node replay` and followers re-run every answer from the state just before it and compare the tokens and the fingerprint. The first difference stops them, as a state root mismatch does today.
-- A node without the hardware can follow with `--trust-answers`. It applies the recorded answers without re-running them, and its log and its reports say so. On a chain with the lane a report is version 2, with `answers`: run again from which block, or not run.
+- A node without the hardware can follow with `--trust-answers`. It applies the recorded answers without re-running them, and its log and its reports say so. On a chain with the lane a report is version 3, with `answers`: how many answers the node saw and ran again, from which block.
 - Replay takes longer the more model work a chain has done. Snapshots, already built, let a new follower start near the tip.
 - Until fraud proofs exist on Solana, this is still the day-one version: we make the blocks, and anyone can check them.
 

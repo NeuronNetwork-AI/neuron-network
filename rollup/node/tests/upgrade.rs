@@ -17,7 +17,7 @@ use {
     neuron_node::{
         chain::{replay_data_dir_from_checking, NoModelFile},
         config::{GenesisConfig, GenesisLane, StorageConfig, UpgradesConfig},
-        follow::{Ended, FollowError, FollowOptions, Follower},
+        follow::{AnswersChecked, AnswersMode, Ended, FollowError, FollowOptions, Follower},
         genesis::Genesis,
         models,
         node::RpcOptions,
@@ -657,7 +657,13 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
 
     // A copy that hasn't agreed to the change checks every block before it and stops there,
     // without calling the next one wrong.
-    let plain = follow_options(addr, copies[0].clone());
+    let plain = FollowOptions {
+        lane: neuron_node::config::LaneConfig {
+            check_answers: neuron_node::lane::Share::All,
+            ..Default::default()
+        },
+        ..follow_options(addr, copies[0].clone())
+    };
     let mut follower = Follower::open(&plain).await.unwrap();
     let stopped = follow_to(&mut follower, chain.slot()).await.unwrap_err();
     assert!(
@@ -685,7 +691,18 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     let file = models::path(&accepting.data_dir, &model);
     assert_eq!(std::fs::read(&file).unwrap(), second);
     let report = follower.report(None).verify().unwrap();
-    assert_eq!((report.v, report.answers.unwrap().checked), (2, true));
+    assert_eq!(
+        (report.v, report.answers),
+        (
+            3,
+            Some(AnswersChecked::Counted {
+                mode: AnswersMode::All,
+                from: Some(8),
+                seen: 2,
+                run: 2
+            })
+        )
+    );
     drop(follower);
     // And as any data dir: it replays by itself.
     replay_data_dir(&accepting.data_dir, |_| {}).unwrap();

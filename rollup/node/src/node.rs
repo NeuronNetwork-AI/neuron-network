@@ -11,7 +11,7 @@ use {
             DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS,
         },
         genesis::Genesis,
-        lane::{Answers, Landed, Lane, Operators, Runner},
+        lane::{Answers, Landed, Lane, Operators, Picker, Runner, Share},
         models::{self, ModelNeeded, Upcoming},
         outside::Outside,
         snapshot,
@@ -331,15 +331,23 @@ impl Node {
             )?)),
             None => None,
         };
-        let answers_by = |r: &Arc<Runner>| {
-            if options.lane.trust_answers {
-                Answers::Trust
-            } else {
-                Answers::Run(r.clone())
-            }
+        let share = options.lane.share();
+        let picker = Picker::new(
+            Keypair::new().secret_bytes()[..32]
+                .try_into()
+                .expect("32 bytes"),
+        );
+        let answers_by = |r: &Arc<Runner>| match share {
+            Share::None => Answers::Trust,
+            Share::All => Answers::Run(r.clone()),
+            share => Answers::Pick {
+                runner: r.clone(),
+                picker: picker.clone(),
+                share,
+            },
         };
         let answers = runner.as_ref().map(answers_by);
-        if options.lane.trust_answers && runner.is_some() {
+        if share == Share::None && runner.is_some() {
             warn!("lane: recorded answers are applied without being run again (trust_answers): this node can't tell a wrong answer");
         }
 
@@ -642,6 +650,10 @@ impl Node {
 
     pub fn chain(&self) -> RwLockReadGuard<'_, Chain> {
         self.chain.read().unwrap()
+    }
+
+    pub fn set_lag(&self, slots: u64) {
+        self.chain.write().unwrap().set_lag(slots);
     }
 
     /// The mempool's invariants hold between statements, so a panic elsewhere while

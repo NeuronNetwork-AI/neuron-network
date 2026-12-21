@@ -5,7 +5,10 @@
 //! `settlement.solana_rpc_url`, `settlement.headers` values and every keypair path.
 
 use {
-    crate::util::{expand_env, expand_env_path, resolve_path},
+    crate::{
+        lane::Share,
+        util::{expand_env, expand_env_path, resolve_path},
+    },
     anyhow::{bail, Context, Result},
     serde::Deserialize,
     std::{
@@ -95,6 +98,11 @@ pub struct LaneConfig {
     /// node without the hardware: it then can't tell a wrong answer from a right one.
     #[serde(default)]
     pub trust_answers: bool,
+    /// Which recorded answers are run again: `auto` (every one while the node keeps up, else as
+    /// many as it can), `all`, a share such as `1/20`, or `none`. A secret the node makes at its
+    /// start picks the conversations, and `trust_answers` overrides it with `none`.
+    #[serde(default = "default_check_answers")]
+    pub check_answers: Share,
     /// For how many blocks an answer can still be proven (getAnswerProof), and so checked with
     /// `neuron-node check-answer`. The block headers it takes are held for as long, however soon
     /// `tx_history_slots` drops the transactions. Proofs don't outlast a restart, but for the
@@ -115,10 +123,24 @@ impl Default for LaneConfig {
             max_rows: default_lane_max_rows(),
             cache_mb: default_lane_cache_mb(),
             trust_answers: false,
+            check_answers: default_check_answers(),
             proof_slots: default_lane_proof_slots(),
             outside: None,
         }
     }
+}
+
+impl LaneConfig {
+    pub fn share(&self) -> Share {
+        match self.trust_answers {
+            true => Share::None,
+            false => self.check_answers,
+        }
+    }
+}
+
+fn default_check_answers() -> Share {
+    Share::Auto
 }
 
 /// Who may write answers for this node from another machine (`neuron-node write`,

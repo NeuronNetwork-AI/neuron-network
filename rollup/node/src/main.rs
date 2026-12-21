@@ -13,7 +13,7 @@ use {
         config::{Config, LaneConfig, StorageConfig},
         follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
-        lane::{Answers, Runner},
+        lane::{Answers, Runner, Share},
         models,
         node::{RpcOptions, SettlementInfo},
         server::{self, Listeners},
@@ -204,6 +204,10 @@ struct LaneArgs {
     /// can't run the models: it then can't tell a wrong answer from a right one.
     #[arg(long)]
     trust_answers: bool,
+    /// Which answers to run again: `auto` (every one while the node keeps up, otherwise as many
+    /// as it can), `all`, a share such as `1/20`, or `none` (as --trust-answers).
+    #[arg(long, value_name = "SETTING")]
+    check_answers: Option<Share>,
     /// Run the lane's engine on a graphics card (a neuron-node built with --features gpu).
     #[arg(long)]
     lane_gpu: bool,
@@ -216,6 +220,7 @@ struct LaneArgs {
 impl LaneArgs {
     fn apply(self, mut config: LaneConfig) -> LaneConfig {
         config.trust_answers |= self.trust_answers;
+        config.check_answers = self.check_answers.unwrap_or(config.check_answers);
         config.gpu |= self.lane_gpu;
         config.cards = self.lane_cards.or(config.cards);
         config

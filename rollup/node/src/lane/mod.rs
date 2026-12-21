@@ -14,6 +14,7 @@ pub use {
         error::RunError,
         event::LaneEvent,
         fingerprint::{fingerprint_start, fingerprint_step, TraceStep},
+        picking::{Fraction, Picker, Share, KEEPING_UP_SLOTS},
         queue::{Call, Heard, Job, QueueEntry, MAX_BATCH, MAX_HELD},
         request::{Request, RequestKey},
     },

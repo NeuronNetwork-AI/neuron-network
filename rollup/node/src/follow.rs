@@ -29,9 +29,10 @@
 
 use {
     crate::{
-        chain::Chain,
+        chain::{AnswersRun, Chain},
         config::{SettlementConfig, StorageConfig},
         genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
+        lane::Share,
         models::{self, ModelFile, ModelNeeded, NotReady},
         node::{Node, NodeOptions, RpcOptions},
         settlement::{RollupState, Settlement},
@@ -140,6 +141,32 @@ pub struct FollowerState {
     /// again after that counts from its tip then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers_from: Option<Slot>,
+    /// What this data dir did with the answers since `answers_from`: another setting counts anew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers_mode: Option<AnswersMode>,
+    /// The answers in the blocks since `answers_from`, and how many of them were run again.
+    #[serde(default)]
+    pub answers_seen: u64,
+    #[serde(default)]
+    pub answers_run: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AnswersMode {
+    All,
+    Picked,
+    None,
+}
+
+impl AnswersMode {
+    fn of(share: Share) -> AnswersMode {
+        match share {
+            Share::All => AnswersMode::All,
+            Share::None => AnswersMode::None,
+            Share::Auto | Share::Of(..) => AnswersMode::Picked,
+        }
+    }
 }
 
 /// The other node recorded one thing for a block and this one computed another.
@@ -319,8 +346,8 @@ pub struct Report {
     /// A block whose result differs from what the followed node recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disagrees: Option<Disagreement>,
-    /// On a chain with the model lane (and only there, in a report of version 2): whether this
-    /// node runs the answers again.
+    /// On a chain with the model lane (and only there, in a report of version 2 or 3): what this
+    /// node did with the answers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answers: Option<AnswersChecked>,
     pub software: String,
@@ -330,19 +357,31 @@ pub struct Report {
 
 /// What a report on a chain with the model lane says of the answers in its blocks.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub struct AnswersChecked {
-    /// Every answer in the blocks after `from`, up to the report's slot, was run again here
-    /// and came out as recorded. `false`: they were taken as recorded (`--trust-answers`).
-    pub checked: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<Slot>,
+#[serde(untagged)]
+pub enum AnswersChecked {
+    /// Version 3: how many answers the node saw after `from` and how many it ran again.
+    Counted {
+        mode: AnswersMode,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<Slot>,
+        seen: u64,
+        run: u64,
+    },
+    /// Version 2, which a node no longer signs: every answer after `from` was run again, or none.
+    Whether {
+        checked: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<Slot>,
+    },
 }
 
 impl AnswersChecked {
-    fn of(answers_from: Option<Slot>) -> AnswersChecked {
-        AnswersChecked {
-            checked: answers_from.is_some(),
-            from: answers_from,
+    fn of(state: &FollowerState) -> AnswersChecked {
+        AnswersChecked::Counted {
+            mode: state.answers_mode.unwrap_or(AnswersMode::None),
+            from: state.answers_from,
+            seen: state.answers_seen,
+            run: state.answers_run,
         }
     }
 }
@@ -952,6 +991,8 @@ pub struct Follower {
     pub applied: u64,
     /// The followed node's tip, as of its last answer.
     pub source_tip: Slot,
+    data_dir: PathBuf,
+    counted: AnswersRun,
 }
 
 impl Follower {
@@ -1054,11 +1095,17 @@ impl Follower {
             // A new copy: it has re-executed nothing before where it starts.
             let from = given.unwrap_or(0);
             let answers_from =
-                (genesis.lane.is_some() && !options.lane.trust_answers).then_some(from);
+                (genesis.lane.is_some() && options.lane.share() != Share::None).then_some(from);
             state = Some(FollowerState {
                 since: now_unix(),
                 from,
                 answers_from,
+                answers_mode: genesis
+                    .lane
+                    .is_some()
+                    .then(|| AnswersMode::of(options.lane.share())),
+                answers_seen: 0,
+                answers_run: 0,
             });
             write_state(&data_dir, state.as_ref().expect("just set"))?;
             if let Some(slot) = given {
@@ -1101,13 +1148,27 @@ impl Follower {
         }
         // Whether the answers are run again can change from one start to the next: what this
         // data dir can say of them is kept with it.
-        let answers_from = match (node.chain().expects_lane(), node.chain().checks_answers()) {
-            (false, _) => None,
-            (true, false) => None,
-            (true, true) => Some(state.answers_from.unwrap_or_else(|| node.chain().slot())),
+        let expects = node.chain().expects_lane();
+        let mode = expects.then(|| AnswersMode::of(options.lane.share()));
+        let before = match state.answers_mode {
+            Some(mode) => Some(mode),
+            None if state.answers_from.is_some() => Some(AnswersMode::All),
+            None => expects.then_some(AnswersMode::None),
         };
-        if answers_from != state.answers_from {
+        let answers_from = match (expects, node.chain().checks_answers()) {
+            (true, true) if mode == before => {
+                Some(state.answers_from.unwrap_or_else(|| node.chain().slot()))
+            }
+            (true, true) => Some(node.chain().slot()),
+            _ => None,
+        };
+        if mode != before {
+            state.answers_seen = 0;
+            state.answers_run = 0;
+        }
+        if answers_from != state.answers_from || mode != state.answers_mode {
             state.answers_from = answers_from;
+            state.answers_mode = mode;
             write_state(&data_dir, &state)?;
         }
 
@@ -1139,6 +1200,8 @@ impl Follower {
             stop: Arc::new(AtomicBool::new(false)),
             applied: 0,
             source_tip,
+            data_dir,
+            counted: AnswersRun::default(),
         })
     }
 
@@ -1190,6 +1253,8 @@ impl Follower {
         let mut blocks = 0;
         let mut got: Option<Pubkey> = None;
         loop {
+            let lag = self.source_tip.saturating_sub(self.node.chain().slot());
+            self.node.set_lag(lag);
             let (node, stop) = (self.node.clone(), self.stop.clone());
             let (rest, ran) = tokio::task::spawn_blocking(move || {
                 let mut done = 0;
@@ -1205,6 +1270,7 @@ impl Follower {
             };
             blocks += done;
             self.applied += done as u64;
+            self.count_answers()?;
             match ran {
                 Ok(_) if records.is_empty() => {
                     return Ok(Step::Applied {
@@ -1244,6 +1310,17 @@ impl Follower {
                 }
             }
         }
+    }
+
+    fn count_answers(&mut self) -> Result<(), FollowError> {
+        let now = self.node.chain().answers_run();
+        if now.seen == self.counted.seen {
+            return Ok(());
+        }
+        self.state.answers_seen += now.seen - self.counted.seen;
+        self.state.answers_run += now.answers - self.counted.answers;
+        self.counted = now;
+        write_state(&self.data_dir, &self.state).map_err(FollowError::Fatal)
     }
 
     /// Ask the followed node whether the chain has a rule change this copy doesn't have.
@@ -1287,9 +1364,9 @@ impl Follower {
             None => chain.tip(),
         };
         Report {
-            // Version 2 says what was done with the answers: one that collects only version 1
-            // turns it down, rather than read it as a report that checked them.
-            v: if chain.has_lane() { 2 } else { 1 },
+            // Version 3 says how many answers were seen and how many were run again: one that
+            // collects only version 1 or 2 turns it down, rather than read it as more than it says.
+            v: if chain.has_lane() { 3 } else { 1 },
             genesis: chain.genesis_hash().to_string(),
             key: self.key.pubkey().to_string(),
             slot: header.slot,
@@ -1309,9 +1386,7 @@ impl Follower {
                     .take(8)
                     .collect(),
             }),
-            answers: chain
-                .has_lane()
-                .then(|| AnswersChecked::of(self.state.answers_from)),
+            answers: chain.has_lane().then(|| AnswersChecked::of(&self.state)),
             software: sync::software(),
             at: now_unix(),
         }
@@ -1399,8 +1474,12 @@ impl Follower {
             self.state.from + 1,
             match (self.node.chain().expects_lane(), self.state.answers_from) {
                 (false, _) => String::new(),
+                (true, Some(from)) if self.state.answers_mode == Some(AnswersMode::Picked) => format!(
+                    ", and the answers from slot {} checked as far as it can (a secret share, every one while it keeps up)",
+                    from + 1
+                ),
                 (true, Some(from)) => format!(", and every answer from slot {} run again", from + 1),
-                (true, None) => ". Answers are taken as recorded, NOT run again (--trust-answers), and the reports say so".to_string(),
+                (true, None) => ". Answers are taken as recorded, NOT run again (--check-answers none), and the reports say so".to_string(),
             }
         );
         let started = Instant::now();
@@ -1709,28 +1788,38 @@ mod tests {
         };
         assert!(bare.verify().is_err());
 
-        // On a chain with the model lane: version 2, which says what was done with the answers.
-        // llm/operators.test.cjs checks this pair too.
+        // On a chain with the model lane: version 3, which says how many answers were seen and
+        // how many were run again. llm/operators.test.cjs checks this pair too.
         let lane = Report {
-            v: 2,
+            v: 3,
             solana: None,
-            answers: Some(AnswersChecked::of(Some(1_100))),
+            answers: Some(AnswersChecked::Counted {
+                mode: AnswersMode::Picked,
+                from: Some(1_100),
+                seen: 81_200,
+                run: 4_060,
+            }),
             ..report.clone()
         };
         let signed = lane.sign(&key);
         assert_eq!(
             signed.message,
-            "Neuron Network: an operator's report\n{\"v\":2,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"answers\":{\"checked\":true,\"from\":1100},\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
+            "Neuron Network: an operator's report\n{\"v\":3,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"answers\":{\"mode\":\"picked\",\"from\":1100,\"seen\":81200,\"run\":4060},\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
         );
-        assert_eq!(signed.signature, "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==");
+        assert_eq!(signed.signature, "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==");
         assert_eq!(signed.verify().unwrap(), lane);
         let trusted = Report {
-            answers: Some(AnswersChecked::of(None)),
+            answers: Some(AnswersChecked::Counted {
+                mode: AnswersMode::None,
+                from: None,
+                seen: 7,
+                run: 0,
+            }),
             ..lane
         };
         assert!(trusted
             .sign(&key)
             .message
-            .contains("\"answers\":{\"checked\":false},"));
+            .contains("\"answers\":{\"mode\":\"none\",\"seen\":7,\"run\":0},"));
     }
 }

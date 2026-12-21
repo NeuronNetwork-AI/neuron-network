@@ -11,7 +11,7 @@ use {
     neuron_node::{
         chain::replay_data_dir_checking,
         config::{GenesisConfig, GenesisLane, LaneConfig, StorageConfig},
-        lane::{Answers, LaneEvent, Runner},
+        lane::{Answers, LaneEvent, Picker, Runner, Share},
         replay_data_dir, Node, NodeOptions,
     },
     neuron_sequencer::lane::{
@@ -825,6 +825,67 @@ fn several_copies_answer_at_once_and_replay_the_same() {
     .unwrap();
     assert_eq!(two.chain.tip().blockhash, one.chain.tip().blockhash);
     assert_eq!(runner.ran(&model()).unwrap().iter().sum::<u64>(), 60);
+}
+
+fn pick(runner: &std::sync::Arc<Runner>, secret: u8, share: Share) -> Option<Answers> {
+    Some(Answers::Pick {
+        runner: runner.clone(),
+        picker: Picker::new([secret; 32]),
+        share,
+    })
+}
+
+/// A node that checks a share sees every answer, runs only the conversations its secret picks,
+/// and still matches every block.
+#[test]
+fn a_node_that_checks_a_share_runs_only_the_conversations_it_picks() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-picked", &blob, "processor", 60);
+    let data = dir.join("data");
+    let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
+    let runner = std::sync::Arc::new(Runner::new(&genesis, &data, Default::default()).unwrap());
+    let all = replay_data_dir(&data, |_| {}).unwrap();
+    let run = |share, secret| {
+        let replayed =
+            replay_data_dir_checking(&data, None, None, pick(&runner, secret, share), |_| {})
+                .unwrap();
+        assert_eq!(replayed.chain.tip().blockhash, all.chain.tip().blockhash);
+        let run = replayed.chain.answers_run();
+        (run.seen, run.answers)
+    };
+    assert_eq!(run(Share::All, 1), (60, 60));
+    assert_eq!(run(Share::None, 1), (60, 0));
+    let (seen, half) = run(Share::Of(1, 2), 1);
+    assert_eq!(seen, 60);
+    assert!((10..=50).contains(&half), "{half}");
+    assert_ne!(run(Share::Of(1, 2), 2).1, 0);
+    assert_eq!(run(Share::Of(1, 2), 1).1, half);
+}
+
+/// A wrong answer in a conversation the node picked stops it, naming the first word that differs.
+#[test]
+fn a_wrong_answer_in_a_picked_conversation_stops_the_node() {
+    let Some(blob) = blob() else { return };
+    let (dir, _) = ask_many("lane-picked-wrong", &blob, "processor", 60);
+    let data = dir.join("data");
+    let log = data.join("blocks.jsonl");
+    let original = std::fs::read_to_string(&log).unwrap();
+    let fp = original
+        .split("\"fingerprint\":\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap()
+        .to_string();
+    std::fs::write(&log, original.replacen(&fp, &hex::encode([7u8; 32]), 1)).unwrap();
+    let genesis = neuron_node::genesis::Genesis::load(&data).unwrap().unwrap();
+    let runner = std::sync::Arc::new(Runner::new(&genesis, &data, Default::default()).unwrap());
+    let err = replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::All), |_| {})
+        .err()
+        .expect("a wrong answer");
+    assert!(format!("{err:#}").contains("answer "), "{err:#}");
+    let skipped =
+        replay_data_dir_checking(&data, None, None, pick(&runner, 1, Share::None), |_| {});
+    assert!(format!("{:#}", skipped.err().expect("the hash")).contains("blockhash"));
 }
 
 /// Cards that aren't there stop the node when it starts, not when someone asks.
