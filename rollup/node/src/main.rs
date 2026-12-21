@@ -663,7 +663,7 @@ fn write(args: WriteArgs) -> Result<()> {
         .build()?;
     if args.list_models {
         for m in runtime.block_on(chain_models(&options))? {
-            println!("{}  {:.1} MB", m.model, m.bytes as f64 / 1e6);
+            println!("{}  {}", m.model, m.size());
         }
         return Ok(());
     }

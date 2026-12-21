@@ -86,7 +86,7 @@ pub struct WriteOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainModel {
     pub model: Pubkey,
-    pub bytes: u64,
+    pub bytes: Option<u64>,
     file: Option<ModelFile>,
 }
 
@@ -139,7 +139,7 @@ async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainMode
             }
             models.push(ChainModel {
                 model,
-                bytes: length,
+                bytes: Some(length),
                 file: Some(ModelFile {
                     model,
                     sha256,
@@ -151,7 +151,8 @@ async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainMode
                 .models
                 .iter()
                 .find(|g| g.address == m.model)
-                .map_or(0, |g| g.parts.iter().map(|p| *p as u64).sum());
+                .map(|g| g.parts.iter().map(|p| *p as u64).sum::<u64>())
+                .filter(|total| *total > 0);
             models.push(ChainModel {
                 model,
                 bytes,
@@ -194,8 +195,12 @@ async fn reach(source: &Source, options: &WriteOptions) -> Result<(Genesis, u64)
     Ok((genesis, budget))
 }
 
-fn megabytes(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1e6)
+impl ChainModel {
+    pub fn size(&self) -> String {
+        self.bytes.map_or("size unknown".to_string(), |b| {
+            format!("{:.1} MB", b as f64 / 1e6)
+        })
+    }
 }
 
 /// What a writer is asked to do.
@@ -377,7 +382,7 @@ impl Writer {
             info!(
                 "model {} ({}) is on the chain and this machine doesn't offer it: add it to --models and restart to host it",
                 m.model,
-                megabytes(m.bytes)
+                m.size()
             );
         }
         let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);

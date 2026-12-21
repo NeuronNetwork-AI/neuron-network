@@ -450,7 +450,7 @@ async fn a_machine_with_a_list_holds_those_models_and_says_which_it_leaves_out()
         seen.iter().map(|m| m.model).collect::<Vec<_>>(),
         vec![kept, left]
     );
-    assert!(seen.iter().all(|m| m.bytes > 100_000), "{seen:?}");
+    assert!(seen.iter().all(|m| m.bytes.unwrap() > 100_000), "{seen:?}");
 
     options.models = Some(vec![kept]);
     let writer = Writer::open(&options).await.unwrap();
@@ -468,6 +468,25 @@ async fn a_machine_with_a_list_holds_those_models_and_says_which_it_leaves_out()
     let both = Writer::open(&options).await.unwrap();
     assert_eq!(both.models(), &[kept, left][..]);
     assert!(both.left_out().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_genesis_model_whose_size_is_not_recorded_is_listed_as_size_unknown() {
+    let key = keypair(40);
+    let Some(net) = Net::open("list-unknown-size", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let options = net.write_options("writer", &key, "processor");
+    let sized = chain_models(&options).await.unwrap();
+    assert!(sized[0].size().ends_with(" MB") && sized[0].size() != "0.0 MB");
+
+    let path = Genesis::path(&options.data_dir);
+    let mut genesis: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    genesis["models"][0]["parts"] = json!([]);
+    std::fs::write(&path, serde_json::to_vec(&genesis).unwrap()).unwrap();
+
+    let unsized_ = chain_models(&options).await.unwrap();
+    assert_eq!(unsized_[0].size(), "size unknown");
 }
 
 #[tokio::test(flavor = "multi_thread")]
