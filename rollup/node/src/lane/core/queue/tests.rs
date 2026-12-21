@@ -47,6 +47,7 @@ fn hand_out(queue: &mut Queue, key: &Pubkey, now: Instant) -> usize {
         now,
         callers: 1,
         follow: Duration::ZERO,
+        pct: 100,
         time_for: &|_| JOB,
     };
     queue.hand_out(key, &call, &sharing).jobs.len()
@@ -257,6 +258,30 @@ fn a_machine_is_late_once_its_time_is_up_and_not_before() {
     assert_eq!(hand_out(&mut queue, &operator(2), start), 1);
 }
 
+#[test]
+fn a_machine_offered_less_is_given_that_part_of_what_a_full_share_is() {
+    let given = |pct| {
+        let mut queue = Queue::default();
+        (1..=8).for_each(|slot| {
+            ask(&mut queue, slot);
+        });
+        let call = Call {
+            models: &[Pubkey::default()],
+            room: 99,
+            holding: None,
+        };
+        let sharing = Sharing {
+            now: Instant::now(),
+            callers: 1,
+            follow: Duration::ZERO,
+            pct,
+            time_for: &|_| JOB,
+        };
+        queue.hand_out(&operator(1), &call, &sharing).jobs.len()
+    };
+    assert_eq!([given(100), given(50), given(25), given(1)], [8, 4, 2, 1]);
+}
+
 const FOLLOW: Duration = Duration::from_secs(2);
 
 fn other_model() -> Pubkey {
@@ -273,6 +298,7 @@ fn take(queue: &mut Queue, key: &Pubkey, models: &[Pubkey], now: Instant) -> usi
         now,
         callers: 1,
         follow: FOLLOW,
+        pct: 100,
         time_for: &|_| JOB,
     };
     queue.hand_out(key, &call, &sharing).jobs.len()

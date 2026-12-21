@@ -70,6 +70,9 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         job_ms: 30_000,
         word_ms: 500,
         follow_ms: 0,
+        late_cut_pct: 25,
+        late_floor_pct: 10,
+        late_recover: 2,
     }
 }
 
@@ -628,6 +631,7 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
             written: 0,
             late: 2,
             wrong: 0,
+            behind: 4,
         },
     )
     .await;
@@ -635,7 +639,9 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
     // Its answer is right and too late, and neither request comes to it again.
     let received = machine.answers(&answers[1..]).await.unwrap();
     assert_eq!(received.answers, ["not yours"]);
-    assert!(machine.take(take(2, &[])).await.unwrap().jobs.is_empty());
+    let given = machine.take(take(2, &[])).await.unwrap();
+    assert!(given.jobs.is_empty());
+    assert_eq!((given.standing.behind, given.share_pct), (4, 50));
 
     let (pace, ended) = start(net.writer("writer", &good, "processor").await);
     let recorded = net.answered(2).await;
@@ -671,6 +677,7 @@ async fn a_changed_word_is_caught_each_time_and_the_key_is_out_at_the_third() {
         written: 0,
         late: 0,
         wrong: n,
+        ..Standing::default()
     };
     let mut had = Vec::new();
 

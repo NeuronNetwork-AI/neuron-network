@@ -382,8 +382,8 @@ impl Writer {
         }
         if now.late > before.late {
             warn!(
-                "{} requests were still with this machine when their time was up, and went to another card",
-                now.late
+                "{} requests were still with this machine when their time was up, and went to another card, and it is offered less work until it has sent {} more answers in time",
+                now.late, now.behind
             );
         }
     }

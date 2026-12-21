@@ -145,6 +145,16 @@ pub struct OutsideConfig {
     pub word_ms: u64,
     #[serde(default = "default_outside_follow_ms")]
     pub follow_ms: u64,
+    /// How much of its share a machine loses for each request it ran out of time with that it
+    /// hasn't made up for yet, in percent of the full share.
+    #[serde(default = "default_outside_late_cut_pct")]
+    pub late_cut_pct: u64,
+    /// The least a machine is given, in percent of the full share, however often it was late.
+    #[serde(default = "default_outside_late_floor_pct")]
+    pub late_floor_pct: u64,
+    /// The answers in time that make up for one request it ran out of time with.
+    #[serde(default = "default_outside_late_recover")]
+    pub late_recover: u64,
 }
 
 impl OutsideConfig {
@@ -406,6 +416,15 @@ fn default_outside_word_ms() -> u64 {
 fn default_outside_follow_ms() -> u64 {
     2_000
 }
+fn default_outside_late_cut_pct() -> u64 {
+    25
+}
+fn default_outside_late_floor_pct() -> u64 {
+    10
+}
+fn default_outside_late_recover() -> u64 {
+    2
+}
 /// 3,000 slots: 20 minutes at a block every 400 ms.
 pub fn default_lane_expiry_slots() -> u64 {
     3_000
@@ -527,6 +546,15 @@ impl Config {
             outside.keys()?;
             if outside.chances == 0 {
                 bail!("lane.outside.chances must be > 0");
+            }
+            if outside.late_cut_pct > 100 {
+                bail!("lane.outside.late_cut_pct must be at most 100");
+            }
+            if !(1..=100).contains(&outside.late_floor_pct) {
+                bail!("lane.outside.late_floor_pct must be from 1 to 100");
+            }
+            if outside.late_recover == 0 {
+                bail!("lane.outside.late_recover must be > 0");
             }
         }
         if self.block_time_ms == 0 {
@@ -704,6 +732,26 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
             ),
             (3, true, 30_000, 500, 2_000)
         );
+        assert_eq!(
+            (
+                outside.late_cut_pct,
+                outside.late_floor_pct,
+                outside.late_recover
+            ),
+            (25, 10, 2)
+        );
+        for (bad, said) in [
+            ("late_cut_pct = 101", "late_cut_pct must be at most 100"),
+            ("late_floor_pct = 0", "late_floor_pct must be from 1 to 100"),
+            (
+                "late_floor_pct = 101",
+                "late_floor_pct must be from 1 to 100",
+            ),
+            ("late_recover = 0", "late_recover must be > 0"),
+        ] {
+            let err = load(&format!("keys = [\"{key}\"]\n{bad}")).unwrap_err();
+            assert!(err.contains(said), "{err}");
+        }
         let err = load("keys = [\"someone\"]").unwrap_err();
         assert!(err.contains("\"someone\" isn't a key"), "{err}");
         let err = load(&format!("keys = [\"{key}\"]\nchances = 0")).unwrap_err();

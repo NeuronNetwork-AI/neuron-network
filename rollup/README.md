@@ -392,6 +392,9 @@ write_here = true    # false: this node's cards only read operators' answers aga
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
 follow_ms = 2000     # how long a conversation's next question waits for whoever wrote its last answer
+late_cut_pct = 25    # the share a machine loses for each request it ran out of time with, until made up for
+late_floor_pct = 10  # the least share it is ever given
+late_recover = 2     # answers in time that make up for one such request
 ```
 
 ```bash
@@ -418,12 +421,14 @@ neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards al
 
 - **A wrong answer** is never recorded. It counts against the key and the request goes back in the queue for another card. Readers who were sent its words get the right ones as they are written: `laneSubscribe` sends a word again for a place it had sent one for, and what came after that place no longer stands.
 - **At `chances` wrong answers** the key gets no more work. The requests it still holds go to another card, and its machine stops and says why.
-- **A machine that still has a request when its time is up** loses it to another card. Its answer isn't taken if it comes later. That is counted as late and has no other consequence yet.
+- **A machine that still has a request when its time is up** loses it to another card. Its answer isn't taken if it comes later. That is counted as late, and the machine is offered less (below). It is never one of its `chances`.
 - **A machine that never got a request** the node gave it (a call lost on the way) gets it again with its next call, or the request goes back in the queue if the machine has no room.
 - **A request goes to one key once.** With `write_here = false`, a request that every listed key has lost waits until it expires and is refunded.
 - **A node that stops** ends the calls machines hold open for work, so they don't keep it from closing. A machine whose node is away asks again every 5 seconds. A node that starts again has every waiting request back in its queue, and takes no answer to a request it gave out before it stopped.
 
 **What each key did** is in `data_dir/lane-operators.json`: answers that were the model's (`written`), requests lost to the time limit (`late`) and `wrong` answers. It is kept across restarts, so a key that is out stays out. To let one back in, stop the node, take the key's entry out of that file and start the node again. Each reply to a machine carries its own counts, and the machine's log says so when they change.
+
+**A machine that ran out of time is offered less.** Each such request is a late request the machine hasn't made up for: it takes `late_cut_pct` percent off the machine's share of the queued requests (the even share every caller gets), down to `late_floor_pct` percent, and never to none, so there is always a way back. Each answer the node takes in time counts toward making up for the oldest one, and `late_recover` of them make up for it, so the share comes back as the machine finishes work and one bad spell is not permanent. A machine that leaves properly, handing its requests back, isn't late and loses nothing. The count of answers still owed is `behind` in `lane-operators.json` and in the `standing` of each reply, and each reply says the share in `sharePct`.
 
 **The routes** are `POST /sync/work/take`, `/sync/work/words` and `/sync/work/answers` on the RPC address, behind the same token as the RPC. They sit under `/sync` with the rest of what another machine asks a node for, and the story's driver passes them on to its node ([deploy/terminal/README.md](../deploy/terminal/README.md#answers-written-on-other-machines)). The body is the text the key signed, a heading that names the route and then a line of JSON, with the key in `X-Neuron-Key` and the signature in `X-Neuron-Signature`. The node checks that it lists the key, then the size, then the signature, and only then reads the JSON, which has to name this chain and a time within five minutes of the node's clock. What goes over them is in [`node/src/outside.rs`](node/src/outside.rs). `getLaneQueue` shows a request as `out` while a machine has it and as `reading` until one of the node's cards has read its answer.
 

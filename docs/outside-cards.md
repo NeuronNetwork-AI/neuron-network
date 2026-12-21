@@ -135,6 +135,9 @@ write_here = true    # false: the node's own cards only read operators' answers 
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
 follow_ms = 2000     # how long a conversation's next question waits for whoever wrote its last answer
+late_cut_pct = 25    # the share a machine loses for each request it ran out of time with, until made up for
+late_floor_pct = 10  # the least share it is ever given
+late_recover = 2     # answers in time that make up for one such request
 ```
 
 Proposed for the later steps:
@@ -165,7 +168,7 @@ Each needs its own go.
    **Built on 2026-12-18.** How to run it is in [rollup/README.md](../rollup/README.md#answers-written-on-other-machines).
 
    - **What was checked,** with the small test model (stories260K) on one laptop: two machines wrote all 40 answers of a chain whose node only read them again, one on the processor and one on the laptop's card, and a replay of that chain ran every answer again and agreed. A machine that stopped three words into a request, and was late with another, lost both to another machine. An answer with one changed word was caught each of the three times, none reached a block, and the key got no more work after the third, also after the node restarted. The node and two separate `neuron-node write` processes were also run by hand, one on the processor and one on the laptop's card, with each key listed after its machine's first start: each wrote 6 of 12 answers, and a replay of that chain agreed.
-   - **What it leaves out** of the design above: test questions for a new key, a conversation's next question going to the machine that kept its working memory, and offering less to a key that was late (lateness is only counted). There is no public log or Operators page for it, and no packaged download.
+   - **What it leaves out** of the design above: test questions for a new key, and a conversation's next question going to the machine that kept its working memory. There is no public log or Operators page for it, and no packaged download.
    - **Through the story's driver,** built the same day: the driver starts its node with the keys in `LANE_OPERATORS` and passes a machine's calls on. With the story's model on one laptop, a driver whose node wrote nothing itself and one `neuron-node write` process on the processor: the process wrote all 87 of the story's answers through the driver, the story waited while it was stopped and went on when it came back, and a replay of that chain agreed. It isn't on the live server.
    - **After a wrong answer** nothing more is needed in this step, because every answer from every key is read again anyway. The hundred-in-a-row watch matters from step 4.
    - **Not measured:** a real model, a real card other than the laptop's, two machines on a network, and how long a request should be given (`job_ms` and `word_ms` are guesses).

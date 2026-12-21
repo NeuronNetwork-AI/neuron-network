@@ -4,6 +4,7 @@ pub trait Operators: Send + Sync {
     fn writes_here(&self) -> bool;
     fn is_out(&self, key: &Pubkey) -> bool;
     fn follow(&self) -> Duration;
+    fn share_pct(&self, key: &Pubkey) -> u64;
     fn time_for(&self, question: &Conversation) -> Duration;
     fn count_right(&self, key: &Pubkey);
     fn count_late(&self, key: &Pubkey);

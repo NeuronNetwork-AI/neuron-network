@@ -143,6 +143,9 @@ impl Desk {
             job_ms: JOB_MS,
             word_ms: 0,
             follow_ms: 0,
+            late_cut_pct: 25,
+            late_floor_pct: 10,
+            late_recover: 2,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
         let lane = lane_with(&dir, outside.clone());
@@ -241,6 +244,9 @@ impl Operators for StandIn {
     }
     fn follow(&self) -> Duration {
         Duration::ZERO
+    }
+    fn share_pct(&self, _: &Pubkey) -> u64 {
+        100
     }
     fn time_for(&self, _: &Conversation) -> Duration {
         self.time
@@ -747,4 +753,79 @@ fn subscribers_get_each_word_once_and_a_changed_word_replaces_what_followed() {
     assert!(desk.hear(&key, 3, &[9; 20]));
     let last = desk.words().last().copied();
     assert_eq!(last, Some((fixtures::CAPACITY - 2 - 1, 9)));
+}
+
+fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64) -> Outside {
+    let config = OutsideConfig {
+        keys: vec![],
+        chances: CHANCES,
+        write_here: false,
+        job_ms: JOB_MS,
+        word_ms: 0,
+        follow_ms: 0,
+        late_cut_pct,
+        late_floor_pct,
+        late_recover,
+    };
+    Outside::open(&config, &new_dir(), "").unwrap()
+}
+
+fn shares_after(outside: &Outside, key: &Pubkey, steps: &str) -> Vec<u64> {
+    steps
+        .chars()
+        .map(|step| {
+            match step {
+                'L' => outside.count_late(key),
+                _ => outside.count_right(key),
+            }
+            outside.share_pct(key)
+        })
+        .collect()
+}
+
+#[test]
+fn a_machine_that_was_never_late_is_given_a_full_share() {
+    let outside = outside_for_shares(25, 10, 2);
+    assert_eq!(outside.share_pct(&operator(1)), 100);
+    assert_eq!(shares_after(&outside, &operator(1), "RRR"), [100, 100, 100]);
+}
+
+#[test]
+fn a_machine_that_keeps_running_out_of_time_is_given_less_each_time_down_to_the_floor() {
+    let outside = outside_for_shares(25, 10, 2);
+    assert_eq!(
+        shares_after(&outside, &operator(1), "LLLLL"),
+        [75, 50, 25, 10, 10]
+    );
+    assert_eq!(outside.share_pct(&operator(2)), 100);
+}
+
+#[test]
+fn a_machine_gets_its_share_back_as_it_finishes_work_in_time() {
+    let outside = outside_for_shares(25, 10, 2);
+    assert_eq!(
+        shares_after(&outside, &operator(1), "LLRRRRRRL"),
+        [75, 50, 50, 75, 75, 100, 100, 100, 75]
+    );
+}
+
+#[test]
+fn running_out_of_time_is_not_one_of_the_chances() {
+    let outside = outside_for_shares(25, 10, 2);
+    shares_after(&outside, &operator(1), "LLLLLLLL");
+    assert!(!outside.is_out(&operator(1)));
+    let standing = outside.standing(&operator(1));
+    assert_eq!((standing.late, standing.wrong), (8, 0));
+}
+
+#[test]
+fn a_machine_that_hands_its_work_back_keeps_its_full_share() {
+    let desk = Desk::new();
+    let key = operator(1);
+    desk.ask(1, 1);
+    assert_eq!(desk.take(&key, 1, None).len(), 1);
+    assert_eq!(desk.take(&key, 0, Some(&[])).len(), 0);
+    assert_eq!(desk.statuses(), ["queued"]);
+    assert_eq!(desk.outside.standing(&key), Standing::default());
+    assert_eq!(desk.outside.share_pct(&key), 100);
 }

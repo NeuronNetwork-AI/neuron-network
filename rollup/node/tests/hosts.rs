@@ -23,6 +23,9 @@ fn book(name: &str) -> Outside {
         job_ms: 30_000,
         word_ms: 500,
         follow_ms: 0,
+        late_cut_pct: 25,
+        late_floor_pct: 10,
+        late_recover: 2,
     };
     Outside::open(&config, &dir, "").unwrap()
 }

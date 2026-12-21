@@ -175,6 +175,8 @@ pub struct Given {
     pub standing: Standing,
     /// Wrong answers before a key gets no more work.
     pub chances: u64,
+    /// How much of the full share of requests this key is given now, in percent.
+    pub share_pct: u64,
 }
 
 /// A request for a machine to write: the conversation's account as it waits, and nothing else.
@@ -253,6 +255,9 @@ pub struct Standing {
     pub late: u64,
     /// Answers it sent that weren't the model's.
     pub wrong: u64,
+    /// Answers in time it still has to send to make up for the requests it was late with.
+    #[serde(default)]
+    pub behind: u64,
 }
 
 /// An address spelled the one way it is written.
@@ -278,6 +283,9 @@ pub struct Outside {
     job: Duration,
     word: Duration,
     follow: Duration,
+    late_cut_pct: u64,
+    late_floor_pct: u64,
+    late_recover: u64,
     path: PathBuf,
     book: Mutex<Book>,
     /// What each key last said it holds, and when it said it. Kept in memory only.
@@ -314,6 +322,9 @@ impl Outside {
             job: Duration::from_millis(config.job_ms),
             word: Duration::from_millis(config.word_ms),
             follow: Duration::from_millis(config.follow_ms),
+            late_cut_pct: config.late_cut_pct,
+            late_floor_pct: config.late_floor_pct,
+            late_recover: config.late_recover,
             path,
             book: Mutex::new(Book {
                 standing,
@@ -376,12 +387,28 @@ impl Operators for Outside {
         self.follow
     }
 
+    /// The part of the full share this key is given: each late request it hasn't made up for
+    /// takes `late_cut_pct` off, to `late_floor_pct` at the least.
+    fn share_pct(&self, key: &Pubkey) -> u64 {
+        let owed = self.standing(key).behind.div_ceil(self.late_recover);
+        let cut = self.late_cut_pct.saturating_mul(owed);
+        100u64.saturating_sub(cut).max(self.late_floor_pct)
+    }
+
     fn count_right(&self, key: &Pubkey) {
-        self.count(key, |s| s.written += 1);
+        let recovered = |s: &mut Standing| {
+            s.written += 1;
+            s.behind = s.behind.saturating_sub(1);
+        };
+        self.count(key, recovered);
     }
 
     fn count_late(&self, key: &Pubkey) {
-        self.count(key, |s| s.late += 1);
+        let recover = self.late_recover;
+        self.count(key, |s| {
+            s.late += 1;
+            s.behind += recover;
+        });
     }
 
     fn count_wrong(&self, key: &Pubkey) {
@@ -596,6 +623,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
                 jobs: jobs.iter().map(JobRecord::new).collect(),
                 standing: outside.standing(&key),
                 chances: outside.chances(),
+                share_pct: outside.share_pct(&key),
             })
             .into_response();
         }

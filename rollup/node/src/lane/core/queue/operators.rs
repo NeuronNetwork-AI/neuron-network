@@ -36,6 +36,7 @@ pub struct Sharing<'t> {
     pub now: Instant,
     pub callers: usize,
     pub follow: Duration,
+    pub pct: u64,
     pub time_for: &'t dyn Fn(&Conversation) -> Duration,
 }
 
@@ -94,7 +95,8 @@ impl Queue {
         self.writers.called(key, call.models);
         let held = self.sort_held(key, call, sharing.now);
         let open = self.open_to(key, call, sharing);
-        let most = share(open.len(), sharing.callers)
+        let most = (share(open.len(), sharing.callers) as u64 * sharing.pct).div_ceil(100) as usize;
+        let most = most
             .min(call.room - held.lost.len())
             .min(MAX_HELD.saturating_sub(held.count));
         let mut jobs = held.lost;
