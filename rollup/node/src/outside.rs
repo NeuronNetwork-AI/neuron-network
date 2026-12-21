@@ -100,6 +100,10 @@ pub const INVITE: &str = "Neuron Network: a change to the machines invited to wr
 pub const JOIN: &str = "Neuron Network: a machine asks to be invited to write";
 pub const REQUESTS: &str = "Neuron Network: the invite key asks who has asked to join";
 pub const LINK: &str = "Neuron Network: a machine says it belongs to a wallet";
+pub const UNBLOCK: &str = "Neuron Network: the invite key lets a blocked wallet lend again";
+pub const TRIAL_ANSWERS: u64 = 100;
+pub const TRIAL_SHARE_PCT: u64 = 25;
+pub const BLOCK_AFTER: usize = 3;
 pub const GATE: &str = "Neuron Network: the gate says which wallets may lend";
 pub const LINKS_FILE: &str = "lane-links.json";
 pub const GATE_FRESH_SECS: i64 = 300;
@@ -410,6 +414,21 @@ pub struct Gate {
 #[serde(deny_unknown_fields)]
 pub struct Gated {
     pub passing: usize,
+}
+
+/// `/sync/work/unblock`: wallets blocked for losing machines that may lend again. Signed by the
+/// invite key.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Unblock {
+    pub wallets: Vec<String>,
+}
+
+/// What `/sync/work/unblock` answers: how many machines got their chances back.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Unblocked {
+    pub machines: usize,
 }
 
 /// What a request to join came to.
@@ -769,6 +788,14 @@ impl Outside {
 
     pub fn wallet_of(&self, machine: &Pubkey) -> Option<Pubkey> {
         lock(&self.links).get(machine).map(|row| row.wallet)
+    }
+
+    pub fn is_blocked(&self, _wallet: &Pubkey) -> bool {
+        false
+    }
+
+    pub fn unblock(&self, _at: i64, _wallets: &[Pubkey]) -> Result<usize, NotInvited> {
+        Ok(0)
     }
 
     pub fn is_gate_key(&self, key: &Pubkey) -> bool {
@@ -1199,6 +1226,7 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/requests", post(requests))
         .route("/sync/work/link", post(link))
         .route("/sync/work/gate", post(gate))
+        .route("/sync/work/unblock", post(unblock))
 }
 
 /// Who a signed call has to come from.
@@ -1723,4 +1751,18 @@ async fn gate(State(node): State<Arc<Node>>, request: Request) -> Response {
         }
     }
     Json(Gated { passing: count }).into_response()
+}
+
+async fn unblock(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, _, call, at) =
+        match signed::<Unblock>(&node, request, UNBLOCK, MAX_TAKE_BYTES, Who::InviteKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let wallets: Option<Vec<Pubkey>> = call.wallets.iter().map(|w| address(w)).collect();
+    let Some(wallets) = wallets else {
+        return not_a_request();
+    };
+    let machines = outside.unblock(at, &wallets).unwrap_or(0);
+    Json(Unblocked { machines }).into_response()
 }

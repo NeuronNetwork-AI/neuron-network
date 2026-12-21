@@ -139,4 +139,8 @@ class Lending {
   }
 }
 
-module.exports = { Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };
+async function lendingRoute() {
+  return null;
+}
+
+module.exports = { lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };
