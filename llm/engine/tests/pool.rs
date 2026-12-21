@@ -180,6 +180,74 @@ fn a_pool_reads_answers_again_beside_its_writing() {
     );
 }
 
+/// A check can be kept off the engine that wrote the answer.
+#[test]
+fn a_check_is_read_on_an_engine_other_than_the_one_named() {
+    let Some(blob) = stories260k() else {
+        return eprintln!("no weights; skipped");
+    };
+    let model = Model::parse(&blob).unwrap();
+    let (texts, want, _) = texts_to_read(&model, 4);
+    let pool = Pool::new(
+        (0..2)
+            .map(|_| Engine::new(&model, Options::default()).unwrap())
+            .collect(),
+        8,
+    );
+    for avoid in [0, 1] {
+        let (card, got) = pool
+            .reread_avoiding(Some(avoid), &texts, |_, _| {})
+            .unwrap();
+        assert_eq!((card, &got), (1 - avoid, &want));
+    }
+    let (card, got) = pool.reread_avoiding(None, &texts, |_, _| {}).unwrap();
+    assert_eq!((card, &got), (0, &want));
+
+    pool.retire(1, "lost in a test");
+    let err = pool
+        .reread_avoiding(Some(0), &texts, |_, _| {})
+        .unwrap_err();
+    assert!(
+        matches!(&err, EngineError::Gpu(e) if e.starts_with("no other card works")),
+        "{err:?}"
+    );
+    let (card, _) = pool.reread_avoiding(Some(1), &texts, |_, _| {}).unwrap();
+    assert_eq!(card, 0);
+
+    pool.retire(0, "lost in a test");
+    let err = pool
+        .reread_avoiding(Some(0), &texts, |_, _| {})
+        .unwrap_err();
+    assert!(
+        matches!(&err, EngineError::Gpu(e) if e.starts_with("every card has failed")),
+        "{err:?}"
+    );
+}
+
+/// A write on one engine says which engine ran it.
+#[test]
+fn a_write_on_one_engine_says_which_engine_ran_it() {
+    let Some(blob) = stories260k() else {
+        return eprintln!("no weights; skipped");
+    };
+    let model = Model::parse(&blob).unwrap();
+    let pool = Pool::new(
+        (0..2)
+            .map(|_| Engine::new(&model, Options::default()).unwrap())
+            .collect(),
+        8,
+    );
+    pool.retire(0, "lost in a test");
+    let mut sessions: Vec<Vec<u8>> = many(&model, 2)
+        .iter()
+        .map(|spec| new_session(&model, spec))
+        .collect();
+    let mut each: Vec<&mut [u8]> = sessions.iter_mut().map(|s| s.as_mut_slice()).collect();
+    let (card, _) = pool.write_on_one(&mut each, |_| {}).unwrap();
+    assert_eq!(card, 1);
+    assert_eq!(pool.ran(), [0, 2]);
+}
+
 /// A session that isn't one is named by its place in the caller's list, whichever engine met it.
 #[test]
 fn a_bad_session_is_named_by_its_place() {
