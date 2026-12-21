@@ -31,10 +31,10 @@ use {
             Taken,
         },
         outside::{
-            link_message, CheckedRecord, Gate, Invite, Join, Link, Named, Outside, Requests,
-            Signed, Standing, Take, Unblock, ANSWERS, GATE, GATE_FRESH_SECS, INVITE, INVITED_FILE,
-            JOIN, KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE,
-            TRIAL_ANSWERS, UNBLOCK,
+            link_message, CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside,
+            Requests, Signed, Standing, Take, Unblock, ANSWERS, GATE, GATE_FRESH_SECS, INVITE,
+            INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
+            STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
         write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
@@ -2896,4 +2896,178 @@ async fn the_team_can_let_a_blocked_wallet_lend_again_and_nobody_else_can() {
     assert!(!node.is_out(&one.pubkey()));
     assert!(node.lists(&four.pubkey()));
     assert_eq!(link_to(&net, &fifth, &wallet, 5).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_the_team_listed_before_it_linked_is_not_let_in_again_after_the_team_removes_it()
+{
+    let (admin, gate_key) = (keypair(170), keypair(171));
+    let (machine, wallet) = (keypair(172), keypair(173));
+    let Some(net) = Net::open(
+        "outside-listed-then-linked",
+        Some(lending(&admin, &gate_key)),
+    )
+    .await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    assert_eq!(invite(&net, &admin, &[&machine], &[]).await.0, 200);
+    assert_eq!(link_to(&net, &machine, &wallet, 5).await.0, 200);
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    assert!(node.lists(&machine.pubkey()));
+
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(invite(&net, &admin, &[], &[&machine]).await.0, 200);
+    assert!(!node.lists(&machine.pubkey()));
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 2).await.0, 200);
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert!(!node.lists(&machine.pubkey()));
+    assert!(node.invited().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_out_or_on_a_blocked_wallet_cannot_link_to_a_fresh_wallet() {
+    let (admin, gate_key) = (keypair(174), keypair(175));
+    let (one, two, three, four) = (keypair(176), keypair(177), keypair(178), keypair(179));
+    let (wallet, fresh) = (keypair(180), keypair(181));
+    let Some(net) = Net::open("outside-relink-escape", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend_all(&net, &[&one, &two, &three, &four], &wallet, &gate_key).await;
+    for machine in [&one, &two, &three] {
+        take_out(&net, machine);
+    }
+    assert!(node.is_blocked(&wallet.pubkey()));
+
+    assert_eq!(
+        why(link_to(&net, &one, &fresh, 3).await),
+        (403, "out".into())
+    );
+    assert_eq!(
+        why(link_to(&net, &four, &fresh, 3).await),
+        (403, "blocked".into())
+    );
+    assert_eq!(node.wallet_of(&one.pubkey()), Some(wallet.pubkey()));
+    assert_eq!(node.wallet_of(&four.pubkey()), Some(wallet.pubkey()));
+    assert!(node.is_blocked(&wallet.pubkey()));
+    assert!(!node.is_blocked(&fresh.pubkey()));
+}
+
+#[test]
+fn the_words_a_wallet_signs_are_the_ones_the_operators_page_makes() {
+    let said = link_message(
+        "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "11111111111111111111111111111112",
+        "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+        1_800_000_000,
+    );
+    assert_eq!(
+        said,
+        "Neuron Network: link a machine to my wallet\n\nWallet: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\nMachine: 11111111111111111111111111111112\nChain: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d\nTime: 1800000000\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
+    );
+}
+
+fn run_link(url: &str, key_file: &std::path::Path, said: &Link) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_neuron-node"))
+        .args(["link", "--to", url, "--key"])
+        .arg(key_file)
+        .args(["--wallet", &said.wallet, "--at", &said.at.to_string()])
+        .args(["--signature", &said.signature])
+        .env_remove("NEURON_FOLLOW_TOKEN")
+        .output()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shipped_link_command_signs_with_the_machine_key_and_the_node_takes_it() {
+    let (admin, gate_key) = (keypair(182), keypair(183));
+    let (machine, thief, wallet) = (keypair(184), keypair(185), keypair(186));
+    let Some(net) = Net::open("outside-link-command", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    let files = |name: &str, key: &Keypair| {
+        let file = net.dir.join(name);
+        solana_keypair::write_keypair_file(key, &file).unwrap();
+        file
+    };
+    let (machine_file, thief_file) = (files("m.json", &machine), files("t.json", &thief));
+    let said = wallet_says(&wallet, &machine.pubkey(), &net.genesis, 5);
+
+    let url = net.url.clone();
+    let (s, f) = (said.clone(), thief_file);
+    let wrong = tokio::task::spawn_blocking(move || run_link(&url, &f, &s))
+        .await
+        .unwrap();
+    assert!(!wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("hasn't signed"));
+    assert_eq!(node.wallet_of(&thief.pubkey()), None);
+    assert_eq!(node.wallet_of(&machine.pubkey()), None);
+
+    let url = net.url.clone();
+    let right = tokio::task::spawn_blocking(move || run_link(&url, &machine_file, &said))
+        .await
+        .unwrap();
+    assert!(
+        right.status.success(),
+        "{}",
+        String::from_utf8_lossy(&right.stderr)
+    );
+    assert!(String::from_utf8_lossy(&right.stdout)
+        .contains(&format!("linked to {}: linked", wallet.pubkey())));
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(wallet.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_on_a_blocked_wallet_waits_and_writes_soon_after_the_team_lets_it_lend_again() {
+    let (admin, gate_key) = (keypair(187), keypair(188));
+    let (one, two, three, machine) = (keypair(189), keypair(190), keypair(191), keypair(192));
+    let wallet = keypair(193);
+    let Some(mut net) = Net::open("outside-blocked-writer", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    lend_all(&net, &[&one, &two, &three, &machine], &wallet, &gate_key).await;
+    for m in [&one, &two, &three] {
+        take_out(&net, m);
+    }
+    assert!(net.node.outside().unwrap().is_blocked(&wallet.pubkey()));
+    let writer = net
+        .writer("writer", &machine, "processor")
+        .await
+        .asking_again_every(Duration::from_millis(50));
+    net.ask(0..1);
+    let (_pace, task) = start(writer);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+
+    assert_eq!(unblock_says(&net, &admin, &[&wallet], 5).await.0, 200);
+    tokio::time::timeout(Duration::from_secs(3), net.answered(1))
+        .await
+        .expect("it writes within seconds of the unblock");
+    task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_word_of_the_gate_survives_a_restart_so_a_recent_one_cannot_be_sent_again() {
+    let dir = temp_dir("outside-gate-restart");
+    let config = outside(&[]);
+    let now = neuron_node::util::now_unix();
+    let first = Outside::open(&config, &dir, "genesis").unwrap();
+    assert!(first.gate(now + 5, Default::default(), now).is_ok());
+    drop(first);
+    let again = Outside::open(&config, &dir, "genesis").unwrap();
+    assert!(matches!(
+        again.gate(now + 5, Default::default(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(matches!(
+        again.gate(now + 3, Default::default(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(again.gate(now + 6, Default::default(), now).is_ok());
 }
