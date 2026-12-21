@@ -30,7 +30,7 @@ pub fn note(has_second_card: bool, numbers: &LookNumbers) -> Option<&'static str
 pub fn note_level_one(has_second_card: bool, wait: std::time::Duration) -> Option<String> {
     (!has_second_card).then(|| {
         format!(
-            "one card works, so a level 1 answer can't get a second card of this node: it waits up to {:.1?} for another operator's machine to read it again, then is read again on this one card",
+            "one card works, so a level 1 answer can't get a second card of this node: it waits up to {:.1?} for another operator's machine to read it again, then is read again on this one card as a last resort, which is not a second check",
             wait
         )
     })
@@ -88,6 +88,10 @@ impl SecondLook {
         if let Err(at) = self.numbers.out.binary_search(&card) {
             self.numbers.out.insert(at, card);
         }
+    }
+
+    pub fn is_out(&self, card: usize) -> bool {
+        self.numbers.out.binary_search(&card).is_ok()
     }
 
     pub fn numbers(&self) -> LookNumbers {

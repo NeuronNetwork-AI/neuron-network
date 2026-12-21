@@ -697,20 +697,24 @@ fn ask_many_looked(
     lane: LaneConfig,
     n: u64,
 ) -> (PathBuf, Vec<u64>, neuron_node::lane::LookStatus) {
-    ask_many_on(name, blob, lane, None, n)
+    let (dir, chain, _) = ask_many_on(name, blob, lane, None, n);
+    let ran = chain.node.lane_runner().unwrap().ran(&model()).unwrap();
+    let look = chain.node.lane().unwrap().look_status();
+    (dir, ran, look)
 }
 
-/// [`ask_many_looked`] where `faulty` is a card and how many answers it writes wrong.
-fn ask_many_on(
-    name: &str,
-    blob: &[u8],
-    lane: LaneConfig,
-    faulty: Option<(usize, u32)>,
-    n: u64,
-) -> (PathBuf, Vec<u64>, neuron_node::lane::LookStatus) {
-    let dir = temp_dir(name);
-    let config = lane_config(
-        &dir,
+const WARM: Sampling = Sampling {
+    temp_q16: 60_000,
+    min_p_q16: 2_000,
+    repeat_q16: 0,
+    repeat_window: 0,
+};
+
+/// A node on a new chain whose lane has `lane`'s settings and keeps `models` beside the genesis
+/// model, each a copy of it.
+fn chain_on(dir: &PathBuf, blob: &[u8], lane: LaneConfig, models: &[Pubkey]) -> Chain {
+    let mut config = lane_config(
+        dir,
         blob,
         GenesisLane {
             expiry_slots: 100_000,
@@ -718,35 +722,33 @@ fn ask_many_on(
             authority: None,
         },
     );
+    for address in models {
+        let mut copy = config.models[0].clone();
+        copy.address = address.to_string();
+        config.models.push(copy);
+    }
     let options = NodeOptions {
         lane,
-        ..lane_options(&dir)
+        ..lane_options(dir)
     };
     let node = Node::open(options, Some(&config), Some(faucet())).unwrap();
-    if let Some((card, answers)) = faulty {
-        node.lane_runner()
-            .unwrap()
-            .fake_wrong_writes_on(card, answers);
-    }
     let mut chain = Chain {
         node,
         t: GENESIS + 1,
     };
     chain.block();
+    chain
+}
+
+/// Questions `ids` in one block, each in a conversation of its own.
+fn ask_each(chain: &mut Chain, ids: std::ops::Range<u64>) -> Vec<Pubkey> {
     let alice = alice();
-    let mut events = chain.node.lane().unwrap().subscribe();
-    let warm = Sampling {
-        temp_q16: 60_000,
-        min_p_q16: 2_000,
-        repeat_q16: 0,
-        repeat_window: 0,
-    };
     let bh = chain.node.chain().rollup.latest_blockhash();
     let mut keys = vec![];
-    for i in 0..n {
+    for i in ids {
         let (conv, _) = conversation_address(&alice.pubkey(), i);
         let ixs = [
-            instruction::open(&alice.pubkey(), &model(), i, CAPACITY, warm, 1_000 + i),
+            instruction::open(&alice.pubkey(), &model(), i, CAPACITY, WARM, 1_000 + i),
             instruction::add(&alice.pubkey(), &conv, &[1, 300 + i as u32]),
             instruction::ask(
                 &alice.pubkey(),
@@ -769,15 +771,47 @@ fn ask_many_on(
     }
     let block = chain.block();
     assert!(
-        block.transactions.len() == n as usize
+        block.transactions.len() == keys.len()
             && block.transactions.iter().all(|t| t.status.is_ok())
     );
+    keys
+}
+
+/// Makes blocks until `n` answers are recorded, and gives them by conversation.
+fn until_n_answered(
+    chain: &mut Chain,
+    n: usize,
+) -> std::collections::HashMap<Pubkey, lane::Answer> {
     let mut answers = std::collections::HashMap::new();
-    while answers.len() < n as usize {
+    while answers.len() < n {
         for a in chain.until_answered().lane.answers {
             answers.insert(a.conversation, a);
         }
     }
+    answers
+}
+
+/// [`ask_many_looked`] where `faulty` is a card and how many answers it writes wrong, and the
+/// chain kept running.
+fn ask_many_on(
+    name: &str,
+    blob: &[u8],
+    lane: LaneConfig,
+    faulty: Option<(usize, u32)>,
+    n: u64,
+) -> (PathBuf, Chain, Vec<Pubkey>) {
+    let dir = temp_dir(name);
+    let mut chain = chain_on(&dir, blob, lane, &[]);
+    if let Some((card, answers)) = faulty {
+        chain
+            .node
+            .lane_runner()
+            .unwrap()
+            .fake_wrong_writes_on(card, answers);
+    }
+    let mut events = chain.node.lane().unwrap().subscribe();
+    let keys = ask_each(&mut chain, 0..n);
+    let answers = until_n_answered(&mut chain, n as usize);
     let mut streamed = std::collections::HashMap::<Pubkey, Vec<u32>>::new();
     while let Ok(e) = events.try_recv() {
         if let LaneEvent::Token {
@@ -800,8 +834,8 @@ fn ask_many_on(
     // own conversation.
     for (i, key) in keys.iter().enumerate() {
         let sampling = CoreSampling {
-            temp_q16: warm.temp_q16,
-            min_p_q16: warm.min_p_q16,
+            temp_q16: WARM.temp_q16,
+            min_p_q16: WARM.min_p_q16,
             seed: 1_000 + i as u64,
         };
         let want = generate_int(
@@ -819,9 +853,7 @@ fn ask_many_on(
         );
         assert_eq!(&streamed[key], got, "answer {i} as it was streamed");
     }
-    let ran = chain.node.lane_runner().unwrap().ran(&model()).unwrap();
-    let look = chain.node.lane().unwrap().look_status();
-    (dir, ran, look)
+    (dir, chain, keys)
 }
 
 fn looking(cards: &str, idle: Share, busy: Share) -> LaneConfig {
@@ -853,11 +885,84 @@ fn every_answer_is_read_again_on_a_second_card_when_the_shares_are_all() {
 fn a_card_that_writes_a_wrong_answer_is_caught_by_the_second_look_and_taken_out() {
     let Some(blob) = blob() else { return };
     let lane = looking("processor,processor", Share::All, Share::All);
-    let (_, _, look) = ask_many_on("lane-look-wrong", &blob, lane, Some((0, 1)), 12);
+    let (_, chain, _) = ask_many_on("lane-look-wrong", &blob, lane, Some((0, 1)), 12);
+    let look = chain.node.lane().unwrap().look_status();
     assert_eq!(look.numbers.wrong, 1);
     assert_eq!(look.numbers.out, [0]);
     assert!(!look.has_second_card, "only card 1 is left");
     assert!(look.note.unwrap().contains("no longer read again"));
+}
+
+/// The request a card got wrong is written again from the start, and the next turn of every
+/// conversation that card wrote starts anew too: nothing carries on from a session it kept.
+#[test]
+fn nothing_carries_on_from_a_session_the_card_taken_out_wrote() {
+    let Some(blob) = blob() else { return };
+    let lane = looking("processor,processor", Share::All, Share::All);
+    let (_, mut chain, keys) = ask_many_on("lane-look-sessions", &blob, lane, Some((0, 1)), 12);
+    let runner = chain.node.lane_runner().unwrap().clone();
+    assert_eq!(chain.node.lane().unwrap().look_status().numbers.out, [0]);
+    assert_eq!(
+        runner.sessions(),
+        (0, 13),
+        "the request written wrong was written again from the start"
+    );
+    let by_the_other_card = runner.ran(&model()).unwrap()[1];
+    let alice = alice();
+    let bh = chain.node.chain().rollup.latest_blockhash();
+    for conv in &keys {
+        let ixs = [
+            instruction::add(&alice.pubkey(), conv, &[2]),
+            instruction::ask(&alice.pubkey(), conv, &model(), 5, u64::MAX),
+        ];
+        let tx = Transaction::new_signed_with_payer(&ixs, Some(&alice.pubkey()), &[&alice], bh);
+        chain.node.submit(tx).unwrap();
+    }
+    assert!(chain.block().transactions.iter().all(|t| t.status.is_ok()));
+    until_n_answered(&mut chain, keys.len());
+    assert_eq!(
+        runner.sessions(),
+        (by_the_other_card, 13 + 12 - by_the_other_card),
+        "only the conversations the card still in use wrote carried on"
+    );
+}
+
+/// A card found wrong is taken out while another model is still being read from disk. Taking it
+/// out waits for that model, and the blocks keep coming meanwhile.
+#[test]
+fn blocks_keep_coming_while_a_card_is_taken_out_during_a_model_load() {
+    let Some(blob) = blob() else { return };
+    const LOAD: Duration = Duration::from_secs(5);
+    let loading = keypair(60).pubkey();
+    let dir = temp_dir("lane-look-loading");
+    let lane = looking("processor,processor", Share::All, Share::All);
+    let mut chain = chain_on(&dir, &blob, lane, &[loading]);
+    let runner = chain.node.lane_runner().unwrap().clone();
+    runner.fake_wrong_writes_on(0, 1);
+    runner.fake_slow_load(loading, LOAD);
+    let load = {
+        let runner = runner.clone();
+        std::thread::spawn(move || runner.warm(&loading))
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    ask_each(&mut chain, 0..12);
+    let (mut slowest, mut out_while_loading) = (Duration::ZERO, false);
+    while !load.is_finished() {
+        out_while_loading |= runner.is_taken_out(0);
+        let started = Instant::now();
+        chain.block();
+        slowest = slowest.max(started.elapsed());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    load.join().unwrap().unwrap();
+    assert!(
+        out_while_loading,
+        "card 0 was found wrong while the other model was read"
+    );
+    assert!(
+        slowest < Duration::from_secs(2),
+        "a block took {slowest:?} while a model of {LOAD:?} was read"
+    );
 }
 
 /// A share of none reads nothing again, and the answers still come.

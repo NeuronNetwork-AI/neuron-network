@@ -540,7 +540,8 @@ impl Writer {
         let mut offers_checks = true;
 
         let ended = loop {
-            // A free card first, then work for every card that is free.
+            // A free card first, then work for every card that is free, but one kept to read
+            // other machines' answers again when two or more are.
             let mut free: Vec<OwnedSemaphorePermit> = tokio::select! {
                 biased;
                 _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
@@ -554,13 +555,14 @@ impl Writer {
                     error!("a card's thread stopped: {e}");
                 }
             }
-            let room = free.len() * MAX_BATCH;
+            let keeps_a_card_to_read = offers_checks && free.len() > 1;
+            let room = (free.len() - usize::from(keeps_a_card_to_read)) * MAX_BATCH;
             let take = Take {
                 models: self.models.iter().map(|m| m.to_string()).collect(),
                 room,
                 holding: lock(&holding).iter().map(Named::of).collect(),
                 wait_ms: MAX_WAIT_MS,
-                checks: if offers_checks { room } else { 0 },
+                checks: if keeps_a_card_to_read { MAX_BATCH } else { 0 },
             };
             let asked_for_checks = take.checks > 0;
             let given = tokio::select! {
@@ -597,11 +599,10 @@ impl Writer {
                         }
                     }
                     let checks = readable(&given.checks, &self.models);
-                    if !checks.is_empty() && (requests.is_empty() || free.len() > 1) {
-                        if let Some(card) = free.pop() {
-                            let (runner, notes) = (self.runner.clone(), notes.clone());
-                            batches.spawn_blocking(move || read(&runner, checks, &notes, card));
-                        }
+                    if keeps_a_card_to_read && !checks.is_empty() {
+                        let card = free.pop().expect("a card kept to read");
+                        let (runner, notes) = (self.runner.clone(), notes.clone());
+                        batches.spawn_blocking(move || read(&runner, checks, &notes, card));
                     }
                     if !requests.is_empty() {
                         let each = requests.len().div_ceil(free.len()).min(MAX_BATCH);

@@ -101,6 +101,7 @@ impl Lane {
         let now = Instant::now();
         let offer = now + self.runner.check_wait();
         let has_checker = operators.has_checker(Some(key));
+        let mut offered = false;
         let State {
             queue,
             look,
@@ -111,13 +112,19 @@ impl Lane {
             question,
             levels_from,
         ) {
-            Some(1) if has_checker => Next::Offer(offer),
+            Some(1) if has_checker => {
+                offered = true;
+                Next::Offer(offer)
+            }
             Some(0) if !look.picks(*idle_cards > 0) => Next::Ready,
             _ => Next::Read,
         });
         match taken {
             Ok(()) => {
                 self.work.notify_one();
+                if offered {
+                    self.asked.notify_waiters();
+                }
                 Taken::Yes
             }
             Err(NotTaken::NotYours) => Taken::NotYours,

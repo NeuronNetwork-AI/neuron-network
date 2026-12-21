@@ -36,6 +36,8 @@ pub struct Copies {
     loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
     models: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
     not_models: Mutex<HashMap<Pubkey, (FileVersion, RunError)>>,
+    #[cfg(feature = "test-hooks")]
+    slow_load: Mutex<Option<(Pubkey, std::time::Duration)>>,
 }
 
 impl Copies {
@@ -57,6 +59,8 @@ impl Copies {
             loaded: Mutex::default(),
             models: Mutex::default(),
             not_models: Mutex::default(),
+            #[cfg(feature = "test-hooks")]
+            slow_load: Mutex::default(),
         })
     }
 
@@ -75,10 +79,9 @@ impl Copies {
         if is_new {
             lock(&self.dropped).insert(place);
             let taken_out = lock(&self.taken_out).clone();
-            let loaded: Vec<Arc<Loaded>> = lock(&self.loaded)
-                .values()
-                .filter_map(|load| lock(load).clone())
-                .collect();
+            let loads: Vec<LoadOnce> = lock(&self.loaded).values().cloned().collect();
+            let loaded: Vec<Arc<Loaded>> =
+                loads.iter().filter_map(|load| lock(load).clone()).collect();
             for loaded in loaded {
                 loaded.retire(&taken_out);
             }
@@ -106,9 +109,25 @@ impl Copies {
         if let Some(loaded) = &*load {
             return Ok(loaded.clone());
         }
-        let loaded = Arc::new(self.start(model, self.model(model)?)?);
+        let read = self.model(model)?;
+        #[cfg(feature = "test-hooks")]
+        self.wait_if_slow(model);
+        let loaded = Arc::new(self.start(model, read)?);
         *load = Some(loaded.clone());
         Ok(loaded)
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_slow_load(&self, model: Pubkey, takes: std::time::Duration) {
+        *lock(&self.slow_load) = Some((model, takes));
+    }
+
+    #[cfg(feature = "test-hooks")]
+    fn wait_if_slow(&self, model: &Pubkey) {
+        let slow = *lock(&self.slow_load);
+        if let Some((_, takes)) = slow.filter(|(slow, _)| slow == model) {
+            std::thread::sleep(takes);
+        }
     }
 
     pub fn model_in_memory(&self, model: &Pubkey) -> Option<&'static Model<'static>> {

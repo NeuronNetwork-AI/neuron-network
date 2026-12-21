@@ -1797,6 +1797,7 @@ fn get_lane_queue(node: &Node) -> RpcResult {
             "waitMs": look.check_wait.as_millis() as u64,
             "checkedByMachines": look.checks.by_machines,
             "checkedByNode": look.checks.by_node,
+            "readOnWritersCard": look.checks.on_writers_card,
             "readByNodeAfterWaiting": look.checks.lapsed,
         },
     }))

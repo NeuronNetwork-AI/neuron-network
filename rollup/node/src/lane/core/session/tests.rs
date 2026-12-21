@@ -61,21 +61,21 @@ fn kept_after_running(words_ran: usize) -> Vec<u8> {
 #[test]
 fn a_kept_session_is_given_once_and_only_for_its_model() {
     let mut cache = SessionCache::new(MAX_BYTES);
-    cache.put(&request(1, 7), vec![4; 3]);
+    cache.put(&request(1, 7), vec![4; 3], None);
     assert_eq!(cache.take(&request(1, 7)), Some(vec![4; 3]));
     assert_eq!(cache.take(&request(1, 7)), None);
-    cache.put(&request(1, 7), vec![4; 3]);
+    cache.put(&request(1, 7), vec![4; 3], None);
     assert_eq!(cache.take(&request(1, 8)), None);
 }
 
 #[test]
 fn the_session_used_longest_ago_goes_when_memory_runs_out() {
     let mut cache = SessionCache::new(MAX_BYTES);
-    cache.put(&request(1, 7), vec![1; 5]);
-    cache.put(&request(2, 7), vec![2; 5]);
+    cache.put(&request(1, 7), vec![1; 5], None);
+    cache.put(&request(2, 7), vec![2; 5], None);
     let first = cache.take(&request(1, 7)).unwrap();
-    cache.put(&request(1, 7), first);
-    cache.put(&request(3, 7), vec![3; 1]);
+    cache.put(&request(1, 7), first, None);
+    cache.put(&request(3, 7), vec![3; 1], None);
     assert_eq!(cache.take(&request(2, 7)), None);
     assert_eq!(cache.take(&request(1, 7)), Some(vec![1; 5]));
     assert_eq!(cache.take(&request(3, 7)), Some(vec![3; 1]));
@@ -84,8 +84,8 @@ fn the_session_used_longest_ago_goes_when_memory_runs_out() {
 #[test]
 fn a_session_bigger_than_the_memory_is_not_kept_and_pushes_nothing_out() {
     let mut cache = SessionCache::new(MAX_BYTES);
-    cache.put(&request(1, 7), vec![1; 1]);
-    cache.put(&request(2, 7), vec![2; MAX_BYTES + 1]);
+    cache.put(&request(1, 7), vec![1; 1], None);
+    cache.put(&request(2, 7), vec![2; MAX_BYTES + 1], None);
     assert_eq!(cache.take(&request(2, 7)), None);
     assert_eq!(cache.take(&request(1, 7)), Some(vec![1; 1]));
 }
@@ -93,9 +93,9 @@ fn a_session_bigger_than_the_memory_is_not_kept_and_pushes_nothing_out() {
 #[test]
 fn a_session_put_again_counts_its_memory_once() {
     let mut cache = SessionCache::new(MAX_BYTES);
-    cache.put(&request(1, 7), vec![1; 5]);
-    cache.put(&request(2, 7), vec![2; 5]);
-    cache.put(&request(2, 7), vec![3; 5]);
+    cache.put(&request(1, 7), vec![1; 5], None);
+    cache.put(&request(2, 7), vec![2; 5], None);
+    cache.put(&request(2, 7), vec![3; 5], None);
     assert_eq!(cache.take(&request(1, 7)), Some(vec![1; 5]));
     assert_eq!(cache.take(&request(2, 7)), Some(vec![3; 5]));
 }

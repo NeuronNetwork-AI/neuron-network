@@ -48,6 +48,7 @@ pub(super) struct State {
 pub struct CheckNumbers {
     pub by_machines: u64,
     pub by_node: u64,
+    pub on_writers_card: u64,
     pub lapsed: u64,
 }
 

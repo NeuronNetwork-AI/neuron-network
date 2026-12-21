@@ -12,6 +12,7 @@ mod tests;
 struct Kept {
     model: Pubkey,
     session: Vec<u8>,
+    card: Option<usize>,
     used: u64,
 }
 
@@ -37,7 +38,7 @@ impl SessionCache {
         (kept.model == request.state.model).then_some(kept.session)
     }
 
-    pub fn put(&mut self, request: &Request, session: Vec<u8>) {
+    pub fn put(&mut self, request: &Request, session: Vec<u8>, card: Option<usize>) {
         if session.len() > self.max_bytes {
             return;
         }
@@ -47,11 +48,28 @@ impl SessionCache {
         let kept = Kept {
             model: request.state.model,
             session,
+            card,
             used: self.clock,
         };
         self.kept.insert(request.conversation, kept);
         while self.bytes > self.max_bytes {
             self.drop_oldest();
+        }
+    }
+
+    pub fn forget(&mut self, conversation: &Pubkey) {
+        self.remove(conversation);
+    }
+
+    pub fn forget_written_on(&mut self, card: usize) {
+        let written_on: Vec<Pubkey> = self
+            .kept
+            .iter()
+            .filter(|(_, kept)| kept.card == Some(card))
+            .map(|(conversation, _)| *conversation)
+            .collect();
+        for conversation in &written_on {
+            self.remove(conversation);
         }
     }
 

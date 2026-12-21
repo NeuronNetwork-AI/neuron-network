@@ -1969,17 +1969,20 @@ async fn a_machine_reads_again_what_the_nodes_one_card_wrote() {
     assert_eq!((checks.by_machines, checks.by_node), (4, 0));
 }
 
-/// A node with one card and no machine: level 1 answers wait a little, then its card reads
-/// them again, and it says so.
+fn one_card_waiting(wait_ms: u64) -> LaneConfig {
+    LaneConfig {
+        cards: Some("processor".into()),
+        check_wait_ms: wait_ms,
+        ..Default::default()
+    }
+}
+
+/// A node with one card and no machine: level 1 answers wait a little, then the card that wrote
+/// them reads them again as a last resort, and it says that this is not a second check.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_one_card_node_with_no_machine_says_level_1_cant_get_a_second_card_and_reads_after_the_wait(
 ) {
-    let lane = LaneConfig {
-        cards: Some("processor".into()),
-        check_wait_ms: 300,
-        ..Default::default()
-    };
-    let Some(mut net) = Net::open_levels("levels-single", None, lane).await else {
+    let Some(mut net) = Net::open_levels("levels-single", None, one_card_waiting(300)).await else {
         return;
     };
     net.ask_at(0..4, Some(1));
@@ -1990,18 +1993,45 @@ async fn a_one_card_node_with_no_machine_says_level_1_cant_get_a_second_card_and
         (
             look.checks.by_machines,
             look.checks.by_node,
+            look.checks.on_writers_card,
             look.checks.lapsed
         ),
-        (0, 4, 4)
+        (0, 0, 4, 4)
     );
     let queue = result(&net.node, "getLaneQueue", json!([]));
     let note = queue["levelOne"]["note"].as_str().unwrap();
     assert!(
-        note.contains("level 1") && note.contains("second card") && note.contains("one card"),
+        note.contains("level 1")
+            && note.contains("second card")
+            && note.contains("one card")
+            && note.contains("last resort")
+            && note.contains("not a second check"),
         "{note}"
     );
     assert_eq!(queue["levelOne"]["waitMs"], 300);
+    assert_eq!(queue["levelOne"]["checkedByNode"], 0);
+    assert_eq!(queue["levelOne"]["readOnWritersCard"], 4);
     assert_eq!(queue["levelOne"]["readByNodeAfterWaiting"], 4);
+}
+
+/// The last resort reads: a level 1 answer the node's one card wrote wrong is caught on that
+/// card, never recorded, and written again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_1_answer_a_one_card_node_wrote_wrong_is_caught_on_that_card() {
+    let Some(mut net) = Net::open_levels("levels-single-wrong", None, one_card_waiting(300)).await
+    else {
+        return;
+    };
+    net.node.lane_runner().unwrap().fake_wrong_writes_on(0, 1);
+    net.ask_at(0..4, Some(1));
+    net.answered(4).await;
+    let look = net.node.lane().unwrap().look_status();
+    assert_eq!(
+        (look.checks.by_node, look.checks.on_writers_card),
+        (0, 5),
+        "four answers and the one written again were read on the card"
+    );
+    assert!(look.numbers.out.is_empty(), "the only card stays in use");
 }
 
 /// With two cards and no machine, a no-level conversation on a chain with levels is level 1:
@@ -2024,15 +2054,16 @@ async fn on_a_chain_with_levels_a_no_level_answer_is_read_again_whatever_the_sha
     assert_eq!(look.numbers.read, 6);
 }
 
-/// An older node in front of a current one: it refuses a `take` that says `checks`, as a node
-/// that doesn't know the field does, and passes everything else on. `takes` is, for each `take`
-/// that reached it, whether it said `checks`.
-async fn older_node(
+/// A server in front of a node that passes every call on. `takes` is, for each `take` that
+/// reached it, whether it said `checks`. As an older node, it refuses a `take` that says
+/// `checks`, as a node that doesn't know the field does.
+async fn in_front(
     to: std::net::SocketAddr,
     takes: Arc<std::sync::Mutex<Vec<bool>>>,
+    is_older: bool,
 ) -> std::net::SocketAddr {
-    type Behind = (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<bool>>>);
-    async fn pass(State((to, takes)): State<Behind>, request: HttpRequest) -> Response {
+    type Behind = (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<bool>>>, bool);
+    async fn pass(State((to, takes, is_older)): State<Behind>, request: HttpRequest) -> Response {
         let (parts, body) = request.into_parts();
         let body = axum::body::to_bytes(body, 8 << 20).await.unwrap();
         let path = parts
@@ -2043,7 +2074,7 @@ async fn older_node(
         if path == "/sync/work/take" {
             let says_checks = String::from_utf8_lossy(&body).contains("\"checks\"");
             takes.lock().unwrap().push(says_checks);
-            if says_checks {
+            if says_checks && is_older {
                 let said = r#"{"error":"call","message":"This isn't a call this route takes (version 1)."}"#;
                 let mut out = said.into_response();
                 *out.status_mut() = StatusCode::BAD_REQUEST;
@@ -2069,7 +2100,9 @@ async fn older_node(
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let app = Router::new().fallback(pass).with_state((to, takes));
+    let app = Router::new()
+        .fallback(pass)
+        .with_state((to, takes, is_older));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     addr
 }
@@ -2082,8 +2115,8 @@ async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_wr
     };
     let takes = Arc::default();
     let behind = net.url.trim_start_matches("http://").parse().unwrap();
-    let older = older_node(behind, Arc::clone(&takes)).await;
-    let mut options = net.write_options("writer-older", &a, "processor");
+    let older = in_front(behind, Arc::clone(&takes), true).await;
+    let mut options = net.write_options("writer-older", &a, "processor,processor");
     options.from = format!("http://{older}");
     let writer = Writer::open(&options).await.unwrap();
     net.ask(0..4);
@@ -2096,6 +2129,168 @@ async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_wr
         assert_eq!(takes[0], true, "it offered to read answers first");
         assert!(takes[1..].iter().all(|says| !says), "{takes:?}");
     }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// A machine reads other machines' answers on a card it keeps for them, so it offers to only
+/// while two of its cards are free: one card never offers, and two offer at the first call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_offers_to_read_answers_again_only_with_a_card_to_keep_for_them() {
+    let a = keypair(40);
+    let Some(net) = Net::open("outside-keeps-a-card", Some(outside(&[&a]))).await else {
+        return;
+    };
+    let behind = net.url.trim_start_matches("http://").parse().unwrap();
+    for (cards, offers) in [("processor", false), ("processor,processor", true)] {
+        let takes: Arc<std::sync::Mutex<Vec<bool>>> = Arc::default();
+        let front = in_front(behind, Arc::clone(&takes), false).await;
+        let mut options = net.write_options(&format!("writer-{offers}"), &a, cards);
+        options.from = format!("http://{front}");
+        let (pace, ended) = start(Writer::open(&options).await.unwrap());
+        let started = Instant::now();
+        while takes.lock().unwrap().is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(30));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        pace.send(Pace::Finish).unwrap();
+        ended.await.unwrap().unwrap();
+        assert_eq!(takes.lock().unwrap()[0], offers, "{cards}");
+    }
+}
+
+/// Waits until `key` has had `written` answers counted right, and holds that the machine's
+/// task hasn't ended meanwhile.
+async fn until_written(
+    net: &Net,
+    key: &Keypair,
+    written: u64,
+    ended: &tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    let started = Instant::now();
+    while net.standing(key).written < written {
+        assert!(!ended.is_finished(), "the machine stopped");
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?} after a minute; the queue: {:?}",
+            net.standing(key),
+            net.queue()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A machine with two free cards is given an answer to read and more requests than one card
+/// holds, among them one it held before it started. It keeps one card to read and asks only
+/// for the requests the other can write.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_given_an_answer_to_read_and_many_requests_keeps_a_card_to_read_it() {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open_levels(
+        "levels-read-and-write",
+        Some(outside(&[&a, &b])),
+        slow_to_give_up(),
+    )
+    .await
+    else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    read_for(&net, &a, &honest, can_read(8)).await;
+    let first = net.ask_at(0..1, Some(1))[0];
+    let other = net.client(&b);
+    let given = other.take(take(1, &[])).await.unwrap();
+    let (conversation, state) = given.jobs[0].decode().unwrap();
+    assert_eq!(conversation, first);
+    other
+        .answers(&[honest.answer(conversation, &state)])
+        .await
+        .unwrap();
+    until_all_are_with_checkers(&net, 1).await;
+    net.ask_at(1..18, Some(1));
+    let held = net.client(&a).take(take(1, &[])).await.unwrap();
+    assert_eq!(held.jobs.len(), 1);
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor,processor").await);
+    until_written(&net, &a, 17, &ended).await;
+    net.answered(18).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!(checks.by_machines, 1);
+    assert_eq!(net.standing(&b).written, 1);
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// A machine waiting in its call to read answers again is woken as soon as one is there to
+/// read, whether the node's one card wrote it or another machine did.
+async fn woken_to_read(name: &str, by_machine: bool) {
+    let (a, b) = (keypair(40), keypair(41));
+    let config = OutsideConfig {
+        write_here: !by_machine,
+        ..outside(&[&a, &b])
+    };
+    let lane = LaneConfig {
+        cards: Some("processor".into()),
+        ..slow_to_give_up()
+    };
+    let Some(mut net) = Net::open_levels(name, Some(config), lane).await else {
+        return;
+    };
+    let reader = net.client(&b);
+    let waiting = tokio::spawn(async move {
+        let started = Instant::now();
+        let given = reader
+            .take(Take {
+                wait_ms: 20_000,
+                ..can_read(8)
+            })
+            .await
+            .unwrap();
+        (given.checks.len(), started.elapsed())
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    net.ask_at(0..1, Some(1));
+    let writer = match by_machine {
+        true => Some(start(net.writer("writer-a", &a, "processor").await)),
+        false => None,
+    };
+    let (checks, waited) = waiting.await.unwrap();
+    assert_eq!(checks, 1);
+    assert!(waited < Duration::from_secs(10), "woken after {waited:?}");
+    if let Some((pace, ended)) = writer {
+        pace.send(Pace::Finish).unwrap();
+        ended.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_waiting_to_read_is_woken_by_an_answer_the_nodes_card_wrote() {
+    woken_to_read("levels-woken-card", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_waiting_to_read_is_woken_by_an_answer_another_machine_wrote() {
+    woken_to_read("levels-woken-machine", true).await;
+}
+
+/// A node whose cards only read again: a card waiting for work is idle, so level 0 answers are
+/// read by the idle share.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_only_reads_draws_level_0_answers_from_the_idle_share() {
+    let a = keypair(40);
+    let lane = LaneConfig {
+        second_look_idle: neuron_node::lane::Share::All,
+        second_look_busy: neuron_node::lane::Share::None,
+        ..Default::default()
+    };
+    let Some(mut net) = Net::open_levels("levels-zero-idle", Some(outside(&[&a])), lane).await
+    else {
+        return;
+    };
+    net.ask_at(0..4, Some(0));
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert!(checks.by_node >= 1, "{checks:?}");
     pace.send(Pace::Finish).unwrap();
     ended.await.unwrap().unwrap();
 }

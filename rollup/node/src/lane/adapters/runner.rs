@@ -6,7 +6,10 @@ use {
     crate::{
         config::LaneConfig,
         genesis::Genesis,
-        lane::core::{error::RunError, picking::Share, session::SessionCache},
+        lane::{
+            core::{error::RunError, picking::Share, session::SessionCache},
+            lock::lock,
+        },
     },
     anyhow::Result,
     neuron_llm_core::host::decode,
@@ -20,9 +23,6 @@ use {
         },
     },
 };
-
-#[cfg(feature = "test-hooks")]
-use crate::lane::lock::lock;
 
 const BYTES_PER_MB: usize = 1 << 20;
 
@@ -93,7 +93,25 @@ impl Runner {
     }
 
     pub fn take_out(&self, card: usize, why: &str) -> bool {
-        self.copies.take_out(card, why)
+        let is_new = self.copies.take_out(card, why);
+        if is_new {
+            lock(&self.cache).forget_written_on(card);
+        }
+        is_new
+    }
+
+    pub fn has_other_card(&self, writer: usize) -> bool {
+        let writer_works = !self.is_taken_out(writer);
+        self.copies() > usize::from(writer_works)
+    }
+
+    pub fn forget_session(&self, conversation: &Pubkey) {
+        lock(&self.cache).forget(conversation);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_slow_load(&self, model: Pubkey, takes: std::time::Duration) {
+        self.copies.fake_slow_load(model, takes);
     }
 
     pub fn ran(&self, model: &Pubkey) -> Option<Vec<u64>> {

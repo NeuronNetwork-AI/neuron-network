@@ -102,7 +102,7 @@ impl Runner {
         let (done, rng) = (session.done(), session.rng());
         let ended = ended_by(done).ok_or(RunError::Stopped(done))?;
         let request = run.request;
-        lock(&self.cache).put(request, run.session);
+        self.keep(request, run.session, card);
         let tokens = run.work.words();
         #[cfg(feature = "test-hooks")]
         let tokens = self.corrupted(tokens, card, config.vocab as u32);
@@ -122,6 +122,13 @@ impl Runner {
             answer,
             trace,
         })
+    }
+
+    fn keep(&self, request: &Request, session: Vec<u8>, card: Option<usize>) {
+        let mut cache = lock(&self.cache);
+        if card.is_none_or(|card| !self.is_taken_out(card)) {
+            cache.put(request, session, card);
+        }
     }
 }
 
