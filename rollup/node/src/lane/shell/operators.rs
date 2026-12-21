@@ -58,6 +58,7 @@ impl Lane {
         let sharing = Sharing {
             now,
             callers: state.callers,
+            follow: operators.follow(),
             time_for: &|question| operators.time_for(question),
         };
         let out = state.queue.hand_out(key, call, &sharing);

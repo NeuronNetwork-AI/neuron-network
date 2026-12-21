@@ -143,6 +143,8 @@ pub struct OutsideConfig {
     pub job_ms: u64,
     #[serde(default = "default_outside_word_ms")]
     pub word_ms: u64,
+    #[serde(default = "default_outside_follow_ms")]
+    pub follow_ms: u64,
 }
 
 impl OutsideConfig {
@@ -400,6 +402,9 @@ fn default_outside_job_ms() -> u64 {
 }
 fn default_outside_word_ms() -> u64 {
     500
+}
+fn default_outside_follow_ms() -> u64 {
+    2_000
 }
 /// 3,000 slots: 20 minutes at a block every 400 ms.
 pub fn default_lane_expiry_slots() -> u64 {
@@ -694,9 +699,10 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
                 outside.chances,
                 outside.write_here,
                 outside.job_ms,
-                outside.word_ms
+                outside.word_ms,
+                outside.follow_ms
             ),
-            (3, true, 30_000, 500)
+            (3, true, 30_000, 500, 2_000)
         );
         let err = load("keys = [\"someone\"]").unwrap_err();
         assert!(err.contains("\"someone\" isn't a key"), "{err}");

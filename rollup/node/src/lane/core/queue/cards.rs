@@ -1,9 +1,9 @@
 use {
-    super::{share, turn, Queue, Verdict, MAX_BATCH},
+    super::{share, turn, Queue, Verdict, Writer, MAX_BATCH},
     crate::lane::core::request::{Request, RequestKey},
     neuron_sequencer::lane::Answer,
     solana_pubkey::Pubkey,
-    std::time::Instant,
+    std::time::{Duration, Instant},
 };
 
 pub struct SentAnswer {
@@ -30,10 +30,20 @@ impl Queue {
         sent.take(MAX_BATCH).collect()
     }
 
-    pub fn take_batch(&mut self, idle_cards: usize) -> Vec<Request> {
+    pub fn take_batch(
+        &mut self,
+        idle_cards: usize,
+        now: Instant,
+        follow: Duration,
+    ) -> Vec<Request> {
         let most = share(self.queued(), idle_cards);
         let waiting = self.waiting.iter_mut();
         let batch = waiting.filter_map(|(&(_, conversation), entry)| {
+            let model = entry.conversation_model()?;
+            let held = self.writers.holds_off(&conversation, &model, Writer::Cards);
+            if held && entry.is_held(now, follow) {
+                return None;
+            }
             let state = entry.start_writing()?;
             Some(Request {
                 conversation,
@@ -48,14 +58,24 @@ impl Queue {
         waiting.filter(|entry| entry.queued().is_some()).count()
     }
 
-    pub fn next_deadline(&self) -> Option<Instant> {
-        let out = self.waiting.values().filter_map(|entry| entry.deadline());
-        out.map(|(_, until)| until).min()
+    pub fn next_deadline(&self, now: Instant) -> Option<Instant> {
+        let waiting = self.waiting.values();
+        let deadlines = waiting.flat_map(|entry| {
+            let out = entry.deadline().map(|(_, until)| until);
+            out.into_iter()
+                .chain(entry.held_until().filter(|&until| until > now))
+        });
+        deadlines.min()
     }
 
     pub fn finish_writing(&mut self, request: RequestKey, answer: Option<Answer>) -> bool {
         let entry = self.waiting.get_mut(&turn(request));
-        entry.is_some_and(|entry| entry.finish_writing(answer))
+        let is_answered = answer.is_some();
+        let finished = entry.is_some_and(|entry| entry.finish_writing(answer));
+        if finished && is_answered {
+            self.writers.record(request.0, Writer::Cards);
+        }
+        finished
     }
 
     pub fn finish_reading(&mut self, request: RequestKey, verdict: Verdict) -> bool {

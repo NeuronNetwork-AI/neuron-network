@@ -275,6 +275,7 @@ pub struct Outside {
     writes_here: bool,
     job: Duration,
     word: Duration,
+    follow: Duration,
     path: PathBuf,
     book: Mutex<Book>,
     /// Held while the file is written, so that an older state never lands after a newer one.
@@ -308,6 +309,7 @@ impl Outside {
             writes_here: config.write_here,
             job: Duration::from_millis(config.job_ms),
             word: Duration::from_millis(config.word_ms),
+            follow: Duration::from_millis(config.follow_ms),
             path,
             book: Mutex::new(Book {
                 standing,
@@ -363,6 +365,10 @@ impl Operators for Outside {
             most => room.min(most as usize),
         };
         self.job + self.word * (c.tokens.len() + writes) as u32
+    }
+
+    fn follow(&self) -> Duration {
+        self.follow
     }
 
     fn count_right(&self, key: &Pubkey) {
@@ -564,7 +570,13 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
             })
             .into_response();
         }
-        let _ = tokio::time::timeout_at(until, asked).await;
+        let follow = tokio::time::Instant::now() + outside.follow();
+        let recheck = if outside.follow().is_zero() {
+            until
+        } else {
+            until.min(follow)
+        };
+        let _ = tokio::time::timeout_at(recheck, asked).await;
     }
 }
 

@@ -1,5 +1,5 @@
 use {
-    super::{share, turn, Queue, Turn, MAX_HELD},
+    super::{share, turn, Queue, Turn, Writer, MAX_HELD},
     crate::lane::core::{
         answer::{misshapen, room},
         error::Misshapen,
@@ -35,6 +35,7 @@ pub struct Heard<'w> {
 pub struct Sharing<'t> {
     pub now: Instant,
     pub callers: usize,
+    pub follow: Duration,
     pub time_for: &'t dyn Fn(&Conversation) -> Duration,
 }
 
@@ -81,6 +82,7 @@ impl Queue {
     }
 
     pub fn take_back(&mut self, key: &Pubkey) {
+        self.writers.forget(key);
         for entry in self.waiting.values_mut() {
             if entry.held_by(key).is_some() {
                 entry.take_from(*key);
@@ -89,8 +91,9 @@ impl Queue {
     }
 
     pub fn hand_out(&mut self, key: &Pubkey, call: &Call, sharing: &Sharing) -> HandedOut {
+        self.writers.called(key, call.models);
         let held = self.sort_held(key, call, sharing.now);
-        let open = self.open_to(key, call);
+        let open = self.open_to(key, call, sharing);
         let most = share(open.len(), sharing.callers)
             .min(call.room - held.lost.len())
             .min(MAX_HELD.saturating_sub(held.count));
@@ -117,10 +120,18 @@ impl Queue {
         }
     }
 
-    fn open_to(&self, key: &Pubkey, call: &Call) -> Vec<Turn> {
-        let waiting = self.waiting.iter();
+    fn open_to(&mut self, key: &Pubkey, call: &Call, sharing: &Sharing) -> Vec<Turn> {
+        let who = Writer::Operator(*key);
+        let waiting = self.waiting.iter_mut();
         let open = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
-        open.map(|(&turn, _)| turn).collect()
+        let open = open.filter_map(|(&turn, entry)| {
+            let (_, conversation) = turn;
+            let held = self
+                .writers
+                .holds_off(&conversation, &entry.conversation_model()?, who);
+            (!held || !entry.is_held(sharing.now, sharing.follow)).then_some(turn)
+        });
+        open.collect()
     }
 
     fn sort_held(&mut self, key: &Pubkey, call: &Call, now: Instant) -> Held {
@@ -167,7 +178,9 @@ impl Queue {
             entry.take_from(*key);
             return Err(NotTaken::Wrong(why));
         }
+        let conversation = answer.conversation;
         entry.accept(answer);
+        self.writers.record(conversation, Writer::Operator(*key));
         Ok(())
     }
 }

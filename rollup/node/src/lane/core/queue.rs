@@ -4,6 +4,7 @@ mod numbers;
 mod operators;
 #[cfg(test)]
 mod tests;
+mod writers;
 
 pub use {
     cards::SentAnswer,
@@ -19,6 +20,7 @@ use {
     solana_clock::Slot,
     solana_pubkey::Pubkey,
     std::collections::{BTreeMap, HashMap},
+    writers::{Writer, Writers},
 };
 
 pub const MAX_BATCH: usize = 16;
@@ -38,6 +40,7 @@ fn share(queued: usize, takers: usize) -> usize {
 pub struct Queue {
     waiting: BTreeMap<Turn, Entry>,
     slot_of: HashMap<Pubkey, Slot>,
+    writers: Writers,
 }
 
 impl Queue {

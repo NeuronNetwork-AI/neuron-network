@@ -142,6 +142,7 @@ impl Desk {
             write_here: false,
             job_ms: JOB_MS,
             word_ms: 0,
+            follow_ms: 0,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
         let lane = lane_with(&dir, outside.clone());
@@ -237,6 +238,9 @@ impl Operators for StandIn {
     }
     fn is_out(&self, _: &Pubkey) -> bool {
         false
+    }
+    fn follow(&self) -> Duration {
+        Duration::ZERO
     }
     fn time_for(&self, _: &Conversation) -> Duration {
         self.time

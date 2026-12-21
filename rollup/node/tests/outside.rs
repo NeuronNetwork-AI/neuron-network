@@ -69,6 +69,7 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         write_here: false,
         job_ms: 30_000,
         word_ms: 500,
+        follow_ms: 0,
     }
 }
 

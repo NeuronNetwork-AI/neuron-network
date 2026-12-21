@@ -72,6 +72,11 @@ impl Lane {
         }
     }
 
+    fn follow(&self) -> Duration {
+        let operators = self.operators.as_ref();
+        operators.map_or(Duration::ZERO, |operators| operators.follow())
+    }
+
     fn writes_here(&self) -> bool {
         let operators = self.operators.as_ref();
         operators.is_none_or(|operators| operators.writes_here())
@@ -107,7 +112,9 @@ impl Lane {
         if !self.writes_here() {
             return None;
         }
-        let batch = state.queue.take_batch(state.idle_cards + 1);
+        let batch = state
+            .queue
+            .take_batch(state.idle_cards + 1, Instant::now(), self.follow());
         if state.queue.queued() > 0 {
             self.work.notify_one();
         }
@@ -117,7 +124,7 @@ impl Lane {
     fn wait_for_work<'l>(&self, mut state: MutexGuard<'l, State>) -> MutexGuard<'l, State> {
         let idle = usize::from(self.writes_here());
         state.idle_cards += idle;
-        let mut state = match state.queue.next_deadline() {
+        let mut state = match state.queue.next_deadline(Instant::now()) {
             Some(deadline) => {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let woken = self.work.wait_timeout(state, left);

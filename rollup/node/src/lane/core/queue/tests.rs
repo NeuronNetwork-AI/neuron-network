@@ -1,5 +1,5 @@
 use {
-    super::{operators::Late, *},
+    super::{operators::Late, writers::MAX_WRITERS, *},
     crate::lane::core::{fixtures, request::Request},
     neuron_sequencer::lane::Answer,
     std::time::{Duration, Instant},
@@ -46,9 +46,14 @@ fn hand_out(queue: &mut Queue, key: &Pubkey, now: Instant) -> usize {
     let sharing = Sharing {
         now,
         callers: 1,
+        follow: Duration::ZERO,
         time_for: &|_| JOB,
     };
     queue.hand_out(key, &call, &sharing).jobs.len()
+}
+
+fn write_batch(queue: &mut Queue, idle_cards: usize) -> Vec<Request> {
+    queue.take_batch(idle_cards, Instant::now(), Duration::ZERO)
 }
 
 fn send_for_reading(queue: &mut Queue, slot: u64) -> (RequestKey, SentAnswer) {
@@ -77,7 +82,10 @@ fn idle_cards_share_what_is_queued() {
 fn a_card_takes_its_share_of_the_oldest_requests() {
     let mut queue = Queue::default();
     let requests: Vec<_> = (1..=3).map(|slot| ask(&mut queue, slot)).collect();
-    let batch: Vec<_> = queue.take_batch(2).iter().map(Request::key).collect();
+    let batch: Vec<_> = write_batch(&mut queue, 2)
+        .iter()
+        .map(Request::key)
+        .collect();
     assert_eq!(batch, requests[..2]);
     assert_eq!(
         statuses(&queue),
@@ -92,7 +100,10 @@ fn a_card_takes_at_most_one_batch_at_a_time() {
     let requests: Vec<_> = (1..=MAX_BATCH as u64 + 1)
         .map(|slot| ask(&mut queue, slot))
         .collect();
-    let batch: Vec<_> = queue.take_batch(1).iter().map(Request::key).collect();
+    let batch: Vec<_> = write_batch(&mut queue, 1)
+        .iter()
+        .map(Request::key)
+        .collect();
     assert_eq!(batch, requests[..MAX_BATCH]);
 }
 
@@ -130,7 +141,7 @@ fn a_written_answer_is_ready_and_one_the_engine_could_not_write_failed() {
     let mut queue = Queue::default();
     let written = ask(&mut queue, 1);
     let failed = ask(&mut queue, 2);
-    queue.take_batch(1);
+    write_batch(&mut queue, 1);
     assert!(!queue.has_ready());
     assert!(queue.finish_writing(written, Some(answer(written, 3))));
     assert!(queue.finish_writing(failed, None));
@@ -156,7 +167,7 @@ fn the_numbers_count_every_request_the_longest_wait_and_the_failures() {
     assert_eq!(queue.numbers(9), None);
     let failed = ask(&mut queue, 4);
     ask(&mut queue, 6);
-    queue.take_batch(2);
+    write_batch(&mut queue, 2);
     queue.finish_writing(failed, None);
     assert_eq!(
         queue.numbers(9).unwrap().to_string(),
@@ -168,7 +179,7 @@ fn the_numbers_count_every_request_the_longest_wait_and_the_failures() {
 fn an_answer_to_a_request_that_is_not_being_written_is_dropped() {
     let mut queue = Queue::default();
     let gone = ask(&mut queue, 1);
-    queue.take_batch(1);
+    write_batch(&mut queue, 1);
     queue.remove(gone);
     assert!(!queue.finish_writing(gone, Some(answer(gone, 3))));
     let queued = ask(&mut queue, 2);
@@ -181,7 +192,7 @@ fn an_answer_to_a_request_that_is_not_being_written_is_dropped() {
 fn a_block_takes_ready_answers_in_order_while_they_fit() {
     let mut queue = Queue::default();
     let requests: Vec<_> = (1..=4).map(|slot| ask(&mut queue, slot)).collect();
-    queue.take_batch(1);
+    write_batch(&mut queue, 1);
     for (request, words) in requests.iter().zip([4, 3, 2, 1]) {
         queue.finish_writing(*request, Some(answer(*request, words)));
     }
@@ -233,9 +244,9 @@ fn a_machine_is_late_once_its_time_is_up_and_not_before() {
     let mut queue = Queue::default();
     let request = ask(&mut queue, 1);
     let start = Instant::now();
-    assert_eq!(queue.next_deadline(), None);
+    assert_eq!(queue.next_deadline(start), None);
     hand_out(&mut queue, &operator(1), start);
-    assert_eq!(queue.next_deadline(), Some(start + JOB));
+    assert_eq!(queue.next_deadline(start), Some(start + JOB));
     assert_eq!(queue.reclaim(start + JOB - Duration::from_nanos(1)), []);
     let late = Late {
         key: operator(1),
@@ -244,4 +255,156 @@ fn a_machine_is_late_once_its_time_is_up_and_not_before() {
     assert_eq!(queue.reclaim(start + JOB), [late]);
     assert_eq!(hand_out(&mut queue, &operator(1), start), 0);
     assert_eq!(hand_out(&mut queue, &operator(2), start), 1);
+}
+
+const FOLLOW: Duration = Duration::from_secs(2);
+
+fn other_model() -> Pubkey {
+    Pubkey::new_from_array([7; 32])
+}
+
+fn take(queue: &mut Queue, key: &Pubkey, models: &[Pubkey], now: Instant) -> usize {
+    let call = Call {
+        models,
+        room: 99,
+        holding: None,
+    };
+    let sharing = Sharing {
+        now,
+        callers: 1,
+        follow: FOLLOW,
+        time_for: &|_| JOB,
+    };
+    queue.hand_out(key, &call, &sharing).jobs.len()
+}
+
+fn take_now(queue: &mut Queue, key: &Pubkey, now: Instant) -> usize {
+    take(queue, key, &[Pubkey::default()], now)
+}
+
+fn written_by_operator(queue: &mut Queue, key: &Pubkey) -> RequestKey {
+    let request = ask(queue, 1);
+    take_now(queue, key, Instant::now());
+    queue.take_answer(key, answer(request, 3)).unwrap();
+    queue.remove(request);
+    request
+}
+
+fn written_by_cards(queue: &mut Queue) -> RequestKey {
+    let request = ask(queue, 1);
+    write_batch(queue, 1);
+    queue.finish_writing(request, Some(answer(request, 3)));
+    queue.remove(request);
+    request
+}
+
+fn ask_again((conversation, slot): RequestKey, queue: &mut Queue) {
+    queue.update(conversation, Some(waiting(slot + 1)));
+}
+
+fn cards_take(queue: &mut Queue, now: Instant) -> usize {
+    queue.take_batch(1, now, FOLLOW).len()
+}
+
+#[test]
+fn a_first_question_goes_to_anyone() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    assert_eq!(take_now(&mut queue, &operator(2), Instant::now()), 1);
+}
+
+#[test]
+fn a_follow_up_is_held_from_a_key_that_did_not_write_last() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    assert_eq!(take_now(&mut queue, &operator(2), Instant::now()), 0);
+}
+
+#[test]
+fn the_key_that_wrote_last_gets_the_follow_up_at_once() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    let now = Instant::now();
+    assert_eq!(take_now(&mut queue, &operator(2), now), 0);
+    assert_eq!(take_now(&mut queue, &operator(1), now), 1);
+}
+
+#[test]
+fn a_held_follow_up_goes_to_anyone_once_follow_has_passed_since_it_was_first_held() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    let start = Instant::now();
+    assert_eq!(take_now(&mut queue, &operator(2), start), 0);
+    let almost = start + FOLLOW - Duration::from_nanos(1);
+    assert_eq!(take_now(&mut queue, &operator(2), almost), 0);
+    assert_eq!(take_now(&mut queue, &operator(2), start + FOLLOW), 1);
+}
+
+#[test]
+fn the_wait_is_counted_from_the_first_time_a_request_is_held() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    let start = Instant::now();
+    take_now(&mut queue, &operator(2), start);
+    take_now(&mut queue, &operator(3), start + FOLLOW / 2);
+    assert_eq!(queue.next_deadline(start), Some(start + FOLLOW));
+}
+
+#[test]
+fn a_follow_up_to_the_own_cards_is_held_from_operators_and_the_cards_take_it() {
+    let mut queue = Queue::default();
+    let first = written_by_cards(&mut queue);
+    ask_again(first, &mut queue);
+    let now = Instant::now();
+    assert_eq!(take_now(&mut queue, &operator(1), now), 0);
+    assert_eq!(cards_take(&mut queue, now), 1);
+}
+
+#[test]
+fn a_follow_up_to_an_operator_is_held_from_the_own_cards() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    let start = Instant::now();
+    assert_eq!(cards_take(&mut queue, start), 0);
+    assert_eq!(cards_take(&mut queue, start + FOLLOW), 1);
+}
+
+#[test]
+fn a_follow_up_goes_to_anyone_at_once_when_the_key_that_wrote_last_is_out() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    queue.take_back(&operator(1));
+    assert_eq!(take_now(&mut queue, &operator(2), Instant::now()), 1);
+}
+
+#[test]
+fn a_follow_up_goes_to_anyone_at_once_when_the_last_call_of_the_writer_lacks_its_model() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
+    let now = Instant::now();
+    take(&mut queue, &operator(1), &[other_model()], now);
+    assert_eq!(take_now(&mut queue, &operator(2), now), 1);
+}
+
+#[test]
+fn the_last_writers_kept_are_bounded_and_the_oldest_are_dropped_first() {
+    let mut writers = Writers::default();
+    let conversation = |n: usize| {
+        let mut bytes = [0u8; 32];
+        bytes[..8].copy_from_slice(&(n as u64).to_le_bytes());
+        Pubkey::new_from_array(bytes)
+    };
+    for n in 0..=MAX_WRITERS {
+        writers.record(conversation(n), Writer::Cards);
+    }
+    assert_eq!(writers.len(), MAX_WRITERS);
+    assert_eq!(writers.last(&conversation(0)), None);
+    assert_eq!(writers.last(&conversation(1)), Some(Writer::Cards));
 }

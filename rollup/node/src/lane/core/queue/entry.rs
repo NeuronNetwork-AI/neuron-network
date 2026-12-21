@@ -3,7 +3,10 @@ use {
     neuron_sequencer::lane::{Answer, Conversation},
     solana_clock::Slot,
     solana_pubkey::Pubkey,
-    std::{mem, time::Instant},
+    std::{
+        mem,
+        time::{Duration, Instant},
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +45,7 @@ pub struct Entry {
     status: Status,
     told: Vec<u32>,
     spent: Vec<Pubkey>,
+    held_until: Option<Instant>,
 }
 
 impl Entry {
@@ -50,6 +54,7 @@ impl Entry {
             status: Status::Queued(state),
             told: Vec::new(),
             spent: Vec::new(),
+            held_until: None,
         }
     }
 
@@ -92,6 +97,19 @@ impl Entry {
     pub fn is_open_to(&self, key: &Pubkey, models: &[Pubkey]) -> bool {
         let wanted = self.queued().filter(|state| models.contains(&state.model));
         wanted.is_some() && !self.spent.contains(key)
+    }
+
+    pub fn is_held(&mut self, now: Instant, follow: Duration) -> bool {
+        let until = *self.held_until.get_or_insert(now + follow);
+        now < until
+    }
+
+    pub fn held_until(&self) -> Option<Instant> {
+        self.held_until.filter(|_| self.queued().is_some())
+    }
+
+    pub fn conversation_model(&self) -> Option<Pubkey> {
+        self.queued().map(|state| state.model)
     }
 
     pub fn start_writing(&mut self) -> Option<Conversation> {
