@@ -1,0 +1,25 @@
+"use strict";
+
+class LaneError extends Error {
+  constructor(code, message, cause) {
+    super(message, cause ? { cause } : undefined);
+    this.name = "LaneError";
+    this.code = code;
+  }
+}
+
+const NO_FUNDS = /insufficient (funds|lamports)|debit an account but found no record of a prior credit|InsufficientFunds/i;
+const NO_CHAIN = /fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR|no WebSocket|socket hang up|network|aborted/i;
+
+function explain(e, { rpc, wallet }) {
+  if (e instanceof LaneError) return e;
+  const text = `${e && e.message ? e.message : e}${e && e.cause && e.cause.message ? ` ${e.cause.message}` : ""}`;
+  if (NO_FUNDS.test(text)) return new LaneError("not-enough-funds", `The wallet ${wallet} has not enough SOL to pay for this. Add test funds to it and ask again.`, e);
+  if (/conversation is full/.test(text)) return new LaneError("question-too-long", `The question is too long for the conversation: ${text.replace(/^lane: /, "")}.`, e);
+  if (/answer timed out/.test(text)) return new LaneError("answer-timeout", `The chain at ${rpc} took the question but its answer did not arrive in time. Ask again, or look at the conversation in the explorer.`, e);
+  if (/request ended without an answer/.test(text)) return new LaneError("no-answer", "The question ended without an answer: it expired, or it was cancelled. You were not charged for it.", e);
+  if (NO_CHAIN.test(text)) return new LaneError("chain-unreachable", `The chain at ${rpc} did not answer. Check the address and that the node is running.`, e);
+  return new LaneError("refused", `The chain refused this: ${text.replace(/^lane: /, "")}`, e);
+}
+
+module.exports = { LaneError, explain };

@@ -130,6 +130,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [llm/guests.cjs](llm/guests.cjs), [llm/profiles.cjs](llm/profiles.cjs), [llm/card.cjs](llm/card.cjs) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
 | Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page) | **Live** since 2026-12-15 | [site/terminal](site/terminal), [llm/chats.cjs](llm/chats.cjs) |
+| A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block (test network only; not published to a registry) | **Built** | [lane-client](lane-client), [docs page](site/docs/ask-a-model.html) |
 
 ### Other programs
 
@@ -208,7 +209,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 215 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 31 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 168 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 181 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
 | **All** | | **826** | | |

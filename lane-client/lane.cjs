@@ -18,7 +18,6 @@
 "use strict";
 
 const { PublicKey, SystemProgram, TransactionInstruction } = require("@solana/web3.js");
-const { sleep } = require("./chain.cjs");
 
 const PROGRAM_ID = new PublicKey("NeuronLane111111111111111111111111111111111");
 // As a session's `done` (story.cjs DONE), so a caller reads either the same way.
@@ -305,7 +304,7 @@ class LaneSession {
   /** Closes the conversation: its rent, balance and any fee held go back to the payer. */
   async close() {
     if (this.stop) this.stop();
-    await this.llm.sendAll([() => [[instructions.close(this.owner, this.session)], []]], "close conversation", { resendMs: 30_000 });
+    [this.closeTx] = await this.llm.sendAll([() => [[instructions.close(this.owner, this.session)], []]], "close conversation", { resendMs: 30_000 });
   }
 
   /** The conversation as a session reads (`tokens`, `nPrompt`, `done`, `maxSeq`), and as the
@@ -325,6 +324,7 @@ class LaneSession {
       request: c.request,
       lastAnswerSlot: c.lastAnswerSlot,
       balance: c.balance,
+      lamports: c.lamports,
     };
   }
 

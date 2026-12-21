@@ -48,7 +48,7 @@ const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./page
 const { Operators, OperatorError } = require("./operators.cjs");
 const { writers } = require("./writers.cjs");
 const { Reads } = require("./reads.cjs");
-const { LaneSession } = require("./lane.cjs");
+const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, WORK } = require("./work.cjs");
 

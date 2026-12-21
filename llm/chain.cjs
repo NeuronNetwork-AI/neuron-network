@@ -16,6 +16,7 @@ const net = require("net");
 const path = require("path");
 const web3 = require("@solana/web3.js");
 const pq = require("./pq.cjs");
+const { Tokenizer } = require("../lane-client/tokenizer.cjs");
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, ComputeBudgetProgram, LAMPORTS_PER_SOL } = web3;
 
 const REPO = path.resolve(__dirname, "..");
@@ -125,61 +126,6 @@ function loadInfo(maxSeq = 256, model = "stories260K") {
   if (!m) throw new Error(`unknown model ${model}; one of ${Object.keys(MODELS).join(", ")}`);
   const args = ["client-info", "--steps", String(maxSeq), "--prompt", "", "--ckpt", m.ckpt, "--tok", m.tok];
   return JSON.parse(execFileSync(CLI, args, { maxBuffer: 256 << 20 }).toString());
-}
-
-/** llama2.c's tokenizer: BPE over UTF-8 code points with byte fallback (run.c `encode`). */
-class Tokenizer {
-  constructor(info) {
-    this.bos = info.bos;
-    this.vocab = info.vocab.map((b) => Buffer.from(b)); // decoded bytes, for output
-    this.pieces = info.tok_pieces.map((b) => Buffer.from(b)); // raw pieces, for lookup
-    this.scores = info.tok_scores;
-    this.index = new Map(this.pieces.map((p, i) => [p.toString("latin1"), i]));
-  }
-  lookup(buf) {
-    const id = this.index.get(buf.toString("latin1"));
-    return id === undefined ? -1 : id;
-  }
-  encode(text, bos = true) {
-    const tokens = bos ? [this.bos] : [];
-    if (text.length) tokens.push(this.lookup(Buffer.from(" ")));
-    for (const ch of text) {
-      const bytes = Buffer.from(ch, "utf8");
-      const id = this.lookup(bytes);
-      if (id >= 0) tokens.push(id);
-      else for (const b of bytes) tokens.push(b + 3);
-    }
-    for (;;) {
-      let best = -Infinity;
-      let bestId = -1;
-      let bestAt = -1;
-      for (let i = 0; i + 1 < tokens.length; i++) {
-        const id = this.lookup(Buffer.concat([this.pieces[tokens[i]], this.pieces[tokens[i + 1]]]));
-        if (id >= 0 && this.scores[id] > best) {
-          best = this.scores[id];
-          bestId = id;
-          bestAt = i;
-        }
-      }
-      if (bestAt < 0) break;
-      tokens.splice(bestAt, 2, bestId);
-    }
-    return tokens;
-  }
-  /** The bytes of `tok` following `prev` (a leading space is dropped right after BOS). */
-  piece(prev, tok) {
-    const b = this.vocab[tok];
-    return prev === this.bos && b[0] === 0x20 ? b.subarray(1) : b;
-  }
-  /** Text of a token sequence (each token decoded after its predecessor). */
-  decode(tokens, prev = this.bos) {
-    const parts = [];
-    for (const t of tokens) {
-      parts.push(this.piece(prev, t));
-      prev = t;
-    }
-    return Buffer.concat(parts).toString("utf8");
-  }
 }
 
 async function freePortPair() {

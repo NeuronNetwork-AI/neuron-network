@@ -21,6 +21,7 @@
     { group: "Build", items: [
       ["Agent plugin", "agent.html"],
       ["TypeScript SDK", "sdk.html"],
+      ["Ask a model from your app", "ask-a-model.html"],
       ["Programs reference", "programs.html"],
     ]},
     { group: "Neuron Network", items: [
