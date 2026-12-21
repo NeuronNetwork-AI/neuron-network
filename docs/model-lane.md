@@ -263,6 +263,6 @@ Each needs its own go.
 
 1. **How answers are trusted:** as part of each block's validity (recommended), or as transactions signed by a node key. Decided 2026-12-15: part of each block's validity.
 2. **Fees:** what they're paid in, and who receives them.
-3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter. Since 2026-12-17 there is a third way: the live chain itself takes the lane on.
-4. **Hosting:** where the lane chain's node runs (it needs a GPU), and the monthly budget for it.
+3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter. Since 2026-12-17 there is a third way: the live chain itself takes the lane on. Decided 2026-12-20 for the test network: the live chain takes the lane on from a set block, keeping its genesis, history and registration on Solana, and the story starts a new chapter. A backup is taken first.
+4. **Hosting:** where the lane chain's node runs (it needs a GPU), and the monthly budget for it. Decided 2026-12-20 for the test network: the node stays on the `terminal` service's processor, which writes the answers itself with SmolLM2-360M-Instruct and reads every lending machine's answer again before a block holds it. No server with a graphics card is rented, and lending machines share the work. Mainnet isn't decided.
 5. **The first model on the lane:** Qwen3-4B-Instruct-2507 (recommended). It's already converted and scored, and it got all five chat questions right. Decided 2026-12-15: Qwen3-4B-Instruct-2507.

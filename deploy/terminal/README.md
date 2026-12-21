@@ -542,15 +542,27 @@ gives it is when it was posted.
 
 ## The model lane
 
-Not on the service. **Don't set `MODEL_LANE` there to try it out: it can't be undone.** With
-`MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on from its next block, and
-has it for good: same genesis, same registration on Solana, all its history. The story and readers'
+The service takes the lane on, and the day is chosen: **don't set `MODEL_LANE` on it to try it out,
+it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
+from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
 terminals become lane conversations (`lane-client/lane.cjs`;
 [llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
+Decided on 2026-12-20, for the test network only (decisions 3 and 4 in
+[docs/model-lane.md](../../docs/model-lane.md)): the model stays SmolLM2-360M-Instruct, the node
+stays on the service's processor with no rented server, and it writes every answer itself, so the
+site never waits on a lending machine. Lending machines in `LANE_OPERATORS` share the work, and the
+node reads each of their answers again before a block holds it.
+
 Before that day:
 
+- Take a backup of the volume (`/data`) and try restoring it once.
+- Set `LANE_FROM_SLOT` to a block after the chain's tip, far enough ahead for operators to have
+  their nodes ready (`getSlot` on `/rpc` gives the tip, and a day is about 216,000 blocks at 400 ms).
+  It is read once, and the service waits for that block before it starts the story.
+- Tell operators on the Operators page, which says they need a neuron-node started with
+  `--accept-upgrades`.
 - Set `LANE_AUTHORITY` to the address of the key that will add models. It is read only when the lane
   starts, and without it no model can ever be added. Keep the key itself off the service.
 - Decide `LANE_MAX_POSITIONS`, read only then too: how many words, read plus written, one block's
@@ -594,7 +606,7 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 
 ### Answers written on other machines
 
-Not on the service: it needs the lane. With `LANE_OPERATORS` set to the keys of operators' machines
+With the lane on the service and `LANE_OPERATORS` set to the keys of operators' machines
 (addresses, with commas or spaces between them), the node gives requests on the lane to those
 machines, which write the answers on their own cards
 ([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines),
