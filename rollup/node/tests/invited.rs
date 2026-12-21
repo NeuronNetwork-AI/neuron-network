@@ -198,7 +198,7 @@ fn a_key_that_asks_to_join_waits_once_and_keeps_the_time_of_its_first_request() 
     assert_eq!(outside.ask_to_join(&key(2), 100).unwrap(), Joining::Waiting);
     assert_eq!(outside.ask_to_join(&key(2), 200).unwrap(), Joining::Waiting);
     assert_eq!(outside.ask_to_join(&key(3), 150).unwrap(), Joining::Waiting);
-    assert_eq!(outside.requests(), [(key(2), 100), (key(3), 150)]);
+    assert_eq!(outside.requests(150), [(key(2), 100), (key(3), 150)]);
     assert!(!outside.lists(&key(2)), "asking lets nobody in");
 }
 
@@ -212,7 +212,7 @@ fn a_key_on_the_list_or_the_key_that_changes_it_is_not_kept_as_waiting() {
     assert_eq!(outside.ask_to_join(&key(1), 100).unwrap(), Joining::Listed);
     let own = outside.ask_to_join(&key(7), 100);
     assert!(matches!(own, Err(NotJoined::InviteKey)), "{own:?}");
-    assert!(outside.requests().is_empty());
+    assert!(outside.requests(100).is_empty());
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn no_more_than_the_most_requests_are_kept_and_a_waiting_key_still_hears_it_wait
     }
     let over = outside.ask_to_join(&key_n(MAX_REQUESTS), 100);
     assert!(matches!(over, Err(NotJoined::Full)), "{over:?}");
-    assert_eq!(outside.requests().len(), MAX_REQUESTS);
+    assert_eq!(outside.requests(100).len(), MAX_REQUESTS);
     assert_eq!(
         outside.ask_to_join(&key_n(0), 101).unwrap(),
         Joining::Waiting
@@ -244,7 +244,7 @@ fn requests_that_are_old_enough_make_room_for_new_ones() {
         outside.ask_to_join(&key_n(MAX_REQUESTS), later).unwrap(),
         Joining::Waiting
     );
-    assert_eq!(outside.requests(), [(key_n(MAX_REQUESTS), later)]);
+    assert_eq!(outside.requests(later), [(key_n(MAX_REQUESTS), later)]);
 }
 
 #[test]
@@ -257,12 +257,12 @@ fn letting_a_machine_in_takes_its_request_off_and_the_requests_survive_a_restart
     assert!(dir.join(REQUESTS_FILE).exists());
 
     let again = Outside::open(&config(&[]), &dir, "").unwrap();
-    assert_eq!(again.requests(), [(key(2), 100), (key(3), 110)]);
+    assert_eq!(again.requests(110), [(key(2), 100), (key(3), 110)]);
     again.invite(1, &[key(2)], &[]).unwrap();
-    assert_eq!(again.requests(), [(key(3), 110)]);
+    assert_eq!(again.requests(110), [(key(3), 110)]);
     drop(again);
     let last = Outside::open(&config(&[]), &dir, "").unwrap();
-    assert_eq!(last.requests(), [(key(3), 110)]);
+    assert_eq!(last.requests(110), [(key(3), 110)]);
     assert!(last.lists(&key(2)));
 }
 
@@ -273,4 +273,32 @@ fn a_request_is_shown_as_a_utc_date() {
         neuron_node::invite::utc(1_782_041_445),
         "2026-06-21 11:30:45Z"
     );
+}
+
+#[test]
+fn a_request_past_its_keep_time_is_not_listed_even_when_nobody_new_has_asked() {
+    let outside = Outside::open(&config(&[]), &temp_dir("join-stale"), "").unwrap();
+    outside.ask_to_join(&key(2), 100).unwrap();
+    assert_eq!(outside.requests(100 + REQUEST_KEEP_SECS), [(key(2), 100)]);
+    assert!(outside.requests(100 + REQUEST_KEEP_SECS + 1).is_empty());
+}
+
+#[test]
+fn a_requests_file_that_cannot_be_read_starts_empty_and_is_replaced_by_the_next_request() {
+    for (name, text) in [
+        ("join-corrupt", "{\"not a key\""),
+        ("join-bad-key", "{\"nope\": 5}"),
+        ("join-bad-time", "[1, 2]"),
+    ] {
+        let dir = temp_dir(name);
+        std::fs::write(dir.join(REQUESTS_FILE), text).unwrap();
+        let opened = Outside::open(&config(&[]), &dir, "");
+        assert!(opened.is_ok(), "{name}: {:?}", opened.err());
+        let outside = opened.unwrap();
+        assert!(outside.requests(100).is_empty(), "{name}");
+        assert_eq!(outside.ask_to_join(&key(2), 100).unwrap(), Joining::Waiting);
+        drop(outside);
+        let again = Outside::open(&config(&[]), &dir, "").unwrap();
+        assert_eq!(again.requests(100), [(key(2), 100)], "{name}");
+    }
 }

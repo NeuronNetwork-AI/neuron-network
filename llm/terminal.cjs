@@ -730,8 +730,11 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         // A machine that writes answers. The node takes a call only from a key it lists.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
         else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else if (url === "/sync/work/join" && !joinAllowed(clientOf(req))) sendJson(res, 429, { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." });
-        else passWork(req, res, rpc.url());
+        else if (url === "/sync/work/join" && !joinLimited.open(clientOf(req))) sendJson(res, 429, { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." });
+        else if (url === "/sync/work/join") {
+          const client = clientOf(req);
+          passWork(req, res, rpc.url(), (status) => status === 200 && joinLimited.count(client));
+        } else passWork(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
         else proxySync(req, res, rpc.url);
@@ -1096,7 +1099,7 @@ const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
-const joinAllowed = joinLimit();
+const joinLimited = joinLimit();
 const isAddress = (key) => {
   try {
     return new PublicKey(key).toBase58() === key;

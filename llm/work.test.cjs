@@ -46,18 +46,50 @@ test("only the calls under /sync/work are passed on", () => {
   for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
 });
 
-test("one address asks to join a few times an hour and no more, and the next hour starts again", () => {
-  const allow = joinLimit({ perAddress: 3, windowMs: 1000, most: 100 });
-  const results = [0, 1, 2, 3, 4].map((i) => allow("1.1.1.1", i));
+test("an address that asks to join a few times an hour is turned away, and the next hour starts again", () => {
+  const limit = joinLimit({ perAddress: 3, windowMs: 1000, most: 100 });
+  const results = [0, 1, 2, 3, 4].map((i) => (limit.open("1.1.1.1", i) ? (limit.count("1.1.1.1", i), true) : false));
   assert.deepStrictEqual(results, [true, true, true, false, false]);
-  assert.ok(allow("2.2.2.2", 5), "another address has its own count");
-  assert.ok(allow("1.1.1.1", 1001), "after the window it starts again");
+  assert.ok(limit.open("2.2.2.2", 5), "another address has its own count");
+  assert.ok(limit.open("1.1.1.1", 1001), "after the window it starts again");
 });
 
-test("the addresses the limit remembers are bounded, and a full list turns new ones away", () => {
-  const allow = joinLimit({ perAddress: 1, windowMs: 1000, most: 3 });
-  assert.deepStrictEqual(["a", "b", "c", "d"].map((a) => allow(a, 0)), [true, true, true, false]);
-  assert.ok(allow("d", 1001), "room again once the window has passed");
+test("looking at the limit uses none of it: only a request the node took is counted", () => {
+  const limit = joinLimit({ perAddress: 2, windowMs: 1000, most: 100 });
+  for (let i = 0; i < 10; i++) assert.ok(limit.open("1.1.1.1", i), "junk that is never counted");
+  limit.count("1.1.1.1", 10);
+  limit.count("1.1.1.1", 11);
+  assert.ok(!limit.open("1.1.1.1", 12));
+});
+
+test("a full list of addresses drops the oldest one and still takes a new address", () => {
+  const limit = joinLimit({ perAddress: 1, windowMs: 1000, most: 3 });
+  for (const [i, a] of ["a", "b", "c"].entries()) limit.count(a, i);
+  assert.ok(!limit.open("a", 3) && !limit.open("b", 3) && !limit.open("c", 3));
+  limit.count("d", 4);
+  assert.ok(!limit.open("d", 5), "the new address is counted");
+  assert.ok(limit.open("a", 5), "the oldest was dropped");
+  assert.ok(!limit.open("b", 5) && !limit.open("c", 5), "the others stay counted");
+});
+
+test("passWork tells what the node answered, so only a request it took is counted", async () => {
+  const node = http.createServer((req, res) => {
+    req.resume();
+    res.writeHead(req.headers["x-neuron-key"] === "good" ? 200 : 403, { "Content-Type": "application/json" });
+    res.end("{}");
+  });
+  const nodeUrl = await listen(node);
+  const answers = [];
+  const server = http.createServer((req, res) => passWork(req, res, nodeUrl, (status) => answers.push(status)));
+  const url = await listen(server);
+  try {
+    for (const key of ["good", "forged", "good"]) await fetch(`${url}/sync/work/join`, { method: "POST", body: "{}", headers: { "x-neuron-key": key } }).then((r) => r.text());
+    await fetch(`${url}/sync/work/join`, { method: "POST", body: Buffer.alloc(2048) }).then((r) => r.text());
+    assert.deepStrictEqual(answers, [200, 403, 200], "a call the driver turned away isn't reported");
+  } finally {
+    server.close();
+    node.close();
+  }
 });
 
 test("what is no call, or longer than the node reads, stops at the driver", async () => {

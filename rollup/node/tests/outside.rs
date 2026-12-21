@@ -1647,7 +1647,12 @@ async fn a_request_not_signed_by_the_key_it_names_is_refused_and_only_the_invite
         (403, Some("key")),
         "{said:?}"
     );
-    assert!(net.node.outside().unwrap().requests().is_empty());
+    assert!(net
+        .node
+        .outside()
+        .unwrap()
+        .requests(neuron_node::util::now_unix())
+        .is_empty());
 
     join(&net, &machine).await;
     let said = requested(&net, &machine).await;
@@ -1678,7 +1683,14 @@ async fn requests_stop_at_the_most_kept_and_a_key_waiting_already_is_not_turned_
         "{over:?}"
     );
     assert_eq!(state(&join(&net, &first).await), (200, Some("waiting")));
-    assert_eq!(net.node.outside().unwrap().requests().len(), MAX_REQUESTS);
+    assert_eq!(
+        net.node
+            .outside()
+            .unwrap()
+            .requests(neuron_node::util::now_unix())
+            .len(),
+        MAX_REQUESTS
+    );
 }
 
 /// `neuron-node write` with a key the node doesn't list asks to join once, does nothing else,
@@ -1700,7 +1712,14 @@ async fn a_machine_that_is_not_listed_asks_to_join_and_writes_once_it_is_let_in(
     net.ask(0..2);
     let (_pace, task) = start(writer);
     let started = Instant::now();
-    while net.node.outside().unwrap().requests().len() != 1 {
+    while net
+        .node
+        .outside()
+        .unwrap()
+        .requests(neuron_node::util::now_unix())
+        .len()
+        != 1
+    {
         assert!(
             started.elapsed() < Duration::from_secs(20),
             "no request to join"
@@ -1708,7 +1727,11 @@ async fn a_machine_that_is_not_listed_asks_to_join_and_writes_once_it_is_let_in(
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(
-        net.node.outside().unwrap().requests()[0].0,
+        net.node
+            .outside()
+            .unwrap()
+            .requests(neuron_node::util::now_unix())[0]
+            .0,
         machine.pubkey()
     );
     assert!(net.queue().iter().all(|(_, status)| status == "queued"));

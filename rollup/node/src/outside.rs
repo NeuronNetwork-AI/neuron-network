@@ -384,15 +384,20 @@ fn read_invited(bytes: &[u8]) -> Result<List> {
 /// Puts the list on disk so that a crash leaves the old one or the new one: the file is on disk
 /// before it takes the old one's place, and the place is on disk after.
 fn write_invited(path: &Path, list: &List) -> Result<()> {
-    use std::io::Write;
     let kept = KeptList::Kept {
         keys: list.keys.iter().map(Pubkey::to_string).collect(),
         last_change_at: list.at,
     };
+    put_on_disk(path, &serde_json::to_vec_pretty(&kept)?)
+}
+
+/// Puts `bytes` in the file at `path` so that a crash leaves the old file or the new one.
+fn put_on_disk(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let put = || -> std::io::Result<()> {
         let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(&serde_json::to_vec_pretty(&kept)?)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&tmp, path)?;
         match path.parent() {
@@ -401,6 +406,39 @@ fn write_invited(path: &Path, list: &List) -> Result<()> {
         }
     };
     put().with_context(|| format!("writing {}", path.display()))
+}
+
+/// The requests to join a file holds. A file that can't be read is a loss of waiting machines
+/// that ask again, so the node starts without them and says which file it left.
+fn read_requests(path: &Path) -> BTreeMap<Pubkey, i64> {
+    let read = || -> Result<BTreeMap<Pubkey, i64>> {
+        let named: BTreeMap<String, i64> = serde_json::from_slice(&std::fs::read(path)?)?;
+        named
+            .into_iter()
+            .map(|(key, at)| {
+                Ok((
+                    address(&key).with_context(|| format!("{key:?} isn't a key"))?,
+                    at,
+                ))
+            })
+            .collect()
+    };
+    match read() {
+        Ok(requests) => requests,
+        Err(e) if is_missing(&e) => BTreeMap::new(),
+        Err(e) => {
+            warn!(
+                "lane: {} can't be read ({e:#}), so the node starts with no requests to join: machines that are waiting ask again",
+                path.display()
+            );
+            BTreeMap::new()
+        }
+    }
+}
+
+fn is_missing(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Why a change to the list wasn't taken.
@@ -497,24 +535,7 @@ impl Outside {
             Err(e) => return Err(e).with_context(|| format!("reading {}", invited_path.display())),
         };
         let requests_path = data_dir.join(REQUESTS_FILE);
-        let requests = match std::fs::read(&requests_path) {
-            Ok(bytes) => {
-                let named: BTreeMap<String, i64> = serde_json::from_slice(&bytes)
-                    .with_context(|| format!("reading {}", requests_path.display()))?;
-                let mut requests = BTreeMap::new();
-                for (key, at) in named {
-                    let key = address(&key).with_context(|| {
-                        format!("{}: {key:?} isn't a key", requests_path.display())
-                    })?;
-                    requests.insert(key, at);
-                }
-                requests
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => {
-                return Err(e).with_context(|| format!("reading {}", requests_path.display()))
-            }
-        };
+        let requests = read_requests(&requests_path);
         Ok(Outside {
             requests: Mutex::new(requests),
             requests_path,
@@ -637,17 +658,15 @@ impl Outside {
             .iter()
             .map(|(key, at)| (key.to_string(), *at))
             .collect();
-        let tmp = self.requests_path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&named)?)
-            .and_then(|()| std::fs::rename(&tmp, &self.requests_path))
-            .with_context(|| format!("writing {}", self.requests_path.display()))
+        put_on_disk(&self.requests_path, &serde_json::to_vec_pretty(&named)?)
     }
 
     /// The keys that asked to join and aren't let in, oldest first, with the time of each.
-    pub fn requests(&self) -> Vec<(Pubkey, i64)> {
+    pub fn requests(&self, now: i64) -> Vec<(Pubkey, i64)> {
         let mut all: Vec<(Pubkey, i64)> = lock(&self.requests)
             .iter()
             .map(|(k, at)| (*k, *at))
+            .filter(|(_, at)| now - at <= REQUEST_KEEP_SECS)
             .collect();
         all.sort_by_key(|(key, at)| (*at, *key));
         all
@@ -1129,7 +1148,7 @@ async fn requests(State(node): State<Arc<Node>>, request: Request) -> Response {
         };
     Json(Requested {
         requests: outside
-            .requests()
+            .requests(now_unix())
             .into_iter()
             .map(|(key, at)| Asked {
                 key: key.to_string(),

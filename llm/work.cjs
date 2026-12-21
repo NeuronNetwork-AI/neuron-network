@@ -41,27 +41,39 @@ function operatorKeys(text) {
 
 /** How often one address may ask to join, and for how many addresses the count is kept. The node
  *  limits how many requests it keeps and sees only the driver's address, so the address a request
- *  comes from is counted here. Counting is in memory: a restart starts it again. */
+ *  comes from is counted here. `open` asks whether an address may send one and uses none of the
+ *  allowance: `count` does, and is called for a request the node took, which only a call its key
+ *  signed is. When the addresses kept are `most`, the oldest is dropped to make room. Counting is
+ *  in memory: a restart starts it again. */
 function joinLimit({ perAddress = 5, windowMs = 60 * 60 * 1000, most = 10_000 } = {}) {
   const seen = new Map();
-  return function allow(address, now = Date.now()) {
-    for (const [a, entry] of seen) if (now - entry.since >= windowMs) seen.delete(a);
+  const live = (address, now) => {
     const entry = seen.get(address);
-    if (entry) {
-      if (entry.count >= perAddress) return false;
-      entry.count += 1;
-      return true;
-    }
-    if (seen.size >= most) return false;
-    seen.set(address, { since: now, count: 1 });
-    return true;
+    if (entry && now - entry.since >= windowMs) seen.delete(address);
+    return seen.get(address);
+  };
+  return {
+    open(address, now = Date.now()) {
+      const entry = live(address, now);
+      return !entry || entry.count < perAddress;
+    },
+    count(address, now = Date.now()) {
+      const entry = live(address, now);
+      if (entry) {
+        entry.count += 1;
+        return;
+      }
+      for (const [a, e] of seen) if (now - e.since >= windowMs) seen.delete(a);
+      while (seen.size >= most) seen.delete(seen.keys().next().value);
+      seen.set(address, { since: now, count: 1 });
+    },
   };
 }
 
 /** Passes a call to one of the routes under /sync/work on to the node at `nodeUrl` as it is, and
- *  the node's answer back. The node holds a call for work open until there is some, 20 seconds at
+ *  the node's answer back. `answered` is told the status of that answer, when there is one. The node holds a call for work open until there is some, 20 seconds at
  *  most. */
-function passWork(req, res, nodeUrl) {
+function passWork(req, res, nodeUrl, answered) {
   const [url] = (req.url || "").split("?");
   const route = WORK.exec(url);
   if (!route || req.method !== "POST") return refuse(req, res, 404, "none", "There is no such call.");
@@ -70,7 +82,7 @@ function passWork(req, res, nodeUrl) {
   if (!(length >= 1 && length <= max)) return refuse(req, res, 413, "size", `A call is 1 to ${max} bytes, and says how long it is.`);
   const headers = { "Content-Length": length };
   for (const h of ["x-neuron-key", "x-neuron-signature"]) if (req.headers[h]) headers[h] = req.headers[h];
-  pass(req, res, new URL(url, nodeUrl), headers);
+  pass(req, res, new URL(url, nodeUrl), headers, answered);
 }
 
 module.exports = { operatorKeys, passWork, joinLimit, WORK };

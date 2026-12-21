@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
+const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -88,8 +88,8 @@ test("an address is waiting, let in, or not known", () => {
   fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_A], lastChangeAt: 5 }));
   fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
   assert.equal(joinStatus(dir, [], KEY_A), "invited");
-  assert.equal(joinStatus(dir, [], KEY_B), "waiting");
-  assert.equal(joinStatus(dir, [], OTHER), "unknown");
+  assert.equal(joinStatus(dir, [], KEY_B, 100), "waiting");
+  assert.equal(joinStatus(dir, [], OTHER, 100), "unknown");
 });
 
 test("with no files yet, the keys the driver started with are let in and nobody waits", () => {
@@ -115,4 +115,11 @@ test("a requests file that can't be read leaves nobody waiting", () => {
   } finally {
     console.error = log;
   }
+});
+
+test("a request kept past its time is not shown as waiting", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
+  assert.equal(joinStatus(dir, [], KEY_B, 100 + REQUEST_KEEP_SECS), "waiting");
+  assert.equal(joinStatus(dir, [], KEY_B, 100 + REQUEST_KEEP_SECS + 1), "unknown");
 });
