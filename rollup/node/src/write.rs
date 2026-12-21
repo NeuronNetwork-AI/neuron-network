@@ -535,6 +535,9 @@ impl Writer {
         let mut batches = JoinSet::new();
         // What the log has said of the node, so that it says it once and not with every try.
         let (mut unlisted, mut unreached, mut asked_to_join) = (false, false, false);
+        // Whether to tell the node how many answers this machine can read again: an older node
+        // refuses a call that says so, and then it is left out for the rest of the session.
+        let mut offers_checks = true;
 
         let ended = loop {
             // A free card first, then work for every card that is free.
@@ -557,8 +560,9 @@ impl Writer {
                 room,
                 holding: lock(&holding).iter().map(Named::of).collect(),
                 wait_ms: MAX_WAIT_MS,
-                checks: room,
+                checks: if offers_checks { room } else { 0 },
             };
+            let asked_for_checks = take.checks > 0;
             let given = tokio::select! {
                 biased;
                 _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
@@ -608,6 +612,13 @@ impl Writer {
                             batches.spawn_blocking(move || write(&runner, batch, &notes, card));
                         }
                     }
+                    continue;
+                }
+                Err(CallError::Refused {
+                    status: 400, error, ..
+                }) if error == "call" && asked_for_checks => {
+                    offers_checks = false;
+                    warn!("the node doesn't take calls that say how many answers this machine can read again, so it is an older neuron-node: this machine writes for it and doesn't read other machines' answers");
                     continue;
                 }
                 Err(CallError::Refused { error, message, .. }) if error == "out" => {

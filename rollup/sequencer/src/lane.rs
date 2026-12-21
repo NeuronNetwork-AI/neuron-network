@@ -96,8 +96,9 @@
 //!   records them (docs/checking-answers.md): 0 is a secret share of them, 1 is every one, on a
 //!   card other than the one that wrote it. It is part of the conversation, and a conversation
 //!   with none stored reads as level 1. An Open that names a level is accepted only from the slot
-//!   the chain's **levels** account exists (see below); before it, such an Open is refused and
-//!   every Open is what it was.
+//!   the chain's **levels** account exists (see below); before it, such an Open is refused as
+//!   malformed (`Malformed`, as any Open of a length the lane doesn't know always was, with the
+//!   same compute units), and every Open is what it was.
 //! * **Add**, while idle: the first token of a conversation is the model's BOS.
 //! * **Ask**, while idle, with at least one token and room for `max_new`: holds read price × the
 //!   tokens added since the last answer plus write price × `max_new`, refused above `max_fee`.
@@ -226,8 +227,6 @@ pub enum LaneError {
     AlreadyAnnounced = 19,
     /// Retract of something that isn't an announced model, or of one that is live.
     NotAnnounced = 20,
-    /// A level above 1, or a level on a chain that doesn't have levels (yet).
-    BadLevel = 21,
 }
 
 impl From<LaneError> for InstructionError {
@@ -289,6 +288,24 @@ pub fn levels_account(from: u64) -> (Pubkey, AccountSharedData) {
     wr_u32(&mut d, 4, VERSION as u32);
     wr_u64(&mut d, 8, from);
     (levels_address(), program_account(&d))
+}
+
+/// An account that is only lamports: owned by the System program, with no data.
+pub fn is_plain_system_account(account: &AccountSharedData) -> bool {
+    *account.owner() == system_program::id() && account.data().is_empty()
+}
+
+fn has_levels(ctx: &InvokeContext) -> Result<bool, InstructionError> {
+    let ic = ctx.transaction_context.get_current_instruction_context()?;
+    if ic.check_number_of_instruction_accounts(5).is_err() {
+        return Ok(false);
+    }
+    let account = ic.try_borrow_instruction_account(4)?;
+    Ok(is_levels(
+        account.get_key(),
+        account.get_owner(),
+        account.get_data(),
+    ))
 }
 
 fn is_levels(key: &Pubkey, owner: &Pubkey, data: &[u8]) -> bool {
@@ -905,6 +922,18 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
             }
         }
     };
+    // Before the levels account exists an Open that names a level is what it always was, an
+    // instruction of the wrong length: refused as malformed, so a block from before the levels
+    // slot replays to the same outcome (and the same transactions root) as it did.
+    if let Parsed::Open { level: Some(_), .. } = parsed {
+        if !has_levels(ctx)? {
+            ic_msg!(
+                ctx,
+                "Model lane: wrong length for this instruction (this chain doesn't take a level in Open yet)"
+            );
+            return Err(LaneError::Malformed.into());
+        }
+    }
     // A lane made before models could be added has rules without a place for an authority, and
     // there these are still what they were: not instructions at all.
     let rules = match parsed {
@@ -1109,18 +1138,6 @@ fn open(
     level: Option<u8>,
 ) -> Result<(), InstructionError> {
     let terms = terms(ctx, None)?;
-    if level.is_some() {
-        let ic = ctx.transaction_context.get_current_instruction_context()?;
-        ic.check_number_of_instruction_accounts(5)?;
-        let account = ic.try_borrow_instruction_account(4)?;
-        if !is_levels(account.get_key(), account.get_owner(), account.get_data()) {
-            ic_msg!(
-                ctx,
-                "Model lane: this chain doesn't take a level in Open: account 4 isn't its levels account"
-            );
-            return Err(LaneError::BadLevel.into());
-        }
-    }
     let (key, owner, lamports) = {
         let ic = ctx.transaction_context.get_current_instruction_context()?;
         if !ic.is_instruction_account_signer(1)? {

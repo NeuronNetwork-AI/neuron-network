@@ -6,6 +6,12 @@
 mod common;
 
 use {
+    axum::{
+        extract::{Request as HttpRequest, State},
+        http::StatusCode,
+        response::{IntoResponse, Response},
+        Router,
+    },
     common::*,
     neuron_llm_core::{
         host::generate_int,
@@ -2009,4 +2015,80 @@ async fn on_a_chain_with_levels_a_no_level_answer_is_read_again_whatever_the_sha
     let look = net.node.lane().unwrap().look_status();
     assert!(look.has_second_card);
     assert_eq!(look.numbers.read, 6);
+}
+
+/// An older node in front of a current one: it refuses a `take` that says `checks`, as a node
+/// that doesn't know the field does, and passes everything else on. `takes` is, for each `take`
+/// that reached it, whether it said `checks`.
+async fn older_node(
+    to: std::net::SocketAddr,
+    takes: Arc<std::sync::Mutex<Vec<bool>>>,
+) -> std::net::SocketAddr {
+    type Behind = (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<bool>>>);
+    async fn pass(State((to, takes)): State<Behind>, request: HttpRequest) -> Response {
+        let (parts, body) = request.into_parts();
+        let body = axum::body::to_bytes(body, 8 << 20).await.unwrap();
+        let path = parts
+            .uri
+            .path_and_query()
+            .map(|p| p.as_str())
+            .unwrap_or("/");
+        if path == "/sync/work/take" {
+            let says_checks = String::from_utf8_lossy(&body).contains("\"checks\"");
+            takes.lock().unwrap().push(says_checks);
+            if says_checks {
+                let said = r#"{"error":"call","message":"This isn't a call this route takes (version 1)."}"#;
+                let mut out = said.into_response();
+                *out.status_mut() = StatusCode::BAD_REQUEST;
+                out.headers_mut()
+                    .insert("content-type", "application/json".parse().unwrap());
+                return out;
+            }
+        }
+        let mut call = reqwest::Client::new().request(parts.method, format!("http://{to}{path}"));
+        for (name, value) in &parts.headers {
+            if name != "host" && name != "content-length" {
+                call = call.header(name, value);
+            }
+        }
+        let response = call.body(body).send().await.unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        let mut out = response.bytes().await.unwrap().to_vec().into_response();
+        *out.status_mut() = status;
+        if let Some(kind) = headers.get("content-type") {
+            out.headers_mut().insert("content-type", kind.clone());
+        }
+        out
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new().fallback(pass).with_state((to, takes));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_writing() {
+    let a = keypair(40);
+    let Some(mut net) = Net::open("outside-older", Some(outside(&[&a]))).await else {
+        return;
+    };
+    let takes = Arc::default();
+    let behind = net.url.trim_start_matches("http://").parse().unwrap();
+    let older = older_node(behind, Arc::clone(&takes)).await;
+    let mut options = net.write_options("writer-older", &a, "processor");
+    options.from = format!("http://{older}");
+    let writer = Writer::open(&options).await.unwrap();
+    net.ask(0..4);
+    let (pace, ended) = start(writer);
+    net.answered(4).await;
+    assert_eq!(net.standing(&a).written, 4);
+    {
+        let takes = takes.lock().unwrap();
+        assert!(takes.len() >= 2, "{takes:?}");
+        assert_eq!(takes[0], true, "it offered to read answers first");
+        assert!(takes[1..].iter().all(|says| !says), "{takes:?}");
+    }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
 }

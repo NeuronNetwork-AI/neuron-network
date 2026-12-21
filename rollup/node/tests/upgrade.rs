@@ -1941,7 +1941,12 @@ fn answer_levels_start_at_their_slot_and_a_chain_replays_as_it_was_before_it() {
     };
     chain.node.submit(chain.sign(&opened(1, Some(0)))).unwrap();
     let early = chain.block();
-    assert!(early.slot < 8 && early.transactions[0].status.is_err());
+    assert!(early.slot < 8);
+    assert_eq!(
+        format!("{:?}", early.transactions[0].status),
+        "Err(InstructionError(0, Custom(0)))",
+        "before the slot a level makes an Open malformed, as a wrong length always did"
+    );
     chain.to(7);
     chain.send(&opened(2, Some(0)));
     chain.send(&opened(3, Some(1)));

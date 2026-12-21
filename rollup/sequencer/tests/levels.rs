@@ -9,7 +9,7 @@ use {
         lane::{
             self, instruction, Conversation, LaneError, ModelTerms, Rules, Sampling, LEVEL_OFFSET,
         },
-        Block, Rollup, RollupConfig,
+        transactions_root, Block, Rollup, RollupConfig,
     },
     solana_account::ReadableAccount,
     solana_instruction::Instruction,
@@ -104,7 +104,7 @@ fn an_open_naming_a_level_is_refused_before_the_levels_slot() {
         vec![instruction::open_at_level(&me, &model(), 1, 8, NONE, 1, 0)],
     );
     assert_eq!(b.slot, 1);
-    refused(&b, LaneError::BadLevel);
+    refused(&b, LaneError::Malformed);
     assert!(r
         .get_account(&lane::conversation_address(&me, 1).0)
         .is_none());
@@ -120,7 +120,7 @@ fn an_open_naming_a_level_is_refused_on_a_chain_that_never_schedules_levels() {
         &keypair(1),
         vec![instruction::open_at_level(&me, &model(), 1, 8, NONE, 1, 1)],
     );
-    refused(&b, LaneError::BadLevel);
+    refused(&b, LaneError::Malformed);
 }
 
 #[test]
@@ -223,4 +223,61 @@ fn the_levels_slot_must_be_after_the_tip_and_on_a_chain_with_the_lane() {
     assert!(r.schedule_answer_levels(5).is_err());
     let mut plain = Rollup::with_config(GENESIS, RollupConfig::default());
     assert!(plain.schedule_answer_levels(3).is_err());
+}
+
+#[test]
+fn an_open_naming_a_level_before_the_slot_fails_exactly_as_an_open_of_a_wrong_length_always_did() {
+    for levels_from in [Some(FROM), None] {
+        let mut r = chain(levels_from);
+        let me = keypair(1).pubkey();
+        let mut always_wrong = instruction::open(&me, &model(), 1, 8, NONE, 1);
+        always_wrong.data.extend([0, 0]);
+        let old = block(&mut r, &keypair(1), vec![always_wrong]);
+        let new = block(
+            &mut r,
+            &keypair(1),
+            vec![instruction::open_at_level(&me, &model(), 1, 8, NONE, 1, 1)],
+        );
+        refused(&old, LaneError::Malformed);
+        refused(&new, LaneError::Malformed);
+        let (old, mut new) = (old.transactions[0].clone(), new.transactions[0].clone());
+        assert_eq!((new.compute_units, new.fee), (old.compute_units, old.fee));
+        new.signature = old.signature;
+        assert_eq!(
+            transactions_root(&[new]),
+            transactions_root(&[old]),
+            "the leaf of the failed Open is what it was"
+        );
+    }
+}
+
+#[test]
+fn lamports_sent_to_the_levels_address_before_the_slot_are_kept_in_the_account() {
+    let mut r = chain(Some(FROM));
+    let me = keypair(1).pubkey();
+    r.airdrop(&lane::levels_address(), 12_345);
+    empty_blocks(&mut r, FROM);
+    let account = r.get_account(&lane::levels_address()).unwrap();
+    let (_, plain) = lane::levels_account(FROM);
+    assert_eq!(account.lamports(), plain.lamports() + 12_345);
+    assert_eq!(account.data(), plain.data());
+    assert_eq!(account.owner(), plain.owner());
+    let b = block(
+        &mut r,
+        &keypair(1),
+        vec![instruction::open_at_level(&me, &model(), 1, 8, NONE, 1, 0)],
+    );
+    assert_ok(&b, 0);
+}
+
+#[test]
+fn answer_levels_are_not_scheduled_over_an_account_that_holds_more_than_lamports() {
+    let mut r = chain(None);
+    let (key, account) = lane::levels_account(1);
+    r.set_account(key, account);
+    let err = r.schedule_answer_levels(5).unwrap_err();
+    assert!(err.contains("levels address"), "{err}");
+    let mut r = chain(None);
+    r.airdrop(&lane::levels_address(), 1_000);
+    assert!(r.schedule_answer_levels(5).is_ok());
 }

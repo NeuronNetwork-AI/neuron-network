@@ -719,6 +719,14 @@ impl Rollup {
                 self.slot
             ));
         }
+        if let Some(there) = self.accounts.get(&lane::levels_address()) {
+            if !lane::is_plain_system_account(&there) {
+                return Err(format!(
+                    "an account that isn't just lamports is at the levels address {} already",
+                    lane::levels_address()
+                ));
+            }
+        }
         self.answer_levels_from = Some(slot);
         Ok(())
     }
@@ -1452,7 +1460,15 @@ impl Rollup {
         }
 
         if self.answer_levels_from == Some(self.slot) {
-            let (key, account) = lane::levels_account(self.slot);
+            let (key, mut account) = lane::levels_account(self.slot);
+            if let Some(there) = self.accounts.get(&key) {
+                assert!(
+                    lane::is_plain_system_account(&there),
+                    "the levels account at {key} was made by something else before slot {}: scheduling answer levels checks it, so this is a fault",
+                    self.slot
+                );
+                account.set_lamports(account.lamports() + there.lamports());
+            }
             self.accounts.store(key, account);
         }
 
