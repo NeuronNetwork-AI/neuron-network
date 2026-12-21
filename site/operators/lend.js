@@ -24,6 +24,7 @@
     working: "Working, with a full share of requests.",
     "paused by the gate": "Paused: its wallet doesn't pass the gate now. It gets no new work, and what it held went to other machines. It carries on by itself when the wallet passes.",
     out: "Out: three wrong answers. The others of this wallet carry on.",
+    blocked: "Blocked: three machines of this wallet were taken out, so none of them gets work and it can't link new ones until the team lets it lend again.",
     removed: "Taken off the list by the team. It is not let in again by itself.",
   };
 

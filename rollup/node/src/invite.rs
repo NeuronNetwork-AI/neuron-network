@@ -5,7 +5,9 @@
 use {
     crate::{
         follow::Source,
-        outside::{Invite, Invited, Requested, Requests, INVITE, REQUESTS},
+        outside::{
+            Invite, Invited, Requested, Requests, Unblock, Unblocked, INVITE, REQUESTS, UNBLOCK,
+        },
         write::{CallError, Client},
     },
     anyhow::anyhow,
@@ -25,6 +27,22 @@ pub async fn send(
     let client = Client::new(source, key, &info.genesis.blockhash);
     let said: Option<Invited> = client.call("/sync/work/invite", INVITE, change).await?;
     said.map(|invited| invited.keys)
+        .ok_or_else(|| anyhow!("{from} answered nothing").into())
+}
+
+pub async fn unblock(
+    from: &str,
+    token: Option<String>,
+    key: Keypair,
+    wallets: Vec<String>,
+) -> Result<usize, CallError> {
+    let source = Source::new(from, token)?;
+    let info = source.info().await?;
+    let client = Client::new(source, key, &info.genesis.blockhash);
+    let said: Option<Unblocked> = client
+        .call("/sync/work/unblock", UNBLOCK, Unblock { wallets })
+        .await?;
+    said.map(|done| done.machines)
         .ok_or_else(|| anyhow!("{from} answered nothing").into())
 }
 

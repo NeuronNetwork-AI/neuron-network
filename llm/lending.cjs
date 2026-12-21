@@ -9,9 +9,10 @@ const { readInvited, readRequests, readStanding } = require("./writers.cjs");
 const LINKS_FILE = "lane-links.json";
 const GATE_HEADING = "Neuron Network: the gate says which wallets may lend";
 const TRIAL_ANSWERS = 100;
-const STATUSES = ["waiting for its card check", "waiting for the gate", "trial", "working", "paused by the gate", "out", "removed"];
+const STATUSES = ["waiting for its card check", "waiting for the gate", "trial", "working", "paused by the gate", "out", "removed", "blocked"];
 const WALLET_MAX_AGE_MS = 60_000;
 const VERSION = 1;
+const BLOCK_AFTER = 3;
 
 const isAddress = (s) => {
   try {
@@ -43,8 +44,9 @@ function signedGate({ key, chain, passing, at }) {
   return { body, signature, key: key.publicKey.toBase58() };
 }
 
-function machineStatus({ link, invited, requested, standing, chances, passes }) {
+function machineStatus({ link, invited, requested, standing, chances, passes, blocked = false }) {
   if (standing.wrong >= chances) return "out";
+  if (blocked) return "blocked";
   if (link.letIn && !invited) return "removed";
   if (!invited) return requested ? "waiting for the gate" : "waiting for its card check";
   if (!passes) return "paused by the gate";
@@ -53,10 +55,11 @@ function machineStatus({ link, invited, requested, standing, chances, passes }) 
 
 function machineRows({ links, invited, requests, standing, chances, passing, wallet }) {
   const rows = [];
+  const out = [...links].filter(([key, l]) => l.wallet === wallet && (standing[key] || { wrong: 0 }).wrong >= chances).length;
   for (const [key, link] of links) {
     if (link.wallet !== wallet) continue;
     const seen = standing[key] || { written: 0, wrong: 0 };
-    const status = machineStatus({ link, invited: invited.includes(key), requested: requests.includes(key), standing: seen, chances, passes: passing.has(wallet) });
+    const status = machineStatus({ link, invited: invited.includes(key), requested: requests.includes(key), standing: seen, chances, passes: passing.has(wallet), blocked: out >= BLOCK_AFTER });
     rows.push({ key, status, written: seen.written || 0, wrong: seen.wrong || 0 });
   }
   return rows;
@@ -139,8 +142,25 @@ class Lending {
   }
 }
 
-async function lendingRoute() {
-  return null;
+async function lendingRoute({ lending, path, query, allowed }) {
+  const link = path === "/feed/operators/link";
+  if (!link && path !== "/feed/operators/mine") return null;
+  if (!lending) return { status: 404, body: { error: "lend", message: "Lending a graphics card isn't open here." } };
+  if (!allowed()) return { status: 429, body: { error: "rate", message: "Too many requests; try again in a few seconds" } };
+  if (link) {
+    try {
+      return { status: 200, body: lending.prepareLink({ wallet: query.get("wallet") || "", machine: query.get("machine") || "" }) };
+    } catch (e) {
+      return { status: 400, body: { error: "address", message: e.message } };
+    }
+  }
+  const wallet = query.get("wallet") || "";
+  if (!isAddress(wallet)) return { status: 400, body: { error: "wallet", message: "That isn't a Solana wallet address." } };
+  try {
+    return { status: 200, body: { machines: await lending.mine(wallet) } };
+  } catch (e) {
+    return { status: 500, body: { error: "read", message: "The machines couldn't be listed just now." } };
+  }
 }
 
 module.exports = { lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };

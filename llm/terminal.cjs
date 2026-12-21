@@ -55,7 +55,7 @@ const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
-const { Lending } = require("./lending.cjs");
+const { Lending, lendingRoute } = require("./lending.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -775,23 +775,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
         else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
-      } else if (url === "/feed/operators/link" && req.method === "GET") {
-        const q = new URL(req.url, "http://x").searchParams;
-        if (!lending) sendJson(res, 404, { error: "lend", message: "Lending a graphics card isn't open here." });
-        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else {
-          try {
-            sendJson(res, 200, lending.prepareLink({ wallet: q.get("wallet") || "", machine: q.get("machine") || "" }));
-          } catch (e) {
-            sendJson(res, 400, { error: "address", message: e.message });
-          }
-        }
-      } else if (url === "/feed/operators/mine" && req.method === "GET") {
-        const wallet = new URL(req.url, "http://x").searchParams.get("wallet") || "";
-        if (!lending) sendJson(res, 404, { error: "lend", message: "Lending a graphics card isn't open here." });
-        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else if (!isAddress(wallet)) sendJson(res, 400, { error: "wallet", message: "That isn't a Solana wallet address." });
-        else lending.mine(wallet).then((machines) => sendJson(res, 200, { machines }), () => sendJson(res, 500, { error: "read", message: "The machines couldn't be listed just now." }));
+      } else if ((url === "/feed/operators/link" || url === "/feed/operators/mine") && req.method === "GET") {
+        lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });

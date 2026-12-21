@@ -331,8 +331,10 @@ struct InviteArgs {
     remove: Vec<String>,
     /// Print the machines that asked to join, oldest first, with when each asked, and change
     /// nothing.
-    #[arg(long, conflicts_with_all = ["add", "remove"])]
+    #[arg(long, conflicts_with_all = ["add", "remove", "unblock"])]
     requests: bool,
+    #[arg(long, conflicts_with_all = ["add", "remove"], help = "Wallets (base58) blocked after three of their machines were taken out: they may lend again, and those machines get their chances back")]
+    unblock: Vec<String>,
 }
 
 #[derive(Args)]
@@ -685,6 +687,20 @@ fn invite(args: InviteArgs) -> Result<()> {
         for (key, at) in runtime.block_on(neuron_node::invite::requests(&args.node, token, key))? {
             println!("{key}  {}", neuron_node::invite::utc(at));
         }
+        return Ok(());
+    }
+    if !args.unblock.is_empty() {
+        let key = read_keypair(&args.key)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let freed = runtime.block_on(neuron_node::invite::unblock(
+            &args.node,
+            token,
+            key,
+            args.unblock,
+        ))?;
+        println!("{freed} machines have their chances back");
         return Ok(());
     }
     let change = neuron_node::outside::Invite {

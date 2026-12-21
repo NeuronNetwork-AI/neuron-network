@@ -643,6 +643,7 @@ pub enum NotLinked {
     Replayed,
     Full,
     WalletFull,
+    Blocked,
     Disk(anyhow::Error),
 }
 
@@ -763,7 +764,7 @@ impl Outside {
             return true;
         }
         let listed = lock(&self.keys).keys.contains(key);
-        listed && self.gate_lets(key, now)
+        listed && self.gate_passes(key, now) && !self.is_blocked_machine(key)
     }
 
     pub fn is_paused(&self, key: &Pubkey, now: i64) -> bool {
@@ -771,10 +772,10 @@ impl Outside {
             return false;
         }
         let listed = lock(&self.keys).keys.contains(key);
-        listed && !self.gate_lets(key, now)
+        listed && !self.is_blocked_machine(key) && !self.gate_passes(key, now)
     }
 
-    fn gate_lets(&self, key: &Pubkey, now: i64) -> bool {
+    fn gate_passes(&self, key: &Pubkey, now: i64) -> bool {
         let wallet = lock(&self.links).get(key).map(|row| row.wallet);
         let Some(wallet) = wallet else {
             return true;
@@ -790,12 +791,72 @@ impl Outside {
         lock(&self.links).get(machine).map(|row| row.wallet)
     }
 
-    pub fn is_blocked(&self, _wallet: &Pubkey) -> bool {
-        false
+    pub fn is_blocked(&self, wallet: &Pubkey) -> bool {
+        self.blocked_wallets().contains(wallet)
     }
 
-    pub fn unblock(&self, _at: i64, _wallets: &[Pubkey]) -> Result<usize, NotInvited> {
-        Ok(0)
+    pub fn is_blocked_machine(&self, machine: &Pubkey) -> bool {
+        self.wallet_of(machine)
+            .is_some_and(|wallet| self.is_blocked(&wallet))
+    }
+
+    fn blocked_wallets(&self) -> BTreeSet<Pubkey> {
+        let linked: Vec<(Pubkey, Pubkey)> = lock(&self.links)
+            .iter()
+            .map(|(key, row)| (*key, row.wallet))
+            .collect();
+        let book = lock(&self.book);
+        let mut taken_out: BTreeMap<Pubkey, usize> = BTreeMap::new();
+        for (key, wallet) in linked {
+            let out = book
+                .standing
+                .get(&key)
+                .is_some_and(|s| s.wrong >= self.chances);
+            if out {
+                *taken_out.entry(wallet).or_default() += 1;
+            }
+        }
+        taken_out
+            .into_iter()
+            .filter(|(_, n)| *n >= BLOCK_AFTER)
+            .map(|(wallet, _)| wallet)
+            .collect()
+    }
+
+    pub fn unblock(&self, at: i64, wallets: &[Pubkey]) -> Result<usize, NotInvited> {
+        let mut list = lock(&self.keys);
+        if at <= list.at {
+            return Err(NotInvited::Replayed);
+        }
+        let next = List {
+            keys: list.keys.clone(),
+            at,
+        };
+        write_invited(&self.invited_path, &next).map_err(NotInvited::Disk)?;
+        *list = next;
+        drop(list);
+        let machines: Vec<Pubkey> = lock(&self.links)
+            .iter()
+            .filter(|(_, row)| wallets.contains(&row.wallet))
+            .map(|(key, _)| *key)
+            .collect();
+        let mut freed = 0;
+        {
+            let mut book = lock(&self.book);
+            for key in machines {
+                if let Some(s) = book.standing.get_mut(&key) {
+                    if s.wrong > 0 {
+                        s.wrong = 0;
+                        freed += 1;
+                    }
+                }
+            }
+            if freed > 0 {
+                book.unsaved = true;
+            }
+        }
+        self.save();
+        Ok(freed)
     }
 
     pub fn is_gate_key(&self, key: &Pubkey) -> bool {
@@ -899,6 +960,9 @@ impl Outside {
         at: i64,
         now: i64,
     ) -> Result<(), NotLinked> {
+        if self.is_blocked(wallet) {
+            return Err(NotLinked::Blocked);
+        }
         let mut links = lock(&self.links);
         let before = links.get(machine).copied();
         match before {
@@ -982,6 +1046,7 @@ impl Outside {
         if passing.is_empty() {
             return Vec::new();
         }
+        let blocked = self.blocked_wallets();
         let mut links = lock(&self.links);
         let mut waiting = lock(&self.requests);
         let ready: Vec<Pubkey> = links
@@ -989,6 +1054,7 @@ impl Outside {
             .filter(|(key, row)| {
                 !row.let_in
                     && passing.contains(&row.wallet)
+                    && !blocked.contains(&row.wallet)
                     && waiting
                         .get(key)
                         .is_some_and(|at| now - at <= REQUEST_KEEP_SECS)
@@ -1120,7 +1186,12 @@ impl Operators for Outside {
     fn share_pct(&self, key: &Pubkey) -> u64 {
         let owed = self.standing(key).behind.div_ceil(self.late_recover);
         let cut = self.late_cut_pct.saturating_mul(owed);
-        100u64.saturating_sub(cut).max(self.late_floor_pct)
+        let pct = 100u64.saturating_sub(cut).max(self.late_floor_pct);
+        let linked = lock(&self.links).contains_key(key);
+        if linked && self.standing(key).written < TRIAL_ANSWERS {
+            return pct.min(TRIAL_SHARE_PCT);
+        }
+        pct
     }
 
     fn count_right(&self, key: &Pubkey) {
@@ -1273,6 +1344,9 @@ async fn signed<'n, T: DeserializeOwned>(
     };
     let named = address(&text(&head.headers, KEY_HEADER));
     if let (Who::Writer, Some(key)) = (from, &named) {
+        if outside.is_blocked_machine(key) {
+            return Err(blocked());
+        }
         if outside.is_paused(key, now_unix()) {
             return Err(paused());
         }
@@ -1358,7 +1432,18 @@ fn paused() -> Response {
     )
 }
 
+fn blocked() -> Response {
+    refuse(
+        StatusCode::FORBIDDEN,
+        "blocked",
+        "This machine's wallet is blocked: three of its machines were taken out for wrong answers, so none of them gets work and it can't link new ones. The team can let it lend again.",
+    )
+}
+
 fn unlisted(outside: &Outside, key: &Pubkey) -> Response {
+    if outside.is_blocked_machine(key) {
+        return blocked();
+    }
     if outside.is_paused(key, now_unix()) {
         return paused();
     }
@@ -1686,6 +1771,7 @@ async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
                 "A link has to be signed later than the one this machine has now. Sign it again.",
             )
         }
+        Err(NotLinked::Blocked) => return blocked(),
         Err(NotLinked::Full) => {
             return refuse(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -1763,6 +1849,17 @@ async fn unblock(State(node): State<Arc<Node>>, request: Request) -> Response {
     let Some(wallets) = wallets else {
         return not_a_request();
     };
-    let machines = outside.unblock(at, &wallets).unwrap_or(0);
-    Json(Unblocked { machines }).into_response()
+    match outside.unblock(at, &wallets) {
+        Ok(machines) => Json(Unblocked { machines }).into_response(),
+        Err(NotInvited::Replayed) => refuse(
+            StatusCode::CONFLICT,
+            "replay",
+            "A change has to be made later than the last one taken. Make it again.",
+        ),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "disk",
+            "The change couldn't be kept, so it is as it was.",
+        ),
+    }
 }

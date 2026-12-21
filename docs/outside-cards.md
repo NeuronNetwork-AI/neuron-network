@@ -164,7 +164,8 @@ Someone who lends a card can link the machine to their wallet and be let in with
 - **The team.** The team can take any machine off the list with `neuron-node invite --remove`. A machine it removed, or listed itself, is not let in again by the gate.
 - **An older `neuron-node write`.** It knows nothing of links. A paused machine's call is refused with the reason, `paused`, and the older program logs the reason and asks again every 30 seconds, so nothing hangs, and it writes again once its wallet passes.
 - **The Operators page** lists each linked machine of the connected wallet with its status: waiting for its card check, waiting for the gate, trial, working, paused by the gate, out, or removed.
-- **Not built yet.** The smaller share for a new machine until it has 100 correct answers, and blocking a wallet once three of its machines have been taken out, are not built.
+- **The trial.** A linked machine is given a quarter of a full share of requests until it has 100 correct answers, then a full share.
+- **A wallet that keeps losing machines.** Wrong answers take out that machine only. Once three machines linked to a wallet are out, the wallet is blocked: none of its machines gets work (refused with `blocked`) and it can't link new ones. The team lets it lend again with `neuron-node invite --unblock WALLET`, which gives those machines their chances back.
 
 ## What this doesn't give
 

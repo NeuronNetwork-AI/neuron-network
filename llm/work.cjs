@@ -21,9 +21,9 @@
 const { PublicKey } = require("@solana/web3.js");
 const { pass, refuse } = require("./pass.cjs");
 
-const WORK = /^\/sync\/work\/(take|words|answers|checked|invite|join|requests|link)$/;
+const WORK = /^\/sync\/work\/(take|words|answers|checked|invite|join|requests|link|unblock)$/;
 // The most the node reads of each call (outside.rs, MAX_TAKE_BYTES and MAX_WORK_BYTES).
-const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024, checked: 4 * 1024 * 1024, invite: 64 * 1024, join: 1024, requests: 1024, link: 2048 };
+const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024, checked: 4 * 1024 * 1024, invite: 64 * 1024, join: 1024, requests: 1024, link: 2048, unblock: 64 * 1024 };
 
 /** The keys LANE_OPERATORS lists: addresses, as `neuron-node write` prints its own, with commas or
  *  spaces between them. */

@@ -57,7 +57,7 @@ cargo build --release --locked -p neuron-node --features gpu
 
 ## Linking to a wallet
 
-To be let in without the team, link the machine to your wallet on the [Operators page](https://neuronnetwork.dev/operators/): connect the wallet, enter the machine's address and sign. The page shows a command to run on the machine, with the same data dir, which signs the link with the machine's key as well. A link signed by only one side is refused. Once the machine has asked to join and the wallet passes the site's gate, it is let in by itself. When the wallet stops passing, the machine is paused within about 30 seconds and carries on by itself when it passes again. The log says it is paused and why.
+To be let in without the team, link the machine to your wallet on the [Operators page](https://neuronnetwork.dev/operators/): connect the wallet, enter the machine's address and sign. The page shows a command to run on the machine, with the same data dir, which signs the link with the machine's key as well. A link signed by only one side is refused. Once the machine has asked to join and the wallet passes the site's gate, it is let in by itself. When the wallet stops passing, the machine is paused within about 30 seconds and carries on by itself when it passes again. The log says it is paused and why. A linked machine gets a quarter of a full share of requests until it has 100 correct answers. Once three machines of a wallet are taken out for wrong answers, the wallet is blocked until the team lets it lend again.
 
 ```bash
 neuron-node link --to https://neuronnetwork.dev --data-dir "$HOME/neuron-operator" --wallet WALLET --at TIME --signature SIGNATURE
