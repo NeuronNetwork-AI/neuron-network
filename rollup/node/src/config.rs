@@ -915,6 +915,12 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
             "{err}"
         );
         // A setting this version doesn't have is an error, not one quietly left off.
+        let err = load(&format!("keys = [\"{key}\"]\ngate_key = \"{key}\"")).unwrap_err();
+        assert!(err.contains("gate_key can't also be"), "{err}");
+        let err = load(&format!("invite_key = \"{key}\"\ngate_key = \"{key}\"")).unwrap_err();
+        assert!(err.contains("gate_key can't also be"), "{err}");
+        let err = load("gate_key = \"someone\"").unwrap_err();
+        assert!(err.contains("\"someone\" isn't a key"), "{err}");
         let err = load(&format!("keys = [\"{key}\"]\ncheck = \"all\"")).unwrap_err();
         assert!(err.contains("check"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);

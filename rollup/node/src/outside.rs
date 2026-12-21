@@ -419,6 +419,7 @@ pub enum Joining {
     Listed,
     /// The key is kept as waiting.
     Waiting,
+    Paused,
 }
 
 /// Why a request to join wasn't kept.
@@ -558,6 +559,9 @@ pub struct Outside {
     invited_path: PathBuf,
     requests: Mutex<BTreeMap<Pubkey, i64>>,
     requests_path: PathBuf,
+    links: Mutex<BTreeMap<Pubkey, LinkRow>>,
+    links_path: PathBuf,
+    gate: Mutex<GateWord>,
     chances: u64,
     writes_here: bool,
     job: Duration,
@@ -574,6 +578,78 @@ pub struct Outside {
     checking: Mutex<BTreeMap<Pubkey, i64>>,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LinkRow {
+    #[serde(with = "as_text")]
+    wallet: Pubkey,
+    at: i64,
+    let_in: bool,
+}
+
+mod as_text {
+    use {
+        serde::{Deserialize, Deserializer, Serializer},
+        solana_pubkey::Pubkey,
+        std::str::FromStr,
+    };
+
+    pub fn serialize<S: Serializer>(key: &Pubkey, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&key.to_string())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Pubkey, D::Error> {
+        let text = String::deserialize(d)?;
+        Pubkey::from_str(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Default)]
+struct GateWord {
+    passing: BTreeSet<Pubkey>,
+    at: i64,
+    heard: i64,
+}
+
+impl GateWord {
+    fn passes(&self, wallet: &Pubkey, now: i64) -> bool {
+        self.heard > 0 && now - self.heard <= GATE_FRESH_SECS && self.passing.contains(wallet)
+    }
+}
+
+#[derive(Debug)]
+pub enum NotLinked {
+    Replayed,
+    Full,
+    WalletFull,
+    Disk(anyhow::Error),
+}
+
+#[derive(Debug)]
+pub enum NotGated {
+    Replayed,
+}
+
+fn read_links(path: &Path) -> Result<BTreeMap<Pubkey, LinkRow>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let named: BTreeMap<String, LinkRow> =
+        serde_json::from_slice(&bytes).with_context(|| format!("reading {}", path.display()))?;
+    named
+        .into_iter()
+        .map(|(key, row)| {
+            Ok((
+                address(&key)
+                    .with_context(|| format!("{}: {key:?} isn't a key", path.display()))?,
+                row,
+            ))
+        })
+        .collect()
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -621,7 +697,12 @@ impl Outside {
         };
         let requests_path = data_dir.join(REQUESTS_FILE);
         let requests = read_requests(&requests_path);
+        let links_path = data_dir.join(LINKS_FILE);
+        let links = read_links(&links_path)?;
         Ok(Outside {
+            links: Mutex::new(links),
+            links_path,
+            gate: Mutex::new(GateWord::default()),
             requests: Mutex::new(requests),
             requests_path,
             genesis: genesis.to_string(),
@@ -652,19 +733,42 @@ impl Outside {
     /// Whether `key` may take work: the one place the list is looked at. The key that changes
     /// the list never may.
     pub fn lists(&self, key: &Pubkey) -> bool {
-        !self.is_invite_key(key) && (self.open || lock(&self.keys).keys.contains(key))
+        self.lists_at(key, now_unix())
+    }
+
+    pub fn lists_at(&self, key: &Pubkey, now: i64) -> bool {
+        if self.is_invite_key(key) || self.is_gate_key(key) {
+            return false;
+        }
+        if self.open {
+            return true;
+        }
+        let listed = lock(&self.keys).keys.contains(key);
+        listed && self.gate_lets(key, now)
+    }
+
+    pub fn is_paused(&self, key: &Pubkey, now: i64) -> bool {
+        if self.open || self.is_invite_key(key) || self.is_gate_key(key) {
+            return false;
+        }
+        let listed = lock(&self.keys).keys.contains(key);
+        listed && !self.gate_lets(key, now)
+    }
+
+    fn gate_lets(&self, key: &Pubkey, now: i64) -> bool {
+        let wallet = lock(&self.links).get(key).map(|row| row.wallet);
+        let Some(wallet) = wallet else {
+            return true;
+        };
+        lock(&self.gate).passes(&wallet, now)
     }
 
     pub fn is_invite_key(&self, key: &Pubkey) -> bool {
         self.invite_key.as_ref() == Some(key)
     }
 
-    pub fn wallet_of(&self, _machine: &Pubkey) -> Option<Pubkey> {
-        None
-    }
-
-    pub fn lists_at(&self, key: &Pubkey, _now: i64) -> bool {
-        self.lists(key)
+    pub fn wallet_of(&self, machine: &Pubkey) -> Option<Pubkey> {
+        lock(&self.links).get(machine).map(|row| row.wallet)
     }
 
     pub fn is_gate_key(&self, key: &Pubkey) -> bool {
@@ -720,17 +824,22 @@ impl Outside {
         for key in &gone {
             asked.remove(key);
         }
+        drop(asked);
+        self.mark_let_in(add);
         Ok(gone)
     }
 
     /// `key` asks to be let in, at `now` (unix seconds). One request is kept for each key, the
     /// first one's time stays, and no more than `MAX_REQUESTS` wait.
     pub fn ask_to_join(&self, key: &Pubkey, now: i64) -> Result<Joining, NotJoined> {
-        if self.is_invite_key(key) {
+        if self.is_invite_key(key) || self.is_gate_key(key) {
             return Err(NotJoined::InviteKey);
         }
-        if self.lists(key) {
+        if self.lists_at(key, now) {
             return Ok(Joining::Listed);
+        }
+        if self.is_paused(key, now) {
+            return Ok(Joining::Paused);
         }
         let mut waiting = lock(&self.requests);
         let mut next = waiting.clone();
@@ -749,7 +858,167 @@ impl Outside {
             self.keep_requests(&next).map_err(NotJoined::Disk)?;
             *waiting = next;
         }
+        drop(waiting);
+        if self.settle(now).contains(key) {
+            return Ok(Joining::Listed);
+        }
         Ok(Joining::Waiting)
+    }
+
+    pub fn link(
+        &self,
+        machine: &Pubkey,
+        wallet: &Pubkey,
+        at: i64,
+        now: i64,
+    ) -> Result<(), NotLinked> {
+        let mut links = lock(&self.links);
+        let before = links.get(machine).copied();
+        match before {
+            Some(row) if at <= row.at => return Err(NotLinked::Replayed),
+            None if links.len() >= MAX_LINKS => return Err(NotLinked::Full),
+            _ => {}
+        }
+        let held = links
+            .iter()
+            .filter(|(key, row)| row.wallet == *wallet && *key != machine)
+            .count();
+        if held >= MAX_PER_WALLET {
+            return Err(NotLinked::WalletFull);
+        }
+        let mut next = links.clone();
+        next.insert(
+            *machine,
+            LinkRow {
+                wallet: *wallet,
+                at,
+                let_in: before.is_some_and(|row| row.let_in),
+            },
+        );
+        self.keep_links(&next).map_err(NotLinked::Disk)?;
+        *links = next;
+        drop(links);
+        self.settle(now);
+        Ok(())
+    }
+
+    fn keep_links(&self, links: &BTreeMap<Pubkey, LinkRow>) -> Result<()> {
+        let named: BTreeMap<String, &LinkRow> = links
+            .iter()
+            .map(|(key, row)| (key.to_string(), row))
+            .collect();
+        put_on_disk(&self.links_path, &serde_json::to_vec_pretty(&named)?)
+    }
+
+    pub fn gate(
+        &self,
+        at: i64,
+        passing: BTreeSet<Pubkey>,
+        now: i64,
+    ) -> Result<Vec<Pubkey>, NotGated> {
+        let mut word = lock(&self.gate);
+        if at <= word.at {
+            return Err(NotGated::Replayed);
+        }
+        let linked: Vec<(Pubkey, Pubkey)> = lock(&self.links)
+            .iter()
+            .map(|(key, row)| (*key, row.wallet))
+            .collect();
+        let listed = lock(&self.keys).keys.clone();
+        let was: Vec<Pubkey> = linked
+            .iter()
+            .filter(|(key, wallet)| listed.contains(key) && word.passes(wallet, now))
+            .map(|(key, _)| *key)
+            .collect();
+        *word = GateWord {
+            passing,
+            at,
+            heard: now,
+        };
+        drop(word);
+        self.settle(now);
+        Ok(was
+            .into_iter()
+            .filter(|key| !self.lists_at(key, now))
+            .collect())
+    }
+
+    pub fn settle(&self, now: i64) -> Vec<Pubkey> {
+        let passing: BTreeSet<Pubkey> = {
+            let word = lock(&self.gate);
+            word.passing
+                .iter()
+                .filter(|wallet| word.passes(wallet, now))
+                .copied()
+                .collect()
+        };
+        if passing.is_empty() {
+            return Vec::new();
+        }
+        let mut links = lock(&self.links);
+        let mut waiting = lock(&self.requests);
+        let ready: Vec<Pubkey> = links
+            .iter()
+            .filter(|(key, row)| {
+                !row.let_in
+                    && passing.contains(&row.wallet)
+                    && waiting
+                        .get(key)
+                        .is_some_and(|at| now - at <= REQUEST_KEEP_SECS)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        if ready.is_empty() {
+            return ready;
+        }
+        let mut list = lock(&self.keys);
+        let mut next_links = links.clone();
+        let mut next_waiting = waiting.clone();
+        let next_list = List {
+            keys: list.keys.iter().chain(ready.iter()).copied().collect(),
+            at: list.at,
+        };
+        for key in &ready {
+            if let Some(row) = next_links.get_mut(key) {
+                row.let_in = true;
+            }
+            next_waiting.remove(key);
+        }
+        let kept = write_invited(&self.invited_path, &next_list)
+            .and_then(|()| self.keep_links(&next_links))
+            .and_then(|()| self.keep_requests(&next_waiting));
+        if let Err(e) = kept {
+            warn!("lane: couldn't let in the machines whose wallets pass: {e:#}");
+            return Vec::new();
+        }
+        *list = next_list;
+        *links = next_links;
+        *waiting = next_waiting;
+        info!(
+            "lane: {} linked machines were let in, their wallets pass the gate",
+            ready.len()
+        );
+        ready
+    }
+
+    fn mark_let_in(&self, keys: &[Pubkey]) {
+        let mut links = lock(&self.links);
+        if !keys
+            .iter()
+            .any(|key| links.get(key).is_some_and(|row| !row.let_in))
+        {
+            return;
+        }
+        let mut next = links.clone();
+        for key in keys {
+            if let Some(row) = next.get_mut(key) {
+                row.let_in = true;
+            }
+        }
+        match self.keep_links(&next) {
+            Ok(()) => *links = next,
+            Err(e) => warn!("lane: couldn't keep the links: {e:#}"),
+        }
     }
 
     fn keep_requests(&self, requests: &BTreeMap<Pubkey, i64>) -> Result<()> {
@@ -974,7 +1243,13 @@ async fn signed<'n, T: DeserializeOwned>(
             .unwrap_or_default()
             .to_string()
     };
-    let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| match from {
+    let named = address(&text(&head.headers, KEY_HEADER));
+    if let (Who::Writer, Some(key)) = (from, &named) {
+        if outside.is_paused(key, now_unix()) {
+            return Err(paused());
+        }
+    }
+    let key = named.filter(|key| match from {
         Who::Writer => outside.lists(key),
         Who::InviteKey => outside.is_invite_key(key),
         Who::Asking => !outside.is_invite_key(key) && !outside.is_gate_key(key),
@@ -1047,6 +1322,25 @@ async fn signed<'n, T: DeserializeOwned>(
     Ok((lane, outside, key, call.call, call.at))
 }
 
+fn paused() -> Response {
+    refuse(
+        StatusCode::FORBIDDEN,
+        "paused",
+        "This machine is paused: the wallet it is linked to doesn't pass the site's gate for lending right now. It carries on by itself when the wallet passes again.",
+    )
+}
+
+fn unlisted(outside: &Outside, key: &Pubkey) -> Response {
+    if outside.is_paused(key, now_unix()) {
+        return paused();
+    }
+    refuse(
+        StatusCode::FORBIDDEN,
+        "key",
+        "This key was taken off the list while it waited here.",
+    )
+}
+
 fn not_a_request() -> Response {
     refuse(
         StatusCode::BAD_REQUEST,
@@ -1077,11 +1371,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     let mut holding = Some(holding);
     loop {
         if !outside.lists(&key) {
-            return refuse(
-                StatusCode::FORBIDDEN,
-                "key",
-                "This key was taken off the list while it waited here.",
-            );
+            return unlisted(outside, &key);
         }
         // Also when its last chance went while it waited here.
         if outside.is_out(&key) {
@@ -1106,11 +1396,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         let checks = lane.hand_checks(&key, call.checks);
         if !outside.lists(&key) {
             lane.take_back(&key);
-            return refuse(
-                StatusCode::FORBIDDEN,
-                "key",
-                "This key was taken off the list while it waited here.",
-            );
+            return unlisted(outside, &key);
         }
         holding = None;
         let wait = jobs.is_empty()
@@ -1250,6 +1536,7 @@ async fn join(State(node): State<Arc<Node>>, request: Request) -> Response {
     let state = match outside.ask_to_join(&key, now_unix()) {
         Ok(Joining::Listed) => "invited",
         Ok(Joining::Waiting) => "waiting",
+        Ok(Joining::Paused) => "paused",
         Err(NotJoined::Full) => {
             return refuse(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -1326,26 +1613,114 @@ async fn checked(State(node): State<Arc<Node>>, request: Request) -> Response {
 }
 
 async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (_, _, _, call, _) =
+    let (_, outside, machine, call, _) =
         match signed::<Link>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
+    let Some(wallet) = address(&call.wallet) else {
+        return not_a_request();
+    };
+    let now = now_unix();
+    if (now - call.at).abs() > MAX_CLOCK_SECS {
+        return refuse(
+            StatusCode::CONFLICT,
+            "clock",
+            format!(
+                "The wallet signed this link at {} and this node's clock says {now}: more than {MAX_CLOCK_SECS} seconds apart. Sign it again.",
+                call.at
+            ),
+        );
+    }
+    let said = link_message(
+        &call.wallet,
+        &machine.to_string(),
+        &outside.genesis,
+        call.at,
+    );
+    let signed_by_wallet = unb64(&call.signature)
+        .ok()
+        .and_then(|bytes| Signature::try_from(bytes.as_slice()).ok())
+        .is_some_and(|signature| signature.verify(wallet.as_ref(), said.as_bytes()));
+    if !signed_by_wallet {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "wallet",
+            "The wallet hasn't signed that this machine is its own, on this chain.",
+        );
+    }
+    match outside.link(&machine, &wallet, call.at, now) {
+        Ok(()) => {}
+        Err(NotLinked::Replayed) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "replay",
+                "A link has to be signed later than the one this machine has now. Sign it again.",
+            )
+        }
+        Err(NotLinked::Full) => {
+            return refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "full",
+                "This node keeps no more links right now. Try again later.",
+            )
+        }
+        Err(NotLinked::WalletFull) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "wallet full",
+                format!("A wallet links {MAX_PER_WALLET} machines at most."),
+            )
+        }
+        Err(NotLinked::Disk(e)) => {
+            warn!("lane: couldn't keep a link: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The link couldn't be kept. Try again later.",
+            );
+        }
+    }
+    let state = if outside.lists_at(&machine, now) {
+        "invited"
+    } else if outside.is_paused(&machine, now) {
+        "paused"
+    } else if outside.requests(now).iter().any(|(key, _)| *key == machine) {
+        "waiting"
+    } else {
+        "linked"
+    };
     Json(Linked {
         wallet: call.wallet,
-        state: "linked".to_string(),
+        state: state.to_string(),
     })
     .into_response()
 }
 
 async fn gate(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (_, _, _, call, _) =
+    let (lane, outside, _, call, at) =
         match signed::<Gate>(&node, request, GATE, MAX_GATE_BYTES, Who::GateKey).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
-    Json(Gated {
-        passing: call.passing.len(),
-    })
-    .into_response()
+    let passing: Option<BTreeSet<Pubkey>> = call.passing.iter().map(|w| address(w)).collect();
+    let Some(passing) = passing else {
+        return not_a_request();
+    };
+    let count = passing.len();
+    match outside.gate(at, passing, now_unix()) {
+        Ok(paused) => {
+            for key in &paused {
+                lane.take_back(key);
+            }
+        }
+        Err(NotGated::Replayed) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "replay",
+                "The gate's word has to be made later than the last one taken. Say it again.",
+            )
+        }
+    }
+    Json(Gated { passing: count }).into_response()
 }

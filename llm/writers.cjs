@@ -67,4 +67,4 @@ function writers(dataDir, first, chances) {
   return readInvited(dataDir, first).map((key) => writerRow(key, standing[key] || none, chances)).sort(byMostWritten);
 }
 
-module.exports = { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, REQUEST_KEEP_SECS };
+module.exports = { writers, joinStatus, readInvited, readRequests, readStanding, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, REQUEST_KEEP_SECS };

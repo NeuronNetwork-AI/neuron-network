@@ -535,6 +535,7 @@ impl Writer {
         let mut batches = JoinSet::new();
         // What the log has said of the node, so that it says it once and not with every try.
         let (mut unlisted, mut unreached, mut asked_to_join) = (false, false, false);
+        let mut paused = false;
         // Whether to tell the node how many answers this machine can read again: an older node
         // refuses a call that says so, and then it is left out for the rest of the session.
         let mut offers_checks = true;
@@ -574,6 +575,9 @@ impl Writer {
                 Ok(given) => {
                     if std::mem::take(&mut unlisted) {
                         info!("the node lists this machine's key now");
+                    }
+                    if std::mem::take(&mut paused) {
+                        info!("this machine's wallet passes the gate again: it writes again");
                     }
                     if std::mem::take(&mut unreached) {
                         info!("the node answers again");
@@ -624,6 +628,12 @@ impl Writer {
                 }
                 Err(CallError::Refused { error, message, .. }) if error == "out" => {
                     break Err(anyhow!("{message} Check this machine's cards, then ask the node's operator to let the key back in."));
+                }
+                Err(CallError::Refused { error, message, .. }) if error == "paused" => {
+                    if !std::mem::replace(&mut paused, true) {
+                        warn!("{message} Asking again every {:?}", self.unlisted_every);
+                    }
+                    self.unlisted_every
                 }
                 Err(CallError::Refused { error, .. }) if error == "key" => {
                     if !std::mem::replace(&mut unlisted, true) {

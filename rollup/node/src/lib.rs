@@ -11,6 +11,7 @@ pub mod follow;
 pub mod genesis;
 pub mod invite;
 pub mod lane;
+pub mod link;
 pub mod models;
 pub mod node;
 pub mod outside;

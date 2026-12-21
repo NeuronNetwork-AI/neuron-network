@@ -55,6 +55,14 @@ cargo build --release --locked -p neuron-node --features gpu
 - With Qwen3-4B, the card stopped mid-answer on that PC ("Parent device is lost"). Windows may be resetting a card that stays busy for more than 2 seconds. That hasn't been checked. A card that stops like that during the check at the start now counts as failed and isn't offered. That hasn't been tried on Windows.
 - The MSVC setup of Rust hasn't been tried.
 
+## Linking to a wallet
+
+To be let in without the team, link the machine to your wallet on the [Operators page](https://neuronnetwork.dev/operators/): connect the wallet, enter the machine's address and sign. The page shows a command to run on the machine, with the same data dir, which signs the link with the machine's key as well. A link signed by only one side is refused. Once the machine has asked to join and the wallet passes the site's gate, it is let in by itself. When the wallet stops passing, the machine is paused within about 30 seconds and carries on by itself when it passes again. The log says it is paused and why.
+
+```bash
+neuron-node link --to https://neuronnetwork.dev --data-dir "$HOME/neuron-operator" --wallet WALLET --at TIME --signature SIGNATURE
+```
+
 ## Joining
 
 Operators are invited for now. A machine asks to join by itself: the first time `neuron-node write` finds that the node doesn't list its key, it sends one request, signed by that key, and asks again every 30 seconds for work until it is let in. The request holds the machine's address and nothing else, so no account is needed. Whoever runs the node reads the requests with `neuron-node invite --requests` and lets a machine in with `neuron-node invite --add`, with no deploy ([terminal/README.md](../terminal/README.md#answers-written-on-other-machines)). The person sees whether the address is waiting or let in on [the Operators page](https://neuronnetwork.dev/operators/), and the machine starts writing on its own once it is.

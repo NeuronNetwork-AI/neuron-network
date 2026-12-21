@@ -55,6 +55,7 @@ const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
+const { Lending } = require("./lending.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -703,7 +704,7 @@ async function hostsAt(url) {
   return error ? null : result;
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null) {
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
   http
@@ -774,6 +775,23 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
         else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
+      } else if (url === "/feed/operators/link" && req.method === "GET") {
+        const q = new URL(req.url, "http://x").searchParams;
+        if (!lending) sendJson(res, 404, { error: "lend", message: "Lending a graphics card isn't open here." });
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else {
+          try {
+            sendJson(res, 200, lending.prepareLink({ wallet: q.get("wallet") || "", machine: q.get("machine") || "" }));
+          } catch (e) {
+            sendJson(res, 400, { error: "address", message: e.message });
+          }
+        }
+      } else if (url === "/feed/operators/mine" && req.method === "GET") {
+        const wallet = new URL(req.url, "http://x").searchParams.get("wallet") || "";
+        if (!lending) sendJson(res, 404, { error: "lend", message: "Lending a graphics card isn't open here." });
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else if (!isAddress(wallet)) sendJson(res, 400, { error: "wallet", message: "That isn't a Solana wallet address." });
+        else lending.mine(wallet).then((machines) => sendJson(res, 200, { machines }), () => sendJson(res, 500, { error: "read", message: "The machines couldn't be listed just now." }));
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
@@ -1150,6 +1168,10 @@ const LANE_OUTSIDE = LANE_OPERATORS.length > 0 || LANE_INVITE_KEY !== null;
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
 const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
+const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.LANE_GATE_SECONDS) : 30) * 1000;
+if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
+const LANE_GATE_KEY = process.env.LANE_GATE_KEY_FILE ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.LANE_GATE_KEY_FILE, "utf8")))) : null;
+if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("LANE_GATE_KEY_FILE says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
 const joinLimited = joinLimit();
@@ -1176,7 +1198,7 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY } : null } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
@@ -1677,6 +1699,7 @@ async function runChat() {
   // shorter context than the story's (chats.cjs LIMITS.maxSeq), and follow it when it restarts.
   let chats = null;
   let modelsApi = null;
+  let lendingApi = null;
   if (READER_TERMINAL) {
     const list = readerModels(MODEL, info.name);
     const liveIds = new Set();
@@ -1780,6 +1803,14 @@ async function runChat() {
       const amount = `${gate.testDay ? `${gate.minNeuron} for ${gate.testDayMs / 3600_000} hours after a wallet first signs in, then ` : ""}at least $${gate.minUsd} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
       console.error(`wallet gate for wallets holding ${token} (${amount}), ${plan.mode === "closed" ? "no provider, so gated models stay closed" : `${plan.mode} through ${plan.providers.map((p) => p.name).join(" and ")}`}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
     }
+    if (LANE_GATE_KEY) {
+      if (!passes) throw new Error("LANE_GATE_KEY_FILE needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
+      lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: () => chain.node.genesis.genesis_blockhash, key: LANE_GATE_KEY, log: (m) => console.error(m) });
+      const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
+      setInterval(tell, LANE_GATE_EVERY_MS).unref();
+      tell();
+      console.error(`lending: ${LANE_GATE_KEY.publicKey.toBase58()} tells the node every ${LANE_GATE_EVERY_MS / 1000} seconds which linked wallets pass the gate`);
+    }
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();
     const offered = LANE ? list : list.filter((e) => !e.address);
@@ -1826,7 +1857,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi);
+  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

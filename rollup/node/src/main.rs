@@ -75,6 +75,7 @@ enum Command {
     /// Let operators' machines in, or take them out, on a running node, with no restart. Signed
     /// with the key the node's `[lane.outside] invite_key` names. Prints the list as it is now.
     Invite(InviteArgs),
+    Link(LinkArgs),
     /// Re-execute every block from genesis with the recorded timestamps and check
     /// each blockhash and state root. Exits non-zero on the first mismatch.
     Replay {
@@ -335,6 +336,22 @@ struct InviteArgs {
 }
 
 #[derive(Args)]
+struct LinkArgs {
+    #[arg(long = "to", value_name = "URL")]
+    node: String,
+    #[arg(long)]
+    key: Option<PathBuf>,
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+    #[arg(long)]
+    wallet: String,
+    #[arg(long)]
+    at: i64,
+    #[arg(long)]
+    signature: String,
+}
+
+#[derive(Args)]
 struct CheckAnswerArgs {
     /// Any node of the chain, or a site that passes /rpc and /sync on to one. It isn't believed:
     /// everything it gives is checked.
@@ -395,6 +412,7 @@ fn main() {
         Some(Command::Follow(args)) => follow(args),
         Some(Command::Write(args)) => write(args),
         Some(Command::Invite(args)) => invite(args),
+        Some(Command::Link(args)) => link(args),
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
         Some(Command::CheckAnswer(args)) => std::process::exit(check_answer(args)),
         Some(Command::Info(args)) => print_info(args),
@@ -681,6 +699,29 @@ fn invite(args: InviteArgs) -> Result<()> {
     for key in keys {
         println!("{key}");
     }
+    Ok(())
+}
+
+fn link(args: LinkArgs) -> Result<()> {
+    let path = match (args.key, args.data_dir) {
+        (Some(key), _) => key,
+        (None, Some(dir)) => dir.join(neuron_node::follow::KEY_FILE),
+        (None, None) => anyhow::bail!("say which key this machine writes with: --key, or --data-dir where its operator-key.json is"),
+    };
+    let key = read_keypair(&path)?;
+    let token = std::env::var("NEURON_FOLLOW_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let link = neuron_node::outside::Link {
+        wallet: args.wallet,
+        at: args.at,
+        signature: args.signature,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let linked = runtime.block_on(neuron_node::link::send(&args.node, token, key, link))?;
+    println!("linked to {}: {}", linked.wallet, linked.state);
     Ok(())
 }
 

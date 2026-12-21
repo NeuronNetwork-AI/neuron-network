@@ -149,6 +149,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 - Only the model on Solana is on Solana's main network, and nothing has had an outside audit. Since 2026-12-16 nobody can change its program there, including us, so a bug found later can't be fixed at that address.
 - We run Neuron Network's only sequencer. Since 2026-12-16 anyone can follow the live chain with a node of their own and run every block again, but nobody else makes blocks.
 - An operator's report shows which key signed it, not that the computer ran the blocks. The values in a report are public, so an operator could copy them. Operators can't stop a block either. They can only say one differs, and nothing checks that claim, so the page marks it not confirmed.
+- Linking a machine to a wallet is for the test network only. A new machine doesn't get a smaller share until it has 100 correct answers yet, and a wallet isn't blocked after three of its machines are taken out. The card check runs on the lender's own machine, so it is the lender's word.
 - A checkpoint is our claim. Nobody can challenge one, because fraud proofs aren't built.
 - The chain doesn't check a reader's wallet signature. Our server does.
 - The check only runs when the app that signs adds it. It doesn't stop someone who has the wallet's key.
@@ -208,13 +209,13 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | Solana programs, unit tests | `programs/` | 56 | `cargo test` | No |
 | The rollup's sequencer | `rollup/sequencer/` | 151 (7 only run when asked for) | `npm run rollup:test` | No |
-| The rollup's node | `rollup/node/` | 350 (1 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's node | `rollup/node/` | 361 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 33 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 260 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 275 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **1065** | | |
+| **All** | | **1091** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

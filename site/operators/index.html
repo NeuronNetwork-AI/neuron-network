@@ -241,11 +241,52 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre>
         <li>Its key signs the machine's work and holds no funds.</li>
         <li>Nothing is paid for writing answers yet.</li>
       </ul>
+
+      <h3 id="link-h">Link your machines to your wallet</h3>
+      <p>Link a machine to your wallet and the team doesn't have to let it in. Once the machine has passed its card check and asked to join, and your wallet passes the same gate as the NEURON holders' models on the Terminal, the machine is let in on its own. Signing costs nothing and moves no funds.</p>
+      <ul class="facts">
+        <li>Connect your wallet with the button at the top of the page.</li>
+        <li>Enter the machine's address below and approve the message. It says that this wallet owns that machine, for this chain, now.</li>
+        <li>Run the command the page shows on the machine. The machine signs as well, and a link signed by only one side is refused.</li>
+      </ul>
+      <p class="status__answer" data-mine-note role="status">Connect your wallet with the button at the top of the page to link a machine and see yours.</p>
+      <form class="status" data-link hidden>
+        <label for="link-machine">Your machine's address</label>
+        <input id="link-machine" name="machine" type="text" autocomplete="off" spellcheck="false" required />
+        <button type="submit" class="btn btn--secondary">Sign and show the command</button>
+        <p class="status__answer" data-link-answer role="status" hidden></p>
+        <div class="cmd" data-link-cmd hidden>
+          <button type="button" class="copy" data-link-copy>Copy</button>
+          <pre><code data-link-cmd-text></code></pre>
+        </div>
+      </form>
+      <div class="rows" data-mine hidden>
+        <h4>My machines</h4>
+        <table class="rows__t">
+          <thead>
+            <tr>
+              <th scope="col">Machine</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="num">Correct answers</th>
+              <th scope="col" class="num">Wrong answers</th>
+            </tr>
+          </thead>
+          <tbody data-mine-rows></tbody>
+        </table>
+      </div>
+      <ul class="facts">
+        <li><b>The gate.</b> When your wallet stops passing, your machines are paused within about 30 seconds: they get no new work, and what they hold goes to other machines. They carry on by themselves when the wallet passes again. If this site can't tell, they are paused after five minutes.</li>
+        <li><b>The trial.</b> A new machine gets a quarter of a full share of requests, and a full share after 100 correct answers.</li>
+        <li><b>Wrong answers.</b> Three wrong answers take out that machine. Your other machines carry on.</li>
+        <li><b>The team</b> can still remove any machine. A machine it removed is not let back in by itself.</li>
+        <li>The machine's card check runs on your own machine, so it is your word. Wrong answers are caught whatever it says.</li>
+      </ul>
     </section>
   </main>
   <div data-site-footer data-root="../"></div>
   <script src="../chrome.js"></script>
   <script src="cards.js" defer></script>
   <script src="operators.js" defer></script>
+  <script src="lend.js" defer></script>
 </body>
 </html>

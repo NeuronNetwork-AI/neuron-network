@@ -131,6 +131,7 @@ On the node. Off unless the section is there. Step 1 has these ([rollup/README.m
 [lane.outside]
 keys = ["…", "…"]    # the first list of invited operators' keys. The node then keeps its own, in its data dir
 invite_key = "…"     # the key whose signature adds keys to that list or takes them off it, with no restart
+gate_key = "…"       # the key whose signature says which wallets pass the site's gate for lending: it never takes work
 open = false         # true: any key may take work, and the list isn't looked at
 chances = 3          # wrong answers before a key stops getting work
 write_here = true    # false: the node's own cards only read operators' answers again
@@ -152,6 +153,18 @@ hold_words = false   # true: an outside card's words reach the reader only once 
 ```
 
 The routes sit under `/sync/work` on the address the chain is read from, beside the rest of what another machine asks a chain's node for. The story's driver passes them on to its node and lists the keys in `LANE_OPERATORS` ([deploy/terminal/README.md](../deploy/terminal/README.md#answers-written-on-other-machines)). What each key did (answers written, late, wrong) is kept in a file beside the chain's data. It is meant to go into the operators' public log, with the Operators page showing it beside what the operator's node has checked. Before a new key gets real work it is to write a few test questions that one of our cards has already answered.
+
+## Linking a machine to a wallet
+
+Someone who lends a card can link the machine to their wallet and be let in without the team. This is for the test network only.
+
+- **The link.** On the Operators page the owner connects a wallet, enters the machine's address and signs words that name the wallet, the machine, the chain and the time. The machine runs `neuron-node link` with that signature and signs the call with its own key. The node takes the link only when both signatures are good, the time is within five minutes of its clock, and the link is later than the machine's last one, so a captured link can't point a machine back at an old wallet. Signing costs nothing and moves no funds. The links are kept in `lane-links.json` in the node's data dir.
+- **Letting in.** A linked machine asks to join once its cards pass their check, as before. When its wallet passes the gate, the node lists it by itself, once. The card check runs on the lender's own machine, so it is the lender's word. Wrong answers are caught whatever it says.
+- **The gate.** Lending is behind the site's gate: the wallet rule that the NEURON holders' models use, with `lend` listed in `deploy/terminal/gate-access.json`. Only the story's driver can ask Solana what a wallet holds, so every 30 seconds it signs the list of linked wallets that pass and sends it to `/sync/work/gate`, with the key the node's `gate_key` names. A linked machine is on the list only while its wallet is in a word no more than five minutes old. With no word, an old one or the wallet left out, it is paused: it gets no new work, and what it held goes back in the queue, which also ends a call it had open for work. It carries on by itself when the wallet passes again. Where `lend` is `free`, every linked wallet passes.
+- **The team.** The team can take any machine off the list with `neuron-node invite --remove`. A machine it removed, or listed itself, is not let in again by the gate.
+- **An older `neuron-node write`.** It knows nothing of links. A paused machine's call is refused with the reason, `paused`, and the older program logs the reason and asks again every 30 seconds, so nothing hangs, and it writes again once its wallet passes.
+- **The Operators page** lists each linked machine of the connected wallet with its status: waiting for its card check, waiting for the gate, trial, working, paused by the gate, out, or removed.
+- **Not built yet.** The smaller share for a new machine until it has 100 correct answers, and blocking a wallet once three of its machines have been taken out, are not built.
 
 ## What this doesn't give
 
