@@ -244,11 +244,19 @@ test("an app with no level opens as before: no level byte and no levels account"
 
 test("a level that is not 0 or 1 is refused when the app starts, and a chain that has no levels yet is explained", async () => {
   for (const level of [2, -1, "1", 0.5]) assert.throws(() => new NeuronLane({ rpc: "http://127.0.0.1:1", wallet: Keypair.generate(), level }), (e) => e instanceof LaneError && /level is 0 or 1/.test(e.message), String(level));
-  const c = await standIn({ level: 1, sendError: "Transaction simulation failed: Error processing Instruction 0: custom program error: 0x15" });
+  const early = "Transaction simulation failed: Error processing Instruction 0: custom program error: 0x0 Logs: [Program log: Model lane: wrong length for this instruction (this chain doesn't take a level in Open yet)]";
+  const c = await standIn({ level: 1, sendError: early });
   try {
     const conversation = await c.lane.open(MODEL);
     await assert.rejects(conversation.ask("hello", { maxNew: 4 }), (e) => e instanceof LaneError && e.code === "level-not-yet" && /does not take a level yet/.test(e.message));
   } finally {
     await c.stop();
+  }
+  const other = await standIn({ level: 1, sendError: "Transaction simulation failed: Error processing Instruction 0: custom program error: 0x15" });
+  try {
+    const conversation = await other.lane.open(MODEL);
+    await assert.rejects(conversation.ask("hello", { maxNew: 4 }), (e) => e instanceof LaneError && e.code === "refused");
+  } finally {
+    await other.stop();
   }
 });

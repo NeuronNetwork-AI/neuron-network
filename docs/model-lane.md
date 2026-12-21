@@ -89,6 +89,7 @@ The block loop never waits for the engine. Blocks keep being made whether or not
 | capacity, n_tokens | capacity is at most the model's context |
 | last fingerprint | the work fingerprint of the last answer (see below) |
 | tokens | u32 each |
+| level | one byte at offset 116: 0 when none was given, 1 for level 0, 2 for level 1. A conversation made before levels has zeros there, so it is byte for byte as it was |
 
 The rent deposit is sized for the capacity at Open and returned at Close. There are no cache parts, and no key/value cache in state.
 
@@ -107,6 +108,12 @@ It's built into the node at a fixed address, as Solana's System program is, not 
 | Close | the owner | returns the rent, the balance and any held fee |
 
 For a short question, Add and Ask go in one transaction.
+
+### Answer levels
+
+Not live on any chain yet. Open may end with one more byte, the level, with a fifth account: the levels account, at the address of the seed `levels` under the lane program. That account exists only from a slot a chain sets in advance (or from genesis on a new chain). Before it, an Open with a level byte fails as a wrong length always did, with the same compute units, so every block already made replays to the same hashes.
+
+From the slot on, a conversation opened without a level is level 1. Level 1 answers are read again by another operator's machine when there is one, and by the node's own card when there is not. Level 0 answers are read again only by the secret share that chooses which answers get a second look, as before. The level is chosen by the app's builder. The node's side is in [Checking answers](checking-answers.md).
 
 Three more are for the key that may add models, the `authority` in the lane's rules:
 
