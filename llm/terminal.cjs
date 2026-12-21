@@ -33,7 +33,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey } = require("@solana/web3.js");
-const { loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
+const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
 const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 const { chatInfo, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
@@ -1081,8 +1081,7 @@ const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
 const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
 const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
-const LANE_FROM_SLOT = process.env.LANE_FROM_SLOT ? Number(process.env.LANE_FROM_SLOT) : null;
-if (LANE_FROM_SLOT !== null && !Number.isSafeInteger(LANE_FROM_SLOT)) throw new Error(`LANE_FROM_SLOT is the block the lane starts at, a whole number, not ${process.env.LANE_FROM_SLOT}`);
+const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
 const laneWriters = () => (LANE && LANE_OPERATORS.length ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
 // Refused here, before the chain takes it on for good.

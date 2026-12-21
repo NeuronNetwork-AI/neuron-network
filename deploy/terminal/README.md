@@ -542,8 +542,8 @@ gives it is when it was posted.
 
 ## The model lane
 
-The service takes the lane on, and the day is chosen: **don't set `MODEL_LANE` on it to try it out,
-it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
+The service is meant to take the lane on, once the team says so: **don't set `MODEL_LANE` on it to
+try it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
 from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
 terminals become lane conversations (`lane-client/lane.cjs`;
 [llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset

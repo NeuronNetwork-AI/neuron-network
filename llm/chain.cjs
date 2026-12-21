@@ -339,8 +339,15 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   return { url, connection, payer, program, models: modelAddresses, genesis, postQuantumFrom, laneFrom, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
 }
 
+function laneSlot(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const slot = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(slot) || slot < 1) throw new Error(`LANE_FROM_SLOT is the block the lane starts at, a whole number of 1 or more, not ${raw}`);
+  return slot;
+}
+
 function laneUpgrade(lane) {
-  return lane ? { model_lane: true, ...(lane.from ? { model_lane_from: lane.from } : {}) } : {};
+  return lane ? { model_lane: true, ...(lane.from != null ? { model_lane_from: lane.from } : {}) } : {};
 }
 
 /** What an RPC node answered when it wouldn't take a transaction, on one line. */
@@ -831,4 +838,4 @@ function readKeypair(file) {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 }
 
-module.exports = { laneUpgrade, loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, ROLLUP, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };
+module.exports = { laneSlot, laneUpgrade, loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, ROLLUP, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };

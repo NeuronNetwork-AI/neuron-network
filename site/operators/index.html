@@ -138,7 +138,7 @@ cd neuron-network
 npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades</code></pre>
       </div>
       <ul class="facts">
-        <li>This chain is about to take on the model lane from a set block, with the same genesis and history, so lending machines can write its answers. A <code>neuron-node</code> from 2026-12-17 or later, started with <code>--accept-upgrades</code> as above, takes the change on and carries on. An older one, or one started without it, stops at that block and says that it differs. Run <code>git pull</code> and start again before the day.</li>
+        <li>This chain will take on the model lane from a block to be announced, with the same genesis and history, so lending machines can write its answers. A <code>neuron-node</code> from 2026-12-17 or later, started with <code>--accept-upgrades</code> as above, takes the change on and carries on. An older one, or one started without it, stops at that block and says that it differs. Run <code>git pull</code> and start again before then.</li>
         <li>The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes. Each file is checked against the hash in the chain's genesis file.</li>
         <li><code>--chain-id 1</code> is the chain's number on Solana. The node checks its copy against our checkpoints there, read from Solana itself rather than from us, and stops if they don't match.</li>
         <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>operator-data</code>, about 2 GB at most.</li>
