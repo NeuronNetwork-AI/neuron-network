@@ -3071,3 +3071,42 @@ async fn the_last_word_of_the_gate_survives_a_restart_so_a_recent_one_cannot_be_
     ));
     assert!(again.gate(now + 6, Default::default(), now).is_ok());
 }
+
+#[test]
+fn a_corrupt_record_of_the_gates_last_word_starts_the_node_with_lending_paused_and_old_words_refused(
+) {
+    let dir = temp_dir("outside-gate-corrupt");
+    std::fs::write(dir.join(neuron_node::outside::GATE_FILE), b"{ not json").unwrap();
+    let (team, lender, wallet) = (keypair(200), keypair(201), keypair(202));
+    let config = OutsideConfig {
+        keys: vec![team.pubkey().to_string(), lender.pubkey().to_string()],
+        ..outside(&[])
+    };
+    let opened = Outside::open(&config, &dir, "genesis");
+    assert!(opened.is_ok(), "{:?}", opened.as_ref().err());
+    let node = opened.unwrap();
+    let now = neuron_node::util::now_unix();
+
+    assert!(node
+        .link(&lender.pubkey(), &wallet.pubkey(), now, now)
+        .is_ok());
+    assert!(
+        !node.lists_at(&lender.pubkey(), now),
+        "no linked machine passes"
+    );
+    assert!(
+        node.lists_at(&team.pubkey(), now),
+        "a machine the team listed works"
+    );
+
+    assert!(matches!(
+        node.gate(now - 30, [wallet.pubkey()].into(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(matches!(
+        node.gate(now, [wallet.pubkey()].into(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(node.gate(now + 1, [wallet.pubkey()].into(), now).is_ok());
+    assert!(node.lists_at(&lender.pubkey(), now));
+}
