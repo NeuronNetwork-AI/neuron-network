@@ -1,7 +1,7 @@
 // node --test llm/chats.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
-const { Chats, ChatError, cleanMessage, LIMITS } = require("./chats.cjs");
+const { Chats, ChatRooms, ChatError, cleanMessage, LIMITS } = require("./chats.cjs");
 
 // A stand-in for the chain: a token is a byte, each slot's session is a list of them, and a
 // reply is whatever `reply(prompt text)` says, one byte at a time. With `gated`, a reply
@@ -332,4 +332,88 @@ test("a character split across word pieces arrives whole", async () => {
 
 test("there must be a session to spare", () => {
   assert.throws(() => new Chats(fakeChain().b, { limits: { slots: 2, running: 2 } }));
+});
+
+function rooms(live, opts = {}) {
+  const small = fakeChain({ reply: () => "from small", ...opts });
+  const big = fakeChain({ reply: () => "from big", ...opts });
+  const clock = { t: Date.parse("2026-12-15T12:00:00.000Z") };
+  const make = (id, name, line, chain) => {
+    chain.b.model = { name };
+    return { id, name, line, chats: new Chats(chain.b, { now: () => clock.t }) };
+  };
+  const set = new Set(live);
+  const all = new ChatRooms([make("small", "Small", "Quick and short.", small), make("big", "Big", "Slower and wiser.", big)], { live: () => set });
+  return { all, set, small, big };
+}
+
+const heardOf = (all, chat) => {
+  const heard = [];
+  all.watch(chat, (ev) => heard.push(ev));
+  return heard;
+};
+
+test("a reader picks a model when the chat starts, and its answers come from that model", async () => {
+  const { all } = rooms(["small", "big"]);
+  const r = all.send(null, "Hi", "1.1.1.1", "big");
+  await settle();
+  const heard = heardOf(all, r.chat);
+  assert.strictEqual(heard[0].model.name, "Big");
+  assert.strictEqual(heard[0].turns[0].reply, "from big");
+});
+
+test("two chats with different models each keep their own model, and the next message stays with it", async () => {
+  const { all, small, big } = rooms(["small", "big"]);
+  const a = all.send(null, "one", "1.1.1.1", "small");
+  const b = all.send(null, "two", "1.1.1.1", "big");
+  await settle();
+  assert.notStrictEqual(a.chat, b.chat);
+  all.send(a.chat, "again", "1.1.1.1", "big");
+  await settle();
+  assert.strictEqual(heardOf(all, a.chat)[0].turns.map((t) => t.reply).join("|"), "from small|from small");
+  assert.strictEqual(heardOf(all, b.chat)[0].turns[0].reply, "from big");
+  assert.strictEqual(small.calls.filter((c) => c[0] === "start" || c[0] === "append").length, 2);
+  assert.strictEqual(big.calls.length, 1);
+});
+
+test("only models on the list and live on the chain are offered, each with its name and line", () => {
+  const { all, set } = rooms(["small", "big", "unlisted"]);
+  assert.deepStrictEqual(all.info().models, [
+    { id: "small", name: "Small", line: "Quick and short." },
+    { id: "big", name: "Big", line: "Slower and wiser." },
+  ]);
+  set.delete("big");
+  assert.deepStrictEqual(all.info().models.map((m) => m.id), ["small"]);
+});
+
+test("a model that is on the chain but not on the list can't be chosen", () => {
+  const { all } = rooms(["small", "big", "unlisted"]);
+  assert.strictEqual(code(() => all.send(null, "Hi", "1.1.1.1", "unlisted")), "model");
+  assert.strictEqual(code(() => all.send(null, "Hi", "1.1.1.1", "nonsense")), "model");
+});
+
+test("a model that stopped being live isn't taken for a new chat, and a chat with it is told so", async () => {
+  const { all, set } = rooms(["small", "big"]);
+  const r = all.send(null, "Hi", "1.1.1.1", "big");
+  await settle();
+  set.delete("big");
+  assert.strictEqual(code(() => all.send(null, "Hi", "2.2.2.2", "big")), "stopped");
+  assert.strictEqual(code(() => all.send(r.chat, "more", "1.1.1.1")), "stopped");
+  assert.strictEqual(heardOf(all, r.chat)[0].turns.length, 1);
+});
+
+test("with one model live a message needs no choice, with several it does, with none it says so", () => {
+  const one = rooms(["big"]);
+  const r = one.all.send(null, "Hi", "1.1.1.1");
+  assert.strictEqual(heardOf(one.all, r.chat)[0].model.name, "Big");
+  const two = rooms(["small", "big"]);
+  assert.strictEqual(code(() => two.all.send(null, "Hi", "1.1.1.1")), "model");
+  const none = rooms([]);
+  assert.strictEqual(code(() => none.all.send(null, "Hi", "1.1.1.1")), "stopped");
+});
+
+test("a chat that doesn't exist is gone, whatever model is named", () => {
+  const { all } = rooms(["small", "big"]);
+  assert.strictEqual(code(() => all.send("nope", "Hi", "1.1.1.1", "big")), "gone");
+  assert.strictEqual(all.watch("nope", () => {}), null);
 });

@@ -348,13 +348,75 @@ class Chats {
 }
 
 /**
+ * The models readers can choose from: `rooms` is the team's list, each { id, name, line,
+ * chats } with a Chats of its own. `live()` is the set of ids of the models live on the chain
+ * now. A model is offered when it is on the list and live; a chat stays in the room it was
+ * opened in, so choosing another model is a new chat.
+ */
+class ChatRooms {
+  constructor(rooms, { live = () => new Set() } = {}) {
+    this.rooms = rooms;
+    this.live = live;
+  }
+
+  isLive(room) {
+    return this.live().has(room.id);
+  }
+
+  offered() {
+    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line }) => ({ id, name, line }));
+  }
+
+  info() {
+    const all = this.rooms.map((r) => r.chats.info());
+    const sum = (k) => all.reduce((a, i) => a + i[k], 0);
+    return { open: sum("open"), waiting: sum("waiting"), writing: sum("writing"), replies: sum("replies"), textMax: Math.max(...all.map((i) => i.textMax)), maxNew: Math.max(...all.map((i) => i.maxNew)), models: this.offered() };
+  }
+
+  roomOf(id) {
+    return typeof id === "string" ? this.rooms.find((r) => r.chats.chats.has(id)) || null : null;
+  }
+
+  /** Like Chats.send, with `model`: the id of the model for a new chat (left out: the only one live). */
+  send(id, raw, client, model = null) {
+    if (id != null) {
+      const room = this.roomOf(id);
+      if (!room) throw new ChatError("gone", 404, "That conversation has ended.");
+      if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain, so this conversation can't go on. Start a new one with another model.`);
+      return room.chats.send(id, raw, client);
+    }
+    const live = this.rooms.filter((r) => this.isLive(r));
+    let room;
+    if (model == null) {
+      if (live.length > 1) throw new ChatError("model", 400, "Choose a model first.");
+      room = live[0];
+      if (!room) throw new ChatError("stopped", 409, "No model is running on the chain right now. Try again later.");
+    } else {
+      room = this.rooms.find((r) => r.id === model);
+      if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
+      if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+    }
+    return room.chats.send(null, raw, client);
+  }
+
+  watch(id, write) {
+    const room = this.roomOf(id);
+    return room ? room.chats.watch(id, write) : null;
+  }
+
+  sweep() {
+    for (const r of this.rooms) r.chats.sweep();
+  }
+}
+
+/**
  * The chain's side of Chats: readers' sessions on the chain `chain()` (the terminal's current
  * one, which a restart replaces), for the chat model `info` (chat-info at readers' context
  * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
  * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
  * the model lane. Call `init()` before use.
  */
-function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession }) {
+function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = SYSTEM }) {
   const vocab = info.vocab.map((b) => Buffer.from(b));
   let model = null; // ChatModel for readers' sessions on the current chain
   let modelOn = null;
@@ -362,7 +424,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
   const modelNow = async () => {
     const g = genesis();
     if (modelOn !== g) {
-      model = await ChatModel.at(info, chain().model.program, chain().model.address);
+      model = await ChatModel.at(info, chain().model.program, address());
       modelOn = g;
     }
     return model;
@@ -388,7 +450,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
     systemIds: null,
     /** Reattaches the sessions a run before this one made on the same chain. */
     async init() {
-      b.systemIds = [info.bos, ...(await enc.encode(`system\n${SYSTEM}`))];
+      b.systemIds = [info.bos, ...(await enc.encode(`system\n${system}`))];
       if (!file || !fs.existsSync(file)) return;
       let kept;
       try {
@@ -446,4 +508,4 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
   return b;
 }
 
-module.exports = { Chats, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM };
+module.exports = { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM };

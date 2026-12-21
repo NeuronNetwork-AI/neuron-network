@@ -419,6 +419,18 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   on the same chain as the story, as public as the story. The page says so above the first
   message and tells readers not to type anything private. The story keeps going beside it, and
   shares the chain's blocks with the readers' replies.
+- **Which models are offered.** The page lists the models that are on the team's list and live on
+  the chain, each with its name and a line about it, and a reader picks one when they start a
+  chat. The chat stays with that model; choosing another starts a new chat. The chain knows a
+  model only by its address, so the list is a JSON file that `TERMINAL_CHAT_MODELS` names: a list of
+  `{ "id": "smollm2", "model": "smollm2-360m-instruct", "name": "SmolLM2 360M", "line": "Small and quick.", "address": "<model address>", "system": "<optional system message>" }`.
+  `id` is what the page sends, `model` is the converted model's name (`neuron-llm convert --hf`),
+  and `address` is the model's address on the chain (left out: the chain's first model). To add a
+  model: add the model to the lane (see "The model lane"), convert it, add its entry to the file
+  and restart the service. Every model on the list gets its own three sessions, kept beside
+  `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
+  isn't offered, and one that stops being live is dropped from the page within about ten seconds;
+  a chat with it says so. With no file, the chain's first model is the only one, as before.
 - **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so
