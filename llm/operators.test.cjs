@@ -105,6 +105,45 @@ test("a report from a chain with the model lane says what was done with the answ
   assert.strictEqual(operators.list().list.find((f) => f.key === other.publicKey.toBase58()).answers, null);
 });
 
+test("a version 3 report says how many answers were seen and how many were run again", async () => {
+  // The pair rollup/node/src/follow.rs signs in its own test: 4,060 of 81,200 answers run again.
+  const message = 'Neuron Network: an operator\'s report\n{"v":3,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"answers":{"mode":"picked","from":1100,"seen":81200,"run":4060},"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
+  const signature = "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==";
+  const r = parseReport(message);
+  assert.deepStrictEqual([r.v, r.answers], [3, { mode: "picked", from: 1100, seen: 81200, run: 4060 }]);
+  const { verifySignature } = require("./asks.cjs");
+  assert.ok(verifySignature(message, signature, r.key));
+
+  const body = JSON.parse(message.slice(HEADING.length + 1));
+  const as = (answers) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, answers })}`);
+  assert.ok(as({ mode: "all", from: 1100, seen: 7, run: 7 }));
+  assert.ok(as({ mode: "none", seen: 7, run: 0 }));
+  for (const bad of [
+    { mode: "picked", from: 1100, seen: 5, run: 6 }, // more run than seen
+    { mode: "all", from: 1100, seen: 7, run: 3 }, // every answer, but not run
+    { mode: "none", seen: 7, run: 1 },
+    { mode: "none", from: 1100, seen: 7, run: 0 },
+    { mode: "picked", seen: 7, run: 1 }, // from where?
+    { mode: "picked", from: 999, seen: 7, run: 1 }, // before the operator started
+    { mode: "some", from: 1100, seen: 7, run: 1 },
+    { mode: "picked", from: 1100, seen: 7.5, run: 1 },
+    { checked: true, from: 1100 }, // version 2's words
+    { mode: "picked", from: 1100, seen: 7, run: 1, extra: 1 },
+  ]) {
+    assert.strictEqual(as(bad), null, JSON.stringify(bad));
+  }
+
+  const { operators, clock } = setup();
+  const kp = Keypair.generate();
+  await listed(operators, clock, kp);
+  clock.t += 10 * 60_000;
+  await send(operators, report(kp, clock, 4990, { v: 3, answers: { mode: "picked", from: 4500, seen: 400, run: 20 } }));
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "picked", from: 4500, seen: 400, run: 20 });
+  clock.t += 10 * 60_000;
+  await send(operators, report(kp, clock, 5000, { v: 3, answers: { mode: "none", seen: 400, run: 0 } }));
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "none", from: null, seen: 400, run: 0 });
+});
+
 test("a report is taken, compared with our block and listed", async () => {
   const { operators, clock } = setup();
   const kp = Keypair.generate();

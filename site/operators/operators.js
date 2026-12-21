@@ -1,6 +1,6 @@
 // Operators: who runs a copy of the chain, and what each one last reported. An operator's node
-// (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on their own computer
-// and signs a report of the block it has reached. The terminal (llm/terminal.cjs,
+// (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on their own computer,
+// the model's answers as far as it can, and signs a report of the block it has reached. The terminal (llm/terminal.cjs,
 // llm/operators.cjs) checks each signature, compares the report with its own block and keeps
 // the public log; this page reads the list made from that log. On neuronnetwork.dev it's
 // proxied at /feed/operators/list, on your own computer it's
@@ -65,13 +65,23 @@
     return claim ? [span, line(`at block ${fmt(block)}`), line("not confirmed")] : [span, line(`at block ${fmt(block)}`)];
   }
 
+  function answersText(a) {
+    if (!a) return null;
+    if (a.mode === undefined) return a.checked ? "checked every answer" : "took answers as recorded";
+    if (a.mode === "none") return "took answers as recorded";
+    if (a.run === 0) return "checked no answers yet";
+    if (a.run >= a.seen) return "checked every answer";
+    return `checked 1 in ${fmt(Math.round(a.seen / a.run))} answers`;
+  }
+
   function row(f, now) {
     const tr = document.createElement("tr");
     if (!f.active) tr.className = "is-quiet";
     const key = Object.assign(document.createElement("span"), { className: "key", textContent: short(f.key), title: f.key });
     const first = Object.assign(document.createElement("span"), { className: "when", textContent: day(f.first) });
     const last = Object.assign(document.createElement("time"), { className: "when", dateTime: f.last, textContent: ago(now - Date.parse(f.last)), title: new Date(f.last).toLocaleString("en-US") });
-    const blocks = cell("Blocks run again", fmt(f.checked));
+    const said = answersText(f.answers);
+    const blocks = cell("Blocks run again", fmt(f.checked), ...(said ? [Object.assign(document.createElement("span"), { className: "res__at", textContent: said })] : []));
     blocks.classList.add("num");
     const r = result(f);
     const solana = f.solana === null ? mark("Not compared", "none") : mark("Matches", "same", f.solana);
