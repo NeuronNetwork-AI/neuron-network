@@ -1,5 +1,5 @@
 use {
-    super::{share, turn, Queue, MAX_HELD},
+    super::{share, turn, Queue, Turn, MAX_HELD},
     crate::lane::core::{
         answer::{misshapen, room},
         error::Misshapen,
@@ -90,15 +90,17 @@ impl Queue {
 
     pub fn hand_out(&mut self, key: &Pubkey, call: &Call, sharing: &Sharing) -> HandedOut {
         let held = self.sort_held(key, call, sharing.now);
-        let waiting = self.waiting.values();
-        let open = waiting.filter(|entry| entry.is_open_to(key, call.models));
-        let most = share(open.count(), sharing.callers)
+        let open = self.open_to(key, call);
+        let most = share(open.len(), sharing.callers)
             .min(call.room - held.lost.len())
             .min(MAX_HELD.saturating_sub(held.count));
         let mut jobs = held.lost;
-        let waiting = self.waiting.iter_mut();
-        let given = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
-        for (&(_, conversation), entry) in given.take(most) {
+        for &turn in open.iter().take(most) {
+            let (_, conversation) = turn;
+            let entry = self
+                .waiting
+                .get_mut(&turn)
+                .expect("an open turn is waiting");
             let state = entry.queued().expect("an open request is queued").clone();
             let within = (sharing.time_for)(&state);
             entry.give_to(*key, sharing.now + within);
@@ -113,6 +115,12 @@ impl Queue {
             gave_back: held.gave_back,
             gave_new: most > 0,
         }
+    }
+
+    fn open_to(&self, key: &Pubkey, call: &Call) -> Vec<Turn> {
+        let waiting = self.waiting.iter();
+        let open = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
+        open.map(|(&turn, _)| turn).collect()
     }
 
     fn sort_held(&mut self, key: &Pubkey, call: &Call, now: Instant) -> Held {
