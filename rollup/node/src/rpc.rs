@@ -14,7 +14,7 @@ use {
         lane::{ended_name, fingerprint_start},
         node::{AirdropError, Node, SubmitError},
         proof::BlockHeader,
-        util::{b58, b64, unb64},
+        util::{b58, b64, now_unix, unb64},
     },
     neuron_sequencer::{
         added::ModelRecord,
@@ -281,6 +281,7 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
         "getConversation" => get_conversation(node, p),
         "getLaneQueue" => get_lane_queue(node),
         "getLaneModels" => get_lane_models(node),
+        "getLaneHosts" => get_lane_hosts(node),
         "getAnswerTrace" => get_answer_trace(node, p),
         "getAnswerProof" => get_answer_proof(node, p),
 
@@ -1781,6 +1782,23 @@ fn get_lane_queue(node: &Node) -> RpcResult {
         "context": context(&node.chain()),
         "value": entries,
         "rules": {"expirySlots": rules.expiry_slots, "maxPositions": rules.max_positions},
+    }))
+}
+
+/// `getLaneHosts`: for each model, how many operators' machines asked for work for it lately,
+/// and how lately that is. Never which machines.
+fn get_lane_hosts(node: &Node) -> RpcResult {
+    let hosts: serde_json::Map<String, Value> = node
+        .outside()
+        .map(|outside| outside.hosts(now_unix()))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(model, count)| (model.to_string(), json!(count)))
+        .collect();
+    Ok(json!({
+        "context": context(&node.chain()),
+        "value": hosts,
+        "withinSecs": crate::outside::HOSTS_WITHIN_SECS,
     }))
 }
 

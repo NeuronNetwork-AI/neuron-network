@@ -84,6 +84,8 @@ pub use crate::upload::SIGNATURE_HEADER;
 pub const TAKE: &str = "Neuron Network: an operator's machine asks for work";
 pub const WORDS: &str = "Neuron Network: words an operator's machine is writing";
 pub const ANSWERS: &str = "Neuron Network: answers an operator's machine wrote";
+/// How recently a machine must have asked for work to count as hosting its models, in seconds.
+pub const HOSTS_WITHIN_SECS: i64 = 300;
 /// How far a call's time may be from this node's clock, in seconds.
 pub const MAX_CLOCK_SECS: i64 = 300;
 /// The longest a call for work is held open.
@@ -278,6 +280,8 @@ pub struct Outside {
     follow: Duration,
     path: PathBuf,
     book: Mutex<Book>,
+    /// What each key last said it holds, and when it said it. Kept in memory only.
+    asked: Mutex<BTreeMap<Pubkey, (i64, Vec<Pubkey>)>>,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
 }
@@ -315,6 +319,7 @@ impl Outside {
                 standing,
                 unsaved: false,
             }),
+            asked: Mutex::new(BTreeMap::new()),
             saving: Mutex::new(()),
         })
     }
@@ -411,6 +416,29 @@ impl Operators for Outside {
             warn!("lane: couldn't write {}: {e}", self.path.display());
             lock(&self.book).unsaved = true;
         }
+    }
+}
+
+impl Outside {
+    /// `key`'s machine asked for work at `at` (unix seconds) and said it holds `models`.
+    pub fn note_take(&self, key: &Pubkey, models: &[Pubkey], at: i64) {
+        let mut models = models.to_vec();
+        models.sort();
+        models.dedup();
+        lock(&self.asked).insert(*key, (at, models));
+    }
+
+    /// For each model, how many machines asked for work for it within `HOSTS_WITHIN_SECS` of `now`.
+    pub fn hosts(&self, now: i64) -> BTreeMap<Pubkey, usize> {
+        let mut hosts = BTreeMap::new();
+        for (at, models) in lock(&self.asked).values() {
+            if now - at <= HOSTS_WITHIN_SECS {
+                for model in models {
+                    *hosts.entry(*model).or_insert(0) += 1;
+                }
+            }
+        }
+        hosts
     }
 }
 
@@ -534,6 +562,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (Some(models), Some(holding)) = (models, holding) else {
         return not_a_request();
     };
+    outside.note_take(&key, &models, now_unix());
     let until = tokio::time::Instant::now() + Duration::from_millis(call.wait_ms.min(MAX_WAIT_MS));
     let _waiting = lane.caller();
     // What it holds is as it said when it called: only then is a request it doesn't name one
