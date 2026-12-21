@@ -44,6 +44,8 @@ toolchain.
 ```bash
 anchor build                                    # neuron_allowance.so / neuron_settlement.so
 npm run rollup:build-programs                   # infer_demo.so -> rollup/target/deploy
+npm run llm:fetch                               # the small models the LLM tests run
+npm run llm:build-programs                      # neuron_llm.so / neuron_llm_rollup.so -> rollup/target/deploy
 npm run rollup:test                             # sequencer + node tests, prints the CU comparison
 npm run rollup:test-security                    # just the security regression tests
 npm run rollup:smoke                            # real web3.js / spl-token / Anchor against neuron-node

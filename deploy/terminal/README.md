@@ -42,6 +42,7 @@ Railway builds the node and the model tool from source. It doesn't have the Sola
 
 - `neuron_llm_rollup.so` sha256: `28cab0b04e4d871aaab98bf585a9434a673c42cf34cd503843c31fbf9167f59e` (story sessions: Append, Rewind, cache parts, the repetition penalty; `sol_infer_layer_i8`; Steps that bring only the parts they read).
 - This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it hasn't been refreshed.
+- It is also from before layers read in place (room for big models) and wide models, so it is older than the program's source whatever date the file has. It is for this service only: copied into `rollup/target/deploy`, it fails the rollup's and the model's tests of those features (`InvalidInstructionData` on a Step that reads in place). The tests need `npm run llm:build-programs`.
 - To refresh it after changing `rollup/programs/neuron_llm` or `llm/core`:
 
 ```bash
