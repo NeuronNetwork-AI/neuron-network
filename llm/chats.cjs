@@ -361,13 +361,16 @@ class Chats {
  * offered when it is on the list, open and live; a chat stays in the room it was opened in, so
  * choosing another model is a new chat.
  *
- * A room with `holders: true` is kept for wallets that hold NEURON: every message to it, the
+ * A room that is gated is kept for wallets that hold NEURON. By default that is a room with
+ * `holders: true`; `gated(room)` says it from a setting that can change while the service runs
+ * (gate.cjs), and the next message follows it. Every message to a gated room, the
  * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes. The
  * page is told the rule with it: { minUsd, minFrom } when a minimum in dollars applies or will.
  * Watching a conversation needs none: its words are on the chain for anyone to read.
  */
 class ChatRooms {
-  constructor(rooms, { live = () => new Set(), passes = null } = {}) {
+  constructor(rooms, { live = () => new Set(), passes = null, gated = (room) => room.holders === true } = {}) {
+    this.gated = gated;
     if (rooms.some((r) => r.holders) && !passes) throw new Error("chats: a model kept for holders needs a way to check who holds");
     this.rooms = rooms;
     this.live = live;
@@ -380,7 +383,7 @@ class ChatRooms {
 
   offered() {
     const rule = this.passes && this.passes.rule ? this.passes.rule() : {};
-    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line, holders }) => ({ id, name, line, ...(holders ? { holders: true, ...rule } : {}) }));
+    return this.rooms.filter((r) => this.isLive(r)).map((room) => ({ id: room.id, name: room.name, line: room.line, ...(this.gated(room) ? { holders: true, ...rule } : {}) }));
   }
 
   info() {
@@ -400,7 +403,7 @@ class ChatRooms {
    */
   async send(id, raw, client, model = null, pass = null) {
     const room = this.roomFor(id, model);
-    if (room.holders) {
+    if (this.gated(room)) {
       await this.passes.check(pass);
       // Solana may have been asked meanwhile, and the model may have stopped running since.
       // (A chat that ended meanwhile is turned away by Chats.send.)

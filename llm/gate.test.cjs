@@ -130,7 +130,7 @@ function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50 } = {}) {
     minUsd,
     testDay,
     decimals: 6,
-    limits: { priceMs: 600_000 },
+    limits: { priceMs: 600_000, passMs: 7 * DAY },
     balance: async (wallet) => {
       solana.asked += 1;
       return solana.held.get(wallet) || 0n;
@@ -252,4 +252,24 @@ test("while Solana can't be reached, a passing wallet keeps its access for as lo
   assert.strictEqual(await holders.check(a.pass), stays.publicKey.toBase58());
   assert.strictEqual((await refusal(holders.check(b.pass)))[0], "none");
   assert.deepStrictEqual(changes, [[sells.publicKey.toBase58(), false]]);
+});
+
+test("a wallet's first connect is kept across a restart, so a restart doesn't give it a new test day", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-seen-"));
+  const seenFile = path.join(dir, "seen.txt");
+  const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
+  const kp = Keypair.generate();
+  const make = () =>
+    new Holders({ chain: () => CHAIN, now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance: async () => NEURON(1), price: async () => ({ usd: 0.0001, decimals: 6 }) });
+  const signIn = (holders) => {
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
+  };
+  try {
+    await signIn(make());
+    clock.t += 2 * DAY;
+    await assert.rejects(signIn(make()), { code: "none" });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

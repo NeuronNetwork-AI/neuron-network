@@ -45,6 +45,8 @@ const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Holders, HolderError, NEURON_MINT, tokenBalance, tokenPrice } = require("./holders.cjs");
+const { gateSettings, Access } = require("./gate.cjs");
+const { BalanceFeed, wsProvider } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
@@ -189,20 +191,16 @@ const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.REA
 const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
 // A model on the readers' list (TERMINAL_CHAT_MODELS) can be kept for wallets that hold NEURON
 // ("holders": true; holders.cjs). A reader signs in with a wallet (POST /feed/holder) and the
-// terminal asks Solana, at HOLDERS_RPC_URL, what the wallet holds of HOLDERS_MINT (NEURON
-// unless set, for trying this out with another token).
-const HOLDERS_RPC_URL = process.env.HOLDERS_RPC_URL || "https://api.mainnet-beta.solana.com";
+// terminal asks Solana, through the gate's providers, what the wallet holds of HOLDERS_MINT
+// (NEURON unless set, for trying this out with another token).
 const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
-// Any amount counts unless HOLDERS_MIN_USD is set: then, from HOLDERS_MIN_USD_FROM (a time such as
-// 2026-12-22T14:00:00Z; from the start when unset), a wallet's tokens have to be worth at least
-// that many US dollars at the price Jupiter's price API gives (HOLDERS_PRICE_URL). A restart
-// doesn't move the time.
-const HOLDERS_MIN_USD = process.env.HOLDERS_MIN_USD ? Number(process.env.HOLDERS_MIN_USD) : null;
-const HOLDERS_MIN_USD_FROM = process.env.HOLDERS_MIN_USD_FROM ? Date.parse(process.env.HOLDERS_MIN_USD_FROM) : null;
+// A model or tool kept for NEURON holders is gated by one rule (gate.cjs): the amounts, the test
+// day and two Solana providers that tell balances as they change come from GATE_* settings, and
+// GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
+// changes. The service doesn't start without two providers.
+const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || null;
+// NEURON's price, from Jupiter's price API, is read once every GATE_PRICE_MINUTES for everyone.
 const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";
-if (HOLDERS_MIN_USD !== null && !(Number.isFinite(HOLDERS_MIN_USD) && HOLDERS_MIN_USD > 0)) throw new Error(`HOLDERS_MIN_USD is a number of dollars above zero, not ${process.env.HOLDERS_MIN_USD}`);
-if (process.env.HOLDERS_MIN_USD_FROM && !Number.isFinite(HOLDERS_MIN_USD_FROM)) throw new Error(`HOLDERS_MIN_USD_FROM is a time such as 2026-12-22T14:00:00Z, not ${process.env.HOLDERS_MIN_USD_FROM}`);
-if (HOLDERS_MIN_USD_FROM !== null && HOLDERS_MIN_USD === null) throw new Error("HOLDERS_MIN_USD_FROM is when HOLDERS_MIN_USD starts, and HOLDERS_MIN_USD isn't set");
 const isAddress = (a) => {
   try {
     return typeof a === "string" && new PublicKey(a).toBase58() === a;
@@ -1748,21 +1746,47 @@ async function runChat() {
     // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
     // use; only where the list keeps a model for holders.
     const held = list.filter((e) => e.holders === true);
+    const access = new Access(GATE_ACCESS_FILE, { log: (m) => console.error(m) });
+    const gated = (room) => access.of("models", room.id, room.holders ? "gated" : "free") === "gated";
     let passes = null;
-    if (held.length) {
+    let gateFeed = null;
+    if (held.length || GATE_ACCESS_FILE) {
       if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
+      const gate = gateSettings(process.env);
+      const providers = gate.providers.map((p) => wsProvider({ ...p, mint: HOLDERS_MINT }));
+      let watcher = null;
+      const lookup = async (wallet) => {
+        let failure;
+        for (const p of gate.providers) {
+          try {
+            return await tokenBalance(p.rpc, wallet, HOLDERS_MINT);
+          } catch (e) {
+            failure = e;
+          }
+        }
+        throw failure;
+      };
       passes = new Holders({
         chain: () => chain.node.genesis.genesis_blockhash,
         mint: HOLDERS_MINT,
-        balance: (wallet) => tokenBalance(HOLDERS_RPC_URL, wallet, HOLDERS_MINT),
-        minUsd: HOLDERS_MIN_USD,
-        minFrom: HOLDERS_MIN_USD_FROM,
+        balance: lookup,
+        minUsd: gate.minUsd,
         price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
+        testDay: gate.testDay ? { ms: gate.testDayMs, minWhole: gate.minNeuron } : null,
+        seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
+        limits: { priceMs: gate.priceMs },
+        onWatch: (wallet) => watcher && watcher.watch(wallet),
+        onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
         log: (m) => console.error(m),
       });
+      watcher = new BalanceFeed({ providers, holders: passes, log: (m) => console.error(m) });
+      await watcher.start();
+      setInterval(() => watcher.tick().catch((e) => console.error(`gate: ${e.message}`)), 5000).unref();
+      setInterval(() => passes.reprice().catch((e) => console.error(`gate: ${e.message}`)), gate.priceMs).unref();
+      gateFeed = watcher;
       const token = HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`;
-      const amount = HOLDERS_MIN_USD === null ? "any amount" : `${HOLDERS_MIN_USD_FROM === null ? "" : `any amount until ${new Date(HOLDERS_MIN_USD_FROM).toISOString()}, then `}at least $${HOLDERS_MIN_USD} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
-      console.error(`${held.map((e) => e.id).join(", ")} kept for wallets holding ${token} (${amount}), asked of ${hostOf(HOLDERS_RPC_URL)}`);
+      const amount = `${gate.testDay ? `${gate.minNeuron} for ${gate.testDayMs / 3600_000} hours after a wallet first signs in, then ` : ""}at least $${gate.minUsd} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
+      console.error(`wallet gate for wallets holding ${token} (${amount}), watched through ${gate.providers.map((p) => p.name).join(" and ")}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
     }
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();
@@ -1776,11 +1800,11 @@ async function runChat() {
       }
       return listed.value;
     };
-    chats = new ChatRooms(rooms, { live: () => liveIds, passes });
+    chats = new ChatRooms(rooms, { live: () => liveIds, passes, gated });
     setInterval(() => chats.sweep(), 60_000).unref();
     console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: chats && chats.passes ? chats.passes.info() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: chats && chats.passes ? { ...chats.passes.info(), feed: gateFeed ? gateFeed.status() : null } : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;

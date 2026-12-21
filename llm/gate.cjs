@@ -1,13 +1,115 @@
+// The wallet gate's settings (llm/holders.cjs is the gate itself; llm/watch.cjs keeps it told
+// of balances).
+//
+// Two kinds of setting, both kept here so nothing about the rule is spread over the service:
+//   - gateSettings(env): the amounts, the test day and the providers, read once when the
+//     service starts. A provider's address and key are settings on the service, never in the
+//     repository.
+//   - Access: which models and tools are free and which are gated. It is a file the team
+//     edits (GATE_ACCESS_FILE); it is read again whenever it changes, so switching one needs no
+//     release and no restart.
 "use strict";
 
-function gateSettings() {
-  return {};
+const fs = require("fs");
+
+const KINDS = ["models", "tools"];
+
+const positive = (env, name, fallback) => {
+  if (env[name] === undefined || env[name] === "") return fallback;
+  const n = Number(env[name]);
+  if (!(Number.isFinite(n) && n > 0)) throw new Error(`${name} is a number above zero, not ${env[name]}`);
+  return n;
+};
+
+function provider(name, env) {
+  const upper = name.toUpperCase();
+  if (!/^[A-Z0-9]+$/.test(upper)) throw new Error(`GATE_PROVIDERS names a provider with letters and digits, not ${name}`);
+  let rpc = env[`GATE_${upper}_RPC_URL`];
+  let ws = env[`GATE_${upper}_WS_URL`];
+  if (name === "helius") {
+    const key = env.HELIUS_API_KEY;
+    if (!key && !(rpc && ws)) throw new Error("the gate's helius provider needs HELIUS_API_KEY");
+    rpc = rpc || `https://mainnet.helius-rpc.com/?api-key=${key}`;
+    ws = ws || `wss://mainnet.helius-rpc.com/?api-key=${key}`;
+  }
+  if (!rpc) throw new Error(`GATE_${upper}_RPC_URL is the address of ${name}'s Solana RPC`);
+  if (!ws) throw new Error(`GATE_${upper}_WS_URL is the address of ${name}'s Solana websocket`);
+  return { name, rpc, ws };
+}
+
+/**
+ * The gate's settings from the environment `env`: { minNeuron, minUsd, testDay, testDayMs,
+ * priceMs, providers: [{ name, rpc, ws }] }. Throws when fewer than two different providers
+ * are named, or a setting isn't one.
+ */
+function gateSettings(env = process.env) {
+  const names = (env.GATE_PROVIDERS || "").split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
+  if (new Set(names).size < 2) throw new Error(`the gate needs two different Solana providers (GATE_PROVIDERS), and has ${new Set(names).size}`);
+  const day = env.GATE_TEST_DAY === undefined || env.GATE_TEST_DAY === "" ? "on" : env.GATE_TEST_DAY;
+  if (day !== "on" && day !== "off") throw new Error(`GATE_TEST_DAY is on or off, not ${day}`);
+  return {
+    minNeuron: positive(env, "GATE_MIN_NEURON", 1),
+    minUsd: positive(env, "GATE_MIN_USD", 50),
+    testDay: day === "on",
+    testDayMs: positive(env, "GATE_TEST_DAY_HOURS", 24) * 3600_000,
+    priceMs: positive(env, "GATE_PRICE_MINUTES", 10) * 60_000,
+    providers: [...new Set(names)].map((n) => provider(n, env)),
+  };
+}
+
+function parse(text) {
+  const doc = JSON.parse(text);
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("the access file is an object with `models` and `tools`");
+  const out = new Map();
+  for (const kind of KINDS) {
+    const section = doc[kind] === undefined ? {} : doc[kind];
+    if (!section || typeof section !== "object" || Array.isArray(section)) throw new Error(`the access file's \`${kind}\` is an object of ids`);
+    for (const [id, mode] of Object.entries(section)) {
+      if (mode !== "free" && mode !== "gated") throw new Error(`the access file says "${mode}" for ${kind}/${id}: it is free or gated`);
+      out.set(`${kind}/${id}`, mode);
+    }
+  }
+  return out;
 }
 
 class Access {
-  constructor() {}
+  /**
+   * `file`: a JSON file { "models": { id: "free" | "gated" }, "tools": { ... } }, or null for
+   * none. A file that is wrong when the service starts stops it; one that is wrong later is
+   * said (`log`) and the last good one stands.
+   */
+  constructor(file = null, { log = () => {} } = {}) {
+    this.file = file;
+    this.log = log;
+    this.modes = new Map();
+    this.mtime = null;
+    if (file) {
+      this.mtime = fs.statSync(file).mtimeMs;
+      this.modes = parse(fs.readFileSync(file, "utf8"));
+    }
+  }
+
+  reload() {
+    if (!this.file) return;
+    let mtime;
+    try {
+      mtime = fs.statSync(this.file).mtimeMs;
+    } catch (e) {
+      mtime = null;
+    }
+    if (mtime === this.mtime || mtime === null) return;
+    this.mtime = mtime;
+    try {
+      this.modes = parse(fs.readFileSync(this.file, "utf8"));
+    } catch (e) {
+      this.log(`gate: ${this.file} wasn't taken (${e.message}); the last good one stands`);
+    }
+  }
+
+  /** "free" or "gated" for the model or tool `id` (`kind`: "models" or "tools"); `fallback` when the file doesn't say. */
   of(kind, id, fallback) {
-    return fallback;
+    this.reload();
+    return this.modes.get(`${kind}/${id}`) || fallback;
   }
 }
 

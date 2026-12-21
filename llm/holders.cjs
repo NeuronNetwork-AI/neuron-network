@@ -23,6 +23,7 @@
 "use strict";
 
 const crypto = require("crypto");
+const fs = require("fs");
 const { walletBytes, verifySignature } = require("./asks.cjs");
 
 /** NEURON's mint on Solana's main network. */
@@ -78,11 +79,20 @@ function parseSignIn(message) {
  * accounts for that mint. Asked of the Solana RPC at `rpcUrl`. Throws when it can't be asked
  * or the answer isn't one.
  */
-async function tokenBalance(rpcUrl, wallet, mint, { fetch = globalThis.fetch, timeoutMs = 8000 } = {}) {
+async function tokenBalance(rpcUrl, wallet, mint, options = {}) {
+  return (await tokenBalanceAt(rpcUrl, wallet, mint, options)).amount;
+}
+
+/**
+ * Like tokenBalance, with the block it was read at: { amount, slot }. `minSlot` makes the
+ * provider answer from that block or a later one, or fail, so a read after a reconnect can't
+ * go back in time. `slot` is null when the provider doesn't say.
+ */
+async function tokenBalanceAt(rpcUrl, wallet, mint, { fetch = globalThis.fetch, timeoutMs = 8000, minSlot = null } = {}) {
   const r = await fetch(rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner", params: [wallet, { mint }, { encoding: "jsonParsed", commitment: "confirmed" }] }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner", params: [wallet, { mint }, { encoding: "jsonParsed", commitment: "confirmed", ...(minSlot === null ? {} : { minContextSlot: minSlot }) }] }),
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) throw new Error(`Solana answered ${r.status}`);
@@ -96,7 +106,8 @@ async function tokenBalance(rpcUrl, wallet, mint, { fetch = globalThis.fetch, ti
     if (!info || info.mint !== mint || info.owner !== wallet || typeof amount !== "string" || !/^\d{1,30}$/.test(amount)) throw new Error("Solana: not a token account for this mint");
     total += BigInt(amount);
   }
-  return total;
+  const slot = body.result.context && Number.isInteger(body.result.context.slot) ? body.result.context.slot : null;
+  return { amount: total, slot };
 }
 
 /**
@@ -115,6 +126,12 @@ async function tokenPrice(url, mint, { fetch = globalThis.fetch, timeoutMs = 800
   return { usd: p.usdPrice, decimals: p.decimals };
 }
 
+/** A token amount in its smallest unit as whole tokens, as a sentence says it: "0.5", "12". */
+const wholeOf = (amount, decimals) => {
+  const text = (Number(amount) / 10 ** decimals).toFixed(Math.min(decimals, 6));
+  return text.includes(".") ? text.replace(/0+$/, "").replace(/\.$/, "") : text;
+};
+
 /** "$50", "$12.50": a dollar amount as a sentence says it. */
 const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 /** What a wallet's NEURON is worth, as a sentence says it. */
@@ -130,8 +147,15 @@ class Holders {
    * null: from the start), priced by `price()`, which resolves to { usd, decimals } or rejects.
    * `limits` override LIMITS; `now` is the clock. `log` is told, at most once a minute, when
    * Solana or the price can't be asked.
+   *
+   * `testDay`: { ms, minWhole }, for `ms` after a wallet first signs in, `minWhole` whole NEURON
+   * (of `decimals`) is enough whatever the dollar minimum; null: no test day. `seenFile`
+   * keeps when each wallet first signed in across restarts. `onWatch(wallet)` is told which
+   * wallets a feed (watch.cjs) has to watch, and `onChange(wallet, ok)` when a wallet with a
+   * pass starts or stops passing.
    */
-  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {} }) {
+  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, onWatch = () => {}, onChange = () => {} }) {
+    if (testDay !== null && !(testDay.ms > 0 && testDay.minWhole > 0)) throw new Error("holders: a test day has a length and a minimum above zero");
     if (minUsd !== null && !(typeof minUsd === "number" && Number.isFinite(minUsd) && minUsd > 0)) throw new Error(`holders: the minimum is a number of dollars above zero, not ${minUsd}`);
     if (minUsd !== null && typeof price !== "function") throw new Error("holders: a minimum in dollars needs a price");
     if (minFrom !== null && !Number.isFinite(minFrom)) throw new Error(`holders: the minimum starts at a time, not ${minFrom}`);
@@ -156,11 +180,27 @@ class Holders {
     this.asked = 0; // lookups sent to Solana since the start
     this.failed = 0; // and how many of them got no answer
     this.saidAt = -Infinity; // when `log` was last told of one
+    this.testDay = testDay;
+    this.decimals = decimals;
+    this.onWatch = onWatch;
+    this.onChange = onChange;
+    this.watching = false; // a feed tells every change of a watched wallet's balance as it happens
+    this.unknown = false; // Solana can't be reached by any provider
+    this.pending = new Set(); // wallets signing in now
+    this.standing = new Map(); // wallet with a pass -> whether it passed last time it was looked at
+    this.firstSeen = new Map(); // wallet -> when it first signed in
+    this.seenFile = seenFile;
+    if (seenFile && fs.existsSync(seenFile)) {
+      for (const line of fs.readFileSync(seenFile, "utf8").split("\n")) {
+        const [wallet, at] = line.split(" ");
+        if (wallet && Number.isFinite(Number(at))) this.firstSeen.set(wallet, Number(at));
+      }
+    }
   }
 
   /** How things stand, for /feed/health. */
   info() {
-    return { mint: this.mint, passes: this.passes.size, asked: this.asked, failed: this.failed, minUsd: this.minimum(), usdPrice: this.priced ? this.priced.usd : null };
+    return { mint: this.mint, passes: this.passes.size, watching: this.watching, unknown: this.unknown, asked: this.asked, failed: this.failed, minUsd: this.minimum(), usdPrice: this.priced ? this.priced.usd : null };
   }
 
   /** The minimum in dollars that applies now, or null when any amount counts. */
@@ -197,9 +237,119 @@ class Holders {
     if (mine.length >= this.L.clientPer10Min) throw new HolderError("rate", 429, "That's a lot of sign-ins from one place. Try again in a few minutes.", 300);
     mine.push(now);
     this.seen.set(signature, at);
-    const held = await this.holding(m.wallet, this.L.retryMs);
+    this.markSeen(m.wallet, now);
+    this.pending.add(m.wallet);
+    this.onWatch(m.wallet);
+    let held;
+    try {
+      held = await this.holding(m.wallet, this.L.retryMs);
+    } finally {
+      this.pending.delete(m.wallet);
+    }
     if (!held.ok) throw new HolderError("none", 403, short(held, ""));
+    this.standing.set(m.wallet, true);
     return { ...this.grant(m.wallet), minUsd: held.min };
+  }
+
+  markSeen(wallet, now) {
+    if (this.firstSeen.has(wallet)) return;
+    this.firstSeen.set(wallet, now);
+    if (!this.seenFile) return;
+    try {
+      fs.appendFileSync(this.seenFile, `${wallet} ${now}\n`);
+    } catch (e) {
+      this.log(`holders: couldn't keep when a wallet first signed in (${e.message})`);
+    }
+  }
+
+  testDayOf(wallet) {
+    const first = this.firstSeen.get(wallet);
+    return this.testDay !== null && first !== undefined && this.now() - first < this.testDay.ms;
+  }
+
+  needRaw() {
+    return BigInt(Math.round(this.testDay.minWhole * 10 ** this.decimals));
+  }
+
+  watchedWallets() {
+    const out = new Set(this.pending);
+    for (const { wallet } of this.passes.values()) out.add(wallet);
+    return [...out];
+  }
+
+  isWatched(wallet) {
+    if (this.pending.has(wallet)) return true;
+    for (const p of this.passes.values()) if (p.wallet === wallet) return true;
+    return false;
+  }
+
+  /** The feed (watch.cjs) is telling every change of a watched wallet's balance as it happens. */
+  setWatching(on) {
+    this.watching = on === true;
+  }
+
+  /** Solana can't be reached by any provider: what is known stands, and nothing is asked. */
+  setUnknown(on) {
+    this.unknown = on === true;
+  }
+
+  /**
+   * A balance told by a provider: `amount` (a BigInt) at block `slot`. An older block's is
+   * ignored. A wallet with a pass that stops or starts passing is told to `onChange` at once.
+   */
+  observe(wallet, amount, slot = null) {
+    if (typeof amount !== "bigint" || amount < 0n) return;
+    const known = this.balances.get(wallet);
+    if (known && typeof known.slot === "number" && typeof slot === "number" && slot < known.slot) return;
+    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.watching });
+    this.judge(wallet);
+  }
+
+  /** Whether the wallet passes by what is known now: true, false, or null when that isn't known. */
+  passing(wallet) {
+    const known = this.balances.get(wallet);
+    if (!known) return null;
+    if (this.testDayOf(wallet)) return known.amount >= this.needRaw();
+    const min = this.minimum();
+    if (min === null) return known.amount > 0n;
+    if (known.amount === 0n) return false;
+    if (!this.priced) return null;
+    return (Number(known.amount) / 10 ** this.priced.decimals) * this.priced.usd >= min;
+  }
+
+  judge(wallet) {
+    if (!this.standing.has(wallet)) return;
+    const ok = this.passing(wallet);
+    if (ok === null || ok === this.standing.get(wallet)) return;
+    this.standing.set(wallet, ok);
+    this.onChange(wallet, ok);
+  }
+
+  /** Reads every wallet with a pass again, for when Solana is reachable again after a while. */
+  async recheck() {
+    await Promise.all(
+      [...this.standing.keys()].map(async (wallet) => {
+        try {
+          this.asked += 1;
+          const amount = await this.balance(wallet);
+          this.observe(wallet, amount, null);
+        } catch (e) {
+          this.failed += 1;
+        }
+      }),
+    );
+  }
+
+  /** Reads the price now, whatever its age, and judges every wallet with a pass by it. */
+  async reprice() {
+    if (this.price) {
+      try {
+        await this.priceNow(true);
+      } catch (e) {
+        return;
+      }
+    }
+    for (const wallet of [...this.standing.keys()]) this.judge(wallet);
   }
 
   grant(wallet) {
@@ -233,6 +383,10 @@ class Holders {
    */
   async holding(wallet, maxAgeMs) {
     const amount = await this.amountOf(wallet, maxAgeMs);
+    if (this.testDayOf(wallet)) {
+      const need = this.needRaw();
+      return { ok: amount >= need, amount, min: null, value: null, testDay: { holds: wholeOf(amount, this.decimals), needs: this.testDay.minWhole } };
+    }
     const min = this.minimum();
     if (min === null || amount === 0n) return { ok: amount > 0n, amount, min, value: null };
     const { usd, decimals } = await this.priceNow();
@@ -248,6 +402,11 @@ class Holders {
     const now = this.now();
     const known = this.balances.get(wallet);
     if (known && now - known.at < maxAgeMs) return known.amount;
+    if (known && known.live && this.watching && this.isWatched(wallet)) return known.amount;
+    if (this.unknown) {
+      if (known) return known.amount;
+      throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
+    }
     const stands = known && known.amount > 0n && now - known.at < maxAgeMs + this.L.graceMs;
     let asking = this.asking.get(wallet);
     if (!asking) {
@@ -279,15 +438,17 @@ class Holders {
       if (stands) return known.amount;
       throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
     }
-    this.balances.set(wallet, { at: this.now(), amount });
+    const told = this.balances.get(wallet);
+    if (told && told.slot !== null && told.at >= now) return told.amount;
+    this.balances.set(wallet, { at: this.now(), amount, slot: null, live: this.watching });
     return amount;
   }
 
   /** The price, no older than `priceMs`; while it can't be asked, the last one stands for `graceMs`. */
-  async priceNow() {
+  async priceNow(force = false) {
     const now = this.now();
     const last = this.priced;
-    if (last && now - last.at < this.L.priceMs) return last;
+    if (!force && last && now - last.at < this.L.priceMs) return last;
     if (!this.pricing) {
       this.pricing = Promise.resolve()
         .then(() => this.price())
@@ -310,26 +471,14 @@ class Holders {
     }
   }
 
-  setWatching() {}
-
-  observe() {}
-
-  passing() {
-    return null;
-  }
-
-  setUnknown() {}
-
-  async recheck() {}
-
-  async reprice() {}
-
   /** Drops what has run out; call it every minute or so. */
   sweep() {
     const now = this.now();
     for (const [pass, p] of this.passes) if (p.until <= now) this.passes.delete(pass);
     const keep = Math.max(this.L.recheckMs, this.L.retryMs) + this.L.graceMs;
-    for (const [wallet, b] of this.balances) if (now - b.at >= keep) this.balances.delete(wallet);
+    const watched = new Set(this.watchedWallets());
+    for (const wallet of this.standing.keys()) if (!watched.has(wallet)) this.standing.delete(wallet);
+    for (const [wallet, b] of this.balances) if (now - b.at >= keep && !(b.live && watched.has(wallet))) this.balances.delete(wallet);
     for (const [client, times] of this.byClient) if (!times.some((t) => now - t < 600_000)) this.byClient.delete(client);
     // A signature is remembered for as long as its message would still be taken.
     for (const [signature, at] of this.seen) if (at < now - this.L.freshMs) this.seen.delete(signature);
@@ -337,10 +486,14 @@ class Holders {
 }
 
 /** Why a wallet isn't let in, worded for the person (`now`: " now" while a pass is in use). */
-function short({ amount, min, value }, now) {
+function short({ amount, min, value, testDay }, now) {
+  if (testDay) {
+    const has = amount === 0n ? `doesn't hold any NEURON${now ? " right now" : ""}` : `holds ${testDay.holds} NEURON${now}`;
+    return `This wallet ${has}. During its test day the model is open to wallets that hold at least ${testDay.needs} NEURON.`;
+  }
   if (min === null) return `This wallet doesn't hold any NEURON${now ? " right now" : ""}. The model is open to wallets that do.`;
   const holds = amount === 0n ? `doesn't hold any NEURON${now ? " right now" : ""}` : `holds ${worth(value)} of NEURON${now}`;
   return `This wallet ${holds}. The model is open to wallets that hold at least ${dollars(min)} of it.`;
 }
 
-module.exports = { Holders, HolderError, NEURON_MINT, LIMITS, buildSignIn, parseSignIn, tokenBalance, tokenPrice };
+module.exports = { Holders, HolderError, NEURON_MINT, LIMITS, buildSignIn, parseSignIn, tokenBalance, tokenBalanceAt, tokenPrice };
