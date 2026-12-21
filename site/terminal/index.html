@@ -29,10 +29,10 @@
   <!-- Until 2026-12-15 this address was the live story, so an old link that asks for its
        "put your character in" step goes on to the story's new address. -->
   <script>if (location.hash === "#character") location.replace("../story/#character");</script>
-  <!-- The view and the menu's width the reader chose last, and whether this tab has a
+  <!-- The menu's width the reader chose last, and whether this tab has a
        conversation to bring back, before the first paint, so nothing jumps as the page loads
        (terminal.js keeps them). -->
-  <script>try { const c = document.documentElement.classList; if (localStorage.getItem("neuron.cli.view") === "term") c.add("pre-term"); if (localStorage.getItem("neuron.cli.rail") === "1" && innerWidth > 760) c.add("pre-rail"); if (sessionStorage.getItem("neuron.cli.chat")) c.add("pre-chat"); } catch (_) {}</script>
+  <script>try { const c = document.documentElement.classList; if (localStorage.getItem("neuron.cli.rail") === "1" && innerWidth > 760) c.add("pre-rail"); if (sessionStorage.getItem("neuron.cli.chat")) c.add("pre-chat"); } catch (_) {}</script>
 </head>
 <body>
   <!-- A reader's own conversation with the models on Neuron Network, laid out the way chat
@@ -91,10 +91,6 @@
       </section>
 
       <div class="side__end">
-        <div class="side__views" role="group" aria-label="View">
-          <button type="button" data-view="chat" aria-pressed="true">Chat</button>
-          <button type="button" data-view="term" aria-pressed="false">Terminal</button>
-        </div>
         <div class="side__wallet" data-wallet-card hidden></div>
         <button class="icon-btn side__wallet-icon" type="button" data-wallet-icon hidden aria-label="Connect a wallet"><svg aria-hidden="true"><use href="#i-wallet"/></svg></button>
         <p class="side__links"><a href="../docs/llm.html">How it works</a><a href="../licenses/NOTICE.txt">Notices</a></p>
@@ -114,10 +110,6 @@
         </button>
         <span class="top__gap"></span>
         <span class="pill" data-pill><i aria-hidden="true"></i><span data-pill-label>Connecting</span></span>
-        <div class="views" role="group" aria-label="View">
-          <button type="button" data-view="chat" aria-pressed="true">Chat</button>
-          <button type="button" data-view="term" aria-pressed="false">Terminal</button>
-        </div>
         <button class="icon-btn top__new" type="button" data-new aria-label="New conversation"><svg aria-hidden="true"><use href="#i-pen"/></svg></button>
       </header>
 
@@ -130,20 +122,14 @@
             </div>
             <div class="home__slot" data-home-slot>
               <form class="composer" data-form novalidate>
-                <div class="composer__model" data-model-box hidden>
-                  <label for="cli-model">Model</label>
-                  <select id="cli-model" data-model></select>
-                  <span data-model-about></span>
-                </div>
                 <div class="composer__box" data-box>
-                  <span class="composer__caret" aria-hidden="true">›</span>
                   <label class="sr-only" for="cli-input">Message to the model, or a command</label>
                   <textarea class="composer__input" id="cli-input" data-input rows="1" maxlength="500" autocomplete="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" placeholder="Ask anything, or type / for a command" disabled aria-describedby="cli-hint"></textarea>
                   <button class="composer__slash" type="button" data-slash aria-label="Commands" aria-haspopup="listbox" aria-expanded="false" aria-controls="cmds">/</button>
                   <span class="composer__keys">Enter to send</span>
                   <span class="composer__count" data-count aria-hidden="true"></span>
                   <button class="composer__pick" type="button" data-pick aria-haspopup="menu" aria-expanded="false" aria-controls="models-menu"><span data-pick-name>Models</span><span class="composer__pick-tag" data-pick-tag></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-                  <button class="composer__send" type="submit" data-send disabled aria-label="Send"><svg aria-hidden="true"><use href="#i-send"/></svg><span class="composer__send-word" aria-hidden="true">Send</span></button>
+                  <button class="composer__send" type="submit" data-send disabled aria-label="Send"><svg aria-hidden="true"><use href="#i-send"/></svg></button>
                   <div class="menu menu--cmds" id="cmds" role="listbox" aria-label="Commands" data-cmds hidden></div>
                 </div>
                 <p class="composer__hint" id="cli-hint" role="status" aria-live="polite" data-hint><span class="wait">Connecting to the model…</span></p>
@@ -174,13 +160,6 @@
                 </a>
               </div>
             </section>
-          </section>
-
-          <section class="intro" aria-label="About this terminal">
-            <p class="hud">Neuron Network · Terminal</p>
-            <p class="intro__lede">Ask the language models that run on Neuron Network anything. Every reply goes on chain, where anyone can look it up.</p>
-            <p class="intro__line">These are small models, so they often get facts wrong. Type <kbd>/help</kbd> for the commands.</p>
-            <p class="intro__warn"><span class="intro__mark" aria-hidden="true">!</span><span>What you type is written on the chain too, where anyone can read it. Don't type anything private.</span></p>
           </section>
 
           <div class="log" role="log" aria-label="Your conversation" data-log></div>

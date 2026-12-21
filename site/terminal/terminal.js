@@ -29,7 +29,6 @@
   const PASS_KEY = "neuron.cli.pass"; // holder pass: { pass, wallet, until, minUsd }
   // This browser's (localStorage):
   const RECENTS_KEY = "neuron.cli.recents"; // recent conversations: [{ id, title, model, name, at, turns }]
-  const VIEW_KEY = "neuron.cli.view"; // "chat" or "term"
   const RAIL_KEY = "neuron.cli.rail"; // "1": the menu folded to icons
   const RECENTS_MAX = 7; // groups of seven or fewer (docs/brand/README.md, Miller's law)
   const TURNS_KEPT = 40; // what the terminal itself keeps of a conversation (chats.cjs keepTurns)
@@ -54,9 +53,6 @@
   const pillLabel = $("[data-pill-label]");
   const liveMini = $("[data-live-mini]");
   const liveMiniLabel = $("[data-live-mini-label]");
-  const modelBox = $("[data-model-box]");
-  const modelPick = $("[data-model]");
-  const modelAbout = $("[data-model-about]");
   const modelsMenu = $("[data-models-menu]");
   const titleEl = $("[data-title]");
   const publicEl = $("[data-public]");
@@ -100,7 +96,6 @@
   let models = []; // the models offered for a new chat: { id, name, line, holders?, minUsd?, minFrom? }
   let picked = null; // the model the page last applied (pickModel)
   let signing = false; // a wallet is being asked to sign in
-  let view = "chat";
   let typed = [];
   try { typed = JSON.parse(store.get(TYPED_KEY) || "[]").slice(-50); } catch (_) {}
   let back = -1; // where the arrow keys are in `typed` (-1: not looking back)
@@ -174,12 +169,12 @@
 
   /**
    * Home (nothing said, no conversation) shows the large box under "What do you want to ask?";
-   * otherwise the box sits under the conversation. The Terminal view always has it there.
+   * otherwise the box sits under the conversation.
    */
   function layout() {
     const home = !chat && !log.querySelector(".m");
     app.classList.toggle("is-home", home);
-    const slot = home && view === "chat" ? homeSlot : dockSlot;
+    const slot = home ? homeSlot : dockSlot;
     if (form.parentElement !== slot) {
       const had = document.activeElement === input;
       closeCmds();
@@ -202,7 +197,7 @@
   const nameOf = (id, fallback = "The model") => (models.find((m) => m.id === id) || {}).name || fallback;
 
   /** A message and the reply under it. */
-  function turnLines(text, modelId = chatModel || modelPick.value, fallbackName) {
+  function turnLines(text, modelId = chatModel || picked, fallbackName) {
     const you = add("m--you", text);
     const model = add("m--model");
     const mark = Object.assign(el("img", "m__mark"), { src: "../brand/neuron-mark.png", alt: "", width: 215, height: 202 });
@@ -214,11 +209,9 @@
     work.hidden = true;
     const acts = el("div", "m__acts");
     acts.hidden = true;
-    const meta = el("p", "m__meta");
-    meta.hidden = true;
-    main.append(who, body, work, acts, meta);
+    main.append(who, body, work, acts);
     model.append(mark, main);
-    return { text, you, model, body, work, acts, meta, chain: null, name, turn: null, session: null, started: false, ev: null };
+    return { text, you, model, body, work, acts, chain: null, name, turn: null, session: null, started: false, ev: null };
   }
   function working(t, text) {
     if (!t) return;
@@ -243,24 +236,8 @@
     b.addEventListener("click", () => fn(b));
     return b;
   }
-  /** Under a finished reply: what it took on chain. The chat view shows a button that opens it
-   *  in full (openReceipt); the Terminal view one line, each part a link to the explorer. */
-  function showMeta(t, ev) {
-    const lane = ev.answerSlot != null;
-    const m = t.meta;
-    m.textContent = "";
-    const blocks = ev.slots ? ev.slots[1] - ev.slots[0] + 1 : 0;
-    m.append(`${t.name} · ${plural(ev.tokens, "word piece")} · ${plural(ev.steps, "transaction")} · `);
-    // A reply from the model lane is one transaction, and its answer is in one block.
-    if (lane) m.append(link(`answered in block ${fmt(ev.answerSlot)}`, `block/${ev.answerSlot}`), " · ");
-    else if (ev.slots) m.append(link(plural(blocks, "block"), `block/${ev.slots[0]}`), " · ");
-    m.append(`${secs(ev.ms)} s`);
-    if (ev.session) m.append(" · ", link(`${lane ? "conversation" : "session"} ${short(ev.session)}`, `address/${ev.session}`));
-    if (ev.promptTx) m.append(" · ", link("your message", `tx/${ev.promptTx}`));
-    if (ev.ended === "limit") m.append(el("span", "m__cut", " · cut off at the length limit"));
-    else if (ev.ended === "full") m.append(" · the conversation is full");
-    m.hidden = false;
-
+  /** Under a finished reply: a button that opens what it took on chain (openReceipt). */
+  function showActs(t, ev) {
     const a = t.acts;
     a.textContent = "";
     const chain = el("button", "m__chain");
@@ -280,7 +257,7 @@
       t.ev = ev;
       t.body.textContent = (ev.reply || "").trim() || "(no reply)";
       done(t);
-      showMeta(t, ev);
+      showActs(t, ev);
       if (ev.session) t.session = ev.session;
     });
   }
@@ -648,7 +625,7 @@
   }
 
   // ---- the model --------------------------------------------------------------------------
-  const chosen = () => models.find((m) => m.id === modelPick.value) || models[0] || null;
+  const chosen = () => models.find((m) => m.id === picked) || models[0] || null;
   const modelName = () => (chosen() ? chosen().name : "the model");
   // A holders' model may need a minimum in dollars, from a set time: { minUsd, minFrom }.
   const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
@@ -664,13 +641,8 @@
   const holdersModel = () => models.find((m) => m.holders) || null;
   function showModels(list) {
     models = list;
-    const want = modelPick.value || new URLSearchParams(location.search).get("model") || store.get(MODEL_KEY);
-    modelPick.textContent = "";
-    for (const m of list) modelPick.append(Object.assign(el("option"), { value: m.id, textContent: m.holders ? `${m.name} · NEURON holders` : m.name }));
-    if (list.some((m) => m.id === want)) modelPick.value = want;
-    picked = modelPick.value || null;
-    modelBox.hidden = list.length < 2;
-    modelAbout.textContent = aboutOf(chosen());
+    const want = picked || new URLSearchParams(location.search).get("model") || store.get(MODEL_KEY);
+    picked = list.some((m) => m.id === want) ? want : list.length ? list[0].id : null;
     renderPick();
     renderModelsCard();
     renderWallet();
@@ -679,10 +651,8 @@
   }
   /** Shows `id` as the chosen model, with nothing else (a recent conversation being opened). */
   function setPick(id) {
-    modelPick.value = id;
     picked = id;
     store.set(MODEL_KEY, id);
-    modelAbout.textContent = aboutOf(chosen());
     renderPick();
   }
   /** The reader chose model `id`: a conversation with another model ends, and a holders'
@@ -704,7 +674,6 @@
     if (m && m.holders && !savedPass()) holderPass(m);
     update();
   }
-  modelPick.addEventListener("change", () => pickModel(modelPick.value));
   function renderPick() {
     const m = chosen();
     for (const n of $$("[data-pick-name]")) n.textContent = m ? m.name : "Models";
@@ -728,7 +697,7 @@
   }
 
   // The models' menu, from the model's name in the box (or the top bar on a phone), the menu's
-  // "Models" and the home page's card. The Terminal view keeps the plain list (the select).
+  // "Models" and the home page's card.
   let menuFrom = null;
   const visiblePick = () => $$("[data-pick]").find((b) => b.offsetParent !== null) || null;
   function renderModelsMenu() {
@@ -736,7 +705,7 @@
     modelsMenu.append(el("p", "menu__label", "Models on Neuron Network"));
     const W = window.NeuronWallet;
     for (const m of models) {
-      const on = m.id === modelPick.value;
+      const on = m.id === picked;
       const b = el("button", "menu__model");
       b.type = "button";
       b.tabIndex = -1;
@@ -750,7 +719,7 @@
       b.append(name, right, el("span", "menu__about", aboutOf(m)));
       b.addEventListener("click", () => {
         closeModels(true);
-        if (m.id !== modelPick.value) pickModel(m.id);
+        if (m.id !== picked) pickModel(m.id);
         else if (m.holders && !savedPass()) holderPass(m);
       });
       modelsMenu.append(b);
@@ -777,8 +746,6 @@
     closeCmds();
     closeDrawer();
     menuFrom = visiblePick();
-    // The Terminal view on a computer has the plain list above the prompt instead.
-    if (!menuFrom && view === "term" && !modelBox.hidden) return modelPick.focus();
     if (!menuFrom || menuFrom.disabled) {
       if (busy) tell("You can switch model once this reply is written.", true);
       return;
@@ -992,8 +959,8 @@
       signing = false;
       dialog.close();
       const said = `Signed in as ${short(second.wallet)}, which holds ${second.minUsd ? `at least ${dollars(second.minUsd)} of NEURON` : "NEURON"}.`;
-      if (modelPick.value !== m.id && !chat && !log.querySelector(".m")) setPick(m.id);
-      announce(modelPick.value === m.id || chatModel === m.id ? `${said} You can talk to ${m.name} now.` : `${said} Choose ${m.name} in the model list to talk to it.`);
+      if (picked !== m.id && !chat && !log.querySelector(".m")) setPick(m.id);
+      announce(picked === m.id || chatModel === m.id ? `${said} You can talk to ${m.name} now.` : `${said} Choose ${m.name} in the model list to talk to it.`);
       settlePass(p);
       return p;
     } finally {
@@ -1009,7 +976,7 @@
   $("[data-wallet-keep]").addEventListener("click", () => {
     dialog.close();
     const free = models.find((x) => !x.holders);
-    if (free && modelPick.value !== free.id) pickModel(free.id);
+    if (free && picked !== free.id) pickModel(free.id);
     if (finePointer()) input.focus();
   });
 
@@ -1218,19 +1185,6 @@
   // A link in the drawer closes it on its way.
   side.addEventListener("click", (e) => { if (e.target.closest("a")) closeDrawer(); });
 
-  // ---- the two views ------------------------------------------------------------------------
-  function setView(v) {
-    view = v === "term" ? "term" : "chat";
-    app.classList.toggle("is-term", view === "term");
-    for (const b of $$("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
-    saved.set(VIEW_KEY, view);
-    closeModels(false);
-    layout();
-    update();
-    fit();
-  }
-  for (const b of $$("[data-view]")) b.addEventListener("click", () => setView(b.dataset.view));
-
   // ---- commands -----------------------------------------------------------------------------
   const COMMANDS = [
     ["/new", "Start a new conversation. The model forgets this one."],
@@ -1359,10 +1313,8 @@
     input.placeholder = !open && checked ? "Not open right now"
       : busy ? "The model is answering…"
       : open && checked && !models.length ? "No model is running right now"
-      : view === "term" ? "Ask the model something, or type /help"
       : home ? "Ask anything, or type / for a command"
       : "Reply, or type / for a command";
-    modelPick.disabled = busy || signing;
     for (const b of $$("[data-pick]")) {
       b.disabled = busy || signing || !models.length;
       b.title = busy ? "You can switch model once this reply is written" : "";
@@ -1372,7 +1324,7 @@
     const n = input.value.length;
     count.textContent = n > textMax - 100 ? `${n}/${textMax}` : "";
     count.classList.toggle("is-over", n > textMax);
-    if (open && !hintKept) tell(view === "term" && !busy ? "Enter sends · /help lists the commands" : "");
+    if (open && !hintKept) tell("");
   }
 
   form.addEventListener("submit", (e) => {
@@ -1476,7 +1428,7 @@
   for (let i = 0; i < 16; i++) blocksShow.append(el("i", i === 15 ? "is-new" : i > 11 ? "is-recent" : ""));
   const CAST = { lily: "var(--cast-lily)", ben: "var(--cast-ben)", max: "var(--cast-max)", narrator: "var(--cast-story)" };
   async function loadNow() {
-    if (!app.classList.contains("is-home") || view !== "chat" || document.hidden || isPhone()) return;
+    if (!app.classList.contains("is-home") || document.hidden || isPhone()) return;
     try {
       const r = await fetch(INFO, { cache: "no-store", signal: AbortSignal.timeout?.(8000) });
       if (!r.ok) return;
@@ -1559,8 +1511,8 @@
 
   // ---- start ------------------------------------------------------------------------------
   setRail(saved.get(RAIL_KEY) === "1");
-  setView(saved.get(VIEW_KEY) === "term" ? "term" : "chat");
-  document.documentElement.classList.remove("pre-term", "pre-rail", "pre-chat");
+  saved.drop("neuron.cli.view");
+  document.documentElement.classList.remove("pre-rail", "pre-chat");
   renderRecents();
   if (chat) bringing(true);
   layout();
