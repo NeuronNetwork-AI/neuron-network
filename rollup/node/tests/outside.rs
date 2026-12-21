@@ -25,8 +25,9 @@ use {
             Taken,
         },
         outside::{
-            Invite, Named, Outside, Signed, Standing, Take, ANSWERS, INVITE, INVITED_FILE,
-            KEY_HEADER, SIGNATURE_HEADER, STANDING_FILE, TAKE,
+            Invite, Join, Named, Outside, Requests, Signed, Standing, Take, ANSWERS, INVITE,
+            INVITED_FILE, JOIN, KEY_HEADER, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
+            STANDING_FILE, TAKE,
         },
         replay_data_dir,
         write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
@@ -1534,4 +1535,186 @@ async fn a_captured_add_sent_again_after_a_remove_is_refused() {
         (400, Some("own key")),
         "{said:?}"
     );
+}
+
+async fn join(net: &Net, who: &Keypair) -> (u16, Value) {
+    let (body, signature) = Signed::new(&net.genesis, Join::default()).sign(JOIN, who);
+    post(&net.url, "/sync/work/join", &who.pubkey(), body, &signature).await
+}
+
+async fn requested(net: &Net, by: &Keypair) -> (u16, Value) {
+    let (body, signature) = Signed::new(&net.genesis, Requests::default()).sign(REQUESTS, by);
+    post(
+        &net.url,
+        "/sync/work/requests",
+        &by.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+fn asked(said: &Value) -> Vec<String> {
+    said["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn state(said: &(u16, Value)) -> (u16, Option<&str>) {
+    (said.0, said.1["state"].as_str())
+}
+
+/// A machine that isn't listed asks to join with a call its key signed. The node keeps the
+/// request, with when it came, and the machine is still given nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_not_listed_asks_to_join_and_the_node_keeps_the_request() {
+    let (admin, machine) = (keypair(70), keypair(71));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        ..outside(&[])
+    };
+    let Some(net) = Net::open("outside-join", Some(config)).await else {
+        return;
+    };
+    let before = neuron_node::util::now_unix();
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    let said = requested(&net, &admin).await;
+    assert_eq!(said.0, 200, "{said:?}");
+    assert_eq!(asked(&said.1), [machine.pubkey().to_string()]);
+    assert!(said.1["requests"][0]["at"].as_i64().unwrap() >= before);
+    let refused = net.client(&machine).take(take(1, &[])).await.unwrap_err();
+    assert!(
+        matches!(refused, CallError::Refused { status: 403, .. }),
+        "{refused:?}"
+    );
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    invite(&net, &admin, &[&machine], &[]).await;
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("invited")));
+    assert!(asked(&requested(&net, &admin).await.1).is_empty());
+}
+
+/// A request not signed by the key it names is refused and keeps nothing, and only the invite
+/// key reads the list of requests.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_not_signed_by_the_key_it_names_is_refused_and_only_the_invite_key_lists() {
+    let (admin, machine, other) = (keypair(72), keypair(73), keypair(74));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        ..outside(&[])
+    };
+    let Some(net) = Net::open("outside-join-forged", Some(config)).await else {
+        return;
+    };
+    let (body, _) = Signed::new(&net.genesis, Join::default()).sign(JOIN, &machine);
+    let (_, theirs) = Signed::new(&net.genesis, Join::default()).sign(JOIN, &other);
+    let said = post(
+        &net.url,
+        "/sync/work/join",
+        &machine.pubkey(),
+        body,
+        &theirs,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("signature")),
+        "{said:?}"
+    );
+
+    let (body, signature) = Signed::new(&net.genesis, Join::default()).sign(TAKE, &machine);
+    let said = post(
+        &net.url,
+        "/sync/work/join",
+        &machine.pubkey(),
+        body,
+        &signature,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (400, Some("call")),
+        "{said:?}"
+    );
+
+    let said = join(&net, &admin).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    assert!(net.node.outside().unwrap().requests().is_empty());
+
+    join(&net, &machine).await;
+    let said = requested(&net, &machine).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    assert_eq!(asked(&requested(&net, &admin).await.1).len(), 1);
+}
+
+/// One person with many keys can't fill the list: past the most kept, a new key is turned away,
+/// and a key already waiting still hears that it waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_stop_at_the_most_kept_and_a_key_waiting_already_is_not_turned_away() {
+    let first = keypair(75);
+    let Some(net) = Net::open("outside-join-cap", Some(outside(&[]))).await else {
+        return;
+    };
+    join(&net, &first).await;
+    for _ in 1..MAX_REQUESTS {
+        assert_eq!(state(&join(&net, &Keypair::new()).await).0, 200);
+    }
+    let over = join(&net, &Keypair::new()).await;
+    assert_eq!(
+        (over.0, over.1["error"].as_str()),
+        (503, Some("full")),
+        "{over:?}"
+    );
+    assert_eq!(state(&join(&net, &first).await), (200, Some("waiting")));
+    assert_eq!(net.node.outside().unwrap().requests().len(), MAX_REQUESTS);
+}
+
+/// `neuron-node write` with a key the node doesn't list asks to join once, does nothing else,
+/// and starts writing on its own once the team lets the key in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_not_listed_asks_to_join_and_writes_once_it_is_let_in() {
+    let (admin, machine) = (keypair(76), keypair(77));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        ..outside(&[])
+    };
+    let Some(mut net) = Net::open("outside-join-writes", Some(config)).await else {
+        return;
+    };
+    let writer = net
+        .writer("writer", &machine, "processor")
+        .await
+        .asking_again_every(Duration::from_millis(50));
+    net.ask(0..2);
+    let (_pace, task) = start(writer);
+    let started = Instant::now();
+    while net.node.outside().unwrap().requests().len() != 1 {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "no request to join"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        net.node.outside().unwrap().requests()[0].0,
+        machine.pubkey()
+    );
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+
+    invite(&net, &admin, &[&machine], &[]).await;
+    net.answered(2).await;
+    assert_eq!(net.standing(&machine).written, 2);
+    task.abort();
 }

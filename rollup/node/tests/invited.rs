@@ -7,7 +7,10 @@ use {
     common::temp_dir,
     neuron_node::{
         config::OutsideConfig,
-        outside::{NotInvited, Outside, INVITED_FILE},
+        outside::{
+            Joining, NotInvited, NotJoined, Outside, INVITED_FILE, MAX_REQUESTS, REQUESTS_FILE,
+            REQUEST_KEEP_SECS,
+        },
     },
     solana_pubkey::Pubkey,
 };
@@ -180,5 +183,94 @@ fn a_list_that_cannot_be_read_stops_the_node_and_names_the_file() {
     assert!(
         said.contains(INVITED_FILE) && said.contains("isn't a key"),
         "{said}"
+    );
+}
+
+fn key_n(n: usize) -> Pubkey {
+    let mut bytes = [0u8; 32];
+    bytes[..8].copy_from_slice(&(n as u64 + 1).to_le_bytes());
+    Pubkey::new_from_array(bytes)
+}
+
+#[test]
+fn a_key_that_asks_to_join_waits_once_and_keeps_the_time_of_its_first_request() {
+    let outside = Outside::open(&config(&[key(1)]), &temp_dir("join-once"), "").unwrap();
+    assert_eq!(outside.ask_to_join(&key(2), 100).unwrap(), Joining::Waiting);
+    assert_eq!(outside.ask_to_join(&key(2), 200).unwrap(), Joining::Waiting);
+    assert_eq!(outside.ask_to_join(&key(3), 150).unwrap(), Joining::Waiting);
+    assert_eq!(outside.requests(), [(key(2), 100), (key(3), 150)]);
+    assert!(!outside.lists(&key(2)), "asking lets nobody in");
+}
+
+#[test]
+fn a_key_on_the_list_or_the_key_that_changes_it_is_not_kept_as_waiting() {
+    let named = OutsideConfig {
+        invite_key: Some(key(7).to_string()),
+        ..config(&[key(1)])
+    };
+    let outside = Outside::open(&named, &temp_dir("join-listed"), "").unwrap();
+    assert_eq!(outside.ask_to_join(&key(1), 100).unwrap(), Joining::Listed);
+    let own = outside.ask_to_join(&key(7), 100);
+    assert!(matches!(own, Err(NotJoined::InviteKey)), "{own:?}");
+    assert!(outside.requests().is_empty());
+}
+
+#[test]
+fn no_more_than_the_most_requests_are_kept_and_a_waiting_key_still_hears_it_waits() {
+    let outside = Outside::open(&config(&[]), &temp_dir("join-cap"), "").unwrap();
+    for n in 0..MAX_REQUESTS {
+        assert_eq!(
+            outside.ask_to_join(&key_n(n), 100).unwrap(),
+            Joining::Waiting
+        );
+    }
+    let over = outside.ask_to_join(&key_n(MAX_REQUESTS), 100);
+    assert!(matches!(over, Err(NotJoined::Full)), "{over:?}");
+    assert_eq!(outside.requests().len(), MAX_REQUESTS);
+    assert_eq!(
+        outside.ask_to_join(&key_n(0), 101).unwrap(),
+        Joining::Waiting
+    );
+}
+
+#[test]
+fn requests_that_are_old_enough_make_room_for_new_ones() {
+    let outside = Outside::open(&config(&[]), &temp_dir("join-expire"), "").unwrap();
+    for n in 0..MAX_REQUESTS {
+        outside.ask_to_join(&key_n(n), 100).unwrap();
+    }
+    let later = 100 + REQUEST_KEEP_SECS + 1;
+    assert_eq!(
+        outside.ask_to_join(&key_n(MAX_REQUESTS), later).unwrap(),
+        Joining::Waiting
+    );
+    assert_eq!(outside.requests(), [(key_n(MAX_REQUESTS), later)]);
+}
+
+#[test]
+fn letting_a_machine_in_takes_its_request_off_and_the_requests_survive_a_restart() {
+    let dir = temp_dir("join-restart");
+    let outside = Outside::open(&config(&[]), &dir, "").unwrap();
+    outside.ask_to_join(&key(2), 100).unwrap();
+    outside.ask_to_join(&key(3), 110).unwrap();
+    drop(outside);
+    assert!(dir.join(REQUESTS_FILE).exists());
+
+    let again = Outside::open(&config(&[]), &dir, "").unwrap();
+    assert_eq!(again.requests(), [(key(2), 100), (key(3), 110)]);
+    again.invite(1, &[key(2)], &[]).unwrap();
+    assert_eq!(again.requests(), [(key(3), 110)]);
+    drop(again);
+    let last = Outside::open(&config(&[]), &dir, "").unwrap();
+    assert_eq!(last.requests(), [(key(3), 110)]);
+    assert!(last.lists(&key(2)));
+}
+
+#[test]
+fn a_request_is_shown_as_a_utc_date() {
+    assert_eq!(neuron_node::invite::utc(0), "1970-01-01 00:00:00Z");
+    assert_eq!(
+        neuron_node::invite::utc(1_782_041_445),
+        "2026-06-21 11:30:45Z"
     );
 }

@@ -323,6 +323,10 @@ struct InviteArgs {
     /// Keys (base58) to take out.
     #[arg(long)]
     remove: Vec<String>,
+    /// Print the machines that asked to join, oldest first, with when each asked, and change
+    /// nothing.
+    #[arg(long, conflicts_with_all = ["add", "remove"])]
+    requests: bool,
 }
 
 #[derive(Args)]
@@ -650,6 +654,16 @@ fn invite(args: InviteArgs) -> Result<()> {
     let token = std::env::var("NEURON_FOLLOW_TOKEN")
         .ok()
         .filter(|t| !t.is_empty());
+    if args.requests {
+        let key = read_keypair(&args.key)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        for (key, at) in runtime.block_on(neuron_node::invite::requests(&args.node, token, key))? {
+            println!("{key}  {}", neuron_node::invite::utc(at));
+        }
+        return Ok(());
+    }
     let change = neuron_node::outside::Invite {
         add: args.add,
         remove: args.remove,

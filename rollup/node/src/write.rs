@@ -25,8 +25,8 @@ use {
         lane::{ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
         models::ModelFile,
         outside::{
-            Answers, Given, Named, Received, Signed, Standing, Take, Words, WordsRecord, ANSWERS,
-            KEY_HEADER, MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
+            Answers, Given, Join, Joined, Named, Received, Signed, Standing, Take, Words,
+            WordsRecord, ANSWERS, JOIN, KEY_HEADER, MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
         },
         store::AnswerRecord,
         util::parse_hex32,
@@ -316,6 +316,13 @@ impl Client {
         self.answered("/sync/work/take", said)
     }
 
+    /// Asks to be let in (`/sync/work/join`): "waiting" or "invited".
+    pub async fn join(&self) -> Result<String, CallError> {
+        let said: Option<Joined> = self.call("/sync/work/join", JOIN, Join {}).await?;
+        said.map(|joined| joined.state)
+            .ok_or_else(|| anyhow!("{}/sync/work/join answered nothing", self.source.base()).into())
+    }
+
     /// Sends words written so far (`/sync/work/words`).
     pub async fn words(&self, words: Vec<WordsRecord>) -> Result<(), CallError> {
         self.call::<_, serde_json::Value>("/sync/work/words", WORDS, Words { words })
@@ -353,6 +360,7 @@ pub struct Writer {
     left_out: Vec<ChainModel>,
     /// What the node last said of this key.
     standing: Mutex<Option<Standing>>,
+    unlisted_every: Duration,
 }
 
 impl Writer {
@@ -463,7 +471,14 @@ impl Writer {
             models,
             left_out,
             standing: Mutex::new(None),
+            unlisted_every: UNLISTED_EVERY,
         })
+    }
+
+    /// How often to ask a node that doesn't list this machine's key yet.
+    pub fn asking_again_every(mut self, every: Duration) -> Writer {
+        self.unlisted_every = every;
+        self
     }
 
     /// The operator's key, which the node has to list before it gives this machine work.
@@ -508,7 +523,7 @@ impl Writer {
         let sender = tokio::spawn(send(self.client.clone(), heard, holding.clone()));
         let mut batches = JoinSet::new();
         // What the log has said of the node, so that it says it once and not with every try.
-        let (mut unlisted, mut unreached) = (false, false);
+        let (mut unlisted, mut unreached, mut asked_to_join) = (false, false, false);
 
         let ended = loop {
             // A free card first, then work for every card that is free.
@@ -582,11 +597,21 @@ impl Writer {
                 Err(CallError::Refused { error, .. }) if error == "key" => {
                     if !std::mem::replace(&mut unlisted, true) {
                         warn!(
-                            "the node doesn't list this machine's key yet: its operator adds {} to [lane.outside] keys. Asking again every {UNLISTED_EVERY:?}",
-                            self.key()
+                            "the node doesn't list this machine's key yet: {} waits to be let in. Asking again every {:?}",
+                            self.key(),
+                            self.unlisted_every
                         );
                     }
-                    UNLISTED_EVERY
+                    if !asked_to_join {
+                        match self.client.join().await {
+                            Ok(state) => {
+                                asked_to_join = true;
+                                info!("asked the node to let this machine in: {state}");
+                            }
+                            Err(e) => warn!("couldn't ask the node to let this machine in: {e:#}"),
+                        }
+                    }
+                    self.unlisted_every
                 }
                 Err(CallError::Refused {
                     status: 404,

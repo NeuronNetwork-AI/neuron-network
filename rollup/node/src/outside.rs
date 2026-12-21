@@ -95,6 +95,14 @@ pub const TAKE: &str = "Neuron Network: an operator's machine asks for work";
 pub const WORDS: &str = "Neuron Network: words an operator's machine is writing";
 pub const ANSWERS: &str = "Neuron Network: answers an operator's machine wrote";
 pub const INVITE: &str = "Neuron Network: a change to the machines invited to write";
+pub const JOIN: &str = "Neuron Network: a machine asks to be invited to write";
+pub const REQUESTS: &str = "Neuron Network: the invite key asks who has asked to join";
+/// The machines that asked to join and aren't let in yet, in the data dir.
+pub const REQUESTS_FILE: &str = "lane-requests.json";
+/// The most requests to join that are kept, so that nobody can fill the list.
+pub const MAX_REQUESTS: usize = 200;
+/// How long a request to join is kept, in seconds.
+pub const REQUEST_KEEP_SECS: i64 = 14 * 24 * 60 * 60;
 /// How recently a machine must have asked for work to count as hosting its models, in seconds.
 pub const HOSTS_WITHIN_SECS: i64 = 300;
 /// How far a call's time may be from this node's clock, in seconds.
@@ -105,6 +113,7 @@ pub const MAX_WAIT_MS: u64 = 20_000;
 /// `lane::MAX_HELD` requests; words and answers are a few bytes a token.
 const MAX_TAKE_BYTES: usize = 64 << 10;
 const MAX_WORK_BYTES: usize = 4 << 20;
+const MAX_JOIN_BYTES: usize = 1 << 10;
 /// How long a call's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -286,6 +295,58 @@ pub struct Invited {
     pub keys: Vec<String>,
 }
 
+/// `/sync/work/join`: a machine whose key isn't listed asks to be let in. It says nothing else.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Join {}
+
+/// What `/sync/work/join` answers: "waiting" until the team lets the key in, then "invited".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Joined {
+    pub state: String,
+}
+
+/// `/sync/work/requests`: the machines that asked to join. Signed by the invite key.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Requests {}
+
+/// A machine that asked to join, and when (unix seconds) its first request came.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Asked {
+    pub key: String,
+    pub at: i64,
+}
+
+/// What `/sync/work/requests` answers, oldest first.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Requested {
+    pub requests: Vec<Asked>,
+}
+
+/// What a request to join came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Joining {
+    /// The key is on the list already.
+    Listed,
+    /// The key is kept as waiting.
+    Waiting,
+}
+
+/// Why a request to join wasn't kept.
+#[derive(Debug)]
+pub enum NotJoined {
+    /// `MAX_REQUESTS` keys are waiting already.
+    Full,
+    /// The key that changes the list never takes work, so it never asks.
+    InviteKey,
+    /// The requests couldn't be kept.
+    Disk(anyhow::Error),
+}
+
 /// The list as kept: the keys, and the time of the last change taken.
 struct List {
     keys: BTreeSet<Pubkey>,
@@ -374,6 +435,8 @@ pub struct Outside {
     invite_key: Option<Pubkey>,
     open: bool,
     invited_path: PathBuf,
+    requests: Mutex<BTreeMap<Pubkey, i64>>,
+    requests_path: PathBuf,
     chances: u64,
     writes_here: bool,
     job: Duration,
@@ -433,7 +496,28 @@ impl Outside {
             }
             Err(e) => return Err(e).with_context(|| format!("reading {}", invited_path.display())),
         };
+        let requests_path = data_dir.join(REQUESTS_FILE);
+        let requests = match std::fs::read(&requests_path) {
+            Ok(bytes) => {
+                let named: BTreeMap<String, i64> = serde_json::from_slice(&bytes)
+                    .with_context(|| format!("reading {}", requests_path.display()))?;
+                let mut requests = BTreeMap::new();
+                for (key, at) in named {
+                    let key = address(&key).with_context(|| {
+                        format!("{}: {key:?} isn't a key", requests_path.display())
+                    })?;
+                    requests.insert(key, at);
+                }
+                requests
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) => {
+                return Err(e).with_context(|| format!("reading {}", requests_path.display()))
+            }
+        };
         Ok(Outside {
+            requests: Mutex::new(requests),
+            requests_path,
             genesis: genesis.to_string(),
             keys: Mutex::new(keys),
             invite_key: config.invite_key()?,
@@ -500,11 +584,73 @@ impl Outside {
         write_invited(&self.invited_path, &next).map_err(NotInvited::Disk)?;
         *list = next;
         drop(list);
+        let mut waiting = lock(&self.requests);
+        if add.iter().any(|k| waiting.contains_key(k)) {
+            let mut next = waiting.clone();
+            for key in add {
+                next.remove(key);
+            }
+            match self.keep_requests(&next) {
+                Ok(()) => *waiting = next,
+                Err(e) => warn!("lane: couldn't keep the requests to join: {e:#}"),
+            }
+        }
+        drop(waiting);
         let mut asked = lock(&self.asked);
         for key in &gone {
             asked.remove(key);
         }
         Ok(gone)
+    }
+
+    /// `key` asks to be let in, at `now` (unix seconds). One request is kept for each key, the
+    /// first one's time stays, and no more than `MAX_REQUESTS` wait.
+    pub fn ask_to_join(&self, key: &Pubkey, now: i64) -> Result<Joining, NotJoined> {
+        if self.is_invite_key(key) {
+            return Err(NotJoined::InviteKey);
+        }
+        if self.lists(key) {
+            return Ok(Joining::Listed);
+        }
+        let mut waiting = lock(&self.requests);
+        let mut next = waiting.clone();
+        next.retain(|_, at| now - *at <= REQUEST_KEEP_SECS);
+        if !next.contains_key(key) {
+            if next.len() >= MAX_REQUESTS {
+                if next.len() != waiting.len() {
+                    self.keep_requests(&next).map_err(NotJoined::Disk)?;
+                    *waiting = next;
+                }
+                return Err(NotJoined::Full);
+            }
+            next.insert(*key, now);
+        }
+        if next != *waiting {
+            self.keep_requests(&next).map_err(NotJoined::Disk)?;
+            *waiting = next;
+        }
+        Ok(Joining::Waiting)
+    }
+
+    fn keep_requests(&self, requests: &BTreeMap<Pubkey, i64>) -> Result<()> {
+        let named: BTreeMap<String, i64> = requests
+            .iter()
+            .map(|(key, at)| (key.to_string(), *at))
+            .collect();
+        let tmp = self.requests_path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&named)?)
+            .and_then(|()| std::fs::rename(&tmp, &self.requests_path))
+            .with_context(|| format!("writing {}", self.requests_path.display()))
+    }
+
+    /// The keys that asked to join and aren't let in, oldest first, with the time of each.
+    pub fn requests(&self) -> Vec<(Pubkey, i64)> {
+        let mut all: Vec<(Pubkey, i64)> = lock(&self.requests)
+            .iter()
+            .map(|(k, at)| (*k, *at))
+            .collect();
+        all.sort_by_key(|(key, at)| (*at, *key));
+        all
     }
 
     pub fn chances(&self) -> u64 {
@@ -645,6 +791,8 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/words", post(words))
         .route("/sync/work/answers", post(answers))
         .route("/sync/work/invite", post(invite))
+        .route("/sync/work/join", post(join))
+        .route("/sync/work/requests", post(requests))
 }
 
 /// Who a signed call has to come from.
@@ -654,6 +802,8 @@ enum Who {
     Writer,
     /// The key that changes the list.
     InviteKey,
+    /// Any key but the one that changes the list: it asks to join, so it need not be listed.
+    Asking,
 }
 
 /// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
@@ -689,6 +839,7 @@ async fn signed<'n, T: DeserializeOwned>(
     let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| match from {
         Who::Writer => outside.lists(key),
         Who::InviteKey => outside.is_invite_key(key),
+        Who::Asking => !outside.is_invite_key(key),
     });
     let Some(key) = key else {
         return Err(refuse(
@@ -697,6 +848,7 @@ async fn signed<'n, T: DeserializeOwned>(
             match from {
                 Who::Writer => "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
                 Who::InviteKey => "Only the key this node names for changing its list may make this call, and the key in X-Neuron-Key isn't it.",
+                Who::Asking => "The key in X-Neuron-Key is not a machine's key: it changes this node's list, and never takes work.",
             },
         ));
     };
@@ -927,6 +1079,63 @@ async fn invite(State(node): State<Arc<Node>>, request: Request) -> Response {
     }
     Json(Invited {
         keys: outside.invited().iter().map(Pubkey::to_string).collect(),
+    })
+    .into_response()
+}
+
+async fn join(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, key, _, _) =
+        match signed::<Join>(&node, request, JOIN, MAX_JOIN_BYTES, Who::Asking).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let state = match outside.ask_to_join(&key, now_unix()) {
+        Ok(Joining::Listed) => "invited",
+        Ok(Joining::Waiting) => "waiting",
+        Err(NotJoined::Full) => {
+            return refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "full",
+                "This node keeps no more requests to join right now. Ask again later.",
+            )
+        }
+        Err(NotJoined::InviteKey) => {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "key",
+                "The key that changes the list never takes work, so it never asks to join.",
+            )
+        }
+        Err(NotJoined::Disk(e)) => {
+            warn!("lane: couldn't keep a request to join: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The request couldn't be kept. Ask again later.",
+            );
+        }
+    };
+    Json(Joined {
+        state: state.to_string(),
+    })
+    .into_response()
+}
+
+async fn requests(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, _, _, _) =
+        match signed::<Requests>(&node, request, REQUESTS, MAX_JOIN_BYTES, Who::InviteKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    Json(Requested {
+        requests: outside
+            .requests()
+            .into_iter()
+            .map(|(key, at)| Asked {
+                key: key.to_string(),
+                at,
+            })
+            .collect(),
     })
     .into_response()
 }
