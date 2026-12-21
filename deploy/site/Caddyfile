@@ -26,11 +26,12 @@
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
 	# /feed/card/<wallet>/<n>.png the picture it shows (llm/card.cjs).
-	# /feed/chat and /feed/chat/events are a reader's own terminal (site/terminal/, llm/chats.cjs).
+	# /feed/chat and /feed/chat/events are a reader's own terminal (site/terminal/, llm/chats.cjs),
+	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (llm/holders.cjs).
 	# /sync is what an operator's node (`neuron-node follow`) starts from and the blocks it runs again;
-	# /feed/operators takes its signed reports, and /feed/operators/list is the list on
-	# /operators/.
-	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /feed/chat /feed/chat/events /feed/models /feed/operators /feed/operators/list /rpc /rpc/info /sync /sync/*
+	# /feed/operators takes its signed reports, and /feed/operators/list and /feed/operators/status
+	# are the list and a machine's request to join on /operators/.
+	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /feed/chat /feed/chat/events /feed/holder /feed/models /feed/operators /feed/operators/list /feed/operators/status /rpc /rpc/info /sync /sync/*
 	handle @feed {
 		reverse_proxy {$TERMINAL_FEED:terminal.railway.internal:8080} {
 			flush_interval -1

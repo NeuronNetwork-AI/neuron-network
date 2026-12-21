@@ -415,7 +415,8 @@ Set `READER_TERMINAL=1` on the service (chat models only) and `https://neuronnet
 opens: a terminal where a reader talks to the model in a conversation of their own. They type,
 and the reply comes back word by word as the chain picks it, with the transactions and the
 session under it as links to the explorer. Each browser tab is its own conversation, and a
-reload picks it up again. There is no wallet and no sign-in. The site has to pass `/feed/chat`
+reload picks it up again. No wallet is needed, except for a model kept for NEURON holders (see
+below), which asks the reader to sign in with one. The site has to pass `/feed/chat`
 and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
 - **It's on the story's chain.** Every message and every word of every reply is a transaction
@@ -427,13 +428,73 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   chat. The chat stays with that model; choosing another starts a new chat. The chain knows a
   model only by its address, so the list is a JSON file that `TERMINAL_CHAT_MODELS` names: a list of
   `{ "id": "smollm2", "model": "smollm2-360m-instruct", "name": "SmolLM2 360M", "line": "Small and quick.", "address": "<model address>", "system": "<optional system message>" }`.
-  `id` is what the page sends, `model` is the converted model's name (`neuron-llm convert --hf`),
-  and `address` is the model's address on the chain (left out: the chain's first model). To add a
-  model: add the model to the lane (see "The model lane"), convert it, add its entry to the file
-  and restart the service. Every model on the list gets its own three sessions, kept beside
+  `id` is what the page sends, `model` is the model's name as `llm/fetch.sh` and
+  `neuron-llm convert --hf` know it, and `address` is the model's address on the chain (left out:
+  the chain's first model). A model with an address is one added to the lane, and its file is
+  read from the node's own copy (`data/models/<address>.nllm`), so the image needs only its
+  tokenizer and config beside the weights (the Dockerfile fetches Qwen3-4B-Instruct's, 11 MB). It
+  is read in the background once the model is live, about half a minute for a model of 4 GB,
+  and offered once it's open; the story doesn't wait for it. The driver opens it only if the
+  tokenizer is that model's, and logs a try that fails and tries again five minutes later. To
+  add a model: add it to the lane (see "The model lane"), add its tokenizer to the image if it
+  isn't there, add its entry to the file and restart the service. Every model on the list gets
+  its own three sessions, kept beside
   `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
   isn't offered, and one that stops being live is dropped from the page within about ten seconds;
   a chat with it says so. With no file, the chain's first model is the only one, as before.
+  The service's list is `deploy/terminal/chat-models.json`, in the image: SmolLM2 for everyone
+  and Qwen3-4B-Instruct for NEURON holders. It is used once `TERMINAL_CHAT_MODELS` is set to
+  `/app/deploy/terminal/chat-models.json`, and not before. Reading the 4B when the service
+  starts took 24 s and up to about 4 GB of memory on a laptop, once per start.
+- **A model kept for NEURON holders.** An entry with `"holders": true` answers only wallets that
+  hold NEURON (any amount, or a minimum in dollars; see below); the others stay open to
+  everyone, with no wallet. The page marks
+  it in the list, and choosing it asks the reader to connect a wallet and sign one message,
+  which costs nothing and moves no funds. The site has to pass `/feed/holder` through
+  (`deploy/site/Caddyfile`), so deploy the site with it.
+  - *Signing in.* The page posts the wallet's address to `/feed/holder` and gets back a short
+    message that names the wallet, this chain and the time. The wallet signs that text, never a
+    transaction, and the page posts both back. The driver checks the signature against the
+    wallet, that the message is for this chain and under five minutes old, and that it hasn't
+    been used before.
+  - *What counts as holding.* The driver asks Solana for the wallet's token accounts of the mint
+    (`getTokenAccountsByOwner`, at `confirmed`) and adds them up. Anything above zero counts,
+    unless `HOLDERS_MIN_USD` is set: then, from `HOLDERS_MIN_USD_FROM` (a time such as
+    `2026-12-22T14:00:00Z`; from the start when unset), the tokens have to be worth at least that
+    many US dollars at the price Jupiter's price API gives (`HOLDERS_PRICE_URL`, its `price/v3`
+    on `lite-api.jup.ag` unless set). The price is asked at most once a minute, and while it
+    can't be, the last one stands for an hour; with none, nobody is let in under the minimum.
+    The time stays put across restarts. A pass in use meets the minimum from its next message
+    on, and a wallet that falls short is told what its NEURON is worth. The page says the rule,
+    and before the time, when the minimum starts.
+    Tokens a wallet has put in a pool or a lock aren't in the wallet, so they don't count.
+    `HOLDERS_RPC_URL` is the Solana RPC asked (Solana's public one for its main network unless
+    set; the log names its host and nothing else of it), and `HOLDERS_MINT` the token (NEURON
+    unless set, for trying this out with another one).
+  - *The pass.* A holder gets a random pass that lasts a day, which the page keeps in the tab and
+    sends with every message to that model, the first and each one after. The driver checks it
+    every time, and looks the wallet up again when its last answer from Solana is over ten
+    minutes old. A wallet found empty is asked about again after twenty seconds. While Solana
+    can't be asked, a known holder's last answer stands for an hour and nobody new is let in.
+    Passes are kept in memory, so a restart ends them and the page asks the wallet to sign again.
+  - *Limits.* Ten sign-ins in ten minutes from one address on the network, five passes a wallet
+    (a sixth ends its oldest), and 120 lookups a minute for everyone together (`LIMITS` in
+    `llm/holders.cjs`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
+    allowance.
+  - *Watching it.* `/feed/health` has `holders`: the passes that stand, the lookups sent to
+    Solana since the start and how many got no answer. The log says when one got none, at most
+    once a minute. If the public RPC turns the service away, set `HOLDERS_RPC_URL` to another.
+  - *What it doesn't do.* The check is the driver's, not the chain's: NEURON is on Solana, and
+    Neuron Network can't see balances there. A wallet can hand its tokens to another between two
+    looks, so each could hold a pass for up to ten minutes. And the answers are as public as
+    every other: on the chain, in the explorer, for anyone to read.
+  - *Tried* on a laptop (an M4 Pro), on a local chain made by the live service's build, with a
+    stand-in for Solana's answers. Qwen3-4B-Instruct was added to the running chain's lane
+    and opened on readers' terminals by itself about 30 s after it went live, while the story
+    kept writing. A holder's question was answered in 4.6 s and a follow-up in the same
+    conversation in 1.4 s; the page in a browser with a test wallet signed in, asked, and was
+    turned away for a wallet holding none. After a restart the story was back in about 25 s
+    and the 4B open again in about 47 s. How fast it answers on the service hasn't been measured.
 - **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so
@@ -442,9 +503,11 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   the conversation's latest turns as fit. The page says when older turns were left out.
   The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
-- **What the model is told.** Every conversation starts from SmolLM2's own system message and
-  a request to keep answers short (`SYSTEM` in `llm/chats.cjs`). Nothing about Neuron Network:
-  a small model repeats such facts back wrong, so the page says what it is instead.
+- **What the model is told.** Every conversation starts from the model family's own system
+  message and a request to keep answers short (`SYSTEM` and `SYSTEMS` in `llm/chats.cjs`, for
+  SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
+  model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
+  back wrong, so the page says what it is instead.
 - **Limits.** Two replies are written at a time; up to twelve messages wait in line, and the
   page shows how many are ahead. A message is at most 500 characters and a reply at most 192
   word pieces. One conversation sends one message at a time. One address on the network may
@@ -543,16 +606,19 @@ gives it is when it was posted.
 
 ## The model lane
 
-The service is meant to take the lane on, once the team says so: **don't set `MODEL_LANE` on it to
-try it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
+The service has the lane: the live chain took it on at block 4,047,724 on 2026-12-18, with
+`MODEL_LANE=1`, `LANE_AUTHORITY` and `LANE_MAX_POSITIONS=32768`, after a backup of its volume, and
+Qwen3-4B-Instruct-2507 joined it at block 4,050,115. `LANE_FROM_SLOT` isn't needed there, so it
+stays unset. What follows is how a chain takes it on. **Don't set `MODEL_LANE` on a chain to try
+it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
 from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
 terminals become lane conversations (`lane-client/lane.cjs`;
 [llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
 Decided on 2026-12-20, for the test network only (decisions 3 and 4 in
-[docs/model-lane.md](../../docs/model-lane.md)): the model stays SmolLM2-360M-Instruct, the node
-stays on the service's processor with no rented server, and it writes every answer itself, so the
+[docs/model-lane.md](../../docs/model-lane.md)): SmolLM2-360M-Instruct stays the story's model,
+beside Qwen3-4B for NEURON holders, the node stays on the service's processor with no rented server, and it writes every answer itself, so the
 site never waits on a lending machine. Lending machines in `LANE_OPERATORS` share the work, and the
 node reads each of their answers again before a block holds it.
 

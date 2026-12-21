@@ -31,9 +31,11 @@ RUN cargo build --release --locked --manifest-path rollup/Cargo.toml -p neuron-n
 # The models and tokenizers (pinned by sha256 in fetch.sh), SmolLM2-360M-Instruct included;
 # the scorecard's evaluation stories aren't needed here. SmolLM2 is converted to the on-chain
 # format here (it takes about 3 GB of memory, once), with a context of 2,048 positions; only
-# its tokenizer and config stay beside the converted model.
+# its tokenizer and config stay beside the converted model. Of Qwen3-4B-Instruct only the
+# tokenizer and config come along (11 MB): a model added to the chain later is read from the
+# node's own copy, and the driver needs its tokenizer to talk to it (TERMINAL_CHAT_MODELS).
 COPY llm/fetch.sh llm/fetch.sh
-RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 sh llm/fetch.sh \
+RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_QWEN3_4B=tokenizer NEURON_FETCH_FONTS=1 sh llm/fetch.sh \
  && llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048 \
  && rm llm/weights/smollm2-360m-instruct/model.safetensors
 
@@ -59,7 +61,7 @@ COPY LICENSES LICENSES
 # The LLM program's rollup build (sol_infer). Built with `npm run llm:build-programs`;
 # see deploy/terminal/README.md for its sha256 and how to refresh it.
 COPY deploy/terminal/neuron_llm_rollup.so rollup/target/deploy/neuron_llm_rollup.so
-COPY llm/chain.cjs llm/pq.cjs llm/story.cjs llm/terminal.cjs llm/characters.cjs llm/asks.cjs llm/transcript.cjs llm/picks.cjs llm/guests.cjs llm/profiles.cjs llm/card.cjs llm/pages.cjs llm/chats.cjs llm/operators.cjs llm/modellist.cjs llm/reads.cjs llm/models.cjs llm/pass.cjs llm/work.cjs llm/writers.cjs llm/cast.json llm/
+COPY llm/chain.cjs llm/pq.cjs llm/story.cjs llm/terminal.cjs llm/characters.cjs llm/asks.cjs llm/transcript.cjs llm/picks.cjs llm/guests.cjs llm/profiles.cjs llm/card.cjs llm/pages.cjs llm/chats.cjs llm/holders.cjs llm/operators.cjs llm/modellist.cjs llm/reads.cjs llm/models.cjs llm/pass.cjs llm/work.cjs llm/writers.cjs llm/cast.json llm/
 COPY lane-client/index.cjs lane-client/client.cjs lane-client/lane.cjs lane-client/sender.cjs lane-client/tokenizer.cjs lane-client/errors.cjs lane-client/package.json lane-client/
 # What a picture of a reader's character is drawn from (llm/card.cjs): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.
@@ -72,6 +74,9 @@ COPY docs/brand/neuron-background-3000x1000.png docs/brand/neuron-background-300
 ENV NODE_ENV=production PORT=8080 NEURON_MODEL=smollm2-360m-instruct TERMINAL_STATE=/data/terminal-state.json TERMINAL_WORK=/data/chain NEURON_FONTS=/src/llm/weights/fonts
 EXPOSE 8080
 COPY deploy/terminal/start.sh deploy/terminal/start.sh
+# The models readers can choose from, used only when TERMINAL_CHAT_MODELS names this file
+# (/app/deploy/terminal/chat-models.json); see README.md, "Which models are offered".
+COPY deploy/terminal/chat-models.json deploy/terminal/chat-models.json
 # Listen on the private network (IPv6 and IPv4), pace turns for reading, and keep one chain
 # going: the node snapshots it and archives old blocks, so memory and disk stay bounded.
 CMD ["sh", "deploy/terminal/start.sh", "--host", "::", "--pause-ms", "2500", "--keep-chain"]

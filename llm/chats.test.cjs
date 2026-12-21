@@ -1,7 +1,8 @@
 // node --test llm/chats.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
-const { Chats, ChatRooms, ChatError, cleanMessage, LIMITS } = require("./chats.cjs");
+const { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM, systemFor } = require("./chats.cjs");
+const { HolderError } = require("./holders.cjs");
 
 // A stand-in for the chain: a token is a byte, each slot's session is a list of them, and a
 // reply is whatever `reply(prompt text)` says, one byte at a time. With `gated`, a reply
@@ -81,6 +82,16 @@ const code = (fn) => {
     fn();
   } catch (e) {
     assert.ok(e instanceof ChatError, `expected a ChatError, got ${e}`);
+    return e.code;
+  }
+  return null;
+};
+// The same for what can only be refused after a wait (ChatRooms.send checks a holder's pass).
+const codeOf = async (fn) => {
+  try {
+    await fn();
+  } catch (e) {
+    assert.ok(e instanceof ChatError || e instanceof HolderError, `expected a ChatError or a HolderError, got ${e}`);
     return e.code;
   }
   return null;
@@ -334,17 +345,31 @@ test("there must be a session to spare", () => {
   assert.throws(() => new Chats(fakeChain().b, { limits: { slots: 2, running: 2 } }));
 });
 
-function rooms(live, opts = {}) {
+// Two models, "small" and "big". With `holders`, "big" is kept for NEURON holders and `passes`
+// stands in for holders.cjs: it takes the passes in `good`, and `checking` can hold a check
+// until the test lets it go.
+function rooms(live, { holders = false, ...opts } = {}) {
   const small = fakeChain({ reply: () => "from small", ...opts });
   const big = fakeChain({ reply: () => "from big", ...opts });
   const clock = { t: Date.parse("2026-12-15T12:00:00.000Z") };
-  const make = (id, name, line, chain) => {
+  const make = (id, name, line, chain, extra = {}) => {
     chain.b.model = { name };
-    return { id, name, line, chats: new Chats(chain.b, { now: () => clock.t }) };
+    return { id, name, line, chats: new Chats(chain.b, { now: () => clock.t }), ...extra };
   };
   const set = new Set(live);
-  const all = new ChatRooms([make("small", "Small", "Quick and short.", small), make("big", "Big", "Slower and wiser.", big)], { live: () => set });
-  return { all, set, small, big };
+  const good = new Set(["pass-1"]);
+  const passes = {
+    checked: [],
+    checking: null,
+    async check(pass) {
+      this.checked.push(pass);
+      if (this.checking) await this.checking;
+      if (!good.has(pass)) throw new HolderError("pass", 401, "Sign in with your wallet again to use this model.");
+    },
+    sweep() {},
+  };
+  const all = new ChatRooms([make("small", "Small", "Quick and short.", small), make("big", "Big", "Slower and wiser.", big, holders ? { holders: true } : {})], { live: () => set, ...(holders ? { passes } : {}) });
+  return { all, set, small, big, good, passes };
 }
 
 const heardOf = (all, chat) => {
@@ -355,7 +380,7 @@ const heardOf = (all, chat) => {
 
 test("a reader picks a model when the chat starts, and its answers come from that model", async () => {
   const { all } = rooms(["small", "big"]);
-  const r = all.send(null, "Hi", "1.1.1.1", "big");
+  const r = await all.send(null, "Hi", "1.1.1.1", "big");
   await settle();
   const heard = heardOf(all, r.chat);
   assert.strictEqual(heard[0].model.name, "Big");
@@ -364,11 +389,11 @@ test("a reader picks a model when the chat starts, and its answers come from tha
 
 test("two chats with different models each keep their own model, and the next message stays with it", async () => {
   const { all, small, big } = rooms(["small", "big"]);
-  const a = all.send(null, "one", "1.1.1.1", "small");
-  const b = all.send(null, "two", "1.1.1.1", "big");
+  const a = await all.send(null, "one", "1.1.1.1", "small");
+  const b = await all.send(null, "two", "1.1.1.1", "big");
   await settle();
   assert.notStrictEqual(a.chat, b.chat);
-  all.send(a.chat, "again", "1.1.1.1", "big");
+  await all.send(a.chat, "again", "1.1.1.1", "big");
   await settle();
   assert.strictEqual(heardOf(all, a.chat)[0].turns.map((t) => t.reply).join("|"), "from small|from small");
   assert.strictEqual(heardOf(all, b.chat)[0].turns[0].reply, "from big");
@@ -386,34 +411,147 @@ test("only models on the list and live on the chain are offered, each with its n
   assert.deepStrictEqual(all.info().models.map((m) => m.id), ["small"]);
 });
 
-test("a model that is on the chain but not on the list can't be chosen", () => {
+test("a model that is on the chain but not on the list can't be chosen", async () => {
   const { all } = rooms(["small", "big", "unlisted"]);
-  assert.strictEqual(code(() => all.send(null, "Hi", "1.1.1.1", "unlisted")), "model");
-  assert.strictEqual(code(() => all.send(null, "Hi", "1.1.1.1", "nonsense")), "model");
+  assert.strictEqual(await codeOf(() => all.send(null, "Hi", "1.1.1.1", "unlisted")), "model");
+  assert.strictEqual(await codeOf(() => all.send(null, "Hi", "1.1.1.1", "nonsense")), "model");
 });
 
 test("a model that stopped being live isn't taken for a new chat, and a chat with it is told so", async () => {
   const { all, set } = rooms(["small", "big"]);
-  const r = all.send(null, "Hi", "1.1.1.1", "big");
+  const r = await all.send(null, "Hi", "1.1.1.1", "big");
   await settle();
   set.delete("big");
-  assert.strictEqual(code(() => all.send(null, "Hi", "2.2.2.2", "big")), "stopped");
-  assert.strictEqual(code(() => all.send(r.chat, "more", "1.1.1.1")), "stopped");
+  assert.strictEqual(await codeOf(() => all.send(null, "Hi", "2.2.2.2", "big")), "stopped");
+  assert.strictEqual(await codeOf(() => all.send(r.chat, "more", "1.1.1.1")), "stopped");
   assert.strictEqual(heardOf(all, r.chat)[0].turns.length, 1);
 });
 
-test("with one model live a message needs no choice, with several it does, with none it says so", () => {
+test("with one model live a message needs no choice, with several it does, with none it says so", async () => {
   const one = rooms(["big"]);
-  const r = one.all.send(null, "Hi", "1.1.1.1");
+  const r = await one.all.send(null, "Hi", "1.1.1.1");
   assert.strictEqual(heardOf(one.all, r.chat)[0].model.name, "Big");
   const two = rooms(["small", "big"]);
-  assert.strictEqual(code(() => two.all.send(null, "Hi", "1.1.1.1")), "model");
+  assert.strictEqual(await codeOf(() => two.all.send(null, "Hi", "1.1.1.1")), "model");
   const none = rooms([]);
-  assert.strictEqual(code(() => none.all.send(null, "Hi", "1.1.1.1")), "stopped");
+  assert.strictEqual(await codeOf(() => none.all.send(null, "Hi", "1.1.1.1")), "stopped");
 });
 
-test("a chat that doesn't exist is gone, whatever model is named", () => {
+test("a chat that doesn't exist is gone, whatever model is named", async () => {
   const { all } = rooms(["small", "big"]);
-  assert.strictEqual(code(() => all.send("nope", "Hi", "1.1.1.1", "big")), "gone");
+  assert.strictEqual(await codeOf(() => all.send("nope", "Hi", "1.1.1.1", "big")), "gone");
   assert.strictEqual(all.watch("nope", () => {}), null);
+});
+
+// ---- a model kept for NEURON holders ----------------------------------------------------------
+
+test("a model kept for holders is offered as one, and the others aren't marked", () => {
+  const { all } = rooms(["small", "big"], { holders: true });
+  assert.deepStrictEqual(all.info().models, [
+    { id: "small", name: "Small", line: "Quick and short." },
+    { id: "big", name: "Big", line: "Slower and wiser.", holders: true },
+  ]);
+});
+
+test("every message to the holders' model needs a pass the check takes, the first and each one after", async () => {
+  const { all, big, passes } = rooms(["small", "big"], { holders: true });
+  assert.strictEqual(await codeOf(() => all.send(null, "Hi", "1.1.1.1", "big")), "pass");
+  assert.strictEqual(await codeOf(() => all.send(null, "Hi", "1.1.1.1", "big", "made-up")), "pass");
+  assert.strictEqual(big.calls.length, 0, "nothing reached the chain without a pass");
+  const r = await all.send(null, "Hi", "1.1.1.1", "big", "pass-1");
+  await settle();
+  assert.strictEqual(await codeOf(() => all.send(r.chat, "more", "1.1.1.1")), "pass");
+  await all.send(r.chat, "more", "1.1.1.1", null, "pass-1");
+  await settle();
+  assert.strictEqual(heardOf(all, r.chat)[0].turns.map((t) => t.reply).join("|"), "from big|from big");
+  assert.deepStrictEqual(passes.checked, [null, "made-up", "pass-1", null, "pass-1"]);
+});
+
+test("the open model needs no pass, and watching a holders' conversation needs none either", async () => {
+  const { all, passes } = rooms(["small", "big"], { holders: true });
+  const open = await all.send(null, "Hi", "1.1.1.1", "small");
+  const held = await all.send(null, "Hi", "1.1.1.1", "big", "pass-1");
+  await settle();
+  assert.strictEqual(heardOf(all, open.chat)[0].turns[0].reply, "from small");
+  assert.strictEqual(heardOf(all, held.chat)[0].turns[0].reply, "from big");
+  assert.deepStrictEqual(passes.checked, ["pass-1"]);
+});
+
+test("a holders' model that stops running while a pass is checked is told so, and nothing is sent", async () => {
+  const { all, set, big, passes } = rooms(["small", "big"], { holders: true });
+  let letGo;
+  passes.checking = new Promise((r) => (letGo = r));
+  const sent = codeOf(() => all.send(null, "Hi", "1.1.1.1", "big", "pass-1"));
+  set.delete("big");
+  letGo();
+  assert.strictEqual(await sent, "stopped");
+  assert.strictEqual(big.calls.length, 0);
+});
+
+test("a list with a model kept for holders and no way to check who holds is refused", () => {
+  const b = fakeChain().b;
+  assert.throws(() => new ChatRooms([{ id: "big", name: "Big", line: "", holders: true, chats: new Chats(b) }]), /needs a way to check who holds/);
+});
+
+test("a model still being opened isn't offered or taken for a new chat, and is once it's open", async () => {
+  const { all } = rooms(["small", "big"]);
+  const room = all.rooms.find((r) => r.id === "big");
+  const chats = room.chats;
+  room.chats = null;
+  assert.deepStrictEqual(all.info().models.map((m) => m.id), ["small"]);
+  all.sweep();
+  await assert.rejects(all.send(null, "Hi", "1.1.1.1", "big"), (e) => e.code === "stopped" && /still being opened/.test(e.message));
+  // The one model that is open needs no choice meanwhile.
+  const a = await all.send(null, "Hi", "1.1.1.1");
+  await settle();
+  assert.strictEqual(heardOf(all, a.chat)[0].turns[0].reply, "from small");
+  room.chats = chats;
+  assert.deepStrictEqual(all.info().models.map((m) => m.id), ["small", "big"]);
+  const b = await all.send(null, "Hi", "1.1.1.1", "big");
+  await settle();
+  assert.strictEqual(heardOf(all, b.chat)[0].turns[0].reply, "from big");
+});
+
+test("with no model open yet, the page is given the usual limits", () => {
+  const { all } = rooms(["small", "big"]);
+  for (const r of all.rooms) r.chats = null;
+  const info = all.info();
+  assert.deepStrictEqual([info.open, info.textMax, info.maxNew, info.models], [0, LIMITS.textMax, LIMITS.maxNew, []]);
+});
+
+test("each model starts from its own family's system message, in the chat format its file gives", async () => {
+  const said = [];
+  const enc = { encode: async (s) => (said.push(s), [7]) };
+  const backend = (info, extra = {}) => chainBackend({ chain: () => null, info: { vocab: [], max_seq: 1024, ...info }, enc, ...extra });
+  // Qwen3-4B-Instruct's file: no BOS of its own before the chat, so the format opens with <|im_start|>.
+  const qwen = backend({ name: "qwen3-4b-instruct-2507", bos: 151643, chat_first: "<|im_start|>system\n", chat_reply: "" });
+  await qwen.init();
+  assert.deepStrictEqual(qwen.systemIds, [151643, 7]);
+  assert.strictEqual(said.pop(), `<|im_start|>system\n${systemFor("qwen3-4b-instruct-2507")}`);
+  assert.match(systemFor("qwen3-4b-instruct-2507"), /^You are Qwen/);
+  // SmolLM2's: BOS is <|im_start|> itself.
+  const smol = backend({ name: "smollm2-360m-instruct", bos: 1, chat_first: "system\n", chat_reply: "" });
+  await smol.init();
+  assert.strictEqual(said.pop(), `system\n${SYSTEM}`);
+  await smol.turnIds("Hi");
+  assert.strictEqual(said.pop(), "<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n");
+  // A model that thinks first opens its reply with an empty thought, as its file says.
+  const thinking = backend({ name: "a-model-that-thinks", bos: 151643, chat_first: "<|im_start|>system\n", chat_reply: "<think>\n\n</think>\n\n" });
+  await thinking.turnIds("Hi");
+  assert.strictEqual(said.pop(), "<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
+  // A file from before the format was recorded is read as SmolLM2's; a list entry's own message wins.
+  const old = backend({ name: "smollm2-360m-instruct", bos: 1 }, { system: "Be brief." });
+  await old.init();
+  assert.strictEqual(said.pop(), "system\nBe brief.");
+});
+
+test("the holders' model carries the rule in dollars to the page, and the open model doesn't", () => {
+  const { all, passes } = rooms(["small", "big"], { holders: true });
+  passes.rule = () => ({ minUsd: 50, minFrom: "2026-12-22T14:00:00.000Z" });
+  assert.deepStrictEqual(all.info().models, [
+    { id: "small", name: "Small", line: "Quick and short." },
+    { id: "big", name: "Big", line: "Slower and wiser.", holders: true, minUsd: 50, minFrom: "2026-12-22T14:00:00.000Z" },
+  ]);
+  passes.rule = () => ({});
+  assert.deepStrictEqual(all.info().models[1], { id: "big", name: "Big", line: "Slower and wiser.", holders: true });
 });

@@ -74,7 +74,9 @@ fi
 # 4B that answers without thinking first. It's 8 GB in three files, so only with
 # NEURON_FETCH_QWEN3_4B=1 (an hour is allowed for each). Like Qwen3-1.7B it needs a chain with room
 # for big and wide models. Convert it with `neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048`.
-if [ "${NEURON_FETCH_QWEN3_4B:-0}" = "1" ]; then
+# NEURON_FETCH_QWEN3_4B=tokenizer fetches its tokenizer and config and leaves the weights: what
+# the terminal's driver needs of a model the chain already holds.
+if [ "${NEURON_FETCH_QWEN3_4B:-0}" = "1" ] || [ "${NEURON_FETCH_QWEN3_4B:-0}" = "tokenizer" ]; then
   hf="https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/resolve/cdbee75f17c01a7cc42f958dc650907174af0554"
   mkdir -p "$dir/qwen3-4b-instruct-2507"
   fetch qwen3-4b-instruct-2507/LICENSE 832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e "$hf/LICENSE"
@@ -82,10 +84,12 @@ if [ "${NEURON_FETCH_QWEN3_4B:-0}" = "1" ]; then
   fetch qwen3-4b-instruct-2507/generation_config.json 835fffe355c9438e7a25be099b3fccaa98350b83451f9fd2d99512e74f1ade48 "$hf/generation_config.json"
   fetch qwen3-4b-instruct-2507/tokenizer.json aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4 "$hf/tokenizer.json"
   fetch qwen3-4b-instruct-2507/tokenizer_config.json a62ff0a2472a0fa1b8eaabcb57c59b58afa42a22831dc141400b6e0cf2b65ce3 "$hf/tokenizer_config.json"
-  fetch qwen3-4b-instruct-2507/model.safetensors.index.json d6c42883a895dfef5b0080ed2116a1bcd764f558406b98923d675978a1abf29c "$hf/model.safetensors.index.json"
-  fetch qwen3-4b-instruct-2507/model-00001-of-00003.safetensors 75311d91bb08cf0b882913da464a1e722a31fb44db35208663487efb7a3d8ed6 "$hf/model-00001-of-00003.safetensors" 3600
-  fetch qwen3-4b-instruct-2507/model-00002-of-00003.safetensors 0b48adbb1f60e901153d91907ba11ce63bd4b8b584482e730f48808d055dfba1 "$hf/model-00002-of-00003.safetensors" 3600
-  fetch qwen3-4b-instruct-2507/model-00003-of-00003.safetensors 7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d "$hf/model-00003-of-00003.safetensors" 3600
+  if [ "$NEURON_FETCH_QWEN3_4B" = "1" ]; then
+    fetch qwen3-4b-instruct-2507/model.safetensors.index.json d6c42883a895dfef5b0080ed2116a1bcd764f558406b98923d675978a1abf29c "$hf/model.safetensors.index.json"
+    fetch qwen3-4b-instruct-2507/model-00001-of-00003.safetensors 75311d91bb08cf0b882913da464a1e722a31fb44db35208663487efb7a3d8ed6 "$hf/model-00001-of-00003.safetensors" 3600
+    fetch qwen3-4b-instruct-2507/model-00002-of-00003.safetensors 0b48adbb1f60e901153d91907ba11ce63bd4b8b584482e730f48808d055dfba1 "$hf/model-00002-of-00003.safetensors" 3600
+    fetch qwen3-4b-instruct-2507/model-00003-of-00003.safetensors 7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d "$hf/model-00003-of-00003.safetensors" 3600
+  fi
 fi
 # Satoshi (Indian Type Foundry), the site's typeface, for the pictures of readers' characters
 # (llm/card.cjs): only with NEURON_FETCH_FONTS=1 (the terminal's image sets it). The site

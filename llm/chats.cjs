@@ -14,6 +14,8 @@
 // accounts again instead of making more.
 //
 //   Chats                      the conversations, the line and the sessions they borrow
+//   ChatRooms                  the models a reader can choose from, each with a Chats of its
+//                              own; one can be kept for NEURON holders (holders.cjs)
 //   chainBackend(...)          what Chats asks of the chain: start, append, run a reply
 //   cleanMessage(raw)          a reader's message as it will be sent, or a ChatError
 //
@@ -21,8 +23,8 @@
 // (lane.cjs LaneSession), driven the same way: a message is one transaction, and the node
 // writes the reply into a later block.
 //
-// The HTTP side is in terminal.cjs: POST /feed/chat ({ text, chat? }) sends a message and
-// GET /feed/chat/events?chat=<id> streams the conversation (Server-Sent Events).
+// The HTTP side is in terminal.cjs: POST /feed/chat ({ text, chat?, model?, pass? }) sends a
+// message and GET /feed/chat/events?chat=<id> streams the conversation (Server-Sent Events).
 "use strict";
 
 const crypto = require("crypto");
@@ -55,6 +57,10 @@ const LIMITS = {
 // plainly and kept to the point. No facts about Neuron Network: a small model repeats them
 // back wrong, so the page says what it is instead.
 const SYSTEM = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";
+// Another family's model starts from its own default the same way, unless its entry on the
+// readers' list gives a message of its own.
+const SYSTEMS = [[/^qwen/i, "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. Keep your answers short and clear."]];
+const systemFor = (name) => (SYSTEMS.find(([named]) => named.test(name)) || [null, SYSTEM])[1];
 
 // What a reply ended on, in words a page shows.
 const ENDED = { [DONE.ended]: "ended", [DONE.full]: "full", [DONE.limit]: "limit" };
@@ -349,54 +355,79 @@ class Chats {
 
 /**
  * The models readers can choose from: `rooms` is the team's list, each { id, name, line,
- * chats } with a Chats of its own. `live()` is the set of ids of the models live on the chain
- * now. A model is offered when it is on the list and live; a chat stays in the room it was
- * opened in, so choosing another model is a new chat.
+ * chats, holders? } with a Chats of its own, or `chats: null` while the room isn't open yet (a
+ * model added to the chain later is read in the background, and its room gets its Chats when
+ * that's done). `live()` is the set of ids of the models live on the chain now. A model is
+ * offered when it is on the list, open and live; a chat stays in the room it was opened in, so
+ * choosing another model is a new chat.
+ *
+ * A room with `holders: true` is kept for wallets that hold NEURON: every message to it, the
+ * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes. The
+ * page is told the rule with it: { minUsd, minFrom } when a minimum in dollars applies or will.
+ * Watching a conversation needs none: its words are on the chain for anyone to read.
  */
 class ChatRooms {
-  constructor(rooms, { live = () => new Set() } = {}) {
+  constructor(rooms, { live = () => new Set(), passes = null } = {}) {
+    if (rooms.some((r) => r.holders) && !passes) throw new Error("chats: a model kept for holders needs a way to check who holds");
     this.rooms = rooms;
     this.live = live;
+    this.passes = passes;
   }
 
   isLive(room) {
-    return this.live().has(room.id);
+    return room.chats !== null && this.live().has(room.id);
   }
 
   offered() {
-    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line }) => ({ id, name, line }));
+    const rule = this.passes && this.passes.rule ? this.passes.rule() : {};
+    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line, holders }) => ({ id, name, line, ...(holders ? { holders: true, ...rule } : {}) }));
   }
 
   info() {
-    const all = this.rooms.map((r) => r.chats.info());
+    const all = this.rooms.filter((r) => r.chats).map((r) => r.chats.info());
     const sum = (k) => all.reduce((a, i) => a + i[k], 0);
-    return { open: sum("open"), waiting: sum("waiting"), writing: sum("writing"), replies: sum("replies"), textMax: Math.max(...all.map((i) => i.textMax)), maxNew: Math.max(...all.map((i) => i.maxNew)), models: this.offered() };
+    return { open: sum("open"), waiting: sum("waiting"), writing: sum("writing"), replies: sum("replies"), textMax: Math.max(0, ...all.map((i) => i.textMax)) || LIMITS.textMax, maxNew: Math.max(0, ...all.map((i) => i.maxNew)) || LIMITS.maxNew, models: this.offered() };
   }
 
   roomOf(id) {
-    return typeof id === "string" ? this.rooms.find((r) => r.chats.chats.has(id)) || null : null;
+    return typeof id === "string" ? this.rooms.find((r) => r.chats && r.chats.chats.has(id)) || null : null;
   }
 
-  /** Like Chats.send, with `model`: the id of the model for a new chat (left out: the only one live). */
-  send(id, raw, client, model = null) {
+  /**
+   * Like Chats.send, with `model`: the id of the model for a new chat (left out: the only one
+   * live), and `pass`: the reader's holder pass, for a room kept for holders. Throws a
+   * ChatError, or a holders.cjs HolderError when the pass isn't taken.
+   */
+  async send(id, raw, client, model = null, pass = null) {
+    const room = this.roomFor(id, model);
+    if (room.holders) {
+      await this.passes.check(pass);
+      // Solana may have been asked meanwhile, and the model may have stopped running since.
+      // (A chat that ended meanwhile is turned away by Chats.send.)
+      if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+    }
+    return room.chats.send(id, raw, client);
+  }
+
+  /** The room a message goes to: conversation `id`'s, or for a new one (`id` null) `model`'s. */
+  roomFor(id, model) {
     if (id != null) {
       const room = this.roomOf(id);
       if (!room) throw new ChatError("gone", 404, "That conversation has ended.");
       if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain, so this conversation can't go on. Start a new one with another model.`);
-      return room.chats.send(id, raw, client);
+      return room;
     }
     const live = this.rooms.filter((r) => this.isLive(r));
-    let room;
     if (model == null) {
       if (live.length > 1) throw new ChatError("model", 400, "Choose a model first.");
-      room = live[0];
-      if (!room) throw new ChatError("stopped", 409, "No model is running on the chain right now. Try again later.");
-    } else {
-      room = this.rooms.find((r) => r.id === model);
-      if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
-      if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+      if (!live[0]) throw new ChatError("stopped", 409, "No model is running on the chain right now. Try again later.");
+      return live[0];
     }
-    return room.chats.send(null, raw, client);
+    const room = this.rooms.find((r) => r.id === model);
+    if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
+    if (!room.chats) throw new ChatError("stopped", 409, `${room.name} is still being opened here. Try again in a minute, or choose another model.`);
+    if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+    return room;
   }
 
   watch(id, write) {
@@ -405,7 +436,8 @@ class ChatRooms {
   }
 
   sweep() {
-    for (const r of this.rooms) r.chats.sweep();
+    for (const r of this.rooms) if (r.chats) r.chats.sweep();
+    if (this.passes) this.passes.sweep();
   }
 }
 
@@ -414,10 +446,13 @@ class ChatRooms {
  * one, which a restart replaces), for the chat model `info` (chat-info at readers' context
  * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
  * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
- * the model lane. Call `init()` before use.
+ * the model lane. `system`: the message every conversation starts from (the model family's
+ * own, from SYSTEMS, unless given). Call `init()` before use.
  */
-function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = SYSTEM }) {
+function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = systemFor(info.name) }) {
   const vocab = info.vocab.map((b) => Buffer.from(b));
+  // The model's chat format (`neuron-llm chat-info`): what follows BOS, and how a reply opens.
+  const [first, replyOpen] = [info.chat_first ?? "system\n", info.chat_reply ?? ""];
   let model = null; // ChatModel for readers' sessions on the current chain
   let modelOn = null;
   const genesis = () => chain().node.genesis.genesis_blockhash;
@@ -450,7 +485,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
     systemIds: null,
     /** Reattaches the sessions a run before this one made on the same chain. */
     async init() {
-      b.systemIds = [info.bos, ...(await enc.encode(`system\n${system}`))];
+      b.systemIds = [info.bos, ...(await enc.encode(`${first}${system}`))];
       if (!file || !fs.existsSync(file)) return;
       let kept;
       try {
@@ -471,7 +506,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
       }
     },
     piece: (t) => vocab[t] || Buffer.alloc(0),
-    turnIds: (text) => enc.encode(`<|im_end|>\n<|im_start|>user\n${text}<|im_end|>\n<|im_start|>assistant\n`),
+    turnIds: (text) => enc.encode(`<|im_end|>\n<|im_start|>user\n${text}<|im_end|>\n<|im_start|>assistant\n${replyOpen}`),
     made: (slot) => !!handle(slot),
     holds: (slot) => !!handle(slot),
     forget(slot) {
@@ -508,4 +543,4 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
   return b;
 }
 
-module.exports = { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM };
+module.exports = { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM, systemFor };
