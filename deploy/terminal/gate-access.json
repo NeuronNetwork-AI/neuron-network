@@ -1,0 +1,9 @@
+{
+  "models": {
+    "smollm2": "free",
+    "qwen3-4b": "gated"
+  },
+  "tools": {
+    "lend": "gated"
+  }
+}

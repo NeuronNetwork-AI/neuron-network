@@ -457,36 +457,69 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     transaction, and the page posts both back. The driver checks the signature against the
     wallet, that the message is for this chain and under five minutes old, and that it hasn't
     been used before.
-  - *What counts as holding.* The driver asks Solana for the wallet's token accounts of the mint
-    (`getTokenAccountsByOwner`, at `confirmed`) and adds them up. Anything above zero counts,
-    unless `HOLDERS_MIN_USD` is set: then, from `HOLDERS_MIN_USD_FROM` (a time such as
-    `2026-12-22T14:00:00Z`; from the start when unset), the tokens have to be worth at least that
-    many US dollars at the price Jupiter's price API gives (`HOLDERS_PRICE_URL`, its `price/v3`
-    on `lite-api.jup.ag` unless set). The price is asked at most once a minute, and while it
-    can't be, the last one stands for an hour; with none, nobody is let in under the minimum.
-    The time stays put across restarts. A pass in use meets the minimum from its next message
-    on, and a wallet that falls short is told what its NEURON is worth. The page says the rule,
-    and before the time, when the minimum starts.
-    Tokens a wallet has put in a pool or a lock aren't in the wallet, so they don't count.
-    `HOLDERS_RPC_URL` is the Solana RPC asked (Solana's public one for its main network unless
-    set; the log names its host and nothing else of it), and `HOLDERS_MINT` the token (NEURON
-    unless set, for trying this out with another one).
+  - *What counts as holding.* One rule, in `llm/holders.cjs`, for every gated model and tool.
+    The driver asks Solana for the wallet's token accounts of the mint (`getTokenAccountsByOwner`,
+    at `confirmed`) and adds them up. For `GATE_TEST_DAY_HOURS` (24) after a wallet first signs
+    in, while `GATE_TEST_DAY` is `on` (the default; `off` turns it off), at least
+    `GATE_MIN_NEURON` (1) NEURON is enough. After that, or with the test day off, the tokens
+    have to be worth at least `GATE_MIN_USD` ($50) at the price Jupiter's price API gives
+    (`HOLDERS_PRICE_URL`, its `price/v3` on `lite-api.jup.ag` unless set). The price is read
+    once every `GATE_PRICE_MINUTES` (10) for everyone, not once a wallet, and while it can't be
+    read, the last one stands for an hour; with none, nobody is let in under the minimum.
+    When a wallet first signed in is kept in `wallets-seen.txt` beside the saved story, so a
+    restart doesn't give it a new test day. A wallet that falls short is told what it holds and
+    what it needs. `HOLDERS_MINT` is the token (NEURON unless set, for trying this out with
+    another one). Tokens a wallet has put in a pool or a lock aren't in the wallet, so they
+    don't count.
+  - *Free or gated.* `GATE_ACCESS_FILE` names a file such as
+    `deploy/terminal/gate-access.json`: `{ "models": { "<id>": "free" | "gated" }, "tools": {
+    "lend": "gated" } }`. Put the live copy on the service's data volume and edit it there: it
+    is read again when it changes, and the next message follows it, with no release and no
+    restart. A model the file doesn't name is gated when its entry in the models list has
+    `"holders": true`. A file that is wrong when the service starts stops it; one that is wrong
+    later is said in the log and the last good one stands. Only models are checked by the
+    driver so far: no tool has a wallet to check yet (see "What it doesn't do").
+  - *Providers.* Wallets are watched through two Solana providers at once, so the service
+    doesn't start with fewer than two. `GATE_PROVIDERS` lists them, such as
+    `helius,solanatracker` (one company each, so an outage of one doesn't take out both).
+    - Helius uses the existing `HELIUS_API_KEY` (the one the wallet check-up reads) and builds
+      its addresses from it. `GATE_HELIUS_RPC_URL` and `GATE_HELIUS_WS_URL` override them.
+    - Solana Tracker needs its own free account: set `GATE_SOLANATRACKER_RPC_URL` and
+      `GATE_SOLANATRACKER_WS_URL` to the addresses (with its key) from its dashboard. Check the
+      free plan's limits on requests and open connections when signing up; one open connection
+      watches every wallet. Alchemy is a third choice: `GATE_ALCHEMY_RPC_URL` and
+      `GATE_ALCHEMY_WS_URL`.
+    - Any other name works the same way: `GATE_<NAME>_RPC_URL` and `GATE_<NAME>_WS_URL`.
+    The keys are settings on the service, never in the repository.
+  - *Watching balances.* Each provider's websocket tells when a wallet's NEURON token account
+    changes, and every balance carries the Solana block it was read at; an older block's never
+    replaces a newer one. A wallet that falls below the rule loses gated access at that moment,
+    with no timer, and has it again once it buys back in, with nothing for its owner to do.
+    After any reconnect each watched wallet is read again from the last block seen, so a change
+    made while the connection was down is caught. A connection that stays open but sends no
+    block for 30 s is replaced. With neither provider reachable, every wallet that was passing
+    keeps its access for as long as that lasts (an unknown balance isn't a low one), and when
+    one is back every wallet is read again.
   - *The pass.* A holder gets a random pass that lasts a day, which the page keeps in the tab and
     sends with every message to that model, the first and each one after. The driver checks it
-    every time, and looks the wallet up again when its last answer from Solana is over ten
-    minutes old. A wallet found empty is asked about again after twenty seconds. While Solana
-    can't be asked, a known holder's last answer stands for an hour and nobody new is let in.
+    every time against the balance the providers last told. Without the providers' word, it
+    looks the wallet up again when its last answer from Solana is over ten minutes old. A wallet
+    found empty is asked about again after twenty seconds. While Solana can't be asked, a known
+    holder's last answer stands and nobody new is let in.
     Passes are kept in memory, so a restart ends them and the page asks the wallet to sign again.
   - *Limits.* Ten sign-ins in ten minutes from one address on the network, five passes a wallet
     (a sixth ends its oldest), and 120 lookups a minute for everyone together (`LIMITS` in
     `llm/holders.cjs`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
     allowance.
   - *Watching it.* `/feed/health` has `holders`: the passes that stand, the lookups sent to
-    Solana since the start and how many got no answer. The log says when one got none, at most
-    once a minute. If the public RPC turns the service away, set `HOLDERS_RPC_URL` to another.
+    Solana since the start and how many got no answer, and `feed`: whether each provider is up,
+    how long since it told a block, and whether Solana is unknown. The log says when one got
+    none, at most once a minute.
   - *What it doesn't do.* The check is the driver's, not the chain's: NEURON is on Solana, and
-    Neuron Network can't see balances there. A wallet can hand its tokens to another between two
-    looks, so each could hold a pass for up to ten minutes. And the answers are as public as
+    Neuron Network can't see balances there. A wallet can hand its tokens to another before the
+    providers tell it, so each could hold a pass for a few seconds. Lending a graphics card has
+    no wallet yet, so the gate doesn't yet pause a machine, and Terminal models are the only
+    thing it gates today. And the answers are as public as
     every other: on the chain, in the explorer, for anyone to read.
   - *Tried* on a laptop (an M4 Pro), on a local chain made by the live service's build, with a
     stand-in for Solana's answers. Qwen3-4B-Instruct was added to the running chain's lane
