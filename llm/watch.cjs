@@ -33,6 +33,7 @@ class BalanceFeed {
     this.staleMs = staleMs;
     this.log = log;
     this.watched = new Set();
+    this.subscribing = new Map(); // wallet -> the subscription under way, shared by every caller
     this.confirmed = new Set(); // watched wallets that at least one provider confirmed
     this.lastSlot = 0;
     this.unknown = false;
@@ -46,9 +47,16 @@ class BalanceFeed {
   }
 
   /** Starts watching `wallet`; resolves to whether at least one provider confirmed the subscription. */
-  async watch(wallet) {
-    if (this.watched.has(wallet)) return this.confirmed.has(wallet);
+  watch(wallet) {
+    if (this.subscribing.has(wallet)) return this.subscribing.get(wallet);
+    if (this.watched.has(wallet)) return Promise.resolve(this.confirmed.has(wallet));
     this.watched.add(wallet);
+    const done = this.subscribe(wallet).finally(() => this.subscribing.delete(wallet));
+    this.subscribing.set(wallet, done);
+    return done;
+  }
+
+  async subscribe(wallet) {
     const told = await Promise.all(
       this.providers.map(async (s) => {
         try {

@@ -296,3 +296,19 @@ test("a balance is covered by the feed only when every token account it adds up 
   assert.strictEqual(coveredBy(WALLET, MINT, [mine]), true);
   assert.strictEqual(coveredBy(WALLET, MINT, [mine, WALLET]), false);
 });
+
+test("a second watch of a wallet still being subscribed waits for the first and gets its answer", async () => {
+  const w = world();
+  const a = fakeProvider("a", w);
+  const b = fakeProvider("b", w);
+  const feed = feedOf([a, b], fakeHolders(), { t: 0 });
+  await feed.start();
+  let release;
+  const slow = new Promise((r) => (release = r));
+  a.conn.watch = () => slow;
+  b.conn.watch = () => slow;
+  const first = feed.watch(WALLET);
+  const second = feed.watch(WALLET);
+  release(true);
+  assert.deepStrictEqual(await Promise.all([first, second]), [true, true]);
+});

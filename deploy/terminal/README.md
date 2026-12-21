@@ -487,7 +487,9 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     gated model closed, since no balance can be read. If the old `HOLDERS_RPC_URL` is set and
     `GATE_PROVIDERS` isn't, that RPC alone is used as before the gate (`polled`: asked when a
     wallet signs in and again while its pass is used, with no watching), and the log says so.
-    `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` are no longer read: use `GATE_MIN_USD`.
+    `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` still apply while `GATE_MIN_USD` and
+    `GATE_MIN_USD_FROM` aren't set, so staging keeps its amount and start date; the log says
+    when an old name is in use. Set the `GATE_` names instead.
   - *Providers.* Wallets are watched through two Solana providers at once, so the gate's
     watching needs two (see the step before). `GATE_PROVIDERS` lists them, such as
     `helius,solanatracker` (one company each, so an outage of one doesn't take out both).

@@ -10,7 +10,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders } = require("./holders.cjs");
 const { ChatRooms } = require("./chats.cjs");
-const { gateSettings, gatePlan, Access } = require("./gate.cjs");
+const { gateSettings, gatePlan, holdersFor, Access } = require("./gate.cjs");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const DAY = 24 * 3600_000;
@@ -338,5 +338,53 @@ test("a wallet whose subscription isn't confirmed, or whose tokens sit in an acc
     clock.t += 11 * 60_000;
     assert.strictEqual(await holders.check(first.pass), kp.publicKey.toBase58());
     assert.strictEqual(asked, 2, `${variant}: read again once ten minutes are up`);
+  }
+});
+
+test("the old HOLDERS_MIN_USD and HOLDERS_MIN_USD_FROM still apply while their GATE_ names aren't set, and the log says the old names are in use", () => {
+  const old = gatePlan({ HOLDERS_MIN_USD: "20", HOLDERS_MIN_USD_FROM: "2026-12-22T14:00:00Z" });
+  assert.strictEqual(old.rule.minUsd, 20);
+  assert.strictEqual(old.rule.minFrom, Date.parse("2026-12-22T14:00:00Z"));
+  assert.deepStrictEqual(old.notes.map((n) => n.match(/HOLDERS_MIN_USD(_FROM)?/)[0]), ["HOLDERS_MIN_USD", "HOLDERS_MIN_USD_FROM"]);
+  assert.ok(old.notes.every((n) => /GATE_MIN_USD/.test(n)));
+
+  const mixed = gatePlan({ HOLDERS_MIN_USD: "20", GATE_MIN_USD: "75", GATE_MIN_USD_FROM: "2026-12-30T00:00:00Z", HOLDERS_MIN_USD_FROM: "2026-12-22T14:00:00Z" });
+  assert.strictEqual(mixed.rule.minUsd, 75);
+  assert.strictEqual(mixed.rule.minFrom, Date.parse("2026-12-30T00:00:00Z"));
+  assert.deepStrictEqual(mixed.notes, []);
+
+  const fresh = gatePlan({});
+  assert.strictEqual(fresh.rule.minUsd, 50);
+  assert.strictEqual(fresh.rule.minFrom, null);
+  assert.deepStrictEqual(fresh.notes, []);
+  assert.throws(() => gatePlan({ HOLDERS_MIN_USD_FROM: "soon" }), /HOLDERS_MIN_USD_FROM/);
+  assert.throws(() => gatePlan({ HOLDERS_MIN_USD: "-3" }), /HOLDERS_MIN_USD/);
+});
+
+test("started from a closed or polled plan, the free model answers and the gated one stays shut with a 503 for sign-in", async () => {
+  for (const [mode, env] of [["closed", {}], ["polled", { HOLDERS_RPC_URL: "https://rpc.example/old" }]]) {
+    const plan = gatePlan(env);
+    assert.strictEqual(plan.mode, mode);
+    const fetched = [];
+    const passes = holdersFor(plan, {
+      chain: () => CHAIN,
+      price: async () => ({ usd: 0.0001, decimals: 6 }),
+      fetch: async (url) => {
+        fetched.push(url);
+        throw new Error("no route");
+      },
+    });
+    const small = fakeRoom("small", false);
+    const big = fakeRoom("big", true);
+    const rooms = new ChatRooms([small, big], { live: () => new Set(["small", "big"]), passes, gated: (room) => room.holders });
+    assert.deepStrictEqual(await rooms.send(null, "hi", "1.1.1.1", "small"), { chat: "c1" }, mode);
+    assert.deepStrictEqual(small.sent, ["hi"]);
+    await assert.rejects(rooms.send(null, "hi", "1.1.1.1", "big", null), { code: "pass", status: 401 });
+    assert.deepStrictEqual(big.sent, []);
+
+    const kp = Keypair.generate();
+    const message = passes.prepare({ wallet: kp.publicKey.toBase58() });
+    await assert.rejects(passes.signIn({ message, signature: sign(kp, message) }, "1.1.1.1"), { code: "lookup", status: 503 });
+    assert.deepStrictEqual(fetched, mode === "polled" ? ["https://rpc.example/old"] : [], mode);
   }
 });

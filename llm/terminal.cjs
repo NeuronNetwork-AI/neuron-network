@@ -44,9 +44,9 @@ const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
-const { Holders, HolderError, NEURON_MINT, tokenBalanceAt, tokenPrice } = require("./holders.cjs");
-const { gatePlan, Access } = require("./gate.cjs");
-const { BalanceFeed, wsProvider, coveredBy } = require("./watch.cjs");
+const { HolderError, NEURON_MINT, tokenPrice } = require("./holders.cjs");
+const { gatePlan, holdersFor, Access } = require("./gate.cjs");
+const { BalanceFeed, wsProvider } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
@@ -1754,32 +1754,16 @@ async function runChat() {
     let gateFeed = null;
     if (held.length || GATE_ACCESS_FILE) {
       if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
-      const gate = gatePlan(process.env).rule;
       const plan = gatePlan(process.env);
+      const gate = plan.rule;
       if (plan.problem) console.error(`wallet gate (${plan.mode}): ${plan.problem}`);
+      for (const note of plan.notes) console.error(`wallet gate: ${note}`);
       let watcher = null;
-      const lookup = async (wallet) => {
-        if (!plan.providers.length) throw new Error("no Solana provider is set");
-        let failure;
-        for (const p of plan.providers) {
-          try {
-            const at = await tokenBalanceAt(p.rpc, wallet, HOLDERS_MINT);
-            return { amount: at.amount, slot: at.slot, covered: coveredBy(wallet, HOLDERS_MINT, at.accounts) };
-          } catch (e) {
-            failure = e;
-          }
-        }
-        throw failure;
-      };
-      passes = new Holders({
+      passes = holdersFor(plan, {
         chain: () => chain.node.genesis.genesis_blockhash,
         mint: HOLDERS_MINT,
-        balance: lookup,
-        minUsd: gate.minUsd,
         price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
-        testDay: gate.testDay ? { ms: gate.testDayMs, minWhole: gate.minNeuron } : null,
         seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
-        limits: { priceMs: gate.priceMs },
         onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
         onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
         log: (m) => console.error(m),

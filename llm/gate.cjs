@@ -11,6 +11,8 @@
 "use strict";
 
 const fs = require("fs");
+const { Holders, NEURON_MINT, tokenBalanceAt } = require("./holders.cjs");
+const { coveredBy } = require("./watch.cjs");
 
 const KINDS = ["models", "tools"];
 
@@ -37,12 +39,27 @@ function provider(name, env) {
   return { name, rpc, ws };
 }
 
-function gateRule(env) {
+const startOf = (env, name) => {
+  if (env[name] === undefined || env[name] === "") return null;
+  const at = Date.parse(env[name]);
+  if (!Number.isFinite(at)) throw new Error(`${name} is a time such as 2026-12-22T14:00:00Z, not ${env[name]}`);
+  return at;
+};
+
+const named = (env, name, old, notes) => {
+  const set = (n) => env[n] !== undefined && env[n] !== "";
+  if (set(name) || !set(old)) return name;
+  notes.push(`${old} is in use because ${name} isn't set; set ${name} instead`);
+  return old;
+};
+
+function gateRule(env, notes = []) {
   const day = env.GATE_TEST_DAY === undefined || env.GATE_TEST_DAY === "" ? "on" : env.GATE_TEST_DAY;
   if (day !== "on" && day !== "off") throw new Error(`GATE_TEST_DAY is on or off, not ${day}`);
   return {
     minNeuron: positive(env, "GATE_MIN_NEURON", 1),
-    minUsd: positive(env, "GATE_MIN_USD", 50),
+    minUsd: positive(env, named(env, "GATE_MIN_USD", "HOLDERS_MIN_USD", notes), 50),
+    minFrom: startOf(env, named(env, "GATE_MIN_USD_FROM", "HOLDERS_MIN_USD_FROM", notes)),
     testDay: day === "on",
     testDayMs: positive(env, "GATE_TEST_DAY_HOURS", 24) * 3600_000,
     priceMs: positive(env, "GATE_PRICE_MINUTES", 10) * 60_000,
@@ -61,7 +78,7 @@ function gateSettings(env = process.env) {
 }
 
 /**
- * What the service can do with the settings it has: { mode, rule, providers, problem }.
+ * What the service can do with the settings it has: { mode, rule, notes, providers, problem }.
  * "watched": two providers, balances told as they change. "polled": only the old
  * HOLDERS_RPC_URL, asked when a wallet signs in and again while its pass is used, as before the
  * gate. "closed": no provider at all, so no balance is known and gated models and tools stay
@@ -69,12 +86,13 @@ function gateSettings(env = process.env) {
  * amount or test-day setting still throws: it is a mistake, not a missing piece.
  */
 function gatePlan(env = process.env) {
-  const rule = gateRule(env);
+  const notes = [];
+  const rule = gateRule(env, notes);
   try {
-    return { mode: "watched", rule, providers: gateSettings(env).providers, problem: null };
+    return { mode: "watched", rule, notes, providers: gateSettings(env).providers, problem: null };
   } catch (e) {
-    if (env.HOLDERS_RPC_URL) return { mode: "polled", rule, providers: [{ name: "holders-rpc", rpc: env.HOLDERS_RPC_URL, ws: null }], problem: `${e.message}; HOLDERS_RPC_URL alone is used, asked when a wallet signs in and while its pass is used` };
-    return { mode: "closed", rule, providers: [], problem: `${e.message}; no wallet can be checked, so gated models and tools stay closed` };
+    if (env.HOLDERS_RPC_URL) return { mode: "polled", rule, notes, providers: [{ name: "holders-rpc", rpc: env.HOLDERS_RPC_URL, ws: null }], problem: `${e.message}; HOLDERS_RPC_URL alone is used, asked when a wallet signs in and while its pass is used` };
+    return { mode: "closed", rule, notes, providers: [], problem: `${e.message}; no wallet can be checked, so gated models and tools stay closed` };
   }
 }
 
@@ -134,4 +152,41 @@ class Access {
   }
 }
 
-module.exports = { gateSettings, gatePlan, Access };
+/**
+ * The gate's Holders (holders.cjs) for `plan` (gatePlan's answer), the same whatever the mode:
+ * with no provider every balance lookup fails, so no wallet is let in and the models and tools
+ * kept for holders stay closed; with the old RPC alone or two providers, a lookup tries each
+ * in turn. `onWatch` and `onChange` tell the feed and the log; `fetch` is for tests.
+ */
+function holdersFor(plan, { chain, mint = NEURON_MINT, price = null, fetch = globalThis.fetch, seenFile = null, onWatch = () => false, onChange = () => {}, log = () => {} }) {
+  const { rule } = plan;
+  const lookup = async (wallet) => {
+    if (!plan.providers.length) throw new Error("no Solana provider is set");
+    let failure;
+    for (const p of plan.providers) {
+      try {
+        const at = await tokenBalanceAt(p.rpc, wallet, mint, { fetch });
+        return { amount: at.amount, slot: at.slot, covered: coveredBy(wallet, mint, at.accounts) };
+      } catch (e) {
+        failure = e;
+      }
+    }
+    throw failure;
+  };
+  return new Holders({
+    chain,
+    mint,
+    balance: lookup,
+    minUsd: rule.minUsd,
+    minFrom: rule.minFrom,
+    price,
+    testDay: rule.testDay ? { ms: rule.testDayMs, minWhole: rule.minNeuron } : null,
+    seenFile,
+    limits: { priceMs: rule.priceMs },
+    onWatch,
+    onChange,
+    log,
+  });
+}
+
+module.exports = { gateSettings, gatePlan, holdersFor, Access };
