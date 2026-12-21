@@ -657,17 +657,25 @@ pub enum NotGated {
     Disk(anyhow::Error),
 }
 
-fn read_gate_at(path: &Path) -> Result<i64> {
+fn read_gate_at(path: &Path) -> i64 {
     #[derive(Deserialize)]
     struct Kept {
         at: i64,
     }
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice::<Kept>(&bytes)
-            .with_context(|| format!("reading {}", path.display()))?
-            .at),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    let read = || -> Result<i64> {
+        let bytes = std::fs::read(path)?;
+        Ok(serde_json::from_slice::<Kept>(&bytes)?.at)
+    };
+    match read() {
+        Ok(at) => at,
+        Err(e) if is_missing(&e) => 0,
+        Err(e) => {
+            warn!(
+                "lane: {} can't be read ({e:#}): linked machines stay paused until the gate speaks, and every word made before now is refused",
+                path.display()
+            );
+            now_unix()
+        }
     }
 }
 
@@ -739,7 +747,7 @@ impl Outside {
         let links_path = data_dir.join(LINKS_FILE);
         let links = read_links(&links_path)?;
         let gate_path = data_dir.join(GATE_FILE);
-        let last_word = read_gate_at(&gate_path)?;
+        let last_word = read_gate_at(&gate_path);
         let outside = Outside {
             links: Mutex::new(links),
             links_path,
