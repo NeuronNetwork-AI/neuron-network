@@ -103,10 +103,9 @@ impl Runner {
         let ended = ended_by(done).ok_or(RunError::Stopped(done))?;
         let request = run.request;
         lock(&self.cache).put(request, run.session);
-        let mut tokens = run.work.words();
-        if !tokens.is_empty() && self.is_card_faulty(card) {
-            tokens[0] = (tokens[0] + 1) % config.vocab as u32;
-        }
+        let tokens = run.work.words();
+        #[cfg(feature = "test-hooks")]
+        let tokens = self.corrupted(tokens, card, config.vocab as u32);
         let answer = Answer {
             conversation: request.conversation,
             request_slot: request.state.request_slot,

@@ -6,7 +6,7 @@ use {
             fingerprint::TraceStep,
             queue::{are_numbers_due, Queue, QueueEntry},
             request::RequestKey,
-            second_look::{LookNumbers, SecondLook},
+            second_look::{note, LookNumbers, SecondLook},
             traces::Traces,
         },
         lock::lock,
@@ -63,6 +63,7 @@ impl State {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookStatus {
     pub has_second_card: bool,
+    pub note: Option<&'static str>,
     pub numbers: LookNumbers,
 }
 
@@ -111,9 +112,12 @@ impl Lane {
     }
 
     pub fn look_status(&self) -> LookStatus {
+        let has_second_card = self.runner.copies() >= 2;
+        let numbers = self.state().look.numbers();
         LookStatus {
-            has_second_card: self.runner.copies() >= 2,
-            numbers: self.state().look.numbers(),
+            has_second_card,
+            note: note(has_second_card, &numbers),
+            numbers,
         }
     }
 

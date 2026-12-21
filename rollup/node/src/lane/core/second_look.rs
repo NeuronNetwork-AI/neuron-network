@@ -13,6 +13,20 @@ pub struct LookNumbers {
     pub out: Vec<usize>,
 }
 
+pub fn can_check(working: usize, writer_out: bool) -> bool {
+    working >= if writer_out { 1 } else { 2 }
+}
+
+pub fn note(has_second_card: bool, numbers: &LookNumbers) -> Option<&'static str> {
+    match (has_second_card, numbers.out.is_empty()) {
+        (true, _) => None,
+        (false, true) => Some("one card works, so the answers it writes are not read again"),
+        (false, false) => Some(
+            "cards were taken out and one works, so the answers it writes are no longer read again",
+        ),
+    }
+}
+
 pub struct SecondLook {
     secret: [u8; 32],
     drawn: u64,
@@ -45,6 +59,11 @@ impl SecondLook {
         let hash = hasher.finalize();
         let value = u64::from_be_bytes(hash[..8].try_into().expect("eight bytes"));
         u128::from(value) * u128::from(share.d) < u128::from(share.n) << 64
+    }
+
+    pub fn picks_after(&mut self, is_idle: bool, writer_out: bool) -> bool {
+        let picked = self.picks(is_idle);
+        writer_out || picked
     }
 
     pub fn read(&mut self, count: u64) {

@@ -6,10 +6,7 @@ use {
     crate::{
         config::LaneConfig,
         genesis::Genesis,
-        lane::{
-            core::{error::RunError, picking::Share, session::SessionCache},
-            lock::lock,
-        },
+        lane::core::{error::RunError, picking::Share, session::SessionCache},
     },
     anyhow::Result,
     neuron_llm_core::host::decode,
@@ -24,6 +21,9 @@ use {
     },
 };
 
+#[cfg(feature = "test-hooks")]
+use crate::lane::lock::lock;
+
 const BYTES_PER_MB: usize = 1 << 20;
 
 pub struct Runner {
@@ -32,6 +32,7 @@ pub struct Runner {
     pub(super) carried_on: AtomicU64,
     pub(super) started_new: AtomicU64,
     look_shares: (Share, Share),
+    #[cfg(feature = "test-hooks")]
     faulty: Mutex<Option<(usize, u32)>>,
 }
 
@@ -44,6 +45,7 @@ impl Runner {
             carried_on: AtomicU64::default(),
             started_new: AtomicU64::default(),
             look_shares: (config.second_look_idle, config.second_look_busy),
+            #[cfg(feature = "test-hooks")]
             faulty: Mutex::new(None),
         })
     }
@@ -56,19 +58,32 @@ impl Runner {
         self.look_shares
     }
 
+    #[cfg(feature = "test-hooks")]
     pub fn fake_wrong_writes_on(&self, card: usize, answers: u32) {
         *lock(&self.faulty) = Some((card, answers));
     }
 
-    pub(super) fn is_card_faulty(&self, card: Option<usize>) -> bool {
+    #[cfg(feature = "test-hooks")]
+    pub(super) fn corrupted(
+        &self,
+        mut tokens: Vec<u32>,
+        card: Option<usize>,
+        vocab: u32,
+    ) -> Vec<u32> {
         let mut faulty = lock(&self.faulty);
-        match (card, faulty.as_mut()) {
-            (Some(card), Some((bad, left))) if *bad == card && *left > 0 => {
+        if let (Some(card), Some((bad, left)), Some(first)) =
+            (card, faulty.as_mut(), tokens.first_mut())
+        {
+            if *bad == card && *left > 0 {
                 *left -= 1;
-                true
+                *first = (*first + 1) % vocab;
             }
-            _ => false,
         }
+        tokens
+    }
+
+    pub fn is_taken_out(&self, card: usize) -> bool {
+        self.copies.is_taken_out(card)
     }
 
     pub fn take_out(&self, card: usize, why: &str) -> bool {

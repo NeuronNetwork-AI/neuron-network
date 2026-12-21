@@ -64,6 +64,10 @@ impl Copies {
         self.places.len() - lock(&self.dropped).len()
     }
 
+    pub fn is_taken_out(&self, place: usize) -> bool {
+        lock(&self.taken_out).contains_key(&place)
+    }
+
     pub fn take_out(&self, place: usize, why: &str) -> bool {
         let is_new = lock(&self.taken_out)
             .insert(place, why.to_string())

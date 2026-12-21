@@ -798,6 +798,12 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
             let err = load(&format!("{setting} = \"auto\"")).unwrap_err();
             assert!(err.contains(setting) && err.contains("auto"), "{err}");
         }
+        for share in ["1/0", "5/3", "0/5", "1/", "all/2"] {
+            for setting in ["second_look_idle", "second_look_busy"] {
+                let err = load(&format!("{setting} = \"{share}\"")).unwrap_err();
+                assert!(err.contains(setting), "{setting} = {share}: {err}");
+            }
+        }
         let err = load("second_look_busy = \"some\"").unwrap_err();
         assert!(err.contains("second_look_busy"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);

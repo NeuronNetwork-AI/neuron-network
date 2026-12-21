@@ -857,6 +857,7 @@ fn a_card_that_writes_a_wrong_answer_is_caught_by_the_second_look_and_taken_out(
     assert_eq!(look.numbers.wrong, 1);
     assert_eq!(look.numbers.out, [0]);
     assert!(!look.has_second_card, "only card 1 is left");
+    assert!(look.note.unwrap().contains("no longer read again"));
 }
 
 /// A share of none reads nothing again, and the answers still come.
@@ -878,6 +879,7 @@ fn a_node_with_one_card_has_no_second_card_to_read_on() {
     let (_, ran, look) = ask_many_looked("lane-look-one", &blob, lane, 20);
     assert_eq!(ran.iter().sum::<u64>(), 20);
     assert!(!look.has_second_card);
+    assert!(look.note.unwrap().contains("one card works"));
     assert_eq!((look.numbers.read, look.numbers.wrong), (0, 0));
 }
 

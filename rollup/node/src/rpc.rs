@@ -1786,6 +1786,7 @@ fn get_lane_queue(node: &Node) -> RpcResult {
         "rules": {"expirySlots": rules.expiry_slots, "maxPositions": rules.max_positions},
         "secondLook": {
             "hasSecondCard": look.has_second_card,
+            "note": look.note,
             "read": look.numbers.read,
             "wrong": look.numbers.wrong,
             "cardsOut": look.numbers.out,

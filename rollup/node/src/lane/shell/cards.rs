@@ -8,6 +8,7 @@ use {
         error::RunError,
         queue::{Look, SentAnswer, Unchecked, Verdict, Wrote},
         request::{Request, RequestKey},
+        second_look::can_check,
     },
     log::{info, warn},
     neuron_sequencer::lane::Answer,
@@ -169,9 +170,12 @@ impl Lane {
             match result {
                 Ok(written) => {
                     let finished = match written.card {
-                        Some(card) if self.runner.copies() >= 2 => {
+                        Some(card)
+                            if can_check(self.runner.copies(), self.runner.is_taken_out(card)) =>
+                        {
                             let is_idle = state.idle_cards > 0;
-                            let check = state.look.picks(is_idle);
+                            let out = self.runner.is_taken_out(card);
+                            let check = state.look.picks_after(is_idle, out);
                             to_check |= check;
                             let state_before = request.state.clone();
                             let wrote = Wrote {
@@ -246,6 +250,9 @@ impl Lane {
                         "lane: card {} is taken out of use, and {again} of its finished answers are read again before they are used: {why}",
                         unchecked.card
                     );
+                    if self.runner.copies() < 2 {
+                        warn!("lane: one card is left, so the answers it writes are no longer read again on a second card");
+                    }
                 }
                 state
                     .queue

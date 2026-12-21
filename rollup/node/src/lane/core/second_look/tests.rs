@@ -69,3 +69,46 @@ fn it_counts_the_answers_read_again_the_wrong_ones_and_the_cards_taken_out() {
         }
     );
 }
+
+#[test]
+fn an_answer_can_be_read_on_a_card_other_than_its_writer_while_one_works() {
+    assert!(can_check(2, false));
+    assert!(!can_check(1, false));
+    assert!(!can_check(0, false));
+    assert!(can_check(1, true));
+    assert!(!can_check(0, true));
+}
+
+#[test]
+fn an_answer_from_a_card_already_taken_out_is_always_picked() {
+    let mut look = SecondLook::new([1; 32], Share::None, Share::None);
+    assert!(drawn_after(&mut look, true, false, 100).iter().all(|&p| !p));
+    assert!(drawn_after(&mut look, false, true, 100).iter().all(|&p| p));
+    assert!(drawn_after(&mut look, true, true, 100).iter().all(|&p| p));
+}
+
+fn drawn_after(look: &mut SecondLook, is_idle: bool, out: bool, count: usize) -> Vec<bool> {
+    (0..count).map(|_| look.picks_after(is_idle, out)).collect()
+}
+
+#[test]
+fn a_node_that_has_no_second_card_says_so_and_says_whether_cards_were_taken_out() {
+    let none = LookNumbers {
+        read: 0,
+        wrong: 0,
+        out: vec![],
+    };
+    let lost = LookNumbers {
+        read: 4,
+        wrong: 1,
+        out: vec![0],
+    };
+    assert_eq!(note(true, &none), None);
+    assert_eq!(note(true, &lost), None);
+    assert!(note(false, &none).unwrap().contains("one card"));
+    let after = note(false, &lost).unwrap();
+    assert!(
+        after.contains("taken out") && after.contains("no longer read again"),
+        "{after}"
+    );
+}
