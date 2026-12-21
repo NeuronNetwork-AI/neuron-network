@@ -5,7 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders, HolderError, NEURON_MINT, buildSignIn, parseSignIn, tokenBalance } = require("./holders.cjs");
+const { Holders, HolderError, NEURON_MINT, buildSignIn, parseSignIn, tokenBalance, tokenPrice } = require("./holders.cjs");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
@@ -177,7 +177,7 @@ test("lookups that got no answer are counted, and said at most once a minute", a
   assert.strictEqual(said.length, 2);
   // One that got an answer counts as asked only.
   holders.balance = async () => 0n;
-  assert.strictEqual(await holders.holding(wallet(), 0), false);
+  assert.strictEqual((await holders.holding(wallet(), 0)).ok, false);
   assert.deepStrictEqual([holders.info().asked, holders.info().failed], [4, 3]);
 });
 
@@ -290,4 +290,118 @@ test("an answer that isn't about this wallet and this mint is refused", async ()
   await fails(rpc([], { error: { code: -32602, message: "Invalid param" } }));
   await fails({ fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) });
   await fails({ fetch: async () => { throw new Error("no route"); } });
+});
+
+/** Holders with a minimum in dollars over a made-up Solana and price: NEURON at $0.0001, 6 decimals. */
+function pricedGate({ minUsd = 50, minFrom = null } = {}) {
+  const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
+  const solana = { held: new Map() };
+  const market = { usd: 0.0001, asked: 0, down: false };
+  const said = [];
+  const holders = new Holders({
+    chain: () => CHAIN,
+    now: () => clock.t,
+    minUsd,
+    minFrom,
+    balance: async (wallet) => solana.held.get(wallet) || 0n,
+    price: async () => {
+      market.asked += 1;
+      if (market.down) throw new Error("no answer");
+      return { usd: market.usd, decimals: 6 };
+    },
+    log: (m) => said.push(m),
+  });
+  const holder = (whole) => {
+    const kp = Keypair.generate();
+    solana.held.set(kp.publicKey.toBase58(), BigInt(whole) * 1_000_000n);
+    return kp;
+  };
+  const signIn = (kp) => {
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
+  };
+  const refusal = async (promise) => {
+    try {
+      await promise;
+    } catch (e) {
+      return [e.code, e.message];
+    }
+    return null;
+  };
+  return { holders, clock, solana, market, said, holder, signIn, refusal };
+}
+
+test("until the minimum starts any amount counts; from then on a wallet's NEURON has to be worth $50", async () => {
+  const start = Date.parse("2026-12-21T14:00:00.000Z");
+  const { holders, clock, market, holder, signIn, refusal } = pricedGate({ minFrom: start + 3600_000 });
+  assert.deepStrictEqual(holders.rule(), { minUsd: 50, minFrom: "2026-12-21T15:00:00.000Z" });
+  const crumb = holder(1); // $0.0001
+  const whale = holder(600_000); // $60
+  const early = await signIn(crumb);
+  assert.strictEqual(early.minUsd, null);
+  assert.strictEqual(await holders.check(early.pass), crumb.publicKey.toBase58());
+  const rich = await signIn(whale);
+  assert.strictEqual(market.asked, 0, "no price is needed while any amount counts");
+  assert.strictEqual(holders.info().minUsd, null);
+
+  clock.t = start + 3600_000;
+  assert.strictEqual(holders.info().minUsd, 50);
+  // A pass already in use meets the minimum from its next message on.
+  assert.deepStrictEqual(await refusal(holders.check(early.pass)), ["none", "This wallet holds less than $0.01 of NEURON now. The model is open to wallets that hold at least $50 of it."]);
+  assert.strictEqual(await holders.check(rich.pass), whale.publicKey.toBase58());
+  assert.deepStrictEqual(await refusal(signIn(holder(400_000))), ["none", "This wallet holds about $40.00 of NEURON. The model is open to wallets that hold at least $50 of it."]);
+  assert.deepStrictEqual(await refusal(signIn(Keypair.generate())), ["none", "This wallet doesn't hold any NEURON. The model is open to wallets that hold at least $50 of it."]);
+  const late = await signIn(holder(500_000)); // exactly $50
+  assert.strictEqual(late.minUsd, 50);
+  assert.strictEqual(holders.info().usdPrice, 0.0001);
+
+  // The price moves: the same tokens are worth less, and the holder at $50 is turned away.
+  market.usd = 0.00009;
+  clock.t += 11 * 60_000;
+  assert.deepStrictEqual(await refusal(holders.check(late.pass)), ["none", "This wallet holds about $45.00 of NEURON now. The model is open to wallets that hold at least $50 of it."]);
+});
+
+test("the price is asked at most once a minute; while it can't be, the last one stands for an hour, and with none nobody is let in", async () => {
+  const { holders, clock, market, said, holder, signIn, refusal } = pricedGate();
+  const kp = holder(600_000);
+  await signIn(kp);
+  await signIn(holder(700_000));
+  assert.strictEqual(market.asked, 1);
+
+  market.down = true;
+  clock.t += 2 * 60_000;
+  await signIn(holder(800_000));
+  await signIn(holder(900_000));
+  assert.strictEqual(said.length, 1);
+  assert.match(said[0], /NEURON's price couldn't be asked \(no answer\); the one from 2 min ago stands/);
+
+  clock.t += 60 * 60_000;
+  assert.deepStrictEqual(await refusal(signIn(holder(1_000_000))), ["price", "NEURON's price couldn't be checked just now. Try again in a minute."]);
+  // A wallet that holds none needs no price to be told so.
+  assert.strictEqual((await refusal(signIn(Keypair.generate())))[0], "none");
+
+  const fresh = pricedGate();
+  fresh.market.down = true;
+  assert.strictEqual((await fresh.refusal(fresh.signIn(fresh.holder(600_000))))[0], "price");
+});
+
+test("a minimum is dollars above zero and needs a price; without one any amount counts as before", () => {
+  const balance = async () => 1n;
+  assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd: 50 }), /needs a price/);
+  for (const minUsd of [0, -5, "50", Infinity]) assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd, price: async () => ({}) }), /dollars above zero/);
+  assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd: 50, minFrom: "tomorrow", price: async () => ({}) }), /starts at a time/);
+  const plain = new Holders({ chain: CHAIN, balance });
+  assert.deepStrictEqual([plain.rule(), plain.minimum()], [{}, null]);
+});
+
+test("NEURON's price is read from Jupiter's answer for its mint, and nothing else is taken for one", async () => {
+  const asked = [];
+  const answer = (status, body) => async (url) => (asked.push(url), { ok: status === 200, status, json: async () => body });
+  const good = { [NEURON_MINT]: { usdPrice: 0.0001286, decimals: 6, liquidity: 15643 } };
+  assert.deepStrictEqual(await tokenPrice("https://lite-api.jup.ag/price/v3", NEURON_MINT, { fetch: answer(200, good) }), { usd: 0.0001286, decimals: 6 });
+  assert.strictEqual(asked[0], `https://lite-api.jup.ag/price/v3?ids=${NEURON_MINT}`);
+  for (const body of [{}, { other: good[NEURON_MINT] }, { [NEURON_MINT]: { usdPrice: 0, decimals: 6 } }, { [NEURON_MINT]: { usdPrice: "0.1", decimals: 6 } }, { [NEURON_MINT]: { usdPrice: 0.1 } }, null]) {
+    await assert.rejects(tokenPrice("u", NEURON_MINT, { fetch: answer(200, body) }), /no price/);
+  }
+  await assert.rejects(tokenPrice("u", NEURON_MINT, { fetch: answer(500, {}) }), /answered 500/);
 });

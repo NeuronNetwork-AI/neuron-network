@@ -15,6 +15,11 @@
 // What counts is the amount in the wallet's own token accounts for this mint, by its whole
 // address. Tokens locked in a contract or sitting in a pool aren't in the wallet, so they
 // don't count.
+//
+// Any amount counts, unless there is a minimum in US dollars (minUsd), which can start at a set
+// time (minFrom): from then on a wallet's NEURON, at the price `price()` gives (Jupiter's, in
+// terminal.cjs), has to be worth at least that much. A pass in use meets the minimum from its
+// next message on.
 "use strict";
 
 const crypto = require("crypto");
@@ -32,7 +37,8 @@ const LIMITS = {
   passMs: 24 * 3600_000, // how long a pass lasts
   recheckMs: 10 * 60_000, // how old a balance may be when a pass is used
   retryMs: 20_000, // and when a wallet signs in (someone who has just bought)
-  graceMs: 60 * 60_000, // how long a holder's last balance stands while Solana can't be asked
+  graceMs: 60 * 60_000, // how long a holder's last balance, or the last price, stands while it can't be asked
+  priceMs: 60_000, // how old the price may be
   clientPer10Min: 10, // sign-ins from one address on the network
   lookupsPerMin: 120, // balance lookups in a minute, everyone's together
   perWallet: 5, // passes one wallet has at once (its devices)
@@ -93,16 +99,49 @@ async function tokenBalance(rpcUrl, wallet, mint, { fetch = globalThis.fetch, ti
   return total;
 }
 
+/**
+ * The price of one whole token of `mint` in US dollars, and its decimals: { usd, decimals }, from
+ * Jupiter's price API at `url` (its v3 answer, keyed by mint). Throws when it can't be asked or
+ * the answer isn't one.
+ */
+async function tokenPrice(url, mint, { fetch = globalThis.fetch, timeoutMs = 8000 } = {}) {
+  const r = await fetch(`${url}?ids=${mint}`, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!r.ok) throw new Error(`the price service answered ${r.status}`);
+  const body = await r.json();
+  const p = body && body[mint];
+  if (!p || !(typeof p.usdPrice === "number" && Number.isFinite(p.usdPrice) && p.usdPrice > 0) || !(Number.isInteger(p.decimals) && p.decimals >= 0 && p.decimals <= 18)) {
+    throw new Error("the price service has no price for this token");
+  }
+  return { usd: p.usdPrice, decimals: p.decimals };
+}
+
+/** "$50", "$12.50": a dollar amount as a sentence says it. */
+const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+/** What a wallet's NEURON is worth, as a sentence says it. */
+const worth = (v) => (v < 0.01 ? "less than $0.01" : `about $${v.toFixed(2)}`);
+
 // ---- passes ------------------------------------------------------------------------------------
 
 class Holders {
   /**
    * `balance(wallet)` resolves to the wallet's amount (a BigInt) or rejects when Solana can't
-   * be asked. `chain()` is the chain's genesis blockhash now. `limits` override LIMITS; `now`
-   * is the clock. `log` is told, at most once a minute, when Solana can't be asked.
+   * be asked. `chain()` is the chain's genesis blockhash now. `minUsd`: the least a wallet's
+   * NEURON has to be worth, in US dollars (null: any amount), from `minFrom` (a time in ms;
+   * null: from the start), priced by `price()`, which resolves to { usd, decimals } or rejects.
+   * `limits` override LIMITS; `now` is the clock. `log` is told, at most once a minute, when
+   * Solana or the price can't be asked.
    */
-  constructor({ balance, chain, mint = NEURON_MINT, limits = {}, now = Date.now, log = () => {} }) {
+  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {} }) {
+    if (minUsd !== null && !(typeof minUsd === "number" && Number.isFinite(minUsd) && minUsd > 0)) throw new Error(`holders: the minimum is a number of dollars above zero, not ${minUsd}`);
+    if (minUsd !== null && typeof price !== "function") throw new Error("holders: a minimum in dollars needs a price");
+    if (minFrom !== null && !Number.isFinite(minFrom)) throw new Error(`holders: the minimum starts at a time, not ${minFrom}`);
     this.balance = balance;
+    this.minUsd = minUsd;
+    this.minFrom = minFrom;
+    this.price = price;
+    this.priced = null; // { at, usd, decimals }: the last price
+    this.pricing = null; // the price being asked for, shared
+    this.priceSaidAt = -Infinity;
     this.chain = typeof chain === "function" ? chain : () => chain;
     this.mint = mint;
     this.L = { ...LIMITS, ...limits };
@@ -119,9 +158,19 @@ class Holders {
     this.saidAt = -Infinity; // when `log` was last told of one
   }
 
-  /** How things stand, for /feed/health and the page. */
+  /** How things stand, for /feed/health. */
   info() {
-    return { mint: this.mint, passes: this.passes.size, asked: this.asked, failed: this.failed };
+    return { mint: this.mint, passes: this.passes.size, asked: this.asked, failed: this.failed, minUsd: this.minimum(), usdPrice: this.priced ? this.priced.usd : null };
+  }
+
+  /** The minimum in dollars that applies now, or null when any amount counts. */
+  minimum() {
+    return this.minUsd !== null && (this.minFrom === null || this.now() >= this.minFrom) ? this.minUsd : null;
+  }
+
+  /** The rule, for the page: {} for any amount, or { minUsd, minFrom } (minFrom an ISO time or null). */
+  rule() {
+    return this.minUsd === null ? {} : { minUsd: this.minUsd, minFrom: this.minFrom === null ? null : new Date(this.minFrom).toISOString() };
   }
 
   /** Step one: the message for the wallet to sign. */
@@ -148,8 +197,9 @@ class Holders {
     if (mine.length >= this.L.clientPer10Min) throw new HolderError("rate", 429, "That's a lot of sign-ins from one place. Try again in a few minutes.", 300);
     mine.push(now);
     this.seen.set(signature, at);
-    if (!(await this.holding(m.wallet, this.L.retryMs))) throw new HolderError("none", 403, "This wallet doesn't hold any NEURON. The model is open to wallets that do.");
-    return this.grant(m.wallet);
+    const held = await this.holding(m.wallet, this.L.retryMs);
+    if (!held.ok) throw new HolderError("none", 403, short(held, ""));
+    return { ...this.grant(m.wallet), minUsd: held.min };
   }
 
   grant(wallet) {
@@ -172,24 +222,38 @@ class Holders {
     const p = typeof pass === "string" && pass.length <= 64 ? this.passes.get(pass) : null;
     if (p && p.until <= this.now()) this.passes.delete(pass);
     if (!p || p.until <= this.now()) throw new HolderError("pass", 401, "Sign in with your wallet again to use this model.");
-    if (!(await this.holding(p.wallet, this.L.recheckMs))) throw new HolderError("none", 403, "This wallet doesn't hold any NEURON right now. The model is open to wallets that do.");
+    const held = await this.holding(p.wallet, this.L.recheckMs);
+    if (!held.ok) throw new HolderError("none", 403, short(held, " now"));
     return p.wallet;
   }
 
   /**
-   * Whether `wallet` holds any, going by an answer from Solana no older than `maxAgeMs`.
-   * While Solana can't be asked, a holder's last answer stands for `graceMs`.
+   * Whether `wallet` holds enough: { ok, amount, min, value } (`value` in dollars, when the
+   * minimum applies and the wallet holds some). Throws a HolderError when it can't be told.
    */
   async holding(wallet, maxAgeMs) {
+    const amount = await this.amountOf(wallet, maxAgeMs);
+    const min = this.minimum();
+    if (min === null || amount === 0n) return { ok: amount > 0n, amount, min, value: null };
+    const { usd, decimals } = await this.priceNow();
+    const value = (Number(amount) / 10 ** decimals) * usd;
+    return { ok: value >= min, amount, min, value };
+  }
+
+  /**
+   * What `wallet` holds, going by an answer from Solana no older than `maxAgeMs`. While Solana
+   * can't be asked, a holder's last answer stands for `graceMs`.
+   */
+  async amountOf(wallet, maxAgeMs) {
     const now = this.now();
     const known = this.balances.get(wallet);
-    if (known && now - known.at < maxAgeMs) return known.amount > 0n;
+    if (known && now - known.at < maxAgeMs) return known.amount;
     const stands = known && known.amount > 0n && now - known.at < maxAgeMs + this.L.graceMs;
     let asking = this.asking.get(wallet);
     if (!asking) {
       this.lookups = this.lookups.filter((t) => now - t < 60_000);
       if (this.lookups.length >= this.L.lookupsPerMin) {
-        if (stands) return true;
+        if (stands) return known.amount;
         throw new HolderError("busy", 503, "A lot of wallets are being checked right now. Try again in a minute.", 60);
       }
       this.lookups.push(now);
@@ -212,11 +276,38 @@ class Holders {
       amount = await asking;
       if (typeof amount !== "bigint" || amount < 0n) throw new Error("not an amount");
     } catch (_) {
-      if (stands) return true;
+      if (stands) return known.amount;
       throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
     }
     this.balances.set(wallet, { at: this.now(), amount });
-    return amount > 0n;
+    return amount;
+  }
+
+  /** The price, no older than `priceMs`; while it can't be asked, the last one stands for `graceMs`. */
+  async priceNow() {
+    const now = this.now();
+    const last = this.priced;
+    if (last && now - last.at < this.L.priceMs) return last;
+    if (!this.pricing) {
+      this.pricing = Promise.resolve()
+        .then(() => this.price())
+        .then((p) => {
+          if (!p || !(p.usd > 0) || !Number.isInteger(p.decimals)) throw new Error("not a price");
+          this.priced = { at: this.now(), usd: p.usd, decimals: p.decimals };
+          return this.priced;
+        })
+        .finally(() => (this.pricing = null));
+    }
+    try {
+      return await this.pricing;
+    } catch (e) {
+      if (now - this.priceSaidAt >= 60_000) {
+        this.priceSaidAt = now;
+        this.log(`holders: NEURON's price couldn't be asked (${e && e.message})${last ? `; the one from ${Math.round((now - last.at) / 60_000)} min ago stands` : ""}`);
+      }
+      if (last && now - last.at < this.L.priceMs + this.L.graceMs) return last;
+      throw new HolderError("price", 503, "NEURON's price couldn't be checked just now. Try again in a minute.", 60);
+    }
   }
 
   /** Drops what has run out; call it every minute or so. */
@@ -231,4 +322,11 @@ class Holders {
   }
 }
 
-module.exports = { Holders, HolderError, NEURON_MINT, LIMITS, buildSignIn, parseSignIn, tokenBalance };
+/** Why a wallet isn't let in, worded for the person (`now`: " now" while a pass is in use). */
+function short({ amount, min, value }, now) {
+  if (min === null) return `This wallet doesn't hold any NEURON${now ? " right now" : ""}. The model is open to wallets that do.`;
+  const holds = amount === 0n ? `doesn't hold any NEURON${now ? " right now" : ""}` : `holds ${worth(value)} of NEURON${now}`;
+  return `This wallet ${holds}. The model is open to wallets that hold at least ${dollars(min)} of it.`;
+}
+
+module.exports = { Holders, HolderError, NEURON_MINT, LIMITS, buildSignIn, parseSignIn, tokenBalance, tokenPrice };

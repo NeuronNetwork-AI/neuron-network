@@ -443,7 +443,8 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   `/app/deploy/terminal/chat-models.json`, and not before. Reading the 4B when the service
   starts took 24 s and up to about 4 GB of memory on a laptop, once per start.
 - **A model kept for NEURON holders.** An entry with `"holders": true` answers only wallets that
-  hold NEURON, in any amount; the others stay open to everyone, with no wallet. The page marks
+  hold NEURON (any amount, or a minimum in dollars; see below); the others stay open to
+  everyone, with no wallet. The page marks
   it in the list, and choosing it asks the reader to connect a wallet and sign one message,
   which costs nothing and moves no funds. The site has to pass `/feed/holder` through
   (`deploy/site/Caddyfile`), so deploy the site with it.
@@ -453,7 +454,15 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     wallet, that the message is for this chain and under five minutes old, and that it hasn't
     been used before.
   - *What counts as holding.* The driver asks Solana for the wallet's token accounts of the mint
-    (`getTokenAccountsByOwner`, at `confirmed`) and adds them up. Anything above zero counts.
+    (`getTokenAccountsByOwner`, at `confirmed`) and adds them up. Anything above zero counts,
+    unless `HOLDERS_MIN_USD` is set: then, from `HOLDERS_MIN_USD_FROM` (a time such as
+    `2026-12-22T14:00:00Z`; from the start when unset), the tokens have to be worth at least that
+    many US dollars at the price Jupiter's price API gives (`HOLDERS_PRICE_URL`, its `price/v3`
+    on `lite-api.jup.ag` unless set). The price is asked at most once a minute, and while it
+    can't be, the last one stands for an hour; with none, nobody is let in under the minimum.
+    The time stays put across restarts. A pass in use meets the minimum from its next message
+    on, and a wallet that falls short is told what its NEURON is worth. The page says the rule,
+    and before the time, when the minimum starts.
     Tokens a wallet has put in a pool or a lock aren't in the wallet, so they don't count.
     `HOLDERS_RPC_URL` is the Solana RPC asked (Solana's public one for its main network unless
     set; the log names its host and nothing else of it), and `HOLDERS_MINT` the token (NEURON

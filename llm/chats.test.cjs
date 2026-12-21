@@ -544,3 +544,14 @@ test("each model starts from its own family's system message, in the chat format
   await old.init();
   assert.strictEqual(said.pop(), "system\nBe brief.");
 });
+
+test("the holders' model carries the rule in dollars to the page, and the open model doesn't", () => {
+  const { all, passes } = rooms(["small", "big"], { holders: true });
+  passes.rule = () => ({ minUsd: 50, minFrom: "2026-12-22T14:00:00.000Z" });
+  assert.deepStrictEqual(all.info().models, [
+    { id: "small", name: "Small", line: "Quick and short." },
+    { id: "big", name: "Big", line: "Slower and wiser.", holders: true, minUsd: 50, minFrom: "2026-12-22T14:00:00.000Z" },
+  ]);
+  passes.rule = () => ({});
+  assert.deepStrictEqual(all.info().models[1], { id: "big", name: "Big", line: "Slower and wiser.", holders: true });
+});

@@ -44,7 +44,7 @@ const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
-const { Holders, HolderError, NEURON_MINT, tokenBalance } = require("./holders.cjs");
+const { Holders, HolderError, NEURON_MINT, tokenBalance, tokenPrice } = require("./holders.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
 const { Reads } = require("./reads.cjs");
@@ -190,6 +190,16 @@ const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? pa
 // unless set, for trying this out with another token).
 const HOLDERS_RPC_URL = process.env.HOLDERS_RPC_URL || "https://api.mainnet-beta.solana.com";
 const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
+// Any amount counts unless HOLDERS_MIN_USD is set: then, from HOLDERS_MIN_USD_FROM (a time such as
+// 2026-12-22T14:00:00Z; from the start when unset), a wallet's tokens have to be worth at least
+// that many US dollars at the price Jupiter's price API gives (HOLDERS_PRICE_URL). A restart
+// doesn't move the time.
+const HOLDERS_MIN_USD = process.env.HOLDERS_MIN_USD ? Number(process.env.HOLDERS_MIN_USD) : null;
+const HOLDERS_MIN_USD_FROM = process.env.HOLDERS_MIN_USD_FROM ? Date.parse(process.env.HOLDERS_MIN_USD_FROM) : null;
+const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";
+if (HOLDERS_MIN_USD !== null && !(Number.isFinite(HOLDERS_MIN_USD) && HOLDERS_MIN_USD > 0)) throw new Error(`HOLDERS_MIN_USD is a number of dollars above zero, not ${process.env.HOLDERS_MIN_USD}`);
+if (process.env.HOLDERS_MIN_USD_FROM && !Number.isFinite(HOLDERS_MIN_USD_FROM)) throw new Error(`HOLDERS_MIN_USD_FROM is a time such as 2026-12-22T14:00:00Z, not ${process.env.HOLDERS_MIN_USD_FROM}`);
+if (HOLDERS_MIN_USD_FROM !== null && HOLDERS_MIN_USD === null) throw new Error("HOLDERS_MIN_USD_FROM is when HOLDERS_MIN_USD starts, and HOLDERS_MIN_USD isn't set");
 const isAddress = (a) => {
   try {
     return typeof a === "string" && new PublicKey(a).toBase58() === a;
@@ -1689,8 +1699,18 @@ async function runChat() {
     let passes = null;
     if (held.length) {
       if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
-      passes = new Holders({ chain: () => chain.node.genesis.genesis_blockhash, mint: HOLDERS_MINT, balance: (wallet) => tokenBalance(HOLDERS_RPC_URL, wallet, HOLDERS_MINT), log: (m) => console.error(m) });
-      console.error(`${held.map((e) => e.id).join(", ")} kept for wallets holding ${HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`}, asked of ${hostOf(HOLDERS_RPC_URL)}`);
+      passes = new Holders({
+        chain: () => chain.node.genesis.genesis_blockhash,
+        mint: HOLDERS_MINT,
+        balance: (wallet) => tokenBalance(HOLDERS_RPC_URL, wallet, HOLDERS_MINT),
+        minUsd: HOLDERS_MIN_USD,
+        minFrom: HOLDERS_MIN_USD_FROM,
+        price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
+        log: (m) => console.error(m),
+      });
+      const token = HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`;
+      const amount = HOLDERS_MIN_USD === null ? "any amount" : `${HOLDERS_MIN_USD_FROM === null ? "" : `any amount until ${new Date(HOLDERS_MIN_USD_FROM).toISOString()}, then `}at least $${HOLDERS_MIN_USD} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
+      console.error(`${held.map((e) => e.id).join(", ")} kept for wallets holding ${token} (${amount}), asked of ${hostOf(HOLDERS_RPC_URL)}`);
     }
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();

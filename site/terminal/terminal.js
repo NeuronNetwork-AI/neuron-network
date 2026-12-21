@@ -379,7 +379,17 @@
   // ---- the model --------------------------------------------------------------------------
   const chosen = () => models.find((m) => m.id === modelPick.value) || models[0] || null;
   const modelName = () => (chosen() ? chosen().name : "the model");
-  const aboutOf = (m) => (m ? (m.holders ? `${m.line} For wallets that hold NEURON.` : m.line) : "");
+  // A holders' model may need a minimum in dollars, from a set time: { minUsd, minFrom }.
+  const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+  const minNow = (m) => Boolean(m.minUsd) && (!m.minFrom || Date.parse(m.minFrom) <= Date.now());
+  const holdWords = (m) => (minNow(m) ? `at least ${dollars(m.minUsd)} of NEURON` : "NEURON");
+  const when = (iso) => `${new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
+  const aboutOf = (m) => {
+    if (!m) return "";
+    if (!m.holders) return m.line;
+    const later = m.minUsd && !minNow(m) ? ` (at least ${dollars(m.minUsd)} of it from ${when(m.minFrom)})` : "";
+    return `${m.line} For wallets that hold ${holdWords(m)}${later}.`;
+  };
   function showModels(list) {
     models = list;
     const keep = modelPick.value || store.get(MODEL_KEY);
@@ -441,7 +451,7 @@
       connect.className = "again";
       connect.textContent = "Connect a wallet";
       connect.addEventListener("click", () => document.querySelector("[data-nav-connect]")?.click());
-      asked = note([`${m.name} is open to wallets that hold NEURON. `, connect, " and it carries on from here. Connecting is free and moves no funds."]);
+      asked = note([`${m.name} is open to wallets that hold ${holdWords(m)}. `, connect, " and it carries on from here. Connecting is free and moves no funds."]);
       return null;
     }
     wanted = null;
@@ -474,7 +484,7 @@
         return null;
       }
       store.set(PASS_KEY, JSON.stringify({ pass: second.pass, wallet: second.wallet, until: second.until }));
-      note(`Signed in as ${short(second.wallet)}, which holds NEURON. You can talk to ${m.name} now.`);
+      note(`Signed in as ${short(second.wallet)}, which holds ${second.minUsd ? `at least ${dollars(second.minUsd)} of NEURON` : "NEURON"}. You can talk to ${m.name} now.`);
       return savedPass();
     } finally {
       signing = false;

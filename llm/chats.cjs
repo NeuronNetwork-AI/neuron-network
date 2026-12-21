@@ -362,7 +362,8 @@ class Chats {
  * choosing another model is a new chat.
  *
  * A room with `holders: true` is kept for wallets that hold NEURON: every message to it, the
- * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes.
+ * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes. The
+ * page is told the rule with it: { minUsd, minFrom } when a minimum in dollars applies or will.
  * Watching a conversation needs none: its words are on the chain for anyone to read.
  */
 class ChatRooms {
@@ -378,7 +379,8 @@ class ChatRooms {
   }
 
   offered() {
-    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line, holders }) => ({ id, name, line, ...(holders ? { holders: true } : {}) }));
+    const rule = this.passes && this.passes.rule ? this.passes.rule() : {};
+    return this.rooms.filter((r) => this.isLive(r)).map(({ id, name, line, holders }) => ({ id, name, line, ...(holders ? { holders: true, ...rule } : {}) }));
   }
 
   info() {
