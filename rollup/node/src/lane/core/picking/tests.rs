@@ -144,3 +144,14 @@ fn a_reported_count_of_answers_run_is_rounded_down_to_a_twentieth_of_those_seen(
     assert_eq!(coarse_run(60, 12), 10);
     assert_eq!(coarse_run(60, 60), 60);
 }
+
+#[test]
+fn one_conversation_counts_for_a_tenth_of_a_reported_step_at_most() {
+    assert_eq!(conversation_credit(0), 1);
+    assert_eq!(conversation_credit(15), 1);
+    assert_eq!(conversation_credit(399), 1);
+    assert_eq!(conversation_credit(400), 2);
+    assert_eq!(conversation_credit(10_000), 50);
+    assert_eq!(coarse_run(15, 9 * conversation_credit(15)), 0);
+    assert_eq!(coarse_run(10_000, 9 * conversation_credit(10_000)), 0);
+}

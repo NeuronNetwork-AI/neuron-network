@@ -31,10 +31,6 @@ fn held(conversation: u8, question: &[u32], answer: &[u32]) -> Held {
     }
 }
 
-fn open(_: &Pubkey) -> bool {
-    false
-}
-
 fn no_delay(_: &Pubkey) -> i64 {
     0
 }
@@ -43,9 +39,9 @@ fn no_delay(_: &Pubkey) -> i64 {
 fn an_answer_waits_until_its_conversation_has_been_quiet_for_ten_minutes() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7, 8]));
-    assert!(pending.take_due(599, &open, &no_delay).is_empty());
+    assert!(pending.take_due(599, &no_delay).is_empty());
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending.take_due(600, &open, &no_delay).len(), 1);
+    assert_eq!(pending.take_due(600, &no_delay).len(), 1);
     assert_eq!(pending.len(), 0);
 }
 
@@ -54,8 +50,8 @@ fn a_new_answer_restarts_the_quiet_time() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7, 8]));
     pending.add(500, held(1, &[1, 300, 7, 8, 9], &[5]));
-    assert!(pending.take_due(1_099, &open, &no_delay).is_empty());
-    assert_eq!(pending.take_due(1_100, &open, &no_delay).len(), 2);
+    assert!(pending.take_due(1_099, &no_delay).is_empty());
+    assert_eq!(pending.take_due(1_100, &no_delay).len(), 2);
 }
 
 #[test]
@@ -64,19 +60,8 @@ fn a_conversation_that_keeps_talking_is_checked_after_an_hour() {
     for n in 0..8 {
         pending.add(n * 500, held(1, &[1, 300 + n as u32], &[7]));
     }
-    assert!(pending.take_due(3_599, &open, &no_delay).is_empty());
-    assert_eq!(pending.take_due(3_600, &open, &no_delay).len(), 8);
-}
-
-#[test]
-fn a_closed_conversation_is_checked_at_once_and_the_others_wait() {
-    let mut pending = Pending::default();
-    pending.add(0, held(1, &[1, 300], &[7]));
-    pending.add(0, held(2, &[1, 301], &[7]));
-    let due = pending.take_due(1, &|c| *c == key(1), &no_delay);
-    assert_eq!(due.len(), 1);
-    assert_eq!(due[0].request.conversation, key(1));
-    assert_eq!(pending.conversations(), vec![key(2)]);
+    assert!(pending.take_due(3_599, &no_delay).is_empty());
+    assert_eq!(pending.take_due(3_600, &no_delay).len(), 8);
 }
 
 #[test]
@@ -84,7 +69,7 @@ fn what_is_taken_for_checking_is_in_the_order_it_arrived() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7, 8]));
     pending.add(1, held(1, &[1, 300, 7, 8, 9], &[5]));
-    let taken = pending.take_due(10_000, &open, &no_delay);
+    let taken = pending.take_due(10_000, &no_delay);
     let lens: Vec<usize> = taken.iter().map(|h| h.request.state.tokens.len()).collect();
     assert_eq!(lens, vec![2, 5]);
 }
@@ -149,17 +134,17 @@ fn a_conversations_extra_delay_is_added_to_its_ten_minutes() {
     pending.add(0, held(1, &[1, 300], &[7]));
     pending.add(0, held(2, &[1, 301], &[7]));
     let delay = |c: &Pubkey| if *c == key(1) { 90 } else { 0 };
-    assert_eq!(pending.take_due(600, &open, &delay).len(), 1);
+    assert_eq!(pending.take_due(600, &delay).len(), 1);
     assert_eq!(pending.conversations(), vec![key(1)]);
-    assert!(pending.take_due(689, &open, &delay).is_empty());
-    assert_eq!(pending.take_due(690, &open, &delay).len(), 1);
+    assert!(pending.take_due(689, &delay).is_empty());
+    assert_eq!(pending.take_due(690, &delay).len(), 1);
 }
 
 #[test]
 fn the_hour_is_the_longest_wait_whatever_the_delay() {
     let mut pending = Pending::default();
     pending.add(0, held(1, &[1, 300], &[7]));
-    assert_eq!(pending.take_due(3_600, &open, &|_| 3_000).len(), 1);
+    assert_eq!(pending.take_due(3_600, &|_| 3_000).len(), 1);
 }
 
 #[test]

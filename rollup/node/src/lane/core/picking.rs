@@ -103,7 +103,15 @@ impl Picker {
     }
 }
 
+fn reported_step(seen: u64) -> u64 {
+    (seen / 20).max(10)
+}
+
 pub fn coarse_run(seen: u64, run: u64) -> u64 {
-    let step = (seen / 20).max(10);
+    let step = reported_step(seen);
     run / step * step
+}
+
+pub fn conversation_credit(seen: u64) -> u64 {
+    reported_step(seen) / 10
 }

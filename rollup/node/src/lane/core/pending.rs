@@ -141,19 +141,12 @@ impl Pending {
         self.by_conversation.keys().copied().collect()
     }
 
-    pub fn take_due(
-        &mut self,
-        now: i64,
-        closed: &dyn Fn(&Pubkey) -> bool,
-        delay: &dyn Fn(&Pubkey) -> i64,
-    ) -> Vec<Held> {
+    pub fn take_due(&mut self, now: i64, delay: &dyn Fn(&Pubkey) -> i64) -> Vec<Held> {
         let due: Vec<Pubkey> = self
             .by_conversation
             .iter()
             .filter(|(key, w)| {
-                closed(key)
-                    || now - w.last >= QUIET_SECONDS + delay(key)
-                    || now - w.first >= LONGEST_WAIT_SECONDS
+                now - w.last >= QUIET_SECONDS + delay(key) || now - w.first >= LONGEST_WAIT_SECONDS
             })
             .map(|(key, _)| *key)
             .collect();

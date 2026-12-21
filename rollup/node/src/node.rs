@@ -578,7 +578,7 @@ impl Node {
             return Ok(None);
         }
         let started = Instant::now();
-        let snapshot = {
+        let (snapshot, held) = {
             let chain = self.chain();
             let slot = chain.slot();
             if self.disagreed()
@@ -587,9 +587,10 @@ impl Node {
             {
                 return Ok(None);
             }
-            chain.snapshot()
+            (chain.snapshot(), chain.pending_held())
         };
         let slot = snapshot.slot();
+        snapshot::write_held(self.data_dir(), slot, &held)?;
         snapshot.write(self.data_dir())?;
         *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) = slot;
         // The archive's blocks are all at or before the snapshot. If the log can't be rolled
@@ -675,8 +676,12 @@ impl Node {
         self.chain.read().unwrap()
     }
 
-    pub fn check_pending(&self) -> Result<(), crate::chain::Mismatch> {
-        self.chain.write().unwrap().check_pending()
+    pub fn credit_only_after(&self, slot: Slot) {
+        self.chain.write().unwrap().credit_only_after(slot);
+    }
+
+    pub fn set_credit_cap(&self, cap: u64) {
+        self.chain.write().unwrap().set_credit_cap(cap);
     }
 
     pub fn set_lag(&self, slots: u64) {

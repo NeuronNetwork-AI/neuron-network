@@ -16,7 +16,7 @@ pub use {
         event::LaneEvent,
         fingerprint::{fingerprint_start, fingerprint_step, TraceStep},
         pending::{runs, Held, Pending, Run, LONGEST_WAIT_SECONDS, MAX_HELD_BYTES, QUIET_SECONDS},
-        picking::{coarse_run, Fraction, Picker, Share, KEEPING_UP_SLOTS},
+        picking::{coarse_run, conversation_credit, Fraction, Picker, Share, KEEPING_UP_SLOTS},
         queue::{Call, Check, CheckJob, Heard, Job, QueueEntry, MAX_BATCH, MAX_HELD},
         request::{Request, RequestKey},
     },

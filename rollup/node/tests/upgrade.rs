@@ -1970,3 +1970,64 @@ fn answer_levels_start_at_their_slot_and_a_chain_replays_as_it_was_before_it() {
         tip
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_goes_through_the_start_of_answer_levels() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("levels-follow");
+    let config = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let before = NodeOptions {
+        upgrades: LANE,
+        ..options(&dir)
+    };
+    let chain = open(&before, Some(&config));
+    chain.to(3);
+    let addr = serve(chain.node.clone()).await;
+    let copy = dir.join("copy");
+    let mut follower = Follower::open(&follow_options(addr, copy.clone()))
+        .await
+        .unwrap();
+    follow_to(&mut follower, 3).await.unwrap();
+    drop(follower);
+
+    let moved = dir.join("moved");
+    copy_dir(&before.data_dir, &moved.join("data"));
+    let after = NodeOptions {
+        upgrades: UpgradesConfig {
+            answer_levels: true,
+            answer_levels_from: Some(6),
+            ..LANE
+        },
+        data_dir: moved.join("data"),
+        ..before.clone()
+    };
+    let chain = open(&after, Some(&config));
+    let addr = serve(chain.node.clone()).await;
+    chain.to(9);
+
+    let plain = follow_options(addr, copy.clone());
+    let mut follower = Follower::open(&plain).await.unwrap();
+    let stopped = follow_to(&mut follower, chain.slot()).await.unwrap_err();
+    assert!(
+        matches!(&stopped, FollowError::NewRules(c) if c.slot == 6 && c.what == "answer levels"),
+        "{stopped}"
+    );
+    assert_eq!(tip(&follower.node).0, 5);
+    drop(follower);
+
+    let accepting = FollowOptions {
+        accept_upgrades: true,
+        ..plain
+    };
+    let mut follower = Follower::open(&accepting).await.unwrap();
+    follow_to(&mut follower, chain.slot()).await.unwrap();
+    assert_eq!(tip(&follower.node), chain.tip());
+    assert_eq!(
+        Genesis::load(&copy)
+            .unwrap()
+            .unwrap()
+            .upgrades
+            .answer_levels,
+        Some(6)
+    );
+}

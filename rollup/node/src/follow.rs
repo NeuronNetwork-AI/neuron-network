@@ -32,7 +32,7 @@ use {
         chain::{AnswersRun, Chain},
         config::{SettlementConfig, StorageConfig},
         genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
-        lane::{coarse_run, Share},
+        lane::{coarse_run, conversation_credit, Share},
         models::{self, ModelFile, ModelNeeded, NotReady},
         node::{Node, NodeOptions, RpcOptions},
         settlement::{RollupState, Settlement},
@@ -144,7 +144,8 @@ pub struct FollowerState {
     /// What this data dir did with the answers since `answers_from`: another setting counts anew.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers_mode: Option<AnswersMode>,
-    /// The answers in the blocks since `answers_from`, and how many of them were run again.
+    /// The answers in the blocks since `answers_from`, and how many of them were run again (under
+    /// `Picked`, a conversation counts for at most `conversation_credit` at each check).
     #[serde(default)]
     pub answers_seen: u64,
     #[serde(default)]
@@ -219,6 +220,7 @@ impl RuleChange {
             ("big models", mine.big_models, theirs.big_models),
             ("wide models", mine.wide_models, theirs.wide_models),
             ("the model lane", mine.model_lane, theirs.model_lane),
+            ("answer levels", mine.answer_levels, theirs.answer_levels),
         ]
         .into_iter()
         .filter(|(_, mine, theirs)| mine != theirs)
@@ -1191,6 +1193,9 @@ impl Follower {
             None => None,
         };
         let source_tip = info.tip.slot;
+        let tip = node.chain().slot();
+        node.credit_only_after(tip);
+        let counted = node.chain().answers_run();
         Ok(Follower {
             node: Arc::new(node),
             state,
@@ -1206,7 +1211,7 @@ impl Follower {
             applied: 0,
             source_tip,
             data_dir,
-            counted: AnswersRun::default(),
+            counted,
         })
     }
 
@@ -1260,6 +1265,10 @@ impl Follower {
         loop {
             let lag = self.source_tip.saturating_sub(self.node.chain().slot());
             self.node.set_lag(lag);
+            if self.state.answers_mode == Some(AnswersMode::Picked) {
+                self.node
+                    .set_credit_cap(conversation_credit(self.state.answers_seen));
+            }
             let (node, stop) = (self.node.clone(), self.stop.clone());
             let (rest, ran) = tokio::task::spawn_blocking(move || {
                 let mut done = 0;
@@ -1317,27 +1326,13 @@ impl Follower {
         }
     }
 
-    pub async fn finish(&mut self) -> Result<(), FollowError> {
-        let node = self.node.clone();
-        let checked = tokio::task::spawn_blocking(move || node.check_pending())
-            .await
-            .map_err(|e| FollowError::Fatal(anyhow!("checking the held answers panicked: {e}")))?;
-        self.count_answers()?;
-        checked.map_err(|m| {
-            FollowError::Disagrees(Disagreement {
-                slot: m.slot,
-                details: m.details,
-            })
-        })
-    }
-
     fn count_answers(&mut self) -> Result<(), FollowError> {
         let now = self.node.chain().answers_run();
-        if now.seen == self.counted.seen {
+        if now == self.counted {
             return Ok(());
         }
         self.state.answers_seen += now.seen - self.counted.seen;
-        self.state.answers_run += now.answers - self.counted.answers;
+        self.state.answers_run += now.credited - self.counted.credited;
         self.counted = now;
         write_state(&self.data_dir, &self.state).map_err(FollowError::Fatal)
     }
@@ -1639,20 +1634,6 @@ impl Follower {
                 );
             }
         };
-        let outcome = match outcome {
-            Ok(ended) => match self.finish().await {
-                Ok(()) => Ok(ended),
-                Err(FollowError::Disagrees(d)) => {
-                    let report = self.report(Some(&d));
-                    if let Err(e) = self.send_report(&report).await {
-                        warn!("couldn't send the report of it: {e:#}");
-                    }
-                    Err(anyhow!("{d}"))
-                }
-                Err(e) => Err(anyhow!("{e}")),
-            },
-            failed => failed,
-        };
         if outcome.is_ok() {
             let node = self.node.clone();
             match tokio::task::spawn_blocking(move || node.save_snapshot()).await {
@@ -1885,5 +1866,25 @@ mod tests {
             .sign(&key)
             .message
             .contains("\"answers\":{\"mode\":\"none\",\"seen\":7,\"run\":0},"));
+    }
+
+    #[test]
+    fn every_rule_change_a_genesis_can_have_is_one_a_follower_hears_of() {
+        let every = Upgrades {
+            post_quantum_keys: Some(5),
+            big_models: Some(5),
+            wide_models: Some(5),
+            model_lane: Some(5),
+            answer_levels: Some(5),
+        };
+        let serde_json::Value::Object(fields) = serde_json::to_value(every).unwrap() else {
+            panic!("upgrades are an object")
+        };
+        for (field, slot) in fields {
+            let theirs: Upgrades =
+                serde_json::from_value(serde_json::json!({ field.clone(): slot })).unwrap();
+            let change = RuleChange::between(&Upgrades::default(), &theirs);
+            assert_eq!(change.map(|c| c.slot), Some(5), "{field}");
+        }
     }
 }

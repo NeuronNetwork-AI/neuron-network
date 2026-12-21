@@ -170,6 +170,8 @@ pub struct Chain {
     answers_run: AnswersRun,
     lag: u64,
     pending: Pending,
+    credit_after: Slot,
+    credit_cap: u64,
 }
 
 /// What `Chain` has run again of the answers it replayed.
@@ -178,6 +180,7 @@ pub struct AnswersRun {
     pub seen: u64,
     pub answers: u64,
     pub positions: u64,
+    pub credited: u64,
 }
 
 /// The file of a model the chain has isn't in the data dir (or isn't that model): nothing can be
@@ -253,6 +256,8 @@ impl Chain {
             answers_run: AnswersRun::default(),
             lag: 0,
             pending: Pending::default(),
+            credit_after: 0,
+            credit_cap: u64::MAX,
         })
     }
 
@@ -288,6 +293,26 @@ impl Chain {
         self.pending = Pending::with_cap(bytes);
     }
 
+    pub fn hold_again(&mut self, held: Vec<Held>) -> Result<(), Mismatch> {
+        if !matches!(self.answers, Some(Answers::Pick { .. })) {
+            return Ok(());
+        }
+        let now = self.tip().unix_timestamp;
+        let early = held
+            .into_iter()
+            .flat_map(|h| self.pending.add(now, h))
+            .collect();
+        self.check_held(early)
+    }
+
+    pub fn credit_only_after(&mut self, slot: Slot) {
+        self.credit_after = slot;
+    }
+
+    pub fn set_credit_cap(&mut self, cap: u64) {
+        self.credit_cap = cap;
+    }
+
     pub fn check_due(&mut self, now: i64) -> Result<(), Mismatch> {
         self.check_due_and(now, Vec::new())
     }
@@ -297,19 +322,19 @@ impl Chain {
             Some(Answers::Pick { picker, .. }) => picker.clone(),
             _ => return Ok(()),
         };
-        let rollup = &self.rollup;
-        let closed = |key: &Pubkey| {
-            rollup
-                .get_account(key)
-                .as_ref()
-                .and_then(Conversation::of)
-                .is_none()
-        };
-        held.extend(
-            self.pending
-                .take_due(now, &closed, &|key| picker.delay(key)),
-        );
+        held.extend(self.pending.take_due(now, &|key| picker.delay(key)));
         self.check_held(held)
+    }
+
+    fn credit<'a>(&self, answers: impl Iterator<Item = (&'a Pubkey, Slot)>) -> u64 {
+        let mut by_conversation: HashMap<&Pubkey, u64> = HashMap::new();
+        for (conversation, _) in answers.filter(|(_, slot)| *slot > self.credit_after) {
+            *by_conversation.entry(conversation).or_default() += 1;
+        }
+        by_conversation
+            .values()
+            .map(|&n| n.min(self.credit_cap))
+            .sum()
     }
 
     pub fn check_pending(&mut self) -> Result<(), Mismatch> {
@@ -338,10 +363,12 @@ impl Chain {
                 )
             })
             .collect();
+        let mut read = Vec::new();
         for (pass, readings) in passes.iter().zip(runner.read_runs(&passes)) {
             for (h, reading) in pass.held.iter().zip(readings) {
                 match reading {
                     Ok(reading) => {
+                        read.push((&h.answer.conversation, h.slot));
                         self.answers_run.answers += 1;
                         self.answers_run.positions += u64::from(h.answer.positions_read)
                             + u64::from(h.answer.positions_written);
@@ -355,6 +382,8 @@ impl Chain {
                 }
             }
         }
+        let credited = self.credit(read.into_iter());
+        self.answers_run.credited += credited;
         let Some(slot) = wrong.iter().map(|(slot, _)| *slot).min() else {
             return Ok(());
         };
@@ -1138,6 +1167,8 @@ impl Chain {
                     return Err(mismatch(details));
                 }
                 ran.answers = work.answers.len() as u64;
+                ran.credited =
+                    self.credit(work.answers.iter().map(|a| (&a.conversation, record.slot)));
                 ran.positions = work
                     .answers
                     .iter()
@@ -1206,6 +1237,7 @@ impl Chain {
             self.answers_run.seen += ran.seen;
             self.answers_run.answers += ran.answers;
             self.answers_run.positions += ran.positions;
+            self.answers_run.credited += ran.credited;
             self.check_due_and(record.unix_timestamp, early)?;
             Ok((block, own))
         } else {
@@ -1405,6 +1437,7 @@ pub fn restore_data_dir_checking(
                 if let Some(a) = answers {
                     chain.set_answers(a);
                 }
+                chain.hold_again(crate::snapshot::read_held(data_dir, slot))?;
                 return replay_after(
                     chain,
                     data_dir,

@@ -869,7 +869,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     drop(follower);
 
     // A node that checks a share holds the answer it picked until its conversation is quiet: a
-    // clean stop runs it first, and its report says how many it ran only in coarse steps.
+    // block twenty minutes later runs it, and its report says how many it ran only in coarse steps.
     let nearly = |name: &str| FollowOptions {
         lane: LaneConfig {
             check_answers: Share::Of(u32::MAX - 1, u32::MAX),
@@ -887,7 +887,10 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         ),
         (1, 0)
     );
-    follower.finish().await.unwrap();
+    node.produce_block(t + 1_200);
+    node.wait_for_upkeep();
+    let late = t as u64 - GENESIS as u64 + 1;
+    follow_to(&mut follower, late).await;
     assert_eq!(
         (
             follower.node.chain().pending_answers(),
@@ -924,9 +927,15 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         *byte ^= 0x01;
     }
     std::fs::write(&file, bytes).unwrap();
-    follow_to(&mut follower, t as u64 - GENESIS as u64).await;
-    let Err(FollowError::Disagrees(d)) = follower.finish().await else {
-        panic!("a model that isn't the chain's wasn't caught")
+    let d = loop {
+        match follower.step(Duration::ZERO).await {
+            Err(FollowError::Disagrees(d)) => break d,
+            Ok(_) => assert!(
+                follower.node.chain().slot() < late,
+                "a model that isn't the chain's wasn't caught"
+            ),
+            Err(e) => panic!("{e}"),
+        }
     };
     assert_eq!(d.slot, answered);
     assert!(
