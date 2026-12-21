@@ -175,7 +175,7 @@ impl Lane {
                         {
                             let is_idle = state.idle_cards > 0;
                             let out = self.runner.is_taken_out(card);
-                            let check = state.look.picks_after(is_idle, out);
+                            let check = state.look.picks_for(request.state.level, is_idle, out);
                             to_check |= check;
                             let state_before = request.state.clone();
                             let wrote = Wrote {

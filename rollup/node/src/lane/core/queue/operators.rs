@@ -173,6 +173,15 @@ impl Queue {
     }
 
     pub fn take_answer(&mut self, key: &Pubkey, answer: Answer) -> Result<(), NotTaken> {
+        self.take_answer_at_level(key, answer, &mut || true)
+    }
+
+    pub fn take_answer_at_level(
+        &mut self,
+        key: &Pubkey,
+        answer: Answer,
+        picked_at_level_0: &mut dyn FnMut() -> bool,
+    ) -> Result<(), NotTaken> {
         let entry = self.waiting.get_mut(&turn(request_of(&answer)));
         let entry = entry.ok_or(NotTaken::NotYours)?;
         let (state, _) = entry.held_by(key).ok_or(NotTaken::NotYours)?;
@@ -180,8 +189,9 @@ impl Queue {
             entry.take_from(*key);
             return Err(NotTaken::Wrong(why));
         }
+        let read = state.level() >= 1 || picked_at_level_0();
         let conversation = answer.conversation;
-        entry.accept(answer);
+        entry.accept(answer, read);
         self.writers.record(conversation, Writer::Operator(*key));
         Ok(())
     }

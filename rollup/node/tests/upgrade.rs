@@ -30,7 +30,7 @@ use {
     },
     neuron_sequencer::{
         added::{Announcement, ModelRecord},
-        lane::{conversation_address, instruction, Sampling},
+        lane::{conversation_address, instruction, Conversation, Sampling},
         Block,
     },
     serde_json::json,
@@ -520,6 +520,8 @@ fn an_announcement_is_taken_back_and_its_file_let_go() {
         &NodeOptions {
             upgrades: UpgradesConfig {
                 model_lane_from: None,
+                answer_levels: false,
+                answer_levels_from: None,
                 ..upgrades
             },
             ..options(&dir)
@@ -1880,4 +1882,86 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
         chain
     });
     drop(chain.await.unwrap());
+}
+
+#[test]
+fn answer_levels_start_at_their_slot_and_a_chain_replays_as_it_was_before_it() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("levels");
+    let data_dir = dir.join("data");
+    let config = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let before = NodeOptions {
+        upgrades: LANE,
+        ..options(&dir)
+    };
+    let chain = open(&before, Some(&config));
+    let model = chain.node.chain().genesis.models[0]
+        .address
+        .parse()
+        .unwrap();
+    chain.send(&[transfer(&alice().pubkey(), &keypair(2).pubkey(), SOL)]);
+    chain.to(4);
+    let old = (1..=4)
+        .map(|s| chain.node.chain().header(s).unwrap().blockhash)
+        .collect::<Vec<_>>();
+    drop(chain);
+
+    let after = NodeOptions {
+        upgrades: UpgradesConfig {
+            answer_levels: true,
+            answer_levels_from: Some(8),
+            ..LANE
+        },
+        ..options(&dir)
+    };
+    let chain = open(&after, Some(&config));
+    assert_eq!(
+        Genesis::load(&data_dir)
+            .unwrap()
+            .unwrap()
+            .upgrades
+            .answer_levels,
+        Some(8)
+    );
+    assert_eq!(
+        (1..=4)
+            .map(|s| chain.node.chain().header(s).unwrap().blockhash)
+            .collect::<Vec<_>>(),
+        old
+    );
+    let me = alice().pubkey();
+    let opened = |id: u64, level: Option<u8>| {
+        let ix = match level {
+            Some(level) => {
+                instruction::open_at_level(&me, &model, id, CAPACITY, Sampling::default(), 0, level)
+            }
+            None => instruction::open(&me, &model, id, CAPACITY, Sampling::default(), 0),
+        };
+        vec![ix]
+    };
+    chain.node.submit(chain.sign(&opened(1, Some(0)))).unwrap();
+    let early = chain.block();
+    assert!(early.slot < 8 && early.transactions[0].status.is_err());
+    chain.to(7);
+    chain.send(&opened(2, Some(0)));
+    chain.send(&opened(3, Some(1)));
+    chain.send(&opened(4, None));
+    let level = |id: u64| {
+        let (key, _) = conversation_address(&me, id);
+        let account = chain.node.chain().rollup.get_account(&key).unwrap();
+        Conversation::of(&account).unwrap().level
+    };
+    assert_eq!((level(2), level(3), level(4)), (Some(0), Some(1), None));
+    let tip = chain.tip();
+    drop(chain);
+
+    let replayed = replay_data_dir(&data_dir, |_| {}).unwrap();
+    assert_eq!(
+        (
+            replayed.chain.slot(),
+            replayed.chain.tip().blockhash.to_string(),
+            hex::encode(replayed.chain.rollup.state_root())
+        ),
+        tip
+    );
 }

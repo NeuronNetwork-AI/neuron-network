@@ -252,9 +252,10 @@ impl Entry {
         });
     }
 
-    pub fn accept(&mut self, answer: Answer) {
+    pub fn accept(&mut self, answer: Answer, read: bool) {
         self.change(|status| match status {
-            Status::Out { state, key, .. } => (Status::Sent { state, answer, key }, ()),
+            Status::Out { state, key, .. } if read => (Status::Sent { state, answer, key }, ()),
+            Status::Out { .. } => (Status::Ready(answer), ()),
             _ => unreachable!("an answer is taken only from the key that holds its request"),
         });
     }

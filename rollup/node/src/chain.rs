@@ -441,6 +441,22 @@ impl Chain {
         Ok(slot)
     }
 
+    /// Bring in answer levels from the block at `slot` (the next one when unset), for a chain
+    /// that has the model lane by then, and record that in the data dir's `genesis.json`.
+    /// Returns the slot. Nothing about the blocks so far changes.
+    pub fn start_answer_levels(&mut self, data_dir: &Path, slot: Option<Slot>) -> Result<Slot> {
+        let slot = slot.unwrap_or(self.slot() + 1);
+        if slot <= self.slot() {
+            bail!("answer levels can't start at slot {slot}: the chain is at slot {} already. Set [upgrades] answer_levels_from to a later one", self.slot());
+        }
+        let genesis = self.genesis.with_answer_levels_from(data_dir, slot)?;
+        self.rollup
+            .schedule_answer_levels(slot)
+            .map_err(|e| anyhow!(e))?;
+        self.genesis = genesis;
+        Ok(slot)
+    }
+
     // ----- models added after genesis -----
 
     /// The files of the models `record`'s block adds that this chain doesn't hold yet: the

@@ -31,10 +31,10 @@ function tokenizerFile() {
   return { file, id: (p) => pieces.indexOf(p) };
 }
 
-async function standIn({ sendError = null, answer = ["hi", "ho"] } = {}) {
+async function standIn({ sendError = null, answer = ["hi", "ho"], level = null } = {}) {
   const tok = tokenizerFile();
   const answerIds = answer.map(tok.id);
-  const seen = { sent: [] };
+  const seen = { sent: [], opens: [] };
   const sockets = [];
   let conversation = null;
   let promptLen = 0;
@@ -56,6 +56,8 @@ async function standIn({ sendError = null, answer = ["hi", "ho"] } = {}) {
         else {
           const tx = Transaction.from(Buffer.from(params[0], "base64"));
           seen.sent.push(tx.instructions.map((i) => i.data[0]));
+          const open = tx.instructions.find((i) => i.data[0] === 0);
+          if (open) seen.opens.push({ data: open.data, keys: open.keys.map((k) => k.pubkey.toBase58()) });
           const add = tx.instructions.find((i) => i.data[0] === 1);
           if (add) {
             promptLen = (conversation ? conversation.tokens.length : 0) + (add.data.length - 1) / 4;
@@ -93,7 +95,7 @@ async function standIn({ sendError = null, answer = ["hi", "ho"] } = {}) {
       if (method === "laneSubscribe") ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: 5 }));
     });
   });
-  const lane = new NeuronLane({ rpc: `http://127.0.0.1:${port}`, wallet: Keypair.generate(), tokenizer: Tokenizer.fromFile(tok.file) });
+  const lane = new NeuronLane({ rpc: `http://127.0.0.1:${port}`, wallet: Keypair.generate(), tokenizer: Tokenizer.fromFile(tok.file), level });
   return {
     lane,
     seen,
@@ -204,5 +206,49 @@ test("a chain that does not answer is named in words", async () => {
     await assert.rejects(lane.models(), (e) => e.code === "chain-unreachable" && /http:\/\/127\.0\.0\.1:1/.test(e.message));
   } finally {
     lane.close();
+  }
+});
+
+test("an app's level goes on every conversation it opens, with the chain's levels account", async () => {
+  const { levelsAddress } = require("./lane.cjs");
+  for (const level of [0, 1]) {
+    const c = await standIn({ level });
+    try {
+      for (const n of [1, 2]) {
+        const conversation = await c.lane.open(MODEL);
+        await conversation.ask("hello", { maxNew: 4 });
+        const open = c.seen.opens.at(-1);
+        assert.strictEqual(open.data.length, 1 + 36 + 1, `open ${n}`);
+        assert.strictEqual(open.data.at(-1), level);
+        assert.strictEqual(open.keys.length, 5);
+        assert.strictEqual(open.keys[4], levelsAddress().toBase58());
+      }
+      assert.strictEqual(c.seen.opens.length, 2);
+    } finally {
+      await c.stop();
+    }
+  }
+});
+
+test("an app with no level opens as before: no level byte and no levels account", async () => {
+  const c = await standIn();
+  try {
+    const conversation = await c.lane.open(MODEL);
+    await conversation.ask("hello", { maxNew: 4 });
+    assert.strictEqual(c.seen.opens[0].data.length, 1 + 36);
+    assert.strictEqual(c.seen.opens[0].keys.length, 4);
+  } finally {
+    await c.stop();
+  }
+});
+
+test("a level that is not 0 or 1 is refused when the app starts, and a chain that has no levels yet is explained", async () => {
+  for (const level of [2, -1, "1", 0.5]) assert.throws(() => new NeuronLane({ rpc: "http://127.0.0.1:1", wallet: Keypair.generate(), level }), (e) => e instanceof LaneError && /level is 0 or 1/.test(e.message), String(level));
+  const c = await standIn({ level: 1, sendError: "Transaction simulation failed: Error processing Instruction 0: custom program error: 0x15" });
+  try {
+    const conversation = await c.lane.open(MODEL);
+    await assert.rejects(conversation.ask("hello", { maxNew: 4 }), (e) => e instanceof LaneError && e.code === "level-not-yet" && /does not take a level yet/.test(e.message));
+  } finally {
+    await c.stop();
   }
 });

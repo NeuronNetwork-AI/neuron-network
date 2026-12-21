@@ -265,6 +265,16 @@ pub struct UpgradesConfig {
     /// a block every 400 ms, 43,200 at one every 2 s). Unset: the next block.
     #[serde(default)]
     pub model_lane_from: Option<u64>,
+    /// Levels for the model lane's conversations (`neuron_sequencer::lane`, docs/checking-answers.md):
+    /// an Open may name how many times its answers are checked. Needs `model_lane`. A new chain
+    /// has it from genesis; a chain that exists already, from the block at `answer_levels_from`,
+    /// and every block before that replays as it did.
+    #[serde(default)]
+    pub answer_levels: bool,
+    /// The slot the levels start at, on a chain that exists already: a later one than its tip.
+    /// Unset: the next block.
+    #[serde(default)]
+    pub answer_levels_from: Option<u64>,
 }
 
 /// How a long-running chain keeps restarts quick and its disk bounded. Every
@@ -572,6 +582,13 @@ impl Config {
     pub fn validate(&self) -> Result<()> {
         if self.upgrades.wide_models && !self.upgrades.big_models {
             bail!("[upgrades] wide_models needs big_models = true as well");
+        }
+        if !self.upgrades.answer_levels {
+            if self.upgrades.answer_levels_from.is_some() {
+                bail!("[upgrades] answer_levels_from says when the levels start: add answer_levels = true as well");
+            }
+        } else if !self.upgrades.model_lane {
+            bail!("[upgrades] answer_levels needs model_lane = true as well");
         }
         if !self.upgrades.model_lane {
             if self.upgrades.model_lane_from.is_some() {

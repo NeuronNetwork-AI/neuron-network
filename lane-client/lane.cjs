@@ -49,6 +49,18 @@ function modelTermsAddress(model) {
   return PublicKey.findProgramAddressSync([Buffer.from("model"), model.toBuffer()], PROGRAM_ID)[0];
 }
 
+/** Where the chain's levels account is: an Open that names a level carries it. */
+function levelsAddress() {
+  return PublicKey.findProgramAddressSync([Buffer.from("levels")], PROGRAM_ID)[0];
+}
+
+/** A level is 0 (a secret share of the answers is checked again) or 1 (every one is). */
+function checkedLevel(level) {
+  if (level === undefined || level === null) return null;
+  if (level !== 0 && level !== 1) throw new Error(`level is 0 or 1, not ${level}`);
+  return level;
+}
+
 /** Sampling as a session takes it ({ temp, minP, repeat, repeatWindow }), in the lane's 16.16. */
 function samplingQ16(s = {}) {
   return {
@@ -61,18 +73,19 @@ function samplingQ16(s = {}) {
 }
 
 const instructions = {
-  open(owner, model, id, capacity, sampling, seed) {
+  open(owner, model, id, capacity, sampling, seed, level = null) {
     const q = samplingQ16(sampling);
-    return new TransactionInstruction({
-      programId: PROGRAM_ID,
-      keys: [
-        { pubkey: conversationAddress(owner, id), isSigner: false, isWritable: true },
-        { pubkey: owner, isSigner: true, isWritable: true },
-        { pubkey: modelTermsAddress(model), isSigner: false, isWritable: false },
-        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-      ],
-      data: Buffer.concat([Buffer.from([0]), u64(id), u32(capacity), u32(q.temp), u32(q.minP), u32(q.repeat), u32(q.repeatWindow), u64(seed)]),
-    });
+    level = checkedLevel(level);
+    const keys = [
+      { pubkey: conversationAddress(owner, id), isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: true },
+      { pubkey: modelTermsAddress(model), isSigner: false, isWritable: false },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ];
+    if (level !== null) keys.push({ pubkey: levelsAddress(), isSigner: false, isWritable: false });
+    const data = [Buffer.from([0]), u64(id), u32(capacity), u32(q.temp), u32(q.minP), u32(q.repeat), u32(q.repeatWindow), u64(seed)];
+    if (level !== null) data.push(Buffer.from([level]));
+    return new TransactionInstruction({ programId: PROGRAM_ID, keys, data: Buffer.concat(data) });
   },
   add(owner, conversation, tokens) {
     return new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, false), data: Buffer.concat([Buffer.from([1]), ...tokens.map(u32)]) });
@@ -216,14 +229,14 @@ class LaneSession {
    * with `address`, `info.max_seq` and `vocab`). `capacity`: the words it may hold (the model's
    * `max_seq` by default). `id` picks which of the payer's conversations it is (any u64).
    */
-  static async create(llm, model, { prompt, maxNew, sampling = {}, cosigners = [], capacity = model.info.max_seq, id = null }) {
+  static async create(llm, model, { prompt, maxNew, sampling = {}, cosigners = [], capacity = model.info.max_seq, id = null, level = null }) {
     const owner = llm.payer.publicKey;
     id = id === null ? BigInt.asUintN(64, BigInt(`0x${require("crypto").randomBytes(8).toString("hex")}`)) : BigInt(id);
     const s = new LaneSession(llm, model, conversationAddress(owner, id));
     s.capacity = capacity;
     await s.listen();
     const seed = sampling.seed ?? 1;
-    await s.ask([instructions.open(owner, model.address, id, capacity, sampling, seed), instructions.add(owner, s.session, prompt)], prompt.length, maxNew, cosigners);
+    await s.ask([instructions.open(owner, model.address, id, capacity, sampling, seed, level), instructions.add(owner, s.session, prompt)], prompt.length, maxNew, cosigners);
     return s;
   }
 
@@ -399,4 +412,4 @@ async function rpc(connection, method, params) {
 // What chats.cjs and terminal.cjs check to tell a lane conversation from a Step session.
 LaneSession.onLane = true;
 
-module.exports = { LaneSession, LaneEvents, instructions, conversationAddress, modelTermsAddress, PROGRAM_ID, DONE, rpc };
+module.exports = { LaneSession, LaneEvents, instructions, conversationAddress, modelTermsAddress, levelsAddress, PROGRAM_ID, DONE, rpc };

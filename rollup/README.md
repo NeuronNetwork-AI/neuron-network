@@ -348,6 +348,31 @@ model_lane_from = 5000000   # a slot after the chain's tip (unset: the next bloc
 - Nodes that follow the chain have to take the change on before that slot (see "A rule change" under following a chain). Leave them time: a day is about 216,000 slots at a block every 400 ms.
 - `big_models` and `wide_models` can't be switched on this way. A model added to the lane doesn't need them.
 
+### Levels: how many times an app's answers are checked
+
+An app picks a level once, and every conversation it opens carries it. The level is a byte of the conversation account (offset 116, `Conversation::level`), so anyone can read it, and a conversation that has none reads as level 1.
+
+| Level | Before a block holds the answer |
+|---|---|
+| 0 | It is used as the card that wrote it sent it, except for a secret share the node reads again on one of its own cards (the same draw as the second look: `second_look_idle` while a card is idle, `second_look_busy` while all are busy). Nothing a writing machine can see says which answers are in the share. |
+| 1 | A card other than the writer reads it again, every time. A machine's answer is read on the node's own cards, as before. An answer one of the node's own cards wrote is read on another of its cards, also while all are busy. A node with one card has no other card, and says so. |
+
+A conversation that names no level reads as level 1, and a machine's answer to it is read every time, as before. An answer the node's own cards wrote to it keeps following the second look shares, so landing this changes nothing on a running chain: only a conversation that names level 1 gets every one of those read again.
+
+A wrong answer found at either level isn't recorded: the request is written again elsewhere and the machine or card that wrote it loses a chance, as before.
+
+The rule starts from a set slot, like the lane itself:
+
+```toml
+[upgrades]
+answer_levels = true         # needs model_lane = true
+answer_levels_from = 5400000 # a slot after the chain's tip (unset: the next block)
+```
+
+The block at that slot makes the program account `levels` (seeds `["levels"]`, `NLLV`, version, slot). An Open that names a level is the same Open with one more byte and that account as its fifth account (`instruction::open_at_level`); until the account exists such an Open fails with `BadLevel`, and every Open without a level is what it was. A block before the slot hashes exactly as it did, and a conversation opened without a level has the same bytes as before. The node writes the slot to `genesis.json` before any block is under it, which can't be undone, and a neuron-node from before this refuses the data dir. A following node has to take the change on before the slot (`--accept-upgrades`).
+
+Not built yet: handing the check of a level 1 answer to another operator's machine. A node's own cards do every check.
+
 ### Adding a model
 
 A chain with the lane takes new models while it runs, if its rules name an `authority`. The old models, the conversations with them and the history stay.

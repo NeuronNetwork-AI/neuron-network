@@ -12,4 +12,6 @@ The way to use it is in the [docs page](../site/docs/ask-a-model.html), with an 
 | `tokenizer.cjs` | Turns a question into words and an answer back |
 | `errors.cjs` | `LaneError` and its codes |
 
+An app chooses how carefully its answers are checked with `new NeuronLane({ rpc, wallet, level })`: `0` has a secret share of them checked again before a block holds them, `1` has every one checked on another card. Every conversation the app opens carries it, and without it a conversation is level 1. A chain takes a level only from a set slot: before it, asking with a level fails with `level-not-yet`. See [docs/checking-answers.md](../docs/checking-answers.md).
+
 Tests: `node --test lane-client/*.test.cjs`. `chain.test.cjs` and `lane.test.cjs` need a built `neuron-node`, the lane program and the weights, and are skipped without them.

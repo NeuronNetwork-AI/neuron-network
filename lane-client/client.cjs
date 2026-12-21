@@ -8,7 +8,9 @@ const { LaneError, explain } = require("./errors.cjs");
 const DEFAULT_MAX_NEW = 128;
 
 class NeuronLane {
-  constructor({ rpc: url, wallet, tokenizer = null }) {
+  constructor({ rpc: url, wallet, tokenizer = null, level = null }) {
+    if (level !== null && level !== 0 && level !== 1) throw new LaneError("refused", `level is 0 or 1, not ${level}: it says how many times each answer to this app is checked before a block holds it.`);
+    this.level = level;
     this.url = url;
     this.wallet = wallet;
     this.tokenizer = tokenizer;
@@ -70,7 +72,7 @@ class Conversation {
         throw new LaneError("question-too-long", `The question is ${words.length} words and you asked for up to ${maxNew} words of answer, but the conversation holds ${this.model.context} words in all (${this.held} already used). Make the question shorter or ask for a shorter answer.`);
       }
       const model = { address: new PublicKey(this.model.address), info: { max_seq: this.model.context }, vocab: tokenizer ? tokenizer.vocab : [] };
-      if (first) this.session = await LaneSession.create(this.lane.sender, model, { prompt: words, maxNew, sampling: this.sampling, id: this.id });
+      if (first) this.session = await LaneSession.create(this.lane.sender, model, { prompt: words, maxNew, sampling: this.sampling, id: this.id, level: this.lane.level });
       else await this.session.append(words, maxNew);
       let previous = words[words.length - 1];
       const decoder = new TextDecoder("utf-8");

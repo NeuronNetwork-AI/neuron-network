@@ -61,6 +61,10 @@ impl SecondLook {
         u128::from(value) * u128::from(share.d) < u128::from(share.n) << 64
     }
 
+    pub fn picks_for(&mut self, level: Option<u8>, is_idle: bool, writer_out: bool) -> bool {
+        level == Some(1) || self.picks_after(is_idle, writer_out)
+    }
+
     pub fn picks_after(&mut self, is_idle: bool, writer_out: bool) -> bool {
         let picked = self.picks(is_idle);
         writer_out || picked

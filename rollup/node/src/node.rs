@@ -464,6 +464,28 @@ impl Node {
             }
             None => {}
         }
+        match chain.genesis.upgrades.answer_levels {
+            Some(0) => info!("answer levels: part of this chain from genesis"),
+            Some(slot) if slot <= chain.slot() => {
+                info!("answer levels: part of this chain from slot {slot}")
+            }
+            Some(slot) => info!(
+                "answer levels: start at slot {slot}, {} blocks from now",
+                slot - chain.slot()
+            ),
+            None if options.upgrades.answer_levels => {
+                let slot =
+                    chain.start_answer_levels(&data_dir, options.upgrades.answer_levels_from)?;
+                warn!(
+                    "answer levels start with the block at slot {slot}, {} blocks from now. That is now recorded in {} \
+                     and is part of this chain for good: an older neuron-node will refuse this data dir, and a node \
+                     that follows this one has to take the change on before that slot (neuron-node follow --accept-upgrades)",
+                    slot - chain.slot(),
+                    Genesis::path(&data_dir).display()
+                );
+            }
+            None => {}
+        }
         if let (Some(asked), Some(slot)) = (
             options.upgrades.model_lane_from,
             chain.genesis.upgrades.model_lane,

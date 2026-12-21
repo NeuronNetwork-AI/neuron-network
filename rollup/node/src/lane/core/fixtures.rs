@@ -29,6 +29,7 @@ pub fn waiting() -> Conversation {
         held: 0,
         last_answer_slot: 0,
         last_fingerprint: [0; 32],
+        level: None,
         tokens: vec![1, 300],
     }
 }

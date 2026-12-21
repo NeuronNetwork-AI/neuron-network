@@ -112,3 +112,19 @@ fn a_node_that_has_no_second_card_says_so_and_says_whether_cards_were_taken_out(
         "{after}"
     );
 }
+
+#[test]
+fn a_level_1_answer_is_always_picked_and_a_level_0_or_no_level_one_follows_the_shares() {
+    let mut look = SecondLook::new([1; 32], Share::None, Share::None);
+    assert!((0..100).all(|_| look.picks_for(Some(1), true, false)));
+    assert!((0..100).all(|_| look.picks_for(Some(1), false, false)));
+    assert!((0..100).all(|_| !look.picks_for(Some(0), true, false)));
+    assert!((0..100).all(|_| !look.picks_for(Some(0), false, false)));
+    assert!((0..100).all(|_| !look.picks_for(None, false, false)));
+    assert!(
+        look.picks_for(Some(0), false, true),
+        "a card taken out is always read again"
+    );
+    let mut look = SecondLook::new([1; 32], Share::All, Share::All);
+    assert!((0..100).all(|_| look.picks_for(Some(0), false, false)));
+}

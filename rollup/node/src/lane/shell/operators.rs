@@ -93,7 +93,14 @@ impl Lane {
         let (conversation, request_slot) = (answer.conversation, answer.request_slot);
         let mut state = self.state();
         self.reclaim(&mut state, Instant::now());
-        match state.queue.take_answer(key, answer) {
+        let State {
+            queue,
+            look,
+            idle_cards,
+            ..
+        } = &mut *state;
+        let taken = queue.take_answer_at_level(key, answer, &mut || look.picks(*idle_cards > 0));
+        match taken {
             Ok(()) => {
                 self.work.notify_one();
                 Taken::Yes

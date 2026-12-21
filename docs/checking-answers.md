@@ -139,6 +139,16 @@ An answer in a block can't be taken back, and a consumer graphics card can make 
 
 This needs a node that runs several cards, which it can ("Several cards" in [rollup/README.md](../rollup/README.md#the-model-lane)).
 
+## 4. Levels: the app chooses
+
+Built on 2026-12-21, for the test network only. An app's builder picks a level once, the app puts it on every conversation it opens, and the conversation keeps it on the chain.
+
+- **Level 0:** the answer is used as the card that wrote it sent it, except for a secret random share that the node reads again first (the draw of the second look, so no machine can tell which).
+- **Level 1:** a card other than the writer reads it again, every time, before a block holds it.
+- **No level:** level 1, which is what a lending machine's answers got before. An answer the node's own cards wrote to such a conversation still follows the second look's shares, so nothing changes until an app names a level.
+
+A wrong answer found at either level isn't recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([rollup/README.md](../rollup/README.md#levels-how-many-times-an-apps-answers-are-checked)). Handing a level 1 check to another operator's machine isn't built: the node's own cards do it.
+
 ## Later: checking one layer
 
 A model that doesn't fit on a checker's disk, or a check in a phone or a browser, needs something smaller. Each answer could also commit to the numbers passed from every layer to the next. A checker would then take a single layer, download what went into it, and see whether the committed output comes out.

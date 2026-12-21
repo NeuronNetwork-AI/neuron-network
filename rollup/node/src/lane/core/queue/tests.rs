@@ -553,3 +553,39 @@ fn an_answer_written_without_a_card_is_never_read_again_for_one() {
     assert_eq!(queue.check_again(0), 0);
     assert_eq!(statuses(&queue), [("ready", 5)]);
 }
+
+fn answered_at_level(level: Option<u8>, picked: bool) -> (Vec<(&'static str, u64)>, usize) {
+    let mut queue = Queue::default();
+    let conversation = Pubkey::new_from_array([1; 32]);
+    queue.update(
+        conversation,
+        Some(Conversation {
+            level,
+            ..waiting(1)
+        }),
+    );
+    hand_out(&mut queue, &operator(1), Instant::now());
+    let mut asked = 0;
+    let taken = queue.take_answer_at_level(&operator(1), answer((conversation, 1), 3), &mut || {
+        asked += 1;
+        picked
+    });
+    assert!(taken.is_ok());
+    (statuses(&queue), asked)
+}
+
+#[test]
+fn a_level_1_answer_from_a_machine_is_read_again_without_asking_the_share() {
+    assert_eq!(answered_at_level(Some(1), false), (vec![("reading", 5)], 0));
+}
+
+#[test]
+fn an_answer_in_a_conversation_with_no_level_is_read_again_as_level_1() {
+    assert_eq!(answered_at_level(None, false), (vec![("reading", 5)], 0));
+}
+
+#[test]
+fn a_level_0_answer_from_a_machine_is_ready_unless_the_share_picks_it() {
+    assert_eq!(answered_at_level(Some(0), false), (vec![("ready", 5)], 1));
+    assert_eq!(answered_at_level(Some(0), true), (vec![("reading", 5)], 1));
+}
