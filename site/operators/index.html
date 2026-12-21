@@ -157,6 +157,9 @@ npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1</code></p
       <h3>Download the program</h3>
       <p>Each version has a download for <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">Windows, Mac and Linux</a>, with a sha256 file to check it against. You need your graphics card's driver, and on Linux the Vulkan loader (<code>libvulkan1</code>). The downloads are not signed, so Windows and macOS warn you the first time. Unpack it and run <code>neuron-node write --for https://neuronnetwork.dev</code>. Or build it yourself, as below.</p>
 
+      <h3>Choose your models</h3>
+      <p>By default your machine downloads and runs every model the chain has. To see them, with the size of each download, run <code>neuron-node write --for https://neuronnetwork.dev --list-models</code>. To host only some, give their addresses: <code>neuron-node write --for https://neuronnetwork.dev --models ADDRESS,ADDRESS</code>. A model the chain adds later is not downloaded until you add it to the list and start the program again. Its log says which models of the chain it leaves out. With Docker, add the same words after <code>neuron-operator</code>.</p>
+
       <h3>On Linux</h3>
         <template data-agent="linux">
 Set up this Linux machine to lend its graphics card to Neuron Network. It runs the network's operator package in Docker. Ask me before you install or change anything other than what these steps name.

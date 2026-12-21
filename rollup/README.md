@@ -398,7 +398,7 @@ late_recover = 2     # answers in time that make up for one such request
 ```
 
 ```bash
-neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards all] [--max-download-mb 8192]
+neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards all] [--max-download-mb 8192] [--models A,B] [--list-models]
 ```
 
 **The machine.** `write` calls the node and never the other way round, so it needs no open port. It needs the chain's models and no copy of the chain.
@@ -407,6 +407,7 @@ neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards al
 - It makes an operator's key on its first start (`operator-key.json` in the data dir, or `--key`), says its address, and signs every call with it. Until the node's operator adds that address to `keys` and starts the node again, the machine asks every 30 seconds. A node without the section gives no work, and the machine stops and says so.
 - Every model is read and started before it asks for work, and one that doesn't start isn't offered. `--cards` is as for a node: `all` by default in a build with `--features gpu`, and `processor` in one without. A card that isn't there stops the machine at the start.
 - Then every card is checked with every model, on each start, before any work is asked for ([what the check does](../llm/engine/README.md#checking-each-card-on-its-own)). A card that fails with one model isn't offered for any. The log names the card and the first thing that didn't match. A card that crashes fails too, and so does one that gives no sign of work for 2 minutes. If no card passes, the machine stops and says so. The time is the log's `checked with model` line: the processor runs the same sessions the slow way, so a larger model takes longer.
+- **Which models.** `--list-models` prints the chain's models, each with its address and the size of its download, and leaves. `--models A,B` (addresses, separated by commas) makes the machine download, start and offer those and no others. A model that isn't on the chain, or that this machine can't fetch or its cards can't run, stops the machine at the start and is named. Without `--models` it hosts every model the chain has when it starts. A model the chain adds later isn't downloaded or offered until it is added to `--models` and the machine is started again, with the same `--data-dir`: what is already there isn't downloaded again. The log says, once at each start, which models of the chain it leaves out, with their address and size.
 - `NEURON_FOLLOW_TOKEN` gives the token of a node with `rpc_auth_token`.
 - Ctrl-C finishes and sends what it is writing, then tells the node it is leaving. A second one leaves at once.
 

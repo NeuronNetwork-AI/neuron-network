@@ -80,6 +80,122 @@ pub struct WriteOptions {
     pub max_download_bytes: u64,
     /// Where this machine's engine runs, as `[lane]` says it for a node.
     pub lane: LaneConfig,
+    pub models: Option<Vec<Pubkey>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainModel {
+    pub model: Pubkey,
+    pub bytes: u64,
+    file: Option<ModelFile>,
+}
+
+fn choose<'a>(
+    live: &'a [ChainModel],
+    named: Option<&[Pubkey]>,
+) -> Result<(Vec<&'a ChainModel>, Vec<&'a ChainModel>)> {
+    let Some(named) = named else {
+        return Ok((live.iter().collect(), Vec::new()));
+    };
+    let missing: Vec<String> = named
+        .iter()
+        .filter(|n| !live.iter().any(|m| m.model == **n))
+        .map(|n| n.to_string())
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "not models of this chain: {} (the chain has {})",
+            missing.join(", "),
+            live.iter()
+                .map(|m| m.model.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    Ok(live.iter().partition(|m| named.contains(&m.model)))
+}
+
+async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainModel>> {
+    let live = source
+        .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
+        .await
+        .context("asking the node for the chain's models")?;
+    #[derive(Deserialize)]
+    struct Live {
+        model: String,
+        sha256: Option<String>,
+        length: Option<u64>,
+    }
+    let live: Vec<Live> = serde_json::from_value(live["value"]["live"].clone())
+        .context("the node's list of models")?;
+    let mut models = Vec::new();
+    for m in &live {
+        let model =
+            Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
+        if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
+            let sha256 = parse_hex32(sha256)?;
+            if model_address(&sha256) != model {
+                bail!("the node says model {model} has a file whose hash gives another address");
+            }
+            models.push(ChainModel {
+                model,
+                bytes: length,
+                file: Some(ModelFile {
+                    model,
+                    sha256,
+                    length,
+                }),
+            });
+        } else {
+            let bytes = genesis
+                .models
+                .iter()
+                .find(|g| g.address == m.model)
+                .map_or(0, |g| g.parts.iter().map(|p| *p as u64).sum());
+            models.push(ChainModel {
+                model,
+                bytes,
+                file: None,
+            });
+        }
+    }
+    Ok(models)
+}
+
+pub async fn chain_models(options: &WriteOptions) -> Result<Vec<ChainModel>> {
+    let source = Source::new(&options.from, options.token.clone())?;
+    let (genesis, _) = reach(&source, options).await?;
+    live_models(&source, &genesis).await
+}
+
+async fn reach(source: &Source, options: &WriteOptions) -> Result<(Genesis, u64)> {
+    let info = source.info().await?;
+    let data_dir = options.data_dir.clone();
+    let mut budget = options.max_download_bytes;
+    if !Genesis::path(&data_dir).exists() {
+        info!(
+            "new data dir {}: getting the genesis of chain {} from {}",
+            data_dir.display(),
+            info.genesis.blockhash,
+            source.base()
+        );
+        fetch_genesis(source, &info, &data_dir, &mut budget).await?;
+    }
+    let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
+    if genesis.genesis_blockhash != info.genesis.blockhash {
+        bail!(
+            "{} holds chain {}, and {} is chain {}: write for that one from another data dir",
+            data_dir.display(),
+            genesis.genesis_blockhash,
+            source.base(),
+            info.genesis.blockhash
+        );
+    }
+    Ok((genesis, budget))
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1e6)
 }
 
 /// What a writer is asked to do.
@@ -229,6 +345,7 @@ pub struct Writer {
     runner: Arc<Runner>,
     /// The models it holds and has started.
     models: Vec<Pubkey>,
+    left_out: Vec<ChainModel>,
     /// What the node last said of this key.
     standing: Mutex<Option<Standing>>,
 }
@@ -243,28 +360,8 @@ impl Writer {
         wrap: impl Fn(ModelCopy) -> C + Send + 'static,
     ) -> Result<Writer> {
         let source = Source::new(&options.from, options.token.clone())?;
-        let info = source.info().await?;
         let data_dir = options.data_dir.clone();
-        let mut budget = options.max_download_bytes;
-        if !Genesis::path(&data_dir).exists() {
-            info!(
-                "new data dir {}: getting the genesis of chain {} from {}",
-                data_dir.display(),
-                info.genesis.blockhash,
-                source.base()
-            );
-            fetch_genesis(&source, &info, &data_dir, &mut budget).await?;
-        }
-        let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
-        if genesis.genesis_blockhash != info.genesis.blockhash {
-            bail!(
-                "{} holds chain {}, and {} is chain {}: write for that one from another data dir",
-                data_dir.display(),
-                genesis.genesis_blockhash,
-                source.base(),
-                info.genesis.blockhash
-            );
-        }
+        let (genesis, _) = reach(&source, options).await?;
         let key = operator_key(
             &options
                 .key
@@ -272,44 +369,33 @@ impl Writer {
                 .unwrap_or_else(|| data_dir.join(KEY_FILE)),
         )?;
 
-        let live = source
-            .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
-            .await
-            .context("asking the node for the chain's models")?;
-        #[derive(Deserialize)]
-        struct Live {
-            model: String,
-            sha256: Option<String>,
-            length: Option<u64>,
+        let live = live_models(&source, &genesis).await?;
+        let named = options.models.as_deref();
+        let (chosen, left) = choose(&live, named)?;
+        let left_out: Vec<ChainModel> = left.into_iter().cloned().collect();
+        for m in &left_out {
+            info!(
+                "model {} ({}) is on the chain and this machine doesn't offer it: add it to --models and restart to host it",
+                m.model,
+                megabytes(m.bytes)
+            );
         }
-        let live: Vec<Live> = serde_json::from_value(live["value"]["live"].clone())
-            .context("the node's list of models")?;
         let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);
         let mut held = Vec::new();
-        for m in &live {
-            let model =
-                Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
-            if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
-                let sha256 = parse_hex32(sha256)?;
-                if model_address(&sha256) != model {
-                    bail!(
-                        "the node says model {model} has a file whose hash gives another address"
-                    );
-                }
-                let file = ModelFile {
-                    model,
-                    sha256,
-                    length,
-                };
+        for m in chosen {
+            if let Some(file) = &m.file {
                 if let Err(e) = files
-                    .get(&file, &mut options.max_download_bytes.clone())
+                    .get(file, &mut options.max_download_bytes.clone())
                     .await
                 {
-                    warn!("model {model} isn't offered: {e:#}");
+                    if named.is_some() {
+                        bail!("model {} can't be fetched: {e:#}", m.model);
+                    }
+                    warn!("model {} isn't offered: {e:#}", m.model);
                     continue;
                 }
             }
-            held.push(model);
+            held.push(m.model);
         }
 
         let runner = {
@@ -323,6 +409,7 @@ impl Writer {
             let runner = runner.clone();
             match tokio::task::spawn_blocking(move || runner.warm(&model)).await? {
                 Ok(()) => models.push(model),
+                Err(e) if named.is_some() => bail!("model {model} can't run on this machine: {e}"),
                 Err(e) => warn!("model {model} isn't offered: {e}"),
             }
         }
@@ -344,6 +431,20 @@ impl Writer {
             );
         }
         let models = offered.models;
+        if let Some(named) = named {
+            let dropped: Vec<String> = named
+                .iter()
+                .filter(|n| !models.contains(n))
+                .map(|n| n.to_string())
+                .collect();
+            if !dropped.is_empty() {
+                bail!(
+                    "no card of this machine can run {}: {}",
+                    dropped.join(", "),
+                    offered.failed.join("; ")
+                );
+            }
+        }
         info!(
             "writing for {} with the operator's key {}: {} models on {} copies",
             source.base(),
@@ -355,6 +456,7 @@ impl Writer {
             client: Arc::new(Client::new(source, key, &genesis.genesis_blockhash)),
             runner,
             models,
+            left_out,
             standing: Mutex::new(None),
         })
     }
@@ -367,6 +469,10 @@ impl Writer {
     /// The models this machine holds and has started.
     pub fn models(&self) -> &[Pubkey] {
         &self.models
+    }
+
+    pub fn left_out(&self) -> &[ChainModel] {
+        &self.left_out
     }
 
     /// Says what the node knows of this key, when that has changed.

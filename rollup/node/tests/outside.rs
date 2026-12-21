@@ -29,7 +29,7 @@ use {
             STANDING_FILE, TAKE,
         },
         replay_data_dir,
-        write::{CallError, Client, Pace, WriteOptions, Writer},
+        write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::lane::{
@@ -90,9 +90,17 @@ struct Net {
 
 impl Net {
     async fn open(name: &str, outside: Option<OutsideConfig>) -> Option<Net> {
+        Net::open_with_models(name, outside, 0).await
+    }
+
+    async fn open_with_models(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        more: usize,
+    ) -> Option<Net> {
         let blob = stories260k()?;
         let dir = temp_dir(name);
-        let config = lane_genesis_config(
+        let mut config = lane_genesis_config(
             &dir,
             &blob,
             GenesisLane {
@@ -101,6 +109,11 @@ impl Net {
                 authority: None,
             },
         );
+        for i in 0..more {
+            let mut model = config.models[0].clone();
+            model.address = other_model(i).to_string();
+            config.models.push(model);
+        }
         let options = NodeOptions {
             upgrades: LANE,
             lane: LaneConfig {
@@ -229,6 +242,7 @@ impl Net {
                 cards: Some(cards.into()),
                 ..Default::default()
             },
+            models: None,
         }
     }
 
@@ -416,6 +430,102 @@ async fn a_machine_whose_cards_all_fail_stops_and_asks_for_no_work() {
         "{said}"
     );
     assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+}
+
+fn other_model(i: usize) -> Pubkey {
+    keypair(60 + i as u8).pubkey()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_with_a_list_holds_those_models_and_says_which_it_leaves_out() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("list", Some(outside(&[&key])), 1).await else {
+        return;
+    };
+    let (kept, left) = (lane_model(), other_model(0));
+    let mut options = net.write_options("writer", &key, "processor");
+
+    let seen = chain_models(&options).await.unwrap();
+    assert_eq!(
+        seen.iter().map(|m| m.model).collect::<Vec<_>>(),
+        vec![kept, left]
+    );
+    assert!(seen.iter().all(|m| m.bytes > 100_000), "{seen:?}");
+
+    options.models = Some(vec![kept]);
+    let writer = Writer::open(&options).await.unwrap();
+    assert_eq!(writer.models(), &[kept][..]);
+    assert_eq!(
+        writer
+            .left_out()
+            .iter()
+            .map(|m| m.model)
+            .collect::<Vec<_>>(),
+        vec![left]
+    );
+
+    options.models = Some(vec![kept, left]);
+    let both = Writer::open(&options).await.unwrap();
+    assert_eq!(both.models(), &[kept, left][..]);
+    assert!(both.left_out().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_with_a_model_the_chain_does_not_have_is_refused_by_name() {
+    let key = keypair(40);
+    let Some(net) = Net::open("list-missing", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let nowhere = keypair(99).pubkey();
+    let mut options = net.write_options("writer", &key, "processor");
+    options.models = Some(vec![lane_model(), nowhere]);
+
+    let said = Writer::open(&options)
+        .await
+        .err()
+        .expect("refused")
+        .to_string();
+
+    assert!(
+        said.starts_with(&format!("not models of this chain: {nowhere} ")),
+        "{said}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_the_chain_has_later_waits_until_the_owner_adds_it() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("list-later", Some(outside(&[&key])), 1).await else {
+        return;
+    };
+    let (first, later) = (lane_model(), other_model(0));
+    let mut options = net.write_options("writer", &key, "processor");
+    options.models = Some(vec![first]);
+    let before = Writer::open(&options).await.unwrap();
+    assert_eq!(before.models(), &[first][..]);
+    drop(before);
+
+    let restarted = Writer::open(&options).await.unwrap();
+    assert_eq!(restarted.models(), &[first][..]);
+    assert_eq!(restarted.left_out()[0].model, later);
+
+    options.models = Some(vec![first, later]);
+    let added = Writer::open(&options).await.unwrap();
+    assert_eq!(added.models(), &[first, later][..]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_with_no_list_holds_every_model_the_chain_has() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("list-none", Some(outside(&[&key])), 1).await else {
+        return;
+    };
+    let options = net.write_options("writer", &key, "processor");
+
+    let writer = Writer::open(&options).await.unwrap();
+
+    assert_eq!(writer.models(), &[lane_model(), other_model(0)][..]);
+    assert!(writer.left_out().is_empty());
 }
 
 /// A call for work that doesn't wait.

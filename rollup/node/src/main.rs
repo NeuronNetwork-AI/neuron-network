@@ -21,7 +21,7 @@ use {
         snapshot::{self, Snapshot},
         store, upload,
         util::{read_keypair, Redactor},
-        write::{Pace, WriteOptions, Writer},
+        write::{chain_models, Pace, WriteOptions, Writer},
         Mismatch, Node, NodeOptions,
     },
     neuron_sequencer::{
@@ -296,6 +296,14 @@ struct WriteArgs {
     /// The most a new data dir may download, and the largest model fetched later.
     #[arg(long, default_value_t = 8192)]
     max_download_mb: u64,
+    /// The models this machine hosts, as addresses separated by commas. It downloads and offers
+    /// these and no others, and a model the chain adds later waits until it is added here and the
+    /// machine is restarted. Default: every model the chain has when it starts.
+    #[arg(long, value_delimiter = ',', value_name = "LIST")]
+    models: Option<Vec<String>>,
+    /// Print the chain's models with the size of each download, and leave.
+    #[arg(long)]
+    list_models: bool,
 }
 
 #[derive(Args)]
@@ -619,6 +627,17 @@ fn follow(args: FollowArgs) -> Result<()> {
 }
 
 fn write(args: WriteArgs) -> Result<()> {
+    let models = args
+        .models
+        .map(|list| {
+            list.iter()
+                .map(|m| {
+                    Pubkey::from_str(m.trim())
+                        .map_err(|_| anyhow::anyhow!("{m:?} isn't a model address"))
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
     let options = WriteOptions {
         from: args.node.trim_end_matches('/').to_string(),
         token: std::env::var("NEURON_FOLLOW_TOKEN")
@@ -637,10 +656,17 @@ fn write(args: WriteArgs) -> Result<()> {
             })),
             ..LaneConfig::default()
         },
+        models,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    if args.list_models {
+        for m in runtime.block_on(chain_models(&options))? {
+            println!("{}  {:.1} MB", m.model, m.bytes as f64 / 1e6);
+        }
+        return Ok(());
+    }
     let (pace, paced) = tokio::sync::watch::channel(Pace::Write);
     // The first signal finishes what is in hand, and a second one leaves at once.
     runtime.spawn(async move {
