@@ -71,7 +71,7 @@ async function main() {
   lane.close();
 }
 
-main().catch((e) =&gt; {
+main().then(() =&gt; process.exit(0), (e) =&gt; {
   console.error(e.message);
   process.exit(1);
 });</code></pre>
@@ -82,7 +82,7 @@ main().catch((e) =&gt; {
         <tbody>
           <tr><td><code>lane.models()</code></td><td>The chain's live models: <code>address</code>, <code>readPrice</code>, <code>writePrice</code>, <code>context</code>, <code>vocab</code>, <code>bos</code>, <code>liveSlot</code>.</td></tr>
           <tr><td><code>lane.open(address, { sampling, id })</code></td><td>A conversation with that model. Nothing is sent until the first question.</td></tr>
-          <tr><td><code>conversation.ask(question, { maxNew, onText })</code></td><td>Once the answer is in a block: <code>text</code>, <code>tokens</code>, <code>conversation</code> (its address), <code>slot</code> (the block that recorded it), <code>signature</code> (the transaction that asked) and <code>ended</code>. <code>onText</code> gets the words as the node writes them, before they are in a block. A question is text, or an array of word ids.</td></tr>
+          <tr><td><code>conversation.ask(question, { maxNew, onText })</code></td><td>Once the answer is in a block: <code>text</code>, <code>tokens</code>, <code>conversation</code> (its address), <code>slot</code> (the block that recorded it), <code>askSignature</code> (the transaction that asked; the node writes the answer into the block itself, so there is no separate transaction of the answer to link) and <code>ended</code>. <code>onText</code> gets the words as the node writes them, before they are in a block. A question is text, or an array of word ids.</td></tr>
           <tr><td><code>conversation.end()</code></td><td>Closes the conversation. <code>returnedLamports</code> is what it held (its rent, its balance and any fee not used), and it goes back to the wallet.</td></tr>
         </tbody>
       </table>

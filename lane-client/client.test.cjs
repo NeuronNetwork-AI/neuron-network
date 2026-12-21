@@ -129,7 +129,8 @@ test("a question is answered: the words stream, then the whole answer comes with
     assert.strictEqual(answer.conversation, conversation.address);
     assert.match(answer.conversation, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
     assert.strictEqual(answer.slot, 14);
-    assert.match(answer.signature, SIGNATURE);
+    assert.match(answer.askSignature, SIGNATURE);
+    assert.strictEqual(answer.signature, undefined);
     assert.strictEqual(answer.ended, "turn");
     assert.deepStrictEqual(c.seen.sent[0], [0, 1, 2]);
     await conversation.ask("hello", { maxNew: 8 });
@@ -169,6 +170,19 @@ test("a question longer than the model holds is refused before anything is sent"
     const conversation = await c.lane.open(MODEL);
     await assert.rejects(conversation.ask("hello ".repeat(200), { maxNew: 4 }), (e) => e.code === "question-too-long" && /holds 64 words/.test(e.message));
     assert.strictEqual(c.seen.sent.length, 0);
+  } finally {
+    await c.stop();
+  }
+});
+
+test("a question that fits, with an answer asked for that does not, is refused before anything is sent", async () => {
+  const c = await standIn();
+  try {
+    const conversation = await c.lane.open(MODEL);
+    await assert.rejects(conversation.ask("hello", { maxNew: 60 }), (e) => e.code === "question-too-long" && /up to 60 words/.test(e.message) && /holds 64 words/.test(e.message));
+    assert.strictEqual(c.seen.sent.length, 0);
+    const answer = await conversation.ask("hello", { maxNew: 40 });
+    assert.strictEqual(answer.text, "hiho");
   } finally {
     await c.stop();
   }

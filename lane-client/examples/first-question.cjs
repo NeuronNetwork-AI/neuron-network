@@ -19,7 +19,7 @@ async function main() {
   lane.close();
 }
 
-main().catch((e) => {
+main().then(() => process.exit(0), (e) => {
   console.error(e.message);
   process.exit(1);
 });

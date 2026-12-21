@@ -66,8 +66,8 @@ class Conversation {
         if (!tokenizer) throw new LaneError("refused", "Giving a question as text needs a tokenizer: pass one to NeuronLane, or give the question as word ids.");
         words = tokenizer.encode(question, first);
       }
-      if (this.held + words.length + 1 > this.model.context) {
-        throw new LaneError("question-too-long", `The question is ${words.length} words, and the conversation holds ${this.model.context} words in all, with room needed for the answer. Make the question shorter.`);
+      if (this.held + words.length + maxNew > this.model.context) {
+        throw new LaneError("question-too-long", `The question is ${words.length} words and you asked for up to ${maxNew} words of answer, but the conversation holds ${this.model.context} words in all (${this.held} already used). Make the question shorter or ask for a shorter answer.`);
       }
       const model = { address: new PublicKey(this.model.address), info: { max_seq: this.model.context }, vocab: tokenizer ? tokenizer.vocab : [] };
       if (first) this.session = await LaneSession.create(this.lane.sender, model, { prompt: words, maxNew, sampling: this.sampling, id: this.id });
@@ -87,7 +87,7 @@ class Conversation {
       const r = await this.session.run({ onTokens, timeoutMs });
       this.held = r.nTokens;
       const text = tokenizer ? tokenizer.decode(r.tokens, words[words.length - 1]) : null;
-      return { text, tokens: r.tokens, conversation: this.address, slot: r.slots[1], signature: this.session.lastTx, ended: ENDED_NAMES[r.done] };
+      return { text, tokens: r.tokens, conversation: this.address, slot: r.slots[1], askSignature: this.session.lastTx, ended: ENDED_NAMES[r.done] };
     });
   }
 

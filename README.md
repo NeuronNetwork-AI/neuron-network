@@ -187,6 +187,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 
 | Folder | What's in it |
 |---|---|
+| [lane-client/](lane-client/README.md) | The code package an app uses to ask the chain's models a question from its own wallet (test network only) |
 | [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the engine that writes whole replies on every core (`engine/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
 | [rollup/](rollup/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`), and the programs in its first block, including `neuron_llm` |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
@@ -209,10 +210,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 215 (1 only run when asked for) | `npm run rollup:test` | No |
 | The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
 | The model lane's engine | `llm/engine/` | 31 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 181 | `npm run terminal:test` | Yes |
+| The terminal's driver | `llm/*.test.cjs` | 182 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **826** | | |
+| **All** | | **840** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

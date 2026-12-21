@@ -265,7 +265,7 @@ class LaneSession {
     if (room <= 0) throw new Error(`lane: the conversation is full (${held} of ${this.capacity} words)`);
     ixs.push(instructions.ask(this.owner, this.session, this.model.address, Math.min(maxNew, room)));
     this.heard.length = 0;
-    const [sig] = await this.llm.sendAll([() => [ixs, cosigners]], "ask", { resendMs: 30_000 });
+    const [sig] = await this.llm.sendAll([() => [ixs, cosigners]], "ask");
     const status = (await this.llm.connection.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
     let slot = status ? status.slot : null;
     if (slot === null) {
@@ -297,14 +297,14 @@ class LaneSession {
 
   /** Keeps the conversation's first `n` words. */
   async rewind(n) {
-    const [sig] = await this.llm.sendAll([() => [[instructions.rewind(this.owner, this.session, n)], []]], "rewind", { resendMs: 30_000 });
+    const [sig] = await this.llm.sendAll([() => [[instructions.rewind(this.owner, this.session, n)], []]], "rewind");
     return sig;
   }
 
   /** Closes the conversation: its rent, balance and any fee held go back to the payer. */
   async close() {
     if (this.stop) this.stop();
-    [this.closeTx] = await this.llm.sendAll([() => [[instructions.close(this.owner, this.session)], []]], "close conversation", { resendMs: 30_000 });
+    [this.closeTx] = await this.llm.sendAll([() => [[instructions.close(this.owner, this.session)], []]], "close conversation");
   }
 
   /** The conversation as a session reads (`tokens`, `nPrompt`, `done`, `maxSeq`), and as the

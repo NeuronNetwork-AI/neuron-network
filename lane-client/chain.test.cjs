@@ -31,7 +31,7 @@ test("an app lists the models, asks one a question and ends the conversation", {
     assert.strictEqual(answer.conversation, conversation.address);
     const block = await node.connection.getBlock(answer.slot, { maxSupportedTransactionVersion: 0 });
     assert.ok(block, `block ${answer.slot} is on the chain`);
-    assert.ok(await node.connection.getSignatureStatus(answer.signature, { searchTransactionHistory: true }));
+    assert.ok(await node.connection.getSignatureStatus(answer.askSignature, { searchTransactionHistory: true }));
 
     const before = await node.connection.getBalance(node.payer.publicKey);
     const ended = await conversation.end();
