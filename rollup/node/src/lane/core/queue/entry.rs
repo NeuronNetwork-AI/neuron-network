@@ -17,6 +17,34 @@ pub struct QueueEntry {
     pub positions: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Machine(Pubkey),
+    Card(usize),
+}
+
+pub enum Next {
+    Read,
+    Ready,
+    Offer(Instant),
+}
+
+pub struct CheckJob {
+    pub state: Conversation,
+    pub answer: Answer,
+    pub within: Duration,
+}
+
+pub enum Checked {
+    Right(By),
+    Doubted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Lapsed {
+    pub checker: Option<Pubkey>,
+}
+
 enum Status {
     Queued(Conversation),
     Running,
@@ -31,6 +59,19 @@ enum Status {
         key: Pubkey,
     },
     Reading,
+    Offered {
+        state: Conversation,
+        answer: Answer,
+        by: By,
+        until: Instant,
+    },
+    Lent {
+        state: Conversation,
+        answer: Answer,
+        by: By,
+        checker: Pubkey,
+        until: Instant,
+    },
     Written {
         state: Conversation,
         answer: Answer,
@@ -64,6 +105,7 @@ pub struct Entry {
     local: Option<(usize, Conversation)>,
     told: Vec<u32>,
     spent: Vec<Pubkey>,
+    skipped: Vec<Pubkey>,
     held_until: Option<Instant>,
 }
 
@@ -74,8 +116,130 @@ impl Entry {
             local: None,
             told: Vec::new(),
             spent: Vec::new(),
+            skipped: Vec::new(),
             held_until: None,
         }
+    }
+
+    pub fn offered_to(&self, key: &Pubkey) -> bool {
+        match &self.status {
+            Status::Offered { by, .. } => *by != By::Machine(*key) && !self.skipped.contains(key),
+            _ => false,
+        }
+    }
+
+    pub fn offered_state(&self) -> Option<Conversation> {
+        match &self.status {
+            Status::Offered { state, .. } => Some(state.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn check_deadline(&self) -> Option<Instant> {
+        match &self.status {
+            Status::Offered { until, .. } | Status::Lent { until, .. } => Some(*until),
+            _ => None,
+        }
+    }
+
+    pub fn lend(&mut self, checker: Pubkey, now: Instant, within: Duration) -> Option<CheckJob> {
+        if !self.offered_to(&checker) {
+            return None;
+        }
+        self.change(|status| match status {
+            Status::Offered {
+                state, answer, by, ..
+            } => {
+                let job = CheckJob {
+                    state: state.clone(),
+                    answer: answer.clone(),
+                    within,
+                };
+                let until = now + within;
+                let lent = Status::Lent {
+                    state,
+                    answer,
+                    by,
+                    checker,
+                    until,
+                };
+                (lent, Some(job))
+            }
+            other => (other, None),
+        })
+    }
+
+    pub fn is_lent_to(&self, key: &Pubkey) -> bool {
+        matches!(&self.status, Status::Lent { checker, .. } if checker == key)
+    }
+
+    pub fn checked(&mut self, key: &Pubkey, is_right: bool) -> Option<Checked> {
+        if !self.is_lent_to(key) {
+            return None;
+        }
+        self.change(|status| match status {
+            Status::Lent {
+                state, answer, by, ..
+            } if is_right => {
+                let _ = state;
+                (Status::Ready(answer), Some(Checked::Right(by)))
+            }
+            Status::Lent {
+                state, answer, by, ..
+            } => (fall_back(state, answer, by), Some(Checked::Doubted)),
+            other => (other, None),
+        })
+    }
+
+    pub fn lapse(&mut self, now: Instant) -> Option<Lapsed> {
+        if self.check_deadline().is_none_or(|until| until > now) {
+            return None;
+        }
+        self.lapse_now()
+    }
+
+    fn lapse_now(&mut self) -> Option<Lapsed> {
+        let checker = match &self.status {
+            Status::Lent { checker, .. } => Some(*checker),
+            _ => None,
+        };
+        self.skipped.extend(checker);
+        self.change(|status| match status {
+            Status::Offered {
+                state, answer, by, ..
+            }
+            | Status::Lent {
+                state, answer, by, ..
+            } => (fall_back(state, answer, by), ()),
+            other => (other, ()),
+        });
+        Some(Lapsed { checker })
+    }
+
+    pub fn recall_check(&mut self, key: &Pubkey) -> bool {
+        if !self.is_lent_to(key) {
+            return false;
+        }
+        self.lapse_now().is_some()
+    }
+
+    pub fn finish_writing_offered(
+        &mut self,
+        answer: Answer,
+        card: usize,
+        state: Conversation,
+        until: Instant,
+    ) -> bool {
+        let was_running = matches!(self.status, Status::Running);
+        if was_running {
+            self.status = Status::Offered {
+                state,
+                answer,
+                by: By::Card(card),
+                until,
+            };
+        }
+        was_running
     }
 
     pub fn queued(&self) -> Option<&Conversation> {
@@ -252,10 +416,24 @@ impl Entry {
         });
     }
 
-    pub fn accept(&mut self, answer: Answer, read: bool) {
+    pub fn accept(&mut self, answer: Answer, next: Next) {
         self.change(|status| match status {
-            Status::Out { state, key, .. } if read => (Status::Sent { state, answer, key }, ()),
-            Status::Out { .. } => (Status::Ready(answer), ()),
+            Status::Out { state, key, .. } => match next {
+                Next::Read => (Status::Sent { state, answer, key }, ()),
+                Next::Ready => (Status::Ready(answer), ()),
+                Next::Offer(until) => {
+                    let by = By::Machine(key);
+                    (
+                        Status::Offered {
+                            state,
+                            answer,
+                            by,
+                            until,
+                        },
+                        (),
+                    )
+                }
+            },
             _ => unreachable!("an answer is taken only from the key that holds its request"),
         });
     }
@@ -297,6 +475,9 @@ impl Entry {
             Status::Out { state, .. } => ("out", asked(state)),
             Status::Sent { answer, .. } => ("reading", answer.positions()),
             Status::Reading => ("reading", 0),
+            Status::Offered { answer, .. } | Status::Lent { answer, .. } => {
+                ("checking", answer.positions())
+            }
             Status::Written { answer, .. } => ("checking", answer.positions()),
             Status::Checking => ("checking", 0),
             Status::Ready(answer) => ("ready", answer.positions()),
@@ -308,5 +489,16 @@ impl Entry {
             status,
             positions,
         }
+    }
+}
+
+fn fall_back(state: Conversation, answer: Answer, by: By) -> Status {
+    match by {
+        By::Machine(key) => Status::Sent { state, answer, key },
+        By::Card(card) => Status::Written {
+            state,
+            answer,
+            card,
+        },
     }
 }

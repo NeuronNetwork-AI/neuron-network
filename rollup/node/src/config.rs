@@ -111,6 +111,11 @@ pub struct LaneConfig {
     /// The same, while every card is busy.
     #[serde(default = "default_second_look_busy")]
     pub second_look_busy: Share,
+    /// How long a level 1 answer waits for another operator's machine to read it again before
+    /// this node's own cards do (milliseconds). On a node with one card the same wait comes
+    /// before its one card reads its own answer again, since no other card of its own can.
+    #[serde(default = "default_check_wait_ms")]
+    pub check_wait_ms: u64,
     /// For how many blocks an answer can still be proven (getAnswerProof), and so checked with
     /// `neuron-node check-answer`. The block headers it takes are held for as long, however soon
     /// `tx_history_slots` drops the transactions. Proofs don't outlast a restart, but for the
@@ -134,6 +139,7 @@ impl Default for LaneConfig {
             check_answers: default_check_answers(),
             second_look_idle: default_second_look_idle(),
             second_look_busy: default_second_look_busy(),
+            check_wait_ms: default_check_wait_ms(),
             proof_slots: default_lane_proof_slots(),
             outside: None,
         }
@@ -155,6 +161,10 @@ fn default_check_answers() -> Share {
 
 fn default_second_look_idle() -> Share {
     Share::All
+}
+
+fn default_check_wait_ms() -> u64 {
+    10_000
 }
 
 fn default_second_look_busy() -> Share {

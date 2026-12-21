@@ -4,7 +4,7 @@ use {
         share, turn, Queue, Verdict, Writer, MAX_BATCH,
     },
     crate::lane::core::request::{Request, RequestKey},
-    neuron_sequencer::lane::Answer,
+    neuron_sequencer::lane::{Answer, Conversation},
     solana_pubkey::Pubkey,
     std::time::{Duration, Instant},
 };
@@ -25,6 +25,22 @@ impl Queue {
     pub fn finish_writing_on(&mut self, request: RequestKey, answer: Answer, on: Wrote) -> bool {
         let entry = self.waiting.get_mut(&turn(request));
         let finished = entry.is_some_and(|entry| entry.finish_writing_on(answer, on));
+        if finished {
+            self.writers.record(request.0, Writer::Cards);
+        }
+        finished
+    }
+
+    pub fn finish_writing_offered(
+        &mut self,
+        request: RequestKey,
+        answer: Answer,
+        on: (usize, Conversation, Instant),
+    ) -> bool {
+        let entry = self.waiting.get_mut(&turn(request));
+        let (card, state, until) = on;
+        let finished =
+            entry.is_some_and(|entry| entry.finish_writing_offered(answer, card, state, until));
         if finished {
             self.writers.record(request.0, Writer::Cards);
         }
@@ -116,6 +132,7 @@ impl Queue {
             let out = entry.deadline().map(|(_, until)| until);
             out.into_iter()
                 .chain(entry.held_until().filter(|&until| until > now))
+                .chain(entry.check_deadline())
         });
         deadlines.min()
     }

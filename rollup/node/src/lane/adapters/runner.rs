@@ -32,6 +32,7 @@ pub struct Runner {
     pub(super) carried_on: AtomicU64,
     pub(super) started_new: AtomicU64,
     look_shares: (Share, Share),
+    check_wait: std::time::Duration,
     #[cfg(feature = "test-hooks")]
     faulty: Mutex<Option<(usize, u32)>>,
 }
@@ -45,6 +46,7 @@ impl Runner {
             carried_on: AtomicU64::default(),
             started_new: AtomicU64::default(),
             look_shares: (config.second_look_idle, config.second_look_busy),
+            check_wait: std::time::Duration::from_millis(config.check_wait_ms),
             #[cfg(feature = "test-hooks")]
             faulty: Mutex::new(None),
         })
@@ -52,6 +54,10 @@ impl Runner {
 
     pub fn copies(&self) -> usize {
         self.copies.count()
+    }
+
+    pub fn check_wait(&self) -> std::time::Duration {
+        self.check_wait
     }
 
     pub fn look_shares(&self) -> (Share, Share) {

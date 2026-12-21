@@ -286,6 +286,7 @@ proof_slots = 216000 # how many blocks back an answer can still be proven ("Chec
 trust_answers = false
 second_look_idle = "all"  # answers this node's cards write that are read again on another card: all, none or a share such as "1/10", while a card is idle
 second_look_busy = "1/10" # the same, while every card is busy
+check_wait_ms = 10000    # a level 1 answer waits this long for another operator's machine to read it again, then this node's own card does (see "Levels")
 check_answers = "auto"  # auto, all, a share such as "1/20", or none (trust_answers = true is none)
 ```
 
@@ -354,10 +355,14 @@ An app picks a level once, and every conversation it opens carries it. The level
 
 | Level | Before a block holds the answer |
 |---|---|
-| 0 | It is used as the card that wrote it sent it, except for a secret share the node reads again on one of its own cards (the same draw as the second look: `second_look_idle` while a card is idle, `second_look_busy` while all are busy). Nothing a writing machine can see says which answers are in the share. |
-| 1 | A card other than the writer reads it again, every time. A machine's answer is read on the node's own cards, as before. An answer one of the node's own cards wrote is read on another of its cards, also while all are busy. A node with one card has no other card, and says so. |
+| 0 | It is used as the card that wrote it sent it, except for a secret share the node reads again on one of its own cards (the same draw as the second look: `second_look_idle` while a card is idle, `second_look_busy` while all are busy). Nothing a writing machine can see says which answers are in the share. A level 0 answer is never handed to another machine, and a machine's level 0 answer that isn't read again isn't counted right for its key. |
+| 1 | A card other than the writer reads it again, every time, before it is ready. **Another operator's machine reads it when there is one** (one that is listed, not out, and asked for work with `checks` in the last 5 minutes) and isn't the machine that wrote it; the writer is never offered its own answer. When there is none, this node's own card reads it: a machine's answer on any of the node's cards, the node's own card's answer on another of its cards. |
 
-A conversation that names no level reads as level 1, and a machine's answer to it is read every time, as before. An answer the node's own cards wrote to it keeps following the second look shares, so landing this changes nothing on a running chain: only a conversation that names level 1 gets every one of those read again.
+How a level 1 check goes. The answer waits `[lane] check_wait_ms` (10 s by default) for a machine to take it with `/sync/work/take` (`checks`: how many it can read now), and the machine then has the time a request of that size gets (`job_ms`, `word_ms`). The machine reads it again as `neuron-node write` reads any answer and sends what it found to `/sync/work/checked`. Right: the answer is ready, and the writing machine is counted right. Wrong, no answer in time, or the machine is taken off the list: this node's own card reads the answer again and decides, so a machine can't make another machine's answer look wrong, and nothing is counted against anyone until the node's own reading says so. A wrong answer found by any reading isn't recorded, the request is written again elsewhere, and its writer loses a chance, as before. A new `neuron-node write` sends `checks` in its calls, which a node from before this refuses.
+
+**A node with one card.** No other card of its own can read the node's own card's answer. A level 1 answer written there waits up to `check_wait_ms` for a machine to read it, and then is read again on the one card (which can't catch a fault that is the card's own, but does catch a mistake that isn't repeated). It isn't used unread. The log says so when the node starts, and `getLaneQueue` gives `levelOne`: `hasSecondCard`, `note` (the words above, when there is no second card), `waitMs`, `checkedByMachines`, `checkedByNode` and `readByNodeAfterWaiting` (answers no machine read in time).
+
+A conversation that names no level reads as level 1. Before the levels slot (or on a chain without levels) a machine's answer to it is read every time by the node, and an answer the node's own cards wrote keeps following the second look shares, so landing this changes nothing on a running chain. From the slot on, a request asked at or after it with no level is level 1 in every respect above (`[lane] second_look_*` apply to level 0 only).
 
 A wrong answer found at either level isn't recorded: the request is written again elsewhere and the machine or card that wrote it loses a chance, as before.
 
@@ -370,8 +375,6 @@ answer_levels_from = 5400000 # a slot after the chain's tip (unset: the next blo
 ```
 
 The block at that slot makes the program account `levels` (seeds `["levels"]`, `NLLV`, version, slot). An Open that names a level is the same Open with one more byte and that account as its fifth account (`instruction::open_at_level`); until the account exists such an Open fails with `BadLevel`, and every Open without a level is what it was. A block before the slot hashes exactly as it did, and a conversation opened without a level has the same bytes as before. The node writes the slot to `genesis.json` before any block is under it, which can't be undone, and a neuron-node from before this refuses the data dir. A following node has to take the change on before the slot (`--accept-upgrades`).
-
-Not built yet: handing the check of a level 1 answer to another operator's machine. A node's own cards do every check.
 
 ### Adding a model
 

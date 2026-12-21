@@ -515,6 +515,7 @@ impl Node {
                 }
                 let operators = outside.clone().map(|o| o as Arc<dyn Operators>);
                 let lane = Lane::new(runner.clone(), record.rules()?, operators);
+                lane.set_answer_levels_from(chain.genesis.upgrades.answer_levels);
                 lane.scan(&chain.rollup);
                 lane.spawn();
                 Some(lane)

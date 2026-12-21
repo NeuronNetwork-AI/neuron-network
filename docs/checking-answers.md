@@ -144,10 +144,10 @@ This needs a node that runs several cards, which it can ("Several cards" in [rol
 Built on 2026-12-21, for the test network only. An app's builder picks a level once, the app puts it on every conversation it opens, and the conversation keeps it on the chain.
 
 - **Level 0:** the answer is used as the card that wrote it sent it, except for a secret random share that the node reads again first (the draw of the second look, so no machine can tell which).
-- **Level 1:** a card other than the writer reads it again, every time, before a block holds it.
-- **No level:** level 1, which is what a lending machine's answers got before. An answer the node's own cards wrote to such a conversation still follows the second look's shares, so nothing changes until an app names a level.
+- **Level 1:** a card other than the writer reads it again, every time, before a block holds it: another operator's machine when there is one, and this node's own card when there isn't. The writer is never given its own answer to read. On a node with one card an answer waits a bounded time for a machine, then is read again on that one card, and the log and `getLaneQueue` say so.
+- **No level:** level 1 from the levels slot on. Before it, and on a chain without levels, a lending machine's answers got that anyway and the node's own cards' answers keep the second look's shares.
 
-A wrong answer found at either level isn't recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([rollup/README.md](../rollup/README.md#levels-how-many-times-an-apps-answers-are-checked)). Handing a level 1 check to another operator's machine isn't built: the node's own cards do it.
+A wrong answer found at either level isn't recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([rollup/README.md](../rollup/README.md#levels-how-many-times-an-apps-answers-are-checked)).
 
 ## Later: checking one layer
 

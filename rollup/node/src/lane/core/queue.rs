@@ -8,9 +8,9 @@ mod writers;
 
 pub use {
     cards::{SentAnswer, Unchecked},
-    entry::{Look, QueueEntry, Verdict, Wrote},
+    entry::{By, CheckJob, Checked, Lapsed, Look, Next, QueueEntry, Verdict, Wrote},
     numbers::are_numbers_due,
-    operators::{Call, Heard, Job, NotTaken, Sharing},
+    operators::{Call, Check, Heard, Job, NotTaken, Sharing},
 };
 
 use {

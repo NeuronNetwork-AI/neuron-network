@@ -5,6 +5,7 @@ pub mod event;
 pub mod fingerprint;
 #[cfg(test)]
 pub mod fixtures;
+pub mod level;
 pub mod pending;
 pub mod picking;
 pub mod queue;

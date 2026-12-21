@@ -6,7 +6,7 @@ use {
             fingerprint::TraceStep,
             queue::{are_numbers_due, Queue, QueueEntry},
             request::RequestKey,
-            second_look::{note, LookNumbers, SecondLook},
+            second_look::{note, note_level_one, LookNumbers, SecondLook},
             traces::Traces,
         },
         lock::lock,
@@ -41,6 +41,14 @@ pub(super) struct State {
     pub is_closed: bool,
     pub is_stopped: bool,
     pub look: SecondLook,
+    pub checks: CheckNumbers,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CheckNumbers {
+    pub by_machines: u64,
+    pub by_node: u64,
+    pub lapsed: u64,
 }
 
 impl State {
@@ -56,6 +64,7 @@ impl State {
             is_closed: false,
             is_stopped: false,
             look,
+            checks: CheckNumbers::default(),
         }
     }
 }
@@ -65,6 +74,9 @@ pub struct LookStatus {
     pub has_second_card: bool,
     pub note: Option<&'static str>,
     pub numbers: LookNumbers,
+    pub level_one_note: Option<String>,
+    pub check_wait: std::time::Duration,
+    pub checks: CheckNumbers,
 }
 
 pub struct Lane {
@@ -76,6 +88,7 @@ pub struct Lane {
     pub(super) ended: Condvar,
     pub(super) asked: Notify,
     events: broadcast::Sender<Arc<LaneEvent>>,
+    levels_from: std::sync::atomic::AtomicU64,
 }
 
 pub struct Landed<'b> {
@@ -104,6 +117,7 @@ impl Lane {
             ended: Condvar::new(),
             asked: Notify::new(),
             events: broadcast::channel(EVENTS_KEPT).0,
+            levels_from: std::sync::atomic::AtomicU64::new(u64::MAX),
         })
     }
 
@@ -113,12 +127,30 @@ impl Lane {
 
     pub fn look_status(&self) -> LookStatus {
         let has_second_card = self.runner.copies() >= 2;
-        let numbers = self.state().look.numbers();
+        let (numbers, checks) = {
+            let state = self.state();
+            (state.look.numbers(), state.checks)
+        };
+        let check_wait = self.runner.check_wait();
         LookStatus {
             has_second_card,
             note: note(has_second_card, &numbers),
             numbers,
+            level_one_note: note_level_one(has_second_card, check_wait),
+            check_wait,
+            checks,
         }
+    }
+
+    pub fn set_answer_levels_from(&self, from: Option<Slot>) {
+        let from = from.unwrap_or(u64::MAX);
+        self.levels_from
+            .store(from, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub(super) fn levels_from(&self) -> Option<Slot> {
+        let from = self.levels_from.load(std::sync::atomic::Ordering::SeqCst);
+        (from != u64::MAX).then_some(from)
     }
 
     pub fn rules(&self) -> Rules {

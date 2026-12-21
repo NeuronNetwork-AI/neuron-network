@@ -6,6 +6,7 @@ use {
     crate::lane::core::{
         answer::Reading,
         error::RunError,
+        level::effective_level,
         queue::{Look, SentAnswer, Unchecked, Verdict, Wrote},
         request::{Request, RequestKey},
         second_look::can_check,
@@ -37,7 +38,10 @@ impl Drop for Working {
 impl Lane {
     pub fn spawn(self: &Arc<Self>) -> Vec<JoinHandle<()>> {
         if self.runner.copies() < 2 {
-            info!("lane: this node has one card, so an answer it writes has no second card to be read on");
+            info!(
+                "lane: this node has one card, so an answer it writes has no second card to be read on. A level 1 answer waits up to {:?} for another operator's machine to read it again, then is read again on this one card",
+                self.runner.check_wait()
+            );
         }
         let cards = 0..self.runner.copies();
         let threads = cards.map(|card| {
@@ -163,19 +167,34 @@ impl Lane {
             written.iter().sum::<u32>(),
             started.elapsed()
         );
+        let levels_from = self.levels_from();
+        let has_checker = self
+            .operators
+            .as_deref()
+            .is_some_and(|operators| operators.has_checker(None));
+        let offer_until = Instant::now() + self.runner.check_wait();
         let mut state = self.state();
         let mut to_check = false;
         for (request, result) in batch.iter().zip(results) {
             let key = request.key();
+            let level = effective_level(&request.state, levels_from);
             match result {
                 Ok(written) => {
                     let finished = match written.card {
+                        Some(card)
+                            if level == Some(1)
+                                && !self.runner.is_taken_out(card)
+                                && (has_checker || self.runner.copies() < 2) =>
+                        {
+                            let on = (card, request.state.clone(), offer_until);
+                            state.queue.finish_writing_offered(key, written.answer, on)
+                        }
                         Some(card)
                             if can_check(self.runner.copies(), self.runner.is_taken_out(card)) =>
                         {
                             let is_idle = state.idle_cards > 0;
                             let out = self.runner.is_taken_out(card);
-                            let check = state.look.picks_for(request.state.level, is_idle, out);
+                            let check = state.look.picks_for(level, is_idle, out);
                             to_check |= check;
                             let state_before = request.state.clone();
                             let wrote = Wrote {
@@ -218,6 +237,7 @@ impl Lane {
             started.elapsed()
         );
         let mut state = self.state();
+        state.checks.by_node += unchecked.len() as u64;
         for (unchecked, reading) in unchecked.into_iter().zip(readings) {
             self.settle_look(&mut state, unchecked, reading);
         }
@@ -279,6 +299,7 @@ impl Lane {
             started.elapsed()
         );
         let mut state = self.state();
+        state.checks.by_node += sent.len() as u64;
         for (sent, reading) in sent.into_iter().zip(readings) {
             self.settle(&mut state, sent, reading);
         }

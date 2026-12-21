@@ -589,3 +589,106 @@ fn a_level_0_answer_from_a_machine_is_ready_unless_the_share_picks_it() {
     assert_eq!(answered_at_level(Some(0), false), (vec![("ready", 5)], 1));
     assert_eq!(answered_at_level(Some(0), true), (vec![("reading", 5)], 1));
 }
+
+const WAIT: Duration = Duration::from_secs(30);
+
+fn offered(queue: &mut Queue, slot: u64, now: Instant) -> RequestKey {
+    let request = ask(queue, slot);
+    hand_out(queue, &operator(1), now);
+    let offer = Next::Offer(now + WAIT);
+    let mut next = Some(offer);
+    queue
+        .take_answer_by(&operator(1), answer(request, 3), &mut |_| {
+            next.take().unwrap()
+        })
+        .unwrap();
+    request
+}
+
+fn checks_for(queue: &mut Queue, key: &Pubkey, now: Instant) -> Vec<(RequestKey, usize)> {
+    let checks = queue.hand_checks(key, 99, now, &|_| JOB);
+    let asked = checks
+        .iter()
+        .map(|c| ((c.conversation, c.request_slot), c.job.answer.tokens.len()));
+    asked.collect()
+}
+
+#[test]
+fn an_offered_answer_is_handed_to_a_machine_that_did_not_write_it_and_never_to_its_writer() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    let request = offered(&mut queue, 1, now);
+    assert_eq!(statuses(&queue), [("checking", 5)]);
+    assert!(!queue.has_offered_to(&operator(1)));
+    assert!(checks_for(&mut queue, &operator(1), now).is_empty());
+    assert!(queue.has_offered_to(&operator(2)));
+    assert_eq!(checks_for(&mut queue, &operator(2), now), [(request, 3)]);
+    assert!(
+        checks_for(&mut queue, &operator(3), now).is_empty(),
+        "handed out once"
+    );
+}
+
+#[test]
+fn a_machine_that_finds_the_answer_right_makes_it_ready_and_only_the_machine_it_was_lent_to_can() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    let request = offered(&mut queue, 1, now);
+    checks_for(&mut queue, &operator(2), now);
+    assert!(queue.take_check(&operator(3), request, true).is_none());
+    assert!(queue.take_check(&operator(1), request, true).is_none());
+    assert!(matches!(
+        queue.take_check(&operator(2), request, true),
+        Some(Checked::Right(By::Machine(writer))) if writer == operator(1)
+    ));
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+    assert!(queue.take_check(&operator(2), request, true).is_none());
+}
+
+#[test]
+fn a_machine_that_says_wrong_sends_the_answer_to_the_nodes_own_cards_to_decide() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    let request = offered(&mut queue, 1, now);
+    checks_for(&mut queue, &operator(2), now);
+    assert!(matches!(
+        queue.take_check(&operator(2), request, false),
+        Some(Checked::Doubted)
+    ));
+    assert_eq!(statuses(&queue), [("reading", 5)]);
+    let sent = queue.take_sent().remove(0);
+    assert_eq!(sent.key, operator(1));
+}
+
+#[test]
+fn an_offer_nobody_takes_and_a_check_that_runs_late_both_go_to_the_nodes_own_cards() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    offered(&mut queue, 1, now);
+    assert!(queue
+        .lapse_checks(now + WAIT - Duration::from_secs(1))
+        .is_empty());
+    let lapsed = queue.lapse_checks(now + WAIT);
+    assert_eq!(lapsed.len(), 1);
+    assert_eq!(lapsed[0].1.checker, None);
+    assert_eq!(statuses(&queue), [("reading", 5)]);
+
+    let mut queue = Queue::default();
+    let request = offered(&mut queue, 1, now);
+    queue.hand_checks(&operator(2), 9, now, &|_| JOB);
+    assert_eq!(queue.next_deadline(now), Some(now + JOB));
+    let lapsed = queue.lapse_checks(now + JOB);
+    assert_eq!(lapsed[0].1.checker, Some(operator(2)));
+    assert!(queue.take_check(&operator(2), request, true).is_none());
+    assert_eq!(statuses(&queue), [("reading", 5)]);
+}
+
+#[test]
+fn a_machine_taken_out_gives_back_the_answers_it_was_to_read() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    offered(&mut queue, 1, now);
+    queue.hand_checks(&operator(2), 9, now, &|_| JOB);
+    queue.take_back(&operator(2));
+    assert_eq!(statuses(&queue), [("reading", 5)]);
+}

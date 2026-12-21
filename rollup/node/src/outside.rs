@@ -94,6 +94,7 @@ pub use crate::upload::SIGNATURE_HEADER;
 pub const TAKE: &str = "Neuron Network: an operator's machine asks for work";
 pub const WORDS: &str = "Neuron Network: words an operator's machine is writing";
 pub const ANSWERS: &str = "Neuron Network: answers an operator's machine wrote";
+pub const CHECKED: &str = "Neuron Network: answers an operator's machine read again";
 pub const INVITE: &str = "Neuron Network: a change to the machines invited to write";
 pub const JOIN: &str = "Neuron Network: a machine asks to be invited to write";
 pub const REQUESTS: &str = "Neuron Network: the invite key asks who has asked to join";
@@ -185,6 +186,14 @@ pub struct Take {
     pub holding: Vec<Named>,
     /// How long to hold the call open when there is nothing, `MAX_WAIT_MS` at most.
     pub wait_ms: u64,
+    /// How many answers another machine wrote it can read again now (level 1, docs/checking-answers.md).
+    /// A machine that doesn't send it is never asked to.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub checks: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What `/sync/work/take` answers.
@@ -192,6 +201,9 @@ pub struct Take {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Given {
     pub jobs: Vec<JobRecord>,
+    /// Answers another machine wrote, for this one to read again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckRecord>,
     pub standing: Standing,
     /// Wrong answers before a key gets no more work.
     pub chances: u64,
@@ -229,6 +241,37 @@ impl JobRecord {
         (state.waiting && state.request_slot == self.request_slot)
             .then_some((address(&self.conversation)?, state))
     }
+}
+
+/// An answer for a machine to read again: the conversation as it waits, and the answer to it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckRecord {
+    pub job: JobRecord,
+    pub answer: AnswerRecord,
+}
+
+/// `/sync/work/checked`: what a machine found when it read answers again.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Checked {
+    pub checks: Vec<CheckedRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckedRecord {
+    pub conversation: String,
+    pub request_slot: Slot,
+    /// Whether the answer is the model's, to the byte.
+    pub right: bool,
+}
+
+/// What `/sync/work/checked` answers: for each, "taken" or "not yours".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Seen {
+    pub checks: Vec<String>,
 }
 
 /// `/sync/work/words`: words written so far, for the requests they belong to.
@@ -487,6 +530,8 @@ pub struct Outside {
     book: Mutex<Book>,
     /// What each key last said it holds, and when it said it. Kept in memory only.
     asked: Mutex<BTreeMap<Pubkey, (i64, Vec<Pubkey>)>>,
+    /// When each key last said it can read other machines' answers again. Kept in memory only.
+    checking: Mutex<BTreeMap<Pubkey, i64>>,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
 }
@@ -558,6 +603,7 @@ impl Outside {
                 unsaved: false,
             }),
             asked: Mutex::new(BTreeMap::new()),
+            checking: Mutex::new(BTreeMap::new()),
             saving: Mutex::new(()),
         })
     }
@@ -755,6 +801,17 @@ impl Operators for Outside {
     }
 
     /// Puts what the keys have done on disk, if it has changed.
+    fn has_checker(&self, besides: Option<&Pubkey>) -> bool {
+        let now = now_unix();
+        let checking = lock(&self.checking).clone();
+        checking.iter().any(|(key, at)| {
+            Some(key) != besides
+                && now - at <= HOSTS_WITHIN_SECS
+                && self.lists(key)
+                && !self.is_out(key)
+        })
+    }
+
     fn save(&self) {
         let _one = lock(&self.saving);
         let text = {
@@ -788,6 +845,11 @@ impl Outside {
         lock(&self.asked).insert(*key, (at, models));
     }
 
+    /// `key`'s machine said at `at` (unix seconds) that it can read answers again.
+    pub fn note_checking(&self, key: &Pubkey, at: i64) {
+        lock(&self.checking).insert(*key, at);
+    }
+
     /// For each model, how many machines asked for work for it within `HOSTS_WITHIN_SECS` of `now`.
     pub fn hosts(&self, now: i64) -> BTreeMap<Pubkey, usize> {
         let mut hosts = BTreeMap::new();
@@ -809,6 +871,7 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/take", post(take))
         .route("/sync/work/words", post(words))
         .route("/sync/work/answers", post(answers))
+        .route("/sync/work/checked", post(checked))
         .route("/sync/work/invite", post(invite))
         .route("/sync/work/join", post(join))
         .route("/sync/work/requests", post(requests))
@@ -946,6 +1009,9 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         return not_a_request();
     };
     outside.note_take(&key, &models, now_unix());
+    if call.checks > 0 {
+        outside.note_checking(&key, now_unix());
+    }
     let until = tokio::time::Instant::now() + Duration::from_millis(call.wait_ms.min(MAX_WAIT_MS));
     let _waiting = lane.caller();
     // What it holds is as it said when it called: only then is a request it doesn't name one
@@ -979,6 +1045,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
             holding: holding.as_deref(),
         };
         let jobs = lane.hand_out(&key, &room);
+        let checks = lane.hand_checks(&key, call.checks);
         if !outside.lists(&key) {
             lane.take_back(&key);
             return refuse(
@@ -988,10 +1055,24 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
             );
         }
         holding = None;
-        let wait = jobs.is_empty() && call.room > 0 && !lane.is_closed();
+        let wait = jobs.is_empty()
+            && checks.is_empty()
+            && (call.room > 0 || call.checks > 0)
+            && !lane.is_closed();
         if !wait || tokio::time::Instant::now() >= until {
             return Json(Given {
                 jobs: jobs.iter().map(JobRecord::new).collect(),
+                checks: checks
+                    .iter()
+                    .map(|check| CheckRecord {
+                        job: JobRecord::new(&Job {
+                            conversation: check.conversation,
+                            state: check.job.state.clone(),
+                            within: check.job.within,
+                        }),
+                        answer: AnswerRecord::new(&check.job.answer),
+                    })
+                    .collect(),
                 standing: outside.standing(&key),
                 chances: outside.chances(),
                 share_pct: outside.share_pct(&key),
@@ -1155,6 +1236,33 @@ async fn requests(State(node): State<Arc<Node>>, request: Request) -> Response {
                 at,
             })
             .collect(),
+    })
+    .into_response()
+}
+
+async fn checked(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, _, key, call, _) =
+        match signed::<Checked>(&node, request, CHECKED, MAX_WORK_BYTES, Who::Writer).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let named: Option<Vec<Pubkey>> = call
+        .checks
+        .iter()
+        .map(|c| address(&c.conversation))
+        .collect();
+    let Some(named) = named else {
+        return not_a_request();
+    };
+    let said: Vec<(RequestKey, bool)> = call
+        .checks
+        .iter()
+        .zip(named)
+        .map(|(c, conversation)| ((conversation, c.request_slot), c.right))
+        .collect();
+    let checks = lane.take_checks(&key, &said);
+    Json(Seen {
+        checks: checks.into_iter().map(String::from).collect(),
     })
     .into_response()
 }

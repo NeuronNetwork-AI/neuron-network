@@ -17,13 +17,13 @@ pub use {
         fingerprint::{fingerprint_start, fingerprint_step, TraceStep},
         pending::{runs, Held, Pending, Run, LONGEST_WAIT_SECONDS, MAX_HELD_BYTES, QUIET_SECONDS},
         picking::{coarse_run, Fraction, Picker, Share, KEEPING_UP_SLOTS},
-        queue::{Call, Heard, Job, QueueEntry, MAX_BATCH, MAX_HELD},
+        queue::{Call, Check, CheckJob, Heard, Job, QueueEntry, MAX_BATCH, MAX_HELD},
         request::{Request, RequestKey},
     },
     ports::Operators,
     shell::{
         check::{check_answers, claimed, Answers},
-        lane::{Landed, Lane, LookStatus},
+        lane::{CheckNumbers, Landed, Lane, LookStatus},
         operators::{Caller, Taken},
     },
 };

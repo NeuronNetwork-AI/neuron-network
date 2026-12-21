@@ -25,8 +25,9 @@ use {
         lane::{ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
         models::ModelFile,
         outside::{
-            Answers, Given, Join, Joined, Named, Received, Signed, Standing, Take, Words,
-            WordsRecord, ANSWERS, JOIN, KEY_HEADER, MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
+            Answers, CheckRecord, Checked, CheckedRecord, Given, Join, Joined, Named, Received,
+            Seen, Signed, Standing, Take, Words, WordsRecord, ANSWERS, CHECKED, JOIN, KEY_HEADER,
+            MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
         },
         store::AnswerRecord,
         util::parse_hex32,
@@ -330,6 +331,14 @@ impl Client {
             .map(|_| ())
     }
 
+    /// Sends what it found reading answers again (`/sync/work/checked`).
+    pub async fn checked(&self, checks: Vec<CheckedRecord>) -> Result<Seen, CallError> {
+        let said = self
+            .call("/sync/work/checked", CHECKED, Checked { checks })
+            .await?;
+        self.answered("/sync/work/checked", said)
+    }
+
     /// Sends finished answers (`/sync/work/answers`).
     pub async fn answers(&self, answers: &[Answer]) -> Result<Received, CallError> {
         let answers = answers.iter().map(AnswerRecord::new).collect();
@@ -349,6 +358,8 @@ enum Note {
         answers: Vec<Answer>,
         dropped: Vec<RequestKey>,
     },
+    /// Answers of other machines read again: what was found.
+    Checked(Vec<CheckedRecord>),
 }
 
 /// An operator's machine, ready to write for a node.
@@ -546,6 +557,7 @@ impl Writer {
                 room,
                 holding: lock(&holding).iter().map(Named::of).collect(),
                 wait_ms: MAX_WAIT_MS,
+                checks: room,
             };
             let given = tokio::select! {
                 biased;
@@ -578,6 +590,13 @@ impl Writer {
                                 "the node gave a request this machine can't take ({} at slot {}): left alone",
                                 job.conversation, job.request_slot
                             ),
+                        }
+                    }
+                    let checks = readable(&given.checks, &self.models);
+                    if !checks.is_empty() && (requests.is_empty() || free.len() > 1) {
+                        if let Some(card) = free.pop() {
+                            let (runner, notes) = (self.runner.clone(), notes.clone());
+                            batches.spawn_blocking(move || read(&runner, checks, &notes, card));
                         }
                     }
                     if !requests.is_empty() {
@@ -654,6 +673,7 @@ impl Writer {
                     room: 0,
                     holding: lock(&holding).iter().map(Named::of).collect(),
                     wait_ms: 0,
+                    checks: 0,
                 };
                 if let Err(e) = self.client.take(leaving).await {
                     warn!("couldn't tell the node this machine is leaving: {e:#}");
@@ -742,6 +762,7 @@ async fn send(
                         holding.remove(request);
                     }
                 }
+                Some(Note::Checked(found)) => send_checked(&client, found).await,
                 None => return send_words(&client, &mut words).await,
             },
             _ = tick.tick(), if !words.is_empty() => send_words(&client, &mut words).await,
@@ -817,5 +838,73 @@ async fn send_answers(client: &Client, answers: &[Answer]) {
                 return warn!("{} answers couldn't be sent: {e:#}", answers.len());
             }
         }
+    }
+}
+
+/// The answers the node gave to read again that this machine can read.
+fn readable(given: &[CheckRecord], models: &[Pubkey]) -> Vec<(Request, Answer)> {
+    let mut out = Vec::new();
+    for check in given {
+        let request = check.job.decode().map(|(conversation, state)| Request {
+            conversation,
+            state,
+        });
+        let answer = check.answer.decode().ok();
+        match (request, answer) {
+            (Some(request), Some(answer))
+                if models.contains(&request.state.model)
+                    && request.key() == (answer.conversation, answer.request_slot) =>
+            {
+                out.push((request, answer));
+            }
+            _ => warn!(
+                "the node gave an answer this machine can't read again ({} at slot {}): left alone",
+                check.job.conversation, check.job.request_slot
+            ),
+        }
+    }
+    out
+}
+
+/// Reads other machines' answers again on one card, and tells `notes` what was found.
+fn read(
+    runner: &Runner,
+    checks: Vec<(Request, Answer)>,
+    notes: &mpsc::UnboundedSender<Note>,
+    _card: OwnedSemaphorePermit,
+) {
+    let pairs: Vec<(&Request, &Answer)> = checks.iter().map(|(r, a)| (r, a)).collect();
+    let readings = runner.read_again(&pairs);
+    let mut found = Vec::new();
+    for ((request, _), reading) in checks.iter().zip(readings) {
+        match reading {
+            Ok(reading) => found.push(CheckedRecord {
+                conversation: request.conversation.to_string(),
+                request_slot: request.state.request_slot,
+                right: reading.differs.is_none(),
+            }),
+            Err(e) => warn!(
+                "can't read the {} request at slot {} again: {e}",
+                request.conversation, request.state.request_slot
+            ),
+        }
+    }
+    let _ = notes.send(Note::Checked(found));
+}
+
+async fn send_checked(client: &Client, found: Vec<CheckedRecord>) {
+    if found.is_empty() {
+        return;
+    }
+    let count = found.len();
+    match client.checked(found).await {
+        Ok(seen) => {
+            let taken = seen.checks.iter().filter(|t| *t == "taken").count();
+            info!("read {count} answers of other machines again, {taken} taken");
+        }
+        Err(CallError::Refused { message, .. }) => {
+            warn!("the node didn't take {count} answers read again: {message}")
+        }
+        Err(CallError::Other(e)) => warn!("sending {count} answers read again: {e:#}"),
     }
 }

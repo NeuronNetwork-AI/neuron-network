@@ -1,5 +1,5 @@
 use {
-    super::{share, turn, Queue, Turn, Writer, MAX_HELD},
+    super::{share, turn, CheckJob, Checked, Lapsed, Next, Queue, Turn, Writer, MAX_HELD},
     crate::lane::core::{
         answer::{misshapen, room},
         error::Misshapen,
@@ -7,6 +7,7 @@ use {
         request::{request_of, RequestKey},
     },
     neuron_sequencer::lane::{Answer, Conversation},
+    solana_clock::Slot,
     solana_pubkey::Pubkey,
     std::time::{Duration, Instant},
 };
@@ -38,6 +39,12 @@ pub struct Sharing<'t> {
     pub follow: Duration,
     pub pct: u64,
     pub time_for: &'t dyn Fn(&Conversation) -> Duration,
+}
+
+pub struct Check {
+    pub conversation: Pubkey,
+    pub request_slot: Slot,
+    pub job: CheckJob,
 }
 
 #[derive(Default)]
@@ -88,7 +95,54 @@ impl Queue {
             if entry.held_by(key).is_some() {
                 entry.take_from(*key);
             }
+            entry.recall_check(key);
         }
+    }
+
+    pub fn hand_checks(
+        &mut self,
+        key: &Pubkey,
+        room: usize,
+        now: Instant,
+        within: &dyn Fn(&Conversation) -> Duration,
+    ) -> Vec<Check> {
+        let waiting = self.waiting.iter_mut();
+        let checks = waiting.filter_map(|(&(request_slot, conversation), entry)| {
+            if !entry.offered_to(key) {
+                return None;
+            }
+            let state = entry.offered_state()?;
+            let job = entry.lend(*key, now, within(&state))?;
+            Some(Check {
+                conversation,
+                request_slot,
+                job,
+            })
+        });
+        checks.take(room).collect()
+    }
+
+    pub fn has_offered_to(&self, key: &Pubkey) -> bool {
+        self.waiting.values().any(|entry| entry.offered_to(key))
+    }
+
+    pub fn take_check(
+        &mut self,
+        key: &Pubkey,
+        request: RequestKey,
+        is_right: bool,
+    ) -> Option<Checked> {
+        let entry = self.waiting.get_mut(&turn(request))?;
+        entry.checked(key, is_right)
+    }
+
+    pub fn lapse_checks(&mut self, now: Instant) -> Vec<(RequestKey, Lapsed)> {
+        let waiting = self.waiting.iter_mut();
+        let lapsed = waiting.filter_map(|(&(request_slot, conversation), entry)| {
+            let lapsed = entry.lapse(now)?;
+            Some(((conversation, request_slot), lapsed))
+        });
+        lapsed.collect()
     }
 
     pub fn hand_out(&mut self, key: &Pubkey, call: &Call, sharing: &Sharing) -> HandedOut {
@@ -172,15 +226,31 @@ impl Queue {
         Some(told.collect())
     }
 
+    #[cfg(test)]
     pub fn take_answer(&mut self, key: &Pubkey, answer: Answer) -> Result<(), NotTaken> {
         self.take_answer_at_level(key, answer, &mut || true)
     }
 
+    #[cfg(test)]
     pub fn take_answer_at_level(
         &mut self,
         key: &Pubkey,
         answer: Answer,
         picked_at_level_0: &mut dyn FnMut() -> bool,
+    ) -> Result<(), NotTaken> {
+        self.take_answer_by(key, answer, &mut |state| match state.level() >= 1
+            || picked_at_level_0()
+        {
+            true => Next::Read,
+            false => Next::Ready,
+        })
+    }
+
+    pub fn take_answer_by(
+        &mut self,
+        key: &Pubkey,
+        answer: Answer,
+        next: &mut dyn FnMut(&Conversation) -> Next,
     ) -> Result<(), NotTaken> {
         let entry = self.waiting.get_mut(&turn(request_of(&answer)));
         let entry = entry.ok_or(NotTaken::NotYours)?;
@@ -189,9 +259,9 @@ impl Queue {
             entry.take_from(*key);
             return Err(NotTaken::Wrong(why));
         }
-        let read = state.level() >= 1 || picked_at_level_0();
+        let next = next(state);
         let conversation = answer.conversation;
-        entry.accept(answer, read);
+        entry.accept(answer, next);
         self.writers.record(conversation, Writer::Operator(*key));
         Ok(())
     }

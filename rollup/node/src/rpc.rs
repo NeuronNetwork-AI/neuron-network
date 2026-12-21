@@ -1791,6 +1791,14 @@ fn get_lane_queue(node: &Node) -> RpcResult {
             "wrong": look.numbers.wrong,
             "cardsOut": look.numbers.out,
         },
+        "levelOne": {
+            "hasSecondCard": look.has_second_card,
+            "note": look.level_one_note,
+            "waitMs": look.check_wait.as_millis() as u64,
+            "checkedByMachines": look.checks.by_machines,
+            "checkedByNode": look.checks.by_node,
+            "readByNodeAfterWaiting": look.checks.lapsed,
+        },
     }))
 }
 

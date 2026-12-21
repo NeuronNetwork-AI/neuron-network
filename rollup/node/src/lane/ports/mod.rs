@@ -10,4 +10,7 @@ pub trait Operators: Send + Sync {
     fn count_late(&self, key: &Pubkey);
     fn count_wrong(&self, key: &Pubkey);
     fn save(&self);
+    fn has_checker(&self, _besides: Option<&Pubkey>) -> bool {
+        false
+    }
 }

@@ -17,7 +17,7 @@ use {
         EngineError, Options, Pick, Reread, Stats, Text, Wrong,
     },
     neuron_node::{
-        config::{GenesisLane, LaneConfig, OutsideConfig},
+        config::{GenesisLane, LaneConfig, OutsideConfig, UpgradesConfig},
         follow::Source,
         genesis::Genesis,
         lane::{
@@ -25,8 +25,8 @@ use {
             Taken,
         },
         outside::{
-            Invite, Join, Named, Outside, Requests, Signed, Standing, Take, ANSWERS, INVITE,
-            INVITED_FILE, JOIN, KEY_HEADER, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
+            CheckedRecord, Invite, Join, Named, Outside, Requests, Signed, Standing, Take, ANSWERS,
+            INVITE, INVITED_FILE, JOIN, KEY_HEADER, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
             STANDING_FILE, TAKE,
         },
         replay_data_dir,
@@ -101,6 +101,24 @@ impl Net {
         outside: Option<OutsideConfig>,
         more: usize,
     ) -> Option<Net> {
+        Net::open_as(name, outside, more, false, LaneConfig::default()).await
+    }
+
+    async fn open_levels(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        lane: LaneConfig,
+    ) -> Option<Net> {
+        Net::open_as(name, outside, 0, true, lane).await
+    }
+
+    async fn open_as(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        more: usize,
+        levels: bool,
+        lane: LaneConfig,
+    ) -> Option<Net> {
         let blob = stories260k()?;
         let dir = temp_dir(name);
         let mut config = lane_genesis_config(
@@ -118,11 +136,11 @@ impl Net {
             config.models.push(model);
         }
         let options = NodeOptions {
-            upgrades: LANE,
-            lane: LaneConfig {
-                outside,
-                ..Default::default()
+            upgrades: UpgradesConfig {
+                answer_levels: levels,
+                ..LANE
             },
+            lane: LaneConfig { outside, ..lane },
             ..options(&dir)
         };
         let node = Arc::new(Node::open(options, Some(&config), Some(faucet())).unwrap());
@@ -153,14 +171,31 @@ impl Net {
 
     /// Questions `ids`, each in a conversation of its own, all in one block.
     fn ask(&mut self, ids: std::ops::Range<u64>) -> Vec<Pubkey> {
+        self.ask_at(ids, None)
+    }
+
+    /// `ask`, with each conversation opened at `level` when there is one.
+    fn ask_at(&mut self, ids: std::ops::Range<u64>, level: Option<u8>) -> Vec<Pubkey> {
         let alice = alice();
         let bh = self.node.chain().rollup.latest_blockhash();
         let mut conversations = Vec::new();
         for i in ids {
             let (conv, _) = conversation_address(&alice.pubkey(), i);
             let (words, max_new, seed) = Net::question(i);
+            let open = match level {
+                Some(level) => instruction::open_at_level(
+                    &alice.pubkey(),
+                    &lane_model(),
+                    i,
+                    CAPACITY,
+                    WARM,
+                    seed,
+                    level,
+                ),
+                None => instruction::open(&alice.pubkey(), &lane_model(), i, CAPACITY, WARM, seed),
+            };
             let ixs = [
-                instruction::open(&alice.pubkey(), &lane_model(), i, CAPACITY, WARM, seed),
+                open,
                 instruction::add(&alice.pubkey(), &conv, &words),
                 instruction::ask(&alice.pubkey(), &conv, &lane_model(), max_new, u64::MAX),
             ];
@@ -557,6 +592,7 @@ fn take(room: usize, holding: &[(Pubkey, u64)]) -> Take {
         room,
         holding: holding.iter().map(Named::of).collect(),
         wait_ms: 0,
+        checks: 0,
     }
 }
 
@@ -1740,4 +1776,237 @@ async fn a_machine_that_is_not_listed_asks_to_join_and_writes_once_it_is_let_in(
     net.answered(2).await;
     assert_eq!(net.standing(&machine).written, 2);
     task.abort();
+}
+
+/// A machine of the test's own that only reads other machines' answers again, with an engine
+/// that is right: what an honest `neuron-node write` does with the answers it is given.
+async fn read_for(
+    net: &Net,
+    checker: &Keypair,
+    honest: &Honest,
+    take: Take,
+) -> (usize, Vec<String>) {
+    let client = net.client(checker);
+    let given = client.take(take).await.unwrap();
+    let mut found = Vec::new();
+    for check in &given.checks {
+        let (conversation, state) = check.job.decode().unwrap();
+        let request = Request {
+            conversation,
+            state,
+        };
+        let answer = check.answer.decode().unwrap();
+        let reading = honest
+            .0
+            .read_again(&[(&request, &answer)])
+            .remove(0)
+            .unwrap();
+        found.push(CheckedRecord {
+            conversation: conversation.to_string(),
+            request_slot: answer.request_slot,
+            right: reading.differs.is_none(),
+        });
+    }
+    if found.is_empty() {
+        return (0, Vec::new());
+    }
+    (
+        given.checks.len(),
+        client.checked(found).await.unwrap().checks,
+    )
+}
+
+fn can_read(room: usize) -> Take {
+    Take {
+        models: Vec::new(),
+        room: 0,
+        holding: Vec::new(),
+        wait_ms: 0,
+        checks: room,
+    }
+}
+
+fn slow_to_give_up() -> LaneConfig {
+    LaneConfig {
+        check_wait_ms: 120_000,
+        ..Default::default()
+    }
+}
+
+async fn until_all_are_with_checkers(net: &Net, n: usize) {
+    let started = Instant::now();
+    while net.queue().iter().filter(|(_, s)| s == "checking").count() < n {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            net.queue()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// One machine writes, another only reads again: the writer is never offered its own answers,
+/// the other gets them all, and the node's own cards read none.
+async fn two_machines(name: &str, level: Option<u8>, checked_by_machine: bool) {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open_levels(name, Some(outside(&[&a, &b])), slow_to_give_up()).await
+    else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    let (n, taken) = read_for(&net, &b, &honest, can_read(8)).await;
+    assert_eq!((n, taken.len()), (0, 0));
+    net.ask_at(0..6, level);
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    if checked_by_machine {
+        until_all_are_with_checkers(&net, 6).await;
+        let (_, own) = read_for(&net, &a, &honest, can_read(8)).await;
+        assert!(own.is_empty(), "the writer was offered its own answers");
+        let (n, taken) = read_for(&net, &b, &honest, can_read(8)).await;
+        assert_eq!((n, taken), (6, vec!["taken".to_string(); 6]));
+    }
+    net.answered(6).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    if checked_by_machine {
+        assert_eq!((checks.by_machines, checks.by_node), (6, 0));
+    } else {
+        assert_eq!(checks.by_machines, 0);
+        assert!(checks.by_node <= 6, "{checks:?}");
+    }
+    if checked_by_machine {
+        assert_eq!(net.standing(&a).written, 6);
+    }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_1_answer_is_read_again_by_a_machine_that_did_not_write_it() {
+    two_machines("levels-two", Some(1), true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_with_no_level_is_level_1_once_the_chain_has_levels() {
+    two_machines("levels-none", None, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_0_answer_is_not_handed_to_another_machine() {
+    two_machines("levels-zero", Some(0), false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn before_the_chain_has_levels_a_machines_answer_is_read_by_the_node_as_it_was() {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open("levels-before", Some(outside(&[&a, &b]))).await else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    read_for(&net, &b, &honest, can_read(8)).await;
+    net.ask(0..4);
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!((checks.by_machines, checks.by_node), (0, 4));
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// The only machine wrote the answers, so the node's own card reads them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_one_machine_the_nodes_own_card_reads_a_level_1_answer_again() {
+    let a = keypair(40);
+    let Some(mut net) =
+        Net::open_levels("levels-one", Some(outside(&[&a])), slow_to_give_up()).await
+    else {
+        return;
+    };
+    net.ask_at(0..4, Some(1));
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!(
+        (checks.by_machines, checks.by_node, checks.lapsed),
+        (0, 4, 0)
+    );
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// The node's one card wrote them, and a machine that asked to read reads them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_reads_again_what_the_nodes_one_card_wrote() {
+    let b = keypair(41);
+    let config = OutsideConfig {
+        write_here: true,
+        ..outside(&[&b])
+    };
+    let Some(mut net) = Net::open_levels("levels-card", Some(config), slow_to_give_up()).await
+    else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    read_for(&net, &b, &honest, can_read(8)).await;
+    net.ask_at(0..4, Some(1));
+    until_all_are_with_checkers(&net, 4).await;
+    let (n, taken) = read_for(&net, &b, &honest, can_read(8)).await;
+    assert_eq!((n, taken), (4, vec!["taken".to_string(); 4]));
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!((checks.by_machines, checks.by_node), (4, 0));
+}
+
+/// A node with one card and no machine: level 1 answers wait a little, then its card reads
+/// them again, and it says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_card_node_with_no_machine_says_level_1_cant_get_a_second_card_and_reads_after_the_wait(
+) {
+    let lane = LaneConfig {
+        cards: Some("processor".into()),
+        check_wait_ms: 300,
+        ..Default::default()
+    };
+    let Some(mut net) = Net::open_levels("levels-single", None, lane).await else {
+        return;
+    };
+    net.ask_at(0..4, Some(1));
+    net.answered(4).await;
+    let look = net.node.lane().unwrap().look_status();
+    assert!(!look.has_second_card);
+    assert_eq!(
+        (
+            look.checks.by_machines,
+            look.checks.by_node,
+            look.checks.lapsed
+        ),
+        (0, 4, 4)
+    );
+    let queue = result(&net.node, "getLaneQueue", json!([]));
+    let note = queue["levelOne"]["note"].as_str().unwrap();
+    assert!(
+        note.contains("level 1") && note.contains("second card") && note.contains("one card"),
+        "{note}"
+    );
+    assert_eq!(queue["levelOne"]["waitMs"], 300);
+    assert_eq!(queue["levelOne"]["readByNodeAfterWaiting"], 4);
+}
+
+/// With two cards and no machine, a no-level conversation on a chain with levels is level 1:
+/// every answer is read again on the other card, even with the shares at none.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_a_chain_with_levels_a_no_level_answer_is_read_again_whatever_the_shares_say() {
+    let lane = LaneConfig {
+        cards: Some("processor,processor".into()),
+        second_look_idle: neuron_node::lane::Share::None,
+        second_look_busy: neuron_node::lane::Share::None,
+        ..Default::default()
+    };
+    let Some(mut net) = Net::open_levels("levels-shares", None, lane).await else {
+        return;
+    };
+    net.ask(0..6);
+    net.answered(6).await;
+    let look = net.node.lane().unwrap().look_status();
+    assert!(look.has_second_card);
+    assert_eq!(look.numbers.read, 6);
 }
