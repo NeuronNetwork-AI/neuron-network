@@ -681,6 +681,22 @@ async fn lane_subscribe_streams_the_tokens_then_the_answer() {
 /// Opens `node` on a new chain where the lane keeps the copies `cards` names, asks `n` questions
 /// in one block, and waits for every answer.
 fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>) {
+    let lane = LaneConfig {
+        cards: Some(cards.into()),
+        ..Default::default()
+    };
+    let (dir, ran, _) = ask_many_looked(name, blob, lane, n);
+    (dir, ran)
+}
+
+/// [`ask_many`] with the lane's settings given, and what the node says of the answers read again
+/// on a second card.
+fn ask_many_looked(
+    name: &str,
+    blob: &[u8],
+    lane: LaneConfig,
+    n: u64,
+) -> (PathBuf, Vec<u64>, neuron_node::lane::LookStatus) {
     let dir = temp_dir(name);
     let config = lane_config(
         &dir,
@@ -692,10 +708,7 @@ fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>)
         },
     );
     let options = NodeOptions {
-        lane: LaneConfig {
-            cards: Some(cards.into()),
-            ..Default::default()
-        },
+        lane,
         ..lane_options(&dir)
     };
     let node = Node::open(options, Some(&config), Some(faucet())).unwrap();
@@ -791,7 +804,52 @@ fn ask_many(name: &str, blob: &[u8], cards: &str, n: u64) -> (PathBuf, Vec<u64>)
         assert_eq!(&streamed[key], got, "answer {i} as it was streamed");
     }
     let ran = chain.node.lane_runner().unwrap().ran(&model()).unwrap();
-    (dir, ran)
+    let look = chain.node.lane().unwrap().look_status();
+    (dir, ran, look)
+}
+
+fn looking(cards: &str, idle: Share, busy: Share) -> LaneConfig {
+    LaneConfig {
+        cards: Some(cards.into()),
+        second_look_idle: idle,
+        second_look_busy: busy,
+        ..Default::default()
+    }
+}
+
+/// With both shares at every answer, each answer two cards wrote is read again on a card other
+/// than the writer's before its block, and none is wrong.
+#[test]
+fn every_answer_is_read_again_on_a_second_card_when_the_shares_are_all() {
+    let Some(blob) = blob() else { return };
+    let lane = looking("processor,processor", Share::All, Share::All);
+    let (_, ran, look) = ask_many_looked("lane-look-all", &blob, lane, 30);
+    assert_eq!(ran.iter().sum::<u64>(), 30);
+    assert!(look.has_second_card);
+    assert_eq!((look.numbers.read, look.numbers.wrong), (30, 0));
+    assert!(look.numbers.out.is_empty());
+}
+
+/// A share of none reads nothing again, and the answers still come.
+#[test]
+fn no_answer_is_read_again_when_the_shares_are_none() {
+    let Some(blob) = blob() else { return };
+    let lane = looking("processor,processor", Share::None, Share::None);
+    let (_, ran, look) = ask_many_looked("lane-look-none", &blob, lane, 20);
+    assert_eq!(ran.iter().sum::<u64>(), 20);
+    assert!(look.has_second_card);
+    assert_eq!(look.numbers.read, 0);
+}
+
+/// A node with one card works as it did, and says it has no second card to read on.
+#[test]
+fn a_node_with_one_card_has_no_second_card_to_read_on() {
+    let Some(blob) = blob() else { return };
+    let lane = looking("processor", Share::All, Share::All);
+    let (_, ran, look) = ask_many_looked("lane-look-one", &blob, lane, 20);
+    assert_eq!(ran.iter().sum::<u64>(), 20);
+    assert!(!look.has_second_card);
+    assert_eq!((look.numbers.read, look.numbers.wrong), (0, 0));
 }
 
 /// A copy of the model on each of three places. They share the questions, and a node that

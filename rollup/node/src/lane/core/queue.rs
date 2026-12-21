@@ -7,8 +7,8 @@ mod tests;
 mod writers;
 
 pub use {
-    cards::SentAnswer,
-    entry::{QueueEntry, Verdict},
+    cards::{SentAnswer, Unchecked},
+    entry::{Look, QueueEntry, Verdict, Wrote},
     numbers::are_numbers_due,
     operators::{Call, Heard, Job, NotTaken, Sharing},
 };

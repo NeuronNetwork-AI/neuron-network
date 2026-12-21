@@ -15,7 +15,7 @@ use {
     },
     solana_pubkey::Pubkey,
     std::{
-        collections::{BTreeSet, HashMap},
+        collections::{BTreeMap, BTreeSet, HashMap},
         path::{Path, PathBuf},
         str::FromStr,
         sync::{Arc, Mutex},
@@ -32,6 +32,7 @@ pub struct Copies {
     options: Options,
     places: Vec<Place>,
     dropped: Mutex<BTreeSet<usize>>,
+    taken_out: Mutex<BTreeMap<usize, String>>,
     loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
     models: Mutex<HashMap<Pubkey, &'static Model<'static>>>,
     not_models: Mutex<HashMap<Pubkey, (FileVersion, RunError)>>,
@@ -52,6 +53,7 @@ impl Copies {
             },
             places,
             dropped: Mutex::default(),
+            taken_out: Mutex::default(),
             loaded: Mutex::default(),
             models: Mutex::default(),
             not_models: Mutex::default(),
@@ -60,6 +62,24 @@ impl Copies {
 
     pub fn count(&self) -> usize {
         self.places.len() - lock(&self.dropped).len()
+    }
+
+    pub fn take_out(&self, place: usize, why: &str) -> bool {
+        let is_new = lock(&self.taken_out)
+            .insert(place, why.to_string())
+            .is_none();
+        if is_new {
+            lock(&self.dropped).insert(place);
+            let taken_out = lock(&self.taken_out).clone();
+            let loaded: Vec<Arc<Loaded>> = lock(&self.loaded)
+                .values()
+                .filter_map(|load| lock(load).clone())
+                .collect();
+            for loaded in loaded {
+                loaded.retire(&taken_out);
+            }
+        }
+        is_new
     }
 
     pub fn place(&self, index: usize) -> &Place {
@@ -140,7 +160,9 @@ impl Copies {
             devices.collect::<Vec<_>>().join(", ")
         );
         let places = places_that_started(&self.places, &failed);
-        Ok(Loaded::new(model, engines, places))
+        let loaded = Loaded::new(model, engines, places);
+        loaded.retire(&lock(&self.taken_out));
+        Ok(loaded)
     }
 }
 

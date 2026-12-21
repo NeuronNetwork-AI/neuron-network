@@ -68,9 +68,9 @@ impl Runner {
                 }
             }
             match write_together((&loaded, spread), &mut runs, &mut on_token) {
-                Ok(()) => {
+                Ok(card) => {
                     for run in runs {
-                        results.put(run.index, self.finish(config, run));
+                        results.put(run.index, self.finish(config, run, card));
                     }
                 }
                 Err(e) => results.refuse(runs.iter().map(|run| run.index), &e),
@@ -92,7 +92,12 @@ impl Runner {
         Ok(session)
     }
 
-    fn finish(&self, config: Config, mut run: Run) -> Result<Written, RunError> {
+    fn finish(
+        &self,
+        config: Config,
+        mut run: Run,
+        card: Option<usize>,
+    ) -> Result<Written, RunError> {
         let session = Session::open(config, &mut run.session).expect("the engine ran it");
         let (done, rng) = (session.done(), session.rng());
         let ended = ended_by(done).ok_or(RunError::Stopped(done))?;
@@ -110,7 +115,11 @@ impl Runner {
             fingerprint: run.work.fingerprint,
         };
         let trace = run.work.steps;
-        Ok(Written { answer, trace })
+        Ok(Written {
+            card,
+            answer,
+            trace,
+        })
     }
 }
 
@@ -129,9 +138,9 @@ fn write_together(
     (loaded, spread): (&Loaded, Spread),
     runs: &mut [Run],
     on_token: &mut (impl FnMut(usize, u32) + Send),
-) -> Result<(), RunError> {
+) -> Result<Option<usize>, RunError> {
     if runs.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let split = runs.iter_mut().map(|run| {
         let work = (run.index, &mut run.work);

@@ -284,6 +284,8 @@ gpu = false          # a neuron-node built with --features gpu
 cache_mb = 2048      # conversations' working memory kept between turns
 proof_slots = 216000 # how many blocks back an answer can still be proven ("Checking one answer" below)
 trust_answers = false
+second_look_idle = "all"  # answers this node's cards write that are read again on another card: all, none or a share such as "1/10", while a card is idle
+second_look_busy = "1/10" # the same, while every card is busy
 check_answers = "auto"  # auto, all, a share such as "1/20", or none (trust_answers = true is none)
 ```
 
@@ -296,6 +298,7 @@ check_answers = "auto"  # auto, all, a share such as "1/20", or none (trust_answ
 **Several cards.** `cards` (or `--lane-cards`) names the places that each keep a copy of a model: `"all"` is every graphics card, `"0,2"` two of them, `"0+1,2+3"` two copies split over two cards each, and `"processor"` a copy on the processor, which can stand beside cards. `neuron-llm cards` lists what the machine has, and a card that isn't there stops the node when it starts. Each copy has its own thread and takes its own batch of up to 16 requests from one queue, oldest first, so a long answer on one card holds up nobody on another. Within a batch, the answers go to the next block together once the longest is done. Replay and following nodes spread the answers they run again over the same places. Which card wrote an answer can't be told from it, because the bytes are the same.
 
 - A model is put on every place in the list when it gets its first request, and stays there. A card without room for it is left out for that model, and the log says so. A card that runs several models needs room for all of them.
+- **A second look.** An answer one of the node's own cards wrote is read again on a different card before a block holds it: every answer while a card is idle (`second_look_idle`), and about one in ten while every card is busy (`second_look_busy`). Each pick is a draw from a secret the node makes at its start, so nobody can tell which will be read. The reading card is never the writer. If the second reading finds a wrong word, the answer is dropped, the request is written again, the writing card isn't used again until a restart, and its other finished answers that weren't read again are read before a block can take them. A node with one card has no second card to read on, says so in its log and in `getLaneQueue`, and works as before. `getLaneQueue` gives `secondLook`: `hasSecondCard`, `read` (answers read again), `wrong` and `cardsOut`; the log has a line for each batch read and a warning for each card taken out. An answer is read on the card that is free first, so a busy second card delays it. An answer already in a block when its writer is found wrong isn't taken back.
 - A card that fails hands its batch to another, and the node doesn't use it again until it restarts. With none left, requests wait until they expire and are refunded.
 - It was tested on one laptop, with its card opened twice beside the processor. How much faster several real cards are hasn't been measured.
 
@@ -440,7 +443,7 @@ neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards al
 
 **A conversation's next question goes first to whoever wrote its last answer.** The node remembers, for each conversation, whether an operator's key or its own cards wrote the last answer (up to 4,096 conversations, the oldest dropped first, nothing kept over a restart). Anyone else is held off from that question for `follow_ms` from the first time it is held, and after that anyone takes it. A first question, a writer whose key is out, and a writer whose latest call doesn't name the question's model hold nothing off. Set `follow_ms = 0` to turn the wait off.
 
-**Not in this step,** though the design has them: the card check at the start of `write`, test questions for a new key, the same request written by two operators with a share read again, a second look at our own machines' answers, the public log and the Operators page, and a packaged download. A node that follows another takes no machines.
+**Not in this step,** though the design has them: the card check at the start of `write`, test questions for a new key, the same request written by two operators with a share read again, the public log and the Operators page, and a packaged download. A node that follows another takes no machines.
 
 ### Measured
 

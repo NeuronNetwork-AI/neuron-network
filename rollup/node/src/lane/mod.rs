@@ -23,7 +23,7 @@ pub use {
     ports::Operators,
     shell::{
         check::{check_answers, claimed, Answers},
-        lane::{Landed, Lane},
+        lane::{Landed, Lane, LookStatus},
         operators::{Caller, Taken},
     },
 };

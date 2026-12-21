@@ -169,7 +169,7 @@ Each needs its own go.
 1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught. Built on 2026-12-17.
 2. **`check-answer`**, with `getAnswerProof` and `getBlockHeaders`. Built on 2026-12-17.
 3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page. Built on 2026-12-21.
-4. **The second look,** on a node with several cards.
+4. **The second look,** on a node with several cards. Built on 2026-12-21 (`second_look_idle`, `second_look_busy` under `[lane]`; see [rollup/README.md](../rollup/README.md#the-model-lane)).
 
 Step 3 doesn't need a graphics card, and can be tested on a local chain with the models already converted.
 

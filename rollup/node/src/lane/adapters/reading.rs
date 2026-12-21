@@ -79,6 +79,14 @@ impl Runner {
     }
 
     pub fn read_again(&self, sent: &[(&Request, &Answer)]) -> Vec<Result<Reading, RunError>> {
+        self.read_avoiding(None, sent)
+    }
+
+    pub fn read_avoiding(
+        &self,
+        avoid: Option<usize>,
+        sent: &[(&Request, &Answer)],
+    ) -> Vec<Result<Reading, RunError>> {
         let mut results = Results::new();
         let mut models = Vec::new();
         for (index, (request, answer)) in sent.iter().enumerate() {
@@ -108,19 +116,23 @@ impl Runner {
                     None => results.put(index, Err(RunError::Ending(answer.ended))),
                 }
             }
-            read_together(&loaded, claimed, &mut results);
+            read_together((&loaded, avoid), claimed, &mut results);
         }
         results.in_order(sent.len())
     }
 }
 
-fn read_together(loaded: &Loaded, claimed: Vec<Claimed>, results: &mut Results<Reading>) {
+fn read_together(
+    (loaded, avoid): (&Loaded, Option<usize>),
+    claimed: Vec<Claimed>,
+    results: &mut Results<Reading>,
+) {
     let split = claimed.into_iter().map(|c| ((c.index, c.answer), c.text));
     let (mut answers, mut texts): (Vec<(usize, &Answer)>, Vec<Text>) = split.unzip();
     while !texts.is_empty() {
         let starts = answers.iter().map(|(_, a)| WorkTrace::start(request_of(a)));
         let mut works: Vec<WorkTrace> = starts.collect();
-        match loaded.read(&texts, &mut works) {
+        match loaded.read_avoiding(avoid, &texts, &mut works) {
             Ok(wrongs) => {
                 for ((&(index, answer), wrong), work) in answers.iter().zip(wrongs).zip(works) {
                     results.put(index, Ok(Reading::of(answer, wrong, work)));

@@ -6,7 +6,7 @@ use {
     crate::{
         config::LaneConfig,
         genesis::Genesis,
-        lane::core::{error::RunError, session::SessionCache},
+        lane::core::{error::RunError, picking::Share, session::SessionCache},
     },
     anyhow::Result,
     neuron_llm_core::host::decode,
@@ -28,6 +28,7 @@ pub struct Runner {
     pub(super) cache: Mutex<SessionCache>,
     pub(super) carried_on: AtomicU64,
     pub(super) started_new: AtomicU64,
+    look_shares: (Share, Share),
 }
 
 impl Runner {
@@ -38,11 +39,20 @@ impl Runner {
             cache: Mutex::new(cache),
             carried_on: AtomicU64::default(),
             started_new: AtomicU64::default(),
+            look_shares: (config.second_look_idle, config.second_look_busy),
         })
     }
 
     pub fn copies(&self) -> usize {
         self.copies.count()
+    }
+
+    pub fn look_shares(&self) -> (Share, Share) {
+        self.look_shares
+    }
+
+    pub fn take_out(&self, card: usize, why: &str) -> bool {
+        self.copies.take_out(card, why)
     }
 
     pub fn ran(&self, model: &Pubkey) -> Option<Vec<u64>> {

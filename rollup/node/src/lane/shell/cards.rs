@@ -6,7 +6,7 @@ use {
     crate::lane::core::{
         answer::Reading,
         error::RunError,
-        queue::{SentAnswer, Verdict},
+        queue::{Look, SentAnswer, Unchecked, Verdict, Wrote},
         request::{Request, RequestKey},
     },
     log::{info, warn},
@@ -21,6 +21,7 @@ use {
 enum Work {
     Write(Vec<Request>),
     Read(Vec<SentAnswer>),
+    Check(Vec<Unchecked>),
 }
 
 struct Working(Arc<Lane>);
@@ -34,6 +35,9 @@ impl Drop for Working {
 
 impl Lane {
     pub fn spawn(self: &Arc<Self>) -> Vec<JoinHandle<()>> {
+        if self.runner.copies() < 2 {
+            info!("lane: this node has one card, so an answer it writes has no second card to be read on");
+        }
         let cards = 0..self.runner.copies();
         let threads = cards.map(|card| {
             self.state().working += 1;
@@ -61,6 +65,7 @@ impl Lane {
             match work {
                 Work::Write(batch) => self.write(batch),
                 Work::Read(sent) => self.read(sent),
+                Work::Check(unchecked) => self.check(unchecked),
             }
         }
         self.save_standing();
@@ -109,6 +114,10 @@ impl Lane {
         if !sent.is_empty() {
             return Some(Work::Read(sent));
         }
+        let unchecked = state.queue.take_unchecked();
+        if !unchecked.is_empty() {
+            return Some(Work::Check(unchecked));
+        }
         if !self.writes_here() {
             return None;
         }
@@ -154,11 +163,27 @@ impl Lane {
             started.elapsed()
         );
         let mut state = self.state();
+        let mut to_check = false;
         for (request, result) in batch.iter().zip(results) {
             let key = request.key();
             match result {
                 Ok(written) => {
-                    if state.queue.finish_writing(key, Some(written.answer)) {
+                    let finished = match written.card {
+                        Some(card) if self.runner.copies() >= 2 => {
+                            let is_idle = state.idle_cards > 0;
+                            let check = state.look.picks(is_idle);
+                            to_check |= check;
+                            let state_before = request.state.clone();
+                            let wrote = Wrote {
+                                card,
+                                state: state_before,
+                                check,
+                            };
+                            state.queue.finish_writing_on(key, written.answer, wrote)
+                        }
+                        _ => state.queue.finish_writing(key, Some(written.answer)),
+                    };
+                    if finished {
                         state.traces.keep(key, written.trace);
                     }
                 }
@@ -170,6 +195,68 @@ impl Lane {
                         );
                     }
                 }
+            }
+        }
+        if to_check {
+            self.work.notify_one();
+        }
+    }
+
+    fn check(&self, unchecked: Vec<Unchecked>) {
+        let started = Instant::now();
+        let card = unchecked[0].card;
+        let pairs: Vec<(&Request, &Answer)> =
+            unchecked.iter().map(|u| (&u.request, &u.answer)).collect();
+        let readings = self.runner.read_avoiding(Some(card), &pairs);
+        info!(
+            "lane: {} answers written on card {card} read again on another card in {:.1?}",
+            unchecked.len(),
+            started.elapsed()
+        );
+        let mut state = self.state();
+        for (unchecked, reading) in unchecked.into_iter().zip(readings) {
+            self.settle_look(&mut state, unchecked, reading);
+        }
+    }
+
+    fn settle_look(
+        &self,
+        state: &mut State,
+        unchecked: Unchecked,
+        reading: Result<Reading, RunError>,
+    ) {
+        let request: RequestKey = unchecked.request.key();
+        let (conversation, request_slot) = request;
+        match reading {
+            Ok(Reading { differs: None, .. }) => {
+                state.look.read(1);
+                state
+                    .queue
+                    .finish_checking(request, Look::Right(unchecked.answer));
+            }
+            Ok(Reading {
+                differs: Some(how), ..
+            }) => {
+                state.look.read(1);
+                state.look.wrong_card(unchecked.card);
+                let why = format!("it wrote a wrong answer to the {conversation} request at slot {request_slot}: {how}");
+                if self.runner.take_out(unchecked.card, &why) {
+                    let again = state.queue.check_again(unchecked.card);
+                    warn!(
+                        "lane: card {} is taken out of use, and {again} of its finished answers are read again before they are used: {why}",
+                        unchecked.card
+                    );
+                }
+                state
+                    .queue
+                    .finish_checking(request, Look::Wrong(unchecked.request.state));
+                self.wake_all();
+            }
+            Err(e) => {
+                warn!("lane: can't read the answer to the {conversation} request at slot {request_slot} on another card, so it is used as it is: {e}");
+                state
+                    .queue
+                    .finish_checking(request, Look::Skipped(unchecked.answer));
             }
         }
     }

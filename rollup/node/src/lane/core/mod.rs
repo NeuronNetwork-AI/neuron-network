@@ -9,5 +9,6 @@ pub mod pending;
 pub mod picking;
 pub mod queue;
 pub mod request;
+pub mod second_look;
 pub mod session;
 pub mod traces;

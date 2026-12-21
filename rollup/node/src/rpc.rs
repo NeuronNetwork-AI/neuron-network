@@ -1761,7 +1761,8 @@ fn get_conversation(node: &Node, p: Params) -> RpcResult {
     Ok(json!({"context": context, "value": value}))
 }
 
-/// `getLaneQueue`: the requests waiting, in the order they run and land.
+/// `getLaneQueue`: the requests waiting, in the order they run and land, and how many answers
+/// this node's cards wrote were read again on another card (`secondLook`).
 fn get_lane_queue(node: &Node) -> RpcResult {
     let lane = node.lane().ok_or_else(|| {
         RpcError::new(
@@ -1778,10 +1779,17 @@ fn get_lane_queue(node: &Node) -> RpcResult {
         })
         .collect();
     let rules = lane.rules();
+    let look = lane.look_status();
     Ok(json!({
         "context": context(&node.chain()),
         "value": entries,
         "rules": {"expirySlots": rules.expiry_slots, "maxPositions": rules.max_positions},
+        "secondLook": {
+            "hasSecondCard": look.has_second_card,
+            "read": look.numbers.read,
+            "wrong": look.numbers.wrong,
+            "cardsOut": look.numbers.out,
+        },
     }))
 }
 

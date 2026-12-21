@@ -66,23 +66,29 @@ impl Loaded {
         sessions: &mut [&mut [u8]],
         spread: Spread,
         on_pick: impl FnMut(Pick) + Send,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<usize>, EngineError> {
         let ran = match spread {
-            Spread::EveryCopy => self.pool.run_picks(sessions, on_pick),
-            Spread::OneCopy => self.pool.run_on_one(sessions, on_pick),
+            Spread::EveryCopy => self.pool.run_picks(sessions, on_pick).map(|_| None),
+            Spread::OneCopy => {
+                let ran = self.pool.write_on_one(sessions, on_pick);
+                ran.map(|(engine, _)| Some(self.places[engine]))
+            }
         };
         self.report_lost();
-        ran.map(|_| ())
+        ran
     }
 
-    pub fn read(
+    pub fn read_avoiding(
         &self,
+        avoid: Option<usize>,
         texts: &[Text],
         works: &mut [WorkTrace],
     ) -> Result<Vec<Option<Wrong>>, EngineError> {
-        let found = self.pool.reread(texts, |_, pick| {
+        let engine = avoid.and_then(|place| self.places.iter().position(|&p| p == place));
+        let found = self.pool.reread_avoiding(engine, texts, |_, pick| {
             works[pick.session].add(&pick);
         });
+        let found = found.map(|(_, found)| found);
         self.report_lost();
         let claims = found?.claims.into_iter();
         Ok(claims.map(|of_text| of_text[0]).collect())

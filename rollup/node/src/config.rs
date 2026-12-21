@@ -103,6 +103,14 @@ pub struct LaneConfig {
     /// start picks the conversations, and `trust_answers` overrides it with `none`.
     #[serde(default = "default_check_answers")]
     pub check_answers: Share,
+    /// Which answers this node's own cards write are read again on another of its cards before
+    /// a block holds them, while a card is idle: `all`, a share such as `1/10`, or `none`.
+    /// (`auto` isn't a share of this.) A node with one card has no other to read on.
+    #[serde(default = "default_second_look_idle")]
+    pub second_look_idle: Share,
+    /// The same, while every card is busy.
+    #[serde(default = "default_second_look_busy")]
+    pub second_look_busy: Share,
     /// For how many blocks an answer can still be proven (getAnswerProof), and so checked with
     /// `neuron-node check-answer`. The block headers it takes are held for as long, however soon
     /// `tx_history_slots` drops the transactions. Proofs don't outlast a restart, but for the
@@ -124,6 +132,8 @@ impl Default for LaneConfig {
             cache_mb: default_lane_cache_mb(),
             trust_answers: false,
             check_answers: default_check_answers(),
+            second_look_idle: default_second_look_idle(),
+            second_look_busy: default_second_look_busy(),
             proof_slots: default_lane_proof_slots(),
             outside: None,
         }
@@ -141,6 +151,14 @@ impl LaneConfig {
 
 fn default_check_answers() -> Share {
     Share::Auto
+}
+
+fn default_second_look_idle() -> Share {
+    Share::All
+}
+
+fn default_second_look_busy() -> Share {
+    Share::Of(1, 10)
 }
 
 /// Who may write answers for this node from another machine (`neuron-node write`,
@@ -584,6 +602,14 @@ impl Config {
         if self.lane.max_rows == 0 {
             bail!("lane.max_rows must be > 0");
         }
+        for (name, share) in [
+            ("second_look_idle", self.lane.second_look_idle),
+            ("second_look_busy", self.lane.second_look_busy),
+        ] {
+            if share == Share::Auto {
+                bail!("lane.{name} is all, none or a share such as 1/10, not auto");
+            }
+        }
         if let Some(outside) = &self.lane.outside {
             outside.keys()?;
             if let Some(invite_key) = outside.invite_key()? {
@@ -744,6 +770,36 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
         )
         .unwrap();
         assert!(format!("{:#}", Config::load(&path).unwrap_err()).contains("post_quantum"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_shares_of_answers_read_again_on_a_second_card_are_lane_settings() {
+        let dir = std::env::temp_dir().join(format!("neuron-config-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("node.toml");
+        let load = |lane: &str| {
+            std::fs::write(&path, format!("data_dir = \"data\"\n\n[lane]\n{lane}\n")).unwrap();
+            Config::load(&path).map_err(|e| format!("{e:#}"))
+        };
+        let lane = load("").unwrap().lane;
+        assert_eq!(
+            (lane.second_look_idle, lane.second_look_busy),
+            (Share::All, Share::Of(1, 10))
+        );
+        let lane = load("second_look_idle = \"1/2\"\nsecond_look_busy = \"none\"")
+            .unwrap()
+            .lane;
+        assert_eq!(
+            (lane.second_look_idle, lane.second_look_busy),
+            (Share::Of(1, 2), Share::None)
+        );
+        for setting in ["second_look_idle", "second_look_busy"] {
+            let err = load(&format!("{setting} = \"auto\"")).unwrap_err();
+            assert!(err.contains(setting) && err.contains("auto"), "{err}");
+        }
+        let err = load("second_look_busy = \"some\"").unwrap_err();
+        assert!(err.contains("second_look_busy"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -6,6 +6,7 @@ use {
             fingerprint::TraceStep,
             queue::{are_numbers_due, Queue, QueueEntry},
             request::RequestKey,
+            second_look::{LookNumbers, SecondLook},
             traces::Traces,
         },
         lock::lock,
@@ -18,6 +19,7 @@ use {
     },
     solana_account::ReadableAccount,
     solana_clock::Slot,
+    solana_keypair::Keypair,
     solana_pubkey::Pubkey,
     std::{
         collections::HashSet,
@@ -28,7 +30,6 @@ use {
 };
 
 const EVENTS_KEPT: usize = 4_096;
-#[derive(Default)]
 pub(super) struct State {
     pub queue: Queue,
     pub traces: Traces,
@@ -39,6 +40,30 @@ pub(super) struct State {
     pub numbers_logged: Option<Instant>,
     pub is_closed: bool,
     pub is_stopped: bool,
+    pub look: SecondLook,
+}
+
+impl State {
+    fn new(look: SecondLook) -> State {
+        State {
+            queue: Queue::default(),
+            traces: Traces::default(),
+            idle_cards: 0,
+            working: 0,
+            callers: 0,
+            has_unsaved_counts: false,
+            numbers_logged: None,
+            is_closed: false,
+            is_stopped: false,
+            look,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookStatus {
+    pub has_second_card: bool,
+    pub numbers: LookNumbers,
 }
 
 pub struct Lane {
@@ -64,11 +89,16 @@ impl Lane {
         rules: Rules,
         operators: Option<Arc<dyn Operators>>,
     ) -> Arc<Lane> {
+        let (idle, busy) = runner.look_shares();
+        let secret = Keypair::new().secret_bytes()[..32]
+            .try_into()
+            .expect("32 bytes");
+        let look = SecondLook::new(secret, idle, busy);
         Arc::new(Lane {
             runner,
             rules,
             operators,
-            state: Mutex::default(),
+            state: Mutex::new(State::new(look)),
             work: Condvar::new(),
             ended: Condvar::new(),
             asked: Notify::new(),
@@ -78,6 +108,13 @@ impl Lane {
 
     pub(super) fn state(&self) -> MutexGuard<'_, State> {
         lock(&self.state)
+    }
+
+    pub fn look_status(&self) -> LookStatus {
+        LookStatus {
+            has_second_card: self.runner.copies() >= 2,
+            numbers: self.state().look.numbers(),
+        }
     }
 
     pub fn rules(&self) -> Rules {

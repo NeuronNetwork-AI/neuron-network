@@ -56,6 +56,7 @@ fn ending(recorded: u8) -> Option<&'static Ending> {
 
 #[derive(Debug, Clone)]
 pub struct Written {
+    pub card: Option<usize>,
     pub answer: Answer,
     pub trace: Vec<TraceStep>,
 }

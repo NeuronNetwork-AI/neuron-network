@@ -31,8 +31,26 @@ enum Status {
         key: Pubkey,
     },
     Reading,
+    Written {
+        state: Conversation,
+        answer: Answer,
+        card: usize,
+    },
+    Checking,
     Ready(Answer),
     Failed,
+}
+
+pub struct Wrote {
+    pub card: usize,
+    pub state: Conversation,
+    pub check: bool,
+}
+
+pub enum Look {
+    Right(Answer),
+    Wrong(Conversation),
+    Skipped(Answer),
 }
 
 pub enum Verdict {
@@ -43,6 +61,7 @@ pub enum Verdict {
 
 pub struct Entry {
     status: Status,
+    local: Option<(usize, Conversation)>,
     told: Vec<u32>,
     spent: Vec<Pubkey>,
     held_until: Option<Instant>,
@@ -52,6 +71,7 @@ impl Entry {
     pub fn new(state: Conversation) -> Entry {
         Entry {
             status: Status::Queued(state),
+            local: None,
             told: Vec::new(),
             spent: Vec::new(),
             held_until: None,
@@ -127,6 +147,82 @@ impl Entry {
         was_running
     }
 
+    pub fn finish_writing_on(&mut self, answer: Answer, on: Wrote) -> bool {
+        let was_running = matches!(self.status, Status::Running);
+        if was_running {
+            let Wrote { card, state, check } = on;
+            self.status = match check {
+                true => Status::Written {
+                    state,
+                    answer,
+                    card,
+                },
+                false => {
+                    self.local = Some((card, state));
+                    Status::Ready(answer)
+                }
+            };
+        }
+        was_running
+    }
+
+    pub fn start_checking(&mut self) -> Option<(Conversation, Answer, usize)> {
+        self.change(|status| match status {
+            Status::Written {
+                state,
+                answer,
+                card,
+            } => (Status::Checking, Some((state, answer, card))),
+            other => (other, None),
+        })
+    }
+
+    pub fn written_card(&self) -> Option<usize> {
+        match &self.status {
+            Status::Written { card, .. } => Some(*card),
+            _ => None,
+        }
+    }
+
+    pub fn finish_checking(&mut self, look: Look) -> bool {
+        let was_checking = matches!(self.status, Status::Checking);
+        if was_checking {
+            self.status = match look {
+                Look::Right(answer) => {
+                    self.local = None;
+                    Status::Ready(answer)
+                }
+                Look::Wrong(state) => {
+                    self.local = None;
+                    Status::Queued(state)
+                }
+                Look::Skipped(answer) => Status::Ready(answer),
+            };
+        }
+        was_checking
+    }
+
+    pub fn check_again(&mut self, card: usize) -> bool {
+        let state = match &self.local {
+            Some((on, state)) if *on == card && matches!(self.status, Status::Ready(_)) => {
+                state.clone()
+            }
+            _ => return false,
+        };
+        self.change(|status| match status {
+            Status::Ready(answer) => (
+                Status::Written {
+                    state,
+                    answer,
+                    card,
+                },
+                (),
+            ),
+            _ => unreachable!("checked to be ready"),
+        });
+        true
+    }
+
     pub fn start_reading(&mut self) -> Option<(Conversation, Answer, Pubkey)> {
         self.change(|status| match status {
             Status::Sent { state, answer, key } => (Status::Reading, Some((state, answer, key))),
@@ -200,6 +296,8 @@ impl Entry {
             Status::Out { state, .. } => ("out", asked(state)),
             Status::Sent { answer, .. } => ("reading", answer.positions()),
             Status::Reading => ("reading", 0),
+            Status::Written { answer, .. } => ("checking", answer.positions()),
+            Status::Checking => ("checking", 0),
             Status::Ready(answer) => ("ready", answer.positions()),
             Status::Failed => ("failed", 0),
         };

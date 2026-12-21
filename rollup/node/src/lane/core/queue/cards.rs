@@ -1,5 +1,8 @@
 use {
-    super::{share, turn, Queue, Verdict, Writer, MAX_BATCH},
+    super::{
+        entry::{Look, Wrote},
+        share, turn, Queue, Verdict, Writer, MAX_BATCH,
+    },
     crate::lane::core::request::{Request, RequestKey},
     neuron_sequencer::lane::Answer,
     solana_pubkey::Pubkey,
@@ -12,7 +15,56 @@ pub struct SentAnswer {
     pub key: Pubkey,
 }
 
+pub struct Unchecked {
+    pub request: Request,
+    pub answer: Answer,
+    pub card: usize,
+}
+
 impl Queue {
+    pub fn finish_writing_on(&mut self, request: RequestKey, answer: Answer, on: Wrote) -> bool {
+        let entry = self.waiting.get_mut(&turn(request));
+        let finished = entry.is_some_and(|entry| entry.finish_writing_on(answer, on));
+        if finished {
+            self.writers.record(request.0, Writer::Cards);
+        }
+        finished
+    }
+
+    pub fn take_unchecked(&mut self) -> Vec<Unchecked> {
+        let first = self.waiting.values().find_map(|entry| entry.written_card());
+        let Some(card) = first else {
+            return Vec::new();
+        };
+        let waiting = self.waiting.iter_mut();
+        let unchecked = waiting.filter_map(|(&(_, conversation), entry)| {
+            (entry.written_card() == Some(card)).then_some(())?;
+            let (state, answer, card) = entry.start_checking()?;
+            let request = Request {
+                conversation,
+                state,
+            };
+            Some(Unchecked {
+                request,
+                answer,
+                card,
+            })
+        });
+        unchecked.take(MAX_BATCH).collect()
+    }
+
+    pub fn finish_checking(&mut self, request: RequestKey, look: Look) -> bool {
+        let entry = self.waiting.get_mut(&turn(request));
+        entry.is_some_and(|entry| entry.finish_checking(look))
+    }
+
+    pub fn check_again(&mut self, card: usize) -> usize {
+        let waiting = self.waiting.values_mut();
+        waiting
+            .filter_map(|entry| entry.check_again(card).then_some(()))
+            .count()
+    }
+
     pub fn take_sent(&mut self) -> Vec<SentAnswer> {
         let waiting = self.waiting.iter_mut();
         let sent = waiting.filter_map(|(&(_, conversation), entry)| {

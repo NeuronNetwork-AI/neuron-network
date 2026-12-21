@@ -434,3 +434,122 @@ fn the_last_writers_kept_are_bounded_and_the_oldest_are_dropped_first() {
     assert_eq!(writers.last(&conversation(0)), None);
     assert_eq!(writers.last(&conversation(1)), Some(Writer::Cards));
 }
+
+fn written_on(queue: &mut Queue, slot: u64, card: usize, check: bool) -> RequestKey {
+    let request = ask(queue, slot);
+    write_batch(queue, 2);
+    let wrote = Wrote {
+        card,
+        state: waiting(slot),
+        check,
+    };
+    assert!(queue.finish_writing_on(request, answer(request, 3), wrote));
+    request
+}
+
+#[test]
+fn an_answer_picked_for_a_second_look_is_not_ready_until_it_has_had_it() {
+    let mut queue = Queue::default();
+    let request = written_on(&mut queue, 1, 0, true);
+    assert!(!queue.has_ready());
+    assert_eq!(statuses(&queue), [("checking", 5)]);
+    let mut unchecked = queue.take_unchecked();
+    assert_eq!(unchecked.len(), 1);
+    let unchecked = unchecked.remove(0);
+    assert_eq!((unchecked.request.key(), unchecked.card), (request, 0));
+    assert_eq!(statuses(&queue), [("checking", 0)]);
+    assert!(queue.take_unchecked().is_empty());
+    assert!(queue.finish_checking(request, Look::Right(unchecked.answer)));
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+    assert!(queue.has_ready());
+}
+
+#[test]
+fn an_answer_not_picked_is_ready_at_once() {
+    let mut queue = Queue::default();
+    written_on(&mut queue, 1, 0, false);
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+    assert!(queue.take_unchecked().is_empty());
+}
+
+#[test]
+fn a_block_does_not_take_an_answer_waiting_for_its_second_look() {
+    let mut queue = Queue::default();
+    written_on(&mut queue, 1, 0, true);
+    written_on(&mut queue, 2, 0, false);
+    let work = queue.work_for(50, &RULES);
+    let slots: Vec<u64> = work.answers.iter().map(|a| a.request_slot).collect();
+    assert_eq!(slots, [2]);
+}
+
+#[test]
+fn a_wrong_answer_is_not_kept_and_its_request_is_written_again() {
+    let mut queue = Queue::default();
+    let request = written_on(&mut queue, 1, 0, true);
+    queue.take_unchecked();
+    assert!(queue.finish_checking(request, Look::Wrong(waiting(1))));
+    assert_eq!(statuses(&queue), [("queued", 7)]);
+    assert!(!queue.has_ready());
+    assert_eq!(write_batch(&mut queue, 1).len(), 1);
+}
+
+#[test]
+fn an_answer_whose_second_look_could_not_be_made_is_ready() {
+    let mut queue = Queue::default();
+    let request = written_on(&mut queue, 1, 0, true);
+    let unchecked = queue.take_unchecked().remove(0);
+    assert!(queue.finish_checking(request, Look::Skipped(unchecked.answer)));
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+}
+
+#[test]
+fn a_second_look_is_only_for_an_answer_waiting_for_it() {
+    let mut queue = Queue::default();
+    let request = written_on(&mut queue, 1, 0, false);
+    assert!(!queue.finish_checking(request, Look::Wrong(waiting(1))));
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+}
+
+#[test]
+fn answers_to_read_come_from_one_card_at_a_time() {
+    let mut queue = Queue::default();
+    written_on(&mut queue, 1, 0, true);
+    written_on(&mut queue, 2, 1, true);
+    written_on(&mut queue, 3, 0, true);
+    let first = queue.take_unchecked();
+    assert_eq!(first.iter().map(|u| u.card).collect::<Vec<_>>(), [0, 0]);
+    let second = queue.take_unchecked();
+    assert_eq!(second.iter().map(|u| u.card).collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn the_answers_a_card_wrote_that_were_never_read_again_are_read_before_they_are_used() {
+    let mut queue = Queue::default();
+    written_on(&mut queue, 1, 0, false);
+    written_on(&mut queue, 2, 1, false);
+    let checked = written_on(&mut queue, 3, 0, true);
+    let unchecked = queue.take_unchecked().remove(0);
+    queue.finish_checking(checked, Look::Right(unchecked.answer));
+    assert_eq!(statuses(&queue), [("ready", 5), ("ready", 5), ("ready", 5)]);
+    assert_eq!(queue.check_again(0), 1);
+    assert_eq!(
+        statuses(&queue),
+        [("checking", 5), ("ready", 5), ("ready", 5)]
+    );
+    assert_eq!(queue.check_again(0), 0);
+    let work = queue.work_for(50, &RULES);
+    let slots: Vec<u64> = work.answers.iter().map(|a| a.request_slot).collect();
+    assert_eq!(slots, [2, 3]);
+    let again = queue.take_unchecked();
+    assert_eq!(again.iter().map(|u| u.card).collect::<Vec<_>>(), [0]);
+}
+
+#[test]
+fn an_answer_written_without_a_card_is_never_read_again_for_one() {
+    let mut queue = Queue::default();
+    let request = ask(&mut queue, 1);
+    write_batch(&mut queue, 1);
+    queue.finish_writing(request, Some(answer(request, 3)));
+    assert_eq!(queue.check_again(0), 0);
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+}
