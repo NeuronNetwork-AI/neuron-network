@@ -137,6 +137,33 @@ fn the_key_that_changes_the_list_cannot_be_put_on_it() {
 }
 
 #[test]
+fn the_key_that_changes_the_list_never_takes_work_when_joining_is_open() {
+    let open = OutsideConfig {
+        open: true,
+        invite_key: Some(key(7).to_string()),
+        ..config(&[])
+    };
+    let outside = Outside::open(&open, &temp_dir("invited-open-own"), "").unwrap();
+    assert!(outside.lists(&key(9)) && !outside.lists(&key(7)));
+}
+
+#[test]
+fn the_key_that_changes_the_list_never_takes_work_when_the_kept_list_holds_it() {
+    let dir = temp_dir("invited-kept-own");
+    std::fs::write(
+        dir.join(INVITED_FILE),
+        format!("[\"{}\", \"{}\"]", key(1), key(7)),
+    )
+    .unwrap();
+    let named = OutsideConfig {
+        invite_key: Some(key(7).to_string()),
+        ..config(&[])
+    };
+    let outside = Outside::open(&named, &dir, "").unwrap();
+    assert!(outside.lists(&key(1)) && !outside.lists(&key(7)));
+}
+
+#[test]
 fn a_list_that_cannot_be_read_stops_the_node_and_names_the_file() {
     let dir = temp_dir("invited-corrupt");
     std::fs::write(dir.join(INVITED_FILE), "[\"not a key\"").unwrap();

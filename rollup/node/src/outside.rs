@@ -457,9 +457,10 @@ impl Outside {
         })
     }
 
-    /// Whether `key` may take work: the one place the list is looked at.
+    /// Whether `key` may take work: the one place the list is looked at. The key that changes
+    /// the list never may.
     pub fn lists(&self, key: &Pubkey) -> bool {
-        self.open || lock(&self.keys).keys.contains(key)
+        !self.is_invite_key(key) && (self.open || lock(&self.keys).keys.contains(key))
     }
 
     pub fn is_invite_key(&self, key: &Pubkey) -> bool {
