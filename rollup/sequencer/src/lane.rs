@@ -38,7 +38,8 @@
 //! |    104 |    4 | `min_p_q16` |
 //! |    108 |    4 | `repeat_q16` |
 //! |    112 |    4 | `repeat_window` |
-//! |    116 |    4 | zero |
+//! |    116 |    1 | level: 0 none stored (it reads as level 1), 1 level 0, 2 level 1 |
+//! |    117 |    3 | zero |
 //! |    120 |    8 | rng: the xorshift64* state, as in a session (`neuron_llm_core::layout::Session`) |
 //! |    128 |    8 | request slot: the slot of the Ask it waits on |
 //! |    136 |    4 | `max_new` of that Ask |
@@ -63,6 +64,11 @@
 //! bytes) goes on with the authority (32 bytes at `RULES_AUTHORITY`): the key that adds models to
 //! the chain, or zeros once that has been given up. A version 1 lane has none and never will.
 //!
+//! The **levels** account, at [`levels_address`] (seeds `["levels"]`), owned by this program,
+//! `LEVELS_LEN` bytes: magic `NLLV`, version (u32), the slot it starts at (u64). No instruction
+//! writes it. A chain that has the lane gets it at a set slot (`Rollup::schedule_answer_levels`),
+//! or at genesis, and until it exists nothing about the lane changes.
+//!
 //! The lane starts at genesis, or at a later slot of a chain that has been running without it
 //! (`Rollup::schedule_model_lane`): these accounts are then part of that slot's block.
 //!
@@ -72,7 +78,7 @@
 //!
 //! | tag | instruction | data after the tag | accounts |
 //! |----:|-------------|--------------------|----------|
-//! |   0 | Open | id u64, capacity u32, temp_q16, min_p_q16, repeat_q16, repeat_window (u32 each), seed u64 | conversation (w), owner (w, s), the model's terms, System program |
+//! |   0 | Open | id u64, capacity u32, temp_q16, min_p_q16, repeat_q16, repeat_window (u32 each), seed u64, then optionally a level u8 (0 or 1) | conversation (w), owner (w, s), the model's terms, System program, and with a level the levels account |
 //! |   1 | Add | tokens, u32 each (at least one) | conversation (w), owner (s) |
 //! |   2 | Ask | max_new u32, max_fee u64 | conversation (w), owner (w, s), the model's terms, System program |
 //! |   3 | Cancel | | conversation (w), owner (s) |
@@ -86,6 +92,12 @@
 //! * **Open** creates the conversation (the owner pays its rent, and lamports already at the
 //!   address count towards it) and seeds its rng as a session does (`seed` 0 becomes
 //!   `0x9E37_79B9_7F4A_7C15`).
+//! * A level says how many times the answers of a conversation are checked before a block
+//!   records them (docs/checking-answers.md): 0 is a secret share of them, 1 is every one, on a
+//!   card other than the one that wrote it. It is part of the conversation, and a conversation
+//!   with none stored reads as level 1. An Open that names a level is accepted only from the slot
+//!   the chain's **levels** account exists (see below); before it, such an Open is refused and
+//!   every Open is what it was.
 //! * **Add**, while idle: the first token of a conversation is the model's BOS.
 //! * **Ask**, while idle, with at least one token and room for `max_new`: holds read price × the
 //!   tokens added since the last answer plus write price × `max_new`, refused above `max_fee`.
@@ -142,6 +154,12 @@ pub const VERSION: u8 = 1;
 pub const CONVERSATION_HEADER: usize = 192;
 pub const MODEL_TERMS_LEN: usize = 72;
 pub const RULES_LEN: usize = 32;
+pub const LEVELS_SEED: &[u8] = b"levels";
+pub const LEVELS_MAGIC: [u8; 4] = *b"NLLV";
+pub const LEVELS_LEN: usize = 16;
+pub const LEVEL_OFFSET: usize = 116;
+pub const MAX_LEVEL: u8 = 1;
+pub const DEFAULT_LEVEL: u8 = 1;
 /// The rules of a lane with an authority (version 2).
 pub const RULES_LEN_AUTHORITY: usize = 64;
 /// Where version 2 of the rules keeps the authority.
@@ -208,6 +226,8 @@ pub enum LaneError {
     AlreadyAnnounced = 19,
     /// Retract of something that isn't an announced model, or of one that is live.
     NotAnnounced = 20,
+    /// A level above 1, or a level on a chain that doesn't have levels (yet).
+    BadLevel = 21,
 }
 
 impl From<LaneError> for InstructionError {
@@ -255,6 +275,27 @@ pub fn model_terms_address(model: &Pubkey) -> Pubkey {
 /// Where the rules are.
 pub fn rules_address() -> Pubkey {
     Pubkey::find_program_address(&[RULES_SEED], &PROGRAM_ID).0
+}
+
+/// Where the levels account is.
+pub fn levels_address() -> Pubkey {
+    Pubkey::find_program_address(&[LEVELS_SEED], &PROGRAM_ID).0
+}
+
+/// The levels account of a chain whose Open takes a level from slot `from`.
+pub fn levels_account(from: u64) -> (Pubkey, AccountSharedData) {
+    let mut d = vec![0u8; LEVELS_LEN];
+    d[0..4].copy_from_slice(&LEVELS_MAGIC);
+    wr_u32(&mut d, 4, VERSION as u32);
+    wr_u64(&mut d, 8, from);
+    (levels_address(), program_account(&d))
+}
+
+fn is_levels(key: &Pubkey, owner: &Pubkey, data: &[u8]) -> bool {
+    *key == levels_address()
+        && *owner == PROGRAM_ID
+        && data.len() == LEVELS_LEN
+        && data[0..4] == LEVELS_MAGIC
 }
 
 /// A conversation's size for `capacity` tokens.
@@ -432,10 +473,16 @@ pub struct Conversation {
     pub held: u64,
     pub last_answer_slot: u64,
     pub last_fingerprint: [u8; 32],
+    pub level: Option<u8>,
     pub tokens: Vec<u32>,
 }
 
 impl Conversation {
+    /// How many times its answers are checked: 0 or 1, and 1 when none was stored.
+    pub fn level(&self) -> u8 {
+        self.level.unwrap_or(DEFAULT_LEVEL)
+    }
+
     /// The conversation in `data`, if it is one.
     pub fn unpack(d: &[u8]) -> Option<Conversation> {
         if d.len() < CONVERSATION_HEADER || d[0..4] != CONVERSATION_MAGIC || d[4] != VERSION {
@@ -443,7 +490,8 @@ impl Conversation {
         }
         let capacity = rd_u32(d, 80);
         let n = rd_u32(d, 84);
-        if d.len() != conversation_len(capacity) || n > capacity {
+        if d.len() != conversation_len(capacity) || n > capacity || d[LEVEL_OFFSET] > MAX_LEVEL + 1
+        {
             return None;
         }
         Some(Conversation {
@@ -468,6 +516,7 @@ impl Conversation {
             held: rd_u64(d, 144),
             last_answer_slot: rd_u64(d, 152),
             last_fingerprint: d[160..192].try_into().unwrap(),
+            level: d[LEVEL_OFFSET].checked_sub(1),
             tokens: (0..n as usize)
                 .map(|i| rd_u32(d, CONVERSATION_HEADER + 4 * i))
                 .collect(),
@@ -503,6 +552,7 @@ impl Conversation {
         wr_u32(d, 104, self.min_p_q16);
         wr_u32(d, 108, self.repeat_q16);
         wr_u32(d, 112, self.repeat_window);
+        d[LEVEL_OFFSET] = self.level.map_or(0, |level| level + 1);
         wr_u64(d, 120, self.rng);
         wr_u64(d, 128, self.request_slot);
         wr_u32(d, 136, self.max_new);
@@ -543,6 +593,7 @@ enum Parsed {
         capacity: u32,
         sampling: Sampling,
         seed: u64,
+        level: Option<u8>,
     },
     Add {
         tokens: Vec<u32>,
@@ -577,8 +628,14 @@ fn parse(d: &[u8]) -> Result<Parsed, &'static str> {
     };
     Ok(match tag {
         0 => {
-            fixed(36)?;
+            let level = match rest.len() {
+                36 => None,
+                37 if rest[36] <= MAX_LEVEL => Some(rest[36]),
+                37 => return Err("a level is 0 or 1"),
+                _ => return Err("wrong length for this instruction"),
+            };
             Parsed::Open {
+                level,
                 id: rd_u64(rest, 0),
                 capacity: rd_u32(rest, 8),
                 sampling: Sampling {
@@ -670,6 +727,32 @@ pub mod instruction {
         sampling: Sampling,
         seed: u64,
     ) -> Instruction {
+        open_with(owner, model, id, capacity, sampling, seed, None)
+    }
+
+    /// An Open that names a level (0 or 1). A chain takes it only from the slot its levels
+    /// account exists.
+    pub fn open_at_level(
+        owner: &Pubkey,
+        model: &Pubkey,
+        id: u64,
+        capacity: u32,
+        sampling: Sampling,
+        seed: u64,
+        level: u8,
+    ) -> Instruction {
+        open_with(owner, model, id, capacity, sampling, seed, Some(level))
+    }
+
+    fn open_with(
+        owner: &Pubkey,
+        model: &Pubkey,
+        id: u64,
+        capacity: u32,
+        sampling: Sampling,
+        seed: u64,
+        level: Option<u8>,
+    ) -> Instruction {
         let mut data = vec![0u8];
         data.extend_from_slice(&id.to_le_bytes());
         for v in [
@@ -682,9 +765,13 @@ pub mod instruction {
             data.extend_from_slice(&v.to_le_bytes());
         }
         data.extend_from_slice(&seed.to_le_bytes());
+        data.extend(level);
         let mut accounts = with(true, owner, &conversation_address(owner, id).0);
         accounts.push(AccountMeta::new_readonly(model_terms_address(model), false));
         accounts.push(AccountMeta::new_readonly(system_program::id(), false));
+        if level.is_some() {
+            accounts.push(AccountMeta::new_readonly(levels_address(), false));
+        }
         Instruction {
             program_id: PROGRAM_ID,
             accounts,
@@ -839,7 +926,8 @@ fn process(ctx: &mut InvokeContext) -> Result<(), InstructionError> {
             capacity,
             sampling,
             seed,
-        } => open(ctx, id, capacity, sampling, seed),
+            level,
+        } => open(ctx, id, capacity, sampling, seed, level),
         Parsed::Add { tokens } => {
             ctx.consume_checked((tokens.len() as u64).div_ceil(TOKENS_PER_COMPUTE_UNIT))
                 .map_err(|_| InstructionError::ComputationalBudgetExceeded)?;
@@ -1018,8 +1106,21 @@ fn open(
     capacity: u32,
     sampling: Sampling,
     seed: u64,
+    level: Option<u8>,
 ) -> Result<(), InstructionError> {
     let terms = terms(ctx, None)?;
+    if level.is_some() {
+        let ic = ctx.transaction_context.get_current_instruction_context()?;
+        ic.check_number_of_instruction_accounts(5)?;
+        let account = ic.try_borrow_instruction_account(4)?;
+        if !is_levels(account.get_key(), account.get_owner(), account.get_data()) {
+            ic_msg!(
+                ctx,
+                "Model lane: this chain doesn't take a level in Open: account 4 isn't its levels account"
+            );
+            return Err(LaneError::BadLevel.into());
+        }
+    }
     let (key, owner, lamports) = {
         let ic = ctx.transaction_context.get_current_instruction_context()?;
         if !ic.is_instruction_account_signer(1)? {
@@ -1114,6 +1215,7 @@ fn open(
         held: 0,
         last_answer_slot: 0,
         last_fingerprint: [0; 32],
+        level,
         tokens: Vec::new(),
     };
     store(ctx, &c)
@@ -1556,6 +1658,7 @@ mod tests {
             held: 5_100,
             last_answer_slot: 30,
             last_fingerprint: [9; 32],
+            level: Some(0),
             tokens: vec![1, 20, 30],
         };
         let mut d = vec![0xffu8; conversation_len(8)];
@@ -1591,9 +1694,23 @@ mod tests {
                 id: 3,
                 capacity: 64,
                 sampling: s,
-                seed: 99
+                seed: 99,
+                level: None
             })
         );
+        assert_eq!(
+            parse(&instruction::open_at_level(&owner, &model, 3, 64, s, 99, 0).data),
+            Ok(Parsed::Open {
+                id: 3,
+                capacity: 64,
+                sampling: s,
+                seed: 99,
+                level: Some(0)
+            })
+        );
+        let mut too_high = instruction::open_at_level(&owner, &model, 3, 64, s, 99, 1).data;
+        *too_high.last_mut().unwrap() = 2;
+        assert!(parse(&too_high).is_err());
         assert_eq!(
             parse(&instruction::add(&owner, &conv, &[1, 2, 70_000]).data),
             Ok(Parsed::Add {

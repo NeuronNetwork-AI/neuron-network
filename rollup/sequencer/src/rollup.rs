@@ -460,6 +460,9 @@ pub struct Rollup {
     /// The lane's rules and each model's terms, for the block that brings in the lane on a chain
     /// that started without it (`schedule_model_lane`).
     lane_start: Vec<(Pubkey, AccountSharedData)>,
+    /// The slot the lane's levels account is made at (`schedule_answer_levels`): from it an Open
+    /// may name a level, and until then it can't.
+    answer_levels_from: Option<Slot>,
     /// Models whose files this node has ready, for a block that adds them (`provide_model`).
     ready: HashMap<Pubkey, Prepared>,
     /// Each model added since genesis, with the accounts of its weights and their leaves: what
@@ -607,6 +610,7 @@ impl Rollup {
             state_root: [0; 32],
             timings: BlockTimings::default(),
             lane_start: Vec::new(),
+            answer_levels_from: None,
             ready: HashMap::new(),
             added: BTreeMap::new(),
         };
@@ -695,6 +699,33 @@ impl Rollup {
         self.config.model_lane_activation_slot = Some(slot);
         self.lane_start = lane::accounts(rules, models);
         Ok(())
+    }
+
+    /// Have the lane's Open take a level from the block at `slot`, on a chain that has the lane
+    /// by then: that block starts by making the levels account (`lane::levels_account`), and
+    /// every block before it is what it was. Replaying the chain needs the same slot.
+    pub fn schedule_answer_levels(&mut self, slot: Slot) -> Result<(), String> {
+        if let Some(from) = self.answer_levels_from {
+            return Err(format!("answer levels already start at slot {from}"));
+        }
+        if !self.model_lane_active_at(slot) {
+            return Err(format!(
+                "answer levels need the model lane, which this chain doesn't have at slot {slot}"
+            ));
+        }
+        if slot <= self.slot {
+            return Err(format!(
+                "answer levels can only start after the tip (slot {}), not at slot {slot}",
+                self.slot
+            ));
+        }
+        self.answer_levels_from = Some(slot);
+        Ok(())
+    }
+
+    /// Whether the block at `slot` takes a level in Open.
+    pub fn answer_levels_active_at(&self, slot: Slot) -> bool {
+        self.answer_levels_from.is_some_and(|from| slot >= from)
     }
 
     /// Whether the block at `slot` has the model lane.
@@ -1418,6 +1449,11 @@ impl Rollup {
             for (key, account) in std::mem::take(&mut self.lane_start) {
                 self.accounts.store(key, account);
             }
+        }
+
+        if self.answer_levels_from == Some(self.slot) {
+            let (key, account) = lane::levels_account(self.slot);
+            self.accounts.store(key, account);
         }
 
         // Admission checks. Rejected transactions never touch state.
