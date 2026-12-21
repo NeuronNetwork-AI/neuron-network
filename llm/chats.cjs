@@ -57,6 +57,10 @@ const LIMITS = {
 // plainly and kept to the point. No facts about Neuron Network: a small model repeats them
 // back wrong, so the page says what it is instead.
 const SYSTEM = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";
+// Another family's model starts from its own default the same way, unless its entry on the
+// readers' list gives a message of its own.
+const SYSTEMS = [[/^qwen/i, "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. Keep your answers short and clear."]];
+const systemFor = (name) => (SYSTEMS.find(([named]) => named.test(name)) || [null, SYSTEM])[1];
 
 // What a reply ended on, in words a page shows.
 const ENDED = { [DONE.ended]: "ended", [DONE.full]: "full", [DONE.limit]: "limit" };
@@ -351,9 +355,11 @@ class Chats {
 
 /**
  * The models readers can choose from: `rooms` is the team's list, each { id, name, line,
- * chats, holders? } with a Chats of its own. `live()` is the set of ids of the models live on
- * the chain now. A model is offered when it is on the list and live; a chat stays in the room
- * it was opened in, so choosing another model is a new chat.
+ * chats, holders? } with a Chats of its own, or `chats: null` while the room isn't open yet (a
+ * model added to the chain later is read in the background, and its room gets its Chats when
+ * that's done). `live()` is the set of ids of the models live on the chain now. A model is
+ * offered when it is on the list, open and live; a chat stays in the room it was opened in, so
+ * choosing another model is a new chat.
  *
  * A room with `holders: true` is kept for wallets that hold NEURON: every message to it, the
  * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes.
@@ -368,7 +374,7 @@ class ChatRooms {
   }
 
   isLive(room) {
-    return this.live().has(room.id);
+    return room.chats !== null && this.live().has(room.id);
   }
 
   offered() {
@@ -376,13 +382,13 @@ class ChatRooms {
   }
 
   info() {
-    const all = this.rooms.map((r) => r.chats.info());
+    const all = this.rooms.filter((r) => r.chats).map((r) => r.chats.info());
     const sum = (k) => all.reduce((a, i) => a + i[k], 0);
-    return { open: sum("open"), waiting: sum("waiting"), writing: sum("writing"), replies: sum("replies"), textMax: Math.max(...all.map((i) => i.textMax)), maxNew: Math.max(...all.map((i) => i.maxNew)), models: this.offered() };
+    return { open: sum("open"), waiting: sum("waiting"), writing: sum("writing"), replies: sum("replies"), textMax: Math.max(0, ...all.map((i) => i.textMax)) || LIMITS.textMax, maxNew: Math.max(0, ...all.map((i) => i.maxNew)) || LIMITS.maxNew, models: this.offered() };
   }
 
   roomOf(id) {
-    return typeof id === "string" ? this.rooms.find((r) => r.chats.chats.has(id)) || null : null;
+    return typeof id === "string" ? this.rooms.find((r) => r.chats && r.chats.chats.has(id)) || null : null;
   }
 
   /**
@@ -417,6 +423,7 @@ class ChatRooms {
     }
     const room = this.rooms.find((r) => r.id === model);
     if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
+    if (!room.chats) throw new ChatError("stopped", 409, `${room.name} is still being opened here. Try again in a minute, or choose another model.`);
     if (!this.isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
     return room;
   }
@@ -427,7 +434,7 @@ class ChatRooms {
   }
 
   sweep() {
-    for (const r of this.rooms) r.chats.sweep();
+    for (const r of this.rooms) if (r.chats) r.chats.sweep();
     if (this.passes) this.passes.sweep();
   }
 }
@@ -437,10 +444,13 @@ class ChatRooms {
  * one, which a restart replaces), for the chat model `info` (chat-info at readers' context
  * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
  * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
- * the model lane. Call `init()` before use.
+ * the model lane. `system`: the message every conversation starts from (the model family's
+ * own, from SYSTEMS, unless given). Call `init()` before use.
  */
-function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = SYSTEM }) {
+function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = systemFor(info.name) }) {
   const vocab = info.vocab.map((b) => Buffer.from(b));
+  // The model's chat format (`neuron-llm chat-info`): what follows BOS, and how a reply opens.
+  const [first, replyOpen] = [info.chat_first ?? "system\n", info.chat_reply ?? ""];
   let model = null; // ChatModel for readers' sessions on the current chain
   let modelOn = null;
   const genesis = () => chain().node.genesis.genesis_blockhash;
@@ -473,7 +483,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
     systemIds: null,
     /** Reattaches the sessions a run before this one made on the same chain. */
     async init() {
-      b.systemIds = [info.bos, ...(await enc.encode(`system\n${system}`))];
+      b.systemIds = [info.bos, ...(await enc.encode(`${first}${system}`))];
       if (!file || !fs.existsSync(file)) return;
       let kept;
       try {
@@ -494,7 +504,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
       }
     },
     piece: (t) => vocab[t] || Buffer.alloc(0),
-    turnIds: (text) => enc.encode(`<|im_end|>\n<|im_start|>user\n${text}<|im_end|>\n<|im_start|>assistant\n`),
+    turnIds: (text) => enc.encode(`<|im_end|>\n<|im_start|>user\n${text}<|im_end|>\n<|im_start|>assistant\n${replyOpen}`),
     made: (slot) => !!handle(slot),
     holds: (slot) => !!handle(slot),
     forget(slot) {
@@ -531,4 +541,4 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
   return b;
 }
 
-module.exports = { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM };
+module.exports = { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM, systemFor };

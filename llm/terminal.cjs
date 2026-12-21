@@ -35,7 +35,7 @@ const path = require("path");
 const { Keypair, PublicKey } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
 const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
-const { chatInfo, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
+const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
 const { Asks, AskError, TEXT_MAX, blocked } = require("./asks.cjs");
 const { Transcript, each } = require("./transcript.cjs");
@@ -1619,23 +1619,70 @@ async function runChat() {
     const list = readerModels(MODEL, info.name);
     const liveIds = new Set();
     const addressOf = (entry) => (entry.address ? new PublicKey(entry.address) : chain.model.address);
+    const log = (m) => console.error(m);
+    const encoders = new Map([[MODEL, enc]]);
+    const rooms = [];
+    const open = async (e, i, room, info, tokens) => {
+      const backend = chainBackend({ chain: () => chain, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
+      await backend.init();
+      room.chats = new Chats(backend, { log });
+    };
+    for (const [i, e] of list.entries()) {
+      const room = { id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: null };
+      rooms.push(room);
+      if (e.address) continue; // a model added to the lane: opened once it's live (openAdded, below)
+      if (!encoders.has(e.model)) encoders.set(e.model, new Encoder(e.model));
+      await open(e, i, room, chatInfo(e.model, { maxSeq: CHAT_LIMITS.maxSeq }), encoders.get(e.model));
+    }
+    // A model with an address is one added to the chain's lane after it began. Its file is the
+    // node's own copy (data/models/<address>.nllm), there once the model is live, so nothing but
+    // its tokenizer has to come with this driver. It is read in the background, since a model of
+    // 4 GB takes a while and the story goes on meanwhile, and the model is offered once it's open.
+    // A try that fails is made again after five minutes.
+    const nodeCopy = (e) => path.join(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${e.address}.nllm`);
+    const tried = new Map(); // id -> when opening it last started or failed
+    const opening = new Set(); // ids being opened now
+    const openAdded = async (e, i, room) => {
+      const info = await chatInfoLater(e.model, { maxSeq: CHAT_LIMITS.maxSeq, blob: nodeCopy(e) });
+      const tokens = encoders.get(e.model) || new Encoder(e.model);
+      // The tokenizer here has to be this model's: a line it splits up reads back the same
+      // through the model's own vocabulary.
+      const line = "Hello, world. 123";
+      const back = Buffer.concat((await tokens.encode(line)).map((t) => Buffer.from(info.vocab[t] || []))).toString();
+      if (back !== line) {
+        if (!encoders.has(e.model)) tokens.close();
+        throw new Error(`the tokenizer named ${e.model} isn't the one of the model at ${e.address}`);
+      }
+      encoders.set(e.model, tokens);
+      await open(e, i, room, info, tokens);
+      console.error(`${e.id} (${e.address}) is open on readers' terminals`);
+    };
+    const openLive = () => {
+      for (const [i, e] of list.entries()) {
+        const room = rooms[i];
+        if (!e.address || room.chats || opening.has(e.id) || !liveIds.has(e.id)) continue;
+        if (tried.has(e.id) && Date.now() - tried.get(e.id) < 5 * 60_000) continue;
+        tried.set(e.id, Date.now());
+        opening.add(e.id);
+        openAdded(e, i, room)
+          .catch((err) => {
+            tried.set(e.id, Date.now());
+            console.error(`${e.id} can't be opened on readers' terminals yet: ${err.message}`);
+          })
+          .finally(() => opening.delete(e.id));
+      }
+    };
     const refreshLive = async () => {
       try {
         const addresses = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
         liveIds.clear();
         for (const e of list) if (!addresses || addresses.has(addressOf(e).toBase58())) liveIds.add(e.id);
+        if (LANE) openLive();
       } catch (e) {
         console.error(`couldn't ask which models are live: ${e.message}`);
       }
     };
-    const encoders = new Map([[MODEL, enc]]);
-    const rooms = [];
-    for (const [i, e] of list.entries()) {
-      if (!encoders.has(e.model)) encoders.set(e.model, new Encoder(e.model));
-      const backend = chainBackend({ chain: () => chain, info: chatInfo(e.model, { maxSeq: CHAT_LIMITS.maxSeq }), enc: encoders.get(e.model), file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
-      await backend.init();
-      rooms.push({ id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: new Chats(backend, { log: (m) => console.error(m) }) });
-    }
+    if (!LANE) for (const e of list) if (e.address) console.error(`${e.id} has an address, which only a model added to the model lane has: it isn't offered on this chain`);
     // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
     // use; only where the list keeps a model for holders.
     const held = list.filter((e) => e.holders === true);

@@ -424,10 +424,17 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   chat. The chat stays with that model; choosing another starts a new chat. The chain knows a
   model only by its address, so the list is a JSON file that `TERMINAL_CHAT_MODELS` names: a list of
   `{ "id": "smollm2", "model": "smollm2-360m-instruct", "name": "SmolLM2 360M", "line": "Small and quick.", "address": "<model address>", "system": "<optional system message>" }`.
-  `id` is what the page sends, `model` is the converted model's name (`neuron-llm convert --hf`),
-  and `address` is the model's address on the chain (left out: the chain's first model). To add a
-  model: add the model to the lane (see "The model lane"), convert it, add its entry to the file
-  and restart the service. Every model on the list gets its own three sessions, kept beside
+  `id` is what the page sends, `model` is the model's name as `llm/fetch.sh` and
+  `neuron-llm convert --hf` know it, and `address` is the model's address on the chain (left out:
+  the chain's first model). A model with an address is one added to the lane, and its file is
+  read from the node's own copy (`data/models/<address>.nllm`), so the image needs only its
+  tokenizer and config beside the weights (the Dockerfile fetches Qwen3-4B-Instruct's, 11 MB). It
+  is read in the background once the model is live, about half a minute for a model of 4 GB,
+  and offered once it's open; the story doesn't wait for it. The driver opens it only if the
+  tokenizer is that model's, and logs a try that fails and tries again five minutes later. To
+  add a model: add it to the lane (see "The model lane"), add its tokenizer to the image if it
+  isn't there, add its entry to the file and restart the service. Every model on the list gets
+  its own three sessions, kept beside
   `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
   isn't offered, and one that stops being live is dropped from the page within about ten seconds;
   a chat with it says so. With no file, the chain's first model is the only one, as before.
@@ -472,9 +479,11 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   the conversation's latest turns as fit. The page says when older turns were left out.
   The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
-- **What the model is told.** Every conversation starts from SmolLM2's own system message and
-  a request to keep answers short (`SYSTEM` in `llm/chats.cjs`). Nothing about Neuron Network:
-  a small model repeats such facts back wrong, so the page says what it is instead.
+- **What the model is told.** Every conversation starts from the model family's own system
+  message and a request to keep answers short (`SYSTEM` and `SYSTEMS` in `llm/chats.cjs`, for
+  SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
+  model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
+  back wrong, so the page says what it is instead.
 - **Limits.** Two replies are written at a time; up to twelve messages wait in line, and the
   page shows how many are ahead. A message is at most 500 characters and a reply at most 192
   word pieces. One conversation sends one message at a time. One address on the network may

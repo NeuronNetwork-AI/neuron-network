@@ -1,7 +1,7 @@
 // node --test llm/chats.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
-const { Chats, ChatRooms, ChatError, cleanMessage, LIMITS } = require("./chats.cjs");
+const { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM, systemFor } = require("./chats.cjs");
 const { HolderError } = require("./holders.cjs");
 
 // A stand-in for the chain: a token is a byte, each slot's session is a list of them, and a
@@ -491,4 +491,56 @@ test("a holders' model that stops running while a pass is checked is told so, an
 test("a list with a model kept for holders and no way to check who holds is refused", () => {
   const b = fakeChain().b;
   assert.throws(() => new ChatRooms([{ id: "big", name: "Big", line: "", holders: true, chats: new Chats(b) }]), /needs a way to check who holds/);
+});
+
+test("a model still being opened isn't offered or taken for a new chat, and is once it's open", async () => {
+  const { all } = rooms(["small", "big"]);
+  const room = all.rooms.find((r) => r.id === "big");
+  const chats = room.chats;
+  room.chats = null;
+  assert.deepStrictEqual(all.info().models.map((m) => m.id), ["small"]);
+  all.sweep();
+  await assert.rejects(all.send(null, "Hi", "1.1.1.1", "big"), (e) => e.code === "stopped" && /still being opened/.test(e.message));
+  // The one model that is open needs no choice meanwhile.
+  const a = await all.send(null, "Hi", "1.1.1.1");
+  await settle();
+  assert.strictEqual(heardOf(all, a.chat)[0].turns[0].reply, "from small");
+  room.chats = chats;
+  assert.deepStrictEqual(all.info().models.map((m) => m.id), ["small", "big"]);
+  const b = await all.send(null, "Hi", "1.1.1.1", "big");
+  await settle();
+  assert.strictEqual(heardOf(all, b.chat)[0].turns[0].reply, "from big");
+});
+
+test("with no model open yet, the page is given the usual limits", () => {
+  const { all } = rooms(["small", "big"]);
+  for (const r of all.rooms) r.chats = null;
+  const info = all.info();
+  assert.deepStrictEqual([info.open, info.textMax, info.maxNew, info.models], [0, LIMITS.textMax, LIMITS.maxNew, []]);
+});
+
+test("each model starts from its own family's system message, in the chat format its file gives", async () => {
+  const said = [];
+  const enc = { encode: async (s) => (said.push(s), [7]) };
+  const backend = (info, extra = {}) => chainBackend({ chain: () => null, info: { vocab: [], max_seq: 1024, ...info }, enc, ...extra });
+  // Qwen3-4B-Instruct's file: no BOS of its own before the chat, so the format opens with <|im_start|>.
+  const qwen = backend({ name: "qwen3-4b-instruct-2507", bos: 151643, chat_first: "<|im_start|>system\n", chat_reply: "" });
+  await qwen.init();
+  assert.deepStrictEqual(qwen.systemIds, [151643, 7]);
+  assert.strictEqual(said.pop(), `<|im_start|>system\n${systemFor("qwen3-4b-instruct-2507")}`);
+  assert.match(systemFor("qwen3-4b-instruct-2507"), /^You are Qwen/);
+  // SmolLM2's: BOS is <|im_start|> itself.
+  const smol = backend({ name: "smollm2-360m-instruct", bos: 1, chat_first: "system\n", chat_reply: "" });
+  await smol.init();
+  assert.strictEqual(said.pop(), `system\n${SYSTEM}`);
+  await smol.turnIds("Hi");
+  assert.strictEqual(said.pop(), "<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n");
+  // A model that thinks first opens its reply with an empty thought, as its file says.
+  const thinking = backend({ name: "a-model-that-thinks", bos: 151643, chat_first: "<|im_start|>system\n", chat_reply: "<think>\n\n</think>\n\n" });
+  await thinking.turnIds("Hi");
+  assert.strictEqual(said.pop(), "<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
+  // A file from before the format was recorded is read as SmolLM2's; a list entry's own message wins.
+  const old = backend({ name: "smollm2-360m-instruct", bos: 1 }, { system: "Be brief." });
+  await old.init();
+  assert.strictEqual(said.pop(), "system\nBe brief.");
 });

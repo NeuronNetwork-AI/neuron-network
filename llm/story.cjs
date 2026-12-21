@@ -1,6 +1,8 @@
 // A story session for a chat model on the Neuron rollup: one session that grows turn by turn.
 //
 //   chatInfo(name)            what `neuron-llm chat-info` says about a converted model
+//   chatInfoLater(name)       the same without holding up the caller (a large model's file
+//                             takes a while to read)
 //   Encoder                   the model's tokenizer (`neuron-llm encode`, a child process)
 //   ChatModel.at(info, ...)   a model placed at genesis: its part accounts and which parts each
 //                             unit of work reads
@@ -29,7 +31,7 @@
 // token's embedding, which for a token still being picked isn't known yet; the embedding is
 // the classifier, so that Step brings all of it and works whatever the token turns out to be.
 
-const { spawn, execFileSync } = require("child_process");
+const { spawn, execFile, execFileSync } = require("child_process");
 const readline = require("readline");
 const { PublicKey, Keypair, SystemProgram, ComputeBudgetProgram } = require("@solana/web3.js");
 const { CLI, SESSION_PREFIX, sleep } = require("./chain.cjs");
@@ -83,16 +85,37 @@ const u64 = (v) => {
 };
 
 /** `neuron-llm chat-info` for the converted model `<name>.nllm` beside the CLI's weights (it
- *  reports the path, which the node's genesis then reads). */
-function chatInfo(name, { maxSeq = null, partLayers = 4 } = {}) {
-  const args = ["chat-info", "--hf", name, "--part-layers", String(partLayers)];
-  if (maxSeq) args.push("--max-seq", String(maxSeq));
+ *  reports the path, which the node's genesis then reads). `blob`: the converted file when it
+ *  is somewhere else, such as a node's own copy of a model added to its chain; the tokenizer's
+ *  files are still the ones beside the CLI's weights. */
+function chatInfo(name, opts = {}) {
   try {
-    return JSON.parse(execFileSync(CLI, args, { maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "pipe"] }).toString());
+    return JSON.parse(execFileSync(CLI, chatInfoArgs(name, opts), { maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "pipe"] }).toString());
   } catch (e) {
-    throw new Error(`${name}: ${String(e.stderr || e.message).trim().split("\n").pop()} (convert it first: neuron-llm convert --hf ${name} --ctx 2048)`);
+    throw chatInfoError(name, e);
   }
 }
+/** chatInfo in a child process the caller doesn't wait on: reading a 4 GB model takes tens of
+ *  seconds, and a driver has a story to keep writing meanwhile. */
+function chatInfoLater(name, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(CLI, chatInfoArgs(name, opts), { maxBuffer: 256 << 20 }, (e, stdout, stderr) => {
+      if (e) return reject(chatInfoError(name, Object.assign(e, { stderr })));
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (bad) {
+        reject(chatInfoError(name, bad));
+      }
+    });
+  });
+}
+function chatInfoArgs(name, { maxSeq = null, partLayers = 4, blob = null }) {
+  const args = ["chat-info", "--hf", name, "--part-layers", String(partLayers)];
+  if (maxSeq) args.push("--max-seq", String(maxSeq));
+  if (blob) args.push("--blob", blob);
+  return args;
+}
+const chatInfoError = (name, e) => new Error(`${name}: ${String(e.stderr || e.message).trim().split("\n").pop()} (convert it first: neuron-llm convert --hf ${name} --ctx 2048)`);
 
 /** The model's own tokenizer, exactly as the converter's: `neuron-llm encode` in a child process. */
 class Encoder {
@@ -501,4 +524,4 @@ class StorySession {
   }
 }
 
-module.exports = { chatInfo, Encoder, ChatModel, StorySession, DONE };
+module.exports = { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE };
