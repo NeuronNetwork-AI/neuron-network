@@ -70,6 +70,11 @@ kbd { padding: 0 0.35em; border: 1px solid var(--color-border-strong); border-ra
 .prompt__input::placeholder { color: var(--color-text-faint); }
 .prompt__input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 .prompt__input:disabled { opacity: 0.6; }
+.prompt__model { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: 0 0 var(--space-2) calc(18px + var(--space-3)); font: 12px/1.6 var(--font-mono); color: var(--color-text-faint); }
+.prompt__model[hidden] { display: none; }
+.prompt__model select { min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-background); color: var(--color-text-primary); font: 13px var(--font-mono); }
+.prompt__model select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+@media (max-width: 860px) { .prompt__model { padding-left: 0; } }
 .prompt__count { font: 12px var(--font-mono); color: var(--color-text-faint); }
 .prompt__count.is-over { color: var(--color-action); }
 .prompt__send { flex: none; min-height: 44px; }

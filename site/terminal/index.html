@@ -44,7 +44,7 @@
           <section class="intro" aria-label="About this terminal">
             <p class="hud">Neuron Network · Terminal</p>
             <p class="intro__lede">Talk to the language model that runs on Neuron Network. Every word of its reply is chosen on chain, in transactions anyone can look up.</p>
-            <p class="intro__line">It's SmolLM2-360M-Instruct, a small model with 362 million parameters, so it often gets facts wrong.</p>
+            <p class="intro__line" data-model-line>These are small models, so they often get facts wrong.</p>
             <p class="intro__line">Looking for the live story? It's now at <a href="../story/">neuronnetwork.dev/story</a>.</p>
             <p class="intro__warn"><span class="intro__mark" aria-hidden="true">!</span><span>What you type is written on the chain too, where anyone can read it. Don't type anything private.</span></p>
           </section>
@@ -53,6 +53,11 @@
       </div>
       <form class="prompt" data-form novalidate>
         <div class="col">
+          <div class="prompt__model" data-model-box hidden>
+            <label for="cli-model">Model</label>
+            <select id="cli-model" data-model></select>
+            <span data-model-about></span>
+          </div>
           <div class="prompt__in">
             <span class="prompt__caret" aria-hidden="true">›</span>
             <label class="sr-only" for="cli-input">Message to the model, or a command</label>

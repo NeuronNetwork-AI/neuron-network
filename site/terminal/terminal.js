@@ -10,7 +10,7 @@
   const EXPLORER = "../explorer/?network=live#/";
   const CHAT_KEY = "neuron.cli.chat"; // this tab's conversation (sessionStorage)
   const TYPED_KEY = "neuron.cli.typed"; // what this tab typed, for the arrow keys
-  const MODEL = "SmolLM2-360M-Instruct";
+  const MODEL_KEY = "neuron.cli.model";
 
   const $ = (s, el = document) => el.querySelector(s);
   const log = $("[data-log]");
@@ -23,6 +23,10 @@
   const pill = $("[data-pill]");
   const pillLabel = $("[data-pill-label]");
   const footState = $("[data-foot-state]");
+  const modelBox = $("[data-model-box]");
+  const modelPick = $("[data-model]");
+  const modelAbout = $("[data-model-about]");
+  const modelLine = $("[data-model-line]");
 
   const store = {
     get: (k) => { try { return sessionStorage.getItem(k); } catch (_) { return null; } },
@@ -36,6 +40,7 @@
   let busy = false; // a message is on its way or being answered
   let textMax = Number(input.maxLength) || 500;
   const turns = new Map(); // turn number -> its lines on screen
+  let models = []; // the models offered for a new chat: { id, name, line }
   let typed = [];
   try { typed = JSON.parse(store.get(TYPED_KEY) || "[]").slice(-50); } catch (_) {}
   let back = -1; // where the arrow keys are in `typed` (-1: not looking back)
@@ -296,7 +301,7 @@
     let r;
     let body = {};
     try {
-      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(chat ? { chat, text } : { text }), signal: AbortSignal.timeout?.(20_000) });
+      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(chat ? { chat, text } : { text, ...(chosen() ? { model: chosen().id } : {}) }), signal: AbortSignal.timeout?.(20_000) });
       body = await r.json().catch(() => ({}));
     } catch (_) {
       r = null;
@@ -317,6 +322,7 @@
         pane = newPane();
         return sendMessage(text, true);
       }
+      if (r && (body.error === "stopped" || body.error === "model")) check();
       error(r ? body.message || "The terminal didn't take that message. Send it again." : "The terminal can't be reached. Check your connection and send it again.");
       if (r && r.status === 404 && body.error === "closed") setOpen(false);
       update();
@@ -331,6 +337,33 @@
       turns.set(body.turn, t);
     }
   }
+
+  // ---- the model --------------------------------------------------------------------------
+  const chosen = () => models.find((m) => m.id === modelPick.value) || models[0] || null;
+  const modelName = () => (chosen() ? chosen().name : "the model");
+  function showModels(list) {
+    models = list;
+    const keep = modelPick.value || store.get(MODEL_KEY);
+    modelPick.textContent = "";
+    for (const m of list) modelPick.append(Object.assign(document.createElement("option"), { value: m.id, textContent: m.name }));
+    if (list.some((m) => m.id === keep)) modelPick.value = keep;
+    modelBox.hidden = list.length < 2;
+    modelAbout.textContent = chosen() ? chosen().line : "";
+    modelLine.hidden = !list.length;
+  }
+  modelPick.addEventListener("change", () => {
+    store.set(MODEL_KEY, modelPick.value);
+    modelAbout.textContent = chosen() ? chosen().line : "";
+    if (chat || turns.size) {
+      endChat();
+      turns.clear();
+      note(`The model won't remember anything from this conversation. A new one starts with ${modelName()}.`);
+      rule(`New conversation · ${modelName()}`);
+      pane = newPane();
+    }
+    update();
+  });
+  modelPick.disabled = false;
 
   // ---- commands ---------------------------------------------------------------------------
   function help() {
@@ -396,6 +429,8 @@
     input.disabled = !open;
     sendBtn.disabled = !open || busy || !input.value.trim() || input.value.length > textMax;
     input.placeholder = !open && checked ? "Not open right now" : busy ? "The model is answering…" : "Ask the model something";
+    modelPick.disabled = busy;
+    if (open && !models.length && checked) input.placeholder = "No model is running right now";
     const n = input.value.length;
     count.textContent = n > textMax - 100 ? `${n}/${textMax}` : "";
     count.classList.toggle("is-over", n > textMax);
@@ -492,7 +527,8 @@
       if (r.ok) {
         setOpen(true);
         if (body.textMax) textMax = body.textMax;
-        footState.textContent = `${MODEL} on Neuron Network · ${body.writing ? `${plural(body.writing, "reply", "replies")} being written` : "nobody waiting"}${body.waiting ? `, ${fmt(body.waiting)} waiting` : ""}`;
+        showModels(body.models || []);
+        footState.textContent = `${models.length > 1 ? `${models.length} models` : modelName()} on Neuron Network · ${body.writing ? `${plural(body.writing, "reply", "replies")} being written` : "nobody waiting"}${body.waiting ? `, ${fmt(body.waiting)} waiting` : ""}`;
       } else if (r.status === 404) {
         setOpen(false, "closed");
         footState.textContent = "";
@@ -503,7 +539,7 @@
     }
   }
 
-  footState.textContent = `${MODEL} on Neuron Network`;
+  footState.textContent = "Models on Neuron Network";
   if (chat) bringing(true);
   check().then(() => { if (chat) connect(); });
   setInterval(() => { if (!document.hidden) check(); }, 20_000);
