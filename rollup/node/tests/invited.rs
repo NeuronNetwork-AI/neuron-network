@@ -27,6 +27,7 @@ fn config(keys: &[Pubkey]) -> OutsideConfig {
         late_floor_pct: 10,
         late_recover: 2,
         invite_key: None,
+        gate_key: None,
         open: false,
     }
 }
@@ -85,6 +86,7 @@ fn only_the_key_the_settings_name_changes_the_list() {
     let dir = temp_dir("invited-admin");
     let named = OutsideConfig {
         invite_key: Some(key(7).to_string()),
+        gate_key: None,
         ..config(&[key(1)])
     };
     let outside = Outside::open(&named, &dir, "").unwrap();
@@ -131,6 +133,7 @@ fn the_key_that_changes_the_list_cannot_be_put_on_it() {
     let dir = temp_dir("invited-own");
     let named = OutsideConfig {
         invite_key: Some(key(7).to_string()),
+        gate_key: None,
         ..config(&[])
     };
     let outside = Outside::open(&named, &dir, "").unwrap();
@@ -144,6 +147,7 @@ fn the_key_that_changes_the_list_never_takes_work_when_joining_is_open() {
     let open = OutsideConfig {
         open: true,
         invite_key: Some(key(7).to_string()),
+        gate_key: None,
         ..config(&[])
     };
     let outside = Outside::open(&open, &temp_dir("invited-open-own"), "").unwrap();
@@ -160,6 +164,7 @@ fn the_key_that_changes_the_list_never_takes_work_when_the_kept_list_holds_it() 
     .unwrap();
     let named = OutsideConfig {
         invite_key: Some(key(7).to_string()),
+        gate_key: None,
         ..config(&[])
     };
     let outside = Outside::open(&named, &dir, "").unwrap();
@@ -206,6 +211,7 @@ fn a_key_that_asks_to_join_waits_once_and_keeps_the_time_of_its_first_request() 
 fn a_key_on_the_list_or_the_key_that_changes_it_is_not_kept_as_waiting() {
     let named = OutsideConfig {
         invite_key: Some(key(7).to_string()),
+        gate_key: None,
         ..config(&[key(1)])
     };
     let outside = Outside::open(&named, &temp_dir("join-listed"), "").unwrap();

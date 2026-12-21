@@ -27,6 +27,7 @@ fn book(name: &str) -> Outside {
         late_floor_pct: 10,
         late_recover: 2,
         invite_key: None,
+        gate_key: None,
         open: false,
     };
     Outside::open(&config, &dir, "").unwrap()

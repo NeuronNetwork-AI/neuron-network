@@ -99,6 +99,12 @@ pub const CHECKED: &str = "Neuron Network: answers an operator's machine read ag
 pub const INVITE: &str = "Neuron Network: a change to the machines invited to write";
 pub const JOIN: &str = "Neuron Network: a machine asks to be invited to write";
 pub const REQUESTS: &str = "Neuron Network: the invite key asks who has asked to join";
+pub const LINK: &str = "Neuron Network: a machine says it belongs to a wallet";
+pub const GATE: &str = "Neuron Network: the gate says which wallets may lend";
+pub const LINKS_FILE: &str = "lane-links.json";
+pub const GATE_FRESH_SECS: i64 = 300;
+pub const MAX_LINKS: usize = 5_000;
+pub const MAX_PER_WALLET: usize = 20;
 /// The machines that asked to join and aren't let in yet, in the data dir.
 pub const REQUESTS_FILE: &str = "lane-requests.json";
 /// The most requests to join that are kept, so that nobody can fill the list.
@@ -116,6 +122,8 @@ pub const MAX_WAIT_MS: u64 = 20_000;
 const MAX_TAKE_BYTES: usize = 64 << 10;
 const MAX_WORK_BYTES: usize = 4 << 20;
 const MAX_JOIN_BYTES: usize = 1 << 10;
+const MAX_LINK_BYTES: usize = 2 << 10;
+const MAX_GATE_BYTES: usize = 512 << 10;
 /// How long a call's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -371,6 +379,39 @@ pub struct Requested {
     pub requests: Vec<Asked>,
 }
 
+pub fn link_message(wallet: &str, machine: &str, genesis: &str, at: i64) -> String {
+    format!(
+        "Neuron Network: link a machine to my wallet\n\nWallet: {wallet}\nMachine: {machine}\nChain: {genesis}\nTime: {at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
+    )
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub wallet: String,
+    pub at: i64,
+    pub signature: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Linked {
+    pub wallet: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gate {
+    pub passing: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gated {
+    pub passing: usize,
+}
+
 /// What a request to join came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Joining {
@@ -512,6 +553,7 @@ pub struct Outside {
     genesis: String,
     keys: Mutex<List>,
     invite_key: Option<Pubkey>,
+    gate_key: Option<Pubkey>,
     open: bool,
     invited_path: PathBuf,
     requests: Mutex<BTreeMap<Pubkey, i64>>,
@@ -585,6 +627,7 @@ impl Outside {
             genesis: genesis.to_string(),
             keys: Mutex::new(keys),
             invite_key: config.invite_key()?,
+            gate_key: config.gate_key()?,
             open: config.open,
             invited_path,
             chances: config.chances as u64,
@@ -614,6 +657,18 @@ impl Outside {
 
     pub fn is_invite_key(&self, key: &Pubkey) -> bool {
         self.invite_key.as_ref() == Some(key)
+    }
+
+    pub fn wallet_of(&self, _machine: &Pubkey) -> Option<Pubkey> {
+        None
+    }
+
+    pub fn lists_at(&self, key: &Pubkey, _now: i64) -> bool {
+        self.lists(key)
+    }
+
+    pub fn is_gate_key(&self, key: &Pubkey) -> bool {
+        self.gate_key.as_ref() == Some(key)
     }
 
     pub fn invited(&self) -> Vec<Pubkey> {
@@ -873,6 +928,8 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/invite", post(invite))
         .route("/sync/work/join", post(join))
         .route("/sync/work/requests", post(requests))
+        .route("/sync/work/link", post(link))
+        .route("/sync/work/gate", post(gate))
 }
 
 /// Who a signed call has to come from.
@@ -884,6 +941,7 @@ enum Who {
     InviteKey,
     /// Any key but the one that changes the list: it asks to join, so it need not be listed.
     Asking,
+    GateKey,
 }
 
 /// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
@@ -919,7 +977,8 @@ async fn signed<'n, T: DeserializeOwned>(
     let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| match from {
         Who::Writer => outside.lists(key),
         Who::InviteKey => outside.is_invite_key(key),
-        Who::Asking => !outside.is_invite_key(key),
+        Who::Asking => !outside.is_invite_key(key) && !outside.is_gate_key(key),
+        Who::GateKey => outside.is_gate_key(key),
     });
     let Some(key) = key else {
         return Err(refuse(
@@ -928,7 +987,8 @@ async fn signed<'n, T: DeserializeOwned>(
             match from {
                 Who::Writer => "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
                 Who::InviteKey => "Only the key this node names for changing its list may make this call, and the key in X-Neuron-Key isn't it.",
-                Who::Asking => "The key in X-Neuron-Key is not a machine's key: it changes this node's list, and never takes work.",
+                Who::Asking => "The key in X-Neuron-Key is not a machine's key: it changes this node's list or says what the gate says, and never takes work.",
+                Who::GateKey => "Only the key this node names for the gate may make this call, and the key in X-Neuron-Key isn't it.",
             },
         ));
     };
@@ -1261,6 +1321,31 @@ async fn checked(State(node): State<Arc<Node>>, request: Request) -> Response {
     let checks = lane.take_checks(&key, &said);
     Json(Seen {
         checks: checks.into_iter().map(String::from).collect(),
+    })
+    .into_response()
+}
+
+async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, _, _, call, _) =
+        match signed::<Link>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    Json(Linked {
+        wallet: call.wallet,
+        state: "linked".to_string(),
+    })
+    .into_response()
+}
+
+async fn gate(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, _, _, call, _) =
+        match signed::<Gate>(&node, request, GATE, MAX_GATE_BYTES, Who::GateKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    Json(Gated {
+        passing: call.passing.len(),
     })
     .into_response()
 }

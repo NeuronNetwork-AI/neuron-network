@@ -147,6 +147,7 @@ impl Desk {
             late_floor_pct: 10,
             late_recover: 2,
             invite_key: None,
+            gate_key: None,
             open: false,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
@@ -769,6 +770,7 @@ fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64)
         late_floor_pct,
         late_recover,
         invite_key: None,
+        gate_key: None,
         open: false,
     };
     Outside::open(&config, &new_dir(), "").unwrap()

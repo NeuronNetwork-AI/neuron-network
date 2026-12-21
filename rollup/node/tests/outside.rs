@@ -31,9 +31,9 @@ use {
             Taken,
         },
         outside::{
-            CheckedRecord, Invite, Join, Named, Outside, Requests, Signed, Standing, Take, ANSWERS,
-            INVITE, INVITED_FILE, JOIN, KEY_HEADER, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
-            STANDING_FILE, TAKE,
+            link_message, CheckedRecord, Gate, Invite, Join, Link, Named, Outside, Requests,
+            Signed, Standing, Take, ANSWERS, GATE, GATE_FRESH_SECS, INVITE, INVITED_FILE, JOIN,
+            KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE,
         },
         replay_data_dir,
         write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
@@ -81,6 +81,7 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         late_floor_pct: 10,
         late_recover: 2,
         invite_key: None,
+        gate_key: None,
         open: false,
     }
 }
@@ -1409,6 +1410,7 @@ async fn an_added_machine_gets_work_on_its_next_call_and_only_the_list_key_adds(
     let (admin, machine, stranger) = (keypair(60), keypair(61), keypair(62));
     let config = OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
         ..outside(&[])
     };
     let Some(mut net) = Net::open("outside-invite-add", Some(config)).await else {
@@ -1471,6 +1473,7 @@ async fn a_removed_machine_gets_nothing_more_and_what_it_held_goes_to_another() 
     let (admin, first, second) = (keypair(63), keypair(64), keypair(65));
     let config = OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
         ..outside(&[&first, &second])
     };
     let Some(mut net) = Net::open("outside-invite-remove", Some(config)).await else {
@@ -1513,6 +1516,7 @@ async fn a_captured_add_sent_again_after_a_remove_is_refused() {
     let (admin, machine) = (keypair(66), keypair(67));
     let config = OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
         ..outside(&[])
     };
     let Some(net) = Net::open("outside-invite-replay", Some(config)).await else {
@@ -1623,6 +1627,7 @@ async fn a_machine_that_is_not_listed_asks_to_join_and_the_node_keeps_the_reques
     let (admin, machine) = (keypair(70), keypair(71));
     let config = OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
         ..outside(&[])
     };
     let Some(net) = Net::open("outside-join", Some(config)).await else {
@@ -1654,6 +1659,7 @@ async fn a_request_not_signed_by_the_key_it_names_is_refused_and_only_the_invite
     let (admin, machine, other) = (keypair(72), keypair(73), keypair(74));
     let config = OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
         ..outside(&[])
     };
     let Some(net) = Net::open("outside-join-forged", Some(config)).await else {
@@ -1749,6 +1755,7 @@ async fn a_machine_that_is_not_listed_asks_to_join_and_writes_once_it_is_let_in(
     let (admin, machine) = (keypair(76), keypair(77));
     let config = OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
         ..outside(&[])
     };
     let Some(mut net) = Net::open("outside-join-writes", Some(config)).await else {

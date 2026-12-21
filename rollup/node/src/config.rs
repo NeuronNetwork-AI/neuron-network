@@ -186,6 +186,8 @@ pub struct OutsideConfig {
     /// (`neuron-node invite`). It is for that alone: it never takes work.
     #[serde(default)]
     pub invite_key: Option<String>,
+    #[serde(default)]
+    pub gate_key: Option<String>,
     /// Joining is open: any key may take work, and the list isn't looked at.
     #[serde(default)]
     pub open: bool,
@@ -226,6 +228,16 @@ impl OutsideConfig {
                     .map_err(|_| anyhow::anyhow!("lane.outside.keys: {k:?} isn't a key"))
             })
             .collect()
+    }
+
+    pub fn gate_key(&self) -> Result<Option<solana_pubkey::Pubkey>> {
+        self.gate_key
+            .as_deref()
+            .map(|k| {
+                k.parse()
+                    .map_err(|_| anyhow::anyhow!("lane.outside.gate_key: {k:?} isn't a key"))
+            })
+            .transpose()
     }
 
     /// The key that changes the list, parsed.
@@ -642,6 +654,11 @@ impl Config {
             if let Some(invite_key) = outside.invite_key()? {
                 if outside.keys()?.contains(&invite_key) {
                     bail!("lane.outside.invite_key can't also be one of the keys that take work");
+                }
+            }
+            if let Some(gate_key) = outside.gate_key()? {
+                if outside.keys()?.contains(&gate_key) || outside.invite_key()? == Some(gate_key) {
+                    bail!("lane.outside.gate_key can't also be one of the keys that take work or the invite key");
                 }
             }
             if outside.chances == 0 {
