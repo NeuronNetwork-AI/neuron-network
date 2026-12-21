@@ -310,6 +310,20 @@ class Holders {
     }
   }
 
+  setWatching() {}
+
+  observe() {}
+
+  passing() {
+    return null;
+  }
+
+  setUnknown() {}
+
+  async recheck() {}
+
+  async reprice() {}
+
   /** Drops what has run out; call it every minute or so. */
   sweep() {
     const now = this.now();
