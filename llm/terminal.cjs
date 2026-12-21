@@ -46,6 +46,7 @@ const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
+const { listModels } = require("./modellist.cjs");
 const { writers } = require("./writers.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
@@ -644,7 +645,14 @@ async function laneModelsAt(url) {
   return result.value;
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null) {
+/** How many machines asked for work for each model lately, by address (null: the node can't say). */
+async function hostsAt(url) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneHosts", params: [] }), signal: AbortSignal.timeout(5000) });
+  const { result, error } = await r.json();
+  return error ? null : result;
+}
+
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
   http
@@ -699,6 +707,10 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveLog(req, res, follow ? OPERATORS_LOG : null, "Operators", "No operator has reported here.");
       } else if (url === "/feed/operators" && req.method === "POST") {
         takeReport(req, res, follow).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (url === "/feed/models" && req.method === "GET") {
+        if (!models) sendJson(res, 404, CHAT_CLOSED);
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else models().then((list) => sendJson(res, 200, list), () => sendJson(res, 502, { error: "node", message: "The node didn't answer; try again in a moment." }));
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
@@ -1592,6 +1604,7 @@ async function runChat() {
   // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
   // shorter context than the story's (chats.cjs LIMITS.maxSeq), and follow it when it restarts.
   let chats = null;
+  let modelsApi = null;
   if (READER_TERMINAL) {
     const list = readerModels(MODEL, info.name);
     const liveIds = new Set();
@@ -1615,6 +1628,15 @@ async function runChat() {
     }
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();
+    let listed = { at: 0, value: null };
+    modelsApi = async () => {
+      if (Date.now() - listed.at > 5000) {
+        const live = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
+        const hosts = LANE ? await hostsAt(chain.node.url).catch(() => null) : null;
+        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58() }) } };
+      }
+      return listed.value;
+    };
     chats = new ChatRooms(rooms, { live: () => liveIds });
     setInterval(() => chats.sweep(), 60_000).unref();
     console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
@@ -1649,7 +1671,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi);
+  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

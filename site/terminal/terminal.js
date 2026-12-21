@@ -343,7 +343,7 @@
   const modelName = () => (chosen() ? chosen().name : "the model");
   function showModels(list) {
     models = list;
-    const keep = modelPick.value || store.get(MODEL_KEY);
+    const keep = modelPick.value || new URLSearchParams(location.search).get("model") || store.get(MODEL_KEY);
     modelPick.textContent = "";
     for (const m of list) modelPick.append(Object.assign(document.createElement("option"), { value: m.id, textContent: m.name }));
     if (list.some((m) => m.id === keep)) modelPick.value = keep;

@@ -26,6 +26,7 @@
   const LINKS = [
     ["story", "Live story", "story/"],
     ["terminal", "Terminal", "terminal/"],
+    ["models", "Models", "models/"],
     ["explorer", "Explorer", "explorer/"],
     ["operators", "Operators", "operators/"],
     ["checkup", "Check-up", "checkup/"],
@@ -35,6 +36,8 @@
     ["Live story", "story/"],
     // A reader's own terminal: they talk to the model in a conversation of their own.
     ["Terminal", "terminal/"],
+    // The models the network runs, and how many lending machines host each.
+    ["Models", "models/"],
     ["Explorer", "explorer/"],
     // The people who run a node of the chain, and what each one last reported.
     ["Operators", "operators/"],
