@@ -270,7 +270,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(storage ? { storage } : {}),
     ...(settlement ? { settlement } : {}),
     // Only when asked for: a neuron-node from before upgrades doesn't know the section.
-    ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...(lane ? { model_lane: true } : {}) } } : {}),
+    ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...laneUpgrade(lane) } } : {}),
     ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false } } : {}) } } : {}),
     genesis: {
       ...(lane && (lane.authority || lane.maxPositions) ? { lane: { ...(lane.authority ? { authority: new PublicKey(lane.authority).toBase58() } : {}), ...(lane.maxPositions ? { max_positions: lane.maxPositions } : {}) } } : {}),
@@ -337,6 +337,10 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   }
   // `done` resolves once the node process has exited (after `stop()`, or a crash).
   return { url, connection, payer, program, models: modelAddresses, genesis, postQuantumFrom, laneFrom, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
+}
+
+function laneUpgrade(lane) {
+  return lane ? { model_lane: true, ...(lane.from ? { model_lane_from: lane.from } : {}) } : {};
 }
 
 /** What an RPC node answered when it wouldn't take a transaction, on one line. */
@@ -827,4 +831,4 @@ function readKeypair(file) {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 }
 
-module.exports = { loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, ROLLUP, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };
+module.exports = { laneUpgrade, loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, ROLLUP, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };

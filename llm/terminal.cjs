@@ -1069,6 +1069,8 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // LANE_MAX_POSITIONS how many words one block's answers may hold (4,096 when unset), which no
 // model's context can be longer than. Both are read once, when the lane starts, and can't be set
 // afterwards: without a key no model can be added, and one with a longer context never can.
+// LANE_FROM_SLOT is the block a kept chain takes the lane on from (its next one when unset),
+// which has to be after the chain's tip, and is read once too.
 // The key's owner announces a model and sends its file through this server (models.cjs).
 // LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
 // (`neuron-node write`; work.cjs), with commas or spaces between them. The node gives them
@@ -1079,6 +1081,8 @@ const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
 const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
 const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
+const LANE_FROM_SLOT = process.env.LANE_FROM_SLOT ? Number(process.env.LANE_FROM_SLOT) : null;
+if (LANE_FROM_SLOT !== null && !Number.isSafeInteger(LANE_FROM_SLOT)) throw new Error(`LANE_FROM_SLOT is the block the lane starts at, a whole number, not ${process.env.LANE_FROM_SLOT}`);
 const LANE_CHANCES = 3;
 const laneWriters = () => (LANE && LANE_OPERATORS.length ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
 // Refused here, before the chain takes it on for good.
@@ -1104,7 +1108,7 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OPERATORS.length ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE } : null } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OPERATORS.length ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
