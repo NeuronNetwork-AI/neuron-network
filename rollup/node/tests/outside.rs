@@ -25,8 +25,8 @@ use {
             Taken,
         },
         outside::{
-            Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
-            STANDING_FILE, TAKE,
+            Invite, Named, Outside, Signed, Standing, Take, ANSWERS, INVITE, INVITED_FILE,
+            KEY_HEADER, SIGNATURE_HEADER, STANDING_FILE, TAKE,
         },
         replay_data_dir,
         write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
@@ -73,6 +73,8 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         late_cut_pct: 25,
         late_floor_pct: 10,
         late_recover: 2,
+        invite_key: None,
+        open: false,
     }
 }
 
@@ -1319,4 +1321,138 @@ async fn only_a_listed_keys_own_calls_are_taken() {
     )
     .await;
     assert_eq!(refused(said), (404, "none".into()));
+}
+
+/// A call that changes the list, signed by `by`, as the node answers it.
+async fn invite(net: &Net, by: &Keypair, add: &[&Keypair], remove: &[&Keypair]) -> (u16, Value) {
+    let named = |keys: &[&Keypair]| keys.iter().map(|k| k.pubkey().to_string()).collect();
+    let change = Invite {
+        add: named(add),
+        remove: named(remove),
+    };
+    let (body, signature) = Signed::new(&net.genesis, change).sign(INVITE, by);
+    post(
+        &net.url,
+        "/sync/work/invite",
+        &by.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+fn listed(said: &Value) -> Vec<String> {
+    let mut keys: Vec<String> = said["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap().to_string())
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// The key that changes the list lets a machine in, and the machine gets work on its next call,
+/// with no restart. Nobody else changes the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_added_machine_gets_work_on_its_next_call_and_only_the_list_key_adds() {
+    let (admin, machine, stranger) = (keypair(60), keypair(61), keypair(62));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        ..outside(&[])
+    };
+    let Some(mut net) = Net::open("outside-invite-add", Some(config)).await else {
+        return;
+    };
+    net.ask(0..1);
+    let refused = net.client(&machine).take(take(1, &[])).await.unwrap_err();
+    assert!(
+        matches!(refused, CallError::Refused { status: 403, .. }),
+        "{refused:?}"
+    );
+
+    let said = invite(&net, &stranger, &[&machine], &[]).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    let said = invite(&net, &machine, &[&machine], &[]).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    let (body, _) = Signed::new(&net.genesis, Invite::default()).sign(INVITE, &admin);
+    let (_, theirs) = Signed::new(&net.genesis, Invite::default()).sign(INVITE, &stranger);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        body,
+        &theirs,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("signature")),
+        "{said:?}"
+    );
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    let said = invite(&net, &admin, &[&machine], &[]).await;
+    assert_eq!(
+        (said.0, listed(&said.1)),
+        (200, vec![machine.pubkey().to_string()])
+    );
+    let given = net.client(&machine).take(take(1, &[])).await.unwrap();
+    assert_eq!(given.jobs.len(), 1);
+    let kept = std::fs::read(net.dir.join("data").join(INVITED_FILE)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Vec<String>>(&kept).unwrap(),
+        [machine.pubkey().to_string()]
+    );
+}
+
+/// A machine taken off the list gets no more work, what it held goes straight back in the queue
+/// for another, and the node keeps the list across a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_machine_gets_nothing_more_and_what_it_held_goes_to_another() {
+    let (admin, first, second) = (keypair(63), keypair(64), keypair(65));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        ..outside(&[&first, &second])
+    };
+    let Some(mut net) = Net::open("outside-invite-remove", Some(config)).await else {
+        return;
+    };
+    net.ask(0..2);
+    let statuses = |net: &Net| -> Vec<String> { net.queue().into_iter().map(|e| e.1).collect() };
+    let given = net.client(&first).take(take(2, &[])).await.unwrap();
+    assert_eq!(given.jobs.len(), 2);
+    assert_eq!(statuses(&net), ["out", "out"]);
+
+    let said = invite(&net, &admin, &[], &[&first]).await;
+    assert_eq!(
+        (said.0, listed(&said.1)),
+        (200, vec![second.pubkey().to_string()])
+    );
+    assert_eq!(statuses(&net), ["queued", "queued"]);
+    let refused = net.client(&first).take(take(2, &[])).await.unwrap_err();
+    assert!(
+        matches!(refused, CallError::Refused { status: 403, .. }),
+        "{refused:?}"
+    );
+    assert_eq!(
+        net.client(&second)
+            .take(take(2, &[]))
+            .await
+            .unwrap()
+            .jobs
+            .len(),
+        2
+    );
+
+    let reopened = Outside::open(&outside(&[&first]), &net.dir.join("data"), &net.genesis).unwrap();
+    assert_eq!(reopened.invited(), [second.pubkey()]);
 }

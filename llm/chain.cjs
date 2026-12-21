@@ -213,8 +213,9 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * `{ authority }` (an address) names the key that may add models to the running chain and
  * `{ maxPositions }` how many words (read plus written) one block's answers may hold, which no
  * model's context can be longer than (the node's default: 4,096). Both are read once, when the
- * lane starts. `{ operators: { keys, writeHere } }` has the node give requests to the machines
- * that hold those keys (addresses; `[lane.outside]`, work.cjs), and with `writeHere: false`
+ * lane starts. `{ operators: { keys, writeHere, inviteKey } }` has the node give requests to the machines
+ * that hold those keys (addresses; `[lane.outside]`, work.cjs), `inviteKey` names the key that
+ * changes that list on the running node (`neuron-node invite`), and with `writeHere: false`
  * write none itself; it is read at each start. `laneFrom` in the result is the slot the lane
  * starts at (null: this chain has none), and the chain has reached it when this returns.
  *
@@ -271,7 +272,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(settlement ? { settlement } : {}),
     // Only when asked for: a neuron-node from before upgrades doesn't know the section.
     ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...laneUpgrade(lane) } } : {}),
-    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false } } : {}) } } : {}),
+    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false, ...(lane.operators.inviteKey ? { invite_key: lane.operators.inviteKey } : {}) } } : {}) } } : {}),
     genesis: {
       ...(lane && (lane.authority || lane.maxPositions) ? { lane: { ...(lane.authority ? { authority: new PublicKey(lane.authority).toBase58() } : {}), ...(lane.maxPositions ? { max_positions: lane.maxPositions } : {}) } } : {}),
       accounts: [

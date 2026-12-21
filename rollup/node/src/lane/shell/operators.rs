@@ -45,6 +45,11 @@ impl Lane {
         self.state().is_closed
     }
 
+    pub fn take_back(&self, key: &Pubkey) {
+        self.state().queue.take_back(key);
+        self.wake_all();
+    }
+
     pub fn hand_out(&self, key: &Pubkey, call: &Call) -> Vec<Job> {
         let Some(operators) = self.operators.as_deref() else {
             return Vec::new();

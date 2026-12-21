@@ -29,6 +29,11 @@
 //!   as not on chain.
 //! - `/sync/work/answers` ([`Answers`], answered with [`Received`]): finished answers, each the
 //!   record a block holds.
+//! - `/sync/work/invite` ([`Invite`], answered with [`Invited`]): keys to add to the list of
+//!   those that may take work, and keys to take off it. Signed by `[lane.outside] invite_key` and
+//!   no other key, which takes no work. The list is kept in the data dir ([`INVITED_FILE`]), and
+//!   a key taken off it gets no more work and its requests go back in the queue. With
+//!   `[lane.outside] open` the list isn't looked at ([`Outside::lists`]).
 //!
 //! A signed call can be sent again by whoever saw it, within the few minutes its time allows.
 //! What that shows them the chain shows already, and it puts nothing in a block: words that were
@@ -65,7 +70,7 @@ use {
     solana_signature::Signature,
     solana_signer::Signer,
     std::{
-        collections::{BTreeMap, HashSet},
+        collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
         str::FromStr,
         sync::{Arc, Mutex, MutexGuard},
@@ -77,6 +82,8 @@ use {
 pub const VERSION: u32 = 1;
 /// What each key has done, in the data dir.
 pub const STANDING_FILE: &str = "lane-operators.json";
+/// The keys that may take work, in the data dir. The settings' `keys` only start it.
+pub const INVITED_FILE: &str = "lane-invited.json";
 pub const KEY_HEADER: &str = "x-neuron-key";
 pub use crate::upload::SIGNATURE_HEADER;
 /// The first line of what is signed for each route, so a signature made for one is never one for
@@ -84,6 +91,7 @@ pub use crate::upload::SIGNATURE_HEADER;
 pub const TAKE: &str = "Neuron Network: an operator's machine asks for work";
 pub const WORDS: &str = "Neuron Network: words an operator's machine is writing";
 pub const ANSWERS: &str = "Neuron Network: answers an operator's machine wrote";
+pub const INVITE: &str = "Neuron Network: a change to the machines invited to write";
 /// How recently a machine must have asked for work to count as hosting its models, in seconds.
 pub const HOSTS_WITHIN_SECS: i64 = 300;
 /// How far a call's time may be from this node's clock, in seconds.
@@ -260,6 +268,37 @@ pub struct Standing {
     pub behind: u64,
 }
 
+/// `/sync/work/invite`: keys to let in and keys to take out, taken out last.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Invite {
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+
+/// What `/sync/work/invite` answers: the list as it is now.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Invited {
+    pub keys: Vec<String>,
+}
+
+fn read_invited(bytes: &[u8]) -> Result<BTreeSet<Pubkey>> {
+    let named: Vec<String> = serde_json::from_slice(bytes)?;
+    named
+        .iter()
+        .map(|k| address(k).with_context(|| format!("{k:?} isn't a key")))
+        .collect()
+}
+
+fn write_invited(path: &Path, keys: &BTreeSet<Pubkey>) -> Result<()> {
+    let named: Vec<String> = keys.iter().map(Pubkey::to_string).collect();
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&named)?)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
 /// An address spelled the one way it is written.
 fn address(s: &str) -> Option<Pubkey> {
     Pubkey::from_str(s).ok().filter(|k| k.to_string() == s)
@@ -277,7 +316,10 @@ struct Book {
 pub struct Outside {
     /// The chain's genesis blockhash, which every call has to name.
     genesis: String,
-    keys: HashSet<Pubkey>,
+    keys: Mutex<BTreeSet<Pubkey>>,
+    invite_key: Option<Pubkey>,
+    open: bool,
+    invited_path: PathBuf,
     chances: u64,
     writes_here: bool,
     job: Duration,
@@ -314,9 +356,23 @@ impl Outside {
                 .with_context(|| format!("{}: {key:?} isn't a key", path.display()))?;
             standing.insert(key, s);
         }
+        let invited_path = data_dir.join(INVITED_FILE);
+        let keys = match std::fs::read(&invited_path) {
+            Ok(bytes) => read_invited(&bytes)
+                .with_context(|| format!("reading {}", invited_path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let first: BTreeSet<Pubkey> = config.keys()?.into_iter().collect();
+                write_invited(&invited_path, &first)?;
+                first
+            }
+            Err(e) => return Err(e).with_context(|| format!("reading {}", invited_path.display())),
+        };
         Ok(Outside {
             genesis: genesis.to_string(),
-            keys: config.keys()?.into_iter().collect(),
+            keys: Mutex::new(keys),
+            invite_key: config.invite_key()?,
+            open: config.open,
+            invited_path,
             chances: config.chances as u64,
             writes_here: config.write_here,
             job: Duration::from_millis(config.job_ms),
@@ -335,8 +391,34 @@ impl Outside {
         })
     }
 
+    /// Whether `key` may take work: the one place the list is looked at.
     pub fn lists(&self, key: &Pubkey) -> bool {
-        self.keys.contains(key)
+        self.open || lock(&self.keys).contains(key)
+    }
+
+    pub fn is_invite_key(&self, key: &Pubkey) -> bool {
+        self.invite_key.as_ref() == Some(key)
+    }
+
+    pub fn invited(&self) -> Vec<Pubkey> {
+        lock(&self.keys).iter().copied().collect()
+    }
+
+    /// Lets `add` in and takes `remove` out, and keeps the list. Returns the keys that were
+    /// listed and aren't now. The list stays as it was if it can't be kept.
+    pub fn invite(&self, add: &[Pubkey], remove: &[Pubkey]) -> Result<Vec<Pubkey>> {
+        let mut keys = lock(&self.keys);
+        let mut next = keys.clone();
+        next.extend(add.iter().copied());
+        let gone: Vec<Pubkey> = remove.iter().filter(|k| next.remove(k)).copied().collect();
+        write_invited(&self.invited_path, &next)?;
+        *keys = next;
+        drop(keys);
+        let mut asked = lock(&self.asked);
+        for key in &gone {
+            asked.remove(key);
+        }
+        Ok(gone)
     }
 
     pub fn chances(&self) -> u64 {
@@ -476,6 +558,16 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/take", post(take))
         .route("/sync/work/words", post(words))
         .route("/sync/work/answers", post(answers))
+        .route("/sync/work/invite", post(invite))
+}
+
+/// Who a signed call has to come from.
+#[derive(Clone, Copy)]
+enum Who {
+    /// A key the list lets in.
+    Writer,
+    /// The key that changes the list.
+    InviteKey,
 }
 
 /// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
@@ -485,6 +577,7 @@ async fn signed<'n, T: DeserializeOwned>(
     request: Request,
     heading: &str,
     max: usize,
+    from: Who,
 ) -> Result<(&'n Lane, &'n Outside, Pubkey, T), Response> {
     let (head, body) = request.into_parts();
     if !authorized(node, &head.headers, &head.uri) {
@@ -507,12 +600,18 @@ async fn signed<'n, T: DeserializeOwned>(
             .unwrap_or_default()
             .to_string()
     };
-    let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| outside.lists(key));
+    let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| match from {
+        Who::Writer => outside.lists(key),
+        Who::InviteKey => outside.is_invite_key(key),
+    });
     let Some(key) = key else {
         return Err(refuse(
             StatusCode::FORBIDDEN,
             "key",
-            "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+            match from {
+                Who::Writer => "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+                Who::InviteKey => "Only the key this node names for changing its list may make this call, and the key in X-Neuron-Key isn't it.",
+            },
         ));
     };
     let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(body, max)).await {
@@ -580,7 +679,7 @@ fn not_a_request() -> Response {
 
 async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (lane, outside, key, call) =
-        match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES).await {
+        match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
@@ -596,6 +695,13 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     // that was lost. Later looks give it new requests only.
     let mut holding = Some(holding);
     loop {
+        if !outside.lists(&key) {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "key",
+                "This key was taken off the list while it waited here.",
+            );
+        }
         // Also when its last chance went while it waited here.
         if outside.is_out(&key) {
             return refuse(
@@ -616,6 +722,14 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
             holding: holding.as_deref(),
         };
         let jobs = lane.hand_out(&key, &room);
+        if !outside.lists(&key) {
+            lane.take_back(&key);
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "key",
+                "This key was taken off the list while it waited here.",
+            );
+        }
         holding = None;
         let wait = jobs.is_empty() && call.room > 0 && !lane.is_closed();
         if !wait || tokio::time::Instant::now() >= until {
@@ -638,10 +752,11 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
 }
 
 async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, _, key, call) = match signed::<Words>(&node, request, WORDS, MAX_WORK_BYTES).await {
-        Ok(call) => call,
-        Err(refused) => return refused,
-    };
+    let (lane, _, key, call) =
+        match signed::<Words>(&node, request, WORDS, MAX_WORK_BYTES, Who::Writer).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
     let named: Option<Vec<Pubkey>> = call
         .words
         .iter()
@@ -663,7 +778,7 @@ async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
 
 async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (lane, outside, key, call) =
-        match signed::<Answers>(&node, request, ANSWERS, MAX_WORK_BYTES).await {
+        match signed::<Answers>(&node, request, ANSWERS, MAX_WORK_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
@@ -682,6 +797,37 @@ async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
     Json(Received {
         answers: took.collect(),
         standing: outside.standing(&key),
+    })
+    .into_response()
+}
+
+async fn invite(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, outside, _, call) =
+        match signed::<Invite>(&node, request, INVITE, MAX_TAKE_BYTES, Who::InviteKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let add: Option<Vec<Pubkey>> = call.add.iter().map(|k| address(k)).collect();
+    let remove: Option<Vec<Pubkey>> = call.remove.iter().map(|k| address(k)).collect();
+    let (Some(add), Some(remove)) = (add, remove) else {
+        return not_a_request();
+    };
+    let gone = match outside.invite(&add, &remove) {
+        Ok(gone) => gone,
+        Err(e) => {
+            warn!("lane: couldn't keep the list of invited keys: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The list couldn't be kept, so it is as it was.",
+            );
+        }
+    };
+    for key in &gone {
+        lane.take_back(key);
+    }
+    Json(Invited {
+        keys: outside.invited().iter().map(Pubkey::to_string).collect(),
     })
     .into_response()
 }

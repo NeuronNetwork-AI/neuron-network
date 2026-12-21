@@ -42,7 +42,7 @@ test("LANE_OPERATORS is a list of keys", () => {
 });
 
 test("only the three calls under /sync/work are passed on", () => {
-  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers"]) assert.ok(WORK.test(url), url);
+  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers", "/sync/work/invite"]) assert.ok(WORK.test(url), url);
   for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
 });
 

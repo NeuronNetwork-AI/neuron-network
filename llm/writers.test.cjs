@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { writers, STANDING_FILE } = require("./writers.cjs");
+const { writers, STANDING_FILE, INVITED_FILE } = require("./writers.cjs");
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -48,4 +48,16 @@ test("a counts file that can't be read stops the list", () => {
   const dir = dataDirWith(null);
   fs.writeFileSync(path.join(dir, STANDING_FILE), "{ not json");
   assert.throws(() => writers(dir, [KEY_A], 3), SyntaxError);
+});
+
+test("the list is the node's own once it keeps one, not the one the driver started with", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify([KEY_B]));
+  assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_B]);
+});
+
+test("a node that keeps an empty list lists no one", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, INVITED_FILE), "[]");
+  assert.deepEqual(writers(dir, [KEY_A], 3), []);
 });

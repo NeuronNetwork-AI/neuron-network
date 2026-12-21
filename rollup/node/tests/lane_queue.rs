@@ -146,6 +146,8 @@ impl Desk {
             late_cut_pct: 25,
             late_floor_pct: 10,
             late_recover: 2,
+            invite_key: None,
+            open: false,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
         let lane = lane_with(&dir, outside.clone());
@@ -766,6 +768,8 @@ fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64)
         late_cut_pct,
         late_floor_pct,
         late_recover,
+        invite_key: None,
+        open: false,
     };
     Outside::open(&config, &new_dir(), "").unwrap()
 }

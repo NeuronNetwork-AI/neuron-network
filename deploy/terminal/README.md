@@ -617,12 +617,24 @@ there (`--features gpu` to write on its graphics cards):
 neuron-node write --for https://neuronnetwork.dev --data-dir D
 ```
 
-- The first start makes the machine's key and prints it. Add it to `LANE_OPERATORS` and deploy: the
-  variable is read at each start, so a new key means a restart of the service. Until then the
-  machine is told its key isn't listed and asks again every half minute.
+- The first start makes the machine's key and prints it. With `LANE_INVITE_KEY` set to the address
+  of a key only for this (not one that takes work), the team lets it in from its own computer, with
+  no restart, and takes a machine out the same way:
+
+  ```bash
+  neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --add ADDRESS
+  neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --remove ADDRESS
+  ```
+
+  Each prints the list as it is now. A machine taken out gets no more work and what it held goes
+  straight back in the queue. The node keeps the list in `lane-invited.json` in its data dir, so
+  it survives a restart. `LANE_OPERATORS` only gives the first list, the first time the node
+  starts: after that the node's own list is the one used, and the Operators page shows it. Without
+  `LANE_INVITE_KEY`, a new key means adding it to `LANE_OPERATORS` on a node that has no list yet.
+  Until a machine is listed it is told so and asks again every half minute.
 - The machine gets the chain's genesis files and models from `/sync`, so `OPERATORS=1` has to be set
   too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words` and
-  `/sync/work/answers`, which the driver passes on to the node as they are (`llm/work.cjs`). The
+  `/sync/work/answers` (and `/sync/work/invite` for the list's key), which the driver passes on to the node as they are (`llm/work.cjs`). The
   site passes everything under `/sync` through already.
 - The node takes a call only from a listed key, and only when that key signed it. It reads every
   answer again on the service's processor before a block holds it, so a wrong answer never reaches
@@ -632,7 +644,7 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
 - `LANE_WRITE_HERE=0` leaves every answer to those machines: the node writes none itself and only
   reads them again. The story then waits whenever none of them is running. Unset, the node writes
   beside them, the story's model included. The service refuses to start with it when
-  `LANE_OPERATORS` lists no key.
+  neither `LANE_OPERATORS` nor `LANE_INVITE_KEY` is set.
 - What each key has done (answers written, late, wrong) is in `lane-operators.json` in the node's
   data dir. Nothing is paid for it.
 - To stop: unset `LANE_OPERATORS` and deploy. The machines are told the node gives no work and

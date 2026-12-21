@@ -129,7 +129,9 @@ On the node. Off unless the section is there. Step 1 has these ([rollup/README.m
 
 ```toml
 [lane.outside]
-keys = ["…", "…"]    # the invited operators' keys that may take work
+keys = ["…", "…"]    # the first list of invited operators' keys. The node then keeps its own, in its data dir
+invite_key = "…"     # the key whose signature adds keys to that list or takes them off it, with no restart
+open = false         # true: any key may take work, and the list isn't looked at
 chances = 3          # wrong answers before a key stops getting work
 write_here = true    # false: the node's own cards only read operators' answers again
 job_ms = 30000       # a machine's time for a request: this much,

@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 
 const STANDING_FILE = "lane-operators.json";
+const INVITED_FILE = "lane-invited.json";
 
 function standingPath(dataDir) {
   return path.join(dataDir, STANDING_FILE);
@@ -16,6 +17,15 @@ function readStanding(dataDir) {
   }
 }
 
+function readInvited(dataDir, first) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dataDir, INVITED_FILE), "utf8"));
+  } catch (e) {
+    if (e.code === "ENOENT") return first;
+    throw e;
+  }
+}
+
 function writerRow(key, standing, chances) {
   return { key, written: standing.written, late: standing.late, wrong: standing.wrong, out: standing.wrong >= chances };
 }
@@ -24,10 +34,10 @@ function byMostWritten(a, b) {
   return b.written - a.written || a.key.localeCompare(b.key);
 }
 
-function writers(dataDir, keys, chances) {
+function writers(dataDir, first, chances) {
   const standing = readStanding(dataDir);
   const none = { written: 0, late: 0, wrong: 0 };
-  return keys.map((key) => writerRow(key, standing[key] || none, chances)).sort(byMostWritten);
+  return readInvited(dataDir, first).map((key) => writerRow(key, standing[key] || none, chances)).sort(byMostWritten);
 }
 
-module.exports = { writers, STANDING_FILE };
+module.exports = { writers, STANDING_FILE, INVITED_FILE };

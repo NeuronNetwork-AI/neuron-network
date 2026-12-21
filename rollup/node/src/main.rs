@@ -72,6 +72,9 @@ enum Command {
     /// when it asks, reads every answer again on its own cards before a block holds it, and has
     /// to list this machine's key first (`[lane.outside] keys`). Needs no copy of the chain.
     Write(WriteArgs),
+    /// Let operators' machines in, or take them out, on a running node, with no restart. Signed
+    /// with the key the node's `[lane.outside] invite_key` names. Prints the list as it is now.
+    Invite(InviteArgs),
     /// Re-execute every block from genesis with the recorded timestamps and check
     /// each blockhash and state root. Exits non-zero on the first mismatch.
     Replay {
@@ -307,6 +310,22 @@ struct WriteArgs {
 }
 
 #[derive(Args)]
+struct InviteArgs {
+    /// The node: its RPC address, or a site that passes /sync and /rpc on to it.
+    #[arg(long = "to", value_name = "URL")]
+    node: String,
+    /// The keypair of the key that changes the list.
+    #[arg(long)]
+    key: PathBuf,
+    /// Keys (base58) to let in.
+    #[arg(long)]
+    add: Vec<String>,
+    /// Keys (base58) to take out.
+    #[arg(long)]
+    remove: Vec<String>,
+}
+
+#[derive(Args)]
 struct CheckAnswerArgs {
     /// Any node of the chain, or a site that passes /rpc and /sync on to one. It isn't believed:
     /// everything it gives is checked.
@@ -366,6 +385,7 @@ fn main() {
         Some(Command::Run(args)) => run(args),
         Some(Command::Follow(args)) => follow(args),
         Some(Command::Write(args)) => write(args),
+        Some(Command::Invite(args)) => invite(args),
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
         Some(Command::CheckAnswer(args)) => std::process::exit(check_answer(args)),
         Some(Command::Info(args)) => print_info(args),
@@ -624,6 +644,25 @@ fn follow(args: FollowArgs) -> Result<()> {
             }
         }
     }
+}
+
+fn invite(args: InviteArgs) -> Result<()> {
+    let token = std::env::var("NEURON_FOLLOW_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let change = neuron_node::outside::Invite {
+        add: args.add,
+        remove: args.remove,
+    };
+    let key = read_keypair(&args.key)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let keys = runtime.block_on(neuron_node::invite::send(&args.node, token, key, change))?;
+    for key in keys {
+        println!("{key}");
+    }
+    Ok(())
 }
 
 fn write(args: WriteArgs) -> Result<()> {

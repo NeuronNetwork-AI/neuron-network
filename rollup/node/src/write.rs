@@ -252,7 +252,7 @@ impl Client {
     }
 
     /// Signs `call` and sends it. `None`: the node took it and had nothing to say.
-    async fn call<T: Serialize, R: DeserializeOwned>(
+    pub(crate) async fn call<T: Serialize, R: DeserializeOwned>(
         &self,
         path: &str,
         heading: &str,

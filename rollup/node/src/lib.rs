@@ -9,6 +9,7 @@ pub mod check_answer;
 pub mod config;
 pub mod follow;
 pub mod genesis;
+pub mod invite;
 pub mod lane;
 pub mod models;
 pub mod node;

@@ -128,8 +128,17 @@ impl Default for LaneConfig {
 #[serde(deny_unknown_fields)]
 pub struct OutsideConfig {
     /// The operators' keys that may take work (base58): what `neuron-node write` prints when it
-    /// starts.
+    /// starts. Only the first list: once the node has kept one in its data dir
+    /// (`outside::INVITED_FILE`), that one is used, and changes to it are made with `invite_key`.
+    #[serde(default)]
     pub keys: Vec<String>,
+    /// The key (base58) whose signature changes the list of invited keys, with no restart
+    /// (`neuron-node invite`). It is for that alone: it never takes work.
+    #[serde(default)]
+    pub invite_key: Option<String>,
+    /// Joining is open: any key may take work, and the list isn't looked at.
+    #[serde(default)]
+    pub open: bool,
     /// Wrong answers before a key gets no more work.
     #[serde(default = "default_outside_chances")]
     pub chances: u32,
@@ -167,6 +176,17 @@ impl OutsideConfig {
                     .map_err(|_| anyhow::anyhow!("lane.outside.keys: {k:?} isn't a key"))
             })
             .collect()
+    }
+
+    /// The key that changes the list, parsed.
+    pub fn invite_key(&self) -> Result<Option<solana_pubkey::Pubkey>> {
+        self.invite_key
+            .as_deref()
+            .map(|k| {
+                k.parse()
+                    .map_err(|_| anyhow::anyhow!("lane.outside.invite_key: {k:?} isn't a key"))
+            })
+            .transpose()
     }
 }
 
@@ -544,6 +564,7 @@ impl Config {
         }
         if let Some(outside) = &self.lane.outside {
             outside.keys()?;
+            outside.invite_key()?;
             if outside.chances == 0 {
                 bail!("lane.outside.chances must be > 0");
             }

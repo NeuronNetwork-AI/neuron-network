@@ -9,7 +9,7 @@
 //     them (chain.cjs). The node does the checking: it reads a call only from a listed key, takes
 //     it only when that key signed it, and reads every answer again itself before a block holds
 //     it (rollup/node/src/outside.rs).
-//   - The machine's calls, the three routes under /sync/work, are passed on as they are
+//   - The machine's calls, the routes under /sync/work, are passed on as they are
 //     (passWork). Anybody can send one, so none is longer than the node would read.
 //
 // What the machine downloads first, the chain's genesis files and its models, it gets from /sync
@@ -19,9 +19,9 @@
 const { PublicKey } = require("@solana/web3.js");
 const { pass, refuse } = require("./pass.cjs");
 
-const WORK = /^\/sync\/work\/(take|words|answers)$/;
+const WORK = /^\/sync\/work\/(take|words|answers|invite)$/;
 // The most the node reads of each call (outside.rs, MAX_TAKE_BYTES and MAX_WORK_BYTES).
-const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024 };
+const CALL_MAX = { take: 64 * 1024, words: 4 * 1024 * 1024, answers: 4 * 1024 * 1024, invite: 64 * 1024 };
 
 /** The keys LANE_OPERATORS lists: addresses, as `neuron-node write` prints its own, with commas or
  *  spaces between them. */

@@ -1075,20 +1075,24 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
 // (`neuron-node write`; work.cjs), with commas or spaces between them. The node gives them
 // requests and reads each answer again before a block holds it. It writes beside them unless
-// LANE_WRITE_HERE=0, which leaves every answer to them. Both are read at each start.
+// LANE_WRITE_HERE=0, which leaves every answer to them. LANE_INVITE_KEY is the address of the key
+// that changes that list on the running node, with no restart (`neuron-node invite`); the list the
+// node keeps then replaces LANE_OPERATORS, which only starts it. All are read at each start.
 const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
 const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
 const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
 const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
+const LANE_INVITE_KEY = process.env.LANE_INVITE_KEY ? new PublicKey(process.env.LANE_INVITE_KEY).toBase58() : null;
+const LANE_OUTSIDE = LANE_OPERATORS.length > 0 || LANE_INVITE_KEY !== null;
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
 const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
-const laneWriters = () => (LANE && LANE_OPERATORS.length ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
+const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data"), LANE_OPERATORS, LANE_CHANCES) : null);
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
 }
-if (!LANE_WRITE_HERE && !LANE_OPERATORS.length) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and LANE_OPERATORS lists none");
+if (!LANE_WRITE_HERE && !LANE_OUTSIDE) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
 
@@ -1107,7 +1111,7 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OPERATORS.length ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE } : null } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
@@ -1125,7 +1129,7 @@ async function bootLane(node, llm) {
   console.error(`model lane: since block ${node.laneFrom}; a block's answers hold up to ${rules.maxPositions} words; ${key ? `${key} can add models` : "no key can add models"}`);
   if (LANE_AUTHORITY && LANE_AUTHORITY !== key) console.error(`LANE_AUTHORITY (${LANE_AUTHORITY}) does nothing: this chain's lane has its rules already`);
   if (LANE_MAX_POSITIONS && LANE_MAX_POSITIONS !== rules.maxPositions) console.error(`LANE_MAX_POSITIONS (${LANE_MAX_POSITIONS}) does nothing: this chain's lane has its rules already`);
-  if (LANE_OPERATORS.length) console.error(`model lane: operators' machines write answers under ${LANE_OPERATORS.join(", ")}; this node ${LANE_WRITE_HERE ? "writes beside them" : "writes none itself"}`);
+  if (LANE_OUTSIDE) console.error(`model lane: operators' machines write answers under ${LANE_OPERATORS.join(", ") || "no key yet"}${LANE_INVITE_KEY ? `, and ${LANE_INVITE_KEY} changes the list` : ""}; this node ${LANE_WRITE_HERE ? "writes beside them" : "writes none itself"}`);
   // Not worth stopping the story for: it is tried again at the next start.
   await fundAuthority(llm, rules.authority).catch((e) => console.error(`couldn't put SOL on the key that adds models: ${e.message}`));
 }
