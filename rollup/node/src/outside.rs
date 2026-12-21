@@ -48,6 +48,7 @@
 use {
     crate::{
         config::OutsideConfig,
+        genesis::sync_dir,
         lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
         node::Node,
         server::{authorized, unauthorized},
@@ -442,13 +443,10 @@ fn put_on_disk(path: &Path, bytes: &[u8]) -> Result<()> {
         let mut file = std::fs::File::create(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        std::fs::rename(&tmp, path)?;
-        match path.parent() {
-            Some(dir) => std::fs::File::open(dir)?.sync_all(),
-            None => Ok(()),
-        }
+        std::fs::rename(&tmp, path)
     };
-    put().with_context(|| format!("writing {}", path.display()))
+    put().with_context(|| format!("writing {}", path.display()))?;
+    path.parent().map_or(Ok(()), sync_dir)
 }
 
 /// The requests to join a file holds. A file that can't be read is a loss of waiting machines
