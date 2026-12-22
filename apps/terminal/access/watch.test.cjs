@@ -47,13 +47,17 @@ function fakeProvider(name, w) {
 
 function fakeHolders() {
   const log = [];
+  const wallets = [];
   return {
     log,
+    wallets,
     setWatching: (v) => log.push(["watching", v]),
     observe: (wallet, amount, slot) => log.push(["observe", wallet, amount, slot]),
     setUnknown: (v) => log.push(["unknown", v]),
     recheck: async () => log.push(["recheck"]),
-    watchedWallets: () => [WALLET],
+    readByAge: () => {},
+    trustFeed: () => {},
+    watchedWallets: () => wallets,
   };
 }
 
@@ -68,6 +72,7 @@ test("a balance change told by either provider reaches the gate with the block i
   const holders = fakeHolders();
   const feed = feedOf([a, b], holders, { t: 0 });
   await feed.start();
+  holders.wallets.push(WALLET);
   feed.watch(WALLET);
   assert.deepStrictEqual(a.watched, [WALLET]);
   assert.deepStrictEqual(b.watched, [WALLET]);
@@ -89,6 +94,7 @@ test("one provider going down misses no change: the other tells it, and the firs
   const clock = { t: 0 };
   const feed = feedOf([a, b], holders, clock);
   await feed.start();
+  holders.wallets.push(WALLET);
   feed.watch(WALLET);
   a.refuse = true;
   a.drop();
@@ -111,6 +117,7 @@ test("a provider whose connection stays open but stops moving is found by the bl
   const clock = { t: 0 };
   const feed = feedOf([a, b], holders, clock);
   await feed.start();
+  holders.wallets.push(WALLET);
   feed.watch(WALLET);
   a.slot(100);
   b.slot(100);
@@ -136,6 +143,7 @@ test("after a reconnect the balance is read again from the last block seen, so a
   const clock = { t: 0 };
   const feed = feedOf([a, b], holders, clock);
   await feed.start();
+  holders.wallets.push(WALLET);
   feed.watch(WALLET);
   a.slot(300);
   b.slot(310);
@@ -144,7 +152,7 @@ test("after a reconnect the balance is read again from the last block seen, so a
   w.amount = 0n;
   w.slot = 400;
   await feed.tick();
-  assert.deepStrictEqual(a.reads, [[WALLET, 310]]);
+  assert.deepStrictEqual(a.reads[0], [WALLET, 310]);
   assert.deepStrictEqual(holders.log.filter((e) => e[0] === "observe").pop(), ["observe", WALLET, 0n, 400]);
 });
 
@@ -156,6 +164,7 @@ test("with both providers down nothing is told as low, and when one is back ever
   const clock = { t: 0 };
   const feed = feedOf([a, b], holders, clock);
   await feed.start();
+  holders.wallets.push(WALLET);
   feed.watch(WALLET);
   a.refuse = true;
   b.refuse = true;

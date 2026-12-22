@@ -160,3 +160,46 @@ test("a wallet whose pass outlived a restart is read again by age, since nobody 
 
   await assert.rejects(holders.check(pass), { code: "none" });
 });
+
+function answeredLater() {
+  const calls = [];
+  const balance = () => new Promise((resolve, reject) => calls.push({ resolve, reject }));
+  return { calls, balance };
+}
+
+test("a check after an outage that gives no block doesn't undo a newer balance told meanwhile", async () => {
+  const keypair = Keypair.generate();
+  const wallet = keypair.publicKey.toBase58();
+  const { calls, balance } = answeredLater();
+  const { holders } = gate({ balance });
+  const signing = signIn(holders, keypair);
+  await new Promise((r) => setImmediate(r));
+  calls[0].resolve(ONE_NEURON);
+  await signing;
+  const checking = holders.recheck();
+
+  holders.observe(wallet, 0n, 500);
+  calls[1].resolve(ONE_NEURON);
+  await checking;
+
+  assert.equal(holders.passing(wallet), false);
+});
+
+test("a lookup that fails goes by a newer balance told meanwhile", async () => {
+  const keypair = Keypair.generate();
+  const wallet = keypair.publicKey.toBase58();
+  const { calls, balance } = answeredLater();
+  const { holders, clock } = gate({ balance });
+  const signing = signIn(holders, keypair);
+  await new Promise((r) => setImmediate(r));
+  calls[0].resolve(ONE_NEURON);
+  const { pass } = await signing;
+  clock.t = 11 * 60_000;
+  const checking = holders.check(pass);
+  await new Promise((r) => setImmediate(r));
+
+  holders.observe(wallet, 0n, 500);
+  calls[1].reject(new Error("down"));
+
+  await assert.rejects(checking, { code: "none" });
+});

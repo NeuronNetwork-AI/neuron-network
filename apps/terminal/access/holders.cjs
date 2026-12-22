@@ -151,7 +151,11 @@ const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 /** What a wallet's NEURON is worth, as a sentence says it. */
 const worth = (v) => (v < 0.01 ? "less than $0.01" : `about $${v.toFixed(2)}`);
 
-const answerOf = (told) => (told && typeof told === "object" ? { amount: told.amount, slot: told.slot ?? null, covered: told.covered } : { amount: told, slot: null });
+function answerOf(told) {
+  const answer = told && typeof told === "object" ? { amount: told.amount, slot: told.slot ?? null, covered: told.covered } : { amount: told, slot: null };
+  if (typeof answer.amount !== "bigint" || answer.amount < 0n) throw new Error("not an amount");
+  return answer;
+}
 
 // ---- passes ------------------------------------------------------------------------------------
 
@@ -212,6 +216,7 @@ class Holders {
     this.standing = new Map(); // wallet with a pass -> whether it passed last time it was looked at
     this.firstSeen = new Map(); // wallet -> when it first signed in
     this.polled = new Set(); // wallets whose balance changes can't all be told: read again by age
+    this.unheard = new Set(); // wallets no open connection of the feed watches now: read again by age too
     this.seenFile = seenFile;
     this.seenMax = seenMax;
     this.seenLines = 0;
@@ -435,9 +440,20 @@ class Holders {
     this.unknown = on === true;
   }
 
-  /** No provider tells this wallet's changes, so its balance is read again once it is old. */
+  /** No connection of the feed watches this wallet now, so its balance is read again once it is old. */
   readByAge(wallet) {
-    this.polled.add(wallet);
+    this.unheard.add(wallet);
+    const known = this.balances.get(wallet);
+    if (known) known.live = false;
+  }
+
+  /** The feed watches this wallet, so a balance told or read from now on stands until the next change. */
+  trustFeed(wallet) {
+    this.unheard.delete(wallet);
+  }
+
+  isTold(wallet) {
+    return this.watching && !this.polled.has(wallet) && !this.unheard.has(wallet);
   }
 
   isOlder(wallet, slot) {
@@ -446,7 +462,7 @@ class Holders {
   }
 
   keep(wallet, amount, slot) {
-    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.watching && !this.polled.has(wallet) });
+    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.isTold(wallet) });
   }
 
   /**
@@ -458,6 +474,15 @@ class Holders {
     if (this.isOlder(wallet, slot)) return;
     this.keep(wallet, amount, slot);
     this.judge(wallet);
+  }
+
+  /** Keeps what a lookup answered, unless a newer balance is known. `before` is what was known when it was sent. */
+  keepAnswer(wallet, amount, slot, before) {
+    const known = this.balances.get(wallet);
+    const toldSince = slot === null && known && known.slot !== null && known !== before;
+    if (toldSince || this.isOlder(wallet, slot)) return known.amount;
+    this.keep(wallet, amount, slot);
+    return amount;
   }
 
   /** Whether the wallet passes by what is known now: true, false, or null when that isn't known. */
@@ -487,9 +512,11 @@ class Holders {
       [...this.standing.keys()].map(async (wallet) => {
         try {
           this.asked += 1;
+          const before = this.balances.get(wallet);
           const { amount, slot, covered } = answerOf(await this.balance(wallet));
-          if (covered === false) this.readByAge(wallet);
-          this.observe(wallet, amount, slot);
+          if (covered === false) this.polled.add(wallet);
+          this.keepAnswer(wallet, amount, slot, before);
+          this.judge(wallet);
         } catch (e) {
           this.failed += 1;
         }
@@ -561,7 +588,7 @@ class Holders {
     const now = this.now();
     const known = this.balances.get(wallet);
     if (known && now - known.at < maxAgeMs) return known.amount;
-    if (known && known.live && this.watching && !this.polled.has(wallet) && this.isWatched(wallet)) return known.amount;
+    if (known && known.live && this.isTold(wallet) && this.isWatched(wallet)) return known.amount;
     if (this.unknown) {
       if (known) return known.amount;
       throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
@@ -593,18 +620,13 @@ class Holders {
     let slot;
     try {
       const answer = answerOf(await asking);
-      if (answer.covered === false) this.readByAge(wallet);
+      if (answer.covered === false) this.polled.add(wallet);
       ({ amount, slot } = answer);
-      if (typeof amount !== "bigint" || amount < 0n) throw new Error("not an amount");
     } catch (_) {
-      if (stands) return known.amount;
+      if (stands) return (this.balances.get(wallet) || known).amount;
       throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
     }
-    const told = this.balances.get(wallet);
-    if (this.isOlder(wallet, slot)) return told.amount;
-    if (slot === null && told && told.slot !== null && told.at >= now) return told.amount;
-    this.keep(wallet, amount, slot);
-    return amount;
+    return this.keepAnswer(wallet, amount, slot, known);
   }
 
   /** The price, no older than `priceMs`; while it can't be asked, the last one stands for `graceMs`. */
@@ -649,7 +671,7 @@ class Holders {
     const keep = Math.max(this.L.recheckMs, this.L.retryMs) + this.L.graceMs;
     const watched = new Set(this.watchedWallets());
     for (const wallet of this.standing.keys()) if (!watched.has(wallet)) this.standing.delete(wallet);
-    for (const wallet of this.polled) if (!watched.has(wallet)) this.polled.delete(wallet);
+    for (const wallets of [this.polled, this.unheard]) for (const wallet of wallets) if (!watched.has(wallet)) wallets.delete(wallet);
     for (const [wallet, b] of this.balances) if (now - b.at >= keep && !(b.live && watched.has(wallet))) this.balances.delete(wallet);
     for (const [client, times] of this.byClient) if (!times.some((t) => now - t < 600_000)) this.byClient.delete(client);
     // A signature is remembered for as long as its message would still be taken.

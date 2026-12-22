@@ -27,7 +27,7 @@ class BalanceFeed {
    * `staleMs` is replaced. `tick()` is called every few seconds.
    */
   constructor({ providers, holders, now = Date.now, staleMs = 30_000, log = () => {} }) {
-    this.providers = providers.map((p) => ({ p, conn: null, up: false, lastSlotAt: 0, opened: 0, owed: new Set(), heard: new Set() }));
+    this.providers = providers.map((p) => ({ p, conn: null, up: false, lastSlotAt: 0, opened: 0, owed: new Set(), opening: false, asking: new Set(), heard: new Set() }));
     this.holders = holders;
     this.now = now;
     this.staleMs = staleMs;
@@ -41,6 +41,7 @@ class BalanceFeed {
   async start() {
     const names = new Set(this.providers.map((s) => s.p.name));
     if (names.size < 2) throw new Error(`the gate needs two different Solana providers, and has ${names.size}`);
+    for (const wallet of this.holders.watchedWallets()) this.watched.add(wallet);
     await Promise.all(this.providers.map((s) => this.connect(s)));
     await this.judge();
   }
@@ -61,12 +62,19 @@ class BalanceFeed {
   }
 
   async listen(s, wallet) {
-    const { conn, heard } = s;
-    if (!conn) return;
+    const { conn, heard, asking } = s;
+    if (!conn) return false;
+    asking.add(wallet);
     try {
-      if (await conn.watch(wallet)) heard.add(wallet);
+      if (!(await conn.watch(wallet)) || s.conn !== conn) return false;
+      heard.add(wallet);
+      this.holders.trustFeed(wallet);
+      return true;
     } catch (e) {
       this.log(`gate: ${s.p.name} couldn't watch a wallet (${e.message})`);
+      return false;
+    } finally {
+      asking.delete(wallet);
     }
   }
 
@@ -75,13 +83,23 @@ class BalanceFeed {
     return this.providers.some((s) => s.conn && s.heard.has(wallet));
   }
 
-  readUnheardByAge() {
-    if (!this.providers.some((s) => s.up)) return;
-    for (const wallet of this.watched) if (!this.subscribing.has(wallet) && !this.isHeard(wallet)) this.holders.readByAge(wallet);
+  isBeingAsked(wallet) {
+    return this.subscribing.has(wallet) || this.providers.some((s) => s.conn && s.asking.has(wallet));
   }
 
+  readUnheardByAge() {
+    if (!this.providers.some((s) => s.up)) return;
+    for (const wallet of this.watched) if (!this.isBeingAsked(wallet) && !this.isHeard(wallet)) this.holders.readByAge(wallet);
+  }
+
+  /** Watches every wallet on a new connection, and reads each once that is confirmed, so no change falls in between. */
   async listenAgain(s) {
-    await Promise.all([...this.watched].map((wallet) => this.listen(s, wallet)));
+    const { conn } = s;
+    await Promise.all(
+      [...this.watched].map(async (wallet) => {
+        if ((await this.listen(s, wallet)) && s.conn === conn) await this.readNow(s, wallet);
+      }),
+    );
     this.readUnheardByAge();
   }
 
@@ -111,12 +129,15 @@ class BalanceFeed {
   }
 
   async connect(s) {
+    if (s.opening) return;
+    s.opening = true;
     const handlers = this.handlersOf(s);
     s.handlers = handlers;
     try {
-      const conn = await s.p.open(handlers);
+      const conn = await s.p.open(handlers).finally(() => (s.opening = false));
       s.conn = conn;
       s.heard = new Set();
+      s.asking = new Set();
       s.up = true;
       s.lastSlotAt = this.now();
       const again = s.opened > 0;
@@ -135,18 +156,18 @@ class BalanceFeed {
   async settle(s) {
     const owed = [...s.owed];
     s.owed.clear();
-    await Promise.all(
-      owed.map(async (wallet) => {
-        try {
-          const { amount, slot } = await s.conn.read(wallet, this.lastSlot || null);
-          if (slot > this.lastSlot) this.lastSlot = slot;
-          this.holders.observe(wallet, amount, slot);
-        } catch (e) {
-          s.owed.add(wallet);
-          this.log(`gate: ${s.p.name} couldn't read a wallet from block ${this.lastSlot} (${e.message})`);
-        }
-      }),
-    );
+    await Promise.all(owed.map((wallet) => this.readNow(s, wallet)));
+  }
+
+  async readNow(s, wallet) {
+    try {
+      const { amount, slot } = await s.conn.read(wallet, this.lastSlot || null);
+      if (slot > this.lastSlot) this.lastSlot = slot;
+      this.holders.observe(wallet, amount, slot);
+    } catch (e) {
+      s.owed.add(wallet);
+      this.log(`gate: ${s.p.name} couldn't read a wallet from block ${this.lastSlot} (${e.message})`);
+    }
   }
 
   async judge() {
@@ -174,6 +195,7 @@ class BalanceFeed {
     for (const wallet of [...this.watched]) {
       if (wanted.has(wallet)) continue;
       this.watched.delete(wallet);
+      this.holders.readByAge(wallet);
       for (const s of this.providers) {
         s.heard.delete(wallet);
         if (s.conn && s.conn.unwatch) s.conn.unwatch(wallet);
