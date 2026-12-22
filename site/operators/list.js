@@ -27,6 +27,27 @@
     return `At ${f.odd.at.length === 1 ? "block" : "blocks"} ${f.odd.at.map(fmt).join(", ")}. A node is taken off the list at ${count(f.odd.after, "block")}.`;
   }
 
+  const short = (s) => `${s.slice(0, 4)}…${s.slice(-4)}`;
+  const and = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+  /** The models whose answers a checking node takes as recorded, for want of room to run them
+   *  (`answers.recorded`, report version 4), by their names in `models` (/feed/models), or their
+   *  shortened addresses where a name isn't known. Null when it names none. */
+  function recordedText(answers, models) {
+    const recorded = (answers && answers.recorded) || [];
+    if (!recorded.length) return null;
+    const name = (address) => (models.find((m) => m.address === address) || {}).name || short(address);
+    return `takes ${and(recorded.map(name))} answers as recorded`;
+  }
+
+  /** recordedText, led by the models of `models` the node does run again, for its info box. */
+  function modelsText(answers, models) {
+    const took = recordedText(answers, models);
+    if (!took) return null;
+    const checks = models.filter((m) => m.address && !answers.recorded.includes(m.address)).map((m) => m.name);
+    return checks.length ? `checks ${and(checks)} answers, ${took}` : took;
+  }
+
   function rows(data) {
     const all = [...(data.writers ?? []).map(writer), ...data.list.map(checker)];
     const joining = (data.pending ?? []).map(joiner);
@@ -45,7 +66,7 @@
     return { rows: all.slice((at - 1) * PAGE, at * PAGE), at, pages };
   }
 
-  const api = { rows, counters, page, result, oddText, PAGE };
+  const api = { rows, counters, page, result, oddText, recordedText, modelsText, PAGE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.NeuronOperatorsList = api;
 })();

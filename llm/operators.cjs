@@ -14,8 +14,10 @@
 //
 // On a chain with the model lane, a report is version 3 and also says how many of the model's
 // answers the operator saw and how many it ran again, and from which block (`answers`), or that
-// it took them as recorded (`--check-answers none`). Version 2, which said only whether it ran
-// every one, is still read. That too is the operator's word.
+// it took them as recorded (`--check-answers none`). Version 4 says the same, and also names the
+// models whose answers it took as recorded because its machine has no room to run them
+// (`answers.recorded`). Version 2, which said only whether it ran every one, is still read. That
+// too is the operator's word.
 //
 // Nothing here can check a report that says a block differs, or one that names a block that
 // isn't ours: a key can send either on purpose. So a new key goes on the list only once three of
@@ -42,6 +44,7 @@ const HEADING = "Neuron Network: an operator's report";
 const MESSAGE_MAX = 4096;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const HEX32 = /^[0-9a-f]{64}$/;
+const RECORDED_MAX = 16; // models a report may name as taken as recorded
 
 /** Something wrong with a report, worded for the operator. */
 class OperatorError extends Error {
@@ -55,25 +58,36 @@ class OperatorError extends Error {
 
 const count = (n) => Number.isSafeInteger(n) && n >= 0;
 
-/** A version 2 report's `answers`: run again from a block no earlier than where the
- *  operator started, or taken as recorded. */
+/** A report's `answers`, by its version. */
 function answersOk(r) {
-  return r.v === 3 ? countedAnswersOk(r) : keptAnswersOk(r);
+  return r.v === 2 ? keptAnswersOk(r) : countedAnswersOk(r);
 }
 
-/** A version 3 report's `answers`: how many answers the operator saw after `from`, and how many
- *  it ran again. Taking them as recorded is `none`, which ran none and has no `from`. */
+/** A version 3 or 4 report's `answers`: how many answers the operator saw after `from`, and how
+ *  many it ran again. Taking them as recorded is `none`, which ran none and has no `from`.
+ *  Version 4 also names the models whose answers it took as recorded (`recorded`), so with
+ *  `all` it ran every answer but theirs. */
 function countedAnswersOk(r) {
   const a = r.answers;
   if (!a || typeof a !== "object" || Array.isArray(a)) return false;
-  if (Object.keys(a).some((k) => !["mode", "from", "seen", "run"].includes(k))) return false;
+  const fields = r.v === 4 ? ["mode", "from", "seen", "run", "recorded"] : ["mode", "from", "seen", "run"];
+  if (Object.keys(a).some((k) => !fields.includes(k))) return false;
   if (!count(a.seen) || !count(a.run) || a.run > a.seen) return false;
-  if (a.mode === "none") return a.from === undefined && a.run === 0;
+  if (r.v === 4 && !recordedOk(a.recorded)) return false;
+  if (a.mode === "none") return r.v === 3 && a.from === undefined && a.run === 0;
   if (a.mode !== "all" && a.mode !== "picked") return false;
-  if (a.mode === "all" && a.run !== a.seen) return false;
+  if (a.mode === "all" && r.v === 3 && a.run !== a.seen) return false;
   return count(a.from) && a.from >= r.from;
 }
 
+/** The models a version 4 report names: at least one, each once. */
+function recordedOk(list) {
+  if (!Array.isArray(list) || list.length === 0 || list.length > RECORDED_MAX) return false;
+  return list.every((m) => typeof m === "string" && BASE58.test(m)) && new Set(list).size === list.length;
+}
+
+/** Version 2 `answers`: run again from a block no earlier than where the operator started, or
+ *  taken as recorded. */
 function keptAnswersOk(r) {
   const a = r.answers;
   if (!a || typeof a !== "object" || Array.isArray(a) || typeof a.checked !== "boolean") return false;
@@ -90,14 +104,14 @@ function parseReport(message) {
   } catch (_) {
     return null;
   }
-  if (!r || typeof r !== "object" || Array.isArray(r) || (r.v !== 1 && r.v !== 2 && r.v !== 3)) return null;
+  if (!r || typeof r !== "object" || Array.isArray(r) || ![1, 2, 3, 4].includes(r.v)) return null;
   if (!BASE58.test(r.genesis) || !walletBytes(r.key) || !BASE58.test(r.blockhash) || !HEX32.test(r.stateRoot)) return null;
   if (![r.slot, r.since, r.from, r.checked, r.at].every(count)) return null;
   // It has run again every block after the one it started from, and no others.
   if (r.from > r.slot || r.checked !== r.slot - r.from) return null;
   if (r.solana !== undefined && !(count(r.solana) && r.solana <= r.slot)) return null;
   if (typeof r.software !== "string" || r.software.length > 64) return null;
-  // Versions 2 and 3, and only they, say what was done with the model's answers.
+  // Versions 2 to 4, and only they, say what was done with the model's answers.
   if (r.v === 1 ? r.answers !== undefined : !answersOk(r)) return null;
   if (r.disagrees !== undefined) {
     const d = r.disagrees;
@@ -187,9 +201,9 @@ class Operators {
     f.software = r.software;
     f.answers = !r.answers
       ? null
-      : r.v === 3
-        ? { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run }
-        : { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null };
+      : r.v === 2
+        ? { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null }
+        : { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run, recorded: r.answers.recorded || [] };
     f.agrees = entry.agrees;
     f.disagrees = r.disagrees ? r.disagrees.slot : null;
     if (r.disagrees || entry.agrees === false) f.disagreed += 1;

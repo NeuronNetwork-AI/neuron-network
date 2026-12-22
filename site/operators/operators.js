@@ -67,7 +67,8 @@
   }
 
   const L = window.NeuronOperatorsList;
-  const { result, oddText } = L;
+  const { result, oddText, recordedText, modelsText } = L;
+  let models = []; // the chain's models by name (/feed/models), for the ones a checker takes as recorded
   const JOB = { writes: "Writes answers", checks: "Checks the chain" };
 
   function text(tag, className, content) {
@@ -79,8 +80,8 @@
   function work(r) {
     if (r.pending) return [];
     if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
-    const said = answersText(r.report.answers);
-    return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
+    const lines = [answersText(r.report.answers), recordedText(r.report.answers, models)].filter(Boolean);
+    return [text("span", "", `${fmt(r.report.checked)} blocks`), ...lines.map((line) => text("span", "res__at", line))];
   }
 
   function state(r) {
@@ -116,6 +117,7 @@
       ["Last report", ago(shownAt - Date.parse(f.last))],
       ["Blocks run again", fmt(f.checked)],
       ...(answersText(f.answers) ? [["Answers", answersText(f.answers)]] : []),
+      ...(modelsText(f.answers, models) ? [["Models", modelsText(f.answers, models)]] : []),
       ["Its result", `${res.text} at block ${fmt(res.block)}${res.note ? ` (${res.note})` : ""}`],
       ...(oddText(f) ? [["Odd one out", oddText(f)]] : []),
       ["Solana", f.solana === null ? "Not compared" : `Matches at block ${fmt(f.solana)}`],
@@ -187,6 +189,16 @@
     if (e.target === ui.info) ui.info.close();
   });
 
+  /** The chain's models, or none while they can't be had: a checker's models then show by address. */
+  async function named() {
+    try {
+      const res = await fetch(`${BASE}/feed/models`, { signal: AbortSignal.timeout?.(10_000) });
+      return res.ok ? ((await res.json()).models || []).filter((m) => m.address && m.name) : [];
+    } catch {
+      return [];
+    }
+  }
+
   let shown = false;
   async function load() {
     let res;
@@ -197,7 +209,10 @@
     }
     if (res && res.ok) {
       try {
-        show(await res.json());
+        const data = await res.json();
+        // The names are fetched only once a checker names a model, and kept once had.
+        if (!models.length && data.list.some((f) => f.answers && f.answers.recorded && f.answers.recorded.length)) models = await named();
+        show(data);
         shown = true;
         return;
       } catch {

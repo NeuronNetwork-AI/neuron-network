@@ -154,3 +154,28 @@ test("the info box lists the blocks where a node was the odd one out, and when i
   assert.equal(L.oddText({ odd: { at: [4981], after: 3 } }), "At block 4,981. A node is taken off the list at 3 blocks.");
   assert.equal(L.oddText({ odd: { at: [4981, 5002], after: 1 } }), "At blocks 4,981, 5,002. A node is taken off the list at 1 block.");
 });
+
+test("a checker without room for a model shows which models' answers it takes as recorded, by name", () => {
+  const small = "8fZ3mJ4tJ9Q2mM6Lr3B1oNqgk7kU3vW5aD2sXyHcE1pT";
+  const large = "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM";
+  const unnamed = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const models = [
+    { address: small, name: "SmolLM2 360M" },
+    { address: large, name: "Qwen3 4B" },
+  ];
+  const answers = { mode: "picked", from: 1100, seen: 400, run: 20, recorded: [large] };
+  assert.equal(L.recordedText(answers, models), "takes Qwen3 4B answers as recorded");
+  assert.equal(L.modelsText(answers, models), "checks SmolLM2 360M answers, takes Qwen3 4B answers as recorded");
+
+  // A model the page has no name for shows by its shortened address, and without the chain's
+  // models the info box says only what it takes as recorded.
+  assert.equal(L.modelsText({ ...answers, recorded: [large, unnamed] }, models), "checks SmolLM2 360M answers, takes Qwen3 4B and 9xQe…VFin answers as recorded");
+  assert.equal(L.modelsText(answers, []), "takes 4uQe…iofM answers as recorded");
+  assert.equal(L.modelsText({ ...answers, recorded: [small, large] }, models), "takes SmolLM2 360M and Qwen3 4B answers as recorded");
+
+  // A checker that runs every model's answers, or an older report, says nothing of models.
+  for (const none of [{ ...answers, recorded: [] }, { mode: "all", from: 1100, seen: 7, run: 7 }, { checked: true, from: 1100 }, null]) {
+    assert.equal(L.recordedText(none, models), null, JSON.stringify(none));
+    assert.equal(L.modelsText(none, models), null, JSON.stringify(none));
+  }
+});
