@@ -129,7 +129,7 @@ function chatSystem(chars) {
  *  about ("Lily likes kites." on its own line makes a small model answer "I like ..."). With
  *  `sofar`, the narrator's last line of the chapter before comes first, so the story carries on
  *  from where it stopped and doesn't begin again. `guests`: readers' characters that play in
- *  the chapter (guests.cjs), who come along ("with Mia the shy cat") and talk about what they
+ *  the chapter (apps/terminal/profile), who come along ("with Mia the shy cat") and talk about what they
  *  love: a new chapter starts from the system message, so this is where the story learns who
  *  they are. */
 function chapterAsk(chars, opening, sofar = null, guests = []) {
@@ -157,7 +157,7 @@ function readerAsk(kind, who, text) {
     ? `A reader of the story says: "${said}" What happens next? Describe what they do, not what they say.`
     : `A reader of the story asks ${who.name}: "${said}" What does ${who.name} say?`;
 }
-/** A reader's character comes into the story (guests.cjs): the narrator's question for the
+/** A reader's character comes into the story (apps/terminal/profile): the narrator's question for the
  *  turn that brings it in. `g.about` is "a shy cat who loves the moon". */
 function guestArrives(g) {
   return `A new friend comes to play: ${g.name}, ${g.about}. What does ${g.name} the ${g.type} do? Describe what they do, not what they say.`;

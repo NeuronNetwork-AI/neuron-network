@@ -2,11 +2,13 @@
 // and the visits a profile keeps for them (profiles.cjs). Run with `npm run terminal:test`.
 const test = require("node:test");
 const assert = require("node:assert");
+const path = require("path");
 const { Guests } = require("./guests.cjs");
 const { Profiles } = require("./profiles.cjs");
 const { Cards, momentOf, wordsFor, sharePage, wrap, balanced, W, H } = require("./card.cjs");
-const { loadCast } = require("./characters.cjs");
+const { loadCast } = require("../../../llm/characters.cjs");
 
+const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../llm/weights/fonts");
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const MIA = { n: 40, name: "Mia", about: "a shy cat who loves the moon", lines: [{ n: 40, who: null, line: "Mia came to play." }, { n: 41, who: "Mia", line: "I love the moon!" }, { n: 42, who: "Lily", line: "Welcome, Mia!" }] };
 
@@ -97,7 +99,7 @@ test("words wrap between words, and the lines come out even", () => {
 
 test("a picture is drawn once, by a second process, and never holds the terminal up", async (t) => {
   // No drawing library or fonts here: no pictures, and that is an answer, not an error.
-  const cards = new Cards({ limits: { kept: 2 } });
+  const cards = new Cards({ fonts: FONTS, limits: { kept: 2 } });
   t.after(() => cards.stop());
   if (!cards.ready) {
     assert.equal(await cards.picture("a", momentOf(MIA)), null);
@@ -124,14 +126,13 @@ test("a picture is drawn once, by a second process, and never holds the terminal
 test("a second process that can't draw says so, and the terminal answers no picture", async (t) => {
   // A script that answers every request with an error stands in for a broken drawing library.
   const fs = require("fs");
-  const path = require("path");
   const os = require("os");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "card-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const broken = path.join(dir, "broken.cjs");
   fs.writeFileSync(broken, `process.on("message", ({ id }) => process.send({ id, error: "no fonts" })); process.on("disconnect", () => process.exit(0));`);
   const said = [];
-  const cards = new Cards({ script: broken, log: (m) => said.push(m) });
+  const cards = new Cards({ fonts: FONTS, script: broken, log: (m) => said.push(m) });
   t.after(() => cards.stop());
   cards.why = ""; // as if everything were in place
   assert.equal(await cards.picture("a", momentOf(MIA)), null);
@@ -140,8 +141,39 @@ test("a second process that can't draw says so, and the terminal answers no pict
   // One that never answers is stopped.
   const silent = path.join(dir, "silent.cjs");
   fs.writeFileSync(silent, `process.on("message", () => {}); process.on("disconnect", () => process.exit(0));`);
-  const slow = new Cards({ script: silent, limits: { drawMs: 150 } });
+  const slow = new Cards({ fonts: FONTS, script: silent, limits: { drawMs: 150 } });
   t.after(() => slow.stop());
   slow.why = "";
   assert.equal(await slow.picture("a", momentOf(MIA)), null);
+});
+
+test("a hundred and twenty pictures are kept, and past twenty-four waiting one more is turned away", async (t) => {
+  const fs = require("fs");
+  const os = require("os");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "card-limits-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, "draws.cjs");
+  fs.writeFileSync(script, `process.on("message", ({ id }) => process.send({ id, png: "AAAA" })); process.on("disconnect", () => process.exit(0));`);
+  const cards = new Cards({ fonts: FONTS, script });
+  t.after(() => cards.stop());
+  cards.why = "";
+  for (let i = 0; i < 121; i++) await cards.picture(`kept ${i}`, momentOf(MIA));
+  assert.deepEqual([cards.cache.size, cards.cache.has("kept 0"), cards.cache.has("kept 1")], [120, false, true]);
+  const drawn = await Promise.all(Array.from({ length: 25 }, (_, i) => cards.picture(`waiting ${i}`, momentOf(MIA))));
+  assert.deepEqual([drawn.filter(Boolean).length, drawn[24]], [24, null]);
+});
+
+test("a picture has eight seconds to be drawn", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const cards = new Cards({ fonts: FONTS });
+  cards.why = "";
+  cards.start = () => { cards.child = { connected: true, send: () => {}, kill: () => {} }; };
+  let answer = "waiting";
+  const drawing = cards.picture("a", momentOf(MIA)).then((png) => { answer = png; });
+  t.mock.timers.tick(7999);
+  await Promise.resolve();
+  assert.equal(answer, "waiting");
+  t.mock.timers.tick(1);
+  await drawing;
+  assert.equal(answer, null);
 });

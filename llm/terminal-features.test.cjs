@@ -15,6 +15,8 @@ const HANDED_ON = [
   { at: "/feed/operators/link", error: "lend" },
   { at: "/sync/genesis.json", error: "closed" },
   { at: "/feed/picks", error: "none" },
+  { at: "/feed/profiles", error: "none" },
+  { at: "/feed/profile", error: "closed" },
 ];
 const ANY_METHOD = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 

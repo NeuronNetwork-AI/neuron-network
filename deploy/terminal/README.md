@@ -362,7 +362,7 @@ button reads "Put your character in the story", with three steps under the live 
   genesis blockhash) and the time. Making a character and sending it in is one signature, and
   so is each later visit or change. Signing costs nothing, moves no funds, and needs no balance
   on any network.
-- **Who checks it.** The driver (`llm/profiles.cjs`): the signature against the wallet, the
+- **Who checks it.** The driver (`apps/terminal/profile/profiles.cjs`): the signature against the wallet, the
   chain, and that the message is under five minutes old. The chain doesn't check a wallet's
   signature itself yet.
 - **The display name.** Optional, 2 to 20 letters or numbers with single spaces, hyphens or
@@ -370,7 +370,7 @@ button reads "Put your character in the story", with three steps under the live 
   "official", "admin" or "support", or a word from the list above. It is shown on the site and
   never goes to the model. Without one, the profile shows a short form of the wallet address.
   The reader sets it on `https://neuronnetwork.dev/profile/`.
-- **The visit.** Characters wait in a line (`llm/guests.cjs`). When one's turn comes, the story
+- **The visit.** Characters wait in a line (`apps/terminal/profile/guests.cjs`). When one's turn comes, the story
   gives it three turns: the narrator brings it in, it says a line about the thing it loves,
   and one of the friends welcomes it. Then the next one comes in. With ten or more waiting, a
   visit is two turns and nobody answers. A turn that comes up empty is tried once more. A
@@ -412,7 +412,7 @@ button reads "Put your character in the story", with three steps under the live 
   A change that doesn't send the character in: one a minute per wallet. Six signed profiles in
   ten minutes and 40 in a day from one address on the network, and 300 characters waiting for
   everyone. Each post also counts as two calls against the `/rpc` allowance above. The limits
-  are in `llm/guests.cjs` and `llm/profiles.cjs`.
+  are in `apps/terminal/profile/guests.cjs` and `apps/terminal/profile/profiles.cjs`.
 - **How many it can take.** A visit is three turns, 10 to 15 seconds on a laptop with turns
   paced 0.8 s apart, and longer at the live story's pace. While characters wait, the story is
   one visit after another and the friends only welcome them.
@@ -428,10 +428,10 @@ button reads "Put your character in the story", with three steps under the live 
   person on to the reader's profile. The picture, `/feed/card/<wallet>/<n>.png`, is 1200 by
   630: the mark, the character ("Mia, a shy cat who loves the moon") and its line exactly as
   the model wrote it, or the narrator's line that brought it in if it said nothing
-  (`llm/card.cjs`). A profile keeps its latest 8 visits whole for this, so a picture still
+  (`apps/terminal/profile/card.cjs`). A profile keeps its latest 8 visits whole for this, so a picture still
   shows the character that came in after the reader changes it; a link to an older visit
   shows the site's own card. The post X opens with is the reader's to change.
-  - The picture is drawn by a second process (`node llm/card.cjs --draw`), started for the
+  - The picture is drawn by a second process (`node apps/terminal/profile/card.cjs --draw`), started for the
     first picture and stopped after ten idle minutes, with `@napi-rs/canvas`. If that process
     fails or takes more than 8 seconds it is stopped and the answer is "no picture"; the
     story never waits for it. Pictures are kept in memory (the latest 120).

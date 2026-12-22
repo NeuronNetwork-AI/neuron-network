@@ -20,7 +20,7 @@
 // This file is the character and the line. Who a wallet is, and the message it signs, are in
 // profiles.cjs.
 
-const { blocked } = require("../apps/terminal/words/index.cjs");
+const { blocked } = require("../words/index.cjs");
 
 const NAME_MIN = 2;
 const NAME_MAX = 12;

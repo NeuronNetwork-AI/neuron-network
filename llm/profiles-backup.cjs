@@ -3,7 +3,7 @@
 //   node llm/profiles-backup.cjs [--url https://neuronnetwork.dev] [--out ~/.config/neuron/profiles-backup/profiles.jsonl]
 //                                [--story ~/.config/neuron/story-backup/story.jsonl]
 //
-// The terminal serves the log at /feed/profiles (terminal.cjs, serveLog; profiles.cjs says
+// The terminal serves the log at /feed/profiles (apps/terminal/profile, which says
 // what it is). It only grows, so the copy is brought up to date by fetching what comes after
 // its own size; it is never shortened or replaced. If the server's log is shorter than the
 // copy, nothing is fetched and this says so: the copy is then the only record of the rest.
@@ -23,7 +23,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
-const { parseMessage } = require("./profiles.cjs");
+const { parseMessage } = require("../apps/terminal/profile/index.cjs");
 const { check: checkChain, each, arg, outFile, copyLog } = require("../apps/terminal/record/index.cjs");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");

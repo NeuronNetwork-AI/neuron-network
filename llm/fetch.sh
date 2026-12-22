@@ -92,7 +92,7 @@ if [ "${NEURON_FETCH_QWEN3_4B:-0}" = "1" ] || [ "${NEURON_FETCH_QWEN3_4B:-0}" = 
   fi
 fi
 # Satoshi (Indian Type Foundry), the site's typeface, for the pictures of readers' characters
-# (llm/card.cjs): only with NEURON_FETCH_FONTS=1 (the terminal's image sets it). The site
+# (apps/terminal/profile/card.cjs): only with NEURON_FETCH_FONTS=1 (the terminal's image sets it). The site
 # loads it from Fontshare and so does this; the files aren't in the repo. If Fontshare is away
 # or a file changed, this says so and carries on: the story runs without the pictures.
 if [ "${NEURON_FETCH_FONTS:-0}" = "1" ]; then

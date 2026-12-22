@@ -9,7 +9,7 @@
 // The wallet signs its profile as a message, which costs nothing and moves no funds. The same
 // message says whether to send the character into the story, so making a character and
 // sending it in is one signature, and so is sending it in again later. The terminal checks
-// the signature here and keeps every signed profile in a log beside the story (terminal.cjs),
+// the signature here and keeps every signed profile in a log beside the story (profiles-log.cjs),
 // each entry naming the hash of the one before. A line of that log proves on its own that the
 // wallet chose it: the message, the signature and the address are all anyone needs.
 //
@@ -17,8 +17,8 @@
 // does, which is why it is held to the narrower rules in guests.cjs.
 
 const crypto = require("crypto");
-const { plain, blocked } = require("../apps/terminal/words/index.cjs");
-const { walletBytes, verifySignature } = require("../apps/terminal/signatures/index.cjs");
+const { plain, blocked } = require("../words/index.cjs");
+const { walletBytes, verifySignature } = require("../signatures/index.cjs");
 const { GuestError, NAME_MIN, NAME_MAX, NAME_STEMS, TRAITS, TYPES, aboutOf } = require("./guests.cjs");
 
 const DISPLAY_MIN = 2;

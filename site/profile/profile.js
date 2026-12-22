@@ -1,5 +1,5 @@
 // A reader's profile: their name, their character in the live story and what they have done
-// there. The terminal keeps the profiles (llm/profiles.cjs) and serves one per wallet at
+// there. The terminal keeps the profiles (apps/terminal/profile/profiles.cjs) and serves one per wallet at
 // /feed/profile?wallet=<address>. Without a wallet in the link this is the reader's own: they
 // connect, and can give the profile a name, which the wallet signs. With ?wallet=<address> it
 // is that wallet's, for anyone to read. The character itself is made, changed and sent into

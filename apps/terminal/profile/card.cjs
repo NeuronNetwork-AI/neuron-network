@@ -1,7 +1,7 @@
 // The picture of a reader's character in the story, and the link that shows it.
 //
 // A reader whose character was in the story can share that visit. The link they post is
-// /feed/share/<wallet>/<n> (terminal.cjs), where n is the turn of any line of the visit: a
+// /feed/share/<wallet>/<n> (routes.cjs), where n is the turn of any line of the visit: a
 // small page that names this picture as its preview and sends a person on to the reader's
 // profile. The picture is 1200 by 630, in the site's own look: the mark, the character ("Mia,
 // a shy cat who loves the moon") and the line it said, exactly as the model wrote it.
@@ -23,15 +23,14 @@ const { fork } = require("child_process");
 
 const W = 1200;
 const H = 630;
-const ROOT = path.join(__dirname, "..");
-const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "weights", "fonts");
-const FILES = {
-  bold: path.join(FONTS, "Satoshi-Bold.ttf"),
-  medium: path.join(FONTS, "Satoshi-Medium.ttf"),
+const ROOT = path.join(__dirname, "..", "..", "..");
+const filesFor = (fonts) => ({
+  bold: path.join(fonts, "Satoshi-Bold.ttf"),
+  medium: path.join(fonts, "Satoshi-Medium.ttf"),
   mono: path.join(ROOT, "site", "fonts", "jetbrains-mono.woff2"),
   mark: path.join(ROOT, "site", "brand", "neuron-mark.png"),
   smoke: path.join(ROOT, "docs", "brand", "neuron-background-3000x1000.png"),
-};
+});
 // The site's colours (site/tokens.css).
 const INK = { bg: "#0b0a0f", bone: "#faf7f2", secondary: "#aba5ad", narrator: "#c2b2be", live: "#14f195" };
 
@@ -151,13 +150,13 @@ function balanced(ctx, text, max) {
 
 /** Makes `draw(moment)`, which gives the picture as PNG bytes. Throws if the drawing library
  *  or a file it needs isn't there. */
-async function painter() {
+async function painter(files) {
   const { createCanvas, GlobalFonts, loadImage } = require("@napi-rs/canvas");
-  for (const [k, f] of Object.entries(FILES)) if (!fs.existsSync(f)) throw new Error(`no ${k} file: ${f}`);
-  GlobalFonts.registerFromPath(FILES.bold, "Satoshi");
-  GlobalFonts.registerFromPath(FILES.medium, "Satoshi");
-  GlobalFonts.registerFromPath(FILES.mono, "JetBrains Mono");
-  const [mark, smoke] = await Promise.all([loadImage(FILES.mark), loadImage(FILES.smoke)]);
+  for (const [k, f] of Object.entries(files)) if (!fs.existsSync(f)) throw new Error(`no ${k} file: ${f}`);
+  GlobalFonts.registerFromPath(files.bold, "Satoshi");
+  GlobalFonts.registerFromPath(files.medium, "Satoshi");
+  GlobalFonts.registerFromPath(files.mono, "JetBrains Mono");
+  const [mark, smoke] = await Promise.all([loadImage(files.mark), loadImage(files.smoke)]);
 
   // What every picture shares, drawn once: the ground, the smoke in the corner, the mark and
   // the name, the live label, the address.
@@ -281,7 +280,7 @@ async function painter() {
 if (require.main === module && process.argv[2] === "--draw" && process.send) {
   const IDLE_MS = 10 * 60_000;
   let idle = setTimeout(() => process.exit(0), IDLE_MS);
-  const ready = painter();
+  const ready = painter(filesFor(process.argv[3]));
   ready.catch(() => {}); // told to whoever asks, below
   process.on("message", async ({ id, moment }) => {
     clearTimeout(idle);
@@ -312,8 +311,9 @@ const DEFAULT_LIMITS = {
 };
 
 class Cards {
-  constructor({ limits = {}, script = __filename, log = () => {} } = {}) {
+  constructor({ fonts, limits = {}, script = __filename, log = () => {} } = {}) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
+    this.fonts = fonts;
     this.script = script;
     this.log = log;
     this.cache = new Map(); // key -> PNG bytes, the newest last
@@ -329,7 +329,7 @@ class Cards {
     if (this.why === null) {
       try {
         require.resolve("@napi-rs/canvas");
-        const missing = Object.values(FILES).find((f) => !fs.existsSync(f));
+        const missing = Object.values(filesFor(this.fonts)).find((f) => !fs.existsSync(f));
         this.why = missing ? `no ${path.relative(ROOT, missing)}` : "";
       } catch (_) {
         this.why = "the drawing library isn't installed";
@@ -340,7 +340,7 @@ class Cards {
   }
 
   start() {
-    const child = fork(this.script, ["--draw"], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    const child = fork(this.script, ["--draw", this.fonts], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
     this.child = child;
     // It never keeps the terminal from stopping, and stops with it (its channel closes).
     child.unref();
@@ -424,4 +424,4 @@ class Cards {
   }
 }
 
-module.exports = { Cards, momentOf, wordsFor, postFor, sharePage, painter, wrap, balanced, W, H, FILES };
+module.exports = { Cards, momentOf, wordsFor, postFor, sharePage, wrap, balanced, W, H };

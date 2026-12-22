@@ -42,9 +42,7 @@ const { TEXT_MAX, blocked } = require("../apps/terminal/words/index.cjs");
 const { Asks, AskError } = require("./asks.cjs");
 const { Transcript, each } = require("../apps/terminal/record/index.cjs");
 const { picksRoutes, openPicks } = require("../apps/terminal/picks/index.cjs");
-const { Guests, sameSheet } = require("./guests.cjs");
-const { Profiles, ProfileError } = require("./profiles.cjs");
-const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
+const { profileRoutes, openProfiles } = require("../apps/terminal/profile/index.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("../apps/terminal/access/index.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
@@ -171,8 +169,8 @@ const READER_PICKS = arg("picks", null) !== null || process.env.READER_PICKS ===
 const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "picks.jsonl") : null);
 
 // Readers' profiles and characters (READER_CHARACTERS=1 on the server, chat models only): a
-// reader who connects a wallet has a profile (profiles.cjs) with one character of their own, a
-// name they type and three picks from short lists (guests.cjs). The wallet signs the profile,
+// reader who connects a wallet has a profile (apps/terminal/profile) with one character of their own, a
+// name they type and three picks from short lists. The wallet signs the profile,
 // and the same signature can send the character into the story. Characters that were sent wait
 // in a line, and each gets a visit of two or three turns: the narrator brings it in, it says a
 // line, and one of the friends welcomes it. Every signed profile and every visit is added to a
@@ -204,7 +202,7 @@ const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup
 const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
 // Where the site is, for the link a reader shares about their character's visit: the page it
 // opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
-// card.cjs) by its whole address, and sends a person on to the reader's profile on the site.
+// apps/terminal/profile) by its whole address, and sends a person on to the reader's profile on the site.
 const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/\/+$/, "");
 
 // The story on Solana (STORY_PAGES=1 on the server, and only where the story has a record):
@@ -322,24 +320,6 @@ async function takeAsk(req, res, ask) {
   }
 }
 
-// A reader's profile, in two steps (see profiles.cjs): { wallet, name, character, visit } gets
-// back the message to sign ({ sign }); { message, signature } saves the profile and, if it says
-// so, sends the character into the story. Limits are per wallet and per viewer; and since a
-// signature is checked for anything that looks like a profile, every post also counts as two
-// calls against the viewer's and everyone's allowance (rpcAllowed).
-async function takeProfile(req, res, profile) {
-  if (!profile) return sendJson(res, 404, { error: "closed", message: "The story isn't taking characters right now." });
-  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." });
-  const { body, status } = await postedObject(req);
-  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't a profile this page made. Send it again." });
-  try {
-    sendJson(res, 200, body.signature !== undefined ? profile.submit(body, clientOf(req)) : profile.prepare(body, clientOf(req)));
-  } catch (e) {
-    if (!(e instanceof ProfileError)) throw e;
-    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-  }
-}
-
 // The terminal's logs, for anyone to read and check: readers' questions (GET /feed/ask), the
 // story (GET /feed/story), readers' picks (GET /feed/picks), readers' profiles (GET
 // /feed/profiles) and operators' reports (GET /feed/operators). `?from=<byte>` gives whole
@@ -351,28 +331,6 @@ async function takeProfile(req, res, profile) {
 // questions and each sheet of picks carries the message and the wallet's signature of it; each
 // entry of the story and of the picks names the hash of the entry before it.
 const serveLog = (req, res, file, name, none) => sendLog(req, res, { file, name, none, allowed: rpcAllowed });
-
-// A reader's character's visit, shared (see card.cjs). /feed/share/<wallet>/<n> is the link:
-// a page whose head a link preview reads, and which sends a person on to the profile; without
-// <n> it is the wallet's latest visit. /feed/card/<wallet>/<n>.png is the picture of that visit.
-const SHARED = /^\/feed\/share\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(\d{1,12}))?$/;
-const CARD = /^\/feed\/card\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(\d{1,12})\.png$/;
-function serveShared(req, res, share, [, wallet, n]) {
-  // With characters switched off there is no profile to send anyone to: the story itself.
-  if (!share) return res.writeHead(302, { Location: `${SITE_URL}/story/`, "Cache-Control": "no-store" }).end();
-  if (!rpcAllowed(clientOf(req), 1)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" });
-  res.end(share.page(wallet, n === undefined ? null : Number(n)));
-}
-async function serveCard(req, res, share, [, wallet, n]) {
-  if (!share) return res.writeHead(404).end();
-  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-  const png = await share.card(wallet, Number(n));
-  if (!png) return res.writeHead(404, { "Cache-Control": "no-store" }).end();
-  // A visit that is over doesn't change, so neither does its picture.
-  res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "Cache-Control": "public, max-age=86400" });
-  res.end(png);
-}
 
 // A reader's own terminal (chats.cjs). GET /feed/chat says whether it's open and how busy it
 // is; POST /feed/chat ({ text, chat?, model?, pass? }) sends a message, in a new conversation when `chat` is
@@ -441,7 +399,7 @@ function readerSessionsFile(file, id, index) {
   return file.replace(/(\.json)?$/, `-${id}$1`);
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, reports = null, models = null, lending = null) {
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, chats = null, reports = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const explorer = explorerRoutes({ allowed: rpcAllowed, chain: rpc, notices: LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null });
   const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
@@ -457,6 +415,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
   });
   const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks: pick });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
+  const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles: profile });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -475,8 +434,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         takeAsk(req, res, ask).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (readersPicks.takes(req.method, url)) {
         return readersPicks.answer(req, res, url);
-      } else if (url === "/feed/profiles" && req.method === "GET") {
-        serveLog(req, res, PROFILES_LOG, "Profiles", "No profiles have been made here.");
+      } else if (readersProfiles.takes(req.method, url)) {
+        return readersProfiles.answer(req, res, url);
       } else if (url === "/feed/pages" && req.method === "GET") {
         serveLog(req, res, STORY_PAGES ? PAGES_LOG : null, "Pages", "No pages of the story have been posted to Solana from here.");
       } else if (url === "/feed/chat" && req.method === "POST") {
@@ -489,22 +448,6 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveChatEvents(req, res, chats);
       } else if (access.takes(req.method, url)) {
         return access.answer(req, res, url);
-      } else if (url === "/feed/profile" && req.method === "POST") {
-        takeProfile(req, res, profile).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
-      } else if (url === "/feed/profile" && req.method === "GET") {
-        // A wallet's profile: its name, its character and where that is (in line, in the story
-        // now, or neither), and what the wallet has done here. A wallet with none is an
-        // ordinary answer (every reader's wallet is one at first), so it isn't a 404, which a
-        // browser writes into its console as an error.
-        const wallet = new URLSearchParams((req.url || "").split("?")[1] || "").get("wallet") || "";
-        if (!profile) sendJson(res, 404, { error: "closed", message: "The story isn't taking characters right now." });
-        else if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) sendJson(res, 400, { error: "wallet", message: "That isn't a Solana wallet address." });
-        else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, profile.get(wallet) || { none: true, message: "That wallet has no profile here yet." });
-      } else if (req.method === "GET" && SHARED.test(url)) {
-        serveShared(req, res, share, SHARED.exec(url));
-      } else if (req.method === "GET" && CARD.test(url)) {
-        serveCard(req, res, share, CARD.exec(url)).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (modelsOffered.takes(req.method, url)) {
         return modelsOffered.answer(req, res, url);
       } else if (operators.takes(req.method, url)) {
@@ -1159,114 +1102,30 @@ async function runChat() {
     }
   }
   const picksInfo = () => (picks ? picks.info() : null);
-  // Readers' profiles and characters, where they're switched on: who each wallet is, the line
-  // of characters sent into the story, and the two steps the page takes.
-  let profiles = null;
-  let profilesLog = null;
-  const guests = READER_CHARACTERS
-    ? new Guests({
-        cast: voices.map((v) => ({ id: v.id, name: v.name })),
-        loves: Object.keys(CAST_FILE.topics),
-        // A character's welcome goes on its wallet's profile, and into the log. So does every
-        // line it says after that, while it stays in the story, and its leaving.
-        onEnd: (v) => {
-          profiles.noteVisit(v);
-          if (profilesLog) profilesLog.add({ type: "visit", wallet: v.wallet, name: v.name, about: v.about, lines: v.lines, ended: v.ended, chain: chainNo });
-        },
-        onLine: (l) => {
-          const said = { wallet: l.wallet, name: l.name, n: l.n, line: l.line, at: chapterAt };
-          profiles.noteSaid(said);
-          if (profilesLog) profilesLog.add({ type: "said", ...said, chain: chainNo });
-        },
-        onLeave: (l) => {
-          if (profilesLog) profilesLog.add({ type: "left", wallet: l.wallet, name: l.name, why: l.why, said: l.said, chain: chainNo });
-        },
-      })
-    : null;
   // When the chapter being written began: a character's lines in one chapter show together on
   // its reader's profile.
   let chapterAt = new Date().toISOString();
-  if (guests) {
-    profiles = new Profiles({ line: guests, chain: chain.node.genesis.genesis_blockhash });
-    try {
-      if (PROFILES_LOG) {
-        profilesLog = new Transcript(PROFILES_LOG);
-        if (fs.existsSync(PROFILES_LOG)) each(PROFILES_LOG, (e) => profiles.addLogged(e));
-      } else console.error("profiles last only until this stops: there is no place to keep them (TERMINAL_STATE)");
-      // What each wallet did before: its questions and its picks, from their own logs.
-      if (ASKS_LOG && fs.existsSync(ASKS_LOG)) each(ASKS_LOG, (e) => profiles.noteAsk(e));
-      if (PICKS_LOG && fs.existsSync(PICKS_LOG)) each(PICKS_LOG, (e) => { if (e.type === "picks") profiles.notePicks(e.wallet, e.lines); });
-    } catch (e) {
-      console.error(`the profiles' log couldn't be read: ${PROFILES_LOG}: ${e.message}`);
-    }
-    // A state saved before characters stayed: the characters welcomed then come back into
-    // the story, the ones still on their reader's profile.
-    if (saved && !guests.restore(saved.guests)) {
-      const back = [];
-      for (const d of (saved.guests && saved.guests.done) || []) {
-        const p = profiles.get(d.wallet);
-        if (p && p.character && p.character.name === d.name && guests.stay(d.wallet, p.character, p.name, d.ended)) back.push(d.name);
-      }
-      if (back.length) console.error(`readers' characters stay in the story now: ${back.join(", ")} came back`);
-    }
-  }
-  // How long a turn has been taking, pause included, so a reader can be told about how long
-  // the wait is. Unknown until a turn has been written.
   let turnMs = 0;
-  const waitFor = (turns) => (turns === null || turns === undefined || !turnMs ? null : Math.max(10, Math.ceil((turns * turnMs) / 10_000) * 10));
-  const guestsInfo = () => (guests ? { ...guests.options(), ...profiles.options(), waiting: guests.waiting } : null);
-  /** A wallet's profile for the pages: what profiles.cjs holds, and where its character is. */
-  const profileOf = (wallet) => {
-    const p = profiles.get(wallet);
-    if (!p) return null;
-    const s = p.character ? guests.status(wallet) : null;
-    // What shares its latest visit, if that visit has a line to show: the link (on this
-    // server) and the words the post starts with.
-    const latest = momentOf(profiles.visitAt(wallet));
-    const share = latest ? { path: `/feed/share/${wallet}/${latest.n}`, text: postFor(latest) } : undefined;
-    return { ...p, share, visit: s && { state: s.state, staying: s.staying, ahead: s.ahead, wait: s.state === "waiting" ? waitFor(s.turns) : undefined, lines: s.state === "now" ? s.lines : s.last ? s.last.lines : undefined, was: s.last ? s.last.name : undefined, again: s.again } };
-  };
-  // A visit, shared: the page a shared link opens and the picture it shows (card.cjs).
-  const cards = guests ? new Cards({ log: (m) => console.error(m) }) : null;
-  if (cards) cards.check().catch(() => {});
-  const shareApi = guests && {
-    page: (wallet, n) => {
-      const visit = profiles.visitAt(wallet, n);
-      const moment = momentOf(visit);
-      return sharePage({
+  // Readers' profiles and characters, where they're switched on: who each wallet is, the line
+  // of characters sent into the story, and the two steps the page takes.
+  const profiles = READER_CHARACTERS
+    ? openProfiles({
+        file: PROFILES_LOG,
+        asked: (add) => ASKS_LOG && fs.existsSync(ASKS_LOG) && each(ASKS_LOG, add),
+        picked: (add) => PICKS_LOG && fs.existsSync(PICKS_LOG) && each(PICKS_LOG, add),
+        cast: voices.map((v) => ({ id: v.id, name: v.name })),
+        loves: Object.keys(CAST_FILE.topics),
+        chain: chain.node.genesis.genesis_blockhash,
+        chainNo: () => chainNo,
+        chapterAt: () => chapterAt,
+        turnMs: () => turnMs,
+        saved: saved && saved.guests,
         site: SITE_URL,
-        to: `/profile/?wallet=${wallet}`,
-        url: `${SITE_URL}/feed/share/${wallet}${visit ? `/${visit.n}` : ""}`,
-        image: moment && cards.ready ? `${SITE_URL}/feed/card/${wallet}/${visit.n}.png` : null,
-        moment,
-      });
-    },
-    card: (wallet, n) => {
-      const visit = profiles.visitAt(wallet, n);
-      return visit ? cards.picture(`${wallet}/${visit.n}`, momentOf(visit)) : Promise.resolve(null);
-    },
-  };
-  const profileApi = guests && {
-    prepare: (body, client) => ({ sign: profiles.prepare(body, client) }),
-    submit: (body, client) => {
-      // Counted only once it's in the log, where there is one: the log is what the profiles are.
-      const entry = profiles.check(body, client);
-      if (profilesLog && !profilesLog.add(entry)) throw new ProfileError("down", "Your profile couldn't be saved just now. Send it again in a minute.", { status: 503 });
-      const p = profiles.apply(entry);
-      const here = guests.staying(entry.wallet);
-      if (entry.visit) {
-        // Its character in the story, if it has one there, leaves: the new one comes in.
-        guests.join(entry.wallet, p.character, p.name);
-        emit({ type: "guest", waiting: guests.waiting });
-      } else if (here && !sameSheet(here.guest, p.character)) {
-        // Changed and not sent in: the character in the story is no longer this reader's.
-        guests.leave(entry.wallet, "changed");
-      } else if (here) here.guest.by = p.name || null;
-      shareReaders();
-      return { ok: true, id: entry.id, profile: profileOf(entry.wallet) };
-    },
-    get: (wallet) => profileOf(wallet),
-  };
+        fonts: process.env.NEURON_FONTS || path.join(__dirname, "weights", "fonts"),
+        emit,
+      })
+    : null;
+  const guests = profiles && profiles.guests;
   // Operators, where they're switched on and the chain carries on (a chain that starts fresh
   // every so often has nothing to follow for long). Their reports go in a log like the others.
   let reports = null;
@@ -1330,22 +1189,10 @@ async function runChat() {
     picks: picksInfo(),
     // Whether readers can make a profile and put a character of their own into the story:
     // the lists it is made from, how long a name may be, and how many wait.
-    guests: guestsInfo(),
-    // The readers' characters in the story, for the cast beside it (guests.cjs, listing).
+    guests: profiles ? profiles.info() : null,
+    // The readers' characters in the story, for the cast beside it (apps/terminal/profile).
     readers: guests ? guests.listing() : undefined,
   });
-  // The pages are told when the readers' characters in the story change: one comes in, is
-  // welcomed, leaves or is renamed by its reader, or a new chapter changes who plays. Their
-  // lines are counted on each line's own event (`guest.said`).
-  let readersSaid = "";
-  const shareReaders = () => {
-    if (!guests) return;
-    const readers = guests.listing();
-    const now = JSON.stringify(readers.map((r) => [r.wallet, r.name, r.by, r.playing, Boolean(r.arriving)]));
-    if (now === readersSaid) return;
-    readersSaid = now;
-    emit({ type: "readers", readers });
-  };
   const recentTurns = [];
   const rpcInfo = () => ({
     chain: chainNo,
@@ -1382,8 +1229,8 @@ async function runChat() {
     // Readers' profiles and characters: how many profiles there are, how many characters wait
     // for their visit and how many were sent in since the start, and the profiles' log (its
     // length and the hash of its last entry).
-    // `pictures`: whether a shared visit gets a picture of its own here (card.cjs).
-    guests: guests ? { profiles: profiles.count, waiting: guests.waiting, staying: guests.present.length, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
+    // `pictures`: whether a shared visit gets a picture of its own here.
+    guests: profiles ? profiles.status() : null,
     // Operators at /feed/operators: how many copies of this chain have reported, how many
     // are running, the reports taken, and the log's length and the hash of its last entry.
     operators: reports ? reports.info() : null,
@@ -1493,7 +1340,7 @@ async function runChat() {
     setInterval(() => chats.sweep(), 60_000).unref();
     console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting() : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;
@@ -1513,7 +1360,7 @@ async function runChat() {
     turnsOnChain = 0;
     if (asks) asks.chain = chain.node.genesis.genesis_blockhash;
     if (picks) picks.reset(chain.node.genesis.genesis_blockhash);
-    if (profiles) profiles.chain = chain.node.genesis.genesis_blockhash;
+    if (profiles) profiles.reset(chain.node.genesis.genesis_blockhash);
     if (reports) reports.reset(chain.node.genesis.genesis_blockhash);
     for (const v of voices) v.chainLines = 0;
     recentTurns.length = 0;
@@ -1523,7 +1370,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, picks, profileApi, shareApi, chats, reports, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, picks, profiles, chats, reports, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];
@@ -1618,7 +1465,7 @@ async function runChat() {
     const starts = chapterTurn === 0 || !story;
     // A reader's character being welcomed, if one is under way or next in line (never on the
     // turn that opens a chapter): its welcome takes the next turns. The narrator brings it in,
-    // it says a line, and a friend welcomes it (guests.cjs). A turn that fails and is written
+    // it says a line, and a friend welcomes it. A turn that fails and is written
     // again gets the same step of the same welcome.
     const visit = guests && !starts ? guests.turn(chapter) : null;
     // The readers' characters that play in this chapter. Each has stayed since its welcome and
@@ -1653,7 +1500,7 @@ async function runChat() {
     const theirs = visit ? visit.guest : who.guest || null;
     const guest = theirs ? { name: theirs.name, about: theirs.about, step: visit ? visit.step : "in", wallet: theirs.wallet, by: theirs.by || undefined } : undefined;
     const name = who.guest ? who.name : undefined;
-    shareReaders();
+    if (guests) guests.announce();
     // What a turn took, pause included, kept as a moving average for the wait a reader is told.
     const timed = () => { turnMs = turnMs ? turnMs * 0.8 + (Date.now() - began) * 0.2 : Date.now() - began; };
     const seed = (SEED_RUN * 1000003 + n * 7919) >>> 0;

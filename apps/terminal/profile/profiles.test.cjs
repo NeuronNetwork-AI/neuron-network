@@ -6,7 +6,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError, cleanDisplay, buildMessage, parseMessage } = require("./profiles.cjs");
-const { loadCast } = require("./characters.cjs");
+const { loadCast } = require("../../../llm/characters.cjs");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const LOVES = Object.keys(loadCast().topics);
@@ -22,7 +22,7 @@ const code = (fn) => {
   }
   return null;
 };
-/** Profiles over a line, the way terminal.cjs joins them: a signed profile is checked, takes
+/** Profiles over a line, the way profiles-log.cjs joins them: a signed profile is checked, takes
  *  effect, and sends the character in if it says so. */
 function site(limits = {}) {
   const clock = { t: Date.parse("2026-12-12T12:00:00.000Z") };
@@ -236,8 +236,8 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { Transcript } = require("../apps/terminal/record/index.cjs");
-  const { check } = require("./profiles-backup.cjs");
+  const { Transcript } = require("../record/index.cjs");
+  const { check } = require("../../../llm/profiles-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-copy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { log, save, visit, clock } = site();
@@ -300,8 +300,8 @@ test("a copy of the log checks the lines a character said while it stayed in the
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { Transcript } = require("../apps/terminal/record/index.cjs");
-  const { check } = require("./profiles-backup.cjs");
+  const { Transcript } = require("../record/index.cjs");
+  const { check } = require("../../../llm/profiles-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-said-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { log, line, save, visit } = site();
