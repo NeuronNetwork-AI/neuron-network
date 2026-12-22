@@ -565,7 +565,7 @@
     try {
       const message = chat ? { chat, text } : { text, ...(to ? { model: to.id } : {}) };
       if (pass) message.pass = pass;
-      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message), signal: AbortSignal.timeout?.(20_000) });
+      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message), signal: AbortSignal.timeout?.(75_000) });
       body = await r.json().catch(() => ({}));
     } catch (_) {
       r = null;
@@ -918,7 +918,7 @@
   }
   async function postHolder(body) {
     try {
-      const r = await fetch(`${FEED}/holder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
+      const r = await fetch(`${FEED}/holder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(75_000) });
       return await r.json();
     } catch (_) {
       return { message: "The terminal can't be reached. Check your connection and try again." };
