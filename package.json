@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "sync-idl": "mkdir -p sdk/idl site/explorer/idl && cp target/idl/*.json target/types/*.ts sdk/idl/ && cp target/idl/*.json site/explorer/idl/",
     "build:plugin": "esbuild plugins/agent/src/plugin.ts --bundle --platform=node --format=cjs --target=node20 --packages=external --outfile=plugins/agent/dist/plugin.cjs --log-level=warning",
+    "programs:build": "cargo build-sbf --manifest-path Cargo.toml --sbf-out-dir target/deploy",
     "rollup:build-programs": "cargo build-sbf --manifest-path rollup/programs/infer_demo/Cargo.toml --sbf-out-dir rollup/target/deploy",
     "rollup:test": "cd rollup && cargo test -- --nocapture --test-threads=1",
     "rollup:test-security": "cd rollup && cargo test --test security --test private_rpc",

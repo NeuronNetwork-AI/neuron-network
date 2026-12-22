@@ -1,0 +1,33 @@
+name: Test files
+description: The built programs and the small models the Rust suites read.
+
+runs:
+  using: composite
+  steps:
+    # Only an exact match is used: an old build of a program fails tests the code would pass.
+    - name: Built programs
+      id: programs
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          target/deploy/*.so
+          rollup/target/deploy
+        key: programs-${{ runner.os }}-${{ hashFiles('programs/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'llm/Cargo.toml', 'llm/core/**', 'rollup/programs/**', 'scripts/install-solana.sh', 'package.json') }}
+    - name: Small models
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: llm/weights
+        key: models-${{ hashFiles('llm/fetch.sh') }}
+    - name: Fetch the models that are missing, and check them all
+      shell: bash
+      run: npm run llm:fetch
+    - name: Build the programs
+      if: steps.programs.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+        scripts/install-solana.sh "$RUNNER_TEMP/solana"
+        export PATH="$RUNNER_TEMP/solana/bin:$PATH"
+        npm run programs:build
+        npm run rollup:build-programs
+        npm run llm:build-programs

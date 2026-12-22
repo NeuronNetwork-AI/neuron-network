@@ -1,0 +1,43 @@
+# The Solana programs' unit tests. A pull request runs them when it changes files they read,
+# and a push to main or staging always does.
+name: Programs
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    paths:
+      - "programs/**"
+      - "llm/Cargo.toml"
+      - "llm/core/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/programs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: programs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  programs:
+    name: Solana programs, unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+      - name: The programs' unit tests
+        run: cargo test --locked

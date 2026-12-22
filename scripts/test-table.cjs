@@ -5,7 +5,7 @@
 //   node scripts/test-table.cjs --check    exit 1 if the table is out of date (npm run readme:check)
 //
 // It counts the tests each suite holds by reading the source. It doesn't run them: the
-// "Run it with" column says how, and .github/workflows/checks.yml runs the ones marked there.
+// "Run it with" column says how, and the workflows in .github/workflows run the ones marked there.
 "use strict";
 
 const fs = require("fs");
@@ -80,17 +80,17 @@ const suites = [
     run: "`npm run site:test`",
     push: true,
   },
-  { name: "Solana programs, unit tests", where: "`programs/`", ...rust("programs"), run: "`cargo test`", push: false },
+  { name: "Solana programs, unit tests", where: "`programs/`", ...rust("programs"), run: "`cargo test`", push: true },
   {
     name: "The rollup's sequencer",
     where: "`rollup/sequencer/`",
     ...rust("rollup/sequencer"),
     run: "`npm run rollup:test`",
-    push: false,
+    push: true,
   },
-  { name: "The rollup's node", where: "`rollup/node/`", ...rust("rollup/node"), run: "`npm run rollup:test`", push: false },
-  { name: "The model's math", where: "`llm/core/`", ...rust("llm/core"), run: "`npm run llm:test`", push: false },
-  { name: "The model lane's engine", where: "`llm/engine/`", ...rust("llm/engine"), run: "`npm run llm:test`", push: false },
+  { name: "The rollup's node", where: "`rollup/node/`", ...rust("rollup/node"), run: "`npm run rollup:test`", push: true },
+  { name: "The model's math", where: "`llm/core/`", ...rust("llm/core"), run: "`npm run llm:test`", push: true },
+  { name: "The model lane's engine", where: "`llm/engine/`", ...rust("llm/engine"), run: "`npm run llm:test`", push: true },
   { name: "The terminal's driver", where: "`llm/*.test.cjs`, `lane-client/`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
   {
     name: "The story replay",
@@ -116,7 +116,7 @@ function table() {
   const total = suites.reduce((a, s) => a + s.tests, 0);
   return [
     START,
-    "| Suite | Where | Tests | Run it with | In the push checks |",
+    "| Suite | Where | Tests | Run it with | On GitHub |",
     "|---|---|---|---|---|",
     ...rows,
     `| **All** | | **${total}** | | |`,

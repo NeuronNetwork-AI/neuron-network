@@ -1,12 +1,13 @@
-# The quick checks, on every push to main and every pull request: types, the terminal's tests,
-# the wallet check-up's tests, the post-quantum key formats, that the README's tests table
-# matches the code, and that the Rust code is formatted.
-# The Rust suites and the validator suites aren't here yet (see README.md, "Tests").
+# The quick checks, on every push to main or staging and every pull request: types, the
+# terminal's tests, the wallet check-up's tests, the post-quantum key formats, that the README's
+# tests table matches the code, and that the Rust code is formatted.
+# The Rust suites have their own workflows: programs.yml, model.yml and rollup.yml. The validator
+# suites aren't on GitHub yet (see README.md, "Tests").
 name: Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
   workflow_dispatch:
 

@@ -204,16 +204,16 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 ## Tests
 
 <!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->
-| Suite | Where | Tests | Run it with | In the push checks |
+| Suite | Where | Tests | Run it with | On GitHub |
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
 | The site's pages, in a small fake browser | `tests/site/` | 259 | `npm run site:test` | Yes |
-| Solana programs, unit tests | `programs/` | 72 | `cargo test` | No |
-| The rollup's sequencer | `rollup/sequencer/` | 189 (7 only run when asked for) | `npm run rollup:test` | No |
-| The rollup's node | `rollup/node/` | 616 (1 only run when asked for) | `npm run rollup:test` | No |
-| The model's math | `llm/core/` | 128 | `npm run llm:test` | No |
-| The model lane's engine | `llm/engine/` | 57 | `npm run llm:test` | No |
+| Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
+| The rollup's sequencer | `rollup/sequencer/` | 189 (7 only run when asked for) | `npm run rollup:test` | Yes |
+| The rollup's node | `rollup/node/` | 616 (1 only run when asked for) | `npm run rollup:test` | Yes |
+| The model's math | `llm/core/` | 128 | `npm run llm:test` | Yes |
+| The model lane's engine | `llm/engine/` | 57 | `npm run llm:test` | Yes |
 | The terminal's driver | `llm/*.test.cjs`, `lane-client/` | 553 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
@@ -228,14 +228,16 @@ Checked by scripts of their own:
 
 | What | Run it with |
 |---|---|
-| Post-quantum key formats, without a chain | `node llm/pq.test.cjs` (in the push checks) |
+| Post-quantum key formats, without a chain | `node llm/pq.test.cjs` (on GitHub) |
 | Post-quantum keys against a real node | `node llm/pq.chain.test.cjs` |
 | A whole story on a local node, compared with the same story on an ordinary computer | `node llm/story-check.cjs` |
 | Real Solana clients (web3.js, spl-token, Anchor) against the node | `npm run rollup:smoke` |
 | Checkpoints on a local validator | `npm run rollup:settlement-e2e` |
 | A deposit and a withdrawal through the bridge, end to end | `npm run rollup:bridge-e2e` |
 
-The push checks are the type check, the terminal's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds. The Rust and validator suites aren't in the workflow, so run the ones your change touches before merging.
+The push checks are the type check, the terminal's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds, and GitHub runs them on every pull request and every push to `main` or `staging`.
+
+GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). The tests that need a graphics card are skipped there. The validator suites and the scripts above aren't on GitHub, apart from the post-quantum key formats, so run the ones your change touches before merging.
 
 ## Contributing
 
