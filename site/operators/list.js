@@ -40,12 +40,16 @@
     return `takes ${and(recorded.map(name))} answers as recorded`;
   }
 
-  /** recordedText, led by the models of `models` the node does run again, for its info box. */
+  /** recordedText, led by the models of `models` the node does run again and followed by how many
+   *  answers it took as recorded (`answers.taken`, counted apart from the share it checked), for
+   *  its info box. */
   function modelsText(answers, models) {
+    const taken = (answers && answers.taken) || 0;
     const took = recordedText(answers, models);
-    if (!took) return null;
+    if (!took) return taken ? `took ${count(taken, "answer")} as recorded before, for want of memory` : null;
     const checks = models.filter((m) => m.address && !answers.recorded.includes(m.address)).map((m) => m.name);
-    return checks.length ? `checks ${and(checks)} answers, ${took}` : took;
+    const said = checks.length ? `checks ${and(checks)} answers, ${took}` : took;
+    return taken ? `${said} (${count(taken, "answer")} so far)` : said;
   }
 
   function rows(data) {

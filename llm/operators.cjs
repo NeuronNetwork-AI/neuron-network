@@ -14,9 +14,10 @@
 //
 // On a chain with the model lane, a report is version 3 and also says how many of the model's
 // answers the operator saw and how many it ran again, and from which block (`answers`), or that
-// it took them as recorded (`--check-answers none`). Version 4 says the same, and also names the
-// models whose answers it took as recorded because its machine has no room to run them
-// (`answers.recorded`). Version 2, which said only whether it ran every one, is still read. That
+// it took them as recorded (`--check-answers none`). Version 4 is an operator whose machine had no
+// room to run some models: it counts their answers apart (`answers.taken`), so `seen` and `run`
+// are of the models it runs, and names the models it takes as recorded now (`answers.recorded`).
+// Version 2, which said only whether it ran every one, is still read. That
 // too is the operator's word.
 //
 // Nothing here can check a report that says a block differs, or one that names a block that
@@ -65,22 +66,23 @@ function answersOk(r) {
 
 /** A version 3 or 4 report's `answers`: how many answers the operator saw after `from`, and how
  *  many it ran again. Taking them as recorded is `none`, which ran none and has no `from`.
- *  Version 4 also names the models whose answers it took as recorded (`recorded`), so with
- *  `all` it ran every answer but theirs. */
+ *  Version 4 is an operator that took some models' answers as recorded for want of room: it
+ *  counts those answers apart (`taken`, not in `seen`) and names the models it takes as
+ *  recorded now (`recorded`, left out when none). */
 function countedAnswersOk(r) {
   const a = r.answers;
   if (!a || typeof a !== "object" || Array.isArray(a)) return false;
-  const fields = r.v === 4 ? ["mode", "from", "seen", "run", "recorded"] : ["mode", "from", "seen", "run"];
+  const fields = r.v === 4 ? ["mode", "from", "seen", "run", "taken", "recorded"] : ["mode", "from", "seen", "run"];
   if (Object.keys(a).some((k) => !fields.includes(k))) return false;
   if (!count(a.seen) || !count(a.run) || a.run > a.seen) return false;
-  if (r.v === 4 && !recordedOk(a.recorded)) return false;
+  if (r.v === 4 && (!count(a.taken) || (a.recorded !== undefined && !recordedOk(a.recorded)))) return false;
   if (a.mode === "none") return r.v === 3 && a.from === undefined && a.run === 0;
   if (a.mode !== "all" && a.mode !== "picked") return false;
-  if (a.mode === "all" && r.v === 3 && a.run !== a.seen) return false;
+  if (a.mode === "all" && a.run !== a.seen) return false;
   return count(a.from) && a.from >= r.from;
 }
 
-/** The models a version 4 report names: at least one, each once. */
+/** The models a version 4 report names, when it names any: at least one, each once. */
 function recordedOk(list) {
   if (!Array.isArray(list) || list.length === 0 || list.length > RECORDED_MAX) return false;
   return list.every((m) => typeof m === "string" && BASE58.test(m)) && new Set(list).size === list.length;
@@ -203,7 +205,7 @@ class Operators {
       ? null
       : r.v === 2
         ? { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null }
-        : { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run, recorded: r.answers.recorded || [] };
+        : { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run, taken: r.answers.taken || 0, recorded: r.answers.recorded || [] };
     f.agrees = entry.agrees;
     f.disagrees = r.disagrees ? r.disagrees.slot : null;
     if (r.disagrees || entry.agrees === false) f.disagreed += 1;

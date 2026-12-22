@@ -138,30 +138,36 @@ test("a version 3 report says how many answers were seen and how many were run a
   await listed(operators, clock, kp);
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 4990, { v: 3, answers: { mode: "picked", from: 4500, seen: 400, run: 20 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "picked", from: 4500, seen: 400, run: 20, recorded: [] });
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "picked", from: 4500, seen: 400, run: 20, taken: 0, recorded: [] });
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000, { v: 3, answers: { mode: "none", seen: 400, run: 0 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "none", from: null, seen: 400, run: 0, recorded: [] });
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "none", from: null, seen: 400, run: 0, taken: 0, recorded: [] });
 });
 
-test("a version 4 report names the models whose answers were taken as recorded", async () => {
+test("a version 4 report counts the answers of models taken as recorded apart, and names the models", async () => {
   const small = Keypair.generate().publicKey.toBase58();
   const large = Keypair.generate().publicKey.toBase58();
   const as = (v, answers) => parseReport(report(Keypair.generate(), { t: 1797000600_000 }, 1200, { v, from: 1000, answers }).message);
   assert.ok(as(3, { mode: "all", from: 1100, seen: 7, run: 7 }), "the version 3 report these are built on reads");
 
-  const r = as(4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: [large] });
-  assert.deepStrictEqual([r.v, r.answers], [4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: [large] }]);
-  assert.ok(as(4, { mode: "picked", from: 1100, seen: 7, run: 1, recorded: [small, large] }));
+  // `seen` holds only the answers of the models it runs, so `all` still ran every one of them.
+  const r = as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large] });
+  assert.deepStrictEqual([r.v, r.answers], [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large] }]);
+  assert.ok(as(4, { mode: "picked", from: 1100, seen: 7, run: 1, taken: 9, recorded: [small, large] }));
+  // After a start where the model fits again, the answers taken before are still counted.
+  assert.ok(as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }));
   for (const [v, bad] of [
-    [4, { mode: "all", from: 1100, seen: 7, run: 3 }], // version 4 without the models
-    [4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: [] }],
-    [4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: [large, large] }],
-    [4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: ["not an address"] }],
-    [4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: large }],
-    [4, { mode: "all", from: 1100, seen: 7, run: 3, recorded: Array.from({ length: 17 }, (_, i) => `${large.slice(0, -2)}${"ABCDEFGHJKLMNPQRS"[i]}a`) }],
-    [4, { mode: "none", seen: 7, run: 0, recorded: [large] }], // taking all as recorded is version 3's `none`
-    [3, { mode: "all", from: 1100, seen: 7, run: 3, recorded: [large] }], // version 3 has no models
+    [4, { mode: "all", from: 1100, seen: 7, run: 3, taken: 5, recorded: [large] }], // every answer, but not run
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }], // version 4 without the count
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: -1, recorded: [large] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large, large] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: ["not an address"] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: large }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: Array.from({ length: 17 }, (_, i) => `${large.slice(0, -2)}${"ABCDEFGHJKLMNPQRS"[i]}a`) }],
+    [4, { mode: "none", seen: 7, run: 0, taken: 5, recorded: [large] }], // taking all as recorded is version 3's `none`
+    [3, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }], // version 3 has no count apart
+    [3, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }], // nor models
   ]) {
     assert.strictEqual(as(v, bad), null, JSON.stringify([v, bad]));
   }
@@ -170,8 +176,8 @@ test("a version 4 report names the models whose answers were taken as recorded",
   const kp = Keypair.generate();
   await listed(operators, clock, kp);
   clock.t += 10 * 60_000;
-  await send(operators, report(kp, clock, 4990, { v: 4, answers: { mode: "all", from: 4500, seen: 400, run: 150, recorded: [large] } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "all", from: 4500, seen: 400, run: 150, recorded: [large] });
+  await send(operators, report(kp, clock, 4990, { v: 4, answers: { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] } }));
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] });
 });
 
 test("a report is taken, compared with our block and listed", async () => {

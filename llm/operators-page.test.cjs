@@ -173,8 +173,14 @@ test("a checker without room for a model shows which models' answers it takes as
   assert.equal(L.modelsText(answers, []), "takes 4uQe…iofM answers as recorded");
   assert.equal(L.modelsText({ ...answers, recorded: [small, large] }, models), "takes SmolLM2 360M and Qwen3 4B answers as recorded");
 
+  // The answers it took as recorded are counted apart from the share it checked, and still said
+  // after a start where the model fits again.
+  assert.equal(L.modelsText({ ...answers, taken: 1250 }, models), "checks SmolLM2 360M answers, takes Qwen3 4B answers as recorded (1,250 answers so far)");
+  assert.equal(L.modelsText({ ...answers, recorded: [], taken: 1 }, models), "took 1 answer as recorded before, for want of memory");
+  assert.equal(L.recordedText({ ...answers, recorded: [], taken: 1 }, models), null);
+
   // A checker that runs every model's answers, or an older report, says nothing of models.
-  for (const none of [{ ...answers, recorded: [] }, { mode: "all", from: 1100, seen: 7, run: 7 }, { checked: true, from: 1100 }, null]) {
+  for (const none of [{ ...answers, recorded: [] }, { ...answers, recorded: [], taken: 0 },{ mode: "all", from: 1100, seen: 7, run: 7 }, { checked: true, from: 1100 }, null]) {
     assert.equal(L.recordedText(none, models), null, JSON.stringify(none));
     assert.equal(L.modelsText(none, models), null, JSON.stringify(none));
   }

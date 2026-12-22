@@ -801,6 +801,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
                 from: Some(0),
                 seen: 1,
                 run: 1,
+                taken: None,
                 recorded: vec![],
             })
         )
@@ -808,7 +809,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     drop(follower);
 
     // A follower whose machine has no room for the model takes its answers as recorded, reaches
-    // the same block, and its report is version 4 and names the model.
+    // the same block, and its report is version 4: it names the model and counts its answer
+    // apart, so the answers it counts as seen are the ones it runs, every one of them.
     let mut follower = Follower::open(&FollowOptions {
         data_dir: dir.join("follower-no-room"),
         ..all(follow_options(format!("http://{addr}"), &dir))
@@ -828,8 +830,9 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             Some(AnswersChecked::Counted {
                 mode: AnswersMode::All,
                 from: Some(0),
-                seen: 1,
+                seen: 0,
                 run: 0,
+                taken: Some(1),
                 recorded: vec![lane_model().to_string()],
             })
         )
@@ -863,6 +866,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
                 from: None,
                 seen: 1,
                 run: 0,
+                taken: None,
                 recorded: vec![],
             })
         )
@@ -884,6 +888,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             from: Some(at),
             seen: 0,
             run: 0,
+            taken: None,
             recorded: vec![],
         })
     );
@@ -896,6 +901,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             from: Some(at),
             seen: 0,
             run: 0,
+            taken: None,
             recorded: vec![],
         })
     );
@@ -939,6 +945,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             from: Some(0),
             seen: 1,
             run: 0,
+            taken: None,
             recorded: vec![],
         })
     );
@@ -1026,6 +1033,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             from: Some(0),
             seen: 0,
             run: 0,
+            taken: None,
             recorded: vec![],
         })
     );

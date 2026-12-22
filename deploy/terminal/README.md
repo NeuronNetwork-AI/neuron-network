@@ -861,10 +861,11 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   on Solana that matched its copy, and the block that differed if one did. On a chain with the
   model lane it also says how many answers the node saw and how many it ran again (version 3,
   and version 2 before it, are still read). A node whose machine lacks the memory for a model
-  takes that model's answers as recorded and sends version 4, which also names those models
-  (`answers.recorded`, at most 16 addresses, each once). The list keeps them, and the Operators
-  page shows them by name from `/feed/models` ("takes Qwen3 4B answers as recorded"), or by a
-  shortened address when the name isn't known. The rules for each version are in
+  takes that model's answers as recorded and sends version 4. It counts those answers apart
+  (`answers.taken`), so the share of answers it checked is of the models it runs, and names the
+  models it takes as recorded now (`answers.recorded`, at most 16 addresses, each once). The list
+  keeps both, and the Operators page shows the models by name from `/feed/models` ("takes Qwen3
+  4B answers as recorded"), or by a shortened address when the name isn't known. The rules for each version are in
   [the rollup README](../../rollup/README.md) under following a chain.
 - **Who checks it.** The driver (`llm/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past

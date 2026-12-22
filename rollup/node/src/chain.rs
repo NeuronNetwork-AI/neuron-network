@@ -177,7 +177,10 @@ pub struct Chain {
 /// What `Chain` has run again of the answers it replayed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AnswersRun {
+    /// Answers of the models this machine runs again, whether it ran them or not.
     pub seen: u64,
+    /// Answers of the models it takes as recorded for want of room (`Runner::has_room_to_check`).
+    pub taken: u64,
     pub answers: u64,
     pub positions: u64,
     pub credited: u64,
@@ -1163,6 +1166,11 @@ impl Chain {
                         if !details.is_empty() {
                             return Err(mismatch(details));
                         }
+                        let (asked, taken): (Vec<_>, Vec<_>) =
+                            asked.into_iter().partition(|(_, request, _)| {
+                                runner.has_room_to_check(&request.state.model)
+                            });
+                        ran.taken = taken.len() as u64;
                         let picked = asked
                             .into_iter()
                             .filter(|(_, _, a)| picker.picks(&a.conversation, fraction));
@@ -1178,7 +1186,6 @@ impl Chain {
                 }
                 _ => None,
             };
-            ran.seen = work.answers.len() as u64;
             if let Some(runner) = runner {
                 let checked = check_answers(&runner, &work.answers, |key| {
                     rollup.get_account(key).as_ref().and_then(Conversation::of)
@@ -1186,6 +1193,7 @@ impl Chain {
                 if !checked.details.is_empty() {
                     return Err(mismatch(checked.details));
                 }
+                ran.taken = checked.taken;
                 ran.answers = checked.run.len() as u64;
                 ran.credited =
                     self.credit(checked.run.iter().map(|a| (&a.conversation, record.slot)));
@@ -1195,6 +1203,8 @@ impl Chain {
                     .map(|a| u64::from(a.positions_read) + u64::from(a.positions_written))
                     .sum();
             }
+            // The answers of a model taken as recorded are counted apart, not as seen.
+            ran.seen = work.answers.len() as u64 - ran.taken;
             for held in later {
                 early.extend(self.pending.add(record.unix_timestamp, held));
             }
@@ -1255,6 +1265,7 @@ impl Chain {
         }
         if details.is_empty() {
             self.answers_run.seen += ran.seen;
+            self.answers_run.taken += ran.taken;
             self.answers_run.answers += ran.answers;
             self.answers_run.positions += ran.positions;
             self.answers_run.credited += ran.credited;
