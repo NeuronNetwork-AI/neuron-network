@@ -58,7 +58,7 @@
   /** A result: a dot and the words, with the block it is about on a line of its own. */
   function mark(text, kind, block, claim = false) {
     const span = document.createElement("span");
-    span.className = `res${kind === "same" ? " is-same" : kind === "differs" ? " is-differs" : ""}`;
+    span.className = kind === "same" || kind === "differs" || kind === "joining" ? `res is-${kind}` : "res";
     const dot = document.createElement("i");
     dot.setAttribute("aria-hidden", "true");
     span.append(dot, text);
@@ -85,13 +85,20 @@
 
   const cardsText = (n) => (n === 1 ? "1 graphics card" : `${fmt(n)} graphics cards`);
 
+  function joiningText(p) {
+    if (p.job === "checks") return `${fmt(p.matched)} of ${fmt(p.needs)} reports matched`;
+    return p.step === "linked" ? "Card check" : "Asked to join";
+  }
+
   function work(r) {
+    if (r.pending) return [text("span", "res__at", joiningText(r.pending))];
     if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
     const said = answersText(r.report.answers);
     return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
   }
 
   function state(r) {
+    if (r.pending) return mark("Joining", "joining");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
     return mark(res.text, res.kind);
@@ -99,7 +106,8 @@
 
   function row(r) {
     const tr = document.createElement("tr");
-    if (!r.working) tr.className = "is-quiet";
+    if (r.pending) tr.className = "is-joining";
+    else if (!r.working) tr.className = "is-quiet";
     const open = Object.assign(text("button", "key", short(r.key)), { type: "button", title: `${r.key}: see its numbers` });
     open.addEventListener("click", () => info(r));
     const num = cell("Work", ...work(r));
@@ -112,6 +120,7 @@
   }
 
   function facts(r) {
+    if (r.pending) return [["Status", "Joining"], ["Step", joiningText(r.pending)], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
     if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
@@ -157,7 +166,8 @@
     const c = L.counters(data);
     ui.counts.hidden = false;
     const cards = c.cards ? ` · ${count(c.cards, "graphics card")}` : "";
-    ui.counts.textContent = `${count(c.operators, "operator")}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
+    const joining = c.joining ? ` · ${fmt(c.joining)} joining` : "";
+    ui.counts.textContent = `${count(c.operators, "operator")}${joining}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
     all = L.rows(data);
     ui.hint.hidden = !all.length;
     if (!all.length) {

@@ -363,3 +363,24 @@ test("the log is enough to bring the list back, and each line checks by itself",
   assert.strictEqual(again.list().list.length, 0);
   fs.rmSync(dir, { recursive: true });
 });
+
+test("a key reporting and not listed yet is joining, with how many reports matched, until it is listed", async () => {
+  const { operators, clock } = setup();
+  const kp = Keypair.generate();
+  await send(operators, report(kp, clock, 4980));
+  assert.deepStrictEqual(operators.pending().map((p) => [p.key, p.job, p.matched, p.needs]), [[kp.publicKey.toBase58(), "checks", 1, 3]]);
+  assert.strictEqual(operators.list().list.length, 0);
+  for (let i = 1; i < 3; i++) {
+    clock.t += 10 * 60_000;
+    await send(operators, report(kp, clock, 4980 + i));
+  }
+  assert.deepStrictEqual(operators.pending(), []);
+  assert.strictEqual(operators.list().list.length, 1);
+});
+
+test("a joining key that has gone quiet is no longer shown", async () => {
+  const { operators, clock } = setup();
+  await send(operators, report(Keypair.generate(), clock, 4980));
+  clock.t += 31 * 60_000;
+  assert.deepStrictEqual(operators.pending(), []);
+});

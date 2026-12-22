@@ -272,6 +272,17 @@ class Operators {
     return { operators, active, reports };
   }
 
+  /** Keys on this chain that are reporting and not listed yet, none of whose reports differed,
+   *  heard from within activeMs: the page shows them as joining, with how many reports matched. */
+  pending() {
+    const now = this.now();
+    return [...this.byKey.values()]
+      .filter((f) => f.chain === this.chain && !f.listed && f.disagreed === 0 && now - Date.parse(f.last) < this.limits.activeMs)
+      .map((f) => ({ key: f.key, job: "checks", since: f.first, matched: f.matched, needs: this.limits.listAfter }))
+      .sort((a, b) => Date.parse(a.since) - Date.parse(b.since))
+      .slice(0, this.limits.listMax);
+  }
+
   /** What the page lists: this chain's listed operators, those running first, then the
    *  longest-running. */
   list() {

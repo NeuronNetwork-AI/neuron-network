@@ -55,7 +55,7 @@ const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
-const { Lending, lendingRoute, gateKey } = require("./lending.cjs");
+const { Lending, lendingRoute, gateKey, joining } = require("./lending.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -768,7 +768,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, { ...follow.list(), writers: laneWriters() });
+        else sendJson(res, 200, { ...follow.list(), writers: laneWriters(), pending: [...laneJoining(), ...follow.pending()] });
       } else if (url === "/feed/operators/status" && req.method === "GET") {
         const key = new URL(req.url, "http://x").searchParams.get("key") || "";
         if (!LANE || !LANE_OUTSIDE) sendJson(res, 404, { error: "lane", message: "This chain doesn't take requests to join." });
@@ -1159,6 +1159,15 @@ const LANE_GATE_KEY = gateKey(process.env);
 if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
+const laneJoining = () => {
+  if (!(LANE && LANE_OUTSIDE)) return [];
+  try {
+    return joining(laneDataDir(), LANE_OPERATORS);
+  } catch (e) {
+    console.error(`operators: the machines joining can't be read (${e.message})`);
+    return [];
+  }
+};
 const joinLimited = joinLimit();
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
