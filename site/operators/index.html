@@ -130,21 +130,26 @@
 
     <section class="run" aria-labelledby="run-h">
       <h2 id="run-h">Run a node</h2>
-      <p>The code is on <a href="https://github.com/louz514/neuron-network">GitHub</a>. You need Rust and Node.js, as in the <a href="../docs/quickstart.html">quickstart</a>. Then clone it and start a node:</p>
+      <p>Any computer can run one, with no graphics card. Get the program for Windows, Mac or Linux from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, check it against its sha256 file and unpack it, as in <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/deploy/operator#download">the download steps</a>. Then start a node:</p>
       <div class="cmd">
         <button type="button" class="copy" data-copy>Copy</button>
-        <pre><code data-cmd>git clone https://github.com/louz514/neuron-network.git
+        <pre><code data-cmd>neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir operator-data</code></pre>
+      </div>
+      <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Rust and Node.js as in the <a href="../docs/quickstart.html">quickstart</a>:</p>
+      <div class="cmd">
+        <button type="button" class="copy" data-copy-card>Copy</button>
+        <pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
 cd neuron-network
 npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades</code></pre>
       </div>
       <ul class="facts">
-        <li>This chain will take on the model lane from a block to be announced, with the same genesis and history, so lending machines can write its answers. A <code>neuron-node</code> from 2026-12-17 or later, started with <code>--accept-upgrades</code> as above, takes the change on and carries on. An older one, or one started without it, stops at that block and says that it differs. Run <code>git pull</code> and start again before then.</li>
+        <li>The chain has had the model lane since 2026-12-18. <code>--accept-upgrades</code> takes on the rule changes the chain schedules, so the node carries on through them. Without it, the node stops at the first one and says that it differs.</li>
         <li>The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes. Each file is checked against the hash in the chain's genesis file.</li>
         <li><code>--chain-id 1</code> is the chain's number on Solana. The node checks its copy against our checkpoints there, read from Solana itself rather than from us, and stops if they don't match.</li>
         <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>operator-data</code>, about 2 GB at most.</li>
         <li>It makes a key of its own in that folder the first time. The key signs reports and nothing else, and holds no funds.</li>
         <li>Stop it with Ctrl-C. Started again, it carries on from where it was.</li>
-        <li>To update a node, stop it, run <code>git pull</code> in the <code>neuron-network</code> folder, and start it again with the command above. It builds the new version first, then carries on with the same copy and key.</li>
+        <li>To update a node, stop it, get the new version (the newest download, or <code>git pull</code> in the <code>neuron-network</code> folder when you built it), and start it again with the same command. It carries on with the same copy and key.</li>
       </ul>
     </section>
 
