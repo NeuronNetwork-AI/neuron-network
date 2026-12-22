@@ -1585,6 +1585,7 @@ async function runChat() {
       return { ok: true, id: entry.id, agrees: entry.agrees, ...operators.info() };
     },
     list: () => operators.list(),
+    pending: () => operators.pending(),
   };
   const keep = (entry) => {
     if (!transcript) return false;
