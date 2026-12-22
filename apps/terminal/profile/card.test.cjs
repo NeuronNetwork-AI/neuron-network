@@ -6,7 +6,7 @@ const path = require("path");
 const { Guests } = require("./guests.cjs");
 const { Profiles } = require("./profiles.cjs");
 const { Cards, momentOf, wordsFor, sharePage, wrap, balanced, W, H } = require("./card.cjs");
-const { loadCast } = require("../../../llm/characters.cjs");
+const { topics } = require("../../../llm/cast.json");
 
 const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../llm/weights/fonts");
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
@@ -60,7 +60,7 @@ test("the page a shared link opens names the picture and sends a person on", () 
 test("a profile keeps its character's latest visits whole", () => {
   const clock = { t: Date.parse("2026-12-12T12:00:00.000Z") };
   let profiles = null;
-  const line = new Guests({ cast: [{ id: "lily", name: "Lily" }], loves: Object.keys(loadCast().topics), now: () => clock.t, limits: { againMs: 0 }, onEnd: (v) => profiles.noteVisit(v) });
+  const line = new Guests({ cast: [{ id: "lily", name: "Lily" }], loves: Object.keys(topics), now: () => clock.t, limits: { againMs: 0 }, onEnd: (v) => profiles.noteVisit(v) });
   profiles = new Profiles({ line, chain: "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", limits: { visitsKept: 2 }, now: () => clock.t });
   const come = (character, n) => {
     profiles.apply({ wallet: WALLET, name: null, character });

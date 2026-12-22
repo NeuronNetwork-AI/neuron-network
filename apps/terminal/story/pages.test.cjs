@@ -1,4 +1,4 @@
-// node --test llm/pages.test.cjs
+// node --test apps/terminal/story/pages.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
@@ -6,8 +6,8 @@ const os = require("os");
 const path = require("path");
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram } = require("@solana/web3.js");
 const pages = require("./pages.cjs");
-const { Transcript, check } = require("../apps/terminal/record/index.cjs");
-const reading = require("./pages-check.cjs");
+const { Transcript, check } = require("../record/index.cjs");
+const reading = require("../../../llm/pages-check.cjs");
 
 const { Pages, CHUNK, ZERO } = pages;
 const T0 = Date.parse("2026-12-06T00:49:41.000Z");
@@ -208,7 +208,7 @@ test("the hashes are the program's (the same values are in its own tests)", () =
 });
 
 test("the instructions are the ones the program's IDL names", () => {
-  const idl = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "sdk", "idl", "neuron_record.json"), "utf8"));
+  const idl = JSON.parse(fs.readFileSync(path.join(__dirname, "../../..", "sdk", "idl", "neuron_record.json"), "utf8"));
   assert.strictEqual(idl.address, pages.PROGRAM_ID.toBase58());
   for (const i of idl.instructions) assert.deepStrictEqual([...pages.disc(i.name)], i.discriminator, i.name);
   const constant = (name) => idl.constants.find((c) => c.name === name).value;

@@ -1,10 +1,10 @@
-// node --test llm/asks.test.cjs
+// node --test apps/terminal/story/asks.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Asks, AskError, buildMessage, parseMessage } = require("./asks.cjs");
-const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
+const { verifySignature } = require("../signatures/index.cjs");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
@@ -164,7 +164,7 @@ test("the line survives a restart on the same chain, and not on another", () => 
 });
 
 test("a copy of the log checks out, and a changed line doesn't", () => {
-  const { check } = require("./asks-backup.cjs");
+  const { check } = require("../../../llm/asks-backup.cjs");
   const { ask } = line();
   const kp = Keypair.generate();
   const q = ask(kp, "lily", "What is your favourite star?");

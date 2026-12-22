@@ -9,12 +9,11 @@
 // keep mentioning it, and belongs to one character at a time, so the cast stays distinct.
 "use strict";
 const fs = require("fs");
-const path = require("path");
 
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
 /** The cast file, plus a word -> topic index for spotting topics in a line. */
-function loadCast(file = path.join(__dirname, "cast.json")) {
+function loadCast(file) {
   const cast = JSON.parse(fs.readFileSync(file, "utf8"));
   const topicOf = new Map();
   for (const [topic, words] of Object.entries(cast.topics)) for (const w of words) topicOf.set(w, topic);

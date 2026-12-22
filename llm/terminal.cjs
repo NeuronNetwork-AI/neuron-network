@@ -8,7 +8,7 @@
 // the speaker's session with the story so far plus a cue (`Lily said, "`), then streams Step
 // transactions until the model closes the quote. Every few turns the narrator continues the
 // story instead. Personalities build up from what each character actually says: topics they
-// keep bringing up become their likes (llm/characters.cjs, cast and topics in llm/cast.json).
+// keep bringing up become their likes (apps/terminal/story/characters.cjs, cast and topics in llm/cast.json).
 //
 // The feed is Server-Sent Events on http://127.0.0.1:4174/feed (CORS for the local site).
 // Beside it, /rpc is a read-only window onto the chain the characters write on, so the
@@ -24,7 +24,7 @@
 // carry ids, so a viewer who reconnects resumes where they left off. A failed turn restarts the
 // node (or, without --keep-chain, starts a fresh chain) instead of the process. With a chat
 // model and TERMINAL_STATE set (a file on a volume), the story survives restarts too: see
-// loadState. Beside that file the terminal keeps the whole story, line by line, for anyone to
+// apps/terminal/story/saved.cjs. Beside that file the terminal keeps the whole story, line by line, for anyone to
 // read at /feed/story (see STORY_LOG), and readers can be dealt ten of its lines and sign their
 // picks on them (see READER_PICKS). Other people's copies of the chain can follow it from here
 // and report what they find (see OPERATORS).
@@ -34,18 +34,16 @@ const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
-const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
-const { sendJson, clientOf, postedObject, sendLog, allowance } = require("../apps/terminal/http/index.cjs");
-const { TEXT_MAX, blocked } = require("../apps/terminal/words/index.cjs");
-const { Asks, AskError } = require("./asks.cjs");
+const { allowance } = require("../apps/terminal/http/index.cjs");
+const { blocked } = require("../apps/terminal/words/index.cjs");
 const { Transcript, each } = require("../apps/terminal/record/index.cjs");
+const { storyRoutes, openFeed, openState, openAsks, openPages, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("../apps/terminal/story/index.cjs");
 const { picksRoutes, openPicks } = require("../apps/terminal/picks/index.cjs");
 const { profileRoutes, openProfiles } = require("../apps/terminal/profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("../apps/terminal/chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("../apps/terminal/access/index.cjs");
-const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { explorerRoutes } = require("../apps/terminal/explorer/index.cjs");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("../apps/terminal/models/index.cjs");
@@ -121,13 +119,12 @@ const RECORD = arg("record", null);
 const SEED = Number(arg("seed", Date.now() % 1e9));
 
 // The cast: fixed personas, plus likes that grow from what each character says.
-const CAST_FILE = loadCast();
+const CAST_FILE = loadCast(path.join(__dirname, "cast.json"));
 const CAST = CAST_FILE.characters;
 const NARRATOR = CAST_FILE.narrator;
 
-// `run` names this process's story: a reconnecting viewer with the same run resumes it.
-const feed = { clients: new Set(), backlog: [], started: Date.now(), seq: 0, run: Date.now().toString(36) };
-const recorded = [];
+const feed = openFeed({ recording: Boolean(RECORD) });
+const { emit, emitLive } = feed;
 
 // ---- carrying the story across restarts -----------------------------------------------------
 // With TERMINAL_STATE naming a file (on a volume, in deploy/terminal), the chat terminal saves
@@ -137,7 +134,6 @@ const recorded = [];
 // the process), so it starts a new chapter, and links to the old chain's transactions stop
 // working.
 const STATE_FILE = process.env.TERMINAL_STATE || null;
-const STATE_VERSION = 1;
 
 // Questions from readers (VISITOR_ASKS=1 on the server, chat models only): a reader's wallet
 // signs a short question for one of the cast, and that character answers it on its next turn
@@ -145,15 +141,6 @@ const STATE_VERSION = 1;
 // story: a line there proves by itself that the wallet asked.
 const VISITOR_ASKS = arg("asks", null) !== null || process.env.VISITOR_ASKS === "1";
 const ASKS_LOG = process.env.TERMINAL_ASKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "asks.jsonl") : null);
-function logAsk(entry) {
-  if (!ASKS_LOG) return;
-  try {
-    fs.mkdirSync(path.dirname(ASKS_LOG), { recursive: true });
-    fs.appendFileSync(ASKS_LOG, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
-  } catch (e) {
-    console.error(`couldn't add to ${ASKS_LOG}: ${e.message}`);
-  }
-}
 
 // The story, kept (transcript.cjs): every line and passed turn of a chat model's story, with
 // its question, its transaction and its blocks, in a file beside the saved story that only ever
@@ -213,25 +200,16 @@ const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/
 // (GET /feed/pages). A page that can't be sent is tried again later; the story never waits.
 const STORY_PAGES = arg("pages", null) !== null || process.env.STORY_PAGES === "1";
 const PAGES_LOG = process.env.TERMINAL_PAGES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "pages.jsonl") : null);
-
-/** Starts posting the record at STORY_LOG to Solana. Throws if something it needs is missing. */
-function startPages() {
-  const url = process.env.PAGES_RPC_URL;
-  const key = process.env.PAGES_KEY || process.env.PAGES_KEYPAIR;
-  if (!url || !key) throw new Error("PAGES_RPC_URL and the recorder's key (PAGES_KEY or PAGES_KEYPAIR) have to be set");
-  const { Connection } = require("@solana/web3.js");
-  const pages = new Pages({
+const postPages = () =>
+  openPages({
     file: STORY_LOG,
-    connection: new Connection(url, "confirmed"),
-    recorder: loadKey(key),
+    url: process.env.PAGES_RPC_URL,
+    key: process.env.PAGES_KEY || process.env.PAGES_KEYPAIR,
     id: Number(process.env.PAGES_ID || 1),
-    programId: new PublicKey(process.env.PAGES_PROGRAM || PAGES_PROGRAM_ID.toBase58()),
+    program: process.env.PAGES_PROGRAM,
     log: PAGES_LOG,
     priority: Number(process.env.PAGES_PRIORITY || 0),
   });
-  console.error(`the story's pages go to record ${pages.record.toBase58()} on ${hostOf(url)}, signed by ${pages.recorder.publicKey.toBase58()}`);
-  return pages.start();
-}
 
 // Operators (OPERATORS=1 on the server, and only with a chain that carries on): someone else's
 // neuron-node can follow this chain from here. /sync passes its requests for the chain's
@@ -260,78 +238,7 @@ const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) 
 const OPERATORS_ODD_AFTER = Number(process.env.TERMINAL_OPERATORS_ODD_AFTER || 3);
 if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw new Error(`TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not ${process.env.TERMINAL_OPERATORS_ODD_AFTER}`);
 
-function loadState() {
-  if (!STATE_FILE) return null;
-  try {
-    const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    return s.version === STATE_VERSION && s.model === MODEL ? s : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function saveState(state) {
-  if (!STATE_FILE || !state) return;
-  try {
-    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-    fs.writeFileSync(`${STATE_FILE}.tmp`, JSON.stringify(state));
-    fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
-  } catch (e) {
-    console.error(`couldn't save the story to ${STATE_FILE}: ${e.message}`);
-  }
-}
-
-// Live-only: how a line's work is going, about once a second. Viewers who connect later don't
-// need it, and kept in the backlog it would crowd out real lines; it has no id, so a reconnect
-// resumes from the last real event.
-function emitLive(ev) {
-  ev.t = Date.now() - feed.started;
-  if (RECORD) recorded.push(ev);
-  const line = `data: ${JSON.stringify(ev)}\n\n`;
-  for (const res of feed.clients) res.write(line);
-}
-
-function emit(ev) {
-  ev.t = Date.now() - feed.started;
-  ev.seq = ++feed.seq;
-  feed.backlog.push(ev);
-  if (feed.backlog.length > 600) feed.backlog.splice(0, feed.backlog.length - 600);
-  if (RECORD) recorded.push(ev);
-  const line = `id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`;
-  for (const res of feed.clients) res.write(line);
-}
-
 const rpcAllowed = allowance();
-
-// A reader's question, in two steps (see asks.cjs): { wallet, to, text } gets back the message
-// to sign ({ sign }); { message, signature } puts the question in line. Limits are per wallet and per
-// viewer (told apart the way /rpc tells them apart).
-async function takeAsk(req, res, ask) {
-  if (!ask) return sendJson(res, 404, { error: "closed", message: "Questions aren't open right now." });
-  const { body, status } = await postedObject(req);
-  if (status === 413) return sendJson(res, 413, { error: "size", message: "That's too long to be a question." });
-  if (!body) return sendJson(res, 400, { error: "body", message: "That isn't a question this page made. Send it again." });
-  const client = clientOf(req);
-  try {
-    sendJson(res, 200, body.signature !== undefined ? ask.submit(body, client) : ask.prepare(body, client));
-  } catch (e) {
-    if (!(e instanceof AskError)) throw e;
-    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-  }
-}
-
-// The terminal's logs, for anyone to read and check: readers' questions (GET /feed/ask), the
-// story (GET /feed/story), readers' picks (GET /feed/picks), readers' profiles (GET
-// /feed/profiles) and operators' reports (GET /feed/operators). `?from=<byte>` gives whole
-// lines from that offset, up to 256 KB, with where the next read starts and the log's size in
-// headers (X-Asks-Next and X-Asks-Size, or X-Story-…, X-Picks-…, X-Profiles-…, X-Operators-…).
-// A log only ever grows, so
-// a copy is kept up to date by asking for what comes after the copy's own size
-// (llm/asks-backup.cjs, llm/story-backup.cjs, llm/picks-backup.cjs). Each "asked" line of the
-// questions and each sheet of picks carries the message and the wallet's signature of it; each
-// entry of the story and of the picks names the hash of the entry before it.
-const serveLog = (req, res, file, name, none) => sendLog(req, res, { file, name, none, allowed: rpcAllowed });
-
 
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, chats = null, reports = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
@@ -347,6 +254,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
     reports,
     lending,
   });
+  const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks: ask, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
   const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks: pick });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
@@ -361,18 +269,12 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         res.end();
       } else if (explorer.takes(req.method, url)) {
         return explorer.answer(req, res, url);
-      } else if (url === "/feed/ask" && req.method === "GET") {
-        serveLog(req, res, ASKS_LOG, "Asks", "No questions have been asked here.");
-      } else if (url === "/feed/story" && req.method === "GET") {
-        serveLog(req, res, STORY_LOG, "Story", "The story has no record here yet.");
-      } else if (url === "/feed/ask" && req.method === "POST") {
-        takeAsk(req, res, ask).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (story.takes(req.method, url)) {
+        return story.answer(req, res, url);
       } else if (readersPicks.takes(req.method, url)) {
         return readersPicks.answer(req, res, url);
       } else if (readersProfiles.takes(req.method, url)) {
         return readersProfiles.answer(req, res, url);
-      } else if (url === "/feed/pages" && req.method === "GET") {
-        serveLog(req, res, STORY_PAGES ? PAGES_LOG : null, "Pages", "No pages of the story have been posted to Solana from here.");
       } else if (readersChat.takes(req.method, url)) {
         return readersChat.answer(req, res, url);
       } else if (access.takes(req.method, url)) {
@@ -381,25 +283,6 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         return modelsOffered.answer(req, res, url);
       } else if (operators.takes(req.method, url)) {
         return operators.answer(req, res, url);
-      } else if (url === "/feed") {
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache, no-transform",
-          Connection: "keep-alive",
-          "X-Accel-Buffering": "no",
-        });
-        res.write("retry: 3000\n\n");
-        // A reconnecting browser sends the last id it saw (a header, or ?last= from a page that
-        // reconnects itself): send only what it missed, if the backlog still has it; otherwise
-        // the whole backlog (hello.resume tells it which).
-        const query = new URLSearchParams((req.url || "").split("?")[1] || "");
-        const last = Number(req.headers["last-event-id"] || query.get("last") || 0);
-        const oldest = feed.backlog.length ? feed.backlog[0].seq : feed.seq + 1;
-        const resume = last > 0 && last >= oldest - 1 && last <= feed.seq;
-        res.write(`data: ${JSON.stringify({ ...hello(), resume })}\n\n`);
-        for (const ev of feed.backlog) if (!resume || ev.seq > last) res.write(`id: ${ev.seq}\ndata: ${JSON.stringify(ev)}\n\n`);
-        feed.clients.add(res);
-        req.on("close", () => feed.clients.delete(res));
       } else if (url === "/health" || url === "/feed/health") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));
@@ -409,10 +292,6 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       return undefined;
     }, (m) => console.error(m)))
     .listen(FEED_PORT, FEED_HOST);
-  // Comments keep idle connections open through proxies.
-  setInterval(() => {
-    for (const res of feed.clients) res.write(": ping\n\n");
-  }, 15_000).unref();
   return server;
 }
 
@@ -584,7 +463,7 @@ async function main() {
     emit({ type: "chapter", chapter, opening });
   };
   // Personalities: every six turns, topics a character keeps bringing up become their likes,
-  // distinct from everyone else's (llm/characters.cjs).
+  // distinct from everyone else's (apps/terminal/story/characters.cjs).
   const growLikes = (n) => {
     if (n % 6 !== 0) return;
     const changed = updateLikes(cast, CAST_FILE.topicOf);
@@ -682,8 +561,8 @@ async function main() {
   }
   if (RECORD) {
     const out = path.resolve(REPO, RECORD);
-    fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: recorded }));
-    console.error(`recorded ${recorded.length} events to ${out}`);
+    fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));
+    console.error(`recorded ${feed.recorded.length} events to ${out}`);
   }
   chain.node.stop();
   process.exit(0);
@@ -928,9 +807,10 @@ function tokensFor(story, tokens, chars) {
 }
 
 async function runChat() {
-  const saved = loadState();
+  const state = openState({ file: STATE_FILE, model: MODEL });
+  const saved = state.load();
   const SEED_RUN = saved ? saved.seed : SEED;
-  if (saved) Object.assign(feed, { run: saved.run, started: saved.started, seq: saved.seq, backlog: saved.backlog });
+  if (saved) feed.restore(saved);
   // Stopped (a deploy): tell viewers, end the turn being written, save, and go. Registered
   // before the node starts, so it runs before chain.cjs's own handler.
   let snapshot = null;
@@ -946,7 +826,7 @@ async function runChat() {
     if (now) emit({ type: "skip", n: now.n, who: now.who });
     emit({ type: "pause", reason: "update" });
     if (feedServer) stopTaking(feedServer, feed.clients);
-    if (snapshot) saveState(snapshot(now ? now.n : null));
+    if (snapshot) state.save(snapshot(now ? now.n : null));
     if (laneAsked) laneAsked.save();
     console.error("stopping: the story is saved");
     // The node saves a snapshot of the chain as it stops: wait for it (but not forever).
@@ -979,19 +859,10 @@ async function runChat() {
   const signerOf = (v) => signersOf(v).map((k) => k.publicKey.toBase58())[0] || null;
   // Readers' questions, where they're switched on: the line of them, and the two steps the
   // page takes.
-  const asks = VISITOR_ASKS ? new Asks({ cast: voices.map((v) => ({ id: v.id, name: v.name })), chain: chain.node.genesis.genesis_blockhash }) : null;
-  if (asks && sameChain) asks.restore(saved.asks);
-  const asksInfo = () => (asks ? { max: TEXT_MAX, waiting: asks.waiting } : null);
-  const askApi = asks && {
-    prepare: (body, client) => ({ sign: asks.prepare(body, client) }),
-    submit: (body, client) => {
-      const a = asks.submit(body, client);
-      logAsk({ type: "asked", id: a.id, wallet: a.wallet, to: a.to, text: a.text, chain: asks.chain, message: a.message, signature: a.signature });
-      if (profiles) profiles.noteAsk({ type: "asked", id: a.id, wallet: a.wallet, to: a.to, text: a.text });
-      emit({ type: "ask", id: a.id, to: a.to, by: a.wallet, text: a.text, waiting: asks.waiting });
-      return { ok: true, id: a.id, to: a.to, ahead: asks.ahead(a.id) };
-    },
-  };
+  const asks = VISITOR_ASKS
+    ? openAsks({ file: ASKS_LOG, cast: voices.map((v) => ({ id: v.id, name: v.name })), chain: chain.node.genesis.genesis_blockhash, saved: sameChain ? saved.asks : null, onNoted: (entry) => profiles && profiles.noteAsk(entry), emit })
+    : null;
+  const asksInfo = () => (asks ? asks.info() : null);
   // The record of the story (see STORY_LOG). If its file can't be opened, the story goes on
   // without one.
   let transcript = null;
@@ -1005,7 +876,7 @@ async function runChat() {
   if (STORY_PAGES && !transcript) console.error("the story's pages aren't being posted: the story has no record here (TERMINAL_STATE)");
   else if (STORY_PAGES) {
     try {
-      storyPages = startPages();
+      storyPages = postPages();
     } catch (e) {
       console.error(`the story's pages aren't being posted: ${e.message}`);
     }
@@ -1215,7 +1086,7 @@ async function runChat() {
     modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir(), "models") });
     chats = await readers.start({ passes, gated });
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting() : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.info().waiting : null, guestsWaiting: guests ? guests.waiting() : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;
@@ -1233,7 +1104,7 @@ async function runChat() {
     story = null;
     chainNo += 1;
     turnsOnChain = 0;
-    if (asks) asks.chain = chain.node.genesis.genesis_blockhash;
+    if (asks) asks.reset(chain.node.genesis.genesis_blockhash);
     if (picks) picks.reset(chain.node.genesis.genesis_blockhash);
     if (profiles) profiles.reset(chain.node.genesis.genesis_blockhash);
     if (reports) reports.reset(chain.node.genesis.genesis_blockhash);
@@ -1245,7 +1116,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, picks, profiles, chats, reports, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, asks, picks, profiles, chats, reports, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];
@@ -1291,14 +1162,9 @@ async function runChat() {
   let narrations = SEED_RUN; // which narrator question comes next
   let next = 1; // the turn to write next
   snapshot = (turn) => ({
-    version: STATE_VERSION,
-    model: MODEL,
     seed: SEED_RUN,
     savedAt: new Date().toISOString(),
-    run: feed.run,
-    started: feed.started,
-    seq: feed.seq,
-    backlog: feed.backlog,
+    ...feed.toJSON(),
     n: turn ?? next,
     chapter,
     sofar,
@@ -1470,16 +1336,14 @@ async function runChat() {
         last = who;
         who.spokeAt = n;
       }
-      // The reader's question gets one more turn, then it's let go.
-      const again = asked ? asks.passed(asked.id) : false;
-      if (asked && !again) logAsk({ type: "unanswered", id: asked.id, wallet: asked.wallet, n });
+      const again = asked ? asks.passed(asked, n) : false;
       if (visit) guests.passed();
       emit({ type: "pass", n, who: who.id, name, stepTxs: steps, slots, session: sessionOf(), promptTx, ask: ask && { ...ask, again }, guest });
       keep({ type: "pass", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, seed, dropped, stepTxs: steps, slots, promptTx, session: sessionOf(), ask: ask && { ...ask, again }, guest });
       console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} (no line after 3 tries)`);
       growLikes(n);
       next = n + 1;
-      saveState(snapshot());
+      state.save(snapshot());
       if (PAUSE_MS) await sleep(PAUSE_MS);
       timed();
       continue;
@@ -1494,11 +1358,7 @@ async function runChat() {
       last = who;
       who.spokeAt = n;
     }
-    if (asked) {
-      asks.answered(asked.id);
-      logAsk({ type: "answered", id: asked.id, wallet: asked.wallet, n, who: who.id, line, promptTx, slots, chain: asks.chain });
-      if (profiles) profiles.noteAsk({ type: "answered", id: asked.id, wallet: asked.wallet, n, line });
-    }
+    if (asked) asks.answered(asked, { n, who: who.id, line, promptTx, slots });
     if (visit) guests.wrote({ n, who: narrate ? null : who.name, line });
     else if (!narrate) {
       // A line said by or to a reader's character in the story is kept for its reader.
@@ -1524,14 +1384,14 @@ async function runChat() {
     for (const c of [...voices, ...guestVoices.values()]) if (c.lines.length > 50) c.lines.splice(0, c.lines.length - 50);
     if (!KEEP_CHAIN && turnsOnChain >= SEASON_TURNS) await rotate("scheduled fresh chain");
     next = n + 1;
-    saveState(snapshot());
+    state.save(snapshot());
     if (PAUSE_MS) await sleep(PAUSE_MS);
     timed();
   }
   if (RECORD) {
     const out = path.resolve(REPO, RECORD);
-    fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: recorded }));
-    console.error(`recorded ${recorded.length} events to ${out}`);
+    fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));
+    console.error(`recorded ${feed.recorded.length} events to ${out}`);
   }
   enc.close();
   chain.node.stop();

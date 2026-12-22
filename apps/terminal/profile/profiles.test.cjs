@@ -6,10 +6,10 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError, cleanDisplay, buildMessage, parseMessage } = require("./profiles.cjs");
-const { loadCast } = require("../../../llm/characters.cjs");
+const { topics } = require("../../../llm/cast.json");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
-const LOVES = Object.keys(loadCast().topics);
+const LOVES = Object.keys(topics);
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const MIA = { name: "Mia", trait: "shy", type: "cat", love: "the moon" };
 const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");

@@ -10,7 +10,7 @@ import { NeuronRecord } from "../target/types/neuron_record";
 import { confirmedProvider, eventsOf, expectError } from "./helpers";
 
 // The story's driver: what it sends is tested here against the program itself.
-const pages = require("../llm/pages.cjs");
+const { pages } = require("../apps/terminal/story/index.cjs");
 const { readBack } = require("../llm/pages-check.cjs");
 const { Transcript } = require("../apps/terminal/record/index.cjs");
 

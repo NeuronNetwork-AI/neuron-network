@@ -25,14 +25,14 @@
 // A line is the text readers saw. What the model was asked, a reader's own question and
 // wallet, seeds and transactions stay in the file; the page carries the file's fingerprint.
 //
-//   node llm/pages.cjs --record story.jsonl --rpc http://127.0.0.1:8899 --key recorder.json
+//   node apps/terminal/story/pages.cjs --record story.jsonl --rpc http://127.0.0.1:8899 --key recorder.json
 //       [--id 1] [--program <address>] [--log pages.jsonl] [--max-pages N]
 //
 // posts every page that is due and stops. The terminal runs the same thing on a timer
 // (STORY_PAGES). Before the first page, the record has to be started, once, by the key that
 // can upgrade the program, naming the key that will post (the recorder):
 //
-//   node llm/pages.cjs init --rpc <URL> --admin upgrade-authority.json --recorder <address>
+//   node apps/terminal/story/pages.cjs init --rpc <URL> --admin upgrade-authority.json --recorder <address>
 //       [--id 1] [--program <address>]
 
 const crypto = require("crypto");
@@ -630,7 +630,7 @@ async function init() {
   const rpc = arg("rpc", null);
   const adminKey = arg("admin", null);
   const recorderAddress = arg("recorder", null);
-  if (!rpc || !adminKey || !recorderAddress) throw new Error("usage: node llm/pages.cjs init --rpc <Solana RPC URL> --admin <the program's upgrade authority, a keypair> --recorder <address> [--id 1] [--program <address>]");
+  if (!rpc || !adminKey || !recorderAddress) throw new Error("usage: node apps/terminal/story/pages.cjs init --rpc <Solana RPC URL> --admin <the program's upgrade authority, a keypair> --recorder <address> [--id 1] [--program <address>]");
   const admin = loadKey(adminKey);
   const recorder = new PublicKey(recorderAddress);
   const programId = new PublicKey(arg("program", PROGRAM_ID.toBase58()));
@@ -651,7 +651,7 @@ async function main() {
   const file = arg("record", null);
   const rpc = arg("rpc", null);
   const key = arg("key", null);
-  if (!file || !rpc || !key) throw new Error("usage: node llm/pages.cjs --record story.jsonl --rpc <Solana RPC URL> --key <recorder keypair> [--id 1] [--program <address>] [--log pages.jsonl] [--max-pages N]\n       node llm/pages.cjs init --rpc <URL> --admin <keypair> --recorder <address>");
+  if (!file || !rpc || !key) throw new Error("usage: node apps/terminal/story/pages.cjs --record story.jsonl --rpc <Solana RPC URL> --key <recorder keypair> [--id 1] [--program <address>] [--log pages.jsonl] [--max-pages N]\n       node apps/terminal/story/pages.cjs init --rpc <URL> --admin <keypair> --recorder <address>");
   const recorder = loadKey(key);
   const programId = new PublicKey(arg("program", PROGRAM_ID.toBase58()));
   const id = Number(arg("id", 1));

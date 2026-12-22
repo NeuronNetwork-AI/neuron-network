@@ -999,7 +999,7 @@
     let text = "";
     try { text = (await storyText(c.session, info.model, { session: head })).text; } catch { /* shown without text */ }
     if (live.shared && c.id !== "narrator") {
-      // A chat model's answer: the line is what it puts in quotes (chatLine in llm/characters.cjs).
+      // A chat model's answer: the line is what it puts in quotes (chatLine in apps/terminal/story/characters.cjs).
       const q = text.indexOf('"');
       text = q < 0 ? "" : text.slice(q + 1).split('"')[0];
     }

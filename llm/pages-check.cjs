@@ -22,7 +22,7 @@
 
 const fs = require("fs");
 const { PublicKey, Connection, Transaction } = require("@solana/web3.js");
-const pages = require("./pages.cjs");
+const { pages } = require("../apps/terminal/story/index.cjs");
 
 const { ZERO } = pages;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

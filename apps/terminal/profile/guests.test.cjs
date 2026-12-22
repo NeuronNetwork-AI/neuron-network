@@ -4,10 +4,10 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { Guests, GuestError, cleanName, aboutOf, TRAITS, TYPES } = require("./guests.cjs");
-const { loadCast, guestArrives, guestSays, guestAnswered, guestTalks, chapterAsk } = require("../../../llm/characters.cjs");
+const { topics } = require("../../../llm/cast.json");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
-const LOVES = Object.keys(loadCast().topics);
+const LOVES = Object.keys(topics);
 const sheet = (name, more = {}) => ({ name, trait: "shy", type: "cat", love: "the moon", ...more });
 const make = (limits = {}, clock = { t: Date.parse("2026-12-12T00:00:00Z") }) => {
   const ended = [];
@@ -65,14 +65,6 @@ test("the rest of a character comes from the lists", () => {
   assert.deepEqual([o.traits, o.types, o.loves.length, o.nameMax, o.againSecs], [TRAITS, TYPES, LOVES.length, 12, 600]);
   // Every pick reads as a sentence: "a <trait> <type>".
   for (const t of TRAITS) assert.match(t, /^[^aeiou]/);
-});
-
-test("the questions the model is asked name the character and what it is", () => {
-  const g = { name: "Mia", type: "cat", love: "the moon", about: "a shy cat who loves the moon" };
-  assert.equal(guestArrives(g), "A new friend comes to play: Mia, a shy cat who loves the moon. What does Mia the cat do? Describe what they do, not what they say.");
-  assert.equal(guestSays(g, { name: "Lily" }), "Mia says hello to Lily. What does Mia say about the moon?");
-  assert.equal(guestSays(g, { name: "Ben" }, true), "Mia, a shy cat who loves the moon, is playing with the friends. Mia says hello to Ben. What does Mia say about the moon?");
-  assert.equal(guestAnswered({ name: "Ben" }, g), "What does Ben say to welcome Mia?");
 });
 
 test("a welcome is three turns: it comes in, it speaks, a friend welcomes it; then it stays", () => {
@@ -245,17 +237,6 @@ test("the story holds so many characters; past that the one there longest leaves
   assert.equal(code(() => guests.checkJoin("wA", sheet("Ann"))), "wait");
   clock.t += 10 * 60_000;
   assert.equal(join(guests, "wA", "Ann").name, "Ann");
-});
-
-test("the questions for a character in the story say who it is", () => {
-  const g = { name: "Mia", trait: "shy", type: "cat", love: "the moon", about: "a shy cat who loves the moon" };
-  assert.equal(guestTalks(g, { name: "Ben" }), "What does Mia the cat say to Ben?");
-  const cast = [{ name: "Lily", likes: ["kites"] }, { name: "Ben", likes: [] }, { name: "Max", likes: [] }];
-  assert.equal(chapterAsk(cast, "One sunny day,", null, [g]), "The story begins: One sunny day, the three friends went out to play with Mia the shy cat. (Lily keeps talking about kites, and Mia about the moon.) What happens first?");
-  const leo = { name: "Leo", trait: "happy", type: "girl", love: "towers" };
-  assert.equal(chapterAsk([{ name: "Lily", likes: [] }, { name: "Ben", likes: [] }], "Later,", "They waved.", [g, leo]), "The story so far: They waved. The story goes on: Later, the two friends went out to play again with Mia the shy cat and Leo the happy girl. (Mia keeps talking about the moon, and Leo about towers.) What happens next?");
-  // Without readers' characters, the question is as it was.
-  assert.equal(chapterAsk(cast, "One sunny day,"), "The story begins: One sunny day, the three friends went out to play. (Lily keeps talking about kites.) What happens first?");
 });
 
 test("the line and a welcome under way come back after a restart", () => {
