@@ -14,7 +14,7 @@
   function counters(data) {
     const writers = data.writers ?? [];
     const sum = (field) => writers.reduce((total, w) => total + (w[field] ?? 0), 0);
-    return { operators: writers.length + data.count, joining: (data.pending ?? []).length, cards: sum("cards"), answers: sum("written"), reports: data.reports };
+    return { operators: writers.length + data.count, joining: (data.pending ?? []).length, answers: sum("written"), reports: data.reports };
   }
 
   function page(all, n) {

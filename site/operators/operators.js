@@ -83,7 +83,7 @@
     return Object.assign(document.createElement(tag), { className, textContent: content });
   }
 
-  const cardsText = (n) => (n === 1 ? "1 graphics card" : `${fmt(n)} graphics cards`);
+  const cardsText = (n) => (n === 1 ? "1 GPU" : `${fmt(n)} GPUs`);
 
   function work(r) {
     if (r.pending) return [];
@@ -116,7 +116,7 @@
 
   function facts(r) {
     if (r.pending) return [["Status", "Pending"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
-    if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
+    if (r.job === "writes") return [...(r.cards ? [["GPUs", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
     return [
@@ -160,9 +160,8 @@
     shownAt = Date.parse(data.at);
     const c = L.counters(data);
     ui.counts.hidden = false;
-    const cards = c.cards ? ` · ${count(c.cards, "graphics card")}` : "";
     const joining = c.joining ? ` · ${fmt(c.joining)} pending` : "";
-    ui.counts.textContent = `${count(c.operators, "operator")}${joining}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
+    ui.counts.textContent = `${count(c.operators, "operator")}${joining} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
     all = L.rows(data);
     ui.hint.hidden = !all.length;
     if (!all.length) {

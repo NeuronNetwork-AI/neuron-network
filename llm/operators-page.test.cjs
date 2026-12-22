@@ -81,10 +81,10 @@ test("one list holds the machines that write answers and the nodes that check th
   ]);
 });
 
-test("the counters add both jobs together and count every answer written and every card", () => {
+test("the counters add both jobs together and count every answer written", () => {
   const data = { count: 40, active: 3, reports: 1200, list: [checker("c", true)], writers: [writer("a", 10, false, 4), writer("b", 32, true, 1)] };
-  assert.deepEqual(L.counters(data), { operators: 42, joining: 0, cards: 5, answers: 42, reports: 1200 });
-  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, joining: 0, cards: 0, answers: 0, reports: 0 });
+  assert.deepEqual(L.counters(data), { operators: 42, joining: 0, answers: 42, reports: 1200 });
+  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, joining: 0, answers: 0, reports: 0 });
 });
 
 test("one machine with many cards is one operator, with its cards on its row", () => {
