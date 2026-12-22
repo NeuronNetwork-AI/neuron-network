@@ -92,9 +92,6 @@
     });
   }
 
-  const steps = (template) => template.content.textContent.trim().replace(/^ {8}/gm, "");
-
   document.addEventListener("operators:list", (e) => show(e.detail.writers ?? null));
   document.querySelectorAll("[data-copy-card]").forEach((b) => copyOnClick(b, b.parentElement.querySelector("code").textContent));
-  document.querySelectorAll("[data-copy-agent]").forEach((b) => copyOnClick(b, steps($(`template[data-agent="${b.dataset.copyAgent}"]`))));
 })();

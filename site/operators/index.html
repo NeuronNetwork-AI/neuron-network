@@ -35,13 +35,12 @@
   <main class="ops" id="main">
     <header class="ops__head">
       <div class="ops__copy">
-        <h1>Lend your graphics card</h1>
-        <p class="lead">Your card writes the language model's answers for Neuron Network. Copy the setup for your computer and paste it into an AI coding agent. It sets the machine up. The machine asks to join by itself, with no account anywhere.</p>
+        <h1>Help run the network</h1>
+        <p class="lead">A computer with a graphics card can write the language model's answers for Neuron Network, and any computer can keep a copy of the chain and check it. Choose what yours does, and paste the setup into an AI coding agent. It sets the machine up, with no account anywhere.</p>
         <div class="ops__actions">
-          <button type="button" class="btn btn--primary" data-copy-agent="linux"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Linux setup</span></button>
-          <button type="button" class="btn btn--secondary" data-copy-agent="windows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Windows setup</span></button>
+          <button type="button" class="btn btn--primary" data-join-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span>Join the network</span></button>
         </div>
-        <p class="ops__note">Operators are invited for now. To set it up by hand, follow <a href="#lend-h">the steps below</a>.</p>
+        <p class="ops__note">To set it up by hand, follow <a href="#run-h">the steps below</a>.</p>
       </div>
       <figure class="term" aria-label="What the program prints when it starts">
         <div class="term__bar" aria-hidden="true"><i></i><i></i><i></i><span>neuron-node write</span></div>
@@ -167,20 +166,6 @@ npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1 --accept-
       <p>By default your machine downloads and runs every model the chain has. To see them, with the size of each download, run <code>neuron-node write --for https://neuronnetwork.dev --list-models</code>. To host only some, give their addresses: <code>neuron-node write --for https://neuronnetwork.dev --models ADDRESS,ADDRESS</code>. A model the chain adds later is not downloaded until you add it to the list and start the program again. Its log says which models of the chain it leaves out. With Docker, add the same words after <code>neuron-operator</code>.</p>
 
       <h3>On Linux</h3>
-        <template data-agent="linux">
-Set up this Linux machine to lend its graphics card to Neuron Network. It runs the network's operator package in Docker. Ask me before you install or change anything other than what these steps name.
-
-1. Check that Docker works: `docker info`.
-2. Check the graphics card's driver. For an NVIDIA card, `nvidia-smi` has to list the card. Then check that Docker can use it: `docker run --rm --gpus all ubuntu nvidia-smi`. If that fails, install the NVIDIA Container Toolkit and restart Docker. An AMD card uses the Mesa driver inside the package and needs nothing more.
-3. Build the package. It takes a few minutes the first time:
-   docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
-4. Start it. On an AMD card, use `--device /dev/dri` in place of `--gpus all`:
-   docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
-5. Read its log with `docker logs neuron-operator`. On its first start it prints "made this operator's key: " followed by the machine's address.
-6. Give me that address, and leave the machine running. It asks to join by itself the first time it starts, so there is nothing to fill in. I can see whether it is waiting or let in by entering the address under "Has your machine been let in?" on https://neuronnetwork.dev/operators/.
-
-Good to know: until the address is on the network's list, the machine asks every 30 seconds and does nothing else. It needs no open port. Its key is kept in the `neuron-operator` volume, signs the machine's work and holds no funds, so keep that volume.
-        </template>
       <p>You need Docker and a graphics card with its driver. An NVIDIA card also needs the NVIDIA Container Toolkit. Build the package from the code on GitHub. It takes a few minutes the first time:</p>
       <div class="cmd">
         <button type="button" class="copy" data-copy-card>Copy</button>
@@ -198,22 +183,6 @@ Good to know: until the address is on the network's list, the machine asks every
       </div>
 
       <h3>On Windows</h3>
-        <template data-agent="windows">
-Set up this Windows PC to lend its graphics card to Neuron Network. It builds the network's program from its code and runs it. Use PowerShell. Ask me before you install or change anything other than what these steps name.
-
-1. Check that Git is installed: `git --version`. If not, install Git for Windows.
-2. Install Rust with the GNU setup: download rustup-init.exe from https://rustup.rs and run `.\rustup-init.exe -y --default-host x86_64-pc-windows-gnu`. Then open a new PowerShell so `cargo` is found.
-3. Install MinGW-w64 from https://winlibs.com: the UCRT build for 64-bit Windows. Unzip it and put its `mingw64\bin` folder on PATH. `gcc --version` and `dlltool --version` have to work in a new PowerShell.
-4. Get the code and build the program. The first build takes a while:
-   git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-   cd neuron-network\rollup
-   cargo build --release --locked -p neuron-node --features gpu
-5. Start it, and leave its window open:
-   .\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
-6. On its first start it prints "made this operator's key: " followed by the PC's address, and the name of the graphics card the model loaded on. Give me both, and leave the program running. It asks to join by itself the first time it starts, so there is nothing to fill in. I can see whether it is waiting or let in by entering the address under "Has your machine been let in?" on https://neuronnetwork.dev/operators/.
-
-Good to know: until the address is on the network's list, the program asks every 30 seconds and does nothing else. It needs no open port. Ctrl-C stops it. Its key is in the neuron-operator folder in my home folder, signs the PC's work and holds no funds, so keep that folder.
-        </template>
       <p>You need Git, Rust and MinGW-w64, and a current driver for your card. The program is built from the code on GitHub, in PowerShell. Install Rust with the GNU setup (<code>rustup-init.exe --default-host x86_64-pc-windows-gnu</code>), and put MinGW-w64's <code>mingw64\bin</code> folder on PATH. Then:</p>
       <div class="cmd">
         <button type="button" class="copy" data-copy-card>Copy</button>
@@ -288,10 +257,39 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre>
       </ul>
     </section>
   </main>
+  <dialog class="join" aria-labelledby="join-h" data-join>
+    <div class="join__head">
+      <h2 id="join-h">Join the network</h2>
+      <button type="button" class="join__close" aria-label="Close" data-join-close><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <p class="join__lede">Choose what your computer does. The setup below changes with your choices. Paste it into an AI coding agent on that computer.</p>
+    <form class="join__form" data-join-form>
+      <fieldset class="join__group">
+        <legend>What it does</legend>
+        <label class="join__choice"><input type="checkbox" name="write" checked autofocus><span><b>Write answers</b><small>Runs the language model on its graphics card.</small></span></label>
+        <label class="join__choice"><input type="checkbox" name="check"><span><b>Check the chain</b><small>Keeps a copy of the chain and runs every block again. Any computer.</small></span></label>
+        <p class="join__note" data-join-note hidden>Choose at least one.</p>
+      </fieldset>
+      <fieldset class="join__group">
+        <legend>Your computer</legend>
+        <div class="join__seg">
+          <label><input type="radio" name="computer" value="windows"><span>Windows</span></label>
+          <label><input type="radio" name="computer" value="mac"><span>Mac</span></label>
+          <label><input type="radio" name="computer" value="linux"><span>Linux</span></label>
+        </div>
+      </fieldset>
+      <label class="join__choice join__choice--solo"><input type="checkbox" name="background"><span><b>Keep it running</b><small>In the background, and again after a restart.</small></span></label>
+    </form>
+    <div class="join__out">
+      <pre class="join__prompt" tabindex="0" aria-label="The setup to paste" data-join-prompt></pre>
+      <button type="button" class="btn btn--primary join__copy" data-join-copy>Copy the setup</button>
+    </div>
+  </dialog>
   <div data-site-footer data-root="../"></div>
   <script src="../chrome.js"></script>
   <script src="cards.js" defer></script>
   <script src="operators.js" defer></script>
   <script src="lend.js" defer></script>
+  <script src="join.js" defer></script>
 </body>
 </html>
