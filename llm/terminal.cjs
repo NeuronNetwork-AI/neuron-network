@@ -1,8 +1,8 @@
 // The Neuron Terminal: characters running on the on-chain LLM, talking to each other and
 // writing their own story, live.
 //
-//   npm run terminal                      # live: a local rollup node + a feed for site/story
-//   npm run terminal -- --turns 40 --record site/story/recorded.json
+//   npm run terminal                      # live: a local rollup node + a feed for apps/site/story
+//   npm run terminal -- --turns 40 --record apps/site/story/recorded.json
 //
 // Every character is its own session account on a throwaway neuron-node. Each turn restarts
 // the speaker's session with the story so far plus a cue (`Lily said, "`), then streams Step
@@ -43,7 +43,7 @@ const { picksRoutes, openPicks } = require("../apps/terminal/picks/index.cjs");
 const { profileRoutes, openProfiles } = require("../apps/terminal/profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("../apps/terminal/chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("../apps/terminal/access/index.cjs");
-const { LaneSession } = require("../lane-client/lane.cjs");
+const { LaneSession } = require("../packages/lane-client/lane.cjs");
 const { explorerRoutes } = require("../apps/terminal/explorer/index.cjs");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("../apps/terminal/models/index.cjs");
 const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("../apps/terminal/operators/index.cjs");
@@ -165,7 +165,7 @@ const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dir
 // last only until the terminal stops.
 const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER_CHARACTERS === "1";
 // Readers' own terminals (READER_TERMINAL=1 on the server, chat models only; the page is
-// site/terminal/): each reader talks to the model in a conversation of their own, on this chain,
+// apps/site/terminal/): each reader talks to the model in a conversation of their own, on this chain,
 // beside the story. A few sessions are kept for them and reused (apps/terminal/chat); their addresses
 // are kept beside the saved story, so a restart uses the same accounts. The conversations
 // themselves last only until the terminal stops.

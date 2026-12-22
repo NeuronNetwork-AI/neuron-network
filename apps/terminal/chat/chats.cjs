@@ -1,4 +1,4 @@
-// Readers' own terminals (site/terminal/): each reader talks to the model in a conversation of
+// Readers' own terminals (apps/site/terminal/): each reader talks to the model in a conversation of
 // their own, on the live story's chain. Every message they send and every word of every reply
 // is a transaction there, as public as the story itself, and the page says so.
 //
@@ -31,7 +31,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { PublicKey } = require("@solana/web3.js");
-const { DONE } = require("../../../lane-client/lane.cjs");
+const { DONE } = require("../../../packages/lane-client/lane.cjs");
 const { blocked } = require("../words/index.cjs");
 
 const LIMITS = {

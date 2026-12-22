@@ -2,7 +2,7 @@
 
 The wallet gate: decides which wallets may use the gated models and tools, and signs NEURON holders in.
 
-The page readers see is [site/terminal](../../../site/terminal). The rule and its settings are in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page readers see is [apps/site/terminal](../../site/terminal). The rule and its settings are in the [terminal's deploy guide](../../../deploy/terminal/README.md).
 
 ## Use it
 

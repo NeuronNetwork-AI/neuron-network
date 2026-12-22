@@ -24,7 +24,7 @@ end        compares, and refuses the whole transaction if a rule is broken
 - the last instruction is this wallet's `end`
 - every account the instructions in between can change has been shown to it
 
-So a transaction can't keep `begin` and drop `end`, add a payment after `end`, or hide an account from the check. The SDK's `withCheck` builds the frame from a list of instructions ([sdk/src/check.ts](../../sdk/src/check.ts)).
+So a transaction can't keep `begin` and drop `end`, add a payment after `end`, or hide an account from the check. The SDK's `withCheck` builds the frame from a list of instructions ([packages/sdk/src/check.ts](../../packages/sdk/src/check.ts)).
 
 ## What it refuses
 

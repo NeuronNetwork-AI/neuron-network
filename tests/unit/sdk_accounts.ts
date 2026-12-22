@@ -9,7 +9,7 @@ import {
   requestPda,
   rollupStatePda,
   rulesPda,
-} from "../../sdk/src/accounts";
+} from "../../packages/sdk/src/accounts";
 
 const k = (n: number) => new PublicKey(Buffer.alloc(32, n));
 const agentId = Buffer.alloc(32, 2);

@@ -2,7 +2,7 @@
 
 A reader's own conversation with a model on Neuron Network. Each message and each reply is written on the chain, where anyone can read it.
 
-The page they see is [site/terminal](../../../site/terminal). How to switch it on is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page they see is [apps/site/terminal](../../site/terminal). How to switch it on is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
 
 ## Use it
 

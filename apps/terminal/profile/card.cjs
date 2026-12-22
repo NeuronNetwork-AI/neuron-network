@@ -11,7 +11,7 @@
 // must not stop because a picture went wrong: whatever happens over there, the terminal
 // answers "no picture" and carries on.
 //
-// Words are set in the site's faces. JetBrains Mono is in the repo (site/fonts). Satoshi isn't:
+// Words are set in the site's faces. JetBrains Mono is in the repo (apps/site/fonts). Satoshi isn't:
 // the site loads it from Fontshare, and we haven't checked that its licence lets us hand its
 // files on. llm/fetch.sh downloads them from Fontshare (NEURON_FETCH_FONTS=1) into
 // llm/weights/fonts. Without them, or without the drawing library, there are no pictures and
@@ -27,11 +27,11 @@ const ROOT = path.join(__dirname, "..", "..", "..");
 const filesFor = (fonts) => ({
   bold: path.join(fonts, "Satoshi-Bold.ttf"),
   medium: path.join(fonts, "Satoshi-Medium.ttf"),
-  mono: path.join(ROOT, "site", "fonts", "jetbrains-mono.woff2"),
-  mark: path.join(ROOT, "site", "brand", "neuron-mark.png"),
+  mono: path.join(ROOT, "apps", "site", "fonts", "jetbrains-mono.woff2"),
+  mark: path.join(ROOT, "apps", "site", "brand", "neuron-mark.png"),
   smoke: path.join(ROOT, "docs", "brand", "neuron-background-3000x1000.png"),
 });
-// The site's colours (site/tokens.css).
+// The site's colours (apps/site/tokens.css).
 const INK = { bg: "#0b0a0f", bone: "#faf7f2", secondary: "#aba5ad", narrator: "#c2b2be", live: "#14f195" };
 
 // ---- which moment, and the words about it ----------------------------------------------------

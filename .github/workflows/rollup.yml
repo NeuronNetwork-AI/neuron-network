@@ -16,7 +16,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "sdk/idl/neuron_bridge.json"
+      - "packages/sdk/idl/neuron_bridge.json"
       - "scripts/install-solana.sh"
       - "package.json"
       - ".github/actions/test-files/**"

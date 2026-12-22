@@ -1,8 +1,8 @@
 // How common address poisoning is among ordinary Solana wallets: step 1 of the wallet
-// check-up (site/checkup). For each ordinary wallet the transfer judge sampled (normal*.jsonl,
+// check-up (apps/site/checkup). For each ordinary wallet the transfer judge sampled (normal*.jsonl,
 // see collect.cjs), it reads the wallet's last 500 transactions before it was sampled, the
 // ones that only touch its token accounts included, keeps the transfers to or from the wallet,
-// and runs the check-up's detector (site/checkup/detect.js) on them. It only reads: nothing is
+// and runs the check-up's detector (apps/site/checkup/detect.js) on them. It only reads: nothing is
 // sent or signed.
 //
 //   node llm/judge/transfers/poisoning.cjs read      # fetch (resumes), into data/poisoning-transfers.jsonl
@@ -15,7 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const { historyGroups, DIR } = require("./collect.cjs");
-const { transfersOf, findPoisoning, isDust } = require("../../../site/checkup/detect.js");
+const { transfersOf, findPoisoning, isDust } = require("../../../apps/site/checkup/detect.js");
 
 const KEY = process.env.HELIUS_API_KEY || "";
 const URL_ = `https://mainnet.helius-rpc.com/?api-key=${KEY}`;

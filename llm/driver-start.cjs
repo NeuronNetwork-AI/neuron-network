@@ -26,7 +26,7 @@ function driverEnv(settings) {
 }
 
 const LINKED = ["node_modules", "llm/target", "llm/weights", "rollup/target/release", "rollup/target/deploy"];
-const COPIED = ["llm", "lane-client"];
+const COPIED = ["llm", "packages/lane-client"];
 
 function ownCheckout() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-checkout-"));

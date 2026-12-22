@@ -63,11 +63,11 @@ COPY LICENSES LICENSES
 COPY deploy/terminal/neuron_llm_rollup.so rollup/target/deploy/neuron_llm_rollup.so
 COPY apps/terminal apps/terminal
 COPY llm/*.cjs llm/cast.json llm/
-COPY lane-client/index.cjs lane-client/client.cjs lane-client/lane.cjs lane-client/sender.cjs lane-client/tokenizer.cjs lane-client/errors.cjs lane-client/package.json lane-client/
+COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/terminal/profile/card.cjs): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.
-COPY site/brand/neuron-mark.png site/brand/neuron-mark.png
-COPY site/fonts/jetbrains-mono.woff2 site/fonts/jetbrains-mono.woff2
+COPY apps/site/brand/neuron-mark.png apps/site/brand/neuron-mark.png
+COPY apps/site/fonts/jetbrains-mono.woff2 apps/site/fonts/jetbrains-mono.woff2
 COPY docs/brand/neuron-background-3000x1000.png docs/brand/neuron-background-3000x1000.png
 # The model the characters run on: SmolLM2-360M-Instruct, placed in the chain's first block.
 # What carries on between deploys, on a Railway volume mounted at /data: the chain itself

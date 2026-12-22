@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { nextSettlementChain, replaySettlementChain, rewindSettlementChain } from "../../sdk/src/settlement";
+import { nextSettlementChain, replaySettlementChain, rewindSettlementChain } from "../../packages/sdk/src/settlement";
 
 const k = (n: number) => Buffer.alloc(32, n);
 const checkpoint = (slot: number, hash: number, root: number) => ({ slot, blockhash: k(hash), stateRoot: k(root) });

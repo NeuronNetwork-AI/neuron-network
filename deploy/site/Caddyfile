@@ -1,4 +1,4 @@
-# neuronnetwork.dev: the static site in site/, served by Caddy on Railway.
+# neuronnetwork.dev: the static site in apps/site/, served by Caddy on Railway.
 # Railway terminates TLS and routes the custom domains to $PORT.
 {
 	admin off
@@ -26,7 +26,7 @@
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
 	# /feed/card/<wallet>/<n>.png the picture it shows (apps/terminal/profile/card.cjs).
-	# /feed/chat and /feed/chat/events are a reader's own terminal (site/terminal/, apps/terminal/chat),
+	# /feed/chat and /feed/chat/events are a reader's own terminal (apps/site/terminal/, apps/terminal/chat),
 	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (apps/terminal/access).
 	# /sync is what an operator's node (`neuron-node follow`) starts from and the blocks it runs again;
 	# /feed/operators takes its signed reports, /feed/operators/link and /feed/operators/mine link a
@@ -44,7 +44,7 @@
 		}
 	}
 
-	# The wallet check-up's server (checkup/server.cjs, deploy/checkup), its own service on
+	# The wallet check-up's server (apps/checkup/server.cjs, deploy/checkup), its own service on
 	# Railway's private network, kept apart from the story's. The page at /checkup/ is a file
 	# like any other; only these four paths go to the server. The address being checked travels
 	# in the request's body, never in the path, so the request log never holds it.
@@ -64,7 +64,7 @@
 	@go path_regexp go ^/go/[a-z0-9-]{1,24}((?:/[a-z0-9-]+)+/?)$
 	redir @go {re.go.1} 302
 	# /hit/<what> answers with nothing: a page asks for it when a reader connects a wallet or
-	# shares their character's visit (site/wallet.js), so those can be counted.
+	# shares their character's visit (apps/site/wallet.js), so those can be counted.
 	@hit path_regexp ^/hit/[a-z0-9-]{1,24}$
 	header @hit Cache-Control "no-store"
 	respond @hit 204

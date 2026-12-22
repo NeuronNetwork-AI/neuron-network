@@ -26,7 +26,7 @@ on the rollup (0.33M CU, with `sol_infer_attn_i8` and `sol_infer_classify_i8`). 
 deployed on Solana averaged 2.85 over a full 255-token story, because it plans each step from
 an estimate: devnet and mainnet don't offer the call that reports the compute left. stories15M, which needs two
 accounts, runs on the rollup at 1.8 transactions (2.07M CU) per token. Details, the program's instructions and mainnet
-costs: `site/docs/llm.html`.
+costs: `apps/site/docs/llm.html`.
 
 ## Scorecard
 
@@ -190,8 +190,8 @@ transactions don't name a position, so a batch runs back to back in one block.
 ```bash
 NEURON_FETCH_SMOLLM2=1 sh llm/fetch.sh                        # SmolLM2-360M-Instruct, 724 MB
 llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048
-npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for site/story
-npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record site/story/recorded.json   # the site's replay
+npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for apps/site/story
+npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
 npm run terminal -- --model smollm2-360m-instruct --lane      # the same on the model lane (a new local chain)
 node llm/story-check.cjs                                      # a scripted story on chain, checked against the host
 ```
@@ -203,7 +203,7 @@ two blocks' worth in flight without waiting for each other, rewind what the line
 `--model stories15M` or `stories260K` it's the older setup: one session per character,
 restarted each turn with the story so far, and the JS tokenizer in `chain.cjs`. Try prompts on
 the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.json`. See
-`site/docs/llm.html#terminal`.
+`apps/site/docs/llm.html#terminal`.
 
 With `--lane` (or `MODEL_LANE=1`) the node's chain has the model lane
 ([rollup/README.md](../rollup/README.md#the-model-lane)), and the story and readers' terminals are

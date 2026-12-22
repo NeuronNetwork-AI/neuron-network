@@ -206,9 +206,9 @@ cd llm && cargo run --release -p neuron-llm -- judge-verdicts --ckpt judge/trans
 ## Address poisoning
 
 The same ordinary wallets also measured how common address poisoning is, before the
-[wallet check-up](../../../checkup/README.md) was built (2026-12-16). For each wallet,
+[wallet check-up](../../../apps/checkup/README.md) was built (2026-12-16). For each wallet,
 `poisoning.cjs` read its last 500 transactions before it was sampled, those that only touch its
-token accounts included, and ran the check-up's detector (`site/checkup/detect.js`) on them.
+token accounts included, and ran the check-up's detector (`apps/site/checkup/detect.js`) on them.
 
 | | Recent (455 wallets) | 2024 (600) | All (1,055) |
 |---|---|---|---|

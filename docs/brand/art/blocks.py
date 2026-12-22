@@ -1,5 +1,5 @@
 # The chain as points, in the neuron's own material: the 140 blocks that hold the first story on
-# Solana's test network, stacked as a cube (the same lattice as site/zoom.js: 5 x 6 x 5 at pitch 1,
+# Solana's test network, stacked as a cube (the same lattice as apps/site/zoom.js: 5 x 6 x 5 at pitch 1,
 # blocks 0.78 wide, filled bottom to top in chain order), each block a bevelled box whose edges and
 # faces are scattered with glowing points like the neuron's surface.
 #

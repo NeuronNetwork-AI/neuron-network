@@ -1,7 +1,11 @@
 # Apps
 
-What runs or ships on its own, one folder each. Only the terminal is here so far. The site and the wallet check-up move here later ([#50](https://github.com/NeuronNetwork-AI/neuron-network/issues/50)).
+What runs or ships on its own, one folder each. Code that two or more of them build in goes in [packages/](../packages/README.md).
 
 | Folder | What's in it |
 |---|---|
-| [terminal/](terminal/README.md) | The server behind the live site |
+| [site/](site/README.md) | neuronnetwork.dev: static files, no build step. Everything in it is published |
+| [terminal/](terminal/README.md) | The server behind the live site, one folder for each feature |
+| [checkup/](checkup/README.md) | The wallet check-up's server. Its page is in `site/checkup/` |
+
+How each one is built and run on Railway is in [deploy/](../deploy/README.md).

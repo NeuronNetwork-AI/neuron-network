@@ -4,7 +4,7 @@ The two services in the Railway project `neuron-network`.
 
 | Folder | Service | What it is |
 |---|---|---|
-| [`site/`](site) | `site` | Caddy serving [`site/`](../site) at neuronnetwork.dev. It also passes `/feed` and `/rpc` through to the `terminal` service |
+| [`site/`](site) | `site` | Caddy serving [`apps/site/`](../apps/site) at neuronnetwork.dev. It also passes `/feed` and `/rpc` through to the `terminal` service |
 | [`terminal/`](terminal/README.md) | `terminal` | A Neuron Network node and the script that keeps the characters writing. It has no public address of its own |
 
 Both images are built from the repo root, so paths in the Dockerfiles start there.

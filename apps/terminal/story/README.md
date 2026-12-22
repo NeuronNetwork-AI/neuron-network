@@ -2,7 +2,7 @@
 
 The live story: the cast takes turns on the chain, answers readers' questions, and every line is kept and posted to Solana.
 
-The page readers see is [site/story](../../../site/story). How to switch each part on is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page readers see is [apps/site/story](../../site/story). How to switch each part on is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
 
 ## Use it
 

@@ -8,7 +8,7 @@ import {
   judgeSessionSpace,
   judgeStepIxs,
   readJudgeConfig,
-} from "../../sdk/src/judge";
+} from "../../packages/sdk/src/judge";
 
 const k = (n: number) => new PublicKey(Buffer.alloc(32, n));
 const LLM = "BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt";

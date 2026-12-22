@@ -1,6 +1,6 @@
 # Neuron Network hero, third generation: an anatomically credible multipolar neuron in the
 # mark's layout (dendrites radiating around the cell body, the axon curving to the lower right),
-# exported as points for the live viewer (site/neuron.js).
+# exported as points for the live viewer (apps/site/neuron.js).
 #
 #   blender -b -P neuron3.py -- <out.bin> [count]
 #

@@ -1,0 +1,9 @@
+# Packages
+
+Code that apps, tests and other people's programs build on, one folder each. Nothing here runs on its own, and nothing here is published to a registry yet. What runs is in [apps/](../apps/README.md).
+
+| Folder | What's in it |
+|---|---|
+| [lane-client/](lane-client/README.md) | Asks the chain's models a question from an app's own wallet (test network only) |
+| [sdk/](sdk/README.md) | TypeScript clients for the Solana programs in [programs/](../programs) |
+| [agent-plugin/](agent-plugin/README.md) | Connects an assistant running on Neuron Agent to the allowance and receipts programs |

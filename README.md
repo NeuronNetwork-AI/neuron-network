@@ -62,7 +62,7 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 | Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [llm/terminal.cjs](llm/terminal.cjs) |
 | `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
 | `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
-| neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [site/](site/README.md), [deploy/](deploy/README.md) |
+| neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
 
 On Solana, anyone can check a story: the program, the locked model and every transaction are public, and `npm run llm:replay` runs the story again. On Neuron Network, we run the only sequencer and its blocks stay on our servers, so a checkpoint is our claim, and nobody can challenge one yet. [Not yet](#not-yet) lists what is still missing.
 
@@ -116,8 +116,8 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Answers written on other machines | `neuron-node write` lets another machine write answers for a node on its own cards. It checks every card when it starts and offers only those that pass. The node lists the operators' keys that may, reads every answer again on its own cards before a block holds it, never records a wrong one, and gives a key no more work after three. With the small test model, two machines wrote for a local chain, one on the processor and one on the laptop's card. The story's driver passes such a machine's calls on to its node, and with the story's model a second process wrote every answer of a local story | Built. Local chains only, on one laptop. Step 1 of [outside graphics cards](docs/outside-cards.md) | [rollup/](rollup/README.md#answers-written-on-other-machines) |
 | Changing a running chain | A chain that is already running takes the model lane on from a set block, and new models after that, with its history kept. A model is announced with its hash, and every node checks the file before the block that puts it in the chain's state. Rehearsed on a local chain made by the older node: the story went on, and Qwen3-4B joined it and answered | Built. Local chain only | [rollup/](rollup/README.md#adding-a-model) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
-| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched our blocks | **Live** on our servers since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. One node followed it from one computer and matched every block and Solana's checkpoint | [rollup/](rollup/README.md#following-a-chain), [apps/terminal/operators/operators.cjs](apps/terminal/operators/operators.cjs), [site/operators](site/operators) |
-| Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
+| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched our blocks | **Live** on our servers since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. One node followed it from one computer and matched every block and Solana's checkpoint | [rollup/](rollup/README.md#following-a-chain), [apps/terminal/operators/operators.cjs](apps/terminal/operators/operators.cjs), [apps/site/operators](apps/site/operators) |
+| Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [packages/sdk/src/bridge.ts](packages/sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [llm/scorecard](llm/scorecard/README.md) |
 
 ### For readers
@@ -126,12 +126,12 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 |---|---|---|---|
 | The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/terminal/record](apps/terminal/record/README.md) |
 | Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [apps/terminal/story](apps/terminal/story/README.md) |
-| Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/terminal/picks](apps/terminal/picks/README.md), [site/picks](site/picks) |
+| Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/terminal/picks](apps/terminal/picks/README.md), [apps/site/picks](apps/site/picks) |
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/terminal/profile](apps/terminal/profile/README.md) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [apps/terminal/story](apps/terminal/story/README.md) |
-| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [site/terminal](site/terminal), [apps/terminal/chat/chats.cjs](apps/terminal/chat/chats.cjs) |
+| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [apps/site/terminal](apps/site/terminal), [apps/terminal/chat/chats.cjs](apps/terminal/chat/chats.cjs) |
 | A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The check is the driver's, not the chain's | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/terminal/access](apps/terminal/access/README.md), [deploy/terminal](deploy/terminal/README.md#readers-own-terminals) |
-| A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block (test network only; not published to a registry) | **Built** | [lane-client](lane-client), [docs page](site/docs/ask-a-model.html) |
+| A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block (test network only; not published to a registry) | **Built** | [lane-client](packages/lane-client), [docs page](apps/site/docs/ask-a-model.html) |
 
 ### Other programs
 
@@ -139,8 +139,8 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 |---|---|---|---|
 | Allowance | A spending vault with an owner's rules for an AI assistant. It refuses an address made to look like one of the owner's payees | **Live on devnet** since 2026-12-07 | [neuron_allowance](programs/neuron_allowance/README.md) |
 | Spend judge | A small model of our own that reads an assistant's payment request and answers approve, ask or block | On devnet, stored and locked. The allowance program there acts on its answer | [llm/judge](llm/judge/README.md) |
-| Wallet check-up | A page where anyone pastes a Solana address and sees fake addresses made to look like ones it pays, and permissions that let someone else move its tokens. Open approvals can be removed with one transaction | Live on neuronnetwork.dev/checkup/ since 2026-12-16. Built and tested with real wallets from mainnet; removing an approval was tested on a local chain, then on mainnet on 2026-12-16 | [checkup](checkup/README.md), [site/checkup](site/checkup) |
-| The check | Rules an ordinary wallet saves about its own transactions, such as a weekly limit and who its contacts are. The money stays in the wallet | **Live on devnet** since 2026-12-08. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md), [sdk/src/check.ts](sdk/src/check.ts) |
+| Wallet check-up | A page where anyone pastes a Solana address and sees fake addresses made to look like ones it pays, and permissions that let someone else move its tokens. Open approvals can be removed with one transaction | Live on neuronnetwork.dev/checkup/ since 2026-12-16. Built and tested with real wallets from mainnet; removing an approval was tested on a local chain, then on mainnet on 2026-12-16 | [checkup](apps/checkup/README.md), [apps/site/checkup](apps/site/checkup) |
+| The check | Rules an ordinary wallet saves about its own transactions, such as a weekly limit and who its contacts are. The money stays in the wallet | **Live on devnet** since 2026-12-08. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md), [packages/sdk/src/check.ts](packages/sdk/src/check.ts) |
 | The check's judge | Asks the owner before half or more of a wallet's SOL or of a token goes to an address the wallet hasn't dealt with. Built from real drains on Solana mainnet | **Live on devnet** since 2026-12-16. No wallet app adds it yet | [neuron_check](programs/neuron_check/README.md#the-judge), [llm/judge/transfers](llm/judge/transfers/README.md) |
 | Receipts | A record of what an assistant did that can be proven later | Built. Local validator only | [neuron_receipts](programs/neuron_receipts/README.md) |
 
@@ -183,25 +183,22 @@ npm run llm:replay                # the first story on Solana, read from devnet 
 npm run terminal -- --model smollm2-360m-instruct  # the characters, locally (see llm/README.md first)
 ```
 
-After changing a program, `npm run sync-idl` refreshes the interface files in `sdk/idl` and `site/explorer/idl`. `anchor test` does that by itself.
+After changing a program, `npm run sync-idl` refreshes the interface files in `packages/sdk/idl` and `apps/site/explorer/idl`. `anchor test` does that by itself.
 
 ## Repository layout
 
 | Folder | What's in it |
 |---|---|
-| [apps/terminal/](apps/terminal/README.md) | The server behind the live site, one folder for each feature. The features are moving here from `llm/` one at a time |
-| [checkup/](checkup/README.md) | The wallet check-up's server |
-| [lane-client/](lane-client/README.md) | The code package an app uses to ask the chain's models a question from its own wallet (test network only) |
+| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev ([site](apps/site/README.md)), the server behind it ([terminal](apps/terminal/README.md)) and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
+| [packages/](packages/README.md) | Code that others build on: asking the chain's models a question ([lane-client](packages/lane-client/README.md)), the clients for the Solana programs ([sdk](packages/sdk/README.md)) and the plugin for Neuron Agent ([agent-plugin](packages/agent-plugin/README.md)) |
 | [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the engine that writes whole replies on every core (`engine/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
 | [rollup/](rollup/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`), and the programs in its first block, including `neuron_llm` |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
-| [sdk/](sdk/README.md) | TypeScript clients for those programs |
-| [plugins/agent](plugins/agent/README.md) | Connects an assistant running on Neuron Agent to the allowance and receipts programs |
-| [site/](site/README.md) | neuronnetwork.dev: static files, no build step |
-| [deploy/](deploy/README.md) | The two services on Railway, `site` and `terminal` |
-| [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator |
+| [deploy/](deploy/README.md) | How the site, the terminal and the wallet check-up's server are built and run on Railway, and the package an operator runs |
+| [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator, and for the SDK and the site's pages, which need none |
 | [docs/](docs/README.md) | The brand board, the README's pictures and the planning notes from November 2026 |
 | [scripts/](scripts) | Small tools: the program reference for the docs and the tests table below |
+| [LICENSES/](LICENSES) | The licenses of the models and code from others that we pass on |
 
 ## Tests
 
@@ -216,9 +213,9 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 616 (1 only run when asked for) | `npm run rollup:test` | Yes |
 | The model's math | `llm/core/` | 128 | `npm run llm:test` | Yes |
 | The model lane's engine | `llm/engine/` | 57 | `npm run llm:test` | Yes |
-| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `lane-client/` | 832 | `npm run terminal:test` | Yes |
+| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `packages/lane-client/` | 832 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| The wallet check-up | `checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
+| The wallet check-up | `apps/checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
 | **All** | | **2598** | | |
 <!-- tests:end -->
 

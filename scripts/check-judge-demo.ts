@@ -42,7 +42,7 @@ import {
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { checkProgram, recordPda, rulesPda, withCheck } from "../sdk/src";
+import { checkProgram, recordPda, rulesPda, withCheck } from "../packages/sdk/src";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { readKeypair } = require("../llm/chain.cjs");

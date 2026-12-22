@@ -17,7 +17,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { Keypair } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("../../../llm/chain.cjs");
-const { LaneSession } = require("../../../lane-client/lane.cjs");
+const { LaneSession } = require("../../../packages/lane-client/lane.cjs");
 const { pass } = require("../http/index.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 

@@ -83,7 +83,7 @@ Fraud proofs, which re-execute a disputed block against a posted state root, are
 
 ## Using it (SDK)
 
-`sdk/src/bridge.ts`:
+`packages/sdk/src/bridge.ts`:
 - `depositInstructions` locks tokens on Solana, wrapping SOL first if needed.
 - `rollupWithdrawInstruction` burns on the rollup.
 - `finalizeWithdrawalInstructions` finds the newest settled checkpoint, gets the proof with `getAccountProof`, checks it locally, and builds the Solana transaction.

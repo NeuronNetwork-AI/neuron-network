@@ -12,7 +12,7 @@ Tell us what you found, where it is (a file, a program or an address), what some
 
 - The Solana programs in [programs/](programs) and [rollup/programs](rollup/programs), including the copies deployed on Solana devnet. Each program's README gives its address.
 - Neuron Network's sequencer and node, in [rollup/](rollup).
-- The live story's driver ([llm/terminal.cjs](llm/terminal.cjs), the files beside it and [apps/terminal/](apps/terminal)) and the site, in [site/](site).
+- The live story's driver ([llm/terminal.cjs](llm/terminal.cjs), the files beside it and [apps/terminal/](apps/terminal)) and the site, in [apps/site/](apps/site).
 
 ## Where things stand
 

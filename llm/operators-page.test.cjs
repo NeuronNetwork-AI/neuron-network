@@ -1,7 +1,7 @@
 "use strict";
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const J = require("../site/operators/join.js");
+const J = require("../apps/site/operators/join.js");
 
 const JOBS = [
   { write: true, check: false },
@@ -66,7 +66,7 @@ test("writing answers asks for the card's driver, and checking the chain doesn't
   }
 });
 
-const L = require("../site/operators/list.js");
+const L = require("../apps/site/operators/list.js");
 const writer = (key, written, out = false, cards = 0) => ({ key, written, late: 0, wrong: out ? 3 : 0, out, cards });
 const checker = (key, active) => ({ key, active, first: "2026-12-18T00:00:00Z", last: "2026-12-21T00:00:00Z", slot: 10, checked: 9, agrees: true, disagrees: null, solana: null });
 
@@ -148,7 +148,7 @@ test("the list is shown in pages of 25, and a page past either end shows the nea
   assert.deepEqual([L.page([], 1).rows, L.page([], 1).pages], [[], 1]);
 });
 
-const H = require("../site/operators/hosting.js");
+const H = require("../apps/site/operators/hosting.js");
 
 test("the write command hosts every model without --models, and only the ones picked with it", () => {
   const base = "./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator";

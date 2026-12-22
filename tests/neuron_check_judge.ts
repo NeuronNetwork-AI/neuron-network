@@ -21,7 +21,7 @@ import {
 } from "@solana/web3.js";
 import { expect } from "chai";
 import { NeuronCheck } from "../target/types/neuron_check";
-import { checkedAccounts, recordPda, rulesPda, withCheck } from "../sdk/src";
+import { checkedAccounts, recordPda, rulesPda, withCheck } from "../packages/sdk/src";
 import { confirmedProvider, expectError } from "./helpers";
 
 const usd = (n: number) => Math.round(n * 1_000_000);

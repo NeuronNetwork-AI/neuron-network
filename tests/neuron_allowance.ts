@@ -16,7 +16,7 @@ import {
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { expect } from "chai";
 import { NeuronAllowance } from "../target/types/neuron_allowance";
-import { cpiEventsOf } from "../sdk/src";
+import { cpiEventsOf } from "../packages/sdk/src";
 import { confirmedProvider, expectError, sha256 } from "./helpers";
 
 // Test USDC has 6 decimals, like the real thing.

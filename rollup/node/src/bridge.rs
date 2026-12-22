@@ -393,13 +393,13 @@ mod tests {
 
     #[test]
     fn discriminators_match_the_idl() {
-        // From the copy `npm run sync-idl` keeps in sdk/idl, so no `anchor build` is needed.
+        // From the copy `npm run sync-idl` keeps in packages/sdk/idl, so no `anchor build` is needed.
         let idl: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../sdk/idl/neuron_bridge.json"
+                "/../../packages/sdk/idl/neuron_bridge.json"
             ))
-            .expect("sdk/idl/neuron_bridge.json"),
+            .expect("packages/sdk/idl/neuron_bridge.json"),
         )
         .unwrap();
         let disc = |section: &str, name: &str| -> Vec<u8> {

@@ -68,7 +68,7 @@ Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives
 
 ```bash
 npm ci
-mkdir -p target/types && cp sdk/idl/*.ts target/types/
+mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
 ```
 
 Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main` or `staging`:
@@ -98,7 +98,7 @@ Then run the suites your change touches:
 | You changed | Run |
 |---|---|
 | `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
-| `programs/`, `sdk/` or `plugins/` | `cargo test` and `anchor test` |
+| `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
 | `llm/pq.cjs` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node llm/pq.chain.test.cjs`, which runs that build |
 | The bridge | `npm run rollup:bridge-e2e` |
 | Settlement on Solana | `npm run rollup:settlement-e2e` |

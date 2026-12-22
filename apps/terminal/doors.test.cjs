@@ -9,7 +9,7 @@ const ROOT = path.join(__dirname, "../..");
 const HOME = "apps/terminal";
 const SOURCE = /\.(cjs|mjs|js|ts|tsx)$/;
 const SHARED = new Set(["http", "signatures", "words", "record"]);
-const PACKAGES = ["lane-client/"];
+const PACKAGES = ["packages/lane-client/"];
 const SKIPPED = new Set(["node_modules", "target", ".git", "dist", "weights"]);
 const GAP = String.raw`(?:\s|\/\*[^*]*\*\/)*`;
 const LOADS = new RegExp(String.raw`(?:\b(?:require|require\.resolve|import)${GAP}\(${GAP}|\bfrom${GAP}|\bimport${GAP})["'\x60](\.\.?\/[^"'\x60]+)["'\x60]`, "g");
@@ -56,7 +56,7 @@ test("reaching past a door is found, from another feature and from outside", () 
   assert.equal(brokenLoads("llm/terminal.cjs", 'require("../apps/terminal/operators/work.cjs")').length, 1);
   assert.equal(brokenLoads("scripts/a.ts", 'import { x } from "../apps/terminal/operators/work.cjs"').length, 1);
   assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../../../llm/asks.cjs")').length, 1);
-  assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../../../checkup/server.cjs")').length, 1);
+  assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../../checkup/server.cjs")').length, 1);
   assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../loose.cjs")').length, 1);
   assert.equal(brokenLoads("apps/terminal/http/index.cjs", 'require("../operators/index.cjs")').length, 1);
   assert.equal(brokenLoads("scripts/a.mjs", 'import "../apps/terminal/operators/work.cjs"').length, 1);
@@ -78,12 +78,12 @@ test("a load written another way is found too", () => {
   ];
   for (const way of ways) assert.equal(brokenLoads("llm/terminal.cjs", way).length, 1, way);
   assert.equal(brokenLoads("apps/terminal/chat/routes.cjs", "require(name)").length, 1);
-  assert.deepEqual(brokenLoads("checkup/server.cjs", 'require(path.join(__dirname, "detect.js"))'), []);
+  assert.deepEqual(brokenLoads("apps/checkup/server.cjs", 'require(path.join(__dirname, "detect.js"))'), []);
 });
 
 test("a door, a feature's own files and a package may be loaded", () => {
   assert.deepEqual(brokenLoads("llm/terminal.cjs", 'require("../apps/terminal/operators/index.cjs"); require("./chain.cjs")'), []);
-  assert.deepEqual(brokenLoads("apps/terminal/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../lane-client/lane.cjs"); require("fs")'), []);
+  assert.deepEqual(brokenLoads("apps/terminal/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.cjs"); require("fs")'), []);
 });
 
 test("the terminal's folder holds only folders, a README and this check", () => {

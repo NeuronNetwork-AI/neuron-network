@@ -62,7 +62,7 @@ import {
   readJudgeSession,
   requestPda,
   vaultAddress,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { Llm, loadInfo, CLI, readKeypair } = require("../llm/chain.cjs");

@@ -9,7 +9,7 @@ import {
   proveReceipt,
   publishableBatch,
   receiptLeaf,
-} from "../../sdk/src/receipts";
+} from "../../packages/sdk/src/receipts";
 
 const tool = (): ToolCallReceipt => ({
   v: 1,

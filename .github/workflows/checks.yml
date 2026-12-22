@@ -32,11 +32,11 @@ jobs:
       - name: Install
         run: npm ci
       # The tests import each program's types from target/types, which `anchor build` writes.
-      # Nothing is built here, so use the copies `npm run sync-idl` keeps in sdk/idl.
+      # Nothing is built here, so use the copies `npm run sync-idl` keeps in packages/sdk/idl.
       - name: Type check
         run: |
           mkdir -p target/types
-          cp sdk/idl/*.ts target/types/
+          cp packages/sdk/idl/*.ts target/types/
           npm run typecheck
       - name: The terminal's tests
         run: npm run terminal:test

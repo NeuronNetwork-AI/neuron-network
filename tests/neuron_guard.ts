@@ -36,7 +36,7 @@ import {
   judgeStepIxs,
   readJudgeConfig,
   readJudgeSession,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 import { confirmedProvider, expectError, sha256 } from "./helpers";
 
 // The model's client (CommonJS): uploads the judge and knows where the tools are.

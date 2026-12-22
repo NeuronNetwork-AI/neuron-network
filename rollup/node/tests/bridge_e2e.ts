@@ -34,7 +34,7 @@ import {
   settlementProgram,
   withdrawalPda,
   wrappedMintPda,
-} from "../../../sdk/src";
+} from "../../../packages/sdk/src";
 
 const REPO = path.resolve(__dirname, "../../..");
 const DIR = path.join(REPO, "rollup/target/bridge-e2e");

@@ -21,7 +21,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 
 ## Add or change a feature
 
-1. Work in the feature's folder. Its page is in `site/`, under the same name.
+1. Work in the feature's folder. Its page is in `apps/site/`, under the same name.
 2. Let others use it only through its `index.cjs`. `doors.test.cjs` fails when a file reaches further in.
 3. Before you move code here, pin what it does now: a test for each route through `index.cjs`, with its cost and its answer when closed, and one for each limit. `operators/routes.test.cjs` shows how.
 4. Keep its tests beside its code. `npm run terminal:test` finds them by itself, and the server's image copies the whole folder.

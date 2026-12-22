@@ -208,7 +208,7 @@ test("the hashes are the program's (the same values are in its own tests)", () =
 });
 
 test("the instructions are the ones the program's IDL names", () => {
-  const idl = JSON.parse(fs.readFileSync(path.join(__dirname, "../../..", "sdk", "idl", "neuron_record.json"), "utf8"));
+  const idl = JSON.parse(fs.readFileSync(path.join(__dirname, "../../..", "packages", "sdk", "idl", "neuron_record.json"), "utf8"));
   assert.strictEqual(idl.address, pages.PROGRAM_ID.toBase58());
   for (const i of idl.instructions) assert.deepStrictEqual([...pages.disc(i.name)], i.discriminator, i.name);
   const constant = (name) => idl.constants.find((c) => c.name === name).value;

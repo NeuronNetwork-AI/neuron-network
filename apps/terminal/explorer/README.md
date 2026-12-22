@@ -2,7 +2,7 @@
 
 The read-only window on the chain, which the explorer and anyone else can look through.
 
-The page readers see is [site/explorer](../../../site/explorer). How the window is set up is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page readers see is [apps/site/explorer](../../site/explorer). How the window is set up is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
 
 ## Use it
 
@@ -30,7 +30,7 @@ if (explorer.takes(req.method, url)) return explorer.answer(req, res, url);
 | `window.cjs` | Which calls pass, what they cost, and asking the node |
 | `reads.cjs` | Remembers answers, and reads the explorer's first page ahead |
 
-When the calls in `site/explorer/explorer.js` change, change `OVERVIEW` in `reads.cjs` with them. A test compares the two.
+When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `reads.cjs` with them. A test compares the two.
 
 Run its tests with `node --test 'apps/terminal/explorer/*.test.cjs'`.
 

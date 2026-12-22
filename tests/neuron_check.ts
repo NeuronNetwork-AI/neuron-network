@@ -41,7 +41,7 @@ import {
   recordPda,
   rulesPda,
   withCheck,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 import { confirmedProvider, expectError } from "./helpers";
 
 const usd = (n: number) => Math.round(n * 1_000_000);

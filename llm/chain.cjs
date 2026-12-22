@@ -15,7 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const web3 = require("@solana/web3.js");
 const pq = require("./pq.cjs");
-const { Tokenizer } = require("../lane-client/tokenizer.cjs");
+const { Tokenizer } = require("../packages/lane-client/tokenizer.cjs");
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, ComputeBudgetProgram, LAMPORTS_PER_SOL } = web3;
 
 const REPO = path.resolve(__dirname, "..");

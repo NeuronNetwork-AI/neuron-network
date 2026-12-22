@@ -9,7 +9,7 @@ on:
   pull_request:
     paths:
       - "apps/terminal/**"
-      - "lane-client/**"
+      - "packages/lane-client/**"
       - "llm/**"
       - "rollup/Cargo.toml"
       - "rollup/Cargo.lock"
@@ -18,8 +18,8 @@ on:
       - "rollup/sequencer/**"
       - "rollup/programs/**"
       - "deploy/terminal/gate-access.json"
-      - "site/brand/**"
-      - "site/fonts/**"
+      - "apps/site/brand/**"
+      - "apps/site/fonts/**"
       - "docs/brand/**"
       - "tests/fails-until-fixed.cjs"
       - "rust-toolchain.toml"
