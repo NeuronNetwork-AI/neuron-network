@@ -10,6 +10,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [http/](http/README.md) | Reading a request and answering it |
 | [signatures/](signatures/README.md) | Whether a wallet signed a message |
 | [words/](words/README.md) | What text people may write |
+| [record/](record/README.md) | A log that only grows, where each entry names the one before |
 
 ## Add or change a feature
 

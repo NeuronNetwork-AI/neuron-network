@@ -8,7 +8,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Picks, PickError, SHEET, sheetId, buildMessage, parseMessage } = require("./picks.cjs");
-const { Transcript, each } = require("./transcript.cjs");
+const { Transcript, each } = require("../apps/terminal/record/index.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];

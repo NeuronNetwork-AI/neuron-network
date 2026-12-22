@@ -9,8 +9,7 @@
 // Afterwards the whole copy is read: every entry must follow the one before it. Where the
 // copy is as long as the server's record, its fingerprint must be the server's too.
 
-const { check } = require("./transcript.cjs");
-const { arg, outFile, copyLog } = require("./copy-log.cjs");
+const { check, arg, outFile, copyLog } = require("../apps/terminal/record/index.cjs");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
 const OUT = outFile(".config/neuron/story-backup/story.jsonl");

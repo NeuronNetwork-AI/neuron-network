@@ -1,4 +1,4 @@
-// node --test llm/copy-log.test.cjs
+// node --test apps/terminal/record/copy-log.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");

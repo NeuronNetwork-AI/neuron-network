@@ -7,7 +7,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { execFile } = require("child_process");
-const { Transcript } = require("./transcript.cjs");
+const { Transcript } = require("../apps/terminal/record/index.cjs");
 
 function recordOf(t, lines) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "story-backup-"));

@@ -1,11 +1,11 @@
-// node --test llm/transcript.test.cjs
+// node --test apps/terminal/record/transcript.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { Transcript, check } = require("./transcript.cjs");
+const { Transcript, check, each } = require("./index.cjs");
 
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 function scratch(t) {
@@ -128,4 +128,60 @@ test("a changed, missing, moved or broken entry shows", (t) => {
   assert.notDeepStrictEqual(changed, raw);
   assert.deepStrictEqual(problems(changed), []);
   assert.notStrictEqual(check(copy).head, check(file).head);
+});
+
+test("a record is read oldest first, each entry with the hash the next one names", (t) => {
+  const file = scratch(t);
+  write(file, 3);
+  const raw = entries(file);
+  const read = [];
+  each(file, (e, hash) => read.push([e.type, e.n, hash]));
+  assert.deepStrictEqual(read, [["start", undefined, sha256(raw[0])], ["line", 1, sha256(raw[1])], ["line", 2, sha256(raw[2])], ["line", 3, sha256(raw[3])]]);
+});
+
+test("only a record's end is read when asked, from the first entry that begins in it", (t) => {
+  const file = scratch(t);
+  write(file, 3);
+  const raw = entries(file);
+  const last = Buffer.byteLength(raw[3]) + 1;
+  const from = (tail) => {
+    const read = [];
+    each(file, (e) => read.push(e.n), tail);
+    return read;
+  };
+  assert.deepStrictEqual(from(last + 5), [3]);
+  assert.deepStrictEqual(from(last - 5), []);
+  assert.deepStrictEqual(from(1 << 20), [undefined, 1, 2, 3]);
+});
+
+test("what isn't an entry is passed over", (t) => {
+  const file = scratch(t);
+  fs.writeFileSync(file, 'not json\nnull\n7\n{"n":1}\n{"n":2');
+  const read = [];
+  each(file, (e) => read.push(e.n));
+  assert.deepStrictEqual(read, [1]);
+});
+
+test("the length counts bytes, so a restart after a line with accents agrees", (t) => {
+  const file = scratch(t);
+  const rec = write(file, 1);
+  rec.add(line(2, "The café was “open”."));
+  assert.strictEqual(rec.info().bytes, fs.statSync(file).size);
+  assert.deepStrictEqual(new Transcript(file).info(), rec.info());
+});
+
+test("an entry written only in part is taken back out, so the next one starts on its own line", (t) => {
+  quiet(t);
+  const file = scratch(t);
+  const rec = write(file, 2);
+  const append = fs.appendFileSync;
+  const full = t.mock.method(fs, "appendFileSync", (to, text) => {
+    append(to, text.slice(0, 20));
+    throw new Error("no space left on device");
+  });
+  assert.strictEqual(rec.add(line(3, "Cut short.")), false);
+  full.mock.restore();
+  assert.ok(rec.add(line(4, "This one is kept.")));
+  const c = check(file);
+  assert.deepStrictEqual([c.problems, c.entries, c.last], [[], 4, 4]);
 });

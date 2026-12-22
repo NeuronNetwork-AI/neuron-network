@@ -24,8 +24,7 @@ const os = require("os");
 const path = require("path");
 const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
 const { parseMessage } = require("./profiles.cjs");
-const { check: checkChain, each } = require("./transcript.cjs");
-const { arg, outFile, copyLog } = require("./copy-log.cjs");
+const { check: checkChain, each, arg, outFile, copyLog } = require("../apps/terminal/record/index.cjs");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
 const OUT = outFile(".config/neuron/profiles-backup/profiles.jsonl");
