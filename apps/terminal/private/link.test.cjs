@@ -154,3 +154,16 @@ test("the machines working are those that asked for work lately with the model, 
   now += 61_000;
   assert.deepEqual(link.working(keys, MODEL), [], "a minute later nobody has asked");
 });
+
+test("two machines given the same question each answer it for themselves", async () => {
+  const link = linked();
+  const [m, n] = [machine(), machine()];
+  const [first, second] = [link.give(m.key, job(), times), link.give(n.key, job(), times)];
+  await link.call(m.take());
+  await link.call(n.take());
+  assert.deepEqual((await link.call(m.answer(job().conversation))).body.answers, ["taken"]);
+  assert.deepEqual(await link.call(n.words(job().conversation)), { status: 204, body: null }, "its words are still dropped");
+  assert.deepEqual((await link.call(n.answer(job().conversation, { tokens: [9] }))).body.answers, ["taken"]);
+  assert.deepEqual([(await first).tokens, (await second).tokens], [[5, 6, 2], [9]]);
+  assert.equal(await link.call(m.words(job().conversation)), null, "once both answered, nothing of it is private any more");
+});

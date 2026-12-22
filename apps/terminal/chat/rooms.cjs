@@ -18,7 +18,7 @@ async function openRooms({ list, chain, llm, Session, modelAt, chatInfo, chatInf
     room.chats = new Chats(backend, { log });
   };
   for (const [i, e] of list.entries()) {
-    const room = { id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: null };
+    const room = { id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: null, address: () => addressOf(e).toBase58() };
     rooms.push(room);
     if (e.address) continue; // a model added to the lane: opened once it's live (openAdded, below)
     if (!encoders.has(e.model)) encoders.set(e.model, encoderOf(e.model));

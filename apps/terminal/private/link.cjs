@@ -60,7 +60,8 @@ class WorkLink {
     this.seen = new Map(); // key -> { atMs, models }
     this.queued = new Map(); // key -> jobs waiting for that key's next take
     this.inHand = new Map(); // key -> the job it is writing
-    this.byConversation = new Map(); // conversation -> job, queued or in hand
+    this.open = new Map(); // "<conversation> <key>" -> a job queued or in hand
+    this.conversations = new Map(); // conversation -> how many machines have it open
     this.givenAt = new Map(); // key -> the time of the take it was last given a job on
   }
 
@@ -82,10 +83,11 @@ class WorkLink {
    */
   give(key, job, { handOutMs, withinMs }) {
     return new Promise((resolve, reject) => {
-      const entry = { key, ...job, withinMs, resolve, reject, timer: null, held: new Set() };
+      const entry = { key, ...job, withinMs, resolve, reject, timer: null, held: new Set(), done: false };
       entry.timer = setTimeout(() => this.settle(entry, new LinkError("unreached", "the machine didn't ask for work in time")), handOutMs);
       this.queued.set(key, [...(this.queued.get(key) || []), entry]);
-      this.byConversation.set(job.conversation, entry);
+      this.open.set(`${job.conversation} ${key}`, entry);
+      this.conversations.set(job.conversation, (this.conversations.get(job.conversation) || 0) + 1);
     });
   }
 
@@ -123,17 +125,17 @@ class WorkLink {
   words(body) {
     const said = parse(body);
     const words = said && said.call && Array.isArray(said.call.words) ? said.call.words : [];
-    return words.some((w) => w && this.byConversation.has(w.conversation)) ? { status: 204, body: null } : null;
+    return words.some((w) => w && this.conversations.has(w.conversation)) ? { status: 204, body: null } : null;
   }
 
   answers(key, signature, body) {
     const loose = parse(body);
     const records = loose && loose.call && Array.isArray(loose.call.answers) ? loose.call.answers : [];
-    if (!records.some((a) => a && this.byConversation.has(a.conversation))) return null;
+    if (!records.some((a) => a && this.conversations.has(a.conversation))) return null;
     if (!this.signed("answers", key, signature, body)) return { status: 403, body: { error: "key", message: "An answer to a private question is taken only when the machine it was given to signed it." } };
     const took = records.map((record) => {
-      const job = record && this.byConversation.get(record.conversation);
-      if (!job || job.key !== key || this.inHand.get(key) !== job || record.request_slot !== job.requestSlot) return "not yours";
+      const job = record && this.open.get(`${record.conversation} ${key}`);
+      if (!job || this.inHand.get(key) !== job || record.request_slot !== job.requestSlot) return "not yours";
       if (!isAnswer(record)) {
         this.settle(job, new LinkError("wrong", "the machine sent something that isn't an answer"));
         return "wrong";
@@ -170,9 +172,13 @@ class WorkLink {
 
   /** Ends `job`, with its answer or an error, and lets the takes held for it go. */
   settle(job, error, record) {
-    if (!this.byConversation.has(job.conversation)) return;
+    if (job.done) return;
+    job.done = true;
     clearTimeout(job.timer);
-    this.byConversation.delete(job.conversation);
+    this.open.delete(`${job.conversation} ${job.key}`);
+    const others = this.conversations.get(job.conversation) - 1;
+    if (others) this.conversations.set(job.conversation, others);
+    else this.conversations.delete(job.conversation);
     if (this.inHand.get(job.key) === job) this.inHand.delete(job.key);
     const waiting = (this.queued.get(job.key) || []).filter((j) => j !== job);
     if (waiting.length) this.queued.set(job.key, waiting);
@@ -188,7 +194,7 @@ class WorkLink {
       const wake = () => {
         clearTimeout(timer);
         job.held.delete(wake);
-        resolve(!this.byConversation.has(job.conversation));
+        resolve(job.done === true);
       };
       const timer = setTimeout(wake, ms);
       job.held.add(wake);
