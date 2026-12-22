@@ -11,13 +11,21 @@ The page readers see is [site/story](../../../site/story). How to switch each pa
 ```js
 const feed = openFeed({ recording });
 const state = openState({ file, model });
-const asks = openAsks({ file, cast, chain, saved, onNoted, emit: feed.emit });
-const pages = openPages({ file, url, key, id, program, log, priority });
-const routes = storyRoutes({ allowed, files: { asks, story, pages }, asks, feed, hello });
-if (routes.takes(req.method, url)) return routes.answer(req, res, url);
+const saved = state.load();
+if (saved) feed.restore(saved);
+const story = await openStory({ state, saved, feed, info, encode, castFile, seed, chain, restart, onNewChain, Session, lane, kept, turns, seasonTurns, pauseMs, sleep, soFar, asks, recordFile, pages, stopping, debug });
+await story.carryOn({ picks, profiles });
+const routes = storyRoutes({ allowed, files: { asks, story, pages }, asks: story.asks, feed, hello: () => story.hello() });
+await story.run();
 ```
 
-The turns themselves are still in `llm/terminal.cjs`.
+The server owns the chain and passes it in: `chain()` gives the current one, `restart()` starts it again, and `onNewChain(genesis)` tells the other features when the story moved to a new one. `asks` and `pages` are null while they are off.
+
+| Name | What it is |
+|---|---|
+| `hello()`, `info()` | What a new viewer is told, and what the explorer and the health check say |
+| `leaveTurn()`, `save()` | For a stop: the turn being written ends for viewers, and is written again after the restart |
+| `chainNo`, `chapterAt`, `turnMs`, `sameChain`, `record`, `castNames()` | What picks and profiles need to know about the story |
 
 Three scripts load the door too: [llm/asks-backup.cjs](../../../llm/asks-backup.cjs) uses `parseMessage`, and [llm/pages-check.cjs](../../../llm/pages-check.cjs) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`. The small story models, still in `llm/terminal.cjs`, use the feed and the cast.
 
@@ -39,6 +47,11 @@ Three scripts load the door too: [llm/asks-backup.cjs](../../../llm/asks-backup.
 | File | Its job |
 |---|---|
 | `routes.cjs` | Which route does what |
+| `telling.cjs` | The story itself: its turns, chapters, restarts and new chains |
+| `plan.cjs` | Who speaks next, to whom, and what the model is asked |
+| `drawing.cjs` | Draws one line, up to three times |
+| `session.cjs` | Picks up the model's session after a restart |
+| `voices.cjs` | The cast and the readers' characters as speakers |
 | `characters.cjs` | The words of each question, what counts as a line, and what the cast likes |
 | `asks.cjs` | Checks a signed question, and keeps the line of them |
 | `asks-log.cjs` | Joins the line of questions to its log and the feed |

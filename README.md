@@ -107,7 +107,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Live: the live chain runs 4.4.2 since 2026-12-16 | [rollup/](rollup/README.md) |
 | The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [llm/terminal.cjs](llm/terminal.cjs), [deploy/terminal](deploy/terminal/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [rollup/node](rollup/node) |
-| The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [llm/pages.cjs](llm/pages.cjs) |
+| The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [apps/terminal/story](apps/terminal/story/README.md) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [rollup/](rollup/README.md#big-models), [llm/](llm/README.md#a-model-in-the-billions) |
 | Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built. Local chain only | [rollup/](rollup/README.md#wide-models), [llm/](llm/README.md#qwen3) |
 | The model lane's engine | Writes a whole reply in one call, for many conversations at once, on every core of the processor or on a graphics card. Every session byte matches the chain's one-step path on all seven scored models, on both. Qwen3-4B reads a question of 1,827 tokens in about 20 seconds on the laptop's processor and 16 on its graphics, against 760 on the local chain. The engine and the node can share conversations over several cards, or split one model over them. The engine can also check a finished answer in one pass: a 200-word answer from Qwen3-4B in about 2.5 seconds on the laptop's processor, with 0.6 GB of memory | Built. Milestones 1 and 2 of [the model lane](docs/model-lane.md). Several cards tested on one card opened twice | [llm/engine](llm/engine/README.md) |
@@ -125,7 +125,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Piece | What it is | Status | Code |
 |---|---|---|---|
 | The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/terminal/record](apps/terminal/record/README.md) |
-| Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [llm/asks.cjs](llm/asks.cjs) |
+| Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [apps/terminal/story](apps/terminal/story/README.md) |
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/terminal/picks](apps/terminal/picks/README.md), [site/picks](site/picks) |
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/terminal/profile](apps/terminal/profile/README.md) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [llm/terminal.cjs](llm/terminal.cjs) |
@@ -216,10 +216,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 616 (1 only run when asked for) | `npm run rollup:test` | Yes |
 | The model's math | `llm/core/` | 128 | `npm run llm:test` | Yes |
 | The model lane's engine | `llm/engine/` | 57 | `npm run llm:test` | Yes |
-| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `lane-client/` | 752 | `npm run terminal:test` | Yes |
+| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `lane-client/` | 803 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **2518** | | |
+| **All** | | **2569** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

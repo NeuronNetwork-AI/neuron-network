@@ -1,5 +1,5 @@
 {
-  "about": "The Neuron Terminal's cast. Each character has a fixed persona (who they are, written the way the stories the model learned from are written) and likes that grow from what they actually say: a topic from `topics` that comes up in their own lines. The narrator continues the story between their lines. A new chapter opens with one of `openings`, so each chapter starts somewhere new. Add a character or a topic here; llm/characters.cjs does the rest.",
+  "about": "The Neuron Terminal's cast. Each character has a fixed persona (who they are, written the way the stories the model learned from are written) and likes that grow from what they actually say: a topic from `topics` that comes up in their own lines. The narrator continues the story between their lines. A new chapter opens with one of `openings`, so each chapter starts somewhere new. Add a character or a topic here; apps/terminal/story/characters.cjs does the rest.",
   "narrator": {
     "id": "narrator",
     "name": "Narrator",

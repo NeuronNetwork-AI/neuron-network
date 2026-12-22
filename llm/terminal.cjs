@@ -34,12 +34,11 @@ const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
-const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
+const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession } = require("./story.cjs");
 const pq = require("./pq.cjs");
 const { allowance } = require("../apps/terminal/http/index.cjs");
-const { blocked } = require("../apps/terminal/words/index.cjs");
 const { Transcript, each } = require("../apps/terminal/record/index.cjs");
-const { storyRoutes, openFeed, openState, openAsks, openPages, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("../apps/terminal/story/index.cjs");
+const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("../apps/terminal/story/index.cjs");
 const { picksRoutes, openPicks } = require("../apps/terminal/picks/index.cjs");
 const { profileRoutes, openProfiles } = require("../apps/terminal/profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("../apps/terminal/chat/index.cjs");
@@ -124,7 +123,7 @@ const CAST = CAST_FILE.characters;
 const NARRATOR = CAST_FILE.narrator;
 
 const feed = openFeed({ recording: Boolean(RECORD) });
-const { emit, emitLive } = feed;
+const { emit } = feed;
 
 // ---- carrying the story across restarts -----------------------------------------------------
 // With TERMINAL_STATE naming a file (on a volume, in deploy/terminal), the chat terminal saves
@@ -200,16 +199,16 @@ const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/
 // (GET /feed/pages). A page that can't be sent is tried again later; the story never waits.
 const STORY_PAGES = arg("pages", null) !== null || process.env.STORY_PAGES === "1";
 const PAGES_LOG = process.env.TERMINAL_PAGES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "pages.jsonl") : null);
-const postPages = () =>
-  openPages({
-    file: STORY_LOG,
-    url: process.env.PAGES_RPC_URL,
-    key: process.env.PAGES_KEY || process.env.PAGES_KEYPAIR,
-    id: Number(process.env.PAGES_ID || 1),
-    program: process.env.PAGES_PROGRAM,
-    log: PAGES_LOG,
-    priority: Number(process.env.PAGES_PRIORITY || 0),
-  });
+const PAGES = STORY_PAGES
+  ? {
+      url: process.env.PAGES_RPC_URL,
+      key: process.env.PAGES_KEY || process.env.PAGES_KEYPAIR,
+      id: Number(process.env.PAGES_ID || 1),
+      program: process.env.PAGES_PROGRAM,
+      log: PAGES_LOG,
+      priority: Number(process.env.PAGES_PRIORITY || 0),
+    }
+  : null;
 
 // Operators (OPERATORS=1 on the server, and only with a chain that carries on): someone else's
 // neuron-node can follow this chain from here. /sync passes its requests for the chain's
@@ -568,21 +567,6 @@ async function main() {
   process.exit(0);
 }
 
-// ---- a chat model: one story session, a question every turn -----------------------------
-// The whole cast shares one session on the chain. Its system message says who is in the
-// story; each turn appends a question ("What does Ben say to Lily?") and the model answers.
-// Only the new tokens are computed: the session keeps its key/value cache (2,048 positions,
-// in parts of a few layers). The line is the answer's first quoted speech, or for the
-// narrator its first sentences; whatever the line doesn't use is taken back off the session
-// (Rewind), so the story the model reads holds only what viewers saw. A turn that comes out
-// empty, or echoes a recent line, is drawn again from the same place. A new chapter rewinds to
-// the end of the system message and starts from there.
-const CHAT_MAX_NEW = 40; // tokens an answer may take; a line is at most two sentences
-// Recent words count 1.25 times less (the last 64 positions, punctuation exempt), which keeps a
-// small model out of loops; at 1.3 its grammar starts to fray.
-const CHAT_SAMPLING = { temp: 1.0, minP: 0.1, repeat: 1.25, repeatWindow: 64 };
-const CHAPTER_TURNS = 16; // a small model starts to repeat itself in a long chapter
-const CHAT_ROOM = 220; // positions kept free for the next turn; less starts a new chapter
 // The story so far (STORY_SO_FAR=1 on the server, chat models only): a chapter's first question
 // begins with the narrator's last line of the chapter before, so the story carries on from
 // where it stopped and doesn't begin again each time. The model's own words, as readers saw
@@ -773,60 +757,24 @@ async function bootKeys(node, llm, work, voiceIds) {
   return { from: node.postQuantumFrom, story: node.payer.publicKey, steps: llm.stepPayer.publicKey, voices };
 }
 
-/** The story session at `address` on `chain`, ready for the next turn: an answer a stop cut
- *  short is finished first (a session can't be rewound mid-answer). Null if it's gone, or
- *  doesn't start with `systemIds` (the cast changed): a new one is made then. */
-async function reattachStory(chain, address, systemIds) {
-  const story = await Session.attach(chain.llm, chain.model, new PublicKey(address));
-  let st;
-  try {
-    st = await story.read();
-  } catch (_) {
-    return null;
-  }
-  if (st.done === DONE.running) {
-    await story.run({ onTokens: () => {} });
-    st = await story.read();
-  }
-  if (st.tokens.length < systemIds.length || systemIds.some((t, i) => st.tokens[i] !== t)) {
-    await story.close().catch(() => {});
-    return null;
-  }
-  return story;
-}
-
-/** How many of `tokens` it takes to cover the first `chars` characters of their text. */
-function tokensFor(story, tokens, chars) {
-  const want = Buffer.byteLength(story.text(tokens).slice(0, chars));
-  let bytes = 0;
-  for (let k = 0; k < tokens.length; k++) {
-    if (bytes >= want) return k;
-    bytes += story.model.vocab[tokens[k]].length;
-  }
-  return tokens.length;
-}
-
 async function runChat() {
   const state = openState({ file: STATE_FILE, model: MODEL });
   const saved = state.load();
-  const SEED_RUN = saved ? saved.seed : SEED;
   if (saved) feed.restore(saved);
   // Stopped (a deploy): tell viewers, end the turn being written, save, and go. Registered
   // before the node starts, so it runs before chain.cjs's own handler.
-  let snapshot = null;
   let feedServer = null;
-  let now = null; // the turn being written, for the explorer: { n, who, kind }
+  let story = null;
   let chain = null;
   // Set once a stop begins: from then on a turn that fails (its node is going away) waits for
   // the exit instead of restarting anything.
   let stopping = false;
-  const parkIfStopping = () => (stopping ? new Promise(() => {}) : null);
   process.once("SIGTERM", async () => {
     stopping = true;
-    if (now) emit({ type: "skip", n: now.n, who: now.who });
+    if (story) story.leaveTurn();
     emit({ type: "pause", reason: "update" });
     if (feedServer) stopTaking(feedServer, feed.clients);
-    if (snapshot) state.save(snapshot(now ? now.n : null));
+    if (story) story.save();
     if (laneAsked) laneAsked.save();
     console.error("stopping: the story is saved");
     // The node saves a snapshot of the chain as it stops: wait for it (but not forever).
@@ -840,95 +788,84 @@ async function runChat() {
   const info = chatInfo(MODEL);
   const enc = new Encoder(MODEL);
   chain = await bootChatChain(info);
-  // The saved story was written on this very chain (kept across the restart), or on an older one.
-  const sameChain = Boolean(saved && !chain.node.fresh && saved.genesis === chain.node.genesis.genesis_blockhash);
-  let chainNo = saved ? (sameChain ? saved.chainNo : saved.chainNo + 1) : 1;
-  let turnsOnChain = sameChain ? saved.turnsOnChain || 0 : 0;
   if (chain.node.fresh) console.error(`a new chain: ${chain.node.reason}`);
-  let turnNow = 0;
-  const cast = CAST.map((c) => ({ ...c, likes: [], lines: [], tokens: 0 }));
-  const voices = [...cast, { ...NARRATOR, likes: [], lines: [], tokens: 0 }];
-  // The system message, computed once per chain: every chapter starts right after it.
-  const system = chatSystem(cast);
-  const systemIds = [info.bos, ...(await enc.encode(`system\n${system}`))];
-  const askIds = (q) => enc.encode(`<|im_end|>\n<|im_start|>user\n${q}<|im_end|>\n<|im_start|>assistant\n`);
-  let story = null; // the story session on the current chain (made on its first turn)
-  const sessionOf = () => (story ? story.session.toBase58() : null);
-  // Who co-signs a voice's turns (its own key), where the chain has post-quantum keys.
-  const signersOf = (v) => (chain.keys && chain.keys.voices[v.id] ? [chain.keys.voices[v.id]] : []);
-  const signerOf = (v) => signersOf(v).map((k) => k.publicKey.toBase58())[0] || null;
-  // Readers' questions, where they're switched on: the line of them, and the two steps the
-  // page takes.
-  const asks = VISITOR_ASKS
-    ? openAsks({ file: ASKS_LOG, cast: voices.map((v) => ({ id: v.id, name: v.name })), chain: chain.node.genesis.genesis_blockhash, saved: sameChain ? saved.asks : null, onNoted: (entry) => profiles && profiles.noteAsk(entry), emit })
-    : null;
-  const asksInfo = () => (asks ? asks.info() : null);
-  // The record of the story (see STORY_LOG). If its file can't be opened, the story goes on
-  // without one.
-  let transcript = null;
-  try {
-    if (STORY_LOG) transcript = new Transcript(STORY_LOG);
-  } catch (e) {
-    console.error(`no record of the story is being kept: ${STORY_LOG}: ${e.message}`);
-  }
-  // The story's pages on Solana, where they're switched on and the story has a record.
-  let storyPages = null;
-  if (STORY_PAGES && !transcript) console.error("the story's pages aren't being posted: the story has no record here (TERMINAL_STATE)");
-  else if (STORY_PAGES) {
-    try {
-      storyPages = postPages();
-    } catch (e) {
-      console.error(`the story's pages aren't being posted: ${e.message}`);
-    }
-  }
+  let picks = null;
+  let profiles = null;
+  let reports = null;
+  const genesis = () => chain.node.genesis.genesis_blockhash;
+  story = await openStory({
+    state,
+    saved,
+    feed,
+    info,
+    encode: (text) => enc.encode(text),
+    castFile: CAST_FILE,
+    seed: SEED,
+    chain: () => chain,
+    restart: async () => {
+      chain.node.stop();
+      await chain.node.done;
+      chain = await bootChatChain(info);
+    },
+    onNewChain: (nextChain) => {
+      if (picks) picks.reset(nextChain);
+      if (profiles) profiles.reset(nextChain);
+      if (reports) reports.reset(nextChain);
+    },
+    Session,
+    lane: LANE,
+    kept: KEEP_CHAIN,
+    turns: TURNS,
+    seasonTurns: SEASON_TURNS,
+    pauseMs: PAUSE_MS,
+    sleep,
+    soFar: SO_FAR,
+    asks: VISITOR_ASKS ? { file: ASKS_LOG } : null,
+    recordFile: STORY_LOG,
+    pages: PAGES,
+    stopping: () => stopping,
+    debug: Boolean(process.env.STORY_DEBUG),
+  });
   // Readers' picks, where they're switched on and the story has a record. The lines that can be
   // dealt are the newest of the record, on this chain; the log of signed picks says who has
   // already read which.
-  let picks = null;
-  if (READER_PICKS && !(transcript && PICKS_LOG)) console.error("picks aren't open: the story has no record here (TERMINAL_STATE)");
+  if (READER_PICKS && !(story.record && PICKS_LOG)) console.error("picks aren't open: the story has no record here (TERMINAL_STATE)");
   else if (READER_PICKS) {
     try {
       picks = openPicks({
         log: new Transcript(PICKS_LOG),
         logged: (add) => fs.existsSync(PICKS_LOG) && each(PICKS_LOG, add),
-        story: (add, tail) => each(STORY_LOG, (e, hash) => { if (e.chain === chainNo) add(e, hash); }, tail),
-        cast: voices.map((v) => ({ id: v.id, name: v.name })),
-        chain: chain.node.genesis.genesis_blockhash,
-        saved: sameChain ? saved.picks : null,
+        story: (add, tail) => each(STORY_LOG, (e, hash) => { if (e.chain === story.chainNo) add(e, hash); }, tail),
+        cast: story.castNames(),
+        chain: genesis(),
+        saved: story.sameChain ? saved.picks : null,
         onTaken: (wallet, lines) => profiles && profiles.notePicks(wallet, lines),
       });
     } catch (e) {
       console.error(`picks aren't open: ${PICKS_LOG}: ${e.message}`);
     }
   }
-  const picksInfo = () => (picks ? picks.info() : null);
-  // When the chapter being written began: a character's lines in one chapter show together on
-  // its reader's profile.
-  let chapterAt = new Date().toISOString();
-  let turnMs = 0;
   // Readers' profiles and characters, where they're switched on: who each wallet is, the line
   // of characters sent into the story, and the two steps the page takes.
-  const profiles = READER_CHARACTERS
+  profiles = READER_CHARACTERS
     ? openProfiles({
         file: PROFILES_LOG,
         asked: (add) => ASKS_LOG && fs.existsSync(ASKS_LOG) && each(ASKS_LOG, add),
         picked: (add) => PICKS_LOG && fs.existsSync(PICKS_LOG) && each(PICKS_LOG, add),
-        cast: voices.map((v) => ({ id: v.id, name: v.name })),
+        cast: story.castNames(),
         loves: Object.keys(CAST_FILE.topics),
-        chain: chain.node.genesis.genesis_blockhash,
-        chainNo: () => chainNo,
-        chapterAt: () => chapterAt,
-        turnMs: () => turnMs,
+        chain: genesis(),
+        chainNo: () => story.chainNo,
+        chapterAt: () => story.chapterAt,
+        turnMs: () => story.turnMs,
         saved: saved && saved.guests,
         site: SITE_URL,
         fonts: process.env.NEURON_FONTS || path.join(__dirname, "weights", "fonts"),
         emit,
       })
     : null;
-  const guests = profiles && profiles.guests;
   // Operators, where they're switched on and the chain carries on (a chain that starts fresh
   // every so often has nothing to follow for long). Their reports go in a log like the others.
-  let reports = null;
   if (OPERATORS && !(KEEP_CHAIN && OPERATORS_LOG)) console.error("operators' reports aren't taken: that needs --keep-chain, a chain that carries on");
   else if (OPERATORS) {
     try {
@@ -938,104 +875,54 @@ async function runChat() {
         file: OPERATORS_LOG,
         maxBytes: OPERATORS_LOG_MAX,
         oddAfter: OPERATORS_ODD_AFTER,
-        chain: chain.node.genesis.genesis_blockhash,
+        chain: genesis(),
         nodeUrl: () => chain.node.url,
       });
     } catch (e) {
       console.error(`operators' reports aren't taken: ${OPERATORS_LOG}: ${e.message}`);
     }
   }
-  const keep = (entry) => {
-    if (!transcript) return false;
-    const whole = { chain: chainNo, ...entry };
-    const kept = transcript.add(whole);
-    // A line that's in the record can be dealt to readers, under its hash there.
-    if (kept && picks) picks.addLine(whole, transcript.head);
-    return kept;
+  await story.carryOn({ picks, profiles });
+  const rpcInfo = () => {
+    const told = story.info();
+    return {
+      chain: told.chain,
+      // What registering this chain on Solana needs (neuron-node init-settlement).
+      genesis: { blockhash: chain.node.genesis.genesis_blockhash, stateRoot: chain.node.genesis.genesis_state_root, time: chain.node.genesis.genesis_time },
+      settlement: SETTLEMENT ? { chainId: SETTLEMENT.chain_id, everyBlocks: SETTLEMENT.every_blocks } : null,
+      program: chain.node.program.toBase58(),
+      model: chain.model.address.toBase58(),
+      modelName: info.name,
+      parts: chain.model.parts.map((p) => p.toBase58()),
+      sha256: info.fingerprint,
+      session: told.session,
+      // On a chain with the model lane, where the story is a lane conversation (absent otherwise).
+      lane: LANE || undefined,
+      cacheParts: told.cacheParts,
+      now: told.now,
+      turnsOnChain: told.turnsOnChain,
+      cast: told.cast,
+      // Post-quantum keys, where the chain has them: the program, the block it's there from
+      // (0: since genesis; replaying the chain needs this number), the story's key (the
+      // session's authority) and who pays for Steps. Each voice's own key is its `signer` above.
+      keys: chain.keys ? { program: pq.PROGRAM_ID.toBase58(), scheme: "ML-DSA-44", from: chain.keys.from, story: chain.keys.story.toBase58(), steps: chain.keys.steps.toBase58() } : null,
+      asks: told.asks,
+      record: told.record,
+      pages: told.pages,
+      // Readers' picks at /feed/picks: how many lines a sheet holds, the counts so far, and the
+      // log's length and the hash of its last entry.
+      picks: picks ? { ...picks.info(), record: picks.record() } : null,
+      // Readers' profiles and characters: how many profiles there are, how many characters wait
+      // for their visit and how many were sent in since the start, and the profiles' log (its
+      // length and the hash of its last entry).
+      // `pictures`: whether a shared visit gets a picture of its own here.
+      guests: profiles ? profiles.status() : null,
+      // Operators at /feed/operators: how many copies of this chain have reported, how many
+      // are running, the reports taken, and the log's length and the hash of its last entry.
+      operators: reports ? reports.info() : null,
+      turns: told.turns,
+    };
   };
-  // What it takes to follow the entries after it: the chain, the model, what the model is told
-  // before the first question of every chapter (`system`), how its words are drawn, and the
-  // turn that comes next.
-  const keepStart = (turn) => keep({ type: "start", genesis: chain.node.genesis.genesis_blockhash, program: chain.node.program.toBase58(), model: { name: info.name, sha256: info.fingerprint }, system, sampling: { ...CHAT_SAMPLING, maxNew: CHAT_MAX_NEW }, next: turn });
-  if (sameChain && saved.session) {
-    story = await reattachStory(chain, saved.session, systemIds);
-    console.error(story ? `the story session ${saved.session} carries on` : `the story session ${saved.session} can't carry on: starting a new one`);
-  }
-
-  const modelInfo = () => ({
-    name: info.name,
-    sha256: info.fingerprint,
-    bytes: info.blob_len,
-    parts: chain.model.parts.map((p) => p.toBase58()),
-    program: chain.node.program.toBase58(),
-    modelAccount: chain.model.address.toBase58(),
-    rpc: chain.node.url,
-    // Placed in the chain's first block, not uploaded; all voices share one session.
-    genesis: true,
-    shared: true,
-    // The chain carries on across restarts (snapshots), instead of starting fresh.
-    kept: KEEP_CHAIN,
-  });
-  const hello = () => ({
-    type: "hello",
-    run: feed.run,
-    chain: chainNo,
-    model: modelInfo(),
-    cast: voices.map((v) => ({ id: v.id, name: v.name, handle: v.handle, color: v.color, persona: v.id === "narrator" ? null : storyPersona(v), session: sessionOf(), signer: signerOf(v), lines: v.spoken || 0, tokens: v.tokens, traits: v.likes })),
-    started: new Date(feed.started).toISOString(),
-    // Whether readers can ask the cast a question, how long one may be and how many wait.
-    asks: asksInfo(),
-    // Whether readers can send picks on the story's lines, and how many have been sent.
-    picks: picksInfo(),
-    // Whether readers can make a profile and put a character of their own into the story:
-    // the lists it is made from, how long a name may be, and how many wait.
-    guests: profiles ? profiles.info() : null,
-    // The readers' characters in the story, for the cast beside it (apps/terminal/profile).
-    readers: guests ? guests.listing() : undefined,
-  });
-  const recentTurns = [];
-  const rpcInfo = () => ({
-    chain: chainNo,
-    // What registering this chain on Solana needs (neuron-node init-settlement).
-    genesis: { blockhash: chain.node.genesis.genesis_blockhash, stateRoot: chain.node.genesis.genesis_state_root, time: chain.node.genesis.genesis_time },
-    settlement: SETTLEMENT ? { chainId: SETTLEMENT.chain_id, everyBlocks: SETTLEMENT.every_blocks } : null,
-    program: chain.node.program.toBase58(),
-    model: chain.model.address.toBase58(),
-    modelName: info.name,
-    parts: chain.model.parts.map((p) => p.toBase58()),
-    sha256: info.fingerprint,
-    session: sessionOf(),
-    // On a chain with the model lane, where the story is a lane conversation (absent otherwise).
-    lane: LANE || undefined,
-    // The Step path's cache accounts; a lane conversation has none (its answers are in the
-    // conversation's own account, `session`).
-    cacheParts: story && story.kv ? story.kv.map((k) => k.toBase58()) : [],
-    now,
-    turnsOnChain,
-    cast: voices.map((v) => ({ id: v.id, name: v.name, handle: v.handle, session: sessionOf(), signer: signerOf(v), lines: v.spoken || 0, linesOnChain: v.chainLines || 0 })),
-    // Post-quantum keys, where the chain has them: the program, the block it's there from
-    // (0: since genesis; replaying the chain needs this number), the story's key (the
-    // session's authority) and who pays for Steps. Each voice's own key is its `signer` above.
-    keys: chain.keys ? { program: pq.PROGRAM_ID.toBase58(), scheme: "ML-DSA-44", from: chain.keys.from, story: chain.keys.story.toBase58(), steps: chain.keys.steps.toBase58() } : null,
-    asks: asksInfo(),
-    // The record of the story at /feed/story: its length and the hash of its last entry.
-    record: transcript ? transcript.info() : null,
-    // The story's pages on Solana: the program, the record's account there, how many pages
-    // this run has posted, the last of them, and what went wrong if the last try failed.
-    pages: storyPages ? storyPages.info() : null,
-    // Readers' picks at /feed/picks: how many lines a sheet holds, the counts so far, and the
-    // log's length and the hash of its last entry.
-    picks: picks ? { ...picks.info(), record: picks.record() } : null,
-    // Readers' profiles and characters: how many profiles there are, how many characters wait
-    // for their visit and how many were sent in since the start, and the profiles' log (its
-    // length and the hash of its last entry).
-    // `pictures`: whether a shared visit gets a picture of its own here.
-    guests: profiles ? profiles.status() : null,
-    // Operators at /feed/operators: how many copies of this chain have reported, how many
-    // are running, the reports taken, and the log's length and the hash of its last entry.
-    operators: reports ? reports.info() : null,
-    turns: recentTurns,
-  });
   // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
   // shorter context than the story's (apps/terminal/chat LIMITS.maxSeq), and follow it when it restarts.
   let chats = null;
@@ -1069,14 +956,14 @@ async function runChat() {
       priceUrl: HOLDERS_PRICE_URL,
       priceHost: hostOf(HOLDERS_PRICE_URL),
       stateDir: STATE_FILE ? path.dirname(STATE_FILE) : null,
-      chain: () => chain.node.genesis.genesis_blockhash,
+      chain: genesis,
       models: list,
       log: (m) => console.error(m),
     });
     const { access, gated, holders: passes } = gate;
     if (LANE_GATE_KEY) {
       if (!passes) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
-      lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: () => chain.node.genesis.genesis_blockhash, key: LANE_GATE_KEY, log: (m) => console.error(m) });
+      lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: genesis, key: LANE_GATE_KEY, log: (m) => console.error(m) });
       const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
       setInterval(tell, LANE_GATE_EVERY_MS).unref();
       tell();
@@ -1086,308 +973,17 @@ async function runChat() {
     modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir(), "models") });
     chats = await readers.start({ passes, gated });
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.info().waiting : null, guestsWaiting: guests ? guests.waiting() : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
-  const rotate = async (reason) => {
-    chain.node.stop();
-    await chain.node.done;
-    chain = await bootChatChain(info);
-    if (KEEP_CHAIN && !chain.node.fresh) {
-      // The same chain, restarted from its snapshot: the story session is still there.
-      const at = story ? story.session.toBase58() : null;
-      story = at ? await reattachStory(chain, at, systemIds) : null;
-      console.error(`chain ${chainNo} restarted (${reason})`);
-      // The failed turn may have left part of a question or answer in the story: start the
-      // chapter over from the setup.
-      if (story) newChapter();
-      return;
-    }
-    story = null;
-    chainNo += 1;
-    turnsOnChain = 0;
-    if (asks) asks.reset(chain.node.genesis.genesis_blockhash);
-    if (picks) picks.reset(chain.node.genesis.genesis_blockhash);
-    if (profiles) profiles.reset(chain.node.genesis.genesis_blockhash);
-    if (reports) reports.reset(chain.node.genesis.genesis_blockhash);
-    for (const v of voices) v.chainLines = 0;
-    recentTurns.length = 0;
-    keepStart(turnNow);
-    emit({ type: "chain", chain: chainNo, reason, model: modelInfo(), cast: hello().cast });
-    console.error(`chain ${chainNo} (${reason}): ${info.name} at genesis on ${chain.node.url}`);
+  const status = () => {
+    const told = story.info();
+    return { status: "ok", run: feed.run, turn: told.turn, chain: told.chain, turnsOnChain: told.turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: told.asks ? told.asks.waiting : null, guestsWaiting: profiles ? profiles.guests.waiting() : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) };
   };
 
+  const hello = () => story.hello();
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, asks, picks, profiles, chats, reports, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, story.asks, picks, profiles, chats, reports, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
-  const lines = [];
-  let last = null;
-  let chapter = 1;
-  let chapterTurn = 0; // turns in this chapter so far; 0 starts it
-  let opening = null;
-  // Where the story stopped: the narrator's last line before this chapter, which the chapter's
-  // first question begins with (SO_FAR).
-  let sofar = null;
-  let lastNarration = null; // the narrator's latest line in the chapter being written
-  const newChapter = () => {
-    // The chapter that ends hands on its last narration. One the narrator never wrote in (a
-    // stop or a failed turn came first) leaves what was carried as it is.
-    if (lastNarration) sofar = lastNarration;
-    lastNarration = null;
-    chapter += 1;
-    chapterTurn = 0;
-    chapterAt = new Date().toISOString();
-    opening = chapterOpening(CAST_FILE.openings, chapter, SEED_RUN);
-    emit({ type: "chapter", chapter, opening });
-    keep({ type: "chapter", chapter, opening, sofar: (SO_FAR && sofar) || undefined });
-  };
-  const growLikes = (n) => {
-    if (n % 6 !== 0) return;
-    const changed = updateLikes(cast, CAST_FILE.topicOf);
-    if (changed.length) emit({ type: "cast", changed, cast: hello().cast });
-  };
-  // A reader's character as a voice of the story: one for each character, kept while it is in
-  // the story, so whose turn comes next works for it as for the friends.
-  const guestVoices = new Map();
-  const voiceFor = (g) => {
-    let v = guestVoices.get(g.wallet);
-    if (!v || v.name !== g.name) {
-      v = { id: "guest", name: g.name, handle: g.name.toLowerCase(), color: "guest", likes: [], lines: [], tokens: 0, guest: g };
-      guestVoices.set(g.wallet, v);
-      if (guestVoices.size > 200) for (const w of [...guestVoices.keys()]) if (!guests.staying(w)) guestVoices.delete(w);
-    }
-    v.guest = g;
-    return v;
-  };
-  let failures = 0;
-  let narrations = SEED_RUN; // which narrator question comes next
-  let next = 1; // the turn to write next
-  snapshot = (turn) => ({
-    seed: SEED_RUN,
-    savedAt: new Date().toISOString(),
-    ...feed.toJSON(),
-    n: turn ?? next,
-    chapter,
-    sofar,
-    lastNarration,
-    narrations,
-    chainNo,
-    // The chain and story session it's on, so a restart on the same chain carries on with them.
-    genesis: chain.node.genesis.genesis_blockhash,
-    session: sessionOf(),
-    turnsOnChain,
-    last: last ? last.id : null,
-    voices: voices.map((v) => ({ id: v.id, likes: v.likes, lines: v.lines, spoken: v.spoken || 0, tokens: v.tokens, spokeAt: v.spokeAt ?? null, chainLines: v.chainLines || 0 })),
-    lines: lines.slice(-200),
-    asks: asks ? asks.toJSON() : undefined,
-    picks: picks ? picks.toJSON() : undefined,
-    guests: guests ? guests.toJSON() : undefined,
-  });
-  keepStart(saved ? saved.n : next);
-  if (saved) {
-    for (const s of saved.voices) {
-      const v = voices.find((x) => x.id === s.id);
-      if (v) Object.assign(v, { likes: s.likes, lines: s.lines, spoken: s.spoken, tokens: s.tokens, spokeAt: s.spokeAt ?? undefined, chainLines: sameChain ? s.chainLines || 0 : 0 });
-    }
-    lines.push(...saved.lines);
-    chapter = saved.chapter;
-    // The chapter the stop cut short hands on its last narration, like any other.
-    sofar = saved.lastNarration || saved.sofar || null;
-    narrations = saved.narrations;
-    last = voices.find((v) => v.id === saved.last) || null;
-    next = saved.n;
-    // Back after a stop, on the same chain (kept) or a new one; a new chapter either way.
-    emit({ type: "chain", chain: chainNo, reason: "update", kept: sameChain, model: modelInfo(), cast: hello().cast });
-    newChapter();
-    console.error(`picked up the story at turn ${next}, chapter ${chapter} (saved ${saved.savedAt})`);
-  }
-  for (let n = next; n <= TURNS; n++) {
-    turnNow = n;
-    const began = Date.now();
-    const starts = chapterTurn === 0 || !story;
-    // A reader's character being welcomed, if one is under way or next in line (never on the
-    // turn that opens a chapter): its welcome takes the next turns. The narrator brings it in,
-    // it says a line, and a friend welcomes it. A turn that fails and is written
-    // again gets the same step of the same welcome.
-    const visit = guests && !starts ? guests.turn(chapter) : null;
-    // The readers' characters that play in this chapter. Each has stayed since its welcome and
-    // takes turns like the friends, who talk to it too.
-    const playing = guests ? guests.playing(chapter).map((e) => voiceFor(e.guest)) : [];
-    const speakers = [...cast, ...playing];
-    // The narrator opens each chapter and comes in every third turn of it.
-    const narrate = starts || (visit ? visit.step === "arrives" : chapterTurn % 3 === 0);
-    // A welcome is the friends' to give, so while one is under way only they speak.
-    const pool = (visit ? cast : speakers).filter((c) => c !== last).sort((a, b) => (a.spokeAt ?? -1) - (b.spokeAt ?? -1) || ((n + SEED_RUN) % 2 ? 1 : -1));
-    // A reader's question comes first, if one waits for someone who may speak now (the
-    // narrator on a narrator's turn; never the turn that opens a chapter). It stays in line
-    // until its turn ends, so a turn that fails and is written again asks it again.
-    const asked = asks && !starts && !visit ? asks.pick(narrate ? [NARRATOR.id] : pool.filter((c) => !c.guest).map((c) => c.id)) : null;
-    // The character being welcomed speaks for itself on its own turn.
-    const guestVoice = visit && visit.step === "speaks" ? voiceFor(visit.guest) : null;
-    const who = narrate ? voices[voices.length - 1] : guestVoice || (asked ? pool.find((c) => c.id === asked.to) : pool[0]);
-    // Whoever spoke last is spoken to, if they're still in the chapter. A character being
-    // welcomed speaks to one of the friends, and the friend who answers speaks to it.
-    const to = visit && visit.step === "answered" ? { name: visit.guest.name } : last && last !== who && (guestVoice ? cast : speakers).includes(last) ? last : cast.find((c) => c !== who);
-    const kind = narrate ? "narration" : "speech";
-    const question = starts
-      ? chapterAsk(cast, opening, SO_FAR ? sofar : null, playing.map((v) => v.guest))
-      : visit
-        ? visit.step === "arrives" ? guestArrives(visit.guest) : visit.step === "speaks" ? guestSays(visit.guest, to, visit.again) : guestAnswered(who, visit.guest)
-        : asked ? readerAsk(kind, who, asked.text) : who.guest ? guestTalks(who.guest, to) : turnAsk(kind, who, to, CAST_FILE.narration, narrations++);
-    const ask = asked ? { id: asked.id, by: asked.wallet, text: asked.text } : undefined;
-    // On the events and in the record of a reader's character's turns: whose character (its
-    // name, the wallet it belongs to and the name on that wallet's profile), and which step of
-    // its welcome, or "in" once it has stayed. `name` is the speaker's, on a reader's
-    // character's own line (it isn't one of the cast).
-    const theirs = visit ? visit.guest : who.guest || null;
-    const guest = theirs ? { name: theirs.name, about: theirs.about, step: visit ? visit.step : "in", wallet: theirs.wallet, by: theirs.by || undefined } : undefined;
-    const name = who.guest ? who.name : undefined;
-    if (guests) guests.announce();
-    // What a turn took, pause included, kept as a moving average for the wait a reader is told.
-    const timed = () => { turnMs = turnMs ? turnMs * 0.8 + (Date.now() - began) * 0.2 : Date.now() - began; };
-    const seed = (SEED_RUN * 1000003 + n * 7919) >>> 0;
-
-    let r;
-    let steps = 0;
-    let line = "";
-    let kept = 0;
-    let promptTx;
-    // Why each draw that wasn't used wasn't: "empty", "echo" or "blocked".
-    const dropped = [];
-    // The blocks of this line: from its question to the last word taken back.
-    let slots;
-    try {
-      // Rarely: tops up the key that pays for Steps (before the line's own blocks begin).
-      if (chain.keys) await chain.llm.fundStepPayer();
-      // The newest block is already made: this line's first transaction lands in the next one.
-      const firstSlot = (await chain.node.connection.getSlot("processed")) + 1;
-      now = { n, who: who.id, kind };
-      const prompt = await askIds(question);
-      emit({ type: "turn", n, chapter, who: who.id, name, kind, seed, promptTokens: prompt.length, question, ask, guest });
-      if (!story) {
-        story = await Session.create(chain.llm, chain.model, { prompt: [...systemIds, ...prompt], maxNew: CHAT_MAX_NEW, sampling: { ...CHAT_SAMPLING, seed }, cosigners: signersOf(who) });
-        promptTx = story.lastTx;
-      } else {
-        if (starts) await story.rewind(systemIds.length);
-        promptTx = await story.append(prompt, CHAT_MAX_NEW, signersOf(who));
-      }
-      const replyStart = (await story.read()).nPrompt;
-      // An answer that repeats the question or a recent line is drawn again; one that still
-      // does after three draws passes, so a copy never enters the story (the model, once it
-      // sees itself copying, copies more).
-      // The narrator's own last few lines too, which fall further back.
-      const narration = lines.filter((l) => l.who === "narrator").slice(-4).map((l) => l.text);
-      const recent = [question, ...lines.slice(-8).map((l) => l.text), ...narration];
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt) {
-          // Drawn again from the same place: the generator has moved on, so it comes out new.
-          emit({ type: "retry", n, seed });
-          await story.rewind(replyStart - 1);
-          await story.append(prompt.slice(-1), CHAT_MAX_NEW, signersOf(who));
-        }
-        const decoder = new TextDecoder("utf-8");
-        let raw = "";
-        let shown = "";
-        let workAt = 0;
-        r = await story.run({
-          onProgress: ({ sent, writing }) => {
-            if (Date.now() - workAt < 1000) return;
-            workAt = Date.now();
-            emitLive({ type: "work", n, phase: writing ? "writing" : "reading", txs: steps + sent, again: attempt > 0, lane: LANE || undefined });
-          },
-          onTokens: (ts) => {
-            raw += decoder.decode(Buffer.concat(ts.map((t) => chain.model.vocab[t])), { stream: true });
-            const { line: so } = chatLine(raw, kind, who.name, false);
-            if (so.length > shown.length && so.startsWith(shown)) {
-              emit({ type: "text", n, text: so.slice(shown.length) });
-              shown = so;
-            }
-          },
-        });
-        steps += r.sent;
-        const res = chatLine(story.text(r.tokens), kind, who.name, r.done === DONE.ended);
-        // An answer to a reader is held to what a reader may ask (the model repeats what it's told).
-        const why = !res.line ? "empty" : isEcho(res.line, recent) ? "echo" : (asked || visit || playing.length) && blocked(res.line) ? "blocked" : null;
-        line = why ? "" : res.line;
-        kept = tokensFor(story, r.tokens, res.keep);
-        if (line) break;
-        dropped.push(why);
-      }
-      // The story keeps only what the line used (an empty turn keeps nothing of its answer).
-      if (!line) kept = 0;
-      if (kept < r.tokens.length) await story.rewind(replyStart + kept);
-      slots = [firstSlot, await chain.node.connection.getSlot("processed")];
-      now = null;
-    } catch (e) {
-      await parkIfStopping();
-      now = null;
-      failures += 1;
-      console.error(`turn ${n} failed (${failures}/${MAX_FAILURES}): ${e && e.message ? e.message : e}`);
-      emit({ type: "skip", n, who: who.id });
-      if (failures >= MAX_FAILURES) throw e;
-      await rotate("recovering from a failed turn");
-      n -= 1;
-      continue;
-    }
-    failures = 0;
-    chapterTurn += 1;
-    if (!line) {
-      // A passed turn still counts as theirs, so someone else speaks next.
-      if (!narrate) {
-        last = who;
-        who.spokeAt = n;
-      }
-      const again = asked ? asks.passed(asked, n) : false;
-      if (visit) guests.passed();
-      emit({ type: "pass", n, who: who.id, name, stepTxs: steps, slots, session: sessionOf(), promptTx, ask: ask && { ...ask, again }, guest });
-      keep({ type: "pass", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, seed, dropped, stepTxs: steps, slots, promptTx, session: sessionOf(), ask: ask && { ...ask, again }, guest });
-      console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} (no line after 3 tries)`);
-      growLikes(n);
-      next = n + 1;
-      state.save(snapshot());
-      if (PAUSE_MS) await sleep(PAUSE_MS);
-      timed();
-      continue;
-    }
-    turnsOnChain += 1;
-    lines.push({ who: who.id, name: who.name, text: line });
-    who.lines.push(line);
-    who.spoken = (who.spoken || 0) + 1;
-    who.chainLines = (who.chainLines || 0) + 1;
-    who.tokens += kept;
-    if (!narrate) {
-      last = who;
-      who.spokeAt = n;
-    }
-    if (asked) asks.answered(asked, { n, who: who.id, line, promptTx, slots });
-    if (visit) guests.wrote({ n, who: narrate ? null : who.name, line });
-    else if (!narrate) {
-      // A line said by or to a reader's character in the story is kept for its reader.
-      if (who.guest) guests.noteLine(who.guest.wallet, { n, who: who.name, line });
-      if (to.guest && to !== who) guests.noteLine(to.guest.wallet, { n, who: who.name, line });
-    }
-    // On the lane: the block the line's answer is in (its `session` is then a conversation).
-    const answerSlot = LANE ? r.slots[1] : undefined;
-    // A reader's character's line carries how many lines it has said, so a page that sees the
-    // event twice (a reconnect) still counts right.
-    emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms: r.ms, session: sessionOf(), prompt: question, promptTx, ask, guest: guest && { ...guest, said: guests.saidOf(guest.wallet) } });
-    keep({ type: "line", n, chapter, opens: starts || undefined, who: who.id, name, kind, question, line, raw: story.text(r.tokens.slice(0, kept)), seed, dropped: dropped.length ? dropped : undefined, tokens: kept, stepTxs: steps, slots, answerSlot, promptTx, session: sessionOf(), ms: r.ms, ask, guest });
-    recentTurns.unshift({ n, who: who.id, name: who.name, line, tokens: kept, stepTxs: steps, slots, answerSlot, session: sessionOf(), promptTx, ask });
-    if (recentTurns.length > 12) recentTurns.pop();
-    console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} ${narrate ? line : `"${line}"`}   (${LANE ? `on the lane, block ${r.slots[1]}` : `${steps} Steps`}, ${(r.ms / 1000).toFixed(1)} s)`);
-    growLikes(n);
-    if (narrate) lastNarration = line;
-    const after = await story.read();
-    const used = after.tokens.length;
-    if (process.env.STORY_DEBUG) console.error(`---- the story the model reads (${used} tokens):\n${story.text(after.tokens)}\n----`);
-    if (chapterTurn >= CHAPTER_TURNS || used > info.max_seq - CHAT_ROOM || (narrate && !starts && /happily ever after|\bthe end\b/i.test(line))) newChapter();
-    if (lines.length > 400) lines.splice(0, lines.length - 200);
-    for (const c of [...voices, ...guestVoices.values()]) if (c.lines.length > 50) c.lines.splice(0, c.lines.length - 50);
-    if (!KEEP_CHAIN && turnsOnChain >= SEASON_TURNS) await rotate("scheduled fresh chain");
-    next = n + 1;
-    state.save(snapshot());
-    if (PAUSE_MS) await sleep(PAUSE_MS);
-    timed();
-  }
+  await story.run();
   if (RECORD) {
     const out = path.resolve(REPO, RECORD);
     fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));

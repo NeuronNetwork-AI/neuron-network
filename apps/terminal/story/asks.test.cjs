@@ -139,6 +139,26 @@ test("limits for one place on the network, and for the line as a whole", () => {
   assert.strictEqual(asks.waiting, 3);
 });
 
+test("a wallet waits three minutes between questions", () => {
+  const { asks, clock, ask } = line();
+  const kp = Keypair.generate();
+  asks.answered(ask(kp, "lily", "What is it?").id);
+  clock.t += 3 * 60_000 - 1;
+  assert.strictEqual(code(() => ask(kp, "lily", "What is it now?")), "wait");
+  clock.t += 1;
+  assert.strictEqual(code(() => ask(kp, "lily", "What is it now?")), null);
+});
+
+test("one place on the network asks six questions in ten minutes, and 30 wait in line at most", () => {
+  const { clock, ask } = line();
+  for (let i = 0; i < 6; i++) ask(Keypair.generate(), "lily", "What is it?");
+  assert.strictEqual(code(() => ask(Keypair.generate(), "lily", "What is it?")), "rate");
+  clock.t += 10 * 60_000;
+  assert.strictEqual(code(() => ask(Keypair.generate(), "lily", "What is it?")), null);
+  for (let i = 7; i < 30; i++) ask(Keypair.generate(), "lily", "What is it?", `2.2.2.${i}`);
+  assert.strictEqual(code(() => ask(Keypair.generate(), "lily", "What is it?", "3.3.3.3")), "full");
+});
+
 test("an empty turn gives the question one more go, then lets it go", () => {
   const { asks, ask } = line();
   const q = ask(Keypair.generate(), "ben", "What are you building?");

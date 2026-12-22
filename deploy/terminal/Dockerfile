@@ -64,7 +64,7 @@ COPY deploy/terminal/neuron_llm_rollup.so rollup/target/deploy/neuron_llm_rollup
 COPY apps/terminal apps/terminal
 COPY llm/*.cjs llm/cast.json llm/
 COPY lane-client/index.cjs lane-client/client.cjs lane-client/lane.cjs lane-client/sender.cjs lane-client/tokenizer.cjs lane-client/errors.cjs lane-client/package.json lane-client/
-# What a picture of a reader's character is drawn from (llm/card.cjs): the mark, the smoke
+# What a picture of a reader's character is drawn from (apps/terminal/profile/card.cjs): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.
 COPY site/brand/neuron-mark.png site/brand/neuron-mark.png
 COPY site/fonts/jetbrains-mono.woff2 site/fonts/jetbrains-mono.woff2
