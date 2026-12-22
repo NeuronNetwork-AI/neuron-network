@@ -1,0 +1,7 @@
+# The rollup builds on Agave 4.4, which needs Rust 1.98.1; the rest of the repo stays on the
+# root toolchain. rustup picks this file when cargo runs inside chain/ (the npm scripts cd
+# here first) and installs the toolchain if it's missing.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

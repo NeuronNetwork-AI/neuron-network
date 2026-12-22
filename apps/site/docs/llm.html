@@ -40,7 +40,7 @@
       <div class="callout callout--ok"><p><strong>On Solana mainnet.</strong> Since 2026-12-15 the model is locked in a mainnet account and the program has written its first story there, identical to the off-chain run and to the first story on devnet (<a href="#mainnet">details</a>).</p></div>
 
       <h2 id="measured">Measured</h2>
-      <p>From <code>rollup/sequencer/tests/llm.rs</code>, generating from an empty prompt with greedy decoding. In every run the on-chain tokens are identical to the off-chain integer reference, and a lockstep test compares the whole session account with the host after every layer.</p>
+      <p>From <code>chain/sequencer/tests/llm.rs</code>, generating from an empty prompt with greedy decoding. In every run the on-chain tokens are identical to the off-chain integer reference, and a lockstep test compares the whole session account with the host after every layer.</p>
       <table>
         <thead><tr><th>Build</th><th>Story</th><th>Compute per token</th><th>Transactions per token</th></tr></thead>
         <tbody>
@@ -53,7 +53,7 @@
       <p>Each transaction uses up to 1.4M compute units, Solana's per-transaction limit. Uploading the 313,751-byte model takes 327 transactions, each under the 1,232-byte packet limit. The story it writes from nothing begins: <em>"Once upon a time, there was a little girl named Lily. She loved to play outside in the park."</em></p>
 
       <h2 id="speed">Speed</h2>
-      <p>A Step transaction doesn't name a position. It advances the session from wherever it is. So clients can send many at once and the chain runs them back to back, several in one block. <code>npm run llm:live</code> does exactly that against a running <code>neuron-node</code>: it uploads the model, starts a story, sends a full block of Step transactions every block and prints tokens as they land.</p>
+      <p>A Step transaction doesn't name a position. It advances the session from wherever it is. So clients can send many at once and the chain runs them back to back, several in one block. <code>npm run model:live</code> does exactly that against a running <code>neuron-node</code>: it uploads the model, starts a story, sends a full block of Step transactions every block and prints tokens as they land.</p>
       <table>
         <thead><tr><th>Run</th><th>Story</th><th>Blocks</th><th>Speed</th></tr></thead>
         <tbody>
@@ -69,18 +69,18 @@
       <h2 id="mainnet">On Solana mainnet</h2>
       <p>Since 2026-12-15 the same build runs on Solana's main network, at the same address, <a href="https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt"><code>BfH35VV5…5yMt</code></a>. It's the file devnet runs, byte for byte (153,552 bytes, SHA-256 <code>026661549f…42078</code>). The model is locked in <a href="https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b"><code>HR7EHFd9…xd8b</code></a> (SHA-256 <code>9a1efbc0…e439c</code>, uploaded and locked in 328 transactions), and session <a href="https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx"><code>FXKxzetR…agkx</code></a> wrote 123 tokens in 39 seconds and 276 transactions, identical to the host's integer reference and to the first story on devnet.</p>
       <p>Since 2026-12-16 the program has no upgrade authority (<a href="https://explorer.solana.com/tx/5nNBEYmmFhn2xkmi2TQfgKNLqSLJC7JgV4h8ATyWivyCHRJozhMtHyGTWWXgwf6LaLPKuMwhv1CnpbJKiUuGRXLF">transaction</a>), so nobody can change it, including us. With the model locked as well, the code and the parameters on mainnet stay exactly as they are. A fix or a new model architecture on mainnet would need a new program at a new address.</p>
-      <p>Mainnet, like devnet, now takes new programs only in the newer format (sBPFv3), built with Solana CLI 4.3 or newer. <code>llm/scripts/deploy.sh</code> builds that file and deploys it in three steps, so the bytes on chain are checked before the program goes live: it writes the file into a buffer account, reads the buffer back and compares it with the file, and only then deploys from it and reads the program back. On mainnet it shows the plan and stops unless <code>YES=1</code> is set.</p>
-<pre><code>BUILD=1 sh llm/scripts/deploy.sh devnet                                     # build, then deploy or upgrade, checked
-SO=&lt;file&gt; YES=1 RPC_URL=&lt;rpc&gt; sh llm/scripts/deploy.sh mainnet-beta         # a given file, on mainnet
-node llm/scripts/run-chain.cjs --cluster mainnet-beta --url &lt;rpc&gt; --greedy --priority 20000   # lock the model, then a verified story</code></pre>
+      <p>Mainnet, like devnet, now takes new programs only in the newer format (sBPFv3), built with Solana CLI 4.3 or newer. <code>model/scripts/deploy.sh</code> builds that file and deploys it in three steps, so the bytes on chain are checked before the program goes live: it writes the file into a buffer account, reads the buffer back and compares it with the file, and only then deploys from it and reads the program back. On mainnet it shows the plan and stops unless <code>YES=1</code> is set.</p>
+<pre><code>BUILD=1 sh model/scripts/deploy.sh devnet                                     # build, then deploy or upgrade, checked
+SO=&lt;file&gt; YES=1 RPC_URL=&lt;rpc&gt; sh model/scripts/deploy.sh mainnet-beta         # a given file, on mainnet
+node model/scripts/run-chain.cjs --cluster mainnet-beta --url &lt;rpc&gt; --greedy --priority 20000   # lock the model, then a verified story</code></pre>
 
       <h2 id="devnet">On Solana devnet</h2>
       <p>The plain-bytecode build is deployed on devnet at <code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code>. The model is locked in <a href="https://explorer.solana.com/address/CutfHeMxCDB9ytiA9XrVRBepzjTmH42HPXtrpWrQJs7S?cluster=devnet"><code>CutfHeMx…Js7S</code></a> (SHA-256 <code>9a1efbc0…e439c</code>), and session <a href="https://explorer.solana.com/address/4pRrT19FnT8yGGDVRpTkXcGfkfT37HYLuWFYAgEjUSK1?cluster=devnet"><code>4pRrT19F…SUK1</code></a> wrote 123 tokens, identical to the host's integer reference. That run was throttled for the public devnet RPC (about one request a second); with a private endpoint a story runs at the account limit, about 4 tokens per block.</p>
 
       <h2 id="real-validator">On a real Solana validator</h2>
       <p>The plain-bytecode build deployed to <code>solana-test-validator</code> (Solana's Agave 3.0.13 validator: plain Solana, no custom syscalls) at <code>BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</code>, the same address it has on devnet and mainnet. The model uploaded and locked in 329 transactions (6 s), and a greedy session wrote 123 tokens in 14 s, about 4 tokens per block, identical to the host's integer reference. Four tokens per block is the limit Agave sets for one writable account (12M compute units per block).</p>
-<pre><code>BUILD=1 sh llm/scripts/deploy.sh devnet                          # keys in ~/.config/neuron
-node llm/scripts/run-chain.cjs --cluster devnet --greedy        # upload once, then a verified story</code></pre>
+<pre><code>BUILD=1 sh model/scripts/deploy.sh devnet                          # keys in ~/.config/neuron
+node model/scripts/run-chain.cjs --cluster devnet --greedy        # upload once, then a verified story</code></pre>
 
       <h2 id="terminal">The live story</h2>
       <p><a href="../story/">The live story</a> runs a cast of characters on the model. The whole story is one session account. It starts with a setup that says who is in the story, then each turn adds a question (<code>What does Ben say to Lily?</code>) and the model writes the answer. Only the new words are computed: the session keeps the model's memory of everything before (its key/value cache, 2,048 positions in eight parts). The line is the answer's first quoted speech, or for the narrator its first sentences. Whatever the line doesn't use is taken back off the session (Rewind), so the story the model reads holds only what viewers saw. Every third turn the narrator says what happens next. Every six turns, topics a character keeps bringing up become their likes, and each new chapter mentions them. The topics come from a list in <code>apps/terminal/story/cast.json</code>, no two characters share a like, and a like fades when they stop mentioning it. On this website it runs around the clock. The same driver runs on our server beside its own copy of Neuron Network, and the page streams its feed. It keeps one chain going for good: the server saves a snapshot of it every few minutes and archives old blocks, so it stays small, and the chain and the story carry on through restarts and updates. <code>npm run terminal</code> runs your own copy on your computer. If the live feed is ever down, the page replays a recorded session instead.</p>
@@ -98,7 +98,7 @@ node llm/scripts/run-chain.cjs --cluster devnet --greedy        # upload once, t
           <tr><td>On chain</td><td>313,751 bytes: int8 weights plus scales, RoPE tables and the vocabulary (the feed-forward is padded from 172 to 176 with zero weights, which computes the same function and keeps every matmul in 8-column blocks)</td></tr>
         </tbody>
       </table>
-      <p><code>llm/scripts/fetch.sh</code> downloads the checkpoint and checks its SHA-256. The host tools reproduce llama2.c's reference output word for word in float, then convert it to the on-chain format.</p>
+      <p><code>model/scripts/fetch.sh</code> downloads the checkpoint and checks its SHA-256. The host tools reproduce llama2.c's reference output word for word in float, then convert it to the on-chain format.</p>
       <h3 id="stories15m">v1: stories15M, on Neuron Network</h3>
       <p><a href="https://huggingface.co/karpathy/tinyllamas">stories15M</a>, from the same family and license, is 58 times bigger and writes much better stories. The live characters ran on it before v2.</p>
       <table>
@@ -128,7 +128,7 @@ node llm/scripts/run-chain.cjs --cluster devnet --greedy        # upload once, t
       <p>Every token it writes on chain matches the host's integer run. The tests check a 2,048-position session with three turns, about 1,000 positions, token for token.</p>
 
       <h2 id="scorecard">Scorecard</h2>
-      <p><code>npm run llm:eval</code> measures every model the same way, on the whole-number path the program runs (the same <code>logits</code> code), with llama2.c's float32 reference beside it.</p>
+      <p><code>npm run model:eval</code> measures every model the same way, on the whole-number path the program runs (the same <code>logits</code> code), with llama2.c's float32 reference beside it.</p>
       <table>
         <thead><tr><th>Model</th><th>Kids' stories: bits per byte, on chain (float)</th><th>General English: bits per byte, on chain (float)</th><th>Stories that end on their own</th><th>Repeated 4-word runs</th></tr></thead>
         <tbody>
@@ -137,17 +137,17 @@ node llm/scripts/run-chain.cjs --cluster devnet --greedy        # upload once, t
           <tr><td>SmolLM2-360M-Instruct</td><td>0.621 (0.617)</td><td><strong>1.092</strong> (1.077)</td><td>54%</td><td>16.6%</td></tr>
         </tbody>
       </table>
-      <p><strong>Bits per byte</strong> is how much information the model needs, on average, to predict each byte of text it never saw in training. Lower is better, and it's per byte rather than per token, so models with different vocabularies compare fairly. Kids' stories are 300 stories from TinyStories' official validation split, the story models' own domain. General English is 200 paragraphs of Wikipedia articles (WikiText-2's test split), which shows what a model knows beyond children's stories. The number in brackets is the float reference; the gap is what the on-chain whole-number math costs. Full table: <code>llm/scorecard</code>. <strong>Stories that end on their own</strong> counts how many of 24 stories, from 8 fixed prompts and 3 seeds at the terminal's settings, finished before running out of room.</p>
+      <p><strong>Bits per byte</strong> is how much information the model needs, on average, to predict each byte of text it never saw in training. Lower is better, and it's per byte rather than per token, so models with different vocabularies compare fairly. Kids' stories are 300 stories from TinyStories' official validation split, the story models' own domain. General English is 200 paragraphs of Wikipedia articles (WikiText-2's test split), which shows what a model knows beyond children's stories. The number in brackets is the float reference; the gap is what the on-chain whole-number math costs. Full table: <code>model/scorecard</code>. <strong>Stories that end on their own</strong> counts how many of 24 stories, from 8 fixed prompts and 3 seeds at the terminal's settings, finished before running out of room.</p>
 
       <h2 id="integer-math">Integer-only inference</h2>
-      <p>Solana has no floating point, and two validators must never disagree. Every step uses whole numbers, in <code>llm/core</code>, a <code>no_std</code> crate compiled into both the program and the host tools:</p>
+      <p>Solana has no floating point, and two validators must never disagree. Every step uses whole numbers, in <code>model/core</code>, a <code>no_std</code> crate compiled into both the program and the host tools:</p>
       <ul>
         <li><strong>Weights</strong> are int8, with one scale per output column. <strong>Activations</strong> are 16.16 fixed point and are quantized to int8 before each matrix multiply.</li>
         <li><strong>RMSNorm</strong> uses an integer square root. <strong>Softmax and SiLU</strong> use a fixed-point <code>2<sup>x</sup></code> lookup table. <strong>RoPE</strong> reads precomputed tables stored in the model account.</li>
         <li><strong>The key/value cache</strong> is int8 with one scale per head vector, stored layer by layer in the session account, or for a long session in parts of a few layers each.</li>
         <li><strong>Sampling</strong> is greedy, or seeded: softmax at a temperature with a min-p cutoff, drawn by a xorshift generator whose seed is stored in the session, so anyone can replay a story. A session can also set a repetition penalty: a word used in its last few dozen positions scores lower (positive scores divided by the penalty, negative ones multiplied, as llama.cpp does), with punctuation left alone. The terminal uses 1.25 over 64 positions, which keeps SmolLM2 out of loops.</li>
       </ul>
-      <p>The integer path starts out word for word like the float model: the first 114 of the reference story's 255 tokens are identical. Then a small rounding difference changes a word, and from there the story goes its own way and stays coherent. <code>npm run llm -- compare</code> shows where the two part.</p>
+      <p>The integer path starts out word for word like the float model: the first 114 of the reference story's 255 tokens are identical. Then a small rounding difference changes a word, and from there the story goes its own way and stays coherent. <code>npm run model -- compare</code> shows where the two part.</p>
 
       <h2 id="builds">Two builds</h2>
       <ul>
@@ -185,14 +185,14 @@ node llm/scripts/run-chain.cjs --cluster devnet --greedy        # upload once, t
       <p>A new account becomes a model, a part or a session only in an instruction it signs itself, so nobody else can claim an account between the transaction that makes it and the one that first uses it. A cache part has no key to sign with, and only its session's start takes it. The copy of the program on Solana's main network and on devnet is from before this rule and takes an empty account from whoever names it first, so there an account is made and claimed in one transaction.</p>
 
       <h2 id="run">Run it</h2>
-<pre><code>npm run llm:fetch               # weights (sha256-checked)
-npm run llm -- float            # float reference: llama2.c's output, word for word
-npm run llm -- int --kernel packed --temp 0.8 --min-p 0.1 --seed 7
-npm run llm:build-programs      # neuron_llm.so and neuron_llm_rollup.so
-npm run llm:test                # host tests, then the model on the real SVM
-npm run llm:eval                # the scorecard: every model, measured the same way
-npm run llm:live -- --model stories15M   # stories15M (v1) on a throwaway node
-node llm/scripts/story-check.cjs        # SmolLM2 at genesis, a scripted story checked against the host</code></pre>
+<pre><code>npm run model:fetch             # weights (sha256-checked)
+npm run model -- float          # float reference: llama2.c's output, word for word
+npm run model -- int --kernel packed --temp 0.8 --min-p 0.1 --seed 7
+npm run model:build-programs    # neuron_llm.so and neuron_llm_rollup.so
+npm run model:test              # host tests, then the model on the real SVM
+npm run model:eval              # the scorecard: every model, measured the same way
+npm run model:live -- --model stories15M  # stories15M (v1) on a throwaway node
+node model/scripts/story-check.cjs        # SmolLM2 at genesis, a scripted story checked against the host</code></pre>
 
       <h2 id="mainnet-cost">Mainnet costs</h2>
       <p>Measured on 2026-12-15, when the program and the model went to Solana's main network. Rent that day was about 2,577 lamports a byte, much lower than the 6,960 our earlier estimate assumed.</p>

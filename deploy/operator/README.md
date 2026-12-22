@@ -1,6 +1,6 @@
 # deploy/operator
 
-The package an operator runs so their graphics card writes the model's answers for the chain. It runs `neuron-node write` ([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines), [docs/outside-cards.md](../../docs/outside-cards.md)), built with the engine on the card. The Operators page tells operators how to use it.
+The package an operator runs so their graphics card writes the model's answers for the chain. It runs `neuron-node write` ([chain/README.md](../../chain/README.md#answers-written-on-other-machines), [docs/outside-cards.md](../../docs/outside-cards.md)), built with the engine on the card. The Operators page tells operators how to use it.
 
 ## Download
 
@@ -33,7 +33,7 @@ docker logs neuron-operator
 On an AMD card, `--device /dev/dri` replaces `--gpus all`.
 
 - The first start makes the machine's key in the `neuron-operator` volume and prints its address. That address goes on the node's list before the machine gets work (`neuron-node invite`, [terminal/README.md](../terminal/README.md#answers-written-on-other-machines)). It asks every 30 seconds until then.
-- Every start checks each card before it asks for work ([how](../../rollup/README.md#answers-written-on-other-machines)). The log names a card that fails and what it got wrong, and the other cards still work. If none passes, the program stops, and Docker's `--restart unless-stopped` starts it and the check again: look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
+- Every start checks each card before it asks for work ([how](../../chain/README.md#answers-written-on-other-machines)). The log names a card that fails and what it got wrong, and the other cards still work. If none passes, the program stops, and Docker's `--restart unless-stopped` starts it and the check again: look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
 - The machine calls the node and needs no open port.
 - Choosing models: `docker run --rm -v neuron-operator:/data neuron-operator --list-models` prints the chain's models with the size of each download. To host only some, start the container with `--models <address>,<address>`. Without it the machine hosts every model the chain has when it starts. A model the chain adds later waits until you add it to the list: stop the container, start it again with the new list on the same volume, and nothing already downloaded is fetched again. A model on the list that the chain doesn't have, or that your card can't run, stops the machine and is named in the log.
 - Another chain's node: `docker run ... neuron-operator --for <its address>`.

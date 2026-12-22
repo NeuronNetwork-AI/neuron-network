@@ -17,8 +17,8 @@ Tests for the Solana programs and the agent plugin. `anchor test` builds the pro
 | `fails-until-fixed.cjs` | Marks a test for a bug that isn't fixed yet, for every suite here and beside the code ([how](../docs/testing.md#a-test-for-a-bug-that-isnt-fixed-yet)). No tests of its own |
 | `helpers.ts` | Shared setup. No tests of its own |
 
-`neuron_guard.ts` needs the model program and the model's tools built first (`npm run llm:build-programs` and `cargo build --release --manifest-path llm/Cargo.toml`): the validator loads `rollup/target/deploy/neuron_llm.so` when it starts, so without it no test here runs.
+`neuron_guard.ts` needs the model program and the model's tools built first (`npm run model:build-programs` and `cargo build --release --manifest-path model/Cargo.toml`): the validator loads `chain/target/deploy/neuron_llm.so` when it starts, so without it no test here runs.
 
 The last group in `agent_plugin.ts` runs the plugin through Neuron Agent's real plugin loader. It looks for Neuron Agent in `~/neuron-agent` (or `NEURON_AGENT_DIR`) and is skipped when it isn't there.
 
-The rollup's tests are in [`rollup/sequencer/tests`](../rollup/sequencer/tests) and [`rollup/node/tests`](../rollup/node/tests). The model's are in [`llm/`](../llm), and the terminal's in [`apps/terminal/`](../apps/terminal) and [`packages/`](../packages). The [root README](../README.md#tests) lists every suite and how to run it.
+The rollup's tests are in [`chain/sequencer/tests`](../chain/sequencer/tests) and [`chain/node/tests`](../chain/node/tests). The model's are in [`model/`](../model), and the terminal's in [`apps/terminal/`](../apps/terminal) and [`packages/`](../packages). The [root README](../README.md#tests) lists every suite and how to run it.

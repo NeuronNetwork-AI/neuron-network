@@ -15,16 +15,16 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("../../../packages/model-client/index.cjs");
+const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../packages/model-client/index.cjs");
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { explorerRoutes } = require("../explorer/index.cjs");
 const { modelsRoutes, NOTICE_METHODS } = require("./index.cjs");
 const { readRules, isNotice, sendNotice, fundAuthority, UPLOAD, RULES } = require("./models.cjs");
 
-const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
-const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
-const BLOB = path.join(REPO, "llm/weights/stories260K.nllm");
-const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "llm/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
+const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
+const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
+const BLOB = path.join(REPO, "model/weights/stories260K.nllm");
+const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
 
 const BLOCKHASH = Keypair.generate().publicKey.toBase58();
 const meta = (pubkey, isSigner, isWritable) => ({ pubkey, isSigner, isWritable });

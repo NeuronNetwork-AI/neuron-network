@@ -111,6 +111,6 @@ anchor test       # local validator + tests/neuron_allowance.ts and tests/neuron
 cargo test -p neuron_allowance --lib   # unit tests: period math, lookalike addresses, the judge link
 ```
 
-`tests/neuron_guard.ts` runs the real judge. The local validator loads the model program from `rollup/target/deploy/neuron_llm.so`, and the test uploads the judge with the model's tools, so build both first: `npm run llm:build-programs` and `cargo build --release --manifest-path llm/Cargo.toml`.
+`tests/neuron_guard.ts` runs the real judge. The local validator loads the model program from `chain/target/deploy/neuron_llm.so`, and the test uploads the judge with the model's tools, so build both first: `npm run model:build-programs` and `cargo build --release --manifest-path model/Cargo.toml`.
 
 The program crate sets `rust-version = "1.84"` because Solana platform-tools v1.51 ships Cargo 1.84, which can't build edition-2024 crates. If you refresh the lockfile, run `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update` and then `cargo update -p blake3 --precise 1.8.2` (blake3 ≥ 1.8.3 pulls in an edition-2024 `digest`).

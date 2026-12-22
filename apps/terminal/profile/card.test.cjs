@@ -8,7 +8,7 @@ const { Profiles } = require("./profiles.cjs");
 const { Cards, momentOf, wordsFor, sharePage, wrap, balanced, W, H } = require("./card.cjs");
 const { topics } = require("../story/index.cjs").loadCast();
 
-const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../llm/weights/fonts");
+const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../model/weights/fonts");
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const MIA = { n: 40, name: "Mia", about: "a shy cat who loves the moon", lines: [{ n: 40, who: null, line: "Mia came to play." }, { n: 41, who: "Mia", line: "I love the moon!" }, { n: 42, who: "Lily", line: "Welcome, Mia!" }] };
 

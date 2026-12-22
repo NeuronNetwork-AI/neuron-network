@@ -46,7 +46,7 @@ jobs:
         run: npm run site:test
       # Nothing is built here, so the tests that run a real story are skipped.
       - name: The story replay's tests
-        run: npm run llm:replay:test
+        run: npm run model:replay:test
       # The check-up's tests read real (made-up-address) fixtures; the one that needs a local
       # validator is skipped.
       - name: The wallet check-up's tests

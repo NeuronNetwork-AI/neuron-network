@@ -11,16 +11,16 @@ runs:
       with:
         path: |
           target/deploy/*.so
-          rollup/target/deploy
-        key: programs-${{ runner.os }}-${{ hashFiles('programs/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'llm/Cargo.toml', 'llm/core/**', 'rollup/programs/**', 'scripts/install-solana.sh', 'package.json', '.github/actions/test-files/action.yml') }}
+          chain/target/deploy
+        key: programs-${{ runner.os }}-${{ hashFiles('programs/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'model/Cargo.toml', 'model/core/**', 'chain/programs/**', 'scripts/install-solana.sh', 'package.json', '.github/actions/test-files/action.yml') }}
     - name: Small models
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        path: llm/weights
-        key: models-${{ hashFiles('llm/scripts/fetch.sh') }}
+        path: model/weights
+        key: models-${{ hashFiles('model/scripts/fetch.sh') }}
     - name: Fetch the models that are missing, and check them all
       shell: bash
-      run: npm run llm:fetch
+      run: npm run model:fetch
     - name: Build the programs
       if: steps.programs.outputs.cache-hit != 'true'
       shell: bash
@@ -29,5 +29,5 @@ runs:
         scripts/install-solana.sh "$RUNNER_TEMP/solana"
         export PATH="$RUNNER_TEMP/solana/bin:$PATH"
         npm run programs:build
-        npm run rollup:build-programs
-        npm run llm:build-programs
+        npm run chain:build-programs
+        npm run model:build-programs

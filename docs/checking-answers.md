@@ -1,6 +1,6 @@
 # Checking answers without a rig (design draft)
 
-Status: draft, written 2026-12-17. Steps 1 and 2 are built: the one-pass check in the engine ([llm/engine](../llm/engine/README.md#checking-an-answer-in-one-pass)) and the `check-answer` command ([rollup](../rollup/README.md#checking-one-answer)). They have run on local chains only. The rest is a plan. The timings marked "measured" are from one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
+Status: draft, written 2026-12-17. Steps 1 and 2 are built: the one-pass check in the engine ([model/engine](../model/engine/README.md#checking-an-answer-in-one-pass)) and the `check-answer` command ([rollup](../chain/README.md#checking-one-answer)). They have run on local chains only. The rest is a plan. The timings marked "measured" are from one laptop. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded.
 
 ## In plain words
 
@@ -137,7 +137,7 @@ An answer in a block can't be taken back, and a consumer graphics card can make 
 - **When every card is busy,** one in ten. Checking all of them would cut what the rig can write to a little over half.
 - **If one is wrong,** it isn't recorded. The request runs again, the card that wrote it is taken out, and its other finished answers are checked before they are used.
 
-This needs a node that runs several cards, which it can ("Several cards" in [rollup/README.md](../rollup/README.md#the-model-lane)).
+This needs a node that runs several cards, which it can ("Several cards" in [chain/README.md](../chain/README.md#the-model-lane)).
 
 ## 4. Levels: the app chooses
 
@@ -147,7 +147,7 @@ Built on 2026-12-21, for the test network only. An app's builder picks a level o
 - **Level 1:** a card other than the writer reads it again, every time, before a block holds it: another operator's machine when there is one, and this node's own card when there isn't. The writer is never given its own answer to read. Only when no card but the writer works, as on a node with one card, does the answer wait a bounded time for a machine and then get read again on the card that wrote it, as a last resort. That isn't a second check, and the log and `getLaneQueue` mark it so.
 - **No level:** level 1 from the levels slot on. Before it, and on a chain without levels, a lending machine's answers got that anyway and the node's own cards' answers keep the second look's shares.
 
-A wrong answer found at either level isn't recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([rollup/README.md](../rollup/README.md#levels-how-many-times-an-apps-answers-are-checked)).
+A wrong answer found at either level isn't recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([chain/README.md](../chain/README.md#levels-how-many-times-an-apps-answers-are-checked)).
 
 ## Later: checking one layer
 
@@ -179,7 +179,7 @@ Each needs its own go.
 1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught. Built on 2026-12-17.
 2. **`check-answer`**, with `getAnswerProof` and `getBlockHeaders`. Built on 2026-12-17.
 3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page. Built on 2026-12-21.
-4. **The second look,** on a node with several cards. Built on 2026-12-21 (`second_look_idle`, `second_look_busy` under `[lane]`; see [rollup/README.md](../rollup/README.md#the-model-lane)).
+4. **The second look,** on a node with several cards. Built on 2026-12-21 (`second_look_idle`, `second_look_busy` under `[lane]`; see [chain/README.md](../chain/README.md#the-model-lane)).
 
 Step 3 doesn't need a graphics card, and can be tested on a local chain with the models already converted.
 

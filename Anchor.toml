@@ -29,7 +29,7 @@ test = "npm run -s sync-idl && npm run -s build:plugin && npx ts-mocha -p ./tsco
 upgradeable = true
 
 # The model program, for the allowance's judge (tests/neuron_guard.ts). Build it first:
-# npm run llm:build-programs
+# npm run model:build-programs
 [[test.genesis]]
 address = "BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt"
-program = "rollup/target/deploy/neuron_llm.so"
+program = "chain/target/deploy/neuron_llm.so"

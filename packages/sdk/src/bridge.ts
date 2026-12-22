@@ -12,7 +12,7 @@
  * pays it out. Anyone can finalize; the tokens always go to the recipient.
  *
  * All hashing here must match programs/neuron_bridge/src/state/mod.rs (and the
- * rollup's state root, rollup/sequencer/src/state_root.rs).
+ * rollup's state root, chain/sequencer/src/state_root.rs).
  */
 import { BN, Program } from "@coral-xyz/anchor";
 import {
@@ -29,7 +29,7 @@ import { verifyMerkleProof } from "./receipts";
 
 export const DEPOSIT_DOMAIN = Buffer.from("neuron-bridge-deposit-v1");
 export const WITHDRAWAL_DOMAIN = Buffer.from("neuron-bridge-withdrawal-v1");
-/** The rollup state root's leaf domain (rollup/sequencer/src/state_root.rs). */
+/** The rollup state root's leaf domain (chain/sequencer/src/state_root.rs). */
 export const ACCOUNT_DOMAIN = Buffer.from("neuron-account-v1");
 
 type Int = number | bigint | BN;

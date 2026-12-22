@@ -171,7 +171,7 @@ class ChatModel {
   }
   /** What the chain charges for layer `layer` at position `pos`, or past the last layer for
    *  the classifier (`layer_cost`, `classify_cost` and `repeat_cost` in
-   *  rollup/sequencer/src/infer.rs; the repetition penalty is counted over its longest window,
+   *  chain/sequencer/src/infer.rs; the repetition penalty is counted over its longest window,
    *  256 tokens). */
   unitCu(pos, layer, generating) {
     const { dim, hidden, n_heads: heads, n_kv_heads: kvHeads, n_layers: nLayers } = this.info;

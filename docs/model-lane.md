@@ -25,7 +25,7 @@ What it should give us: faster words for each reader, much faster reading of lon
 
 ## Why today's path is slow
 
-Measured with Qwen3-4B-Instruct-2507 on a local chain, on an M4 Pro laptop ([rollup/README.md](../rollup/README.md), "Wide models"):
+Measured with Qwen3-4B-Instruct-2507 on a local chain, on an M4 Pro laptop ([chain/README.md](../chain/README.md), "Wide models"):
 
 | | Today |
 |---|---|
@@ -142,7 +142,7 @@ Not part of this: new model types, which need a new neuron-node before the slot 
 
 ## Starting the lane on a running chain
 
-Built on 2026-12-17 too. The lane's rules and the prices used to be genesis accounts, which is why only a new chain could have it. Now they can appear in a later block instead, set in the node's config and recorded in its genesis file, the way post-quantum keys start at a slot. Blocks before it keep their hashes. A following node takes the change on with `--accept-upgrades`, and one that hasn't stops before that block and says why. How to do both is in [rollup/README.md](../rollup/README.md#starting-the-lane-on-a-running-chain).
+Built on 2026-12-17 too. The lane's rules and the prices used to be genesis accounts, which is why only a new chain could have it. Now they can appear in a later block instead, set in the node's config and recorded in its genesis file, the way post-quantum keys start at a slot. Blocks before it keep their hashes. A following node takes the change on with `--accept-upgrades`, and one that hasn't stops before that block and says why. How to do both is in [chain/README.md](../chain/README.md#starting-the-lane-on-a-running-chain).
 
 ## Answers in blocks
 
@@ -173,7 +173,7 @@ For each pick of the classifier, `h = sha256(h ‖ position ‖ token ‖ the fi
 
 ## The engine
 
-Built in [`llm/engine`](../llm/engine/README.md), milestones 1 and 2:
+Built in [`model/engine`](../model/engine/README.md), milestones 1 and 2:
 
 - **The question in one pass.** Every word of the question goes through a layer at once, as a matrix × matrix product. Rounding stays per word, and attention stays causal, exactly as today.
 - **Batches.** The next words of different conversations go through a layer together.
@@ -182,8 +182,8 @@ Built in [`llm/engine`](../llm/engine/README.md), milestones 1 and 2:
 
 **Why replies stay bit for bit the same:**
 
-- Each product adds int8 × int8 terms into an int32 that can't overflow (the bound is in `llm/engine/README.md`). So the order of adding doesn't change the total, whether it's one word or a batch, one core or many, the processor or a GPU.
-- Everything between the products (norms, rounding to 8 bits, the attention softmax, SiLU, sampling) stays per word and runs the same `llm/core` code as today.
+- Each product adds int8 × int8 terms into an int32 that can't overflow (the bound is in `model/engine/README.md`). So the order of adding doesn't change the total, whether it's one word or a batch, one core or many, the processor or a GPU.
+- Everything between the products (norms, rounding to 8 bits, the attention softmax, SiLU, sampling) stays per word and runs the same `model/core` code as today.
 - The tests: for every scored model, a reply through the lane must match the reply through today's Step path token for token. That holds alone and batched with others, on the processor and on a GPU.
 
 **The memory store.** This belongs to the node and isn't part of the chain's state:
@@ -222,7 +222,7 @@ The rest of the RPC stays as it is. These are new:
 - `getLaneQueue`: the waiting requests, and each one's place in the queue.
 - `getLaneModels`: the live models and the announced ones.
 - `getAnswerTrace(conversation, request_slot)`: each position's fingerprint, for recent answers.
-- The words as text, next to the tokens, in `getConversation` and `getBlock` (`laneSubscribe` sends tokens). Turning a question into tokens stays with the client ([rollup/node/examples/lane_ask.rs](../rollup/node/examples/lane_ask.rs) does it). The text is only a convenience and isn't part of the chain.
+- The words as text, next to the tokens, in `getConversation` and `getBlock` (`laneSubscribe` sends tokens). Turning a question into tokens stays with the client ([chain/node/examples/lane_ask.rs](../chain/node/examples/lane_ask.rs) does it). The text is only a convenience and isn't part of the chain.
 
 ## Checking
 
@@ -251,19 +251,19 @@ Each needs its own go.
 
 1. **Engine, on the processor:** reading in one pass, batches, a whole reply in one call, every core. Proven identical to the Step path for all seven scored models, with words a second measured on the laptop. No chain change.
 
-   Built on 2026-12-15 in [`llm/engine`](../llm/engine/README.md). The engine leaves every session byte for byte where the Step path leaves it, on all seven models. On the laptop, Qwen3-4B reads the long test's question of 1,827 tokens in 18.5–21 seconds (760 on the local chain), writes one reply at 17–20 tokens a second (2.7 on the chain) and 16 replies at once at 88–96 tokens a second in all.
+   Built on 2026-12-15 in [`model/engine`](../model/engine/README.md). The engine leaves every session byte for byte where the Step path leaves it, on all seven models. On the laptop, Qwen3-4B reads the long test's question of 1,827 tokens in 18.5–21 seconds (760 on the local chain), writes one reply at 17–20 tokens a second (2.7 on the chain) and 16 replies at once at 88–96 tokens a second in all.
 2. **Engine, on a GPU:** a whole layer per trip, with the same proofs. Then the one-day rented-GPU test with Qwen3-4B.
 
    Built on 2026-12-15 in the same crate (`--features gpu`, through wgpu: Metal on a Mac, Vulkan on Linux). Every layer of a round goes to the card in one trip, and the check passes on all seven models on the card, in all four ways. On the laptop's built-in graphics, Qwen3-4B reads the 1,827-token question in 15.6–16.2 seconds and writes one reply at 22.4–22.6 tokens a second. The rented-GPU test is next.
 3. **The lane on a local chain:** the `model_lane` rule, the built-in lane program, answers in blocks, block hash v3, replay that re-runs answers, fees, expiry and the RPC.
 
-   Built on 2026-12-16 ([rollup/README.md](../rollup/README.md#the-model-lane)). On a local chain with Qwen3-4B, on the laptop's processor, a 32-word question was answered in a block 4.6 seconds after its Ask landed, 3 of them spent reading the model the first time. A follow-up took 0.47 seconds, since the engine keeps a conversation's working memory between turns. A long question, 1,664 words read and 200 written, took 21.2 seconds. Three questions asked together ran as one batch and landed in one block. Replaying the chain ran all seven answers again and got the same words and fingerprints. Followers run answers again too, and stop at a changed one; their reports don't say so yet (milestone 4).
+   Built on 2026-12-16 ([chain/README.md](../chain/README.md#the-model-lane)). On a local chain with Qwen3-4B, on the laptop's processor, a 32-word question was answered in a block 4.6 seconds after its Ask landed, 3 of them spent reading the model the first time. A follow-up took 0.47 seconds, since the engine keeps a conversation's working memory between turns. A long question, 1,664 words read and 200 written, took 21.2 seconds. Three questions asked together ran as one batch and landed in one block. Replaying the chain ran all seven answers again and got the same words and fingerprints. Followers run answers again too, and stop at a changed one; their reports don't say so yet (milestone 4).
 4. **Followers check answers,** and their reports say whether they did.
 
    Built on 2026-12-16. A report on a chain with the lane is version 2 and says either from which block the node has run every answer again or that it took them as recorded. The data dir keeps that between starts, so a node that trusted answers and then runs them only speaks for the answers after that. The story's driver, which collects reports, takes version 2 and lists what it said, and turns down a version 2 report that leaves it out. A report that disagrees names the answer and the first different word, or says the words were the same and the fingerprint wasn't. Followers already ran each answer again from milestone 3. The node's health check stays as Solana's, about making blocks.
 5. **Clients:** /cli/ and the story's driver move to the lane on a local chain. Then a test network on GPU hosting.
 
-   The first half was built on 2026-12-16: `packages/lane-client/lane.cjs` has the calls the story and readers' terminals already made of a session, on a lane conversation, and `npm run terminal -- --lane` runs both on a local chain with the lane ([llm/README.md](../llm/README.md#agent-terminal)). With SmolLM2-360M on the laptop, a story line takes 0.1 to 0.4 seconds and one transaction, against 0.9 to 5.8 seconds and 283 to 966 transactions on the Step path. A reader's question was answered in 78 milliseconds and a follow-up in 126. A kept chain carries the story on across a restart, and replaying it ran all 22 answers again and matched. Both pages say which block a lane answer is in. Their opening words still say every word is chosen on chain, true of the live story; they change with decision 3. The test network waits on decision 4.
+   The first half was built on 2026-12-16: `packages/lane-client/lane.cjs` has the calls the story and readers' terminals already made of a session, on a lane conversation, and `npm run terminal -- --lane` runs both on a local chain with the lane ([model/README.md](../model/README.md#agent-terminal)). With SmolLM2-360M on the laptop, a story line takes 0.1 to 0.4 seconds and one transaction, against 0.9 to 5.8 seconds and 283 to 966 transactions on the Step path. A reader's question was answered in 78 milliseconds and a follow-up in 126. A kept chain carries the story on across a restart, and replaying it ran all 22 answers again and matched. Both pages say which block a lane answer is in. Their opening words still say every word is chosen on chain, true of the live story; they change with decision 3. The test network waits on decision 4.
 6. **An agent-ready model:** the mixture-of-experts layer type (models like Qwen3-30B-A3B, which has 30 billion parameters and uses 3 billion of them for each word) and longer contexts. This needs a design of its own.
 
 ## Decisions for you

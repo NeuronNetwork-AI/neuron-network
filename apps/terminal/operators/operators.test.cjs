@@ -52,7 +52,7 @@ async function listed(operators, clock, kp, client = "1.1.1.1") {
 }
 
 test("a report signed by neuron-node reads here as the same report", () => {
-  // The pair rollup/node/src/follow.rs checks in its own test.
+  // The pair chain/node/src/follow.rs checks in its own test.
   const message = 'Neuron Network: an operator\'s report\n{"v":1,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"solana":1050,"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
   const signature = "3vC4pHkNnjjdbZe3qMpxeoarG24kkTOwD+XSl8asdLAc40MBoyjEpEECHPBETLlrVmvCWdi72Cf7I/ilPqa9DA==";
   const r = parseReport(message);
@@ -63,7 +63,7 @@ test("a report signed by neuron-node reads here as the same report", () => {
 });
 
 test("a report from a chain with the model lane says what was done with the answers", async () => {
-  // The pair rollup/node/src/follow.rs signs in its own test: version 2, answers run again
+  // The pair chain/node/src/follow.rs signs in its own test: version 2, answers run again
   // from slot 1,100.
   const message = 'Neuron Network: an operator\'s report\n{"v":2,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"answers":{"checked":true,"from":1100},"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
   const signature = "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==";
@@ -106,7 +106,7 @@ test("a report from a chain with the model lane says what was done with the answ
 });
 
 test("a version 3 report says how many answers were seen and how many were run again", async () => {
-  // The pair rollup/node/src/follow.rs signs in its own test: 4,060 of 81,200 answers run again.
+  // The pair chain/node/src/follow.rs signs in its own test: 4,060 of 81,200 answers run again.
   const message = 'Neuron Network: an operator\'s report\n{"v":3,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"answers":{"mode":"picked","from":1100,"seen":81200,"run":4060},"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
   const signature = "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==";
   const r = parseReport(message);

@@ -16,7 +16,7 @@ body:
         - The explorer
         - A Solana program
         - Neuron Network (sequencer or node)
-        - The model (llm/)
+        - The model (model/)
         - The SDK
         - Building or testing the code
         - Something else

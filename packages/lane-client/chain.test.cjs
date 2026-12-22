@@ -6,13 +6,13 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { startLocalNode, ROLLUP, REPO } = require("../model-client/index.cjs");
+const { startLocalNode, CHAIN, REPO } = require("../model-client/index.cjs");
 const { NeuronLane, Tokenizer } = require("./index.cjs");
 
-const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
-const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
-const BLOB = path.join(REPO, "llm/weights/stories260K.nllm");
-const TOKENIZER = path.join(REPO, "llm/weights/tok512.bin");
+const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
+const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
+const BLOB = path.join(REPO, "model/weights/stories260K.nllm");
+const TOKENIZER = path.join(REPO, "model/weights/tok512.bin");
 const missing = [NODE_BIN, PROGRAM, BLOB, TOKENIZER].filter((f) => !fs.existsSync(f));
 
 test("an app lists the models, asks one a question and ends the conversation", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {

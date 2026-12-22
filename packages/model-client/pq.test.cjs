@@ -1,5 +1,5 @@
 // node packages/model-client/pq.test.cjs: the client side of post-quantum keys, checked without a chain.
-// (rollup/sequencer checks the same formats from the other side; story-check --pq checks
+// (chain/sequencer checks the same formats from the other side; story-check --pq checks
 // both ends together on a local node.)
 
 const assert = require("assert");
@@ -267,7 +267,7 @@ function crossCheck(lib) {
   // The two implementations agree. The chain verifies with Rust's `ml-dsa`; this side signs
   // with @noble/post-quantum. Both derive the same keys from the same seeds, sign the same
   // messages deterministically, and try the same broken variants; everything they produce
-  // goes into one hash, which rollup/sequencer/tests/post_quantum.rs computes too
+  // goes into one hash, which chain/sequencer/tests/post_quantum.rs computes too
   // (`ml_dsa_44_agrees_with_the_javascript_implementation`). The same hash on both sides
   // means the same public keys, the same signature bytes and the same yes or no every time.
   const agreed = crossCheck(lib);

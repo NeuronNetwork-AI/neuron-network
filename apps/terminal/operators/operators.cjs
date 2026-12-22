@@ -1,6 +1,6 @@
 // Operators' reports.
 //
-// An operator runs a copy of the chain on their own computer (`neuron-node follow`, rollup/node/src/follow.rs):
+// An operator runs a copy of the chain on their own computer (`neuron-node follow`, chain/node/src/follow.rs):
 // it gets every block the chain makes, runs it again on its own machine and stops if the result
 // differs. Every so often it signs a short report with its own key: the newest block it reached,
 // that block's blockhash and state root, where it started and how many blocks it has run again.

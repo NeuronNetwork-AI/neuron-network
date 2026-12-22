@@ -63,7 +63,7 @@ Lookalikes use the same marks as the allowance's payee list: the first four and 
 
 A wallet can also keep a record (`init_record`). Then the check asks one more question about each transaction: does it send half or more of the wallet's SOL, or of one of its tokens, to an address the wallet hasn't dealt with before? If it does, the transaction is refused (`JudgeAsks`) until the owner confirms it. A wallet app tries the transaction out first, reads the judge's answer in the logs, and asks the owner before anything is sent.
 
-This is for the drain the limits let through: a wallet whose limits are generous, or a token whose limit is high. It reads only facts a drainer can't change. The evidence is in [the transfer judge's README](../../llm/judge/transfers/README.md), from real drains and ordinary transactions on Solana mainnet.
+This is for the drain the limits let through: a wallet whose limits are generous, or a token whose limit is high. It reads only facts a drainer can't change. The evidence is in [the transfer judge's README](../../model/judge/transfers/README.md), from real drains and ordinary transactions on Solana mainnet.
 
 **What the record keeps.** Who gained in each of the wallet's last 50 checked transactions (up to 64 addresses, the least recently seen dropped first), how much each transaction moved as a share of what the wallet held, and what has left in the last ten minutes. Only transactions that passed are recorded.
 
@@ -145,7 +145,7 @@ The newer-format build, the one devnet takes, uses less. Before the judge was ad
 7. **Periods stay aligned.** A weekly limit always resets on the same weekday, even after idle weeks.
 8. **A separate program from the vault.** `neuron_allowance` holds money. This program holds none, so it can change without touching the one that does.
 9. **The judge's answers are a fixed table, and strict is the default.** Anyone can read them on chain, so they have to hold against a drainer who has. The strict answers do; the trained judge's table asks less often and doesn't (see [The judge](#the-judge)).
-10. **The judge reads only what a drainer can't choose.** Which programs a transaction calls, who pays the fee and how many recipients it has are all the drainer's to set, and a judge that read them was fooled by changing one ([the evidence](../../llm/judge/transfers/README.md#the-judge-and-what-the-test-found)).
+10. **The judge reads only what a drainer can't choose.** Which programs a transaction calls, who pays the fee and how many recipients it has are all the drainer's to set, and a judge that read them was fooled by changing one ([the evidence](../../model/judge/transfers/README.md#the-judge-and-what-the-test-found)).
 
 ## On devnet
 

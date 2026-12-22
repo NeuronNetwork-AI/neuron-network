@@ -10,8 +10,8 @@ Tell us what you found, where it is (a file, a program or an address), what some
 
 ## What's in scope
 
-- The Solana programs in [programs/](programs) and [rollup/programs](rollup/programs), including the copies deployed on Solana devnet. Each program's README gives its address.
-- Neuron Network's sequencer and node, in [rollup/](rollup).
+- The Solana programs in [programs/](programs) and [chain/programs](chain/programs), including the copies deployed on Solana devnet. Each program's README gives its address.
+- Neuron Network's sequencer and node, in [chain/](chain).
 - The server behind the live site, in [apps/terminal/](apps/terminal), and the site, in [apps/site/](apps/site).
 
 ## Where things stand

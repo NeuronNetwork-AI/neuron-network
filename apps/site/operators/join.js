@@ -18,7 +18,7 @@
         "Install Rust with the GNU setup: download rustup-init.exe from https://rustup.rs and run `.\\rustup-init.exe -y --default-host x86_64-pc-windows-gnu`. Then open a new PowerShell so `cargo` is found.",
         "Install MinGW-w64 from https://winlibs.com: the UCRT build for 64-bit Windows. Unzip it and put its `mingw64\\bin` folder on PATH. `gcc --version` and `dlltool --version` have to work in a new PowerShell.",
       ],
-      built: "rollup\\target\\release\\neuron-node.exe",
+      built: "chain\\target\\release\\neuron-node.exe",
       background:
         "Keep it running in the background: make a Task Scheduler task for each command above that runs at logon, whether or not a window is open, restarts it if it stops, and starts it in the folder that holds the program. Start each task once now, and show me that it is running.",
     },
@@ -36,7 +36,7 @@
         "Install Apple's command line tools: `xcode-select --install`, if `git --version` doesn't work yet.",
         "Install Rust from https://rustup.rs, then open a new Terminal so `cargo` is found.",
       ],
-      built: "rollup/target/release/neuron-node",
+      built: "chain/target/release/neuron-node",
       background:
         "Keep it running in the background: write a launchd agent in ~/Library/LaunchAgents for each command above, with RunAtLoad and KeepAlive on and the folder that holds the program as its working directory, and load it with `launchctl load`. Show me that each one is running.",
     },
@@ -54,7 +54,7 @@
         "Install Git, a C compiler and clang (`sudo apt install git build-essential clang` on Debian and Ubuntu).",
         "Install Rust from https://rustup.rs, then open a new terminal so `cargo` is found.",
       ],
-      built: "rollup/target/release/neuron-node",
+      built: "chain/target/release/neuron-node",
       background:
         "Keep it running in the background: write a systemd user service for each command above, with Restart=always and the folder that holds the program as its working directory, enable and start it with `systemctl --user enable --now`, and run `loginctl enable-linger` so it runs after I log out and after a restart. Show me that each one is running.",
     },
@@ -73,7 +73,7 @@
     const run = (args) => `${pc.program} ${args}`;
     const getIt = [
       `Get the program. Open ${REPO}/releases/latest and download the file whose name ends in \`${pc.archive}\`, with its \`.sha256\` file beside it. Check it: ${pc.check}. Stop and tell me if they differ. Unpack it with ${pc.unpack}, and work in the folder it makes.`,
-      `If that page has no such download, build the program from the code instead:\n${pc.build.map((b) => `   - ${b}`).join("\n")}\n   - \`git clone ${REPO}.git\`, then in \`neuron-network/rollup\`: \`cargo build --release --locked -p neuron-node --features gpu\`. The first build takes a while. The program is then \`${pc.built}\`; use it wherever the steps below say \`${pc.program}\`.`,
+      `If that page has no such download, build the program from the code instead:\n${pc.build.map((b) => `   - ${b}`).join("\n")}\n   - \`git clone ${REPO}.git\`, then in \`neuron-network/chain\`: \`cargo build --release --locked -p neuron-node --features gpu\`. The first build takes a while. The program is then \`${pc.built}\`; use it wherever the steps below say \`${pc.program}\`.`,
     ];
     const writeSteps = [
       `For writing answers it needs ${pc.card}. Check that the card is there before going on.`,

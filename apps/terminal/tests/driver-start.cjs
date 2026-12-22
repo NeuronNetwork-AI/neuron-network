@@ -5,12 +5,12 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
-const { ROLLUP, REPO } = require("../../../packages/model-client/index.cjs");
+const { CHAIN, REPO } = require("../../../packages/model-client/index.cjs");
 
-const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
-const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
-const CLI = path.join(REPO, "llm/target/release/neuron-llm");
-const weights = (name) => path.join(REPO, "llm/weights", `${name}.nllm`);
+const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
+const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
+const CLI = path.join(REPO, "model/target/release/neuron-llm");
+const weights = (name) => path.join(REPO, "model/weights", `${name}.nllm`);
 const CHAT_MODEL = "smollm2-360m-instruct";
 const CHAT_DRIVER_NEEDS = [NODE_BIN, PROGRAM, CLI, weights(CHAT_MODEL)];
 
@@ -25,7 +25,7 @@ function driverEnv(settings) {
   return env;
 }
 
-const LINKED = ["node_modules", "llm/target", "llm/weights", "rollup/target/release", "rollup/target/deploy"];
+const LINKED = ["node_modules", "model/target", "model/weights", "chain/target/release", "chain/target/deploy"];
 const COPIED = ["packages/lane-client", "packages/model-client"];
 
 function ownCheckout() {
@@ -35,7 +35,7 @@ function ownCheckout() {
     for (const file of fs.readdirSync(path.join(REPO, dir))) if (/\.(cjs|json)$/.test(file)) fs.copyFileSync(path.join(REPO, dir, file), path.join(root, dir, file));
   }
   fs.cpSync(path.join(REPO, "apps/terminal"), path.join(root, "apps/terminal"), { recursive: true });
-  for (const dir of ["llm", "rollup/target"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  for (const dir of ["model", "chain/target"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
   for (const link of LINKED) fs.symlinkSync(path.join(REPO, link), path.join(root, link));
   const remove = () => {
     for (const link of LINKED) fs.unlinkSync(path.join(root, link));

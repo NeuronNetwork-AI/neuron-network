@@ -55,7 +55,7 @@ test("a feature is used only through its door, from anywhere in the repo", () =>
 
 test("reaching past a door is found, from another feature and from outside", () => {
   assert.equal(brokenLoads("apps/terminal/chat/routes.cjs", 'require("../operators/lending.cjs")').length, 1);
-  assert.equal(brokenLoads("llm/scripts/a.cjs", 'require("../../apps/terminal/operators/work.cjs")').length, 1);
+  assert.equal(brokenLoads("model/scripts/a.cjs", 'require("../../apps/terminal/operators/work.cjs")').length, 1);
   assert.equal(brokenLoads("scripts/a.ts", 'import { x } from "../apps/terminal/operators/work.cjs"').length, 1);
   assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../../../packages/model-client/index.cjs")').length, 1);
   assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../../checkup/server.cjs")').length, 1);
@@ -67,8 +67,8 @@ test("reaching past a door is found, from another feature and from outside", () 
   assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../server.cjs")').length, 1);
   assert.equal(brokenLoads("apps/terminal/operators/work.cjs", 'require("../scripts/a.cjs")').length, 1);
   assert.equal(brokenLoads("scripts/a.mjs", 'import "../apps/terminal/operators/work.cjs"').length, 1);
-  assert.equal(brokenLoads("llm/scripts/a.cjs", "require(`../../apps/terminal/operators/work.cjs`)").length, 1);
-  assert.equal(brokenLoads("llm/scripts/a.cjs", 'require.resolve("../../apps/terminal/operators/work.cjs")').length, 1);
+  assert.equal(brokenLoads("model/scripts/a.cjs", "require(`../../apps/terminal/operators/work.cjs`)").length, 1);
+  assert.equal(brokenLoads("model/scripts/a.cjs", 'require.resolve("../../apps/terminal/operators/work.cjs")').length, 1);
 });
 
 test("a load written another way is found too", () => {
@@ -83,7 +83,7 @@ test("a load written another way is found too", () => {
     'createRequire(ROOT)("./apps/terminal/operators/work.cjs")',
     "const load = require;",
   ];
-  for (const way of ways) assert.equal(brokenLoads("llm/scripts/a.cjs", way).length, 1, way);
+  for (const way of ways) assert.equal(brokenLoads("model/scripts/a.cjs", way).length, 1, way);
   assert.equal(brokenLoads("apps/terminal/chat/routes.cjs", "require(name)").length, 1);
   assert.equal(brokenLoads("apps/terminal/server.cjs", 'require(path.join(__dirname, "operators/work.cjs"))').length, 1);
   assert.deepEqual(brokenLoads("apps/checkup/server.cjs", 'require(path.join(__dirname, "detect.js"))'), []);

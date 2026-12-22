@@ -36,18 +36,20 @@ The node's RPC listens only inside the container. Only the story feed and the re
 
 **What it costs.** It's an always-on, CPU-bound Railway service, billed by usage. A line keeps about one vCPU busy for a few seconds (each block's state root briefly uses several), so with the pause between lines it uses most of one vCPU.
 
+**Old paths that still work in the image.** The repo's `llm/` is now `model/`, and its `rollup/` is now `chain/`. A setting on the service can still name an old path, so the image links the old folders to the new ones: `/app/llm`, `/app/rollup` and `/src/llm` (`/src/llm/weights/fonts` in `NEURON_FONTS`, for example). `/app/deploy/terminal/` hasn't moved. Remove the links once no setting on the service names an old path.
+
 ## The program binary
 
 Railway builds the node and the model tool from source. It doesn't have the Solana SBF toolchain, so the LLM program's rollup build is checked in here.
 
 - `neuron_llm_rollup.so` sha256: `28cab0b04e4d871aaab98bf585a9434a673c42cf34cd503843c31fbf9167f59e` (story sessions: Append, Rewind, cache parts, the repetition penalty; `sol_infer_layer_i8`; Steps that bring only the parts they read).
 - This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it hasn't been refreshed.
-- It is also from before layers read in place (room for big models) and wide models, so it is older than the program's source whatever date the file has. It is for this service only: copied into `rollup/target/deploy`, it fails the rollup's and the model's tests of those features (`InvalidInstructionData` on a Step that reads in place). The tests need `npm run llm:build-programs`.
-- To refresh it after changing `rollup/programs/neuron_llm` or `llm/core`:
+- It is also from before layers read in place (room for big models) and wide models, so it is older than the program's source whatever date the file has. It is for this service only: copied into `chain/target/deploy`, it fails the rollup's and the model's tests of those features (`InvalidInstructionData` on a Step that reads in place). The tests need `npm run model:build-programs`.
+- To refresh it after changing `chain/programs/neuron_llm` or `model/core`:
 
 ```bash
-npm run llm:build-programs
-cp rollup/target/deploy/neuron_llm_rollup.so deploy/terminal/
+npm run model:build-programs
+cp chain/target/deploy/neuron_llm_rollup.so deploy/terminal/
 shasum -a 256 deploy/terminal/neuron_llm_rollup.so   # update the line above
 ```
 
@@ -55,7 +57,7 @@ shasum -a 256 deploy/terminal/neuron_llm_rollup.so   # update the line above
 
 The characters run on **SmolLM2-360M-Instruct** (`NEURON_MODEL` in the Dockerfile; `stories15M`
 and `stories260K` still work, with the older one-session-per-character setup). The image
-downloads it at a pinned revision (`llm/scripts/fetch.sh`) and converts it while building, with a
+downloads it at a pinned revision (`model/scripts/fetch.sh`) and converts it while building, with a
 context of 2,048 positions: 365.7 MB in 40 accounts, which the node puts in each fresh chain's
 first block, already locked, so nothing is uploaded. Converting takes about 3 GB of memory, once,
 in the build. It's Apache-2.0: the image carries `NOTICE` and `LICENSES/` next to the weights
@@ -178,7 +180,7 @@ The keys live with the chain, on the volume. A required key that's lost can't be
 - A voice that loses its post-quantum key file just gets a new pair of keys (it owns nothing).
   The driver logs it and keeps the old files beside the new ones, named `*.lost-<time>`.
 
-To rehearse on your machine, `node llm/scripts/story-check.cjs --pq-upgrade --turns 3` starts a chain
+To rehearse on your machine, `node model/scripts/story-check.cjs --pq-upgrade --turns 3` starts a chain
 without the keys, switches them on mid-story and checks every signature it reads back.
 
 ## Questions from readers
@@ -435,8 +437,8 @@ button reads "Put your character in the story", with three steps under the live 
     first picture and stopped after ten idle minutes, with `@napi-rs/canvas`. If that process
     fails or takes more than 8 seconds it is stopped and the answer is "no picture"; the
     story never waits for it. Pictures are kept in memory (the latest 120).
-  - It needs Satoshi, which isn't in the repo: `NEURON_FETCH_FONTS=1 sh llm/scripts/fetch.sh` puts two
-    weights in `llm/weights/fonts` (the image does this; `NEURON_FONTS` says where they are).
+  - It needs Satoshi, which isn't in the repo: `NEURON_FETCH_FONTS=1 sh model/scripts/fetch.sh` puts two
+    weights in `model/weights/fonts` (the image does this; `NEURON_FONTS` says where they are).
     Without them, or without the drawing library, shared links show the site's own card. At
     its start the terminal draws one picture to find out and logs "pictures of readers'
     characters: ready" or why not; `/rpc/info` says the same in `guests.pictures`.
@@ -478,7 +480,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   chat. The chat stays with that model; choosing another starts a new chat. The chain knows a
   model only by its address, so the list is a JSON file that `TERMINAL_CHAT_MODELS` names: a list of
   `{ "id": "smollm2", "model": "smollm2-360m-instruct", "name": "SmolLM2 360M", "line": "Small and quick.", "address": "<model address>", "system": "<optional system message>" }`.
-  `id` is what the page sends, `model` is the model's name as `llm/scripts/fetch.sh` and
+  `id` is what the page sends, `model` is the model's name as `model/scripts/fetch.sh` and
   `neuron-llm convert --hf` know it, and `address` is the model's address on the chain (left out:
   the chain's first model). A model with an address is one added to the lane, and its file is
   read from the node's own copy (`data/models/<address>.nllm`), so the image needs only its
@@ -711,7 +713,7 @@ stays unset. What follows is how a chain takes it on. **Don't set `MODEL_LANE` o
 it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
 from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
 terminals become lane conversations (`packages/lane-client/lane.cjs`;
-[llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
+[model/README.md](../../model/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
 Decided on 2026-12-20, for the test network only (decisions 3 and 4 in
@@ -774,7 +776,7 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 With the lane on the service and `LANE_OPERATORS` set to the keys of operators' machines
 (addresses, with commas or spaces between them), the node gives requests on the lane to those
 machines, which write the answers on their own cards
-([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines),
+([chain/README.md](../../chain/README.md#answers-written-on-other-machines),
 [docs/outside-cards.md](../../docs/outside-cards.md)). On such a machine, with a neuron-node built
 there (`--features gpu` to write on its graphics cards):
 
@@ -852,7 +854,7 @@ card through the driver, or the service itself.
 
 Set `OPERATORS=1` on the service and anyone can run a copy of the chain that follows this one
 (`neuron-node follow --from https://neuronnetwork.dev --chain-id 1`, see
-[rollup/README.md](../../rollup/README.md#following-a-chain)). An operator's node downloads the
+[chain/README.md](../../chain/README.md#following-a-chain)). An operator's node downloads the
 chain's files, runs every block again on their computer, and signs a report of the block it has
 reached every ten minutes. `https://neuronnetwork.dev/operators/` lists the operators. It
 needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
@@ -860,7 +862,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
 
 - **What an operator downloads.** The driver passes `GET /sync` and the routes under it to the
   node, and nothing else: the genesis file, the programs and the model it names, a model's card
-  check answers, a snapshot, and the blocks after a slot (`rollup/node/src/sync.rs`). A request for blocks counts as one
+  check answers, a snapshot, and the blocks after a slot (`chain/node/src/sync.rs`). A request for blocks counts as one
   call against the `/rpc` allowance above. A model or a snapshot counts as twenty, and four of
   those run at a time for everyone.
 - **What an operator sends.** `POST /feed/operators` with `{message, signature}`: the report as
@@ -875,7 +877,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   models it takes as recorded now (`answers.recorded`, at most 16 addresses, each once). The list
   keeps both, and the Operators page shows the models by name from `/feed/models` ("takes Qwen3
   4B answers as recorded"), or by a shortened address when the name isn't known. The rules for each version are in
-  [the rollup README](../../rollup/README.md) under following a chain.
+  [the rollup README](../../chain/README.md) under following a chain.
 - **Who checks it.** The driver (`apps/terminal/operators/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
   ours. It then compares the report's blockhash and state root with the node's own block at
@@ -928,7 +930,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
 Nothing is paid for running a node, and the page says so.
 
 To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --keep-chain
---operators`, then `npm run rollup:follow -- --from http://127.0.0.1:4174` in another terminal
+--operators`, then `npm run chain:follow -- --from http://127.0.0.1:4174` in another terminal
 and `npm run site`, and open `http://localhost:4173/operators/`.
 
 ## Reporting to Solana (settlement)
@@ -953,7 +955,7 @@ and waits. Take the genesis values from `https://neuronnetwork.dev/rpc/info` (`g
 and run:
 
 ```bash
-rollup/target/release/neuron-node init-settlement --config settle.toml \
+chain/target/release/neuron-node init-settlement --config settle.toml \
   --admin ~/.config/neuron/devnet-deployer.json \
   --genesis-blockhash <genesis.blockhash> --genesis-state-root <genesis.stateRoot>
 ```

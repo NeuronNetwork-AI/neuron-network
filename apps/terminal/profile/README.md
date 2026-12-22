@@ -58,7 +58,7 @@ Other features report what a wallet did with `noteAsk` and `notePicks`.
 | `sharing.cjs` | The link, the page and the picture of one visit |
 | `card.cjs` | Writes the page, and draws the picture in a second process |
 
-Run its tests with `node --test 'apps/terminal/profile/*.test.cjs'`. To draw a real picture in them, get the typeface first with `NEURON_FETCH_FONTS=1 sh llm/scripts/fetch.sh`, or name its folder in `NEURON_FONTS`.
+Run its tests with `node --test 'apps/terminal/profile/*.test.cjs'`. To draw a real picture in them, get the typeface first with `NEURON_FETCH_FONTS=1 sh model/scripts/fetch.sh`, or name its folder in `NEURON_FONTS`.
 
 ## Must not
 

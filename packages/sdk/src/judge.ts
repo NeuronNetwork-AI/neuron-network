@@ -18,7 +18,7 @@ export const LLM_PROGRAM_ID = new PublicKey(
   "BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt"
 );
 
-/** The judge's categories, in the order its pieces use (llm/core/src/judge.rs). */
+/** The judge's categories, in the order its pieces use (model/core/src/judge.rs). */
 export const JUDGE_CATEGORIES = [
   "travel",
   "food",

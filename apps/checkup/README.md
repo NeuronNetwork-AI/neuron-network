@@ -8,7 +8,7 @@ to install, and no wallet needed just to look.
 | Part | What it does |
 |---|---|
 | [apps/site/checkup/index.html](../site/checkup/index.html), [checkup.js](../site/checkup/checkup.js) | The page at `/checkup/` |
-| [apps/site/checkup/detect.js](../site/checkup/detect.js) | What counts: transfers, dust, lookalikes, poisoning attempts and losses, open approvals and close rights, handovers in the history. Shared by the page, the server, the tests and the measurements ([llm/judge/transfers/poisoning.cjs](../../llm/judge/transfers/poisoning.cjs)) |
+| [apps/site/checkup/detect.js](../site/checkup/detect.js) | What counts: transfers, dust, lookalikes, poisoning attempts and losses, open approvals and close rights, handovers in the history. Shared by the page, the server, the tests and the measurements ([model/judge/transfers/poisoning.cjs](../../model/judge/transfers/poisoning.cjs)) |
 | [apps/site/checkup/fix.js](../site/checkup/fix.js) | The one transaction the page asks a wallet to sign: the token program's Revoke on the wallet's own token accounts, written out byte by byte, and a reader that refuses anything else |
 | [server.cjs](server.cjs) | Reads an address on mainnet through Helius and answers the page. Only reads; never sees a key or a signature |
 | [checkup.test.cjs](checkup.test.cjs) | The tests (`npm run checkup:test`) |

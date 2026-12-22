@@ -227,7 +227,7 @@
     llm.add(id);
     LABELS[id] ||= "Language model program";
   };
-  // Instruction = first byte (rollup/programs/neuron_llm/src/lib.rs).
+  // Instruction = first byte (chain/programs/neuron_llm/src/lib.rs).
   const LLM_IX = {
     0: ["InitModel", "Create the model account", ["model", "authority"]],
     1: ["WriteModel", "Upload part of the model", ["model", "authority"]],
@@ -377,13 +377,13 @@
   }
 
   // ---------------------------------------------------------------- the model lane
-  // Built into Neuron Network's nodes on a chain that has it (rollup/README.md, "The model
+  // Built into Neuron Network's nodes on a chain that has it (chain/README.md, "The model
   // lane"). One transaction adds words to a conversation and asks the model; the node's engine
   // runs the model and writes the answer into a later block, with no transaction of its own.
   // getBlock lists a block's answers (neuron.answers), and getConversation reads one, decoded.
   const LANE = "NeuronLane111111111111111111111111111111111";
   LABELS[LANE] = "Model lane";
-  // Instruction = first byte (rollup/sequencer/src/lane.rs).
+  // Instruction = first byte (chain/sequencer/src/lane.rs).
   const LANE_IX = {
     0: ["Open", "Open a conversation with the model", ["conversation", "owner", "model_terms", "system_program"]],
     1: ["Add", "Add words to the conversation", ["conversation", "owner"]],
@@ -729,7 +729,7 @@
     return out;
   }
 
-  // Post-quantum keys on Neuron Network (rollup/sequencer/src/pq.rs). A signer can register a
+  // Post-quantum keys on Neuron Network (chain/sequencer/src/pq.rs). A signer can register a
   // second, post-quantum key; an Attest instruction carries that key's signature over the
   // whole transaction, next to the signer's ordinary (Ed25519) one.
   const PQ_PROGRAM = "NeuronPostQuantumKeys1111111111111111111111";
@@ -878,7 +878,7 @@
     const actions = (...b) => `<p class="notice__actions">${b.filter(Boolean).join("")}</p>`;
     const onDevnet = endpoint === DEVNET;
     const toDevnet = (primary) => (onDevnet ? "" : button("data-use-devnet", "Read Solana devnet instead", primary));
-    const nodeHelp = `<p class="notice__tech">To start a <code>neuron-node</code>: <code>npm run rollup:node</code>. If one is running, check that this page's origin, <span class="mono">${esc(location.origin)}</span>, is listed in its <code>rpc_cors_origins</code>.</p>`;
+    const nodeHelp = `<p class="notice__tech">To start a <code>neuron-node</code>: <code>npm run chain:node</code>. If one is running, check that this page's origin, <span class="mono">${esc(location.origin)}</span>, is listed in its <code>rpc_cors_origins</code>.</p>`;
     if (e instanceof Unreachable) {
       if (endpoint === LOCAL_ROLLUP) return notice(`<p><strong>Neuron Network isn't running on this computer.</strong></p>${actions(toDevnet(true), button("data-retry", "Try again"))}${nodeHelp}`);
       if (endpoint === LIVE) return notice(`<p><strong>The live characters can't be reached right now.</strong> The server may be restarting. Try again in a minute.</p>${actions(button("data-retry", "Try again", true), toDevnet())}`);
@@ -1869,7 +1869,7 @@
 
   // A story's text comes straight from its accounts, in three small reads: the session holds
   // every token, and the model's vocabulary (the last part of the model account) turns tokens
-  // into text. Offsets follow llm/core/src/layout.rs. Cheaper on a public RPC than fetching
+  // into text. Offsets follow model/core/src/layout.rs. Cheaper on a public RPC than fetching
   // dozens of transactions, and exactly what the program wrote.
   const align8 = (x) => (x + 7) & ~7;
   const vocabs = new Map();

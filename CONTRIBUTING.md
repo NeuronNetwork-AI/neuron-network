@@ -71,6 +71,8 @@ npm ci
 mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
 ```
 
+If your copy is from before `llm/` became `model/` and `rollup/` became `chain/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `model/`, and `rollup/target` into `chain/`.
+
 Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main` or `staging`:
 
 ```bash
@@ -78,7 +80,7 @@ npm run typecheck
 npm run terminal:test
 npm run sdk:test
 npm run site:test
-npm run llm:replay:test
+npm run model:replay:test
 npm run checkup:test
 node packages/model-client/pq.test.cjs
 npm run readme:check
@@ -87,21 +89,21 @@ npm run fmt:check
 
 Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-GitHub also runs `cargo test`, `npm run llm:test`, `npm run rollup:test` and `npm run terminal:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run terminal:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
-- They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run rollup:build-programs` and `npm run llm:build-programs`. An old build fails tests the code would pass.
+- They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run chain:build-programs` and `npm run model:build-programs`. An old build fails tests the code would pass.
 - The terminal's tests that start a real server are skipped until the node, the model tool and the chat model are built. [terminal.yml](.github/workflows/terminal.yml) has the commands. Then run `npm run terminal:test:all`, which starts one server at a time.
-- Fetch the small models once with `npm run llm:fetch`. Without them, some tests fail and others pass without testing anything.
+- Fetch the small models once with `npm run model:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:
 
 | You changed | Run |
 |---|---|
-| `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
+| `chain/`, `model/core/`, `model/engine/` or `model/cli/` | `npm run chain:test` and `npm run model:test` |
 | `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
-| `packages/model-client/` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
-| The bridge | `npm run rollup:bridge-e2e` |
-| Settlement on Solana | `npm run rollup:settlement-e2e` |
+| `packages/model-client/` or the keys code in `chain/sequencer` | `(cd chain && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
+| The bridge | `npm run chain:bridge-e2e` |
+| Settlement on Solana | `npm run chain:settlement-e2e` |
 
 Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `apps/terminal/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/terminal` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 

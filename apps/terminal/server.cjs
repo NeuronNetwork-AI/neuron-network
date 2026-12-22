@@ -33,7 +33,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
+const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.cjs");
 const { Transcript, each } = require("./record/index.cjs");
 const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.cjs");
@@ -55,7 +55,7 @@ function arg(name, fallback) {
 
 // Which model the characters run on: stories260K or stories15M (chain.cjs MODELS), uploaded on
 // each fresh chain and prompted with TinyStories-style story text; or a chat model converted
-// into llm/weights (smollm2-360m-instruct), placed in each chain's first block and asked a
+// into model/weights (smollm2-360m-instruct), placed in each chain's first block and asked a
 // question every turn (see runChat). NEURON_MODEL on the server.
 const MODEL = arg("model", process.env.NEURON_MODEL || "stories260K");
 const CHAT = !MODELS[MODEL];
@@ -209,7 +209,7 @@ const PAGES = STORY_PAGES
 
 // Operators (OPERATORS=1 on the server, and only with a chain that carries on): someone else's
 // neuron-node can follow this chain from here. /sync passes its requests for the chain's
-// genesis files, a snapshot and the blocks on to the node (rollup/node/src/sync.rs), and that
+// genesis files, a snapshot and the blocks on to the node (chain/node/src/sync.rs), and that
 // node re-executes every block on its operator's machine. Every ten minutes it signs a report of
 // the block it has reached and posts it to /feed/operators; each one is compared with our own
 // block and added to a log beside the story, kept like the others, each entry naming the hash
@@ -222,7 +222,7 @@ const OPERATORS_LOG =
   (STATE_FILE
     ? path.join(path.dirname(STATE_FILE), "operators.jsonl")
     : KEEP_CHAIN
-      ? path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "operators.jsonl")
+      ? path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal", "operators.jsonl")
       : null);
 // The log of reports stops growing here: past it, reports are turned down (the chain goes on).
 // A report is about 800 bytes in the log: ten operators reporting every ten minutes add about
@@ -350,8 +350,8 @@ const narrationDone = (t) => {
 /** A fresh rollup chain with the model uploaded and locked on it. */
 async function bootChain(info) {
   const node = await startLocalNode({
-    work: path.join(ROLLUP, "target/terminal"),
-    programSo: path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so"),
+    work: path.join(CHAIN, "target/terminal"),
+    programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"),
     corsOrigins: ["http://localhost:4173", "http://127.0.0.1:4173"],
     txHistorySlots: TX_HISTORY_SLOTS,
   });
@@ -570,7 +570,7 @@ async function main() {
 // them; nothing more is computed for it.
 const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 
-// The model lane (--lane, MODEL_LANE=1; rollup/README.md, "The model lane"): the chat model's
+// The model lane (--lane, MODEL_LANE=1; chain/README.md, "The model lane"): the chat model's
 // chain has the lane, and the story and readers' terminals are lane conversations (lane.cjs).
 // A turn is then one transaction, an Ask, and the node's engine writes the reply into a later
 // block instead of hundreds of Steps. A kept chain without the lane takes it on from its next
@@ -603,7 +603,7 @@ const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.L
 if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
 const LANE_GATE_KEY = gateKey(process.env);
 if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
-const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
+const laneDataDir = () => path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal", "data");
 // When each writer last asked for work, so the Operators list can tell which were working
 // before a restart (reconnecting.cjs).
 const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
@@ -618,10 +618,10 @@ const Session = LANE ? LaneSession : StorySession;
 /** A rollup chain with the model placed in its first block, already locked: a fresh one, or
  *  with KEEP_CHAIN the one in TERMINAL_WORK, carrying on. */
 async function bootChatChain(info) {
-  const work = path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal");
+  const work = path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal");
   const node = await startLocalNode({
     work,
-    programSo: path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so"),
+    programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"),
     corsOrigins: ["http://localhost:4173", "http://127.0.0.1:4173"],
     txHistorySlots: TX_HISTORY_SLOTS,
     blockTimeMs: 50,
@@ -859,7 +859,7 @@ async function runChat() {
         turnMs: () => story.turnMs,
         saved: saved && saved.guests,
         site: SITE_URL,
-        fonts: process.env.NEURON_FONTS || path.join(REPO, "llm", "weights", "fonts"),
+        fonts: process.env.NEURON_FONTS || path.join(REPO, "model", "weights", "fonts"),
         emit,
       })
     : null;
@@ -941,7 +941,7 @@ async function runChat() {
       encoderOf: (model) => new Encoder(model),
       encoders: new Map([[MODEL, enc]]),
       sessionsFile: READER_SESSIONS,
-      nodeCopy: (address) => path.join(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${address}.nllm`),
+      nodeCopy: (address) => path.join(path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${address}.nllm`),
       liveAddresses: LANE ? async () => new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null,
       log: (m) => console.error(m),
     });

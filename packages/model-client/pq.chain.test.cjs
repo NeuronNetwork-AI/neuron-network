@@ -3,18 +3,18 @@
 // then every way this client signs, and every refusal it must report, is tried on it.
 // (pq.test.cjs checks the formats without a chain; story-check --pq runs a whole story.)
 //
-// Needs the node (cargo build --release --manifest-path rollup/Cargo.toml -p neuron-node, or
+// Needs the node (cargo build --release --manifest-path chain/Cargo.toml -p neuron-node, or
 // NEURON_NODE_BIN) and the LLM program's rollup build, which the node puts at genesis.
 
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const { Keypair, SystemProgram, Transaction } = require("@solana/web3.js");
-const { startLocalNode, Llm, sleep, ROLLUP } = require("./chain.cjs");
+const { startLocalNode, Llm, sleep, CHAIN } = require("./chain.cjs");
 const pq = require("./pq.cjs");
 
-const work = path.join(ROLLUP, "target/pq-chain-test");
-const start = (postQuantumKeys) => startLocalNode({ work, programSo: path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so"), blockTimeMs: 50, models: [], keep: true, postQuantumKeys });
+const work = path.join(CHAIN, "target/pq-chain-test");
+const start = (postQuantumKeys) => startLocalNode({ work, programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"), blockTimeMs: 50, models: [], keep: true, postQuantumKeys });
 
 (async () => {
   fs.rmSync(work, { recursive: true, force: true });

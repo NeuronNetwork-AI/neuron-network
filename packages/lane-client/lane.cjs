@@ -1,5 +1,5 @@
 // The model lane, from Node.js: conversations whose answers the node writes into blocks
-// (rollup/README.md, "The model lane"; docs/model-lane.md).
+// (chain/README.md, "The model lane"; docs/model-lane.md).
 //
 //   LaneSession            a conversation, with the calls model-client's StorySession has (create,
 //                          attach, restart, append, rewind, run, read, close, text), so the story
