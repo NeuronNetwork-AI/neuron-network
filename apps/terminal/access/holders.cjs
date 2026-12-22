@@ -467,10 +467,12 @@ class Holders {
 
   /**
    * A balance told by a provider: `amount` (a BigInt) at block `slot`. An older block's is
-   * ignored. A wallet with a pass that stops or starts passing is told to `onChange` at once.
+   * ignored. `covered` is false when some of it sits in a token account the feed doesn't watch.
+   * A wallet with a pass that stops or starts passing is told to `onChange` at once.
    */
-  observe(wallet, amount, slot = null) {
+  observe(wallet, amount, slot = null, covered = true) {
     if (typeof amount !== "bigint" || amount < 0n) return;
+    if (covered === false) this.polled.add(wallet);
     if (this.isOlder(wallet, slot)) return;
     this.keep(wallet, amount, slot);
     this.judge(wallet);

@@ -22,7 +22,7 @@ class BalanceFeed {
   /**
    * `providers`: two or more { name, open(handlers) } (wsProvider makes one). `open` resolves
    * to a connection { watch(wallet), unwatch?(wallet), read(wallet, minSlot), close() } and
-   * tells `handlers` { onSlot(slot), onBalance(wallet, amount, slot), onMiss(wallet),
+   * tells `handlers` { onSlot(slot), onBalance(wallet, amount, slot, covered), onMiss(wallet),
    * onClose() }. `holders` is the gate (holders.cjs). A connection that has told no block for
    * `staleMs` is replaced. `tick()` is called every few seconds.
    */
@@ -110,10 +110,10 @@ class BalanceFeed {
         s.lastSlotAt = this.now();
         if (slot > this.lastSlot) this.lastSlot = slot;
       },
-      onBalance: (wallet, amount, slot) => {
+      onBalance: (wallet, amount, slot, covered) => {
         if (s.handlers !== mine) return;
         if (slot > this.lastSlot) this.lastSlot = slot;
-        this.holders.observe(wallet, amount, slot);
+        this.holders.observe(wallet, amount, slot, covered);
       },
       onMiss: (wallet) => {
         if (s.handlers === mine) s.owed.add(wallet);
@@ -161,9 +161,9 @@ class BalanceFeed {
 
   async readNow(s, wallet) {
     try {
-      const { amount, slot } = await s.conn.read(wallet, this.lastSlot || null);
+      const { amount, slot, covered } = await s.conn.read(wallet, this.lastSlot || null);
       if (slot > this.lastSlot) this.lastSlot = slot;
-      this.holders.observe(wallet, amount, slot);
+      this.holders.observe(wallet, amount, slot, covered);
     } catch (e) {
       s.owed.add(wallet);
       this.log(`gate: ${s.p.name} couldn't read a wallet from block ${this.lastSlot} (${e.message})`);
@@ -268,8 +268,8 @@ function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket,
           return false;
         };
         const read = async (wallet, minSlot) => {
-          const { amount, slot } = await tokenBalanceAt(rpc, wallet, mint, { fetch, minSlot });
-          return { amount, slot };
+          const { amount, slot, accounts: held } = await tokenBalanceAt(rpc, wallet, mint, { fetch, minSlot });
+          return { amount, slot, covered: coveredBy(wallet, mint, held) };
         };
         const timer = setTimeout(() => {
           if (!opened) {
@@ -315,7 +315,7 @@ function wsProvider({ name, rpc, ws, mint, WebSocketImpl = globalThis.WebSocket,
             const slot = m.params.result && m.params.result.context && m.params.result.context.slot;
             if (!wallet) return;
             read(wallet, Number.isInteger(slot) ? slot : null).then(
-              ({ amount, slot: at }) => handlers.onBalance(wallet, amount, at === null ? slot : at),
+              ({ amount, slot: at, covered }) => handlers.onBalance(wallet, amount, at === null ? slot : at, covered),
               () => handlers.onMiss(wallet),
             );
           }

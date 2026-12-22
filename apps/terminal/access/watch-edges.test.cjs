@@ -284,3 +284,90 @@ test("a connection still being opened isn't opened a second time", async () => {
 
   assert.deepEqual([opening, feed.status().providers[0].up], [1, true]);
 });
+
+async function lookupsAfterElevenMinutes({ holders, clock, lookups, pass }) {
+  const before = lookups.length;
+  clock.t += 11 * 60_000;
+  await holders.check(pass);
+  return lookups.length - before;
+}
+
+test("a wallet that moves its tokens to an account the feed can't watch is read again by age", async () => {
+  const world = await watchedWallet();
+
+  world.a.handlers.onBalance(world.wallet, PLENTY, 105, false);
+
+  assert.equal(await lookupsAfterElevenMinutes(world), 1);
+});
+
+test("an older report still tells that the feed can't watch all of a wallet's accounts", async () => {
+  const world = await watchedWallet();
+  world.a.handlers.onBalance(world.wallet, PLENTY, 105, true);
+
+  world.b.handlers.onBalance(world.wallet, PLENTY, 104, false);
+
+  assert.equal(await lookupsAfterElevenMinutes(world), 1);
+});
+
+test("a read after a reconnect that finds tokens the feed can't watch has the wallet read again by age", async () => {
+  const world = await watchedWallet();
+  world.a.read = async () => ({ amount: PLENTY, slot: 200, covered: false });
+
+  world.a.handlers.onClose();
+  await world.feed.tick();
+  await settled();
+
+  assert.equal(await lookupsAfterElevenMinutes(world), 1);
+});
+
+test("a watch confirmed by a connection that has since closed doesn't count", async () => {
+  const world = await watchedWallet({ bConfirms: false });
+  let confirm;
+  world.a.confirms = new Promise((r) => (confirm = r));
+  world.a.handlers.onClose();
+  await world.feed.tick();
+  world.a.open = async () => {
+    throw new Error("down");
+  };
+  world.a.handlers.onClose();
+  await world.feed.tick();
+
+  confirm(true);
+  await settled();
+
+  assert.equal(await lookupsAfterElevenMinutes(world), 1);
+});
+
+test("a wallet let go and signed in again doesn't go by the balance from before", async () => {
+  const world = await watchedWallet();
+  world.a.handlers.onBalance(world.wallet, PLENTY, 105, true);
+  world.holders.passes.clear();
+  await world.feed.tick();
+  await world.feed.watch(world.wallet);
+  const { pass } = world.holders.grant(world.wallet);
+
+  assert.equal(await lookupsAfterElevenMinutes({ ...world, pass }), 1);
+});
+
+test("a provider failing to open while the other is still being asked doesn't end the wait for its answer", async () => {
+  const { feed, holders, a, b, wallet } = await watchedWallet();
+  const given = [];
+  const readByAge = holders.readByAge.bind(holders);
+  holders.readByAge = (w) => (given.push(w), readByAge(w));
+  let confirm;
+  let refuse;
+  a.confirms = new Promise((r) => (confirm = r));
+  b.open = () => new Promise((_, reject) => (refuse = reject));
+  a.handlers.onClose();
+  b.handlers.onClose();
+  const ticking = feed.tick();
+  await settled();
+
+  refuse(new Error("down"));
+  await ticking;
+  const whileAsked = [...given];
+  confirm(true);
+  await settled();
+
+  assert.deepEqual([whileAsked, given, holders.isTold(wallet)], [[], [], true]);
+});

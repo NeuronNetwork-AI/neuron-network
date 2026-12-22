@@ -240,9 +240,9 @@ test("the websocket provider counts blocks, watches the wallet's token accounts,
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(fetched[0].method, "getTokenAccountsByOwner");
   assert.strictEqual(fetched[0].params[2].minContextSlot, 510);
-  assert.deepStrictEqual(balances, [[WALLET, 42n, 512]]);
+  assert.deepStrictEqual(balances, [[WALLET, 42n, 512, true]]);
 
-  assert.deepStrictEqual(await conn.read(WALLET, 400), { amount: 42n, slot: 512 });
+  assert.deepStrictEqual(await conn.read(WALLET, 400), { amount: 42n, slot: 512, covered: true });
   socket.onclose();
   assert.strictEqual(closed, 1);
 });
@@ -320,4 +320,21 @@ test("a second watch of a wallet still being subscribed waits for the first and 
   const second = feed.watch(WALLET);
   release(true);
   assert.deepStrictEqual(await Promise.all([first, second]), [true, true]);
+});
+
+test("the websocket provider says when a wallet's tokens sit in an account it doesn't watch", async () => {
+  const elsewhere = { pubkey: MINT, account: { data: { parsed: { info: { mint: MINT, owner: WALLET, tokenAmount: { amount: "42" } } } } } };
+  const fetch = async () => ({ ok: true, json: async () => ({ result: { context: { slot: 512 }, value: [elsewhere] } }) });
+  const told = [];
+  const p = wsProvider({ name: "x", rpc: "https://rpc.example", ws: "wss://ws.example", mint: MINT, WebSocketImpl: FakeSocket, fetch });
+  const conn = await p.open({ onSlot() {}, onBalance: (...a) => told.push(a), onMiss() {}, onClose() {} });
+  const socket = FakeSocket.last;
+  conn.watch(WALLET);
+  await new Promise((r) => setImmediate(r));
+  const { id } = socket.sent.find((m) => m.method === "accountSubscribe");
+
+  socket.push({ method: "accountNotification", params: { subscription: id + 1000, result: { context: { slot: 510 } } } });
+  await new Promise((r) => setImmediate(r));
+
+  assert.deepStrictEqual([told, (await conn.read(WALLET, null)).covered], [[[WALLET, 42n, 512, false]], false]);
 });

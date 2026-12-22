@@ -203,3 +203,20 @@ test("a lookup that fails goes by a newer balance told meanwhile", async () => {
 
   await assert.rejects(checking, { code: "none" });
 });
+
+test("a check after an outage that finds tokens the feed can't watch has the wallet read again by age", async () => {
+  const keypair = Keypair.generate();
+  let covered = true;
+  let lookups = 0;
+  const { holders, clock } = gate({ balance: async () => ((lookups += 1), { amount: ONE_NEURON, slot: 100, covered }) });
+  holders.setWatching(true);
+  const { pass } = await signIn(holders, keypair);
+  covered = false;
+  await holders.recheck();
+  const before = lookups;
+
+  clock.t = 11 * 60_000;
+  await holders.check(pass);
+
+  assert.equal(lookups, before + 1);
+});
