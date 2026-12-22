@@ -829,6 +829,15 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   says differs, and the checkpoint on Solana it matched. An operator counts as reporting now if
   their last report is under 30 minutes old. The list holds 500 rows, the ones reporting now
   first.
+- **The odd one out.** When a listed operator says a block differs, the other listed operators
+  weigh it. One whose reports matched ours past that block ran it and got our result. If none of
+  them says the same block differs and at least one got ours, the operator is the odd one out
+  for that block, and its row says so. After three such blocks it is taken off the list
+  (`TERMINAL_OPERATORS_ODD_AFTER` sets the number). If another listed operator says the same
+  block differs, nobody is marked and the rows show a disagreement to look into. If no other
+  listed operator reported the block, the result stays not confirmed. Only listed operators
+  count here, so new keys can't mark an operator or shield one. Reports still never stop or
+  change a block.
 - **Limits.** One report per key every four minutes, except the first report of a block that
   differs. One address on the network may bring five new keys in 24 hours, and 5,000 keys are
   remembered. All keys together get 1,200 reports an hour (a listed operator's first report of a

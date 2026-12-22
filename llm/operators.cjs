@@ -24,6 +24,14 @@
 // marks a result that differs as the operator's word, not confirmed. Every report is in the log
 // from the first, listed or not. Reports from all keys together are capped by the hour.
 //
+// Other operators can still weigh a block one of them says differs. A listed operator whose
+// reports matched ours past that block ran it and got our result; one that says the same block
+// differs got something else too. When only one says it differs and others got ours, that one is
+// the odd one out for the block, and after a few such blocks (`oddAfter`) it is taken off the
+// list. When others say the same block differs, nobody is marked: that is a real disagreement.
+// When no other listed operator reported the block, the result stays not confirmed. Only listed
+// operators count as others here, so new keys can't mark one or shield one.
+//
 // A line of the log carries the report as it was signed and the signature, so the line can be
 // checked by anyone with nothing but the line.
 
@@ -111,6 +119,8 @@ const DEFAULT_LIMITS = {
   listAfter: 3, // reports that matched our blocks before a new key is listed
   listSpanMs: 15 * 60_000, // and how far apart the first and last of them must be
   perHour: 1200, // reports taken in an hour from all keys together
+  oddAfter: 3, // blocks where an operator was the odd one out before it is taken off the list
+  differsKept: 64, // blocks a key said differ that are remembered, the newest
 };
 
 const DAY = 24 * 3600_000;
@@ -152,13 +162,21 @@ class Operators {
     if (!this.recent.length || at >= this.recent[this.recent.length - 1]) this.recent.push(at);
     // A key that turns up on another chain starts over there.
     const old = this.byKey.get(r.key);
-    const f = old && old.chain === r.genesis ? old : { key: r.key, first: entry.at, reports: 0, disagreed: 0, matched: 0, matchedFirst: null, listed: false };
+    const f = old && old.chain === r.genesis ? old : { key: r.key, first: entry.at, reports: 0, disagreed: 0, matched: 0, matchedFirst: null, listed: false, differs: [], ranFrom: null, ranTo: null };
     f.reports += 1;
     // Matched our block, and said nothing differs: what puts a new key on the list.
     if (entry.agrees === true && !r.disagrees) {
       f.matched += 1;
       if (f.matchedFirst === null) f.matchedFirst = at;
       if (f.matched >= this.limits.listAfter && at - f.matchedFirst >= this.limits.listSpanMs) f.listed = true;
+      // It ran every block after `from` up to this one and got ours.
+      f.ranFrom = f.ranFrom === null ? r.from : Math.min(f.ranFrom, r.from);
+      f.ranTo = f.ranTo === null ? r.slot : Math.max(f.ranTo, r.slot);
+    }
+    const differs = r.disagrees ? r.disagrees.slot : entry.agrees === false ? r.slot : null;
+    if (differs !== null && !f.differs.includes(differs)) {
+      f.differs.push(differs);
+      if (f.differs.length > this.limits.differsKept) f.differs.shift();
     }
     f.last = entry.at;
     f.slot = r.slot;
@@ -248,9 +266,28 @@ class Operators {
     this.count(parseReport(entry.message), entry);
   }
 
-  /** On this chain's list: its reports have matched our blocks for long enough. */
+  /** What the other listed operators make of block `slot`, which `f` says differs: `shared`
+   *  when another says it differs too, `odd` when none does and `agree` of them got ours there,
+   *  `alone` when no other reported it. */
+  verdict(f, slot) {
+    let agree = 0;
+    for (const g of this.byKey.values()) {
+      if (g === f || g.chain !== this.chain || !g.listed) continue;
+      if (g.differs.includes(slot)) return { slot, kind: "shared" };
+      if (g.ranTo !== null && g.ranFrom < slot && slot <= g.ranTo) agree += 1;
+    }
+    return agree ? { slot, kind: "odd", agree } : { slot, kind: "alone" };
+  }
+
+  /** The blocks where `f` was the odd one out, oldest first. */
+  oddBlocks(f) {
+    return f.differs.filter((slot) => this.verdict(f, slot).kind === "odd");
+  }
+
+  /** On this chain's list: its reports have matched our blocks for long enough, and it hasn't
+   *  been the odd one out too often. */
   isListed(f) {
-    return f.chain === this.chain && f.listed;
+    return f.chain === this.chain && f.listed && this.oddBlocks(f).length < this.limits.oddAfter;
   }
 
   isActive(f, now = this.now()) {
@@ -289,7 +326,13 @@ class Operators {
     const now = this.now();
     const rows = [...this.byKey.values()]
       .filter((f) => this.isListed(f))
-      .map((f) => ({ key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, solana: f.solana, answers: f.answers, software: f.software }))
+      .map((f) => {
+        // The block its last report says differs, and what the others make of it.
+        const differs = f.disagrees !== null ? f.disagrees : f.agrees === false ? f.slot : null;
+        const verdict = differs === null ? null : this.verdict(f, differs);
+        const odd = { at: this.oddBlocks(f), after: this.limits.oddAfter };
+        return { key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, verdict, odd, solana: f.solana, answers: f.answers, software: f.software };
+      })
       .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(a.first) - Date.parse(b.first));
     const { operators, active, reports } = this.info();
     return { count: operators, active, reports, at: new Date(now).toISOString(), list: rows.slice(0, this.limits.listMax) };

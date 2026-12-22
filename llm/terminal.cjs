@@ -267,6 +267,10 @@ const OPERATORS_LOG =
 // 33 MB a month. The hourly cap (operators.cjs) keeps a flood of new keys to about 23 MB a day,
 // or 130 MB with every report at its largest: a week at least before a flood fills the log.
 const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) * 1024 * 1024;
+// Blocks where an operator alone said a block differs while others got ours, before it is taken
+// off the list (operators.cjs).
+const OPERATORS_ODD_AFTER = Number(process.env.TERMINAL_OPERATORS_ODD_AFTER || 3);
+if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw new Error(`TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not ${process.env.TERMINAL_OPERATORS_ODD_AFTER}`);
 
 function loadState() {
   if (!STATE_FILE) return null;
@@ -1568,6 +1572,7 @@ async function runChat() {
           const b = await nodeCall("getBlock", [slot, { transactionDetails: "none", rewards: false }]);
           return b && b.neuron ? { blockhash: b.blockhash, stateRoot: b.neuron.stateRoot } : null;
         },
+        limits: { oddAfter: OPERATORS_ODD_AFTER },
       });
       if (fs.existsSync(OPERATORS_LOG)) each(OPERATORS_LOG, (e) => operators.addLogged(e));
     } catch (e) {

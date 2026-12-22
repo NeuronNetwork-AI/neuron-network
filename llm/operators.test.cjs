@@ -384,3 +384,81 @@ test("a joining key that has gone quiet is no longer shown", async () => {
   clock.t += 31 * 60_000;
   assert.deepStrictEqual(operators.pending(), []);
 });
+
+/** Keys listed one after another, each from its own address. */
+async function listedMany(operators, clock, n) {
+  const keys = [];
+  for (let i = 0; i < n; i++) {
+    const kp = Keypair.generate();
+    await listed(operators, clock, kp, `10.0.0.${i + 1}`);
+    keys.push(kp);
+  }
+  return keys;
+}
+const rowOf = (operators, kp) => operators.list().list.find((f) => f.key === kp.publicKey.toBase58());
+
+test("one operator that says a block differs while others got ours there is the odd one out for that block", async () => {
+  const { operators, clock } = setup();
+  const [a, b, c] = await listedMany(operators, clock, 3);
+  clock.t += 10 * 60_000;
+  await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: ["state_root: recorded aa, replayed bb"] } }), "10.0.0.1");
+  const row = rowOf(operators, a);
+  assert.deepStrictEqual(row.verdict, { slot: 4981, kind: "odd", agree: 2 });
+  assert.deepStrictEqual(row.odd, { at: [4981], after: 3 });
+  // The others are untouched.
+  assert.strictEqual(rowOf(operators, b).verdict, null);
+  assert.deepStrictEqual(rowOf(operators, c).odd.at, []);
+});
+
+test("a block only one operator reported stays not confirmed, until another runs it and gets ours", async () => {
+  const { operators, clock } = setup();
+  const [a, b] = await listedMany(operators, clock, 2);
+  clock.t += 10 * 60_000;
+  // b has run up to block 4982; nobody else has reached 4995.
+  await send(operators, report(a, clock, 4994, { disagrees: { slot: 4995, details: [] } }), "10.0.0.1");
+  assert.deepStrictEqual(rowOf(operators, a).verdict, { slot: 4995, kind: "alone" });
+  assert.deepStrictEqual(rowOf(operators, a).odd.at, []);
+  // b reports a block past it that matches ours: a is now the odd one out there.
+  await send(operators, report(b, clock, 5000), "10.0.0.2");
+  assert.deepStrictEqual(rowOf(operators, a).verdict, { slot: 4995, kind: "odd", agree: 1 });
+
+  // On its own, with no other operator listed, a block that differs is not confirmed.
+  const alone = setup();
+  const [solo] = await listedMany(alone.operators, alone.clock, 1);
+  alone.clock.t += 10 * 60_000;
+  await send(alone.operators, report(solo, alone.clock, 4990, { stateRoot: "11".repeat(32) }), "10.0.0.1");
+  assert.deepStrictEqual(rowOf(alone.operators, solo).verdict, { slot: 4990, kind: "alone" });
+});
+
+test("when several operators say the same block differs, none of them is marked: it is a disagreement", async () => {
+  const { operators, clock } = setup();
+  const [a, b, c] = await listedMany(operators, clock, 3);
+  clock.t += 10 * 60_000;
+  const differs = { disagrees: { slot: 4981, details: [] } };
+  await send(operators, report(a, clock, 4990, differs), "10.0.0.1");
+  await send(operators, report(b, clock, 4990, differs), "10.0.0.2");
+  for (const kp of [a, b]) {
+    assert.deepStrictEqual(rowOf(operators, kp).verdict, { slot: 4981, kind: "shared" });
+    assert.deepStrictEqual(rowOf(operators, kp).odd.at, []);
+  }
+  // c got ours there, and that doesn't make either of them the odd one out.
+  assert.strictEqual(rowOf(operators, c).verdict, null);
+  assert.strictEqual(operators.list().count, 3);
+});
+
+test("an operator that is the odd one out for the set number of blocks is taken off the list", async () => {
+  const { operators, clock } = setup({ oddAfter: 2 });
+  const [a, b] = await listedMany(operators, clock, 2);
+  clock.t += 10 * 60_000;
+  await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: [] } }), "10.0.0.1");
+  assert.deepStrictEqual(rowOf(operators, a).odd, { at: [4981], after: 2 });
+  assert.strictEqual(operators.list().count, 2);
+  // A second block, sent as a block that isn't ours, where b got ours.
+  clock.t += 10 * 60_000;
+  await send(operators, report(a, clock, 4982, { stateRoot: "11".repeat(32) }), "10.0.0.1");
+  assert.strictEqual(rowOf(operators, a), undefined);
+  assert.deepStrictEqual(operators.list().list.map((f) => f.key), [b.publicKey.toBase58()]);
+  assert.strictEqual(operators.info().operators, 1);
+  // Its reports stay in what it counted: it isn't shown as joining either.
+  assert.ok(!operators.pending().some((p) => p.key === a.publicKey.toBase58()));
+});

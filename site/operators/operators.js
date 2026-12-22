@@ -38,16 +38,6 @@
     return `${Math.floor(h / 24)} days ago`;
   }
 
-  /** What an operator's last report came to: the words, which way it went, and the block.
-   *  Nothing checks a result that differs (a key can send one on purpose): it is the
-   *  operator's word, and says so. */
-  function result(f) {
-    if (f.disagrees !== null) return { text: "Says it differs", kind: "differs", block: f.disagrees, claim: true };
-    if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot, claim: true };
-    if (f.agrees === true) return { text: "Same as ours", kind: "same", block: f.slot };
-    return { text: "Not compared", kind: "none", block: f.slot };
-  }
-
   function cell(label, ...children) {
     const td = document.createElement("td");
     td.dataset.label = label;
@@ -55,8 +45,8 @@
     return td;
   }
 
-  /** A result: a dot and the words, with the block it is about on a line of its own. */
-  function mark(text, kind, block, claim = false) {
+  /** A result: a dot and the words, with the block it is about and a note on lines of their own. */
+  function mark(text, kind, block, note = null) {
     const span = document.createElement("span");
     span.className = kind === "same" || kind === "differs" || kind === "joining" ? `res is-${kind}` : "res";
     const dot = document.createElement("i");
@@ -64,7 +54,7 @@
     span.append(dot, text);
     if (block === undefined) return [span];
     const line = (text) => Object.assign(document.createElement("span"), { className: "res__at", textContent: text });
-    return claim ? [span, line(`at block ${fmt(block)}`), line("not confirmed")] : [span, line(`at block ${fmt(block)}`)];
+    return note ? [span, line(`at block ${fmt(block)}`), line(note)] : [span, line(`at block ${fmt(block)}`)];
   }
 
   function answersText(a) {
@@ -77,6 +67,7 @@
   }
 
   const L = window.NeuronOperatorsList;
+  const { result, oddText } = L;
   const JOB = { writes: "Writes answers", checks: "Checks the chain" };
 
   function text(tag, className, content) {
@@ -96,7 +87,8 @@
     if (r.pending) return mark("Pending", "joining");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
-    return mark(res.text, res.kind);
+    // Where the others have weighed in, the row says on which block and what they found.
+    return r.report.verdict && r.report.verdict.kind !== "alone" ? mark(res.text, res.kind, res.block, res.note) : mark(res.text, res.kind);
   }
 
   function row(r) {
@@ -124,7 +116,8 @@
       ["Last report", ago(shownAt - Date.parse(f.last))],
       ["Blocks run again", fmt(f.checked)],
       ...(answersText(f.answers) ? [["Answers", answersText(f.answers)]] : []),
-      ["Its result", `${res.text} at block ${fmt(res.block)}${res.claim ? ", not confirmed" : ""}`],
+      ["Its result", `${res.text} at block ${fmt(res.block)}${res.note ? ` (${res.note})` : ""}`],
+      ...(oddText(f) ? [["Odd one out", oddText(f)]] : []),
       ["Solana", f.solana === null ? "Not compared" : `Matches at block ${fmt(f.solana)}`],
     ];
   }

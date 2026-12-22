@@ -138,3 +138,19 @@ test("a download's size reads in megabytes, or gigabytes from one", () => {
   assert.equal(H.size(4035751933), "4.0 GB");
   assert.equal(H.size(1000), "1 MB");
 });
+
+test("a checking node's result says when it is the odd one out, with the block and how many others got ours", () => {
+  const base = { agrees: true, disagrees: 4981, slot: 4990, verdict: null };
+  assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "odd", agree: 2 } }), { text: "Odd one out", kind: "differs", block: 4981, note: "2 other nodes got ours" });
+  assert.equal(L.result({ ...base, verdict: { slot: 4981, kind: "odd", agree: 1 } }).note, "1 other node got ours");
+  assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "shared" } }), { text: "Says it differs", kind: "differs", block: 4981, note: "other nodes say so too" });
+  assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "alone" } }), { text: "Says it differs", kind: "differs", block: 4981, note: "not confirmed" });
+  assert.deepEqual(L.result({ agrees: true, disagrees: null, slot: 4990, verdict: null }), { text: "Same as ours", kind: "same", block: 4990 });
+});
+
+test("the info box lists the blocks where a node was the odd one out, and when it comes off the list", () => {
+  assert.equal(L.oddText({ odd: { at: [], after: 3 } }), null);
+  assert.equal(L.oddText({}), null);
+  assert.equal(L.oddText({ odd: { at: [4981], after: 3 } }), "At block 4,981. A node is taken off the list at 3 blocks.");
+  assert.equal(L.oddText({ odd: { at: [4981, 5002], after: 1 } }), "At blocks 4,981, 5,002. A node is taken off the list at 1 block.");
+});
