@@ -4,7 +4,7 @@
 // (transcript.cjs). Here a reader is dealt ten of those lines, marks each one "good",
 // "not good" or "not sure", and signs all ten picks at once with a Solana wallet. Signing a
 // message costs nothing and moves no funds. The terminal checks the signature and adds the
-// signed picks to a log beside the story (terminal.cjs), which anyone can read.
+// signed picks to a log beside the story (picks-log.cjs), which anyone can read.
 //
 // The reader doesn't choose the lines. The terminal deals them: lines other readers have
 // already begun on come first, so that each line is read by several people, and the rest are
@@ -18,7 +18,7 @@
 // Like a reader's question, the chain doesn't check the wallet's signature itself yet.
 
 const crypto = require("crypto");
-const { walletBytes, verifySignature } = require("../apps/terminal/signatures/index.cjs");
+const { walletBytes, verifySignature } = require("../signatures/index.cjs");
 
 const SHEET = 10;
 const PICKS = ["good", "not good", "not sure"];

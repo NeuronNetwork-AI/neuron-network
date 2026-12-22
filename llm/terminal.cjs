@@ -41,7 +41,7 @@ const { sendJson, clientOf, postedObject, sendLog } = require("../apps/terminal/
 const { TEXT_MAX, blocked } = require("../apps/terminal/words/index.cjs");
 const { Asks, AskError } = require("./asks.cjs");
 const { Transcript, each } = require("../apps/terminal/record/index.cjs");
-const { Picks, PickError } = require("./picks.cjs");
+const { picksRoutes, openPicks } = require("../apps/terminal/picks/index.cjs");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
@@ -167,9 +167,9 @@ const STORY_LOG = process.env.TERMINAL_STORY || (STATE_FILE ? path.join(path.dir
 
 // Readers' picks (READER_PICKS=1 on the server, chat models only, and only where the story has
 // a record): a reader's wallet is dealt ten lines of the record and signs a pick on each one,
-// "good", "not good" or "not sure" (picks.cjs). Every signed sheet is added to a log beside the
-// record and kept the same way, each entry naming the hash of the one before. Anyone can read it
-// (GET /feed/picks) and keep a checked copy (llm/picks-backup.cjs).
+// "good", "not good" or "not sure" (apps/terminal/picks). Every signed sheet is added to a log
+// beside the record and kept the same way, each entry naming the hash of the one before. Anyone
+// can read it (GET /feed/picks) and keep a checked copy (llm/picks-backup.cjs).
 const READER_PICKS = arg("picks", null) !== null || process.env.READER_PICKS === "1";
 const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "picks.jsonl") : null);
 
@@ -433,24 +433,6 @@ async function takeAsk(req, res, ask) {
   }
 }
 
-// A reader's picks, in three steps (see picks.cjs): { wallet } gets back ten lines to read;
-// { wallet, sheet, picks } the message to sign ({ sign }); { message, signature } sends the
-// signed picks. Limits are per wallet and per viewer, as for questions; and since a signature
-// is checked for anything that looks like picks, every post also counts against the viewer's
-// and everyone's allowance of calls (rpcAllowed), five calls each.
-async function takePick(req, res, pick) {
-  if (!pick) return sendJson(res, 404, { error: "closed", message: "Picks aren't open right now." });
-  if (!rpcAllowed(clientOf(req), 5)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." });
-  const { body, status } = await postedObject(req);
-  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't a set of picks this page made. Send it again." });
-  try {
-    sendJson(res, 200, body.signature !== undefined ? pick.submit(body) : body.picks !== undefined ? pick.prepare(body) : pick.deal(body, clientOf(req)));
-  } catch (e) {
-    if (!(e instanceof PickError)) throw e;
-    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-  }
-}
-
 // A reader's profile, in two steps (see profiles.cjs): { wallet, name, character, visit } gets
 // back the message to sign ({ sign }); { message, signature } saves the profile and, if it says
 // so, sends the character into the story. Limits are per wallet and per viewer; and since a
@@ -620,6 +602,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
     reports,
     lending,
   });
+  const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks: pick });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -636,10 +619,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveLog(req, res, STORY_LOG, "Story", "The story has no record here yet.");
       } else if (url === "/feed/ask" && req.method === "POST") {
         takeAsk(req, res, ask).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
-      } else if (url === "/feed/picks" && req.method === "GET") {
-        serveLog(req, res, PICKS_LOG, "Picks", "No picks have been sent here.");
-      } else if (url === "/feed/picks" && req.method === "POST") {
-        takePick(req, res, pick).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (readersPicks.takes(req.method, url)) {
+        return readersPicks.answer(req, res, url);
       } else if (url === "/feed/profiles" && req.method === "GET") {
         serveLog(req, res, PROFILES_LOG, "Profiles", "No profiles have been made here.");
       } else if (url === "/feed/pages" && req.method === "GET") {
@@ -1324,33 +1305,23 @@ async function runChat() {
   // dealt are the newest of the record, on this chain; the log of signed picks says who has
   // already read which.
   let picks = null;
-  let picksLog = null;
   if (READER_PICKS && !(transcript && PICKS_LOG)) console.error("picks aren't open: the story has no record here (TERMINAL_STATE)");
   else if (READER_PICKS) {
     try {
-      picksLog = new Transcript(PICKS_LOG);
-      picks = new Picks({ cast: voices.map((v) => ({ id: v.id, name: v.name })), chain: chain.node.genesis.genesis_blockhash });
-      each(STORY_LOG, (e, hash) => { if (e.chain === chainNo) picks.addLine(e, hash); }, picks.limits.window * 2048);
-      if (fs.existsSync(PICKS_LOG)) each(PICKS_LOG, (e) => picks.addLogged(e));
-      if (sameChain) picks.restore(saved.picks);
+      picks = openPicks({
+        log: new Transcript(PICKS_LOG),
+        logged: (add) => fs.existsSync(PICKS_LOG) && each(PICKS_LOG, add),
+        story: (add, tail) => each(STORY_LOG, (e, hash) => { if (e.chain === chainNo) add(e, hash); }, tail),
+        cast: voices.map((v) => ({ id: v.id, name: v.name })),
+        chain: chain.node.genesis.genesis_blockhash,
+        saved: sameChain ? saved.picks : null,
+        onTaken: (wallet, lines) => profiles && profiles.notePicks(wallet, lines),
+      });
     } catch (e) {
-      picks = null;
       console.error(`picks aren't open: ${PICKS_LOG}: ${e.message}`);
     }
   }
   const picksInfo = () => (picks ? picks.info() : null);
-  const pickApi = picks && {
-    deal: (body, client) => picks.deal(body, client),
-    prepare: (body) => ({ sign: picks.prepare(body) }),
-    submit: (body) => {
-      // Counted only once they're in the log: the log is what the picks are.
-      const sheet = picks.submit(body);
-      if (!picksLog.add({ type: "picks", ...sheet })) throw new PickError("down", "Your picks couldn't be saved just now. Send them again in a minute.", { status: 503 });
-      picks.taken(sheet);
-      if (profiles) profiles.notePicks(sheet.wallet, sheet.lines);
-      return { ok: true, id: sheet.id, ...picks.info() };
-    },
-  };
   // Readers' profiles and characters, where they're switched on: who each wallet is, the line
   // of characters sent into the story, and the two steps the page takes.
   let profiles = null;
@@ -1570,7 +1541,7 @@ async function runChat() {
     pages: storyPages ? storyPages.info() : null,
     // Readers' picks at /feed/picks: how many lines a sheet holds, the counts so far, and the
     // log's length and the hash of its last entry.
-    picks: picks ? { ...picks.info(), record: picksLog.info() } : null,
+    picks: picks ? { ...picks.info(), record: picks.record() } : null,
     // Readers' profiles and characters: how many profiles there are, how many characters wait
     // for their visit and how many were sent in since the start, and the profiles' log (its
     // length and the hash of its last entry).
@@ -1746,7 +1717,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, reports, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, picks, profileApi, shareApi, chats, reports, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

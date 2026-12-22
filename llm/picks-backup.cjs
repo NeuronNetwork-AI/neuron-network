@@ -3,8 +3,8 @@
 //   node llm/picks-backup.cjs [--url https://neuronnetwork.dev] [--out ~/.config/neuron/picks-backup/picks.jsonl]
 //                             [--story ~/.config/neuron/story-backup/story.jsonl]
 //
-// The terminal serves the log at /feed/picks (terminal.cjs, serveLog; picks.cjs says what it
-// is). It only grows, so the copy is brought up to date by fetching what comes after its own
+// The terminal serves the log at /feed/picks (apps/terminal/picks says what it is).
+// It only grows, so the copy is brought up to date by fetching what comes after its own
 // size; it is never shortened or replaced. If the server's log is shorter than the copy,
 // nothing is fetched and this says so: the copy is then the only record of the rest.
 // Afterwards the whole copy is read:
@@ -19,7 +19,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
-const { parseMessage, sheetId } = require("./picks.cjs");
+const { parseMessage, sheetId } = require("../apps/terminal/picks/index.cjs");
 const { check: checkChain, each, arg, outFile, copyLog } = require("../apps/terminal/record/index.cjs");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");

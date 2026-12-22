@@ -12,6 +12,7 @@ const HANDED_ON = [
   { at: "/feed/operators/list", error: "closed" },
   { at: "/feed/operators/link", error: "lend" },
   { at: "/sync/genesis.json", error: "closed" },
+  { at: "/feed/picks", error: "none" },
 ];
 
 async function served(t) {

@@ -1,4 +1,4 @@
-// node --test llm/picks.test.cjs
+// node --test apps/terminal/picks/picks.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const crypto = require("crypto");
@@ -8,7 +8,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Picks, PickError, SHEET, sheetId, buildMessage, parseMessage } = require("./picks.cjs");
-const { Transcript, each } = require("../apps/terminal/record/index.cjs");
+const { Transcript, each } = require("../record/index.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
@@ -284,7 +284,7 @@ test("each: every entry of a record with its hash, or only the newest", (t) => {
 });
 
 test("a copy of the log checks out, or says what's wrong with it", (t) => {
-  const { check } = require("./picks-backup.cjs");
+  const { check } = require("../../../llm/picks-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "picks-copy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const story = new Transcript(path.join(dir, "story.jsonl"));
