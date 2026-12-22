@@ -1054,7 +1054,7 @@
     const lane = ev.answerSlot != null;
     const [first, last] = ev.slots || [];
     receiptBody.textContent = "";
-    receiptBody.append(el("p", "receipt__lede", "Your message and this reply were written to Neuron Network's testnet. Anyone can look them up in the Explorer, now or later."));
+    receiptBody.append(el("p", "receipt__lede", "Your message and this reply were written to Neuron Network's testnet. Anyone can look them up in the Explorer."));
 
     const steps = el("ol", "steps");
     const step = (title, ...text) => {
@@ -1073,10 +1073,10 @@
     step("Your message went on chain", "The terminal sent it for you, in one transaction.", ...(ev.promptTx ? [" ", link("See it", `tx/${ev.promptTx}`)] : []));
     if (lane) {
       step("A node wrote the reply", `A node of Neuron Network ran ${t.name} on your message and wrote ${plural(ev.tokens, "word piece")} in ${secs(ev.ms)} s.`);
-      step(`Recorded in block ${fmt(ev.answerSlot)}`, "The reply was added to the conversation there, where it stays for anyone to read.");
+      step(`Recorded in block ${fmt(ev.answerSlot)}`, "The reply was added to the conversation there.");
     } else {
       step("The chain wrote the reply", `${t.name} chose each of its ${plural(ev.tokens, "word piece")} on chain, in ${plural(ev.steps, "transaction")}.`);
-      if (ev.slots) step(first === last ? `In block ${fmt(first)}` : `In blocks ${fmt(first)} to ${fmt(last)}`, "Every one of those transactions stays there for anyone to read.");
+      if (ev.slots) step(first === last ? `In block ${fmt(first)}` : `In blocks ${fmt(first)} to ${fmt(last)}`);
     }
     receiptBody.append(steps);
 
