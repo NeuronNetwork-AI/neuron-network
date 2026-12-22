@@ -17,7 +17,7 @@ function passedOn(caddyfile) {
 }
 
 test("the site passes on every address the terminal answers for readers and operators", () => {
-  const isPassedOn = passedOn(read("deploy/site/Caddyfile"));
+  const isPassedOn = passedOn(read("apps/site/deploy/Caddyfile"));
   const served = ["apps/terminal/server.cjs", ...routeFiles()].flatMap((file) => [...read(file).matchAll(SERVED)].map(([, url]) => url));
 
   assert.ok(served.includes("/feed/operators/mine"), served.join(" "));

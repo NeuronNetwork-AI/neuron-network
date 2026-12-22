@@ -2,7 +2,7 @@
 
 A reader's profile, the one character they make for the story, and the page and picture that share its visit. The reader signs the profile with their wallet, and the same signature can send the character into the story.
 
-The page they see is [apps/site/profile](../../site/profile). How to switch it on is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page they see is [apps/site/profile](../../site/profile). How to switch it on is in the [terminal's deploy guide](../deploy/README.md).
 
 ## Use it
 

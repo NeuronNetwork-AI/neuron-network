@@ -2,7 +2,7 @@
 
 The read-only window on the chain, which the explorer and anyone else can look through.
 
-The page readers see is [apps/site/explorer](../../site/explorer). How the window is set up is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page readers see is [apps/site/explorer](../../site/explorer). How the window is set up is in the [terminal's deploy guide](../deploy/README.md).
 
 ## Use it
 

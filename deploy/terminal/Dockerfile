@@ -60,9 +60,10 @@ COPY LICENSES /src/packages/model/weights/LICENSES
 COPY NOTICE NOTICE
 COPY LICENSES LICENSES
 # The LLM program's rollup build (sol_infer). Built with `npm run model:build-programs`;
-# see deploy/terminal/README.md for its sha256 and how to refresh it.
-COPY deploy/terminal/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
+# see apps/terminal/deploy/README.md for its sha256 and how to refresh it.
+COPY apps/terminal/deploy/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
 COPY apps/terminal apps/terminal
+RUN mkdir deploy && ln -s ../apps/terminal/deploy deploy/terminal
 COPY packages/model-client packages/model-client
 COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/terminal/profile/card.cjs): the mark, the smoke
@@ -75,10 +76,6 @@ COPY docs/brand/neuron-background-3000x1000.png docs/brand/neuron-background-300
 # (TERMINAL_WORK: its keys, genesis, snapshots and block archives) and where the story is.
 ENV NODE_ENV=production PORT=8080 NEURON_MODEL=smollm2-360m-instruct TERMINAL_STATE=/data/terminal-state.json TERMINAL_WORK=/data/chain NEURON_FONTS=/src/packages/model/weights/fonts
 EXPOSE 8080
-COPY deploy/terminal/start.sh deploy/terminal/start.sh
-# The models readers can choose from, used only when TERMINAL_CHAT_MODELS names this file
-# (/app/deploy/terminal/chat-models.json); see README.md, "Which models are offered".
-COPY deploy/terminal/chat-models.json deploy/terminal/gate-access.json deploy/terminal/
 # Listen on the private network (IPv6 and IPv4), pace turns for reading, and keep one chain
 # going: the node snapshots it and archives old blocks, so memory and disk stay bounded.
-CMD ["sh", "deploy/terminal/start.sh", "--host", "::", "--pause-ms", "2500", "--keep-chain"]
+CMD ["sh", "apps/terminal/deploy/start.sh", "--host", "::", "--pause-ms", "2500", "--keep-chain"]

@@ -2,7 +2,7 @@
 
 Readers say which of the story's lines are good. A reader is dealt ten lines, marks each one "good", "not good" or "not sure", and signs all ten with their wallet.
 
-The page they see is [apps/site/picks](../../site/picks). How to switch it on is in the [terminal's deploy guide](../../../deploy/terminal/README.md#readers-picks).
+The page they see is [apps/site/picks](../../site/picks). How to switch it on is in the [terminal's deploy guide](../deploy/README.md#readers-picks).
 
 ## Use it
 

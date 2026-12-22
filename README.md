@@ -105,7 +105,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15 (program locked since 2026-12-16), and on devnet | [packages/model/](packages/model/README.md), [neuron_llm](apps/chain/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** as a test network on our servers since 2026-11-23 | [apps/chain/](apps/chain/README.md) |
 | Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Live: the live chain runs 4.4.2 since 2026-12-16 | [apps/chain/](apps/chain/README.md) |
-| The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [apps/terminal/server.cjs](apps/terminal/server.cjs), [deploy/terminal](deploy/terminal/README.md) |
+| The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [apps/terminal/server.cjs](apps/terminal/server.cjs), [its deploy guide](apps/terminal/deploy/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [apps/chain/node](apps/chain/node) |
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [apps/terminal/story](apps/terminal/story/README.md) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [apps/chain/](apps/chain/README.md#big-models), [packages/model/](packages/model/README.md#a-model-in-the-billions) |
@@ -130,7 +130,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/terminal/profile](apps/terminal/profile/README.md) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [apps/terminal/story](apps/terminal/story/README.md) |
 | Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [apps/site/terminal](apps/site/terminal), [apps/terminal/chat/chats.cjs](apps/terminal/chat/chats.cjs) |
-| A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The check is the driver's, not the chain's | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/terminal/access](apps/terminal/access/README.md), [deploy/terminal](deploy/terminal/README.md#readers-own-terminals) |
+| A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The check is the driver's, not the chain's | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/terminal/access](apps/terminal/access/README.md), [apps/terminal/deploy](apps/terminal/deploy/README.md#readers-own-terminals) |
 | A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block (test network only; not published to a registry) | **Built** | [lane-client](packages/lane-client), [docs page](apps/site/docs/ask-a-model.html) |
 
 ### Other programs
@@ -192,7 +192,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev ([site](apps/site/README.md)), the server behind it ([terminal](apps/terminal/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
 | [packages/](packages/README.md) | Code that others build on: the language model, with its math, its engine, and the tools and scripts that convert, score, deploy and check models ([model](packages/model/README.md)), asking the chain's models a question ([lane-client](packages/lane-client/README.md)), driving the model's program ([model-client](packages/model-client/README.md)), the clients for the Solana programs ([sdk](packages/sdk/README.md)) and the plugin for Neuron Agent ([agent-plugin](packages/agent-plugin/README.md)) |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
-| [deploy/](deploy/README.md) | How the site, the terminal and the wallet check-up's server are built and run on Railway, and the package an operator runs |
+| [deploy/](deploy/README.md) | The three Dockerfiles Railway builds, and how the services run. Every other deploy file is with its app |
 | [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator, and for the SDK and the site's pages, which need none |
 | [docs/](docs/README.md) | The brand board, the README's pictures and the planning notes from November 2026 |
 | [scripts/](scripts) | Small tools: the program reference for the docs and the tests table below |
@@ -205,7 +205,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
-| The site's pages, in a small fake browser | `tests/site/` | 285 | `npm run site:test` | Yes |
+| The site's pages, in a small fake browser | `tests/site/` | 286 | `npm run site:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
 | The rollup's node | `apps/chain/node/` | 616 (1 only run when asked for) | `npm run chain:test` | Yes |
@@ -214,12 +214,12 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The terminal's driver | `apps/terminal/`, `packages/` | 806 | `npm run terminal:test` | Yes |
 | The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **2598** | | |
+| **All** | | **2599** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
 
-The rollup and model suites run the program files in `apps/chain/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run chain:build-programs`, `npm run model:build-programs`), or an old build fails tests the code would pass. A file's date doesn't show which source it was built from: `deploy/terminal/neuron_llm_rollup.so` is an old build kept for the live service, and a copy of it in `apps/chain/target/deploy` fails tests whatever its date.
+The rollup and model suites run the program files in `apps/chain/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run chain:build-programs`, `npm run model:build-programs`), or an old build fails tests the code would pass. A file's date doesn't show which source it was built from: `apps/terminal/deploy/neuron_llm_rollup.so` is an old build kept for the live service, and a copy of it in `apps/chain/target/deploy` fails tests whatever its date.
 
 Checked by scripts of their own:
 

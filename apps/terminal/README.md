@@ -20,6 +20,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [record/](record/README.md) | A log that only grows, where each entry names the one before |
 | [tests/](tests/README.md) | Starts the whole server, or checks how its features are connected |
 | [scripts/](scripts/README.md) | Copies and checks what the live server keeps |
+| [deploy/](deploy/README.md) | How the live server is built, started and set up. Its Dockerfile is still in [the root's deploy/](../../deploy/README.md) |
 
 ## Add or change a feature
 

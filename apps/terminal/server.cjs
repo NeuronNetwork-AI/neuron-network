@@ -16,7 +16,7 @@
 // rate-limited), and /rpc/info names the program, the model and each character's session. What
 // the explorer's first page asks for is read ahead and answered from memory (apps/terminal/explorer/reads.cjs).
 //
-// Always-on (deploy/terminal): `--host ::` serves the feed on the private network (the site
+// Always-on (apps/terminal/deploy): `--host ::` serves the feed on the private network (the site
 // proxies it at neuronnetwork.dev/feed), `--pause-ms` paces turns for reading, and
 // `--keep-chain` keeps one chain going in TERMINAL_WORK (a volume) across restarts and deploys:
 // the node saves snapshots and archives old blocks, so memory and disk stay bounded (see
@@ -83,7 +83,7 @@ const STORAGE = {
 // and the sequencer's key (SETTLEMENT_SEQUENCER_KEY, the keypair's JSON, or a file in
 // SETTLEMENT_SEQUENCER_KEYPAIR). The URL stays in the environment (the node expands it), so an
 // API key in it is never written to disk. Registering the chain on Solana is a one-time step
-// with the settlement program's admin key, away from this server (deploy/terminal/README.md).
+// with the settlement program's admin key, away from this server (apps/terminal/deploy/README.md).
 function settlementConfig() {
   if (!process.env.SETTLEMENT_RPC_URL) return null;
   if (!KEEP_CHAIN) throw new Error("SETTLEMENT_RPC_URL needs --keep-chain: checkpoints are of one chain that carries on");
@@ -123,7 +123,7 @@ const feed = openFeed({ recording: Boolean(RECORD) });
 const { emit } = feed;
 
 // ---- carrying the story across restarts -----------------------------------------------------
-// With TERMINAL_STATE naming a file (on a volume, in deploy/terminal), the chat terminal saves
+// With TERMINAL_STATE naming a file (on a volume, in apps/terminal/deploy), the chat terminal saves
 // where the story is after every turn and when it's stopped: the run, the feed's recent events,
 // the turn number, the chapter, and everyone's likes and lines. The next process picks it up,
 // so open pages carry on as after a dropped connection. Its chain is new (the old one went with
@@ -178,7 +178,7 @@ const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
 // GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
 // changes (the file shipped in the image unless set). Without two providers the service says so and keeps
 // gated models and tools closed, and serves the free ones; GATE_PROVIDERS names the two.
-const GATE_ACCESS_DEFAULT = path.join(REPO, "deploy", "terminal", "gate-access.json");
+const GATE_ACCESS_DEFAULT = path.join(__dirname, "deploy", "gate-access.json");
 const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || (fs.existsSync(GATE_ACCESS_DEFAULT) ? GATE_ACCESS_DEFAULT : null);
 // NEURON's price, from Jupiter's price API, is read once every GATE_PRICE_MINUTES for everyone.
 const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";

@@ -249,7 +249,7 @@ tar -xzf neuron-node-*-linux-x86_64.tar.gz</code></pre></div>
 cd neuron-network/apps/chain
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
-          <p>It prints your machine's address on its first start. With Docker instead, see <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/deploy/operator">the operator package</a>.</p>
+          <p>It prints your machine's address on its first start. With Docker instead, see <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/apps/chain/deploy/operator">the operator package</a>.</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>

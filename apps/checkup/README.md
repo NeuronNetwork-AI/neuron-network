@@ -59,7 +59,7 @@ ends), so the matches aren't chance.
   transaction at a time and misses transfers that only touch the wallet's token accounts.
 
 It runs on Railway as its own service (`deploy/checkup/Dockerfile`); the site's Caddy passes it
-the four paths above (`deploy/site/Caddyfile`).
+the four paths above (`apps/site/deploy/Caddyfile`).
 
 ## What it doesn't do
 

@@ -18,7 +18,6 @@ on:
       - "apps/chain/node/**"
       - "apps/chain/sequencer/**"
       - "apps/chain/programs/**"
-      - "deploy/terminal/gate-access.json"
       - "apps/site/brand/**"
       - "apps/site/fonts/**"
       - "docs/brand/**"

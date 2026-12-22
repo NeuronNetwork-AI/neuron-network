@@ -1,6 +1,6 @@
 // "Updating, back in a moment": a small line every page shows while the server restarts. chrome.js
 // loads this on every page; the Terminal, which has no site header, loads it itself. The
-// site holds a request through a restart for up to a minute (deploy/site/Caddyfile), so a call to
+// site holds a request through a restart for up to a minute (apps/site/deploy/Caddyfile), so a call to
 // the server (/feed, /rpc or /sync) that takes more than four seconds, or that answers 503 with
 // {"error":"down"} once the minute is up, shows it. It goes once a call answers normally, or a
 // minute after the last sign of a restart when the page asks nothing more. A POST to /feed or

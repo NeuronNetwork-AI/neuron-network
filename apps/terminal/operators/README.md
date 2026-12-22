@@ -2,7 +2,7 @@
 
 Everything the server does for people who run part of the network: machines that check the chain, and machines that write answers.
 
-The page they see is [apps/site/operators](../../site/operators). How to set it up is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page they see is [apps/site/operators](../../site/operators). How to set it up is in the [terminal's deploy guide](../deploy/README.md).
 
 ## Use it
 

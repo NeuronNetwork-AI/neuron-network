@@ -1,5 +1,5 @@
 // Adding models to the driver's chain from outside the machine it runs on (server.cjs, --lane;
-// deploy/terminal/README.md, "Adding a model").
+// apps/terminal/deploy/README.md, "Adding a model").
 //
 // The driver's node takes nothing from the public: /rpc is lookups only. The one exception is here:
 //

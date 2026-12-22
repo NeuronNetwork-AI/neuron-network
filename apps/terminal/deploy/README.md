@@ -1,4 +1,4 @@
-# deploy/terminal
+# apps/terminal/deploy
 
 The always-on Neuron Terminal: the Railway service `terminal` in the `neuron-network` project.
 
@@ -16,7 +16,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - `/feed/picks` deals readers lines of the story to mark, and is the log of their picks, where that's switched on (see below).
 - `/feed/profile` takes a reader's signed profile and character, and shows any wallet's profile; `/feed/profiles` is the log of them. Both where readers' characters are switched on (see below).
 - `/feed/share/<wallet>/<n>` is the link a reader shares about their character's visit, and `/feed/card/<wallet>/<n>.png` the picture it shows. Both where readers' characters are switched on (see below).
-- `/feed/models` lists the models of the readers' list that are live on the chain, each with its name, its line and `hosts`: how many operators' machines asked the node for work for it in the last `window` seconds (0 for none, null when the node can't say). It answers 404 where readers' terminals are off, and the site has to pass it through (`deploy/site/Caddyfile`). The node keeps only the last models each key named and when, in memory (`getLaneHosts`), so a restart starts the count again from the next call.
+- `/feed/models` lists the models of the readers' list that are live on the chain, each with its name, its line and `hosts`: how many operators' machines asked the node for work for it in the last `window` seconds (0 for none, null when the node can't say). It answers 404 where readers' terminals are off, and the site has to pass it through (`apps/site/deploy/Caddyfile`). The node keeps only the last models each key named and when, in memory (`getLaneHosts`), so a restart starts the count again from the next call.
 - `/feed/operators` takes operators' signed reports and is the log of them, `/feed/operators/list` is the list made from it, and `/sync` gives an operator the chain's files and blocks, where that's switched on (see below).
 - `apps/site/story` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
 - `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like, and `getAnswerProof` and `getBlockHeaders`, which `neuron-node check-answer` reads on a chain with the model lane). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". On a chain with the model lane one kind of transaction passes: a model's announcement, or its taking back, signed by the key that adds models (see "Adding a model" below). Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
@@ -36,7 +36,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 
 **What it costs.** It's an always-on, CPU-bound Railway service, billed by usage. A line keeps about one vCPU busy for a few seconds (each block's state root briefly uses several), so with the pause between lines it uses most of one vCPU.
 
-**Old paths that still work in the image.** The repo's `llm/` is now `packages/model/`, and its `rollup/` is now `apps/chain/`. A setting on the service can still name an old path, so the image links the old folders to the new ones: `/app/llm`, `/app/rollup` and `/src/llm` (`/src/llm/weights/fonts` in `NEURON_FONTS`, for example). `/app/deploy/terminal/` hasn't moved. Remove the links once no setting on the service names an old path.
+**Old paths that still work in the image.** The repo's `llm/` is now `packages/model/`, and its `rollup/` is now `apps/chain/`. A setting on the service can still name an old path, so the image links the old folders to the new ones: `/app/llm`, `/app/rollup` and `/src/llm` (`/src/llm/weights/fonts` in `NEURON_FONTS`, for example). `/app/deploy/terminal` is a link too: these files are now in `/app/apps/terminal/deploy`. Remove the links once no setting on the service names an old path.
 
 ## The program binary
 
@@ -49,8 +49,8 @@ Railway builds the node and the model tool from source. It doesn't have the Sola
 
 ```bash
 npm run model:build-programs
-cp apps/chain/target/deploy/neuron_llm_rollup.so deploy/terminal/
-shasum -a 256 deploy/terminal/neuron_llm_rollup.so   # update the line above
+cp apps/chain/target/deploy/neuron_llm_rollup.so apps/terminal/deploy/
+shasum -a 256 apps/terminal/deploy/neuron_llm_rollup.so   # update the line above
 ```
 
 ## The model
@@ -96,7 +96,7 @@ containers, and 21 for the new copy to restore the chain and start listening.
 What people see during the gap:
 
 - **Pages and machines.** The old copy stops taking new connections as soon as it is told to
-  stop, and ends the live story's stream. The site's proxy (`deploy/site/Caddyfile`) holds every
+  stop, and ends the live story's stream. The site's proxy (`apps/site/deploy/Caddyfile`) holds every
   request for the terminal for up to a minute and sends it on once the new copy listens, so a
   page or a machine gets its answer late instead of an error. A request still waiting after a
   minute gets a `503` with `{"error":"down"}` and `Retry-After: 10`. The new copy listens only
@@ -188,7 +188,7 @@ without the keys, switches them on mid-story and checks every signature it reads
 Set `VISITOR_ASKS=1` on the service and the story page shows a form under the story: a reader
 connects a Solana wallet, picks Lily, Ben, Max or the narrator, and writes a short question. The
 character answers it on its next turn. The site has to pass `/feed/ask` through
-(`deploy/site/Caddyfile`), so deploy the site with it.
+(`apps/site/deploy/Caddyfile`), so deploy the site with it.
 
 - **What the reader signs.** Their wallet signs the question as a plain-text message that names
   who it's for, the wallet, this chain (its genesis blockhash) and the time. It costs nothing,
@@ -224,7 +224,7 @@ The chain's old blocks are deleted past 20 GB, and the driver's saved story hold
 200 lines. So the driver also keeps the whole story in one file, `/data/story.jsonl`, beside
 `TERMINAL_STATE` (or the file `TERMINAL_STORY` names). It only ever grows, by about 5 MB a day
 at the live rate. Anyone can read it at `https://neuronnetwork.dev/feed/story` (the site has to
-pass `/feed/story` through, `deploy/site/Caddyfile`), and `/rpc/info` gives its length and
+pass `/feed/story` through, `apps/site/deploy/Caddyfile`), and `/rpc/info` gives its length and
 fingerprint (`record`). It starts with the first turn written after this was switched on:
 earlier lines aren't in it.
 
@@ -295,7 +295,7 @@ Set `READER_PICKS=1` on the service and readers can say which of the model's lin
 `https://neuronnetwork.dev/picks/` a reader connects a Solana wallet, is given ten lines of the
 story, marks each one good, not good or not sure, and their wallet signs all ten picks at once.
 The story page links to it while it's on. It needs the record of the story (above), and the
-site has to pass `/feed/picks` through (`deploy/site/Caddyfile`), so deploy the site with it.
+site has to pass `/feed/picks` through (`apps/site/deploy/Caddyfile`), so deploy the site with it.
 
 - **The reader doesn't choose the lines.** The driver (`apps/terminal/picks/picks.cjs`) deals them. Lines that
   other readers have begun on come first, oldest first, and the rest are drawn at random from
@@ -345,7 +345,7 @@ they want one, one character, and a public count of what the wallet has done her
 types the character's name and makes three picks, and the form reads as the sentence it makes:
 "Mia is a shy cat who loves the moon." Their wallet signs it, and the character goes into the
 story. The site has to pass `/feed/profile` and `/feed/profiles` through
-(`deploy/site/Caddyfile`), so deploy the site with it. While it's on, the homepage's main
+(`apps/site/deploy/Caddyfile`), so deploy the site with it. While it's on, the homepage's main
 button reads "Put your character in the story", with three steps under the live story.
 
 - **What a character is made of.** A name of 2 to 12 letters, one of seven words for what it is
@@ -444,7 +444,7 @@ button reads "Put your character in the story", with three steps under the live 
     characters: ready" or why not; `/rpc/info` says the same in `guests.pictures`.
   - `SITE_URL` (default `https://neuronnetwork.dev`) is the site the link's page names its
     picture on and sends a person to.
-  - The site has to pass `/feed/share/*` and `/feed/card/*` through (`deploy/site/Caddyfile`).
+  - The site has to pass `/feed/share/*` and `/feed/card/*` through (`apps/site/deploy/Caddyfile`).
     Deploy the terminal first: a profile only offers the link once the terminal can answer it.
 - **Rewards.** Nothing is paid for a visit, a question or a pick, and the site doesn't say
   otherwise. The profile only keeps count.
@@ -469,7 +469,7 @@ and the reply comes back word by word as the chain picks it, with the transactio
 session under it as links to the explorer. Each browser tab is its own conversation, and a
 reload picks it up again. No wallet is needed, except for a model kept for NEURON holders (see
 below), which asks the reader to sign in with one. The site has to pass `/feed/chat`
-and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site with it.
+and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the site with it.
 
 - **It's on the story's chain.** Every message and every word of every reply is a transaction
   on the same chain as the story, as public as the story. The page says so above the first
@@ -494,16 +494,16 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
   isn't offered, and one that stops being live is dropped from the page within about ten seconds;
   a chat with it says so. With no file, the chain's first model is the only one, as before.
-  The service's list is `deploy/terminal/chat-models.json`, in the image: SmolLM2 for everyone
+  The service's list is `apps/terminal/deploy/chat-models.json`, in the image: SmolLM2 for everyone
   and Qwen3-4B-Instruct for NEURON holders. It is used once `TERMINAL_CHAT_MODELS` is set to
-  `/app/deploy/terminal/chat-models.json`, and not before. Reading the 4B when the service
+  `/app/apps/terminal/deploy/chat-models.json`, and not before. Reading the 4B when the service
   starts took 24 s and up to about 4 GB of memory on a laptop, once per start.
 - **A model kept for NEURON holders.** An entry with `"holders": true` answers only wallets that
   hold NEURON (any amount, or a minimum in dollars; see below); the others stay open to
   everyone, with no wallet. The page marks
   it in the list, and choosing it asks the reader to connect a wallet and sign one message,
   which costs nothing and moves no funds. The site has to pass `/feed/holder` through
-  (`deploy/site/Caddyfile`), so deploy the site with it.
+  (`apps/site/deploy/Caddyfile`), so deploy the site with it.
   - *Signing in.* The page posts the wallet's address to `/feed/holder` and gets back a short
     message that names the wallet, this chain and the time. The wallet signs that text, never a
     transaction, and the page posts both back. The driver checks the signature against the
@@ -524,9 +524,9 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     another one). Tokens a wallet has put in a pool or a lock aren't in the wallet, so they
     don't count.
   - *Free or gated.* `GATE_ACCESS_FILE` names a file such as
-    `deploy/terminal/gate-access.json`: `{ "models": { "<id>": "free" | "gated" }, "tools": {
+    `apps/terminal/deploy/gate-access.json`: `{ "models": { "<id>": "free" | "gated" }, "tools": {
     "lend": "gated" } }`. Without `GATE_ACCESS_FILE` the copy in the image
-    (`deploy/terminal/gate-access.json`) is used. To switch a model without a release, point
+    (`apps/terminal/deploy/gate-access.json`) is used. To switch a model without a release, point
     `GATE_ACCESS_FILE` at a copy on the service's data volume and edit it there: it is read again when it changes, and the next message follows it, with no release and no
     restart. A model the file doesn't name is gated when its entry in the models list has
     `"holders": true`. A file that is wrong when the service starts stops it; one that is wrong
@@ -633,7 +633,7 @@ and `npm run site`, then open `http://localhost:4173/terminal/`.
 
 Off unless `STORY_PAGES=1`. With it on, the driver posts the record of the story (above) to
 Solana about once an hour, through the `neuron_record` program
-([programs/neuron_record](../../programs/neuron_record/README.md)). Each **page** is the
+([programs/neuron_record](../../../programs/neuron_record/README.md)). Each **page** is the
 entries the record gained in one clock hour (UTC): which entries, their turns, the record's
 fingerprint at the page's last entry, and the lines themselves as text. The program takes a
 page only if it follows the last one exactly, and folds every page into one hash that stays in
@@ -656,7 +656,7 @@ the record's account on Solana.
   `/rpc/info` shows the problem (`pages.problem`) until a page gets through.
 
 On devnet it is on since 2026-12-12: the program is deployed, record 1 is started, its
-recorder was given 0.5 SOL ([programs/neuron_record](../../programs/neuron_record/README.md#on-devnet)),
+recorder was given 0.5 SOL ([programs/neuron_record](../../../programs/neuron_record/README.md#on-devnet)),
 and the service has `STORY_PAGES=1`, `PAGES_RPC_URL` set to Solana's public devnet address
 and `PAGES_KEY`. The public address limits how many requests one server may make, and the
 chain's checkpoints go through it from the same server. When it says to wait, the driver's
@@ -688,7 +688,7 @@ gives it is when it was posted.
 
 - `GET /feed/pages` is the log of posted pages, one JSON line each: the page's number, its
   hour, entries, turns, lines and bytes, the hashes, and every transaction that carried it. The
-  site has to pass `/feed/pages` through (`deploy/site/Caddyfile`).
+  site has to pass `/feed/pages` through (`apps/site/deploy/Caddyfile`).
 - `/rpc/info` gives `pages`: the program, the record's account, how many pages this run has
   posted and the last of them.
 - **Checking it from outside.** `node apps/terminal/scripts/pages-check.cjs --rpc <Solana RPC URL>` reads every
@@ -713,11 +713,11 @@ stays unset. What follows is how a chain takes it on. **Don't set `MODEL_LANE` o
 it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
 from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
 terminals become lane conversations (`packages/lane-client/lane.cjs`;
-[packages/model/README.md](../../packages/model/README.md#agent-terminal)), and the story starts a new chapter. Unset
+[packages/model/README.md](../../../packages/model/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
 Decided on 2026-12-20, for the test network only (decisions 3 and 4 in
-[docs/model-lane.md](../../docs/model-lane.md)): SmolLM2-360M-Instruct stays the story's model,
+[docs/model-lane.md](../../../docs/model-lane.md)): SmolLM2-360M-Instruct stays the story's model,
 beside Qwen3-4B for NEURON holders, the node stays on the service's processor with no rented server, and it writes every answer itself, so the
 site never waits on a lending machine. Lending machines in `LANE_OPERATORS` share the work, and the
 node reads each of their answers again before a block holds it.
@@ -745,7 +745,7 @@ Before that day:
 
 The node then needs the memory to hold the model twice over (its accounts and the engine's copy),
 and the engine's work is part of every block. What happens to the live story is decision 3 in
-[docs/model-lane.md](../../docs/model-lane.md), and where such a node runs is decision 4.
+[docs/model-lane.md](../../../docs/model-lane.md), and where such a node runs is decision 4.
 
 At each start the log says what the chain's rules are (`model lane: since block …`), and that
 `LANE_AUTHORITY` or `LANE_MAX_POSITIONS` does nothing when the chain has other ones already.
@@ -776,8 +776,8 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 With the lane on the service and `LANE_OPERATORS` set to the keys of operators' machines
 (addresses, with commas or spaces between them), the node gives requests on the lane to those
 machines, which write the answers on their own cards
-([apps/chain/README.md](../../apps/chain/README.md#answers-written-on-other-machines),
-[docs/outside-cards.md](../../docs/outside-cards.md)). On such a machine, with a neuron-node built
+([apps/chain/README.md](../../chain/README.md#answers-written-on-other-machines),
+[docs/outside-cards.md](../../../docs/outside-cards.md)). On such a machine, with a neuron-node built
 there (`--features gpu` to write on its graphics cards):
 
 ```bash
@@ -854,11 +854,11 @@ card through the driver, or the service itself.
 
 Set `OPERATORS=1` on the service and anyone can run a copy of the chain that follows this one
 (`neuron-node follow --from https://neuronnetwork.dev --chain-id 1`, see
-[apps/chain/README.md](../../apps/chain/README.md#following-a-chain)). An operator's node downloads the
+[apps/chain/README.md](../../chain/README.md#following-a-chain)). An operator's node downloads the
 chain's files, runs every block again on their computer, and signs a report of the block it has
 reached every ten minutes. `https://neuronnetwork.dev/operators/` lists the operators. It
 needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
-`/feed/operators/list` through (`deploy/site/Caddyfile`), so deploy the site with it.
+`/feed/operators/list` through (`apps/site/deploy/Caddyfile`), so deploy the site with it.
 
 - **What an operator downloads.** The driver passes `GET /sync` and the routes under it to the
   node, and nothing else: the genesis file, the programs and the model it names, a model's card
@@ -877,7 +877,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   models it takes as recorded now (`answers.recorded`, at most 16 addresses, each once). The list
   keeps both, and the Operators page shows the models by name from `/feed/models` ("takes Qwen3
   4B answers as recorded"), or by a shortened address when the name isn't known. The rules for each version are in
-  [the rollup README](../../apps/chain/README.md) under following a chain.
+  [the rollup README](../../chain/README.md) under following a chain.
 - **Who checks it.** The driver (`apps/terminal/operators/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
   ours. It then compares the report's blockhash and state root with the node's own block at
