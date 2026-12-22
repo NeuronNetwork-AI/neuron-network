@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { Holders } = require("./holders.cjs");
-const { Lending, linkMessage, LINKS_FILE } = require("./lending.cjs");
+const { Lending, linkMessage, LINKS_FILE, gateKey } = require("./lending.cjs");
 const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
 
 test("the page's words are the bytes the node's link_message makes for the same inputs", () => {
@@ -34,4 +34,16 @@ test("looking at a wallet's machines does not start that wallet's test day", asy
   assert.equal(holders.firstSeen.size, 0);
   assert.equal(holders.testDayOf(wallet), false);
   assert.equal(fs.existsSync(seenFile), false);
+});
+
+test("the gate key comes from its file or from LANE_GATE_KEY, never both, and must be a keypair", () => {
+  const key = Keypair.generate();
+  const json = JSON.stringify(Array.from(key.secretKey));
+  const read = (p) => (p === "gate.json" ? json : "");
+  assert.equal(gateKey({ LANE_GATE_KEY_FILE: "gate.json" }, read).publicKey.toBase58(), key.publicKey.toBase58());
+  assert.equal(gateKey({ LANE_GATE_KEY: json }).publicKey.toBase58(), key.publicKey.toBase58());
+  assert.equal(gateKey({}), null);
+  assert.throws(() => gateKey({ LANE_GATE_KEY_FILE: "gate.json", LANE_GATE_KEY: json }, read), /not both/);
+  assert.throws(() => gateKey({ LANE_GATE_KEY: "not json" }), /64 numbers/);
+  assert.throws(() => gateKey({ LANE_GATE_KEY: "[1,2,3]" }), /64 numbers/);
 });
