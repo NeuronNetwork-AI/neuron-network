@@ -14,7 +14,7 @@
 // Beside it, /rpc is a read-only window onto the chain the characters write on, so the
 // explorer can show their transactions (lookups only: no sending, no faucet; size- and
 // rate-limited), and /rpc/info names the program, the model and each character's session. What
-// the explorer's first page asks for is read ahead and answered from memory (llm/reads.cjs).
+// the explorer's first page asks for is read ahead and answered from memory (apps/terminal/explorer/reads.cjs).
 //
 // Always-on (deploy/terminal): `--host ::` serves the feed on the private network (the site
 // proxies it at neuronnetwork.dev/feed), `--pause-ms` paces turns for reading, and
@@ -37,7 +37,7 @@ const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLL
 const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
-const { sendJson, clientOf, postedObject, sendLog } = require("../apps/terminal/http/index.cjs");
+const { sendJson, clientOf, postedObject, sendLog, allowance } = require("../apps/terminal/http/index.cjs");
 const { TEXT_MAX, blocked } = require("../apps/terminal/words/index.cjs");
 const { Asks, AskError } = require("./asks.cjs");
 const { Transcript, each } = require("../apps/terminal/record/index.cjs");
@@ -50,8 +50,8 @@ const { HolderError, NEURON_MINT, tokenPrice } = require("./holders.cjs");
 const { gatePlan, holdersFor, Access } = require("./gate.cjs");
 const { BalanceFeed, wsProvider } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
-const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
+const { explorerRoutes } = require("../apps/terminal/explorer/index.cjs");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("../apps/terminal/models/index.cjs");
 const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("../apps/terminal/operators/index.cjs");
 const { guarded, stopTaking } = require("./requests.cjs");
@@ -312,108 +312,7 @@ function emit(ev) {
   for (const res of feed.clients) res.write(line);
 }
 
-// ---- read-only RPC ---------------------------------------------------------------------
-// The public explorer reads the characters' chain through this. Only lookups pass; anything
-// that would write (sendTransaction, requestAirdrop) or scan the whole chain
-// (getProgramAccounts) is refused with "method not found", which the explorer handles. On a chain
-// with the model lane one kind of transaction is sent on: the notice, signed by the key that adds
-// models, that a model is coming (models.cjs).
-const READ_METHODS = new Set([
-  "getAccountInfo", "getBalance", "getBlock", "getBlockHeight", "getBlockTime", "getBlocks",
-  "getBlocksWithLimit", "getEpochInfo", "getFirstAvailableBlock", "getGenesisHash", "getHealth",
-  "getMultipleAccounts", "getSignatureStatuses", "getSignaturesForAddress", "getSlot",
-  "getTransaction", "getTransactionCount", "getVersion",
-  // The model lane's conversations, decoded (a chain without the lane answers with an error), and
-  // its models, which `neuron-node write` asks for before it gets them.
-  "getConversation", "getLaneModels",
-  // What `neuron-node check-answer` reads to check one answer (docs/checking-answers.md).
-  "getAnswerProof", "getBlockHeaders",
-]);
-const RPC_MAX_BODY = 64 * 1024;
-const RPC_MAX_BATCH = 25;
-// Calls per 10 s, counted per batch item, and a fifth of one when the window already holds the
-// answer (reads.cjs): per viewer (X-Real-IP from Railway's edge, which the site's Caddy passes
-// through; else the first X-Forwarded-For address; else the socket) and for everyone together,
-// so no single viewer can load the node. A spoofed address only splits one viewer's allowance;
-// the total still holds.
-const RPC_PER_CLIENT = 300;
-const RPC_TOTAL = 3000;
-const rpcUse = { window: 0, total: 0, byClient: new Map() };
-function rpcAllowed(client, calls) {
-  const now = Math.floor(Date.now() / 10_000);
-  if (now !== rpcUse.window) Object.assign(rpcUse, { window: now, total: 0, byClient: new Map() });
-  const mine = (rpcUse.byClient.get(client) || 0) + calls;
-  if (mine > RPC_PER_CLIENT || rpcUse.total + calls > RPC_TOTAL) return false;
-  rpcUse.byClient.set(client, mine);
-  rpcUse.total += calls;
-  return true;
-}
-const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
-
-async function proxyRpc(req, res, reads, connection) {
-  const send = (status, body) => {
-    res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify(body));
-  };
-  let size = 0;
-  const chunks = [];
-  for await (const c of req) {
-    size += c.length;
-    if (size > RPC_MAX_BODY) return send(413, rpcError(null, -32600, "Request too large"));
-    chunks.push(c);
-  }
-  let body;
-  try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(400, rpcError(null, -32700, "Parse error")); }
-  const batch = Array.isArray(body);
-  const calls = batch ? body : [body];
-  if (!calls.length || calls.length > RPC_MAX_BATCH) return send(400, rpcError(null, -32600, `Send 1 to ${RPC_MAX_BATCH} calls at a time`));
-  const source = req.headers["x-real-ip"] ? "x-real-ip" : req.headers["x-forwarded-for"] ? "x-forwarded-for" : "socket";
-  const client = String(req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?";
-  // Said once per run, so the deploy log shows whether viewers get an allowance each.
-  if (!proxyRpc.told) {
-    proxyRpc.told = true;
-    console.error(`rpc: viewers told apart by ${source}`);
-  }
-  const allowed = (c) => Boolean(c) && typeof c === "object" && (READ_METHODS.has(c.method) || (LANE && NOTICE_METHODS.has(c.method)));
-  // A signature is checked for it, so it uses more of the allowance and comes by itself.
-  if (LANE && !batch && body && body.method === "sendTransaction") {
-    if (!rpcAllowed(client, 10)) return send(429, rpcError(body.id, 429, "Too many requests; try again in a few seconds"));
-    const answer = await sendNotice(connection(), body.params).catch(() => ({ error: { code: -32000, message: "The chain isn't answering right now" } }));
-    return send(200, { jsonrpc: "2.0", id: body.id ?? null, ...answer });
-  }
-  const pass = calls.filter(allowed).map((c) => [c.method, c.params]);
-  // What the window already holds costs the chain nothing, so it uses less of the allowance.
-  if (!rpcAllowed(client, calls.length - pass.length + reads.cost(pass))) return send(429, rpcError(null, 429, "Too many requests; try again in a few seconds"));
-  let answers = [];
-  if (pass.length) {
-    try {
-      answers = await reads.answer(pass);
-    } catch {
-      return send(502, rpcError(null, -32000, "The chain isn't answering right now"));
-    }
-  }
-  // A result is kept as the JSON it is sent as (reads.cjs), so it goes out as it is.
-  let next = 0;
-  const out = calls.map((c) => {
-    if (!allowed(c)) return JSON.stringify(rpcError(c && c.id, -32601, "Method not found: this endpoint is read-only"));
-    const a = answers[next++];
-    const id = JSON.stringify(c.id ?? null);
-    return a.error ? `{"jsonrpc":"2.0","id":${id},"error":${JSON.stringify(a.error)}}` : `{"jsonrpc":"2.0","id":${id},"result":${a.json}}`;
-  });
-  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-  res.end(batch ? `[${out.join(",")}]` : out[0]);
-}
-/** The chain's answers for the window, remembered (reads.cjs) and, for the explorer's overview,
- *  read ahead of time. */
-function readsOf(rpc) {
-  const ask = async (calls) => {
-    const r = await fetch(rpc.url(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calls), signal: AbortSignal.timeout(10_000) });
-    const got = await r.json();
-    const byId = new Map((Array.isArray(got) ? got : [got]).map((a) => [a.id, a]));
-    return calls.map((c) => byId.get(c.id));
-  };
-  return new Reads({ ask, node: rpc.node, info: rpc.info }).start();
-}
+const rpcAllowed = allowance();
 
 // A reader's question, in two steps (see asks.cjs): { wallet, to, text } gets back the message
 // to sign ({ sign }); { message, signature } puts the question in line. Limits are per wallet and per
@@ -574,7 +473,7 @@ function readerSessionsFile(file, id, index) {
 
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, reports = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
-  const reads = readsOf(rpc);
+  const explorer = explorerRoutes({ allowed: rpcAllowed, chain: rpc, notices: LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null });
   const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
   const operators = operatorsRoutes({
     allowed: rpcAllowed,
@@ -595,8 +494,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (url === "/rpc" && req.method === "POST") {
-        proxyRpc(req, res, reads, () => rpc.node().connection).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (explorer.takes(req.method, url)) {
+        return explorer.answer(req, res, url);
       } else if (url === "/feed/ask" && req.method === "GET") {
         serveLog(req, res, ASKS_LOG, "Asks", "No questions have been asked here.");
       } else if (url === "/feed/story" && req.method === "GET") {
@@ -639,9 +538,6 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         return modelsOffered.answer(req, res, url);
       } else if (operators.takes(req.method, url)) {
         return operators.answer(req, res, url);
-      } else if (url === "/rpc/info") {
-        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
-        res.end(JSON.stringify(rpc.info()));
       } else if (url === "/feed") {
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
@@ -663,7 +559,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         req.on("close", () => feed.clients.delete(res));
       } else if (url === "/health" || url === "/feed/health") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
-        res.end(JSON.stringify({ ...status(), reads: reads.stats() }));
+        res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));
       } else {
         res.writeHead(404).end();
       }

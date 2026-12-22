@@ -17,8 +17,9 @@ const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("../../../llm/chain.cjs");
 const { PROGRAM_ID } = require("../../../lane-client/lane.cjs");
-const { Reads } = require("../../../llm/reads.cjs");
-const { readRules, isNotice, sendNotice, fundAuthority, passUpload, UPLOAD, RULES } = require("./models.cjs");
+const { explorerRoutes } = require("../explorer/index.cjs");
+const { modelsRoutes, NOTICE_METHODS } = require("./index.cjs");
+const { readRules, isNotice, sendNotice, fundAuthority, UPLOAD, RULES } = require("./models.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
 const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
@@ -72,27 +73,21 @@ test("only a model's address under /sync/upload/ is passed on", () => {
   for (const url of ["/sync/upload/", `/sync/upload/${address}/..`, `/sync/upload/..%2f${address}`, `/sync/uploads/${address}`, `/x/sync/upload/${address}`, "/sync/blocks"]) assert.ok(!UPLOAD.test(url), url);
 });
 
-/** The parts of terminal.cjs's server that models.cjs is for, and lookups. */
 function serve(node) {
   const seen = { sent: 0, pieces: 0 };
-  const ask = async (calls) => (await fetch(node().url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(calls) })).json();
-  const reads = new Reads({ ask, node, info: () => ({ model: null, parts: [] }) });
-  const server = http.createServer(async (req, res) => {
-    if (UPLOAD.test(req.url.split("?")[0])) {
-      if (req.method === "POST") seen.pieces += 1;
-      return passUpload(req, res, node().url);
-    }
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const call = JSON.parse(Buffer.concat(chunks).toString());
-    res.writeHead(200, { "content-type": "application/json" });
-    const id = JSON.stringify(call.id);
-    if (call.method === "sendTransaction") {
-      seen.sent += 1;
-      return res.end(JSON.stringify({ jsonrpc: "2.0", id: call.id, ...(await sendNotice(node().connection, call.params)) }));
-    }
-    const [a] = await reads.answer([[call.method, call.params]]);
-    res.end(`{"jsonrpc":"2.0","id":${id},${a.error ? `"error":${JSON.stringify(a.error)}` : `"result":${a.json}`}}`);
+  const allowed = () => true;
+  const send = (params) => {
+    seen.sent += 1;
+    return sendNotice(node().connection, params);
+  };
+  const explorer = explorerRoutes({ allowed, chain: { url: () => node().url, node, info: () => ({ model: null, parts: [] }) }, notices: { methods: NOTICE_METHODS, send } });
+  const models = modelsRoutes({ allowed, nodeUrl: () => node().url, lane: true, list: null });
+  const server = http.createServer((req, res) => {
+    const at = req.url.split("?")[0];
+    if (explorer.takes(req.method, at)) return explorer.answer(req, res, at);
+    if (at === "/") return explorer.answer(req, res, "/rpc");
+    if (req.method === "POST") seen.pieces += 1;
+    return models.answer(req, res, at);
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}` })));
 }

@@ -15,6 +15,7 @@ const HANDED_ON = [
   { at: "/sync/genesis.json", error: "closed" },
   { at: "/feed/picks", error: "none" },
 ];
+const ANY_METHOD = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 async function served(t) {
   const node = "http://127.0.0.1:9";
@@ -35,4 +36,27 @@ test("the server hands each feature its addresses, and keeps a model's upload fr
   }
   assert.equal((await (await fetch(`${url}/sync/upload/${MODEL}`)).json()).error, "lane");
   assert.equal(await (await fetch(`${url}/nothing-here`)).text(), "");
+});
+
+test("the chain's window takes calls only by POST, and says what runs here to any method", async (t) => {
+  const url = await served(t);
+  const batch = await fetch(`${url}/rpc`, { method: "POST", body: "[]" });
+  assert.deepEqual([batch.status, (await batch.json()).error.code], [400, -32600]);
+  assert.equal((await fetch(`${url}/rpc`)).status, 404);
+  for (const method of ANY_METHOD) {
+    const info = await fetch(`${url}/rpc/info`, { method });
+    assert.deepEqual([method, info.status, await info.json()], [method, 200, {}]);
+  }
+  const { reads } = await (await fetch(`${url}/feed/health`)).json();
+  assert.deepEqual(Object.keys(reads).sort(), ["hits", "kept", "megabytes", "misses", "ready"]);
+});
+
+test("the live feed opens for any method", async (t) => {
+  const url = await served(t);
+  for (const method of ANY_METHOD) {
+    const leave = new AbortController();
+    const feed = await fetch(`${url}/feed`, { method, signal: leave.signal });
+    assert.deepEqual([method, feed.status, feed.headers.get("content-type")], [method, 200, "text/event-stream"]);
+    leave.abort();
+  }
 });

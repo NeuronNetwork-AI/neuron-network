@@ -1,4 +1,4 @@
-// What the public /rpc window (llm/terminal.cjs) remembers of the chain's answers.
+// What the public /rpc window (window.cjs) remembers of the chain's answers.
 //
 // The chain's node answers a read only between two of the model's Steps, so each one waits up
 // to two seconds, and the explorer's overview makes a handful of them one after another. The

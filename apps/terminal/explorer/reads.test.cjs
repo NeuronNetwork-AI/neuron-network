@@ -1,4 +1,4 @@
-// node --test llm/reads.test.cjs
+// node --test apps/terminal/explorer/reads.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
@@ -190,7 +190,7 @@ test("it holds no more than its share of memory, the least used gone first", asy
 });
 
 test("the explorer still asks for what is read ahead of it", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../site/explorer/explorer.js"), "utf8");
+  const page = fs.readFileSync(path.join(__dirname, "../../../site/explorer/explorer.js"), "utf8");
   for (const asks of [
     'const HEAD = { encoding: "base64", dataSlice: { offset: 0, length: 96 + 32 * 63 + 64 } };',
     "const MAX_TX_VERSION = 1;",
@@ -203,7 +203,7 @@ test("the explorer still asks for what is read ahead of it", () => {
     '["getBlock", [s, { transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: MAX_TX_VERSION }]]',
     '["getBlock", [s, { encoding: "json", transactionDetails: "full", rewards: false, maxSupportedTransactionVersion: MAX_TX_VERSION }]]',
     '[sess, { encoding: "base64", dataSlice: { offset: 32 + align8(96 + cfg.dim * 4), length: n * 2 } }]',
-  ]) assert.ok(page.includes(asks), `the explorer no longer asks ${asks}: change OVERVIEW in llm/reads.cjs with it`);
+  ]) assert.ok(page.includes(asks), `the explorer no longer asks ${asks}: change OVERVIEW in apps/terminal/explorer/reads.cjs with it`);
 });
 
 test("an account's largest number goes out as the node gave it", async () => {

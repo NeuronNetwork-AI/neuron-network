@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const { pass, refuse } = require("./pass.cjs");
+const { allowance } = require("./allowance.cjs");
 
 // What a page posts for a reader (a question, picks): a small JSON object. Gives back
 // { body }, or { status } when it's too long (413) or isn't one (400).
@@ -48,4 +49,4 @@ function sendLog(req, res, { file, name, none, allowed }) {
   res.end(buf.subarray(0, end));
 }
 
-module.exports = { sendJson, clientOf, postedObject, sendLog, pass, refuse };
+module.exports = { sendJson, clientOf, postedObject, sendLog, allowance, pass, refuse };
