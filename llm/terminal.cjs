@@ -33,9 +33,9 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey } = require("@solana/web3.js");
-const { loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
+const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
 const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
-const { chatInfo, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
+const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
 const { Asks, AskError, TEXT_MAX, blocked } = require("./asks.cjs");
 const { Transcript, each } = require("./transcript.cjs");
@@ -43,13 +43,19 @@ const { Picks, PickError } = require("./picks.cjs");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
-const { Chats, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
+const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
+const { HolderError, NEURON_MINT, tokenPrice } = require("./holders.cjs");
+const { gatePlan, holdersFor, Access } = require("./gate.cjs");
+const { BalanceFeed, wsProvider } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { Operators, OperatorError } = require("./operators.cjs");
+const { listModels } = require("./modellist.cjs");
+const { writers, joinStatus } = require("./writers.cjs");
 const { Reads } = require("./reads.cjs");
-const { LaneSession } = require("./lane.cjs");
+const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
-const { operatorKeys, passWork, WORK } = require("./work.cjs");
+const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
+const { Lending, lendingRoute } = require("./lending.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -184,6 +190,27 @@ const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER
 // themselves last only until the terminal stops.
 const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
 const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
+// A model on the readers' list (TERMINAL_CHAT_MODELS) can be kept for wallets that hold NEURON
+// ("holders": true; holders.cjs). A reader signs in with a wallet (POST /feed/holder) and the
+// terminal asks Solana, through the gate's providers, what the wallet holds of HOLDERS_MINT
+// (NEURON unless set, for trying this out with another token).
+const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
+// A model or tool kept for NEURON holders is gated by one rule (gate.cjs): the amounts, the test
+// day and two Solana providers that tell balances as they change come from GATE_* settings, and
+// GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
+// changes (the file shipped in the image unless set). Without two providers the service says so and keeps
+// gated models and tools closed, and serves the free ones; GATE_PROVIDERS names the two.
+const GATE_ACCESS_DEFAULT = path.join(__dirname, "..", "deploy", "terminal", "gate-access.json");
+const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || (fs.existsSync(GATE_ACCESS_DEFAULT) ? GATE_ACCESS_DEFAULT : null);
+// NEURON's price, from Jupiter's price API, is read once every GATE_PRICE_MINUTES for everyone.
+const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";
+const isAddress = (a) => {
+  try {
+    return typeof a === "string" && new PublicKey(a).toBase58() === a;
+  } catch (_) {
+    return false;
+  }
+};
 const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
 // Where the site is, for the link a reader shares about their character's visit: the page it
 // opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
@@ -574,8 +601,10 @@ async function serveCard(req, res, share, [, wallet, n]) {
 }
 
 // A reader's own terminal (chats.cjs). GET /feed/chat says whether it's open and how busy it
-// is; POST /feed/chat ({ text, chat? }) sends a message, in a new conversation when `chat` is
-// left out, and answers { chat, turn, ahead }; GET /feed/chat/events?chat=<id> streams that
+// is; POST /feed/chat ({ text, chat?, model?, pass? }) sends a message, in a new conversation when `chat` is
+// left out (with the model `model` names, one of the ids GET /feed/chat lists), and answers { chat, turn, ahead }.
+// A model kept for holders also needs `pass` with every message (takeHolder, below).
+// GET /feed/chat/events?chat=<id> streams that
 // conversation (Server-Sent Events): a hello with everything so far, then each thing as it
 // happens. Limits are per conversation and per reader (told apart the way /rpc tells them
 // apart).
@@ -586,9 +615,31 @@ async function takeChat(req, res, chats) {
   const { body, status } = await postedObject(req);
   if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: status === 413 ? "That message is too long to send." : "That isn't a message this page made. Send it again." });
   try {
-    sendJson(res, 200, chats.send(body.chat ?? null, body.text, clientOf(req)));
+    const str = (v) => (typeof v === "string" ? v : null);
+    sendJson(res, 200, await chats.send(body.chat ?? null, body.text, clientOf(req), str(body.model), str(body.pass)));
   } catch (e) {
-    if (!(e instanceof ChatError)) throw e;
+    if (!(e instanceof ChatError) && !(e instanceof HolderError)) throw e;
+    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
+  }
+}
+// Signing in as a NEURON holder, for a model kept for holders, in two steps (see holders.cjs):
+// { wallet } gets back the message to sign ({ sign }); { message, signature } gets a holder a
+// pass ({ pass, wallet, until }), which the page sends with its messages to that model. A
+// signature is checked and Solana is asked for anything that looks like a sign-in, so every post
+// also counts against the viewer's and everyone's allowance of calls (rpcAllowed), five each.
+// A wallet that holds none is an ordinary answer ({ none: true, message }), not a refusal: many
+// wallets that try will hold none, and a browser writes a 403 into its console as an error.
+const HOLDERS_CLOSED = { error: "closed", message: "No model here is kept for holders right now." };
+async function takeHolder(req, res, passes) {
+  if (!passes) return sendJson(res, 404, HOLDERS_CLOSED);
+  if (!rpcAllowed(clientOf(req), 5)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 });
+  const { body, status } = await postedObject(req);
+  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't a sign-in this page made. Try again." });
+  try {
+    sendJson(res, 200, body.signature !== undefined ? await passes.signIn(body, clientOf(req)) : { sign: passes.prepare(body) });
+  } catch (e) {
+    if (!(e instanceof HolderError)) throw e;
+    if (e.code === "none") return sendJson(res, 200, { none: true, message: e.message, retryIn: e.retryIn });
     sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
   }
 }
@@ -615,7 +666,45 @@ function serveChatEvents(req, res, chats) {
   });
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null) {
+/** The models readers may choose (TERMINAL_CHAT_MODELS: a file holding a list of { id, model,
+ *  name, line, address?, system?, holders? }); with none, the chain's first model alone.
+ *  `holders: true` keeps a model for wallets that hold NEURON (holders.cjs). */
+function readerModels(model, name) {
+  const file = process.env.TERMINAL_CHAT_MODELS;
+  if (!file) return [{ id: model, model, name, line: "", address: null }];
+  const list = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!Array.isArray(list) || !list.length) throw new Error(`${file} must list at least one model`);
+  for (const e of list) {
+    if (!e || ![e.id, e.model, e.name, e.line].every((v) => typeof v === "string" && v)) throw new Error(`${file}: every model needs an id, a model, a name and a line`);
+    if (e.holders !== undefined && typeof e.holders !== "boolean") throw new Error(`${file}: "holders" is true or false (${e.id})`);
+  }
+  if (new Set(list.map((e) => e.id)).size !== list.length) throw new Error(`${file}: two models have the same id`);
+  return list.map((e) => ({ address: null, ...e }));
+}
+
+/** Where the sessions of the model at `index` of the list are kept: the first in `file`, the others beside it. */
+function readerSessionsFile(file, id, index) {
+  if (!file || index === 0) return file;
+  return file.replace(/(\.json)?$/, `-${id}$1`);
+}
+
+/** The live models of the chain at `url`, as getLaneModels gives them (its `value` also holds
+ *  the lane's first block, the models announced and not live yet, and the key that adds them). */
+async function laneModelsAt(url) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneModels", params: [] }), signal: AbortSignal.timeout(5000) });
+  const { result, error } = await r.json();
+  if (error) throw new Error(error.message);
+  return result.value.live;
+}
+
+/** How many machines asked for work for each model lately, by address (null: the node can't say). */
+async function hostsAt(url) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneHosts", params: [] }), signal: AbortSignal.timeout(5000) });
+  const { result, error } = await r.json();
+  return error ? null : result;
+}
+
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
   http
@@ -623,7 +712,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       const origin = req.headers.origin;
       if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
       const url = (req.url || "").split("?")[0];
-      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat") && req.method === "OPTIONS") {
+      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
       } else if (url === "/rpc" && req.method === "POST") {
@@ -650,6 +739,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else sendJson(res, 200, { open: true, ...chats.info() });
       } else if (url === "/feed/chat/events" && req.method === "GET") {
         serveChatEvents(req, res, chats);
+      } else if (url === "/feed/holder" && req.method === "POST") {
+        takeHolder(req, res, chats && chats.passes).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "POST") {
         takeProfile(req, res, profile).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "GET") {
@@ -670,10 +761,22 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveLog(req, res, follow ? OPERATORS_LOG : null, "Operators", "No operator has reported here.");
       } else if (url === "/feed/operators" && req.method === "POST") {
         takeReport(req, res, follow).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (url === "/feed/models" && req.method === "GET") {
+        if (!models) sendJson(res, 404, CHAT_CLOSED);
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else models().then((list) => sendJson(res, 200, list), () => sendJson(res, 502, { error: "node", message: "The node didn't answer; try again in a moment." }));
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, follow.list());
+        else sendJson(res, 200, { ...follow.list(), writers: laneWriters() });
+      } else if (url === "/feed/operators/status" && req.method === "GET") {
+        const key = new URL(req.url, "http://x").searchParams.get("key") || "";
+        if (!LANE || !LANE_OUTSIDE) sendJson(res, 404, { error: "lane", message: "This chain doesn't take requests to join." });
+        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
+        else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
+        else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
+      } else if ((url === "/feed/operators/link" || url === "/feed/operators/mine") && req.method === "GET") {
+        lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
@@ -683,7 +786,11 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         // A machine that writes answers. The node takes a call only from a key it lists.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
         else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else passWork(req, res, rpc.url());
+        else if (url === "/sync/work/join" && !joinLimited.open(clientOf(req))) sendJson(res, 429, { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." });
+        else if (url === "/sync/work/join") {
+          const client = clientOf(req);
+          passWork(req, res, rpc.url(), (status) => status === 200 && joinLimited.count(client));
+        } else passWork(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
         else proxySync(req, res, rpc.url);
@@ -1028,21 +1135,36 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // LANE_MAX_POSITIONS how many words one block's answers may hold (4,096 when unset), which no
 // model's context can be longer than. Both are read once, when the lane starts, and can't be set
 // afterwards: without a key no model can be added, and one with a longer context never can.
+// LANE_FROM_SLOT is the block a kept chain takes the lane on from (its next one when unset),
+// which has to be after the chain's tip, and is read once too.
 // The key's owner announces a model and sends its file through this server (models.cjs).
 // LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
 // (`neuron-node write`; work.cjs), with commas or spaces between them. The node gives them
 // requests and reads each answer again before a block holds it. It writes beside them unless
-// LANE_WRITE_HERE=0, which leaves every answer to them. Both are read at each start.
+// LANE_WRITE_HERE=0, which leaves every answer to them. LANE_INVITE_KEY is the address of the key
+// that changes that list on the running node, with no restart (`neuron-node invite`); the list the
+// node keeps then replaces LANE_OPERATORS, which only starts it. All are read at each start.
 const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
 const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
 const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
 const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
+const LANE_INVITE_KEY = process.env.LANE_INVITE_KEY ? new PublicKey(process.env.LANE_INVITE_KEY).toBase58() : null;
+const LANE_OUTSIDE = LANE_OPERATORS.length > 0 || LANE_INVITE_KEY !== null;
 const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
+const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
+const LANE_CHANCES = 3;
+const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.LANE_GATE_SECONDS) : 30) * 1000;
+if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
+const LANE_GATE_KEY = process.env.LANE_GATE_KEY_FILE ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.LANE_GATE_KEY_FILE, "utf8")))) : null;
+if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("LANE_GATE_KEY_FILE says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
+const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
+const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
+const joinLimited = joinLimit();
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
 }
-if (!LANE_WRITE_HERE && !LANE_OPERATORS.length) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and LANE_OPERATORS lists none");
+if (!LANE_WRITE_HERE && !LANE_OUTSIDE) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
 
@@ -1061,7 +1183,7 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OPERATORS.length ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE } : null } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
@@ -1079,7 +1201,7 @@ async function bootLane(node, llm) {
   console.error(`model lane: since block ${node.laneFrom}; a block's answers hold up to ${rules.maxPositions} words; ${key ? `${key} can add models` : "no key can add models"}`);
   if (LANE_AUTHORITY && LANE_AUTHORITY !== key) console.error(`LANE_AUTHORITY (${LANE_AUTHORITY}) does nothing: this chain's lane has its rules already`);
   if (LANE_MAX_POSITIONS && LANE_MAX_POSITIONS !== rules.maxPositions) console.error(`LANE_MAX_POSITIONS (${LANE_MAX_POSITIONS}) does nothing: this chain's lane has its rules already`);
-  if (LANE_OPERATORS.length) console.error(`model lane: operators' machines write answers under ${LANE_OPERATORS.join(", ")}; this node ${LANE_WRITE_HERE ? "writes beside them" : "writes none itself"}`);
+  if (LANE_OUTSIDE) console.error(`model lane: operators' machines write answers under ${LANE_OPERATORS.join(", ") || "no key yet"}${LANE_INVITE_KEY ? `, and ${LANE_INVITE_KEY} changes the list` : ""}; this node ${LANE_WRITE_HERE ? "writes beside them" : "writes none itself"}`);
   // Not worth stopping the story for: it is tried again at the next start.
   await fundAuthority(llm, rules.authority).catch((e) => console.error(`couldn't put SOL on the key that adds models: ${e.message}`));
 }
@@ -1561,14 +1683,136 @@ async function runChat() {
   // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
   // shorter context than the story's (chats.cjs LIMITS.maxSeq), and follow it when it restarts.
   let chats = null;
+  let modelsApi = null;
+  let lendingApi = null;
+  let gateFeed = null;
   if (READER_TERMINAL) {
-    const backend = chainBackend({ chain: () => chain, info: chatInfo(MODEL, { maxSeq: CHAT_LIMITS.maxSeq }), enc, file: READER_SESSIONS, Session });
-    await backend.init();
-    chats = new Chats(backend, { log: (m) => console.error(m) });
+    const list = readerModels(MODEL, info.name);
+    const liveIds = new Set();
+    const addressOf = (entry) => (entry.address ? new PublicKey(entry.address) : chain.model.address);
+    const log = (m) => console.error(m);
+    const encoders = new Map([[MODEL, enc]]);
+    const rooms = [];
+    const open = async (e, i, room, info, tokens) => {
+      const backend = chainBackend({ chain: () => chain, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
+      await backend.init();
+      room.chats = new Chats(backend, { log });
+    };
+    for (const [i, e] of list.entries()) {
+      const room = { id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: null };
+      rooms.push(room);
+      if (e.address) continue; // a model added to the lane: opened once it's live (openAdded, below)
+      if (!encoders.has(e.model)) encoders.set(e.model, new Encoder(e.model));
+      await open(e, i, room, chatInfo(e.model, { maxSeq: CHAT_LIMITS.maxSeq }), encoders.get(e.model));
+    }
+    // A model with an address is one added to the chain's lane after it began. Its file is the
+    // node's own copy (data/models/<address>.nllm), there once the model is live, so nothing but
+    // its tokenizer has to come with this driver. It is read in the background, since a model of
+    // 4 GB takes a while and the story goes on meanwhile, and the model is offered once it's open.
+    // A try that fails is made again after five minutes.
+    const nodeCopy = (e) => path.join(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${e.address}.nllm`);
+    const tried = new Map(); // id -> when opening it last started or failed
+    const opening = new Set(); // ids being opened now
+    const openAdded = async (e, i, room) => {
+      const info = await chatInfoLater(e.model, { maxSeq: CHAT_LIMITS.maxSeq, blob: nodeCopy(e) });
+      const tokens = encoders.get(e.model) || new Encoder(e.model);
+      // The tokenizer here has to be this model's: a line it splits up reads back the same
+      // through the model's own vocabulary.
+      const line = "Hello, world. 123";
+      const back = Buffer.concat((await tokens.encode(line)).map((t) => Buffer.from(info.vocab[t] || []))).toString();
+      if (back !== line) {
+        if (!encoders.has(e.model)) tokens.close();
+        throw new Error(`the tokenizer named ${e.model} isn't the one of the model at ${e.address}`);
+      }
+      encoders.set(e.model, tokens);
+      await open(e, i, room, info, tokens);
+      console.error(`${e.id} (${e.address}) is open on readers' terminals`);
+    };
+    const openLive = () => {
+      for (const [i, e] of list.entries()) {
+        const room = rooms[i];
+        if (!e.address || room.chats || opening.has(e.id) || !liveIds.has(e.id)) continue;
+        if (tried.has(e.id) && Date.now() - tried.get(e.id) < 5 * 60_000) continue;
+        tried.set(e.id, Date.now());
+        opening.add(e.id);
+        openAdded(e, i, room)
+          .catch((err) => {
+            tried.set(e.id, Date.now());
+            console.error(`${e.id} can't be opened on readers' terminals yet: ${err.message}`);
+          })
+          .finally(() => opening.delete(e.id));
+      }
+    };
+    const refreshLive = async () => {
+      try {
+        const addresses = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
+        liveIds.clear();
+        for (const e of list) if (!addresses || addresses.has(addressOf(e).toBase58())) liveIds.add(e.id);
+        if (LANE) openLive();
+      } catch (e) {
+        console.error(`couldn't ask which models are live: ${e.message}`);
+      }
+    };
+    if (!LANE) for (const e of list) if (e.address) console.error(`${e.id} has an address, which only a model added to the model lane has: it isn't offered on this chain`);
+    // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
+    // use; only where the list keeps a model for holders.
+    const held = list.filter((e) => e.holders === true);
+    const access = new Access(GATE_ACCESS_FILE, { log: (m) => console.error(m) });
+    const gated = (room) => access.of("models", room.id, room.holders ? "gated" : "free") === "gated";
+    let passes = null;
+    if (held.length || GATE_ACCESS_FILE) {
+      if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
+      const plan = gatePlan(process.env);
+      const gate = plan.rule;
+      if (plan.problem) console.error(`wallet gate (${plan.mode}): ${plan.problem}`);
+      for (const note of plan.notes) console.error(`wallet gate: ${note}`);
+      let watcher = null;
+      passes = holdersFor(plan, {
+        chain: () => chain.node.genesis.genesis_blockhash,
+        mint: HOLDERS_MINT,
+        price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
+        seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
+        onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
+        onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
+        log: (m) => console.error(m),
+      });
+      if (plan.mode === "watched") {
+        const providers = plan.providers.map((p) => wsProvider({ ...p, mint: HOLDERS_MINT }));
+        watcher = new BalanceFeed({ providers, holders: passes, log: (m) => console.error(m) });
+        await watcher.start();
+        setInterval(() => watcher.tick().catch((e) => console.error(`gate: ${e.message}`)), 5000).unref();
+        gateFeed = watcher;
+      }
+      setInterval(() => passes.reprice().catch((e) => console.error(`gate: ${e.message}`)), gate.priceMs).unref();
+      const token = HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`;
+      const amount = `${gate.testDay ? `${gate.minNeuron} for ${gate.testDayMs / 3600_000} hours after a wallet first signs in, then ` : ""}at least $${gate.minUsd} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
+      console.error(`wallet gate for wallets holding ${token} (${amount}), ${plan.mode === "closed" ? "no provider, so gated models stay closed" : `${plan.mode} through ${plan.providers.map((p) => p.name).join(" and ")}`}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
+    }
+    if (LANE_GATE_KEY) {
+      if (!passes) throw new Error("LANE_GATE_KEY_FILE needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
+      lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: () => chain.node.genesis.genesis_blockhash, key: LANE_GATE_KEY, log: (m) => console.error(m) });
+      const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
+      setInterval(tell, LANE_GATE_EVERY_MS).unref();
+      tell();
+      console.error(`lending: ${LANE_GATE_KEY.publicKey.toBase58()} tells the node every ${LANE_GATE_EVERY_MS / 1000} seconds which linked wallets pass the gate`);
+    }
+    await refreshLive();
+    setInterval(refreshLive, 10_000).unref();
+    const offered = LANE ? list : list.filter((e) => !e.address);
+    let listed = { at: 0, value: null };
+    modelsApi = async () => {
+      if (Date.now() - listed.at > 5000) {
+        const live = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
+        const hosts = LANE ? await hostsAt(chain.node.url).catch(() => null) : null;
+        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list: offered, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58() }) } };
+      }
+      return listed.value;
+    };
+    chats = new ChatRooms(rooms, { live: () => liveIds, passes, gated });
     setInterval(() => chats.sweep(), 60_000).unref();
-    console.error(`readers' terminals are open: ${CHAT_LIMITS.slots} sessions of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept in ${READER_SESSIONS}` : ""));
+    console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: chats && chats.passes ? { ...chats.passes.info(), feed: gateFeed ? gateFeed.status() : null } : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;
@@ -1598,7 +1842,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi);
+  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

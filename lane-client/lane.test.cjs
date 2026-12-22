@@ -1,4 +1,4 @@
-// node --test llm/lane.test.cjs
+// node --test lane-client/lane.test.cjs
 //
 // lane.cjs against a real neuron-node with the model lane and stories260K: a conversation is
 // opened and asked in one transaction, its words stream in before the answer lands, and the
@@ -13,9 +13,9 @@ const assert = require("node:assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
+const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("../llm/chain.cjs");
 const { LaneSession, DONE, conversationAddress } = require("./lane.cjs");
-const { StorySession } = require("./story.cjs");
+const { StorySession } = require("../llm/story.cjs");
 const { execFileSync } = require("child_process");
 const { Keypair, PublicKey, SystemProgram } = require("@solana/web3.js");
 

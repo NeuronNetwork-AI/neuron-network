@@ -16,6 +16,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 - `/feed/picks` deals readers lines of the story to mark, and is the log of their picks, where that's switched on (see below).
 - `/feed/profile` takes a reader's signed profile and character, and shows any wallet's profile; `/feed/profiles` is the log of them. Both where readers' characters are switched on (see below).
 - `/feed/share/<wallet>/<n>` is the link a reader shares about their character's visit, and `/feed/card/<wallet>/<n>.png` the picture it shows. Both where readers' characters are switched on (see below).
+- `/feed/models` lists the models of the readers' list that are live on the chain, each with its name, its line and `hosts`: how many operators' machines asked the node for work for it in the last `window` seconds (0 for none, null when the node can't say). It answers 404 where readers' terminals are off, and the site has to pass it through (`deploy/site/Caddyfile`). The node keeps only the last models each key named and when, in memory (`getLaneHosts`), so a restart starts the count again from the next call.
 - `/feed/operators` takes operators' signed reports and is the log of them, `/feed/operators/list` is the list made from it, and `/sync` gives an operator the chain's files and blocks, where that's switched on (see below).
 - `site/story` connects to `/feed`, and falls back to `recorded.json` if the feed is down.
 - `/rpc` is a read-only window onto the node, so the explorer can show the characters' transactions (`https://neuronnetwork.dev/explorer/?network=live`). It passes lookups only (`getAccountInfo`, `getTransaction`, `getSignaturesForAddress`, `getBlock` and the like, and `getAnswerProof` and `getBlockHeaders`, which `neuron-node check-answer` reads on a chain with the model lane). Anything that writes or scans the whole chain (`sendTransaction`, `requestAirdrop`, `simulateTransaction`, `getProgramAccounts`) gets "method not found". On a chain with the model lane one kind of transaction passes: a model's announcement, or its taking back, signed by the key that adds models (see "Adding a model" below). Bodies are capped at 64 KB and batches at 25 calls, with 300 calls per 10 s per client and 3,000 in total.
@@ -41,6 +42,7 @@ Railway builds the node and the model tool from source. It doesn't have the Sola
 
 - `neuron_llm_rollup.so` sha256: `28cab0b04e4d871aaab98bf585a9434a673c42cf34cd503843c31fbf9167f59e` (story sessions: Append, Rewind, cache parts, the repetition penalty; `sol_infer_layer_i8`; Steps that bring only the parts they read).
 - This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it hasn't been refreshed.
+- It is also from before layers read in place (room for big models) and wide models, so it is older than the program's source whatever date the file has. It is for this service only: copied into `rollup/target/deploy`, it fails the rollup's and the model's tests of those features (`InvalidInstructionData` on a Step that reads in place). The tests need `npm run llm:build-programs`.
 - To refresh it after changing `rollup/programs/neuron_llm` or `llm/core`:
 
 ```bash
@@ -413,13 +415,134 @@ Set `READER_TERMINAL=1` on the service (chat models only) and `https://neuronnet
 opens: a terminal where a reader talks to the model in a conversation of their own. They type,
 and the reply comes back word by word as the chain picks it, with the transactions and the
 session under it as links to the explorer. Each browser tab is its own conversation, and a
-reload picks it up again. There is no wallet and no sign-in. The site has to pass `/feed/chat`
+reload picks it up again. No wallet is needed, except for a model kept for NEURON holders (see
+below), which asks the reader to sign in with one. The site has to pass `/feed/chat`
 and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
 - **It's on the story's chain.** Every message and every word of every reply is a transaction
   on the same chain as the story, as public as the story. The page says so above the first
   message and tells readers not to type anything private. The story keeps going beside it, and
   shares the chain's blocks with the readers' replies.
+- **Which models are offered.** The page lists the models that are on the team's list and live on
+  the chain, each with its name and a line about it, and a reader picks one when they start a
+  chat. The chat stays with that model; choosing another starts a new chat. The chain knows a
+  model only by its address, so the list is a JSON file that `TERMINAL_CHAT_MODELS` names: a list of
+  `{ "id": "smollm2", "model": "smollm2-360m-instruct", "name": "SmolLM2 360M", "line": "Small and quick.", "address": "<model address>", "system": "<optional system message>" }`.
+  `id` is what the page sends, `model` is the model's name as `llm/fetch.sh` and
+  `neuron-llm convert --hf` know it, and `address` is the model's address on the chain (left out:
+  the chain's first model). A model with an address is one added to the lane, and its file is
+  read from the node's own copy (`data/models/<address>.nllm`), so the image needs only its
+  tokenizer and config beside the weights (the Dockerfile fetches Qwen3-4B-Instruct's, 11 MB). It
+  is read in the background once the model is live, about half a minute for a model of 4 GB,
+  and offered once it's open; the story doesn't wait for it. The driver opens it only if the
+  tokenizer is that model's, and logs a try that fails and tries again five minutes later. To
+  add a model: add it to the lane (see "The model lane"), add its tokenizer to the image if it
+  isn't there, add its entry to the file and restart the service. Every model on the list gets
+  its own three sessions, kept beside
+  `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
+  isn't offered, and one that stops being live is dropped from the page within about ten seconds;
+  a chat with it says so. With no file, the chain's first model is the only one, as before.
+  The service's list is `deploy/terminal/chat-models.json`, in the image: SmolLM2 for everyone
+  and Qwen3-4B-Instruct for NEURON holders. It is used once `TERMINAL_CHAT_MODELS` is set to
+  `/app/deploy/terminal/chat-models.json`, and not before. Reading the 4B when the service
+  starts took 24 s and up to about 4 GB of memory on a laptop, once per start.
+- **A model kept for NEURON holders.** An entry with `"holders": true` answers only wallets that
+  hold NEURON (any amount, or a minimum in dollars; see below); the others stay open to
+  everyone, with no wallet. The page marks
+  it in the list, and choosing it asks the reader to connect a wallet and sign one message,
+  which costs nothing and moves no funds. The site has to pass `/feed/holder` through
+  (`deploy/site/Caddyfile`), so deploy the site with it.
+  - *Signing in.* The page posts the wallet's address to `/feed/holder` and gets back a short
+    message that names the wallet, this chain and the time. The wallet signs that text, never a
+    transaction, and the page posts both back. The driver checks the signature against the
+    wallet, that the message is for this chain and under five minutes old, and that it hasn't
+    been used before.
+  - *What counts as holding.* One rule, in `llm/holders.cjs`, for every gated model and tool.
+    The driver asks Solana for the wallet's token accounts of the mint (`getTokenAccountsByOwner`,
+    at `confirmed`) and adds them up. For `GATE_TEST_DAY_HOURS` (24) after a wallet first signs
+    in, while `GATE_TEST_DAY` is `on` (the default; `off` turns it off), at least
+    `GATE_MIN_NEURON` (1) NEURON is enough. After that, or with the test day off, the tokens
+    have to be worth at least `GATE_MIN_USD` ($50) at the price Jupiter's price API gives
+    (`HOLDERS_PRICE_URL`, its `price/v3` on `lite-api.jup.ag` unless set). The price is read
+    once every `GATE_PRICE_MINUTES` (10) for everyone, not once a wallet, and while it can't be
+    read, the last one stands for an hour; with none, nobody is let in under the minimum.
+    When a wallet first signed in is kept in `wallets-seen.txt` beside the saved story, so a
+    restart doesn't give it a new test day. The record holds the newest 100,000 wallets (`seenMax`), and the file is trimmed to match; a wallet dropped from it would get a new test day. A wallet that falls short is told what it holds and
+    what it needs. `HOLDERS_MINT` is the token (NEURON unless set, for trying this out with
+    another one). Tokens a wallet has put in a pool or a lock aren't in the wallet, so they
+    don't count.
+  - *Free or gated.* `GATE_ACCESS_FILE` names a file such as
+    `deploy/terminal/gate-access.json`: `{ "models": { "<id>": "free" | "gated" }, "tools": {
+    "lend": "gated" } }`. Without `GATE_ACCESS_FILE` the copy in the image
+    (`deploy/terminal/gate-access.json`) is used. To switch a model without a release, point
+    `GATE_ACCESS_FILE` at a copy on the service's data volume and edit it there: it is read again when it changes, and the next message follows it, with no release and no
+    restart. A model the file doesn't name is gated when its entry in the models list has
+    `"holders": true`. A file that is wrong when the service starts stops it; one that is wrong
+    later is said in the log and the last good one stands. Only models are checked by the
+    driver so far: no tool has a wallet to check yet (see "What it doesn't do").
+  - *Before pushing `staging`.* Pushing `staging` deploys the terminal by itself, so set the
+    settings below on the staging terminal service first: `GATE_PROVIDERS`, `HELIUS_API_KEY`
+    and the Solana Tracker addresses. Without them the terminal still starts and serves the
+    free models, says in its log (`wallet gate (closed): ...`) what is missing, and keeps every
+    gated model closed, since no balance can be read. If the old `HOLDERS_RPC_URL` is set and
+    `GATE_PROVIDERS` isn't, that RPC alone is used as before the gate (`polled`: asked when a
+    wallet signs in and again while its pass is used, with no watching), and the log says so.
+    `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` still apply while `GATE_MIN_USD` and
+    `GATE_MIN_USD_FROM` aren't set, so staging keeps its amount and start date; the log says
+    when an old name is in use. Set the `GATE_` names instead.
+  - *Providers.* Wallets are watched through two Solana providers at once, so the gate's
+    watching needs two (see the step before). `GATE_PROVIDERS` lists them, such as
+    `helius,solanatracker` (one company each, so an outage of one doesn't take out both).
+    - Helius uses the existing `HELIUS_API_KEY` (the one the wallet check-up reads) and builds
+      its addresses from it. `GATE_HELIUS_RPC_URL` and `GATE_HELIUS_WS_URL` override them.
+    - Solana Tracker needs its own free account: set `GATE_SOLANATRACKER_RPC_URL` and
+      `GATE_SOLANATRACKER_WS_URL` to the addresses (with its key) from its dashboard. Check the
+      free plan's limits on requests and open connections when signing up; one open connection
+      watches every wallet. Alchemy is a third choice: `GATE_ALCHEMY_RPC_URL` and
+      `GATE_ALCHEMY_WS_URL`.
+    - Any other name works the same way: `GATE_<NAME>_RPC_URL` and `GATE_<NAME>_WS_URL`.
+    The keys are settings on the service, never in the repository.
+  - *Watching balances.* Each provider's websocket tells when a wallet's NEURON token account
+    changes, and every balance carries the Solana block it was read at; an older block's never
+    replaces a newer one. A wallet that falls below the rule loses gated access at that moment,
+    with no timer, and has it again once it buys back in, with nothing for its owner to do.
+    After any reconnect each watched wallet is read again from the last block seen, so a change
+    made while the connection was down is caught. A connection that stays open but sends no
+    block for 30 s is replaced. With neither provider reachable, every wallet that was passing
+    keeps its access for as long as that lasts (an unknown balance isn't a low one), and when
+    one is back every wallet is read again.
+    A subscription that fails is tried again, and a wallet's balance counts as told only once a
+    provider confirmed it; a wallet whose NEURON sits in a token account that isn't its
+    associated one, or whose subscription wasn't confirmed, is read again by age instead (every
+    ten minutes). A wallet nobody holds a pass for is let go.
+  - *The pass.* A holder gets a random pass that lasts a day, which the page keeps in the tab and
+    sends with every message to that model, the first and each one after. The driver checks it
+    every time against the balance the providers last told. Without the providers' word, it
+    looks the wallet up again when its last answer from Solana is over ten minutes old. A wallet
+    found empty is asked about again after twenty seconds. While Solana can't be asked, a known
+    holder's last answer stands and nobody new is let in.
+    Passes are kept in memory, so a restart ends them and the page asks the wallet to sign again.
+  - *Limits.* Ten sign-ins in ten minutes from one address on the network, five passes a wallet
+    (a sixth ends its oldest), and 120 lookups a minute for everyone together (`LIMITS` in
+    `llm/holders.cjs`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
+    allowance.
+  - *Watching it.* `/feed/health` has `holders`: the passes that stand, the lookups sent to
+    Solana since the start and how many got no answer, and `feed`: whether each provider is up,
+    how long since it told a block, and whether Solana is unknown. The log says when one got
+    none, at most once a minute.
+  - *What it doesn't do.* The check is the driver's, not the chain's: NEURON is on Solana, and
+    Neuron Network can't see balances there. A wallet can hand its tokens to another before the
+    providers tell it, so each could hold a pass for a few seconds. Lending a graphics card has
+    no wallet yet, so the gate doesn't yet pause a machine, and Terminal models are the only
+    thing it gates today. And the answers are as public as
+    every other: on the chain, in the explorer, for anyone to read.
+  - *Tried* on a laptop (an M4 Pro), on a local chain made by the live service's build, with a
+    stand-in for Solana's answers. Qwen3-4B-Instruct was added to the running chain's lane
+    and opened on readers' terminals by itself about 30 s after it went live, while the story
+    kept writing. A holder's question was answered in 4.6 s and a follow-up in the same
+    conversation in 1.4 s; the page in a browser with a test wallet signed in, asked, and was
+    turned away for a wallet holding none. After a restart the story was back in about 25 s
+    and the 4B open again in about 47 s. How fast it answers on the service hasn't been measured.
 - **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so
@@ -428,9 +551,11 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   the conversation's latest turns as fit. The page says when older turns were left out.
   The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
-- **What the model is told.** Every conversation starts from SmolLM2's own system message and
-  a request to keep answers short (`SYSTEM` in `llm/chats.cjs`). Nothing about Neuron Network:
-  a small model repeats such facts back wrong, so the page says what it is instead.
+- **What the model is told.** Every conversation starts from the model family's own system
+  message and a request to keep answers short (`SYSTEM` and `SYSTEMS` in `llm/chats.cjs`, for
+  SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
+  model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
+  back wrong, so the page says what it is instead.
 - **Limits.** Two replies are written at a time; up to twelve messages wait in line, and the
   page shows how many are ahead. A message is at most 500 characters and a reply at most 192
   word pieces. One conversation sends one message at a time. One address on the network may
@@ -529,15 +654,30 @@ gives it is when it was posted.
 
 ## The model lane
 
-Not on the service. **Don't set `MODEL_LANE` there to try it out: it can't be undone.** With
-`MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on from its next block, and
-has it for good: same genesis, same registration on Solana, all its history. The story and readers'
-terminals become lane conversations (`llm/lane.cjs`;
+The service has the lane: the live chain took it on at block 4,047,724 on 2026-12-18, with
+`MODEL_LANE=1`, `LANE_AUTHORITY` and `LANE_MAX_POSITIONS=32768`, after a backup of its volume, and
+Qwen3-4B-Instruct-2507 joined it at block 4,050,115. `LANE_FROM_SLOT` isn't needed there, so it
+stays unset. What follows is how a chain takes it on. **Don't set `MODEL_LANE` on a chain to try
+it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
+from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
+terminals become lane conversations (`lane-client/lane.cjs`;
 [llm/README.md](../../llm/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
+Decided on 2026-12-20, for the test network only (decisions 3 and 4 in
+[docs/model-lane.md](../../docs/model-lane.md)): SmolLM2-360M-Instruct stays the story's model,
+beside Qwen3-4B for NEURON holders, the node stays on the service's processor with no rented server, and it writes every answer itself, so the
+site never waits on a lending machine. Lending machines in `LANE_OPERATORS` share the work, and the
+node reads each of their answers again before a block holds it.
+
 Before that day:
 
+- Take a backup of the volume (`/data`) and try restoring it once.
+- Set `LANE_FROM_SLOT` to a block after the chain's tip, far enough ahead for operators to have
+  their nodes ready (`getSlot` on `/rpc` gives the tip, and a day is about 216,000 blocks at 400 ms).
+  It is read once, and the service waits for that block before it starts the story.
+- Tell operators on the Operators page, which says they need a neuron-node started with
+  `--accept-upgrades`.
 - Set `LANE_AUTHORITY` to the address of the key that will add models. It is read only when the lane
   starts, and without it no model can ever be added. Keep the key itself off the service.
 - Decide `LANE_MAX_POSITIONS`, read only then too: how many words, read plus written, one block's
@@ -581,7 +721,7 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 
 ### Answers written on other machines
 
-Not on the service: it needs the lane. With `LANE_OPERATORS` set to the keys of operators' machines
+With the lane on the service and `LANE_OPERATORS` set to the keys of operators' machines
 (addresses, with commas or spaces between them), the node gives requests on the lane to those
 machines, which write the answers on their own cards
 ([rollup/README.md](../../rollup/README.md#answers-written-on-other-machines),
@@ -592,12 +732,36 @@ there (`--features gpu` to write on its graphics cards):
 neuron-node write --for https://neuronnetwork.dev --data-dir D
 ```
 
-- The first start makes the machine's key and prints it. Add it to `LANE_OPERATORS` and deploy: the
-  variable is read at each start, so a new key means a restart of the service. Until then the
-  machine is told its key isn't listed and asks again every half minute.
+- The first start makes the machine's key and prints it. With `LANE_INVITE_KEY` set to the address
+  of a key only for this (not one that takes work), the team lets it in from its own computer, with
+  no restart, and takes a machine out the same way:
+
+  ```bash
+  neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --add ADDRESS
+  neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --remove ADDRESS
+  ```
+
+  Each prints the list as it is now. A machine taken out gets no more work and what it held goes
+  straight back in the queue. The node keeps the list in `lane-invited.json` in its data dir, so
+  it survives a restart. `LANE_OPERATORS` only gives the first list, the first time the node
+  starts: after that the node's own list is the one used, and the Operators page shows it. Without
+  `LANE_INVITE_KEY`, a new key means adding it to `LANE_OPERATORS` on a node that has no list yet.
+  Until a machine is listed it is told so, asks to join once, and asks for work again every half
+  minute. The request is a call its own key signs (`/sync/work/join`) and holds nothing but the
+  machine's address, so it lets nobody in. The node keeps the requests in `lane-requests.json`
+  (one for each key, at most 200, each for 14 days), and the driver lets one address send five an
+  hour. The team lists them, oldest first, with:
+
+  ```bash
+  neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --requests
+  ```
+
+  Letting a machine in takes its request off. Anyone can enter an address on the Operators page
+  and be told whether it is waiting, let in or not known (`/feed/operators/status?key=ADDRESS`).
+- `LANE_GATE_KEY_FILE` is a keypair file kept outside the repository (in `~/.config/neuron/`), and the node's `[lane.outside] gate_key` is its address. With it the service tells the node every `LANE_GATE_SECONDS` (30, from 1 to 120) which wallets linked to operators' machines pass the wallet gate for lending (`lend` in `GATE_ACCESS_FILE`), and the node pauses and lets in machines by that (`llm/lending.cjs`). It needs the wallet gate set up, as above. The key takes no work and changes no list. Without it, no linked machine gets work, so a node that has a `gate_key` and no driver telling it pauses every linked machine. `/feed/operators/link?wallet=&machine=` gives the words a wallet signs to link a machine, and `/feed/operators/mine?wallet=` the machines linked to a wallet with their status. `/sync/work/link` is passed on like the other calls of a machine, and `/sync/work/gate` never is.
 - The machine gets the chain's genesis files and models from `/sync`, so `OPERATORS=1` has to be set
-  too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words` and
-  `/sync/work/answers`, which the driver passes on to the node as they are (`llm/work.cjs`). The
+  too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words`,
+  `/sync/work/answers` and `/sync/work/checked` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`llm/work.cjs`). The
   site passes everything under `/sync` through already.
 - The node takes a call only from a listed key, and only when that key signed it. It reads every
   answer again on the service's processor before a block holds it, so a wrong answer never reaches
@@ -607,9 +771,10 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
 - `LANE_WRITE_HERE=0` leaves every answer to those machines: the node writes none itself and only
   reads them again. The story then waits whenever none of them is running. Unset, the node writes
   beside them, the story's model included. The service refuses to start with it when
-  `LANE_OPERATORS` lists no key.
+  neither `LANE_OPERATORS` nor `LANE_INVITE_KEY` is set.
 - What each key has done (answers written, late, wrong) is in `lane-operators.json` in the node's
-  data dir. Nothing is paid for it.
+  data dir. Nothing is paid for it. How many graphics cards each machine says it writes on is in
+  `lane-cards.json` beside it, for the Operators page only.
 - To stop: unset `LANE_OPERATORS` and deploy. The machines are told the node gives no work and
   stop, and the node writes every answer itself again.
 

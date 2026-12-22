@@ -27,9 +27,9 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D [--cards all]
 - **It calls the node, never the other way round.** The machine asks the node for work over the chain's public address and holds the request open until there is some, as a following node does for blocks. So it works from behind a home router, with no port opened.
 - **It uses the operator's key,** the one a following node makes on its first start (`operator-key.json`). Everything it sends is signed with it: who it is, each request for work, each answer. The node checks the signature before it reads anything else, as it does for a model's upload.
 - **It gets the models from the chain.** Each file is downloaded once and has to match the hash the chain holds for it, as for a following node. Qwen3-4B is 4 GB.
-- **It proves its cards before it offers them.** The engine's own check (`neuron-llm lane --check`) runs on every card at the start, and a card that fails isn't offered.
+- **It proves its cards before it offers them.** The engine's own check (`neuron-llm lane --check`) runs on every card at the start, and a card that fails isn't offered. A card that crashes or stops responding during the check counts as failed. If none passes, the machine stops and asks for no work.
 - **It takes work when a card is free,** up to 16 questions for a card, the engine's batch. Nobody has to guess how fast a machine is: a slow one simply asks less often.
-- **It keeps each conversation's working memory,** as the node does today, so a follow-up question reads only the new words. The node offers a conversation's next question first to the operator whose card wrote its last answer.
+- **It keeps each conversation's working memory,** as the node does today, so a follow-up question reads only the new words. The node offers a conversation's next question first to whoever wrote its last answer, an operator's key or the node's own cards. Anyone else is held off for `follow_ms` (2 seconds unless set) from the first time the question is held, and after that anyone takes it. The wait doesn't apply to a first question, to a writer whose key is out, or to a writer whose latest call doesn't name the question's model. The node remembers the last writer of up to 4,096 conversations, the oldest dropped first, and nothing survives a restart.
 
 What the machine needs: Linux with Vulkan, or a Mac, and a card with 64-bit integers in its shaders. For Qwen3-4B a card with 8 GB should be enough, which hasn't been measured on a real card. NVIDIA cards have those integers under Vulkan. AMD cards haven't run the engine yet. Today it also means building from the source, so a packaged download has to come before people outside the team are asked to run this.
 
@@ -129,11 +129,18 @@ On the node. Off unless the section is there. Step 1 has these ([rollup/README.m
 
 ```toml
 [lane.outside]
-keys = ["…", "…"]    # the invited operators' keys that may take work
+keys = ["…", "…"]    # the first list of invited operators' keys. The node then keeps its own, in its data dir
+invite_key = "…"     # the key whose signature adds keys to that list or takes them off it, with no restart
+gate_key = "…"       # the key whose signature says which wallets pass the site's gate for lending: it never takes work
+open = false         # true: any key may take work, and the list isn't looked at
 chances = 3          # wrong answers before a key stops getting work
 write_here = true    # false: the node's own cards only read operators' answers again
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
+follow_ms = 2000     # how long a conversation's next question waits for whoever wrote its last answer
+late_cut_pct = 25    # the share a machine loses for each request it ran out of time with, until made up for
+late_floor_pct = 10  # the least share it is ever given
+late_recover = 2     # answers in time that make up for one such request
 ```
 
 Proposed for the later steps:
@@ -146,6 +153,22 @@ hold_words = false   # true: an outside card's words reach the reader only once 
 ```
 
 The routes sit under `/sync/work` on the address the chain is read from, beside the rest of what another machine asks a chain's node for. The story's driver passes them on to its node and lists the keys in `LANE_OPERATORS` ([deploy/terminal/README.md](../deploy/terminal/README.md#answers-written-on-other-machines)). What each key did (answers written, late, wrong) is kept in a file beside the chain's data. It is meant to go into the operators' public log, with the Operators page showing it beside what the operator's node has checked. Before a new key gets real work it is to write a few test questions that one of our cards has already answered.
+
+## Linking a machine to a wallet
+
+Someone who lends a card can link the machine to their wallet and be let in without the team. This is for the test network only.
+
+- **The link.** On the Operators page the owner connects a wallet, enters the machine's address and signs words that name the wallet, the machine, the chain and the time. The machine runs `neuron-node link` with that signature and signs the call with its own key. The node takes the link only when both signatures are good, the time is within five minutes of its clock, and the link is later than the machine's last one, so a captured link can't point a machine back at an old wallet. Signing costs nothing and moves no funds. The links are kept in `lane-links.json` in the node's data dir.
+- **Letting in.** A linked machine asks to join once its cards pass their check, as before. When its wallet passes the gate, the node lists it by itself, once. The card check runs on the lender's own machine, so it is the lender's word. Wrong answers are caught whatever it says.
+- **The gate.** Lending is behind the site's gate: the wallet rule that the NEURON holders' models use, with `lend` listed in `deploy/terminal/gate-access.json`. Only the story's driver can ask Solana what a wallet holds, so every 30 seconds it signs the list of linked wallets that pass and sends it to `/sync/work/gate`, with the key the node's `gate_key` names. A linked machine is on the list only while its wallet is in a word no more than five minutes old. With no word, an old one or the wallet left out, it is paused: it gets no new work, and what it held goes back in the queue, which also ends a call it had open for work. It carries on by itself when the wallet passes again. Where `lend` is `free`, every linked wallet passes.
+- **After a restart.** The node keeps the time of the gate's last word in `lane-gate.json`, so a recent word can't be sent again. It has no word until the driver tells it, and linked machines wait until then.
+- **Two files that are read differently.** A corrupt `lane-links.json` stops the node on purpose: without the links a machine would lose its wallet and escape the gate. A corrupt `lane-gate.json` does not: the node says so, keeps linked machines paused until the gate speaks, and refuses every word made before the start.
+- **Escaping.** A machine that is out, or whose wallet is blocked, can't be linked to another wallet. A machine the team listed before it linked stays the team's: taking it off the list is not undone by the gate.
+- **The team.** The team can take any machine off the list with `neuron-node invite --remove`. A machine it removed, or listed itself, is not let in again by the gate.
+- **An older `neuron-node write`.** It knows nothing of links. A paused machine's call is refused with the reason, `paused`, and the older program logs the reason and asks again every 30 seconds, so nothing hangs, and it writes again once its wallet passes.
+- **The Operators page** lists each linked machine of the connected wallet with its status: waiting for its card check, waiting for the gate, trial, working, paused by the gate, out, or removed.
+- **The trial.** A linked machine is given a quarter of a full share of requests until it has 100 correct answers, then a full share.
+- **A wallet that keeps losing machines.** Wrong answers take out that machine only. Once three machines linked to a wallet are out, the wallet is blocked: none of its machines gets work (refused with `blocked`) and it can't link new ones. The team lets it lend again with `neuron-node invite --unblock WALLET`, which gives those machines their chances back.
 
 ## What this doesn't give
 
@@ -164,7 +187,7 @@ Each needs its own go.
    **Built on 2026-12-18.** How to run it is in [rollup/README.md](../rollup/README.md#answers-written-on-other-machines).
 
    - **What was checked,** with the small test model (stories260K) on one laptop: two machines wrote all 40 answers of a chain whose node only read them again, one on the processor and one on the laptop's card, and a replay of that chain ran every answer again and agreed. A machine that stopped three words into a request, and was late with another, lost both to another machine. An answer with one changed word was caught each of the three times, none reached a block, and the key got no more work after the third, also after the node restarted. The node and two separate `neuron-node write` processes were also run by hand, one on the processor and one on the laptop's card, with each key listed after its machine's first start: each wrote 6 of 12 answers, and a replay of that chain agreed.
-   - **What it leaves out** of the design above: the card check when `write` starts, test questions for a new key, a conversation's next question going to the machine that kept its working memory, and offering less to a key that was late (lateness is only counted). There is no public log or Operators page for it, and no packaged download.
+   - **What it leaves out** of the design above: test questions for a new key, and a conversation's next question going to the machine that kept its working memory. There is no public log or Operators page for it, and no packaged download.
    - **Through the story's driver,** built the same day: the driver starts its node with the keys in `LANE_OPERATORS` and passes a machine's calls on. With the story's model on one laptop, a driver whose node wrote nothing itself and one `neuron-node write` process on the processor: the process wrote all 87 of the story's answers through the driver, the story waited while it was stopped and went on when it came back, and a replay of that chain agreed. It isn't on the live server.
    - **After a wrong answer** nothing more is needed in this step, because every answer from every key is read again anyway. The hundred-in-a-row watch matters from step 4.
    - **Not measured:** a real model, a real card other than the laptop's, two machines on a network, and how long a request should be given (`job_ms` and `word_ms` are guesses).

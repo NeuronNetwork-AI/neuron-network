@@ -16,7 +16,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
-const { PROGRAM_ID } = require("./lane.cjs");
+const { PROGRAM_ID } = require("../lane-client/lane.cjs");
 const { Reads } = require("./reads.cjs");
 const { readRules, isNotice, sendNotice, fundAuthority, passUpload, UPLOAD, RULES } = require("./models.cjs");
 

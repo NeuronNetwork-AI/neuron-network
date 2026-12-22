@@ -15,7 +15,7 @@ use {
     crate::{
         config::GenesisConfig,
         genesis::Genesis,
-        lane::{check_answers, Answers, Runner},
+        lane::{check_answers, claimed, runs, summary, Answers, Held, Pending, Runner, Share},
         models::{self, ModelFile, ModelNeeded},
         proof::{AnswerProof, Asked, AskedBefore},
         snapshot::Snapshot,
@@ -168,13 +168,19 @@ pub struct Chain {
     answers: Option<Answers>,
     /// Answers run again by this chain since it was opened, and the positions they read and wrote.
     answers_run: AnswersRun,
+    lag: u64,
+    pending: Pending,
+    credit_after: Slot,
+    credit_cap: u64,
 }
 
 /// What `Chain` has run again of the answers it replayed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AnswersRun {
+    pub seen: u64,
     pub answers: u64,
     pub positions: u64,
+    pub credited: u64,
 }
 
 /// The file of a model the chain has isn't in the data dir (or isn't that model): nothing can be
@@ -248,6 +254,10 @@ impl Chain {
             proof_slots: PROOF_SLOTS,
             answers,
             answers_run: AnswersRun::default(),
+            lag: 0,
+            pending: Pending::default(),
+            credit_after: 0,
+            credit_cap: u64::MAX,
         })
     }
 
@@ -260,7 +270,133 @@ impl Chain {
 
     /// Whether replayed answers are run again (`false` without the lane, or when trusted).
     pub fn checks_answers(&self) -> bool {
-        matches!(self.answers, Some(Answers::Run(_)))
+        match &self.answers {
+            Some(Answers::Run(_)) => true,
+            Some(Answers::Pick { share, .. }) => *share != Share::None,
+            _ => false,
+        }
+    }
+
+    pub fn pending_answers(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub fn pending_bytes(&self) -> usize {
+        self.pending.bytes()
+    }
+
+    pub fn pending_held(&self) -> Vec<Held> {
+        self.pending.held()
+    }
+
+    pub fn set_held_cap(&mut self, bytes: usize) {
+        self.pending = Pending::with_cap(bytes);
+    }
+
+    pub fn hold_again(&mut self, held: Vec<Held>) -> Result<(), Mismatch> {
+        if !matches!(self.answers, Some(Answers::Pick { .. })) {
+            return Ok(());
+        }
+        let now = self.tip().unix_timestamp;
+        let early = held
+            .into_iter()
+            .flat_map(|h| self.pending.add(now, h))
+            .collect();
+        self.check_held(early)
+    }
+
+    pub fn credit_only_after(&mut self, slot: Slot) {
+        self.credit_after = slot;
+    }
+
+    pub fn set_credit_cap(&mut self, cap: u64) {
+        self.credit_cap = cap;
+    }
+
+    pub fn check_due(&mut self, now: i64) -> Result<(), Mismatch> {
+        self.check_due_and(now, Vec::new())
+    }
+
+    fn check_due_and(&mut self, now: i64, mut held: Vec<Held>) -> Result<(), Mismatch> {
+        let picker = match &self.answers {
+            Some(Answers::Pick { picker, .. }) => picker.clone(),
+            _ => return Ok(()),
+        };
+        held.extend(self.pending.take_due(now, &|key| picker.delay(key)));
+        self.check_held(held)
+    }
+
+    fn credit<'a>(&self, answers: impl Iterator<Item = (&'a Pubkey, Slot)>) -> u64 {
+        let mut by_conversation: HashMap<&Pubkey, u64> = HashMap::new();
+        for (conversation, _) in answers.filter(|(_, slot)| *slot > self.credit_after) {
+            *by_conversation.entry(conversation).or_default() += 1;
+        }
+        by_conversation
+            .values()
+            .map(|&n| n.min(self.credit_cap))
+            .sum()
+    }
+
+    pub fn check_pending(&mut self) -> Result<(), Mismatch> {
+        let all = self.pending.take_all();
+        self.check_held(all)
+    }
+
+    fn check_held(&mut self, held: Vec<Held>) -> Result<(), Mismatch> {
+        let runner = match &self.answers {
+            Some(Answers::Pick { runner, .. }) if !held.is_empty() => runner.clone(),
+            _ => return Ok(()),
+        };
+        let (passes, unreadable) = runs(held);
+        let who = |h: &Held| {
+            format!(
+                "answer ({} at slot {}, held in block {})",
+                h.answer.conversation, h.answer.request_slot, h.slot
+            )
+        };
+        let mut wrong: Vec<(Slot, String)> = unreadable
+            .iter()
+            .map(|h| {
+                (
+                    h.slot,
+                    format!("{}: it ended in a way no answer does", who(h)),
+                )
+            })
+            .collect();
+        let mut read = Vec::new();
+        for (pass, readings) in passes.iter().zip(runner.read_runs(&passes)) {
+            for (h, reading) in pass.held.iter().zip(readings) {
+                match reading {
+                    Ok(reading) => {
+                        read.push((&h.answer.conversation, h.slot));
+                        self.answers_run.answers += 1;
+                        self.answers_run.positions += u64::from(h.answer.positions_read)
+                            + u64::from(h.answer.positions_written);
+                        if let Some(differs) = reading.differs {
+                            let said =
+                                format!("{}: recorded {}; {differs}", who(h), summary(&h.answer));
+                            wrong.push((h.slot, said));
+                        }
+                    }
+                    Err(e) => wrong.push((h.slot, format!("{}: can't run it: {e}", who(h)))),
+                }
+            }
+        }
+        let credited = self.credit(read.into_iter());
+        self.answers_run.credited += credited;
+        let Some(slot) = wrong.iter().map(|(slot, _)| *slot).min() else {
+            return Ok(());
+        };
+        let details = wrong
+            .into_iter()
+            .filter(|(at, _)| *at == slot)
+            .map(|(_, said)| said)
+            .collect();
+        Err(Mismatch { slot, details })
+    }
+
+    pub fn set_lag(&mut self, slots: u64) {
+        self.lag = slots;
     }
 
     /// Whether the chain has the model lane at its tip.
@@ -330,6 +466,22 @@ impl Chain {
             data_dir,
             Default::default(),
         )?)));
+        self.genesis = genesis;
+        Ok(slot)
+    }
+
+    /// Bring in answer levels from the block at `slot` (the next one when unset), for a chain
+    /// that has the model lane by then, and record that in the data dir's `genesis.json`.
+    /// Returns the slot. Nothing about the blocks so far changes.
+    pub fn start_answer_levels(&mut self, data_dir: &Path, slot: Option<Slot>) -> Result<Slot> {
+        let slot = slot.unwrap_or(self.slot() + 1);
+        if slot <= self.slot() {
+            bail!("answer levels can't start at slot {slot}: the chain is at slot {} already. Set [upgrades] answer_levels_from to a later one", self.slot());
+        }
+        let genesis = self.genesis.with_answer_levels_from(data_dir, slot)?;
+        self.rollup
+            .schedule_answer_levels(slot)
+            .map_err(|e| anyhow!(e))?;
         self.genesis = genesis;
         Ok(slot)
     }
@@ -970,22 +1122,62 @@ impl Chain {
         // Each answer is run again before the block, from its conversation as it waits: the
         // block's transactions can't change what it asks (see `crate::lane`).
         let mut ran = AnswersRun::default();
-        if let (Some(Answers::Run(runner)), false) = (&self.answers, work.answers.is_empty()) {
+        let mut early = Vec::new();
+        if !work.answers.is_empty() {
             let rollup = &self.rollup;
-            let details = check_answers(runner, &work.answers, |key| {
-                rollup.get_account(key).as_ref().and_then(Conversation::of)
-            });
-            if !details.is_empty() {
-                return Err(mismatch(details));
-            }
-            ran = AnswersRun {
-                answers: work.answers.len() as u64,
-                positions: work
+            let mut later = Vec::new();
+            let runner = match &self.answers {
+                Some(Answers::Run(runner)) => Some(runner.clone()),
+                Some(Answers::Pick {
+                    runner,
+                    picker,
+                    share,
+                }) => {
+                    let fraction = share.fraction(self.lag);
+                    if fraction.n >= fraction.d {
+                        Some(runner.clone())
+                    } else {
+                        let (asked, details) = claimed(&work.answers, |key| {
+                            rollup.get_account(key).as_ref().and_then(Conversation::of)
+                        });
+                        if !details.is_empty() {
+                            return Err(mismatch(details));
+                        }
+                        let picked = asked
+                            .into_iter()
+                            .filter(|(_, _, a)| picker.picks(&a.conversation, fraction));
+                        later = picked
+                            .map(|(_, request, answer)| Held {
+                                slot: record.slot,
+                                request,
+                                answer: answer.clone(),
+                            })
+                            .collect();
+                        None
+                    }
+                }
+                _ => None,
+            };
+            ran.seen = work.answers.len() as u64;
+            if let Some(runner) = runner {
+                let details = check_answers(&runner, &work.answers, |key| {
+                    rollup.get_account(key).as_ref().and_then(Conversation::of)
+                });
+                if !details.is_empty() {
+                    return Err(mismatch(details));
+                }
+                ran.answers = work.answers.len() as u64;
+                ran.credited =
+                    self.credit(work.answers.iter().map(|a| (&a.conversation, record.slot)));
+                ran.positions = work
                     .answers
                     .iter()
                     .map(|a| u64::from(a.positions_read) + u64::from(a.positions_written))
-                    .sum(),
-            };
+                    .sum();
+            }
+            for held in later {
+                early.extend(self.pending.add(record.unix_timestamp, held));
+            }
         }
         let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
 
@@ -1042,8 +1234,11 @@ impl Chain {
             }
         }
         if details.is_empty() {
+            self.answers_run.seen += ran.seen;
             self.answers_run.answers += ran.answers;
             self.answers_run.positions += ran.positions;
+            self.answers_run.credited += ran.credited;
+            self.check_due_and(record.unix_timestamp, early)?;
             Ok((block, own))
         } else {
             Err(mismatch(details))
@@ -1179,6 +1374,11 @@ pub fn replay_data_dir_opts(
     replay_data_dir_checking(data_dir, tx_history_slots, proof_snapshots, None, on_block)
 }
 
+/// Replay the data dir's blocks on `chain`, which the caller has set up.
+pub fn replay_chain(chain: Chain, data_dir: &Path) -> Result<Replayed> {
+    replay_after(chain, data_dir, None, None, false, |_| {})
+}
+
 /// `replay_data_dir_opts`, with recorded answers handled as `answers` says (`None`: run
 /// again on the processor, the default).
 pub fn replay_data_dir_checking(
@@ -1237,6 +1437,7 @@ pub fn restore_data_dir_checking(
                 if let Some(a) = answers {
                     chain.set_answers(a);
                 }
+                chain.hold_again(crate::snapshot::read_held(data_dir, slot))?;
                 return replay_after(
                     chain,
                     data_dir,

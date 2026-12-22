@@ -14,9 +14,10 @@ function refuse(req, res, status, error, message) {
 }
 
 /** Sends `req` to `target` on the node with `headers`, and its body too when it is a POST. The
- *  node's answer goes back as it comes. */
-function pass(req, res, target, headers) {
+ *  node's answer goes back as it comes, and `answered`, if given, is told its status. */
+function pass(req, res, target, headers, answered) {
   const up = http.request(target, { method: req.method, headers }, (r) => {
+    if (answered) answered(r.statusCode);
     const type = r.headers["content-type"];
     res.writeHead(r.statusCode, { ...(type ? { "Content-Type": type } : {}), "Cache-Control": "no-store" });
     r.pipe(res);

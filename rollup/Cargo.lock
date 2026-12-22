@@ -2397,6 +2397,7 @@ dependencies = [
  "ml-dsa",
  "neuron-llm-core",
  "neuron-llm-engine",
+ "neuron-node",
  "neuron-sequencer",
  "reqwest",
  "serde",

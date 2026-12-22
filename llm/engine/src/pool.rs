@@ -129,10 +129,17 @@ struct Lease<'p, 'a> {
 
 impl Lease<'_, '_> {
     fn lose(&self, why: &str) {
-        lock(&self.pool.states)[self.i] = State::Lost(why.to_string());
-        // Whoever waits for a card has to look again: this may have been the last one.
-        self.pool.freed.notify_all();
+        self.pool.retire(self.i, why);
     }
+}
+
+pub(crate) fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
+    let said = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("it stopped");
+    said.lines().next().unwrap_or_default().to_string()
 }
 
 impl Drop for Lease<'_, '_> {
@@ -271,16 +278,21 @@ impl<'a> Pool<'a> {
             .collect()
     }
 
-    /// The first free engine, waiting for one if they are all busy. An error once they have all
-    /// failed.
-    fn take(&self) -> Result<Lease<'_, 'a>, EngineError> {
+    /// The first free engine other than `avoid`, waiting for one if they are all busy. An error
+    /// once they have all failed, or all but `avoid`.
+    fn take(&self, avoid: Option<usize>) -> Result<Lease<'_, 'a>, EngineError> {
         let mut s = lock(&self.states);
         loop {
-            if let Some(i) = s.iter().position(|s| *s == State::Free) {
+            let other = |i: &usize| Some(*i) != avoid;
+            if let Some(i) = (0..s.len()).find(|&i| other(&i) && s[i] == State::Free) {
                 s[i] = State::Busy;
                 return Ok(Lease { pool: self, i });
             }
-            if !s.contains(&State::Busy) {
+            if !(0..s.len()).any(|i| other(&i) && s[i] == State::Busy) {
+                let avoided_works = avoid.is_some_and(|a| !matches!(s[a], State::Lost(_)));
+                if avoided_works {
+                    return Err(EngineError::Gpu("no other card works".into()));
+                }
                 let why: Vec<String> = s
                     .iter()
                     .filter_map(|s| {
@@ -300,20 +312,21 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Does a piece of work over `sessions` sessions on the first card that is free: `run(engine,
-    /// work, heard)`, which passes every pick through `heard`. If the card fails, `put_back(work)`
-    /// leaves the work as it was before, and another card does it. Returns the card's index with
-    /// what `run` gave.
+    pub fn retire(&self, engine: usize, why: &str) {
+        lock(&self.states)[engine] = State::Lost(why.to_string());
+        self.freed.notify_all();
+    }
+
     fn on_a_card<W, T>(
         &self,
-        sessions: usize,
+        (sessions, avoid): (usize, Option<usize>),
         work: &mut W,
         mut run: impl FnMut(&Engine<'a>, &mut W, &mut Heard) -> Result<T, EngineError>,
         mut put_back: impl FnMut(&mut W),
     ) -> Result<(usize, T), EngineError> {
         let mut heard = Heard::new(sessions);
         loop {
-            let lease = self.take()?;
+            let lease = self.take(avoid)?;
             let engine = &self.engines[lease.i];
             heard.start();
             let ran = catch_unwind(AssertUnwindSafe(|| run(engine, work, &mut heard)));
@@ -327,19 +340,13 @@ impl<'a> Pool<'a> {
                     }
                     return r.map(|done| (lease.i, done));
                 }
-                // A processor engine that panics is a bug, and would panic again.
-                Err(e) if engine.device().is_none() => resume_unwind(e),
-                Err(e) => {
-                    let why = e
-                        .downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_else(|| "it stopped".into());
+                Err(panic) if engine.device().is_none() => resume_unwind(panic),
+                Err(panic) => {
                     lease.lose(&format!(
                         "card {} ({}): {}",
                         lease.i,
                         engine.device().unwrap_or("?"),
-                        why.lines().next().unwrap_or("")
+                        panic_text(&*panic)
                     ));
                     put_back(work);
                 }
@@ -354,6 +361,15 @@ impl<'a> Pool<'a> {
         sessions: &mut [&mut [u8]],
         on_pick: impl FnMut(Pick) + Send,
     ) -> Result<Stats, EngineError> {
+        self.write_on_one(sessions, on_pick).map(|(_, stats)| stats)
+    }
+
+    /// [`Pool::run_on_one`], and which engine ran them.
+    pub fn write_on_one(
+        &self,
+        sessions: &mut [&mut [u8]],
+        on_pick: impl FnMut(Pick) + Send,
+    ) -> Result<(usize, Stats), EngineError> {
         let cfg = self.engines[0].model().cfg;
         // Everything in front of the caches, to start again from. A card's run writes the caches
         // back only when it ends, so after one that failed they are as they were.
@@ -367,7 +383,7 @@ impl<'a> Pool<'a> {
         }
         let count = sessions.len();
         let (card, stats) = self.on_a_card(
-            count,
+            (count, None),
             &mut (sessions, on_pick),
             |engine, (sessions, on_pick), heard| {
                 engine.run_picks(sessions, |p| heard.pass(&p, || on_pick(p)))
@@ -379,7 +395,26 @@ impl<'a> Pool<'a> {
             },
         )?;
         self.ran[card].fetch_add(count as u64, Relaxed);
-        Ok(stats)
+        Ok((card, stats))
+    }
+
+    /// [`Pool::reread`] on an engine other than `avoid`, and which engine read them. An error
+    /// when every other engine has failed.
+    pub fn reread_avoiding(
+        &self,
+        avoid: Option<usize>,
+        texts: &[Text],
+        on_pick: impl FnMut(usize, Pick) + Send,
+    ) -> Result<(usize, Reread), EngineError> {
+        let mut on_pick = on_pick;
+        self.on_a_card(
+            (texts.len(), avoid),
+            &mut on_pick,
+            |engine, on_pick, heard| {
+                engine.reread(texts, |claim, p| heard.pass(&p, || on_pick(claim, p)))
+            },
+            |_| {},
+        )
     }
 
     /// Reads `texts` on the first card that is free, as [`Engine::reread`] does: `on_pick` hears
@@ -388,17 +423,10 @@ impl<'a> Pool<'a> {
     pub fn reread(
         &self,
         texts: &[Text],
-        mut on_pick: impl FnMut(usize, Pick) + Send,
+        on_pick: impl FnMut(usize, Pick) + Send,
     ) -> Result<Reread, EngineError> {
-        self.on_a_card(
-            texts.len(),
-            &mut on_pick,
-            |engine, on_pick, heard| {
-                engine.reread(texts, |claim, p| heard.pass(&p, || on_pick(claim, p)))
-            },
-            |_| {},
-        )
-        .map(|(_, found)| found)
+        self.reread_avoiding(None, texts, on_pick)
+            .map(|(_, found)| found)
     }
 
     /// Runs `sessions` over every card: the longest first, each card taking the next few as it

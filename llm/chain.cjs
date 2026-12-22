@@ -12,10 +12,10 @@
 const { spawn, execFileSync } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
-const net = require("net");
 const path = require("path");
 const web3 = require("@solana/web3.js");
 const pq = require("./pq.cjs");
+const { Tokenizer } = require("../lane-client/tokenizer.cjs");
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, ComputeBudgetProgram, LAMPORTS_PER_SOL } = web3;
 
 const REPO = path.resolve(__dirname, "..");
@@ -127,79 +127,10 @@ function loadInfo(maxSeq = 256, model = "stories260K") {
   return JSON.parse(execFileSync(CLI, args, { maxBuffer: 256 << 20 }).toString());
 }
 
-/** llama2.c's tokenizer: BPE over UTF-8 code points with byte fallback (run.c `encode`). */
-class Tokenizer {
-  constructor(info) {
-    this.bos = info.bos;
-    this.vocab = info.vocab.map((b) => Buffer.from(b)); // decoded bytes, for output
-    this.pieces = info.tok_pieces.map((b) => Buffer.from(b)); // raw pieces, for lookup
-    this.scores = info.tok_scores;
-    this.index = new Map(this.pieces.map((p, i) => [p.toString("latin1"), i]));
-  }
-  lookup(buf) {
-    const id = this.index.get(buf.toString("latin1"));
-    return id === undefined ? -1 : id;
-  }
-  encode(text, bos = true) {
-    const tokens = bos ? [this.bos] : [];
-    if (text.length) tokens.push(this.lookup(Buffer.from(" ")));
-    for (const ch of text) {
-      const bytes = Buffer.from(ch, "utf8");
-      const id = this.lookup(bytes);
-      if (id >= 0) tokens.push(id);
-      else for (const b of bytes) tokens.push(b + 3);
-    }
-    for (;;) {
-      let best = -Infinity;
-      let bestId = -1;
-      let bestAt = -1;
-      for (let i = 0; i + 1 < tokens.length; i++) {
-        const id = this.lookup(Buffer.concat([this.pieces[tokens[i]], this.pieces[tokens[i + 1]]]));
-        if (id >= 0 && this.scores[id] > best) {
-          best = this.scores[id];
-          bestId = id;
-          bestAt = i;
-        }
-      }
-      if (bestAt < 0) break;
-      tokens.splice(bestAt, 2, bestId);
-    }
-    return tokens;
-  }
-  /** The bytes of `tok` following `prev` (a leading space is dropped right after BOS). */
-  piece(prev, tok) {
-    const b = this.vocab[tok];
-    return prev === this.bos && b[0] === 0x20 ? b.subarray(1) : b;
-  }
-  /** Text of a token sequence (each token decoded after its predecessor). */
-  decode(tokens, prev = this.bos) {
-    const parts = [];
-    for (const t of tokens) {
-      parts.push(this.piece(prev, t));
-      prev = t;
-    }
-    return Buffer.concat(parts).toString("utf8");
-  }
-}
-
-async function freePortPair() {
-  const listen = (port) =>
-    new Promise((resolve) => {
-      const s = net.createServer();
-      s.once("error", () => resolve(null));
-      s.listen(port, "127.0.0.1", () => resolve(s));
-    });
-  for (let i = 0; i < 50; i++) {
-    const a = await listen(0);
-    const port = a.address().port;
-    const b = await listen(port + 1);
-    a.close();
-    if (b) {
-      b.close();
-      return port;
-    }
-  }
-  throw new Error("no free port pair");
+function servedAt(logFile, from) {
+  const text = fs.readFileSync(logFile).subarray(from).toString();
+  const found = /JSON-RPC on (http:\/\/\S+)/.exec(text);
+  return found ? found[1] : null;
 }
 
 function writeKeypair(file, kp) {
@@ -267,8 +198,9 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * `{ authority }` (an address) names the key that may add models to the running chain and
  * `{ maxPositions }` how many words (read plus written) one block's answers may hold, which no
  * model's context can be longer than (the node's default: 4,096). Both are read once, when the
- * lane starts. `{ operators: { keys, writeHere } }` has the node give requests to the machines
- * that hold those keys (addresses; `[lane.outside]`, work.cjs), and with `writeHere: false`
+ * lane starts. `{ operators: { keys, writeHere, inviteKey } }` has the node give requests to the machines
+ * that hold those keys (addresses; `[lane.outside]`, work.cjs), `inviteKey` names the key that
+ * changes that list on the running node (`neuron-node invite`), and with `writeHere: false`
  * write none itself; it is read at each start. `laneFrom` in the result is the slot the lane
  * starts at (null: this chain has none), and the chain has reached it when this returns.
  *
@@ -313,10 +245,9 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const payer = loadKeypairFile(path.join(work, "payer.json"));
   const program = new PublicKey(meta.program);
   const modelAddresses = meta.models.map((a) => new PublicKey(a));
-  const port = rpcPort || (await freePortPair());
   const config = {
     data_dir: path.join(work, "data"),
-    rpc_addr: `127.0.0.1:${port}`,
+    rpc_addr: `127.0.0.1:${rpcPort || 0}`,
     block_time_ms: blockTimeMs,
     rpc_cors_origins: corsOrigins,
     // Long-running drivers keep only recent transactions in memory (the block log keeps all).
@@ -324,8 +255,8 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(storage ? { storage } : {}),
     ...(settlement ? { settlement } : {}),
     // Only when asked for: a neuron-node from before upgrades doesn't know the section.
-    ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...(lane ? { model_lane: true } : {}) } } : {}),
-    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false } } : {}) } } : {}),
+    ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...laneUpgrade(lane) } } : {}),
+    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false, ...(lane.operators.inviteKey ? { invite_key: lane.operators.inviteKey } : {}), ...(lane.operators.gateKey ? { gate_key: lane.operators.gateKey } : {}) } } : {}) } } : {}),
     genesis: {
       ...(lane && (lane.authority || lane.maxPositions) ? { lane: { ...(lane.authority ? { authority: new PublicKey(lane.authority).toBase58() } : {}), ...(lane.maxPositions ? { max_positions: lane.maxPositions } : {}) } } : {}),
       accounts: [
@@ -340,7 +271,9 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const configPath = path.join(work, "config.json");
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   // A kept chain's log keeps the last run's too (appended), so a restart's story is readable.
-  const log = fs.openSync(path.join(work, "node.log"), keep ? "a" : "w");
+  const logFile = path.join(work, "node.log");
+  const logFrom = keep && fs.existsSync(logFile) ? fs.statSync(logFile).size : 0;
+  const log = fs.openSync(logFile, keep ? "a" : "w");
   const args = ["--config", configPath, ...(settlement ? [] : ["--no-settlement"])];
   const node = spawn(NODE_BIN, args, { stdio: ["ignore", log, log], env: { ...process.env, RUST_LOG: "info" } });
   let exited = false;
@@ -363,34 +296,53 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     if (!process.listenerCount("SIGINT")) process.once("SIGINT", () => process.exit(130));
     if (!process.listenerCount("SIGTERM")) process.once("SIGTERM", () => process.exit(143));
   }
-  const url = `http://127.0.0.1:${port}`;
-  const connection = new Connection(url, "confirmed");
   // A kept chain may restore a snapshot and re-execute the blocks after it first: give it time.
   // A new one reads and hashes its models before its first block: a minute more per GB of them
   // (22 s measured for 1.7 GB).
   const modelBytes = models.reduce((a, m) => a + fs.statSync(m.path).size, 0);
   const limit = keep ? 6000 : 150 + Math.ceil((modelBytes / 2 ** 30) * 600);
-  for (let i = 0; ; i++) {
-    if (exited) throw new Error(`neuron-node exited; see ${path.join(work, "node.log")}`);
-    try {
-      if ((await connection.getSlot()) >= 1) break;
-    } catch (_) {}
-    if (i > limit) throw new Error("neuron-node did not start");
-    await sleep(100);
-  }
-  // Read once the node is up: it has written an upgrade's first slot there by now.
-  const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
-  const from = genesis.upgrades ? genesis.upgrades.post_quantum_keys : null;
-  const postQuantumFrom = from === undefined ? null : from;
-  const laneFrom = genesis.upgrades && genesis.upgrades.model_lane !== undefined ? genesis.upgrades.model_lane : null;
-  // A chain that has just taken the lane on has it from its next block (an empty one comes
-  // within seconds): its program isn't there before.
-  while (lane && (await connection.getSlot("processed")) < laneFrom) {
-    if (exited) throw new Error(`neuron-node exited; see ${path.join(work, "node.log")}`);
-    await sleep(50);
-  }
+  const up = async () => {
+    let connection = null;
+    for (let i = 0; ; i++) {
+      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      const url = connection ? null : servedAt(logFile, logFrom);
+      if (url) connection = new Connection(url, "confirmed");
+      try {
+        if (connection && (await connection.getSlot()) >= 1) break;
+      } catch (_) {}
+      if (i > limit) throw new Error("neuron-node did not start");
+      await sleep(100);
+    }
+    // Read once the node is up: it has written an upgrade's first slot there by now.
+    const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
+    const from = genesis.upgrades ? genesis.upgrades.post_quantum_keys : null;
+    const postQuantumFrom = from === undefined ? null : from;
+    const laneFrom = genesis.upgrades && genesis.upgrades.model_lane !== undefined ? genesis.upgrades.model_lane : null;
+    // A chain that has just taken the lane on has it from its next block (an empty one comes
+    // within seconds): its program isn't there before.
+    while (lane && (await connection.getSlot("processed")) < laneFrom) {
+      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      await sleep(50);
+    }
+    return { url: connection.rpcEndpoint, connection, genesis, postQuantumFrom, laneFrom };
+  };
+  const started = await up().catch(async (e) => {
+    if (node.kill("SIGKILL")) await done;
+    throw e;
+  });
   // `done` resolves once the node process has exited (after `stop()`, or a crash).
-  return { url, connection, payer, program, models: modelAddresses, genesis, postQuantumFrom, laneFrom, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
+  return { ...started, payer, program, models: modelAddresses, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
+}
+
+function laneSlot(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const slot = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(slot) || slot < 1) throw new Error(`LANE_FROM_SLOT is the block the lane starts at, a whole number of 1 or more, not ${raw}`);
+  return slot;
+}
+
+function laneUpgrade(lane) {
+  return lane ? { model_lane: true, ...(lane.from != null ? { model_lane_from: lane.from } : {}) } : {};
 }
 
 /** What an RPC node answered when it wouldn't take a transaction, on one line. */
@@ -881,4 +833,4 @@ function readKeypair(file) {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 }
 
-module.exports = { loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, ROLLUP, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };
+module.exports = { laneSlot, laneUpgrade, loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, ROLLUP, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };

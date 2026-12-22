@@ -17,3 +17,25 @@ railway up --ci --service terminal
 A deploy of `terminal` restarts the live story's process. Read [`terminal/README.md`](terminal/README.md) first: the chain and the story carry on across a deploy, and some of its switches can't be turned back off.
 
 [`.github/workflows/deploy-site.yml`](../.github/workflows/deploy-site.yml) can deploy `site` when the site changes on `main`. It needs the repo secret `RAILWAY_TOKEN` and skips without it.
+
+[`operator/`](operator/README.md) isn't a service of ours. It is the package an operator runs on their own Linux machine so its graphics card writes answers for the chain. On Windows the program runs without it.
+
+## Staging
+
+A second Railway environment, `staging`, runs the same services from the `staging` branch, with a chain of its own. Try a change there before it goes to `main`, above all a switch on the terminal that can't be turned back off. Each service deploys itself when the branch changes.
+
+| Service | Variables in `staging` |
+|---|---|
+| `site` | `SITE_STAGING=1`, so search engines leave the pages out |
+| `terminal` | `SITE_URL` set to the staging site's address, `ARCHIVE_MAX_BYTES=5000000000`, and the reader switches the live service has. A volume of its own at `/data` |
+| `checkup` | A Helius key of its own, and `CHECKUP_DAILY_SCANS=200` |
+
+Staging never reports to Solana. Its `terminal` has no `SETTLEMENT_*`, `STORY_PAGES` or `PAGES_*` variables, and no key from the live service. Keys stay in Railway's variables, never in the repo.
+
+To try a change on staging, merge it into `staging`:
+
+```bash
+git checkout staging
+git merge --ff-only <branch>
+git push origin staging
+```

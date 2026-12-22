@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0a0f">
+  <meta name="color-scheme" content="dark">
+  <title>Ask a model from your app · Neuron docs</title>
+  <meta name="description" content="Install the code package, get test funds for a wallet, and ask one of the test chain's models a question from your own app.">
+  <link rel="canonical" href="https://neuronnetwork.dev/docs/ask-a-model.html">
+  <meta property="og:url" content="https://neuronnetwork.dev/docs/ask-a-model.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Neuron Network">
+  <meta property="og:title" content="Ask a model from your app">
+  <meta property="og:description" content="Install the code package, get test funds for a wallet, and ask one of the test chain's models a question from your own app.">
+  <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=5">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Neuron Network. A blockchain built to run large language models.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@NeuronNetworkAI">
+  <link rel="icon" href="../favicon.png" type="image/png">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700&amp;display=swap">
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../site.css">
+  <link rel="stylesheet" href="docs.css">
+</head>
+<body class="docs">
+  <div class="site-header" data-site-header data-root="../" data-current="docs" data-section="Docs"></div>
+  <div class="docs__layout wrap">
+    <aside class="docs__side" data-docs-nav></aside>
+    <main class="docs__main prose" id="main">
+      <p class="eyebrow">Build</p>
+      <h1>Ask a model from your app</h1>
+      <p class="lead">Your app sends a model on the test chain a question from its own wallet, reads the words as the node writes them, and gets the whole answer with the conversation's address and the block that recorded it. Nothing run by Neuron sits between your app and the chain.</p>
+
+      <div class="callout"><p><strong>Test network only.</strong> Nothing here goes to mainnet. The package is in this repository and is not published to a package registry.</p></div>
+
+      <h2 id="install">Install</h2>
+      <p>From a clone of the repository, in your app's folder (Node.js 22 or newer):</p>
+<pre><code>npm install /path/to/neuron-network/lane-client</code></pre>
+      <p>Inside the repository itself, <code>npm install ./lane-client</code> does the same. You need a chain with the model lane, such as one you start yourself (<a href="quickstart.html#node">Run Neuron Network on your computer</a>, with the lane on, see <a href="rollup.html">Neuron Network</a>), and the tokenizer file of the model you ask: <code>npm run llm:fetch</code> downloads <code>llm/weights/tok512.bin</code> for stories260K.</p>
+
+      <h2 id="funds">Get test funds</h2>
+      <p>Each question is paid by your app's wallet. On a test chain the wallet gets play money from the node's faucet:</p>
+<pre><code>solana -u http://127.0.0.1:8999 airdrop 1 &lt;wallet address&gt;</code></pre>
+      <p>The example below does the same with <code>requestAirdrop</code> from your code.</p>
+
+      <h2 id="first">Ask a first question</h2>
+      <p>Save this as <code>ask.cjs</code> and run it with <code>NEURON_RPC</code> set to your node and <code>NEURON_TOKENIZER</code> to the tokenizer file. It is the file <code>lane-client/examples/first-question.cjs</code>, and a test runs it against a local chain.</p>
+<pre><code>const { Keypair, Connection, LAMPORTS_PER_SOL } = require("@solana/web3.js");
+const { NeuronLane, Tokenizer } = require("@neuron-network/lane");
+
+const RPC = process.env.NEURON_RPC || "http://127.0.0.1:8999";
+
+async function main() {
+  const wallet = Keypair.generate();
+  const connection = new Connection(RPC, "confirmed");
+  await connection.confirmTransaction(await connection.requestAirdrop(wallet.publicKey, LAMPORTS_PER_SOL), "confirmed");
+
+  const lane = new NeuronLane({ rpc: RPC, wallet, tokenizer: Tokenizer.fromFile(process.env.NEURON_TOKENIZER) });
+  const [model] = await lane.models();
+  const conversation = await lane.open(model.address);
+  const answer = await conversation.ask("Once upon a time", { maxNew: 40, onText: (piece) =&gt; process.stdout.write(piece) });
+  console.log(`\nconversation ${answer.conversation}, written in block ${answer.slot}`);
+
+  const ended = await conversation.end();
+  console.log(`${ended.returnedLamports} lamports came back to the wallet`);
+  lane.close();
+}
+
+main().then(() =&gt; process.exit(0), (e) =&gt; {
+  console.error(e.message);
+  process.exit(1);
+});</code></pre>
+
+      <h2 id="api">What the package gives you</h2>
+      <table>
+        <thead><tr><th>Call</th><th>Gives</th></tr></thead>
+        <tbody>
+          <tr><td><code>lane.models()</code></td><td>The chain's live models: <code>address</code>, <code>readPrice</code>, <code>writePrice</code>, <code>context</code>, <code>vocab</code>, <code>bos</code>, <code>liveSlot</code>.</td></tr>
+          <tr><td><code>lane.open(address, { sampling, id })</code></td><td>A conversation with that model. Nothing is sent until the first question.</td></tr>
+          <tr><td><code>conversation.ask(question, { maxNew, onText })</code></td><td>Once the answer is in a block: <code>text</code>, <code>tokens</code>, <code>conversation</code> (its address), <code>slot</code> (the block that recorded it), <code>askSignature</code> (the transaction that asked; the node writes the answer into the block itself, so there is no separate transaction of the answer to link) and <code>ended</code>. <code>onText</code> gets the words as the node writes them, before they are in a block. A question is text, or an array of word ids.</td></tr>
+          <tr><td><code>conversation.end()</code></td><td>Closes the conversation. <code>returnedLamports</code> is what it held (its rent, its balance and any fee not used), and it goes back to the wallet.</td></tr>
+        </tbody>
+      </table>
+      <p>Link the answer in the <a href="../explorer/">explorer</a> by the conversation's address and the block's number.</p>
+
+      <h2 id="errors">Errors</h2>
+      <p>Every error is a <code>LaneError</code> with a <code>code</code> and a message that says what happened.</p>
+      <table>
+        <thead><tr><th>Code</th><th>What happened</th></tr></thead>
+        <tbody>
+          <tr><td><code>no-such-model</code></td><td>The address is not one of the chain's models. <code>lane.models()</code> lists them.</td></tr>
+          <tr><td><code>not-enough-funds</code></td><td>The wallet has not enough SOL. Add test funds and ask again.</td></tr>
+          <tr><td><code>question-too-long</code></td><td>The question, with room for the answer, does not fit in what the conversation holds.</td></tr>
+          <tr><td><code>chain-unreachable</code></td><td>The chain did not answer at the address you gave.</td></tr>
+          <tr><td><code>answer-timeout</code></td><td>The question was taken, but its answer did not arrive in time.</td></tr>
+          <tr><td><code>no-answer</code></td><td>The request expired or was cancelled, with no answer.</td></tr>
+          <tr><td><code>refused</code></td><td>The chain turned the transaction down; the message has its reason.</td></tr>
+        </tbody>
+      </table>
+    </main>
+    <aside class="docs__toc" data-docs-toc></aside>
+  </div>
+  <div data-site-footer data-root="../"></div>
+  <script src="../chrome.js"></script>
+  <script src="docs.js" defer></script>
+</body>
+</html>

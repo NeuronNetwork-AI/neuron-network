@@ -34,9 +34,18 @@
 //! (`crate::models`) and checks it against the hash.
 
 use {
-    crate::{chain::Header, genesis::sync_dir, models::ModelFile},
+    crate::{
+        chain::Header,
+        genesis::sync_dir,
+        lane::{Held, Request},
+        models::ModelFile,
+    },
     anyhow::{bail, Context, Result},
-    neuron_sequencer::RollupMeta,
+    log::warn,
+    neuron_sequencer::{
+        lane::{conversation_len, Answer, Conversation, CONVERSATION_HEADER},
+        RollupMeta,
+    },
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, ReadableAccount, WritableAccount},
     solana_clock::Slot,
@@ -56,6 +65,8 @@ const VERSION: u32 = 1;
 const VERSION_LANE: u32 = 2;
 /// Version 2 with the models added since genesis.
 const VERSION_MODELS: u32 = 3;
+const HELD_MAGIC: &[u8; 4] = b"NHLD";
+const HELD_VERSION: u32 = 1;
 
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -246,26 +257,110 @@ impl Snapshot {
 
     /// Write it to the data dir (atomically) and return its path.
     pub fn write(&self, data_dir: &Path) -> Result<PathBuf> {
-        let dir = snapshot_dir(data_dir);
-        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        let path = dir.join(file_name(self.slot()));
-        let tmp = path.with_extension("bin.tmp");
-        {
-            let mut f = std::fs::File::create(&tmp)
-                .with_context(|| format!("creating {}", tmp.display()))?;
-            f.write_all(&self.encode())?;
-            f.sync_all()
-                .with_context(|| format!("syncing {}", tmp.display()))?;
-        }
-        std::fs::rename(&tmp, &path)?;
-        sync_dir(&dir)?;
-        Ok(path)
+        write_in(data_dir, &file_name(self.slot()), &self.encode())
     }
 
     pub fn read(path: &Path) -> Result<Snapshot> {
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         Snapshot::decode(&bytes).with_context(|| format!("{}", path.display()))
     }
+}
+
+fn write_in(data_dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let dir = snapshot_dir(data_dir);
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join(name);
+    let tmp = path.with_extension("bin.tmp");
+    {
+        let mut f =
+            std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        f.write_all(bytes)?;
+        f.sync_all()
+            .with_context(|| format!("syncing {}", tmp.display()))?;
+    }
+    std::fs::rename(&tmp, &path)?;
+    sync_dir(&dir)?;
+    Ok(path)
+}
+
+fn encode_held(held: &[Held]) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(HELD_MAGIC);
+    b.extend_from_slice(&HELD_VERSION.to_le_bytes());
+    b.extend_from_slice(&(held.len() as u32).to_le_bytes());
+    for h in held {
+        let (state, answer) = (&h.request.state, &h.answer);
+        let mut packed = vec![0; conversation_len(state.capacity)];
+        state.pack_into(&mut packed);
+        packed.truncate(CONVERSATION_HEADER + 4 * state.tokens.len());
+        b.extend_from_slice(&h.slot.to_le_bytes());
+        b.extend_from_slice(h.request.conversation.as_ref());
+        b.extend_from_slice(&state.capacity.to_le_bytes());
+        b.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+        b.extend_from_slice(&packed);
+        b.extend_from_slice(&answer.request_slot.to_le_bytes());
+        b.extend_from_slice(&(answer.tokens.len() as u32).to_le_bytes());
+        for t in &answer.tokens {
+            b.extend_from_slice(&t.to_le_bytes());
+        }
+        b.push(answer.ended);
+        b.extend_from_slice(&answer.rng.to_le_bytes());
+        b.extend_from_slice(&answer.fingerprint);
+        b.extend_from_slice(&answer.positions_read.to_le_bytes());
+        b.extend_from_slice(&answer.positions_written.to_le_bytes());
+    }
+    let sum = Sha256::digest(&b);
+    b.extend_from_slice(&sum);
+    b
+}
+
+fn decode_held(bytes: &[u8]) -> Result<Vec<Held>> {
+    if bytes.len() < HELD_MAGIC.len() + 4 + 32 || &bytes[..4] != HELD_MAGIC {
+        bail!("not a file of held answers");
+    }
+    let (body, sum) = bytes.split_at(bytes.len() - 32);
+    if Sha256::digest(body).as_slice() != sum {
+        bail!("checksum mismatch (a damaged or incomplete file)");
+    }
+    let mut r = Reader { b: body, at: 4 };
+    let version = r.u32()?;
+    if version != HELD_VERSION {
+        bail!("version {version}, this node reads version {HELD_VERSION}");
+    }
+    let mut held = Vec::new();
+    for _ in 0..r.u32()? {
+        let slot = r.u64()?;
+        let conversation = Pubkey::new_from_array(r.array32()?);
+        let capacity = r.u32()?;
+        let len = r.u32()? as usize;
+        let mut packed = r.take(len)?.to_vec();
+        packed.resize(conversation_len(capacity), 0);
+        let state = Conversation::unpack(&packed).context("a conversation that isn't one")?;
+        let request_slot = r.u64()?;
+        let tokens = (0..r.u32()?).map(|_| r.u32()).collect::<Result<Vec<_>>>()?;
+        let answer = Answer {
+            conversation,
+            request_slot,
+            tokens,
+            ended: r.take(1)?[0],
+            rng: r.u64()?,
+            fingerprint: r.array32()?,
+            positions_read: r.u32()?,
+            positions_written: r.u32()?,
+        };
+        held.push(Held {
+            slot,
+            request: Request {
+                conversation,
+                state,
+            },
+            answer,
+        });
+    }
+    if r.at != body.len() {
+        bail!("{} unread bytes at the end", body.len() - r.at);
+    }
+    Ok(held)
 }
 
 struct Reader<'a> {
@@ -309,6 +404,33 @@ fn file_name(slot: Slot) -> String {
     format!("snapshot-{slot:012}.bin")
 }
 
+fn held_name(slot: Slot) -> String {
+    format!("held-{slot:012}.bin")
+}
+
+pub fn write_held(data_dir: &Path, slot: Slot, held: &[Held]) -> Result<()> {
+    if !held.is_empty() {
+        write_in(data_dir, &held_name(slot), &encode_held(held))?;
+    }
+    Ok(())
+}
+
+pub fn read_held(data_dir: &Path, slot: Slot) -> Vec<Held> {
+    let path = snapshot_dir(data_dir).join(held_name(slot));
+    let read = match std::fs::read(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        read => read.map_err(anyhow::Error::from),
+    };
+    read.and_then(|bytes| decode_held(&bytes))
+        .unwrap_or_else(|e| {
+            warn!(
+                "the answers held at slot {slot} aren't checked: {} can't be read ({e:#})",
+                path.display()
+            );
+            Vec::new()
+        })
+}
+
 /// Where the snapshot at `slot` is, or would be.
 pub fn path(data_dir: &Path, slot: Slot) -> PathBuf {
     snapshot_dir(data_dir).join(file_name(slot))
@@ -317,6 +439,10 @@ pub fn path(data_dir: &Path, slot: Slot) -> PathBuf {
 /// The snapshots in the data dir, oldest first: (slot, path). Unfinished `.tmp` files
 /// aren't snapshots.
 pub fn list(data_dir: &Path) -> Result<Vec<(Slot, PathBuf)>> {
+    files(data_dir, "snapshot-")
+}
+
+fn files(data_dir: &Path, prefix: &str) -> Result<Vec<(Slot, PathBuf)>> {
     let dir = snapshot_dir(data_dir);
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -327,7 +453,7 @@ pub fn list(data_dir: &Path) -> Result<Vec<(Slot, PathBuf)>> {
     for entry in entries {
         let path = entry?.path();
         let slot = path.file_name().and_then(|n| n.to_str()).and_then(|n| {
-            n.strip_prefix("snapshot-")?
+            n.strip_prefix(prefix)?
                 .strip_suffix(".bin")?
                 .parse::<Slot>()
                 .ok()
@@ -370,5 +496,11 @@ pub fn prune(data_dir: &Path, keep: usize) -> Result<Option<Slot>> {
     for (_, path) in &all[..drop] {
         std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
     }
-    Ok(all.get(drop).map(|(slot, _)| *slot))
+    let oldest = all.get(drop).map(|(slot, _)| *slot);
+    for (slot, path) in files(data_dir, "held-")? {
+        if oldest.is_some_and(|oldest| slot < oldest) {
+            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+        }
+    }
+    Ok(oldest)
 }

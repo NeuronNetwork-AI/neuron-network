@@ -11,7 +11,7 @@ use {
             DEFAULT_BLOCK_TIME_MS, DEFAULT_EMPTY_BLOCK_MS,
         },
         genesis::Genesis,
-        lane::{Answers, Lane, Runner},
+        lane::{Answers, Landed, Lane, Operators, Picker, Runner, Share},
         models::{self, ModelNeeded, Upcoming},
         outside::Outside,
         snapshot,
@@ -266,6 +266,8 @@ pub struct Node {
     /// The model lane's requests and engine, on a chain with the lane that this node makes
     /// blocks for.
     lane: Option<Arc<Lane>>,
+    /// The operators whose machines write for this node, when it takes any (`[lane.outside]`).
+    outside: Option<Arc<Outside>>,
     /// The lane's engine, on a chain with the lane (a follower's too).
     runner: Option<Arc<Runner>>,
     /// The models announced on the chain and not live yet, on a chain with the lane.
@@ -275,10 +277,12 @@ pub struct Node {
     pub options: NodeOptions,
 }
 
+const LANE_STOPS_WITHIN: Duration = Duration::from_secs(10);
+
 impl Drop for Node {
     fn drop(&mut self) {
         if let Some(lane) = &self.lane {
-            lane.stop();
+            lane.stop_within(LANE_STOPS_WITHIN);
         }
         if let Some(upcoming) = &self.upcoming {
             upcoming.stop();
@@ -327,15 +331,23 @@ impl Node {
             )?)),
             None => None,
         };
-        let answers_by = |r: &Arc<Runner>| {
-            if options.lane.trust_answers {
-                Answers::Trust
-            } else {
-                Answers::Run(r.clone())
-            }
+        let share = options.lane.share();
+        let picker = Picker::new(
+            Keypair::new().secret_bytes()[..32]
+                .try_into()
+                .expect("32 bytes"),
+        );
+        let answers_by = |r: &Arc<Runner>| match share {
+            Share::None => Answers::Trust,
+            Share::All => Answers::Run(r.clone()),
+            share => Answers::Pick {
+                runner: r.clone(),
+                picker: picker.clone(),
+                share,
+            },
         };
         let answers = runner.as_ref().map(answers_by);
-        if options.lane.trust_answers && runner.is_some() {
+        if share == Share::None && runner.is_some() {
             warn!("lane: recorded answers are applied without being run again (trust_answers): this node can't tell a wrong answer");
         }
 
@@ -452,6 +464,28 @@ impl Node {
             }
             None => {}
         }
+        match chain.genesis.upgrades.answer_levels {
+            Some(0) => info!("answer levels: part of this chain from genesis"),
+            Some(slot) if slot <= chain.slot() => {
+                info!("answer levels: part of this chain from slot {slot}")
+            }
+            Some(slot) => info!(
+                "answer levels: start at slot {slot}, {} blocks from now",
+                slot - chain.slot()
+            ),
+            None if options.upgrades.answer_levels => {
+                let slot =
+                    chain.start_answer_levels(&data_dir, options.upgrades.answer_levels_from)?;
+                warn!(
+                    "answer levels start with the block at slot {slot}, {} blocks from now. That is now recorded in {} \
+                     and is part of this chain for good: an older neuron-node will refuse this data dir, and a node \
+                     that follows this one has to take the change on before that slot (neuron-node follow --accept-upgrades)",
+                    slot - chain.slot(),
+                    Genesis::path(&data_dir).display()
+                );
+            }
+            None => {}
+        }
         if let (Some(asked), Some(slot)) = (
             options.upgrades.model_lane_from,
             chain.genesis.upgrades.model_lane,
@@ -462,26 +496,26 @@ impl Node {
         }
         // A node that makes blocks runs the requests waiting on the chain; a follower takes
         // answers from the blocks it follows.
+        let mut outside = None;
         let lane = match (&runner, &chain.genesis.lane) {
             (Some(runner), Some(record)) if !options.follows => {
-                let outside = match &options.lane.outside {
-                    Some(config) => {
-                        let outside =
-                            Outside::open(config, &data_dir, &chain.genesis.genesis_blockhash)?;
-                        info!(
-                            "model lane: {} operators' keys may write answers{}",
-                            config.keys.len(),
-                            if config.write_here {
-                                ""
-                            } else {
-                                ", and this node's cards only read them again"
-                            }
-                        );
-                        Some(outside)
-                    }
-                    None => None,
-                };
-                let lane = Lane::new(runner.clone(), record.rules()?, outside);
+                if let Some(config) = &options.lane.outside {
+                    let opened =
+                        Outside::open(config, &data_dir, &chain.genesis.genesis_blockhash)?;
+                    info!(
+                        "model lane: {} operators' keys may write answers{}",
+                        config.keys.len(),
+                        if config.write_here {
+                            ""
+                        } else {
+                            ", and this node's cards only read them again"
+                        }
+                    );
+                    outside = Some(Arc::new(opened));
+                }
+                let operators = outside.clone().map(|o| o as Arc<dyn Operators>);
+                let lane = Lane::new(runner.clone(), record.rules()?, operators);
+                lane.set_answer_levels_from(chain.genesis.upgrades.answer_levels);
                 lane.scan(&chain.rollup);
                 lane.spawn();
                 Some(lane)
@@ -524,6 +558,7 @@ impl Node {
             maintaining: Arc::new(AtomicBool::new(false)),
             disagreed: AtomicBool::new(false),
             lane,
+            outside,
             runner,
             upcoming,
             uploads: tokio::sync::Mutex::new(()),
@@ -543,7 +578,7 @@ impl Node {
             return Ok(None);
         }
         let started = Instant::now();
-        let snapshot = {
+        let (snapshot, held) = {
             let chain = self.chain();
             let slot = chain.slot();
             if self.disagreed()
@@ -552,9 +587,10 @@ impl Node {
             {
                 return Ok(None);
             }
-            chain.snapshot()
+            (chain.snapshot(), chain.pending_held())
         };
         let slot = snapshot.slot();
+        snapshot::write_held(self.data_dir(), slot, &held)?;
         snapshot.write(self.data_dir())?;
         *self.last_snapshot.lock().unwrap_or_else(|e| e.into_inner()) = slot;
         // The archive's blocks are all at or before the snapshot. If the log can't be rolled
@@ -621,6 +657,11 @@ impl Node {
         self.lane.as_ref()
     }
 
+    /// The operators whose machines write for this node, when it takes any (`[lane.outside]`).
+    pub fn outside(&self) -> Option<&Arc<Outside>> {
+        self.outside.as_ref()
+    }
+
     /// The model lane's engine, on a chain with the lane.
     pub fn lane_runner(&self) -> Option<&Arc<Runner>> {
         self.runner.as_ref()
@@ -633,6 +674,18 @@ impl Node {
 
     pub fn chain(&self) -> RwLockReadGuard<'_, Chain> {
         self.chain.read().unwrap()
+    }
+
+    pub fn credit_only_after(&self, slot: Slot) {
+        self.chain.write().unwrap().credit_only_after(slot);
+    }
+
+    pub fn set_credit_cap(&self, cap: u64) {
+        self.chain.write().unwrap().set_credit_cap(cap);
+    }
+
+    pub fn set_lag(&self, slots: u64) {
+        self.chain.write().unwrap().set_lag(slots);
     }
 
     /// The mempool's invariants hold between statements, so a panic elsewhere while
@@ -811,7 +864,12 @@ impl Node {
         let keys = written_keys(&chain, &block);
         self.note_models(&mut chain, &block, &keys);
         let rollup = &chain.rollup;
-        lane.after_block(&block, keys, &refused, |key| {
+        let landed = Landed {
+            block: &block,
+            refused: &refused,
+            written: keys,
+        };
+        lane.after_block(landed, |key| {
             rollup.get_account(key).as_ref().and_then(Conversation::of)
         });
         self.commit(chain, &block, &record);

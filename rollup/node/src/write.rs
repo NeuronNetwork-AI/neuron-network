@@ -7,10 +7,6 @@
 //! waits on the chain and nothing else, so the machine needs the chain's models and no copy of
 //! the chain.
 //!
-//! - **Starting.** A new data dir gets the chain's genesis files, each checked against the sha256
-//!   the genesis file gives, as a following node's does. The files of models added since are
-//!   fetched and checked against the hash the model's address is made from. Every model is read
-//!   and started before any work is asked for, and one that doesn't start isn't offered.
 //! - **Writing.** One call for work is open at a time. What it brings is shared out over the
 //!   cards that are free, at most `lane::MAX_BATCH` requests to a card. Words go to the node as
 //!   they are written, and each answer when it is whole.
@@ -26,17 +22,19 @@ use {
         config::LaneConfig,
         follow::{self, fetch_genesis, operator_key, ModelFiles, Source, KEY_FILE},
         genesis::Genesis,
-        lane::{Request, RequestKey, Runner, MAX_BATCH},
+        lane::{ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
         models::ModelFile,
         outside::{
-            Answers, Given, Named, Received, Signed, Standing, Take, Words, WordsRecord, ANSWERS,
-            KEY_HEADER, MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
+            Answers, CheckRecord, Checked, CheckedRecord, Given, Join, Joined, Named, Received,
+            Seen, Signed, Standing, Take, Words, WordsRecord, ANSWERS, CHECKED, JOIN, KEY_HEADER,
+            MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
         },
         store::AnswerRecord,
         util::parse_hex32,
     },
     anyhow::{anyhow, bail, Context, Result},
     log::{debug, error, info, warn},
+    neuron_llm_engine::card_check::RunsModel,
     neuron_sequencer::{added::model_address, lane::Answer},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
     serde_json::json,
@@ -83,6 +81,127 @@ pub struct WriteOptions {
     pub max_download_bytes: u64,
     /// Where this machine's engine runs, as `[lane]` says it for a node.
     pub lane: LaneConfig,
+    pub models: Option<Vec<Pubkey>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainModel {
+    pub model: Pubkey,
+    pub bytes: Option<u64>,
+    file: Option<ModelFile>,
+}
+
+fn choose<'a>(
+    live: &'a [ChainModel],
+    named: Option<&[Pubkey]>,
+) -> Result<(Vec<&'a ChainModel>, Vec<&'a ChainModel>)> {
+    let Some(named) = named else {
+        return Ok((live.iter().collect(), Vec::new()));
+    };
+    let missing: Vec<String> = named
+        .iter()
+        .filter(|n| !live.iter().any(|m| m.model == **n))
+        .map(|n| n.to_string())
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "not models of this chain: {} (the chain has {})",
+            missing.join(", "),
+            live.iter()
+                .map(|m| m.model.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    Ok(live.iter().partition(|m| named.contains(&m.model)))
+}
+
+async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainModel>> {
+    let live = source
+        .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
+        .await
+        .context("asking the node for the chain's models")?;
+    #[derive(Deserialize)]
+    struct Live {
+        model: String,
+        sha256: Option<String>,
+        length: Option<u64>,
+    }
+    let live: Vec<Live> = serde_json::from_value(live["value"]["live"].clone())
+        .context("the node's list of models")?;
+    let mut models = Vec::new();
+    for m in &live {
+        let model =
+            Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
+        if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
+            let sha256 = parse_hex32(sha256)?;
+            if model_address(&sha256) != model {
+                bail!("the node says model {model} has a file whose hash gives another address");
+            }
+            models.push(ChainModel {
+                model,
+                bytes: Some(length),
+                file: Some(ModelFile {
+                    model,
+                    sha256,
+                    length,
+                }),
+            });
+        } else {
+            let bytes = genesis
+                .models
+                .iter()
+                .find(|g| g.address == m.model)
+                .map(|g| g.parts.iter().map(|p| *p as u64).sum::<u64>())
+                .filter(|total| *total > 0);
+            models.push(ChainModel {
+                model,
+                bytes,
+                file: None,
+            });
+        }
+    }
+    Ok(models)
+}
+
+pub async fn chain_models(options: &WriteOptions) -> Result<Vec<ChainModel>> {
+    let source = Source::new(&options.from, options.token.clone())?;
+    let (genesis, _) = reach(&source, options).await?;
+    live_models(&source, &genesis).await
+}
+
+async fn reach(source: &Source, options: &WriteOptions) -> Result<(Genesis, u64)> {
+    let info = source.info().await?;
+    let data_dir = options.data_dir.clone();
+    let mut budget = options.max_download_bytes;
+    if !Genesis::path(&data_dir).exists() {
+        info!(
+            "new data dir {}: getting the genesis of chain {} from {}",
+            data_dir.display(),
+            info.genesis.blockhash,
+            source.base()
+        );
+        fetch_genesis(source, &info, &data_dir, &mut budget).await?;
+    }
+    let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
+    if genesis.genesis_blockhash != info.genesis.blockhash {
+        bail!(
+            "{} holds chain {}, and {} is chain {}: write for that one from another data dir",
+            data_dir.display(),
+            genesis.genesis_blockhash,
+            source.base(),
+            info.genesis.blockhash
+        );
+    }
+    Ok((genesis, budget))
+}
+
+impl ChainModel {
+    pub fn size(&self) -> String {
+        self.bytes.map_or("size unknown".to_string(), |b| {
+            format!("{:.1} MB", b as f64 / 1e6)
+        })
+    }
 }
 
 /// What a writer is asked to do.
@@ -134,7 +253,7 @@ impl Client {
     }
 
     /// Signs `call` and sends it. `None`: the node took it and had nothing to say.
-    async fn call<T: Serialize, R: DeserializeOwned>(
+    pub(crate) async fn call<T: Serialize, R: DeserializeOwned>(
         &self,
         path: &str,
         heading: &str,
@@ -198,11 +317,26 @@ impl Client {
         self.answered("/sync/work/take", said)
     }
 
+    /// Asks to be let in (`/sync/work/join`): "waiting" or "invited".
+    pub async fn join(&self) -> Result<String, CallError> {
+        let said: Option<Joined> = self.call("/sync/work/join", JOIN, Join {}).await?;
+        said.map(|joined| joined.state)
+            .ok_or_else(|| anyhow!("{}/sync/work/join answered nothing", self.source.base()).into())
+    }
+
     /// Sends words written so far (`/sync/work/words`).
     pub async fn words(&self, words: Vec<WordsRecord>) -> Result<(), CallError> {
         self.call::<_, serde_json::Value>("/sync/work/words", WORDS, Words { words })
             .await
             .map(|_| ())
+    }
+
+    /// Sends what it found reading answers again (`/sync/work/checked`).
+    pub async fn checked(&self, checks: Vec<CheckedRecord>) -> Result<Seen, CallError> {
+        let said = self
+            .call("/sync/work/checked", CHECKED, Checked { checks })
+            .await?;
+        self.answered("/sync/work/checked", said)
     }
 
     /// Sends finished answers (`/sync/work/answers`).
@@ -224,6 +358,8 @@ enum Note {
         answers: Vec<Answer>,
         dropped: Vec<RequestKey>,
     },
+    /// Answers of other machines read again: what was found.
+    Checked(Vec<CheckedRecord>),
 }
 
 /// An operator's machine, ready to write for a node.
@@ -232,37 +368,24 @@ pub struct Writer {
     runner: Arc<Runner>,
     /// The models it holds and has started.
     models: Vec<Pubkey>,
+    left_out: Vec<ChainModel>,
     /// What the node last said of this key.
     standing: Mutex<Option<Standing>>,
+    unlisted_every: Duration,
 }
 
 impl Writer {
-    /// Opens the data dir, giving a new one the chain's genesis files, gets the models the chain
-    /// has added since, and starts every model on this machine's cards.
     pub async fn open(options: &WriteOptions) -> Result<Writer> {
+        Writer::open_with(options, |card| card).await
+    }
+
+    pub async fn open_with<C: RunsModel + Send + Sync + 'static>(
+        options: &WriteOptions,
+        wrap: impl Fn(ModelCopy) -> C + Send + 'static,
+    ) -> Result<Writer> {
         let source = Source::new(&options.from, options.token.clone())?;
-        let info = source.info().await?;
         let data_dir = options.data_dir.clone();
-        let mut budget = options.max_download_bytes;
-        if !Genesis::path(&data_dir).exists() {
-            info!(
-                "new data dir {}: getting the genesis of chain {} from {}",
-                data_dir.display(),
-                info.genesis.blockhash,
-                source.base()
-            );
-            fetch_genesis(&source, &info, &data_dir, &mut budget).await?;
-        }
-        let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
-        if genesis.genesis_blockhash != info.genesis.blockhash {
-            bail!(
-                "{} holds chain {}, and {} is chain {}: write for that one from another data dir",
-                data_dir.display(),
-                genesis.genesis_blockhash,
-                source.base(),
-                info.genesis.blockhash
-            );
-        }
+        let (genesis, _) = reach(&source, options).await?;
         let key = operator_key(
             &options
                 .key
@@ -270,47 +393,33 @@ impl Writer {
                 .unwrap_or_else(|| data_dir.join(KEY_FILE)),
         )?;
 
-        // The chain's models: those of the genesis file are in the data dir by now.
-        let live = source
-            .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
-            .await
-            .context("asking the node for the chain's models")?;
-        #[derive(Deserialize)]
-        struct Live {
-            model: String,
-            sha256: Option<String>,
-            length: Option<u64>,
+        let live = live_models(&source, &genesis).await?;
+        let named = options.models.as_deref();
+        let (chosen, left) = choose(&live, named)?;
+        let left_out: Vec<ChainModel> = left.into_iter().cloned().collect();
+        for m in &left_out {
+            info!(
+                "model {} ({}) is on the chain and this machine doesn't offer it: add it to --models and restart to host it",
+                m.model,
+                m.size()
+            );
         }
-        let live: Vec<Live> = serde_json::from_value(live["value"]["live"].clone())
-            .context("the node's list of models")?;
         let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);
         let mut held = Vec::new();
-        for m in &live {
-            let model =
-                Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
-            if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
-                // Added since genesis: its address is made from its file's hash, so the file
-                // that hashes to it is the model, whatever the node says.
-                let sha256 = parse_hex32(sha256)?;
-                if model_address(&sha256) != model {
-                    bail!(
-                        "the node says model {model} has a file whose hash gives another address"
-                    );
-                }
-                let file = ModelFile {
-                    model,
-                    sha256,
-                    length,
-                };
+        for m in chosen {
+            if let Some(file) = &m.file {
                 if let Err(e) = files
-                    .get(&file, &mut options.max_download_bytes.clone())
+                    .get(file, &mut options.max_download_bytes.clone())
                     .await
                 {
-                    warn!("model {model} isn't offered: {e:#}");
+                    if named.is_some() {
+                        bail!("model {} can't be fetched: {e:#}", m.model);
+                    }
+                    warn!("model {} isn't offered: {e:#}", m.model);
                     continue;
                 }
             }
-            held.push(model);
+            held.push(m.model);
         }
 
         let runner = {
@@ -324,6 +433,7 @@ impl Writer {
             let runner = runner.clone();
             match tokio::task::spawn_blocking(move || runner.warm(&model)).await? {
                 Ok(()) => models.push(model),
+                Err(e) if named.is_some() => bail!("model {model} can't run on this machine: {e}"),
                 Err(e) => warn!("model {model} isn't offered: {e}"),
             }
         }
@@ -332,6 +442,32 @@ impl Writer {
                 "none of the chain's {} models runs on this machine",
                 live.len()
             );
+        }
+        let checked = runner.clone();
+        let offered =
+            tokio::task::spawn_blocking(move || checked.keep_cards_that_pass(&models, wrap))
+                .await?
+                .map_err(|e| anyhow!(e))?;
+        if offered.models.is_empty() {
+            bail!(
+                "no card of this machine passed its check, so it asks for no work: {}",
+                offered.failed.join("; ")
+            );
+        }
+        let models = offered.models;
+        if let Some(named) = named {
+            let dropped: Vec<String> = named
+                .iter()
+                .filter(|n| !models.contains(n))
+                .map(|n| n.to_string())
+                .collect();
+            if !dropped.is_empty() {
+                bail!(
+                    "no card of this machine can run {}: {}",
+                    dropped.join(", "),
+                    offered.failed.join("; ")
+                );
+            }
         }
         info!(
             "writing for {} with the operator's key {}: {} models on {} copies",
@@ -344,8 +480,16 @@ impl Writer {
             client: Arc::new(Client::new(source, key, &genesis.genesis_blockhash)),
             runner,
             models,
+            left_out,
             standing: Mutex::new(None),
+            unlisted_every: UNLISTED_EVERY,
         })
+    }
+
+    /// How often to ask a node that doesn't list this machine's key yet.
+    pub fn asking_again_every(mut self, every: Duration) -> Writer {
+        self.unlisted_every = every;
+        self
     }
 
     /// The operator's key, which the node has to list before it gives this machine work.
@@ -356,6 +500,10 @@ impl Writer {
     /// The models this machine holds and has started.
     pub fn models(&self) -> &[Pubkey] {
         &self.models
+    }
+
+    pub fn left_out(&self) -> &[ChainModel] {
+        &self.left_out
     }
 
     /// Says what the node knows of this key, when that has changed.
@@ -371,8 +519,8 @@ impl Writer {
         }
         if now.late > before.late {
             warn!(
-                "{} requests were still with this machine when their time was up, and went to another card",
-                now.late
+                "{} requests were still with this machine when their time was up, and went to another card, and it is offered less work until it has sent {} more answers in time",
+                now.late, now.behind
             );
         }
     }
@@ -386,10 +534,15 @@ impl Writer {
         let sender = tokio::spawn(send(self.client.clone(), heard, holding.clone()));
         let mut batches = JoinSet::new();
         // What the log has said of the node, so that it says it once and not with every try.
-        let (mut unlisted, mut unreached) = (false, false);
+        let (mut unlisted, mut unreached, mut asked_to_join) = (false, false, false);
+        let (mut paused, mut blocked) = (false, false);
+        // Whether to tell the node how many answers this machine can read again: an older node
+        // refuses a call that says so, and then it is left out for the rest of the session.
+        let mut offers_checks = true;
 
         let ended = loop {
-            // A free card first, then work for every card that is free.
+            // A free card first, then work for every card that is free, but one kept to read
+            // other machines' answers again when two or more are.
             let mut free: Vec<OwnedSemaphorePermit> = tokio::select! {
                 biased;
                 _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
@@ -403,13 +556,17 @@ impl Writer {
                     error!("a card's thread stopped: {e}");
                 }
             }
-            let room = free.len() * MAX_BATCH;
+            let keeps_a_card_to_read = offers_checks && free.len() > 1;
+            let room = (free.len() - usize::from(keeps_a_card_to_read)) * MAX_BATCH;
             let take = Take {
                 models: self.models.iter().map(|m| m.to_string()).collect(),
                 room,
                 holding: lock(&holding).iter().map(Named::of).collect(),
                 wait_ms: MAX_WAIT_MS,
+                checks: if keeps_a_card_to_read { MAX_BATCH } else { 0 },
+                cards: self.runner.cards(),
             };
+            let asked_for_checks = take.checks > 0;
             let given = tokio::select! {
                 biased;
                 _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
@@ -419,6 +576,12 @@ impl Writer {
                 Ok(given) => {
                     if std::mem::take(&mut unlisted) {
                         info!("the node lists this machine's key now");
+                    }
+                    if std::mem::take(&mut blocked) {
+                        info!("the team let this machine's wallet lend again: it writes again");
+                    }
+                    if std::mem::take(&mut paused) {
+                        info!("this machine's wallet passes the gate again: it writes again");
                     }
                     if std::mem::take(&mut unreached) {
                         info!("the node answers again");
@@ -443,6 +606,12 @@ impl Writer {
                             ),
                         }
                     }
+                    let checks = readable(&given.checks, &self.models);
+                    if keeps_a_card_to_read && !checks.is_empty() {
+                        let card = free.pop().expect("a card kept to read");
+                        let (runner, notes) = (self.runner.clone(), notes.clone());
+                        batches.spawn_blocking(move || read(&runner, checks, &notes, card));
+                    }
                     if !requests.is_empty() {
                         let each = requests.len().div_ceil(free.len()).min(MAX_BATCH);
                         for batch in requests.chunks(each) {
@@ -454,17 +623,46 @@ impl Writer {
                     }
                     continue;
                 }
+                Err(CallError::Refused {
+                    status: 400, error, ..
+                }) if error == "call" && asked_for_checks => {
+                    offers_checks = false;
+                    warn!("the node doesn't take calls that say how many answers this machine can read again, so it is an older neuron-node: this machine writes for it and doesn't read other machines' answers");
+                    continue;
+                }
                 Err(CallError::Refused { error, message, .. }) if error == "out" => {
                     break Err(anyhow!("{message} Check this machine's cards, then ask the node's operator to let the key back in."));
+                }
+                Err(CallError::Refused { error, message, .. }) if error == "blocked" => {
+                    if !std::mem::replace(&mut blocked, true) {
+                        warn!("{message} Asking again every {:?}", self.unlisted_every);
+                    }
+                    self.unlisted_every
+                }
+                Err(CallError::Refused { error, message, .. }) if error == "paused" => {
+                    if !std::mem::replace(&mut paused, true) {
+                        warn!("{message} Asking again every {:?}", self.unlisted_every);
+                    }
+                    self.unlisted_every
                 }
                 Err(CallError::Refused { error, .. }) if error == "key" => {
                     if !std::mem::replace(&mut unlisted, true) {
                         warn!(
-                            "the node doesn't list this machine's key yet: its operator adds {} to [lane.outside] keys. Asking again every {UNLISTED_EVERY:?}",
-                            self.key()
+                            "the node doesn't list this machine's key yet: {} waits to be let in. Asking again every {:?}",
+                            self.key(),
+                            self.unlisted_every
                         );
                     }
-                    UNLISTED_EVERY
+                    if !asked_to_join {
+                        match self.client.join().await {
+                            Ok(state) => {
+                                asked_to_join = true;
+                                info!("asked the node to let this machine in: {state}");
+                            }
+                            Err(e) => warn!("couldn't ask the node to let this machine in: {e:#}"),
+                        }
+                    }
+                    self.unlisted_every
                 }
                 Err(CallError::Refused {
                     status: 404,
@@ -507,6 +705,8 @@ impl Writer {
                     room: 0,
                     holding: lock(&holding).iter().map(Named::of).collect(),
                     wait_ms: 0,
+                    checks: 0,
+                    cards: 0,
                 };
                 if let Err(e) = self.client.take(leaving).await {
                     warn!("couldn't tell the node this machine is leaving: {e:#}");
@@ -595,6 +795,7 @@ async fn send(
                         holding.remove(request);
                     }
                 }
+                Some(Note::Checked(found)) => send_checked(&client, found).await,
                 None => return send_words(&client, &mut words).await,
             },
             _ = tick.tick(), if !words.is_empty() => send_words(&client, &mut words).await,
@@ -670,5 +871,73 @@ async fn send_answers(client: &Client, answers: &[Answer]) {
                 return warn!("{} answers couldn't be sent: {e:#}", answers.len());
             }
         }
+    }
+}
+
+/// The answers the node gave to read again that this machine can read.
+fn readable(given: &[CheckRecord], models: &[Pubkey]) -> Vec<(Request, Answer)> {
+    let mut out = Vec::new();
+    for check in given {
+        let request = check.job.decode().map(|(conversation, state)| Request {
+            conversation,
+            state,
+        });
+        let answer = check.answer.decode().ok();
+        match (request, answer) {
+            (Some(request), Some(answer))
+                if models.contains(&request.state.model)
+                    && request.key() == (answer.conversation, answer.request_slot) =>
+            {
+                out.push((request, answer));
+            }
+            _ => warn!(
+                "the node gave an answer this machine can't read again ({} at slot {}): left alone",
+                check.job.conversation, check.job.request_slot
+            ),
+        }
+    }
+    out
+}
+
+/// Reads other machines' answers again on one card, and tells `notes` what was found.
+fn read(
+    runner: &Runner,
+    checks: Vec<(Request, Answer)>,
+    notes: &mpsc::UnboundedSender<Note>,
+    _card: OwnedSemaphorePermit,
+) {
+    let pairs: Vec<(&Request, &Answer)> = checks.iter().map(|(r, a)| (r, a)).collect();
+    let readings = runner.read_again(&pairs);
+    let mut found = Vec::new();
+    for ((request, _), reading) in checks.iter().zip(readings) {
+        match reading {
+            Ok(reading) => found.push(CheckedRecord {
+                conversation: request.conversation.to_string(),
+                request_slot: request.state.request_slot,
+                right: reading.differs.is_none(),
+            }),
+            Err(e) => warn!(
+                "can't read the {} request at slot {} again: {e}",
+                request.conversation, request.state.request_slot
+            ),
+        }
+    }
+    let _ = notes.send(Note::Checked(found));
+}
+
+async fn send_checked(client: &Client, found: Vec<CheckedRecord>) {
+    if found.is_empty() {
+        return;
+    }
+    let count = found.len();
+    match client.checked(found).await {
+        Ok(seen) => {
+            let taken = seen.checks.iter().filter(|t| *t == "taken").count();
+            info!("read {count} answers of other machines again, {taken} taken");
+        }
+        Err(CallError::Refused { message, .. }) => {
+            warn!("the node didn't take {count} answers read again: {message}")
+        }
+        Err(CallError::Other(e)) => warn!("sending {count} answers read again: {e:#}"),
     }
 }

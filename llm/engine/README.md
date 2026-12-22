@@ -1,6 +1,6 @@
 # The model lane's engine
 
-`neuron-llm-engine` writes a model's whole reply in one call, for many sessions at once, on every core of the processor or on a graphics card. It is milestones 1 and 2 of the model lane ([docs/model-lane.md](../../docs/model-lane.md)). There's no chain change here. A node runs the lane with it (milestone 3, [`rollup/node/src/lane.rs`](../../rollup/node/src/lane.rs)).
+`neuron-llm-engine` writes a model's whole reply in one call, for many sessions at once, on every core of the processor or on a graphics card. It is milestones 1 and 2 of the model lane ([docs/model-lane.md](../../docs/model-lane.md)). There's no chain change here. A node runs the lane with it (milestone 3, [`rollup/node/src/lane`](../../rollup/node/src/lane/README.md)).
 
 `Engine::run` runs sessions until they stop, `run_with` also hears each word as it is written, and `run_picks` hears every pick of the classifier with the hidden state it came from: the words written, then the one that ended the turn. The node hashes those picks into each answer's work fingerprint.
 
@@ -45,6 +45,8 @@ The sessions cover these cases:
 
 After every turn, every byte of every session must match: its tokens, sampling generator, place, residual and the whole key/value cache. So must the tokens each run wrote.
 
+The answers are then read again in one pass, as written and altered. A conversation that was rewound is read as two texts: up to where it stopped, and the one that went on from the rewind. Many altered texts go in one call, because what is wrong with one says nothing of another.
+
 The tests (`cargo test --release -p neuron-llm-engine`, part of `npm run llm:test`) are:
 
 - the kernel against `Reference`, including the longest row at its extremes;
@@ -64,6 +66,14 @@ llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --hf qwen3
 ```
 
 `npm run llm:lane-check` runs `--check` on every converted model in llm/weights.
+
+### Checking each card on its own
+
+`--check` stops at the first card that fails. `neuron-node write` has to know which cards are good, so it calls `card_check::check_each` ([`src/card_check.rs`](src/card_check.rs)), which gives a verdict for every card. All of them are held to one run of the Step path. Each card runs the sessions together and each alone, then its answers are read again in one pass as written and altered, each way of altering shared out over the conversations.
+
+- **It differs:** the verdict names the way of running, the session, the turn and the first byte or words that don't match.
+- **It crashes:** each card has a thread of its own, so a lost card ends its own check and no other.
+- **It stops responding:** a card that gives no pick for the time limit while it holds work has failed. Its thread can't be stopped, so it is left behind until the program ends. The time the processor takes for its own part doesn't count, and a copy on the processor has no limit.
 
 ## Measured
 
@@ -186,7 +196,7 @@ Peak memory for Qwen3-4B was 13.1 GB. Of that, 4.0 GB is the model file and 4.0 
 
 Each card has two threads of its own. With one shared set of threads, a machine with more cards than processor threads would leave some of them idle, since each run holds a thread while it waits for its card.
 
-**When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed.
+**When a card fails.** The pool stops using that card, records why (`Pool::lost`), and runs its sessions again on another from where they started. Words already reported aren't reported twice. If the second card's words differ from them, the run is an error, because the first card was writing wrong words before it failed. A copy on the processor that panics is a bug and would panic again, so its panic is passed on and no other copy takes the work.
 
 **Reading beside writing.** `Pool::reread` reads finished answers in one pass ("Checking an answer in one pass" above) on whichever copy is free, while the others write. A card that fails in the middle hands the reading to another the same way. The node uses it to read again what other machines wrote ([`rollup/README.md`](../../rollup/README.md#answers-written-on-other-machines)).
 

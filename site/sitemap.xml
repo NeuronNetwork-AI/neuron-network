@@ -4,6 +4,7 @@
   <url><loc>https://neuronnetwork.dev/architecture/</loc></url>
   <url><loc>https://neuronnetwork.dev/story/</loc></url>
   <url><loc>https://neuronnetwork.dev/terminal/</loc></url>
+  <url><loc>https://neuronnetwork.dev/models/</loc></url>
   <url><loc>https://neuronnetwork.dev/picks/</loc></url>
   <url><loc>https://neuronnetwork.dev/checkup/</loc></url>
   <url><loc>https://neuronnetwork.dev/roadmap/</loc></url>
@@ -11,6 +12,7 @@
   <url><loc>https://neuronnetwork.dev/operators/</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/quickstart.html</loc></url>
+  <url><loc>https://neuronnetwork.dev/docs/ask-a-model.html</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/concepts.html</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/llm.html</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/agent.html</loc></url>

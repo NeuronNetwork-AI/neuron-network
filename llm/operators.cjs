@@ -12,9 +12,10 @@
 // so an operator that copied them would send the same report. A report that disagrees is the
 // one that can't be copied from here.
 //
-// On a chain with the model lane, a report is version 2 and also says whether the operator ran
-// the model's answers again, and from which block (`answers`), or took them as recorded
-// (`--trust-answers`, for a computer that can't run the model). That too is the operator's word.
+// On a chain with the model lane, a report is version 3 and also says how many of the model's
+// answers the operator saw and how many it ran again, and from which block (`answers`), or that
+// it took them as recorded (`--check-answers none`). Version 2, which said only whether it ran
+// every one, is still read. That too is the operator's word.
 //
 // Nothing here can check a report that says a block differs, or one that names a block that
 // isn't ours: a key can send either on purpose. So a new key goes on the list only once three of
@@ -49,6 +50,23 @@ const count = (n) => Number.isSafeInteger(n) && n >= 0;
 /** A version 2 report's `answers`: run again from a block no earlier than where the
  *  operator started, or taken as recorded. */
 function answersOk(r) {
+  return r.v === 3 ? countedAnswersOk(r) : keptAnswersOk(r);
+}
+
+/** A version 3 report's `answers`: how many answers the operator saw after `from`, and how many
+ *  it ran again. Taking them as recorded is `none`, which ran none and has no `from`. */
+function countedAnswersOk(r) {
+  const a = r.answers;
+  if (!a || typeof a !== "object" || Array.isArray(a)) return false;
+  if (Object.keys(a).some((k) => !["mode", "from", "seen", "run"].includes(k))) return false;
+  if (!count(a.seen) || !count(a.run) || a.run > a.seen) return false;
+  if (a.mode === "none") return a.from === undefined && a.run === 0;
+  if (a.mode !== "all" && a.mode !== "picked") return false;
+  if (a.mode === "all" && a.run !== a.seen) return false;
+  return count(a.from) && a.from >= r.from;
+}
+
+function keptAnswersOk(r) {
   const a = r.answers;
   if (!a || typeof a !== "object" || Array.isArray(a) || typeof a.checked !== "boolean") return false;
   if (Object.keys(a).some((k) => k !== "checked" && k !== "from")) return false;
@@ -64,14 +82,14 @@ function parseReport(message) {
   } catch (_) {
     return null;
   }
-  if (!r || typeof r !== "object" || Array.isArray(r) || (r.v !== 1 && r.v !== 2)) return null;
+  if (!r || typeof r !== "object" || Array.isArray(r) || (r.v !== 1 && r.v !== 2 && r.v !== 3)) return null;
   if (!BASE58.test(r.genesis) || !walletBytes(r.key) || !BASE58.test(r.blockhash) || !HEX32.test(r.stateRoot)) return null;
   if (![r.slot, r.since, r.from, r.checked, r.at].every(count)) return null;
   // It has run again every block after the one it started from, and no others.
   if (r.from > r.slot || r.checked !== r.slot - r.from) return null;
   if (r.solana !== undefined && !(count(r.solana) && r.solana <= r.slot)) return null;
   if (typeof r.software !== "string" || r.software.length > 64) return null;
-  // Version 2, and only version 2, says what was done with the model's answers.
+  // Versions 2 and 3, and only they, say what was done with the model's answers.
   if (r.v === 1 ? r.answers !== undefined : !answersOk(r)) return null;
   if (r.disagrees !== undefined) {
     const d = r.disagrees;
@@ -149,7 +167,11 @@ class Operators {
     f.checked = r.checked;
     f.solana = r.solana === undefined ? null : r.solana;
     f.software = r.software;
-    f.answers = r.answers ? { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null } : null;
+    f.answers = !r.answers
+      ? null
+      : r.v === 3
+        ? { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run }
+        : { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null };
     f.agrees = entry.agrees;
     f.disagrees = r.disagrees ? r.disagrees.slot : null;
     if (r.disagrees || entry.agrees === false) f.disagreed += 1;

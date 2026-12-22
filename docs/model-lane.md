@@ -89,6 +89,7 @@ The block loop never waits for the engine. Blocks keep being made whether or not
 | capacity, n_tokens | capacity is at most the model's context |
 | last fingerprint | the work fingerprint of the last answer (see below) |
 | tokens | u32 each |
+| level | one byte at offset 116: 0 when none was given, 1 for level 0, 2 for level 1. A conversation made before levels has zeros there, so it is byte for byte as it was |
 
 The rent deposit is sized for the capacity at Open and returned at Close. There are no cache parts, and no key/value cache in state.
 
@@ -107,6 +108,12 @@ It's built into the node at a fixed address, as Solana's System program is, not 
 | Close | the owner | returns the rent, the balance and any held fee |
 
 For a short question, Add and Ask go in one transaction.
+
+### Answer levels
+
+Not live on any chain yet. Open may end with one more byte, the level, with a fifth account: the levels account, at the address of the seed `levels` under the lane program. That account exists only from a slot a chain sets in advance (or from genesis on a new chain). Before it, an Open with a level byte fails as a wrong length always did, with the same compute units, so every block already made replays to the same hashes.
+
+From the slot on, a conversation opened without a level is level 1. Level 1 answers are read again by another operator's machine when there is one, and by the node's own card when there is not. Level 0 answers are read again only by the secret share that chooses which answers get a second look, as before. The level is chosen by the app's builder. The node's side is in [Checking answers](checking-answers.md).
 
 Three more are for the key that may add models, the `authority` in the lane's rules:
 
@@ -220,7 +227,7 @@ The rest of the RPC stays as it is. These are new:
 ## Checking
 
 - `neuron-node replay` and followers re-run every answer from the state just before it and compare the tokens and the fingerprint. The first difference stops them, as a state root mismatch does today.
-- A node without the hardware can follow with `--trust-answers`. It applies the recorded answers without re-running them, and its log and its reports say so. On a chain with the lane a report is version 2, with `answers`: run again from which block, or not run.
+- A node without the hardware can follow with `--trust-answers`. It applies the recorded answers without re-running them, and its log and its reports say so. On a chain with the lane a report is version 3, with `answers`: how many answers the node saw and ran again, from which block.
 - Replay takes longer the more model work a chain has done. Snapshots, already built, let a new follower start near the tip.
 - Until fraud proofs exist on Solana, this is still the day-one version: we make the blocks, and anyone can check them.
 
@@ -263,6 +270,6 @@ Each needs its own go.
 
 1. **How answers are trusted:** as part of each block's validity (recommended), or as transactions signed by a node key. Decided 2026-12-15: part of each block's validity.
 2. **Fees:** what they're paid in, and who receives them.
-3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter. Since 2026-12-17 there is a third way: the live chain itself takes the lane on.
-4. **Hosting:** where the lane chain's node runs (it needs a GPU), and the monthly budget for it.
+3. **The live story:** keep its chain running beside the new one, or move it over and start a new chapter. Since 2026-12-17 there is a third way: the live chain itself takes the lane on. Decided 2026-12-20 for the test network: the live chain takes the lane on from a set block, keeping its genesis, history and registration on Solana, and the story starts a new chapter. A backup is taken first.
+4. **Hosting:** where the lane chain's node runs (it needs a GPU), and the monthly budget for it. Decided 2026-12-20 for the test network: the node stays on the `terminal` service's processor, which writes the answers itself with SmolLM2-360M-Instruct and reads every lending machine's answer again before a block holds it. No server with a graphics card is rented, and lending machines share the work. Mainnet isn't decided.
 5. **The first model on the lane:** Qwen3-4B-Instruct-2507 (recommended). It's already converted and scored, and it got all five chat questions right. Decided 2026-12-15: Qwen3-4B-Instruct-2507.

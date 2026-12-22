@@ -19,7 +19,7 @@
 //! JavaScript rounds them.
 
 use {
-    crate::lane::ENDED_NAMES,
+    crate::lane::{ended_name, ended_named},
     anyhow::{ensure, Context, Result},
     neuron_sequencer::{
         added::model_address,
@@ -115,11 +115,7 @@ impl RecordedAnswer {
             conversation: a.conversation,
             request_slot: a.request_slot,
             tokens: a.tokens.clone(),
-            ended: ENDED_NAMES
-                .iter()
-                .find(|(code, _)| *code == a.ended)
-                .map_or("", |(_, name)| name)
-                .to_string(),
+            ended: ended_name(a.ended).unwrap_or_default().to_string(),
             rng: a.rng,
             fingerprint: a.fingerprint,
             positions_read: a.positions_read,
@@ -128,15 +124,11 @@ impl RecordedAnswer {
     }
 
     fn answer(&self) -> Result<Answer> {
-        let ended = ENDED_NAMES
-            .iter()
-            .find(|(_, name)| *name == self.ended)
-            .map(|(code, _)| *code);
         Ok(Answer {
             conversation: self.conversation,
             request_slot: self.request_slot,
             tokens: self.tokens.clone(),
-            ended: ended.with_context(|| {
+            ended: ended_named(&self.ended).with_context(|| {
                 format!(
                     "an answer ends \"turn\", \"full\" or \"limit\", not {:?}",
                     self.ended

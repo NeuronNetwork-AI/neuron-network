@@ -33,7 +33,13 @@ pub const GENESIS_VERSION: u32 = 2;
 /// where it would otherwise carry the chain on under the old rules.
 pub const GENESIS_VERSION_UPGRADED: u32 = 3;
 
+#[cfg(not(unix))]
+pub fn sync_dir(_dir: &Path) -> Result<()> {
+    Ok(())
+}
+
 /// fsync a directory, so entries created or renamed in it survive a crash.
+#[cfg(unix)]
 pub fn sync_dir(dir: &Path) -> Result<()> {
     std::fs::File::open(dir)
         .and_then(|d| d.sync_all())
@@ -167,6 +173,11 @@ pub struct Upgrades {
     /// are what they were, and those accounts appear in that slot's block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_lane: Option<u64>,
+    /// Levels for the lane's conversations (`neuron_sequencer::lane`), with the model lane only.
+    /// 0: from genesis, where the levels account is a genesis account. Later: the genesis state
+    /// is what it was, and that account appears in that slot's block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_levels: Option<u64>,
 }
 
 impl Upgrades {
@@ -181,6 +192,7 @@ impl Upgrades {
             big_models: config.big_models.then_some(0),
             wide_models: config.wide_models.then_some(0),
             model_lane: config.model_lane.then_some(0),
+            answer_levels: config.answer_levels.then_some(0),
         }
     }
 
@@ -343,6 +355,15 @@ impl Genesis {
         if let Some(lane) = &self.lane {
             lane.rules().with_context(|| what.to_string())?;
         }
+        if let Some(slot) = self.upgrades.answer_levels {
+            match self.upgrades.model_lane {
+                Some(lane) if lane <= slot => {}
+                _ => bail!(
+                    "{} has answer levels from slot {slot} without the model lane by then",
+                    what
+                ),
+            }
+        }
         Ok(())
     }
 
@@ -395,6 +416,9 @@ impl Genesis {
         }
         if let Some(slot) = upgrades.model_lane_from {
             bail!("[upgrades] model_lane_from = {slot} is for a chain that exists already: a new one has the model lane from genesis");
+        }
+        if let Some(slot) = upgrades.answer_levels_from {
+            bail!("[upgrades] answer_levels_from = {slot} is for a chain that exists already: a new one has the levels from genesis");
         }
         let lane = match upgrades.model_lane {
             true => Some(LaneRecord::new(&config.lane.clone().unwrap_or_default())?),
@@ -618,6 +642,29 @@ impl Genesis {
         Ok(genesis)
     }
 
+    /// This genesis with answer levels from the block at `slot`, after genesis, written to the
+    /// data dir. The chain has to have the model lane by then. For a chain that has been running
+    /// without them; see `Chain::start_answer_levels`.
+    pub fn with_answer_levels_from(&self, data_dir: &Path, slot: u64) -> Result<Genesis> {
+        if let Some(at) = self.upgrades.answer_levels {
+            bail!("this chain already has answer levels from slot {at}");
+        }
+        if slot == 0 {
+            bail!("only a new chain can have answer levels from genesis");
+        }
+        match self.upgrades.model_lane {
+            Some(lane) if lane <= slot => {}
+            _ => bail!(
+                "answer levels need the model lane, which this chain doesn't have at slot {slot}"
+            ),
+        }
+        let mut genesis = self.clone();
+        genesis.upgrades.answer_levels = Some(slot);
+        genesis.version = genesis.version_for_upgrades();
+        genesis.write(data_dir)?;
+        Ok(genesis)
+    }
+
     /// What the lane starts with: its rules, and the terms of each genesis model. `None`
     /// without the lane.
     pub fn lane_start(
@@ -670,6 +717,7 @@ impl Genesis {
             ("big models", mine.big_models, new.big_models),
             ("wide models", mine.wide_models, new.wide_models),
             ("the model lane", mine.model_lane, new.model_lane),
+            ("answer levels", mine.answer_levels, new.answer_levels),
         ] {
             match (mine, new) {
                 (a, b) if a == b => {}
@@ -770,6 +818,10 @@ impl Genesis {
                 rollup.set_account(key, account);
             }
         }
+        if self.upgrades.answer_levels == Some(0) {
+            let (key, account) = lane::levels_account(0);
+            rollup.set_account(key, account);
+        }
         Ok(rollup)
     }
 
@@ -794,6 +846,11 @@ impl Genesis {
                 .context("the model lane without its rules")?;
             rollup
                 .schedule_model_lane(slot, &rules, &terms)
+                .map_err(|e| anyhow::anyhow!(e))?;
+        }
+        if let Some(slot) = self.upgrades.answer_levels.filter(|&slot| slot > 0) {
+            rollup
+                .schedule_answer_levels(slot)
                 .map_err(|e| anyhow::anyhow!(e))?;
         }
         Ok(rollup)

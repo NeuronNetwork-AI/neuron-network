@@ -1,0 +1,22 @@
+{
+  "name": "@neuron-network/lane",
+  "version": "0.1.0",
+  "description": "Ask the models of a Neuron Network test chain a question from your own app, and get the answer with the block that recorded it.",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "index.cjs",
+  "files": [
+    "index.cjs",
+    "client.cjs",
+    "lane.cjs",
+    "sender.cjs",
+    "tokenizer.cjs",
+    "errors.cjs"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.99.0"
+  }
+}

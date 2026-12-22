@@ -17,9 +17,9 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { Keypair } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
-const { LaneSession } = require("./lane.cjs");
+const { LaneSession } = require("../lane-client/lane.cjs");
 const { pass } = require("./pass.cjs");
-const { operatorKeys, passWork, WORK } = require("./work.cjs");
+const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
 const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
@@ -41,9 +41,60 @@ test("LANE_OPERATORS is a list of keys", () => {
   assert.throws(() => operatorKeys(`${a}${b}`), /isn't a key/);
 });
 
-test("only the three calls under /sync/work are passed on", () => {
-  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers"]) assert.ok(WORK.test(url), url);
+test("only the calls under /sync/work are passed on", () => {
+  for (const url of ["/sync/work/take", "/sync/work/words", "/sync/work/answers", "/sync/work/checked", "/sync/work/invite", "/sync/work/join", "/sync/work/requests"]) assert.ok(WORK.test(url), url);
   for (const url of ["/sync/work", "/sync/work/", "/sync/work/take/", "/sync/work/take/..", "/sync/work/give", "/x/sync/work/take", "/work/take", "/sync/blocks"]) assert.ok(!WORK.test(url), url);
+});
+
+test("a machine's link to its wallet is passed on, and the gate's word never is: only the driver tells the node that", () => {
+  assert.ok(WORK.test("/sync/work/link"));
+  assert.ok(!WORK.test("/sync/work/gate"));
+});
+
+test("an address that asks to join a few times an hour is turned away, and the next hour starts again", () => {
+  const limit = joinLimit({ perAddress: 3, windowMs: 1000, most: 100 });
+  const results = [0, 1, 2, 3, 4].map((i) => (limit.open("1.1.1.1", i) ? (limit.count("1.1.1.1", i), true) : false));
+  assert.deepStrictEqual(results, [true, true, true, false, false]);
+  assert.ok(limit.open("2.2.2.2", 5), "another address has its own count");
+  assert.ok(limit.open("1.1.1.1", 1001), "after the window it starts again");
+});
+
+test("looking at the limit uses none of it: only a request the node took is counted", () => {
+  const limit = joinLimit({ perAddress: 2, windowMs: 1000, most: 100 });
+  for (let i = 0; i < 10; i++) assert.ok(limit.open("1.1.1.1", i), "junk that is never counted");
+  limit.count("1.1.1.1", 10);
+  limit.count("1.1.1.1", 11);
+  assert.ok(!limit.open("1.1.1.1", 12));
+});
+
+test("a full list of addresses drops the oldest one and still takes a new address", () => {
+  const limit = joinLimit({ perAddress: 1, windowMs: 1000, most: 3 });
+  for (const [i, a] of ["a", "b", "c"].entries()) limit.count(a, i);
+  assert.ok(!limit.open("a", 3) && !limit.open("b", 3) && !limit.open("c", 3));
+  limit.count("d", 4);
+  assert.ok(!limit.open("d", 5), "the new address is counted");
+  assert.ok(limit.open("a", 5), "the oldest was dropped");
+  assert.ok(!limit.open("b", 5) && !limit.open("c", 5), "the others stay counted");
+});
+
+test("passWork tells what the node answered, so only a request it took is counted", async () => {
+  const node = http.createServer((req, res) => {
+    req.resume();
+    res.writeHead(req.headers["x-neuron-key"] === "good" ? 200 : 403, { "Content-Type": "application/json" });
+    res.end("{}");
+  });
+  const nodeUrl = await listen(node);
+  const answers = [];
+  const server = http.createServer((req, res) => passWork(req, res, nodeUrl, (status) => answers.push(status)));
+  const url = await listen(server);
+  try {
+    for (const key of ["good", "forged", "good"]) await fetch(`${url}/sync/work/join`, { method: "POST", body: "{}", headers: { "x-neuron-key": key } }).then((r) => r.text());
+    await fetch(`${url}/sync/work/join`, { method: "POST", body: Buffer.alloc(2048) }).then((r) => r.text());
+    assert.deepStrictEqual(answers, [200, 403, 200], "a call the driver turned away isn't reported");
+  } finally {
+    server.close();
+    node.close();
+  }
 });
 
 test("what is no call, or longer than the node reads, stops at the driver", async () => {
@@ -59,6 +110,19 @@ test("what is no call, or longer than the node reads, stops at the driver", asyn
     assert.deepStrictEqual(await said(await post("/sync/work/answers", Buffer.alloc(4 * 1024 * 1024 + 1))), [413, "size"]);
     assert.deepStrictEqual(await said(await post("/sync/work/take", Buffer.alloc(64 * 1024))), [502, "down"]);
     assert.deepStrictEqual(await said(await post("/sync/work/words?x=1", Buffer.alloc(4 * 1024 * 1024))), [502, "down"]);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("what a machine found reading answers again is passed on, up to the 4 MB the node reads", async () => {
+  const server = http.createServer((req, res) => passWork(req, res, "http://127.0.0.1:1"));
+  const url = await listen(server);
+  const post = (body) => fetch(`${url}/sync/work/checked`, { method: "POST", body });
+  try {
+    assert.deepStrictEqual(await said(await post(Buffer.alloc(4 * 1024 * 1024))), [502, "down"]);
+    assert.deepStrictEqual(await said(await post(Buffer.alloc(4 * 1024 * 1024 + 1))), [413, "size"]);
   } finally {
     server.close();
     server.closeAllConnections();

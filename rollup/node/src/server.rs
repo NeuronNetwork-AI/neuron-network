@@ -15,7 +15,7 @@
 
 use {
     crate::{
-        lane::LaneEvent,
+        lane::{ended_name, LaneEvent},
         node::{BlockEvent, Node},
         rpc::{
             self, error_json, RpcError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST,
@@ -53,9 +53,7 @@ use {
     tower_http::cors::{AllowOrigin, Any, CorsLayer},
 };
 
-pub fn ws_addr(rpc_addr: SocketAddr) -> SocketAddr {
-    SocketAddr::new(rpc_addr.ip(), rpc_addr.port() + 1)
-}
+const PORT_PAIR_TRIES: usize = 20;
 
 pub struct Listeners {
     pub http: TcpListener,
@@ -64,15 +62,25 @@ pub struct Listeners {
 
 impl Listeners {
     pub async fn bind(rpc_addr: SocketAddr) -> anyhow::Result<Self> {
-        let http = TcpListener::bind(rpc_addr)
-            .await
-            .map_err(|e| anyhow::anyhow!("binding RPC {rpc_addr}: {e}"))?;
-        let rpc_addr = http.local_addr()?;
-        let ws_addr = ws_addr(rpc_addr);
-        let ws = TcpListener::bind(ws_addr)
-            .await
-            .map_err(|e| anyhow::anyhow!("binding websocket {ws_addr}: {e}"))?;
-        Ok(Listeners { http, ws })
+        let any_port = rpc_addr.port() == 0;
+        for _ in 0..PORT_PAIR_TRIES {
+            let http = TcpListener::bind(rpc_addr)
+                .await
+                .map_err(|e| anyhow::anyhow!("binding RPC {rpc_addr}: {e}"))?;
+            let bound = http.local_addr()?;
+            let ws = match bound.port().checked_add(1) {
+                Some(port) => TcpListener::bind(SocketAddr::new(bound.ip(), port)).await,
+                None => Err(std::io::ErrorKind::AddrNotAvailable.into()),
+            };
+            match ws {
+                Ok(ws) => return Ok(Listeners { http, ws }),
+                Err(e) if !any_port => {
+                    anyhow::bail!("binding websocket on the port after {bound}: {e}")
+                }
+                Err(_) => {}
+            }
+        }
+        anyhow::bail!("no free port with a free port after it, in {PORT_PAIR_TRIES} tries")
     }
 }
 
@@ -599,11 +607,7 @@ fn lane_notifications(
             ended,
             ..
         } => {
-            let ended = match ended {
-                1 => "turn",
-                2 => "full",
-                _ => "limit",
-            };
+            let ended = ended_name(*ended).unwrap_or("limit");
             json!({"kind": "answer", "requestSlot": request_slot, "slot": slot, "tokens": tokens, "ended": ended, "onChain": true})
         }
         LaneEvent::Expired {
@@ -635,5 +639,39 @@ fn recheck_signatures(node: &Node, subs: &mut HashMap<u64, Subscription>, out: &
     }
     for id in fired {
         subs.remove(&id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::*,
+        neuron_sequencer::lane::{ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
+    };
+
+    #[test]
+    fn a_subscriber_is_told_how_the_answer_ended() {
+        let conversation = Pubkey::new_from_array([1; 32]);
+        let subs = HashMap::from([(7, Subscription::Lane(conversation))]);
+        for (ended, name) in [
+            (ENDED_TURN, "turn"),
+            (ENDED_FULL, "full"),
+            (ENDED_LIMIT, "limit"),
+        ] {
+            let event = LaneEvent::Answered {
+                conversation,
+                request_slot: 1,
+                slot: 2,
+                tokens: vec![4],
+                ended,
+            };
+            let mut out = Vec::new();
+            lane_notifications(&event, &subs, &mut out);
+            let [Message::Text(sent)] = &out[..] else {
+                panic!("{out:?}");
+            };
+            let sent: Value = serde_json::from_str(sent).unwrap();
+            assert_eq!(sent["params"]["result"]["value"]["ended"], name);
+        }
     }
 }

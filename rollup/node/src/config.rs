@@ -5,7 +5,10 @@
 //! `settlement.solana_rpc_url`, `settlement.headers` values and every keypair path.
 
 use {
-    crate::util::{expand_env, expand_env_path, resolve_path},
+    crate::{
+        lane::Share,
+        util::{expand_env, expand_env_path, resolve_path},
+    },
     anyhow::{bail, Context, Result},
     serde::Deserialize,
     std::{
@@ -95,6 +98,24 @@ pub struct LaneConfig {
     /// node without the hardware: it then can't tell a wrong answer from a right one.
     #[serde(default)]
     pub trust_answers: bool,
+    /// Which recorded answers are run again: `auto` (every one while the node keeps up, else as
+    /// many as it can), `all`, a share such as `1/20`, or `none`. A secret the node makes at its
+    /// start picks the conversations, and `trust_answers` overrides it with `none`.
+    #[serde(default = "default_check_answers")]
+    pub check_answers: Share,
+    /// Which answers this node's own cards write are read again on another of its cards before
+    /// a block holds them, while a card is idle: `all`, a share such as `1/10`, or `none`.
+    /// (`auto` isn't a share of this.) A node with one card has no other to read on.
+    #[serde(default = "default_second_look_idle")]
+    pub second_look_idle: Share,
+    /// The same, while every card is busy.
+    #[serde(default = "default_second_look_busy")]
+    pub second_look_busy: Share,
+    /// How long a level 1 answer waits for another operator's machine to read it again before
+    /// this node's own cards do (milliseconds). On a node with one card the same wait comes
+    /// before its one card reads its own answer again, since no other card of its own can.
+    #[serde(default = "default_check_wait_ms")]
+    pub check_wait_ms: u64,
     /// For how many blocks an answer can still be proven (getAnswerProof), and so checked with
     /// `neuron-node check-answer`. The block headers it takes are held for as long, however soon
     /// `tx_history_slots` drops the transactions. Proofs don't outlast a restart, but for the
@@ -115,10 +136,39 @@ impl Default for LaneConfig {
             max_rows: default_lane_max_rows(),
             cache_mb: default_lane_cache_mb(),
             trust_answers: false,
+            check_answers: default_check_answers(),
+            second_look_idle: default_second_look_idle(),
+            second_look_busy: default_second_look_busy(),
+            check_wait_ms: default_check_wait_ms(),
             proof_slots: default_lane_proof_slots(),
             outside: None,
         }
     }
+}
+
+impl LaneConfig {
+    pub fn share(&self) -> Share {
+        match self.trust_answers {
+            true => Share::None,
+            false => self.check_answers,
+        }
+    }
+}
+
+fn default_check_answers() -> Share {
+    Share::Auto
+}
+
+fn default_second_look_idle() -> Share {
+    Share::All
+}
+
+fn default_check_wait_ms() -> u64 {
+    10_000
+}
+
+fn default_second_look_busy() -> Share {
+    Share::Of(1, 10)
 }
 
 /// Who may write answers for this node from another machine (`neuron-node write`,
@@ -128,8 +178,19 @@ impl Default for LaneConfig {
 #[serde(deny_unknown_fields)]
 pub struct OutsideConfig {
     /// The operators' keys that may take work (base58): what `neuron-node write` prints when it
-    /// starts.
+    /// starts. Only the first list: once the node has kept one in its data dir
+    /// (`outside::INVITED_FILE`), that one is used, and changes to it are made with `invite_key`.
+    #[serde(default)]
     pub keys: Vec<String>,
+    /// The key (base58) whose signature changes the list of invited keys, with no restart
+    /// (`neuron-node invite`). It is for that alone: it never takes work.
+    #[serde(default)]
+    pub invite_key: Option<String>,
+    #[serde(default)]
+    pub gate_key: Option<String>,
+    /// Joining is open: any key may take work, and the list isn't looked at.
+    #[serde(default)]
+    pub open: bool,
     /// Wrong answers before a key gets no more work.
     #[serde(default = "default_outside_chances")]
     pub chances: u32,
@@ -143,6 +204,18 @@ pub struct OutsideConfig {
     pub job_ms: u64,
     #[serde(default = "default_outside_word_ms")]
     pub word_ms: u64,
+    #[serde(default = "default_outside_follow_ms")]
+    pub follow_ms: u64,
+    /// How much of its share a machine loses for each request it ran out of time with that it
+    /// hasn't made up for yet, in percent of the full share.
+    #[serde(default = "default_outside_late_cut_pct")]
+    pub late_cut_pct: u64,
+    /// The least a machine is given, in percent of the full share, however often it was late.
+    #[serde(default = "default_outside_late_floor_pct")]
+    pub late_floor_pct: u64,
+    /// The answers in time that make up for one request it ran out of time with.
+    #[serde(default = "default_outside_late_recover")]
+    pub late_recover: u64,
 }
 
 impl OutsideConfig {
@@ -155,6 +228,27 @@ impl OutsideConfig {
                     .map_err(|_| anyhow::anyhow!("lane.outside.keys: {k:?} isn't a key"))
             })
             .collect()
+    }
+
+    pub fn gate_key(&self) -> Result<Option<solana_pubkey::Pubkey>> {
+        self.gate_key
+            .as_deref()
+            .map(|k| {
+                k.parse()
+                    .map_err(|_| anyhow::anyhow!("lane.outside.gate_key: {k:?} isn't a key"))
+            })
+            .transpose()
+    }
+
+    /// The key that changes the list, parsed.
+    pub fn invite_key(&self) -> Result<Option<solana_pubkey::Pubkey>> {
+        self.invite_key
+            .as_deref()
+            .map(|k| {
+                k.parse()
+                    .map_err(|_| anyhow::anyhow!("lane.outside.invite_key: {k:?} isn't a key"))
+            })
+            .transpose()
     }
 }
 
@@ -193,6 +287,16 @@ pub struct UpgradesConfig {
     /// a block every 400 ms, 43,200 at one every 2 s). Unset: the next block.
     #[serde(default)]
     pub model_lane_from: Option<u64>,
+    /// Levels for the model lane's conversations (`neuron_sequencer::lane`, docs/checking-answers.md):
+    /// an Open may name how many times its answers are checked. Needs `model_lane`. A new chain
+    /// has it from genesis; a chain that exists already, from the block at `answer_levels_from`,
+    /// and every block before that replays as it did.
+    #[serde(default)]
+    pub answer_levels: bool,
+    /// The slot the levels start at, on a chain that exists already: a later one than its tip.
+    /// Unset: the next block.
+    #[serde(default)]
+    pub answer_levels_from: Option<u64>,
 }
 
 /// How a long-running chain keeps restarts quick and its disk bounded. Every
@@ -401,6 +505,18 @@ fn default_outside_job_ms() -> u64 {
 fn default_outside_word_ms() -> u64 {
     500
 }
+fn default_outside_follow_ms() -> u64 {
+    2_000
+}
+fn default_outside_late_cut_pct() -> u64 {
+    25
+}
+fn default_outside_late_floor_pct() -> u64 {
+    10
+}
+fn default_outside_late_recover() -> u64 {
+    2
+}
 /// 3,000 slots: 20 minutes at a block every 400 ms.
 pub fn default_lane_expiry_slots() -> u64 {
     3_000
@@ -489,6 +605,13 @@ impl Config {
         if self.upgrades.wide_models && !self.upgrades.big_models {
             bail!("[upgrades] wide_models needs big_models = true as well");
         }
+        if !self.upgrades.answer_levels {
+            if self.upgrades.answer_levels_from.is_some() {
+                bail!("[upgrades] answer_levels_from says when the levels start: add answer_levels = true as well");
+            }
+        } else if !self.upgrades.model_lane {
+            bail!("[upgrades] answer_levels needs model_lane = true as well");
+        }
         if !self.upgrades.model_lane {
             if self.upgrades.model_lane_from.is_some() {
                 bail!("[upgrades] model_lane_from says when the model lane starts: add model_lane = true as well");
@@ -518,10 +641,37 @@ impl Config {
         if self.lane.max_rows == 0 {
             bail!("lane.max_rows must be > 0");
         }
+        for (name, share) in [
+            ("second_look_idle", self.lane.second_look_idle),
+            ("second_look_busy", self.lane.second_look_busy),
+        ] {
+            if share == Share::Auto {
+                bail!("lane.{name} is all, none or a share such as 1/10, not auto");
+            }
+        }
         if let Some(outside) = &self.lane.outside {
             outside.keys()?;
+            if let Some(invite_key) = outside.invite_key()? {
+                if outside.keys()?.contains(&invite_key) {
+                    bail!("lane.outside.invite_key can't also be one of the keys that take work");
+                }
+            }
+            if let Some(gate_key) = outside.gate_key()? {
+                if outside.keys()?.contains(&gate_key) || outside.invite_key()? == Some(gate_key) {
+                    bail!("lane.outside.gate_key can't also be one of the keys that take work or the invite key");
+                }
+            }
             if outside.chances == 0 {
                 bail!("lane.outside.chances must be > 0");
+            }
+            if outside.late_cut_pct > 100 {
+                bail!("lane.outside.late_cut_pct must be at most 100");
+            }
+            if !(1..=100).contains(&outside.late_floor_pct) {
+                bail!("lane.outside.late_floor_pct must be from 1 to 100");
+            }
+            if outside.late_recover == 0 {
+                bail!("lane.outside.late_recover must be > 0");
             }
         }
         if self.block_time_ms == 0 {
@@ -668,6 +818,42 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
     }
 
     #[test]
+    fn the_shares_of_answers_read_again_on_a_second_card_are_lane_settings() {
+        let dir = std::env::temp_dir().join(format!("neuron-config-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("node.toml");
+        let load = |lane: &str| {
+            std::fs::write(&path, format!("data_dir = \"data\"\n\n[lane]\n{lane}\n")).unwrap();
+            Config::load(&path).map_err(|e| format!("{e:#}"))
+        };
+        let lane = load("").unwrap().lane;
+        assert_eq!(
+            (lane.second_look_idle, lane.second_look_busy),
+            (Share::All, Share::Of(1, 10))
+        );
+        let lane = load("second_look_idle = \"1/2\"\nsecond_look_busy = \"none\"")
+            .unwrap()
+            .lane;
+        assert_eq!(
+            (lane.second_look_idle, lane.second_look_busy),
+            (Share::Of(1, 2), Share::None)
+        );
+        for setting in ["second_look_idle", "second_look_busy"] {
+            let err = load(&format!("{setting} = \"auto\"")).unwrap_err();
+            assert!(err.contains(setting) && err.contains("auto"), "{err}");
+        }
+        for share in ["1/0", "5/3", "0/5", "1/", "all/2"] {
+            for setting in ["second_look_idle", "second_look_busy"] {
+                let err = load(&format!("{setting} = \"{share}\"")).unwrap_err();
+                assert!(err.contains(setting), "{setting} = {share}: {err}");
+            }
+        }
+        let err = load("second_look_busy = \"some\"").unwrap_err();
+        assert!(err.contains("second_look_busy"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn operators_keys_are_listed_and_checked() {
         let dir =
             std::env::temp_dir().join(format!("neuron-config-outside-{}", std::process::id()));
@@ -694,15 +880,47 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
                 outside.chances,
                 outside.write_here,
                 outside.job_ms,
-                outside.word_ms
+                outside.word_ms,
+                outside.follow_ms
             ),
-            (3, true, 30_000, 500)
+            (3, true, 30_000, 500, 2_000)
         );
+        assert_eq!(
+            (
+                outside.late_cut_pct,
+                outside.late_floor_pct,
+                outside.late_recover
+            ),
+            (25, 10, 2)
+        );
+        for (bad, said) in [
+            ("late_cut_pct = 101", "late_cut_pct must be at most 100"),
+            ("late_floor_pct = 0", "late_floor_pct must be from 1 to 100"),
+            (
+                "late_floor_pct = 101",
+                "late_floor_pct must be from 1 to 100",
+            ),
+            ("late_recover = 0", "late_recover must be > 0"),
+        ] {
+            let err = load(&format!("keys = [\"{key}\"]\n{bad}")).unwrap_err();
+            assert!(err.contains(said), "{err}");
+        }
         let err = load("keys = [\"someone\"]").unwrap_err();
         assert!(err.contains("\"someone\" isn't a key"), "{err}");
         let err = load(&format!("keys = [\"{key}\"]\nchances = 0")).unwrap_err();
         assert!(err.contains("chances must be > 0"), "{err}");
+        let err = load(&format!("keys = [\"{key}\"]\ninvite_key = \"{key}\"")).unwrap_err();
+        assert!(
+            err.contains("invite_key can't also be one of the keys"),
+            "{err}"
+        );
         // A setting this version doesn't have is an error, not one quietly left off.
+        let err = load(&format!("keys = [\"{key}\"]\ngate_key = \"{key}\"")).unwrap_err();
+        assert!(err.contains("gate_key can't also be"), "{err}");
+        let err = load(&format!("invite_key = \"{key}\"\ngate_key = \"{key}\"")).unwrap_err();
+        assert!(err.contains("gate_key can't also be"), "{err}");
+        let err = load("gate_key = \"someone\"").unwrap_err();
+        assert!(err.contains("\"someone\" isn't a key"), "{err}");
         let err = load(&format!("keys = [\"{key}\"]\ncheck = \"all\"")).unwrap_err();
         assert!(err.contains("check"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);

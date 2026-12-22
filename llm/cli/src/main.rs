@@ -58,7 +58,10 @@ use neuron_llm_core::{
     layout::{Model, Sampling, DONE_EOS},
     matmul::{Packed, Reference},
 };
-use std::{path::PathBuf, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 mod judge;
 mod replay;
@@ -229,6 +232,54 @@ fn json_str(s: &str) -> String {
     }
     o.push('"');
     o
+}
+
+struct ClientInfo<'a> {
+    name: &'a str,
+    blob: &'a Path,
+    blob_len: usize,
+    sha256: String,
+    parts: Vec<usize>,
+    fingerprint: String,
+    max_seq: usize,
+    session_len: usize,
+    tokens_offset: usize,
+    bos: u32,
+    prompt: &'a [u32],
+    tok_pieces: &'a [Vec<u8>],
+    tok_scores: &'a [f32],
+    vocab: Vec<&'a [u8]>,
+}
+
+impl ClientInfo<'_> {
+    fn json(&self) -> String {
+        let bytes = |b: &[u8]| {
+            format!(
+                "[{}]",
+                b.iter()
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
+        format!(
+            "{{\"name\":{},\"blob\":{},\"blob_len\":{},\"sha256\":\"{}\",\"parts\":[{}],\"fingerprint\":\"{}\",\"max_seq\":{},\"session_len\":{},\"tokens_offset\":{},\"bos\":{},\"prompt\":[{}],\"tok_pieces\":[{}],\"tok_scores\":[{}],\"vocab\":[{}]}}",
+            json_str(self.name),
+            json_str(&self.blob.display().to_string()),
+            self.blob_len,
+            self.sha256,
+            self.parts.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(","),
+            self.fingerprint,
+            self.max_seq,
+            self.session_len,
+            self.tokens_offset,
+            self.bos,
+            self.prompt.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","),
+            self.tok_pieces.iter().map(|p| bytes(p)).collect::<Vec<_>>().join(","),
+            self.tok_scores.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(","),
+            self.vocab.iter().map(|p| bytes(p)).collect::<Vec<_>>().join(",")
+        )
+    }
 }
 
 // Fixed prompts and seeds, so every model writes from the same starting points.
@@ -1085,9 +1136,9 @@ fn chat_info(a: &Args) {
         })
         .collect();
     println!(
-        "{{\"name\":\"{}\",\"kind\":\"chat\",\"blob\":\"{}\",\"blob_len\":{},\"sha256\":\"{}\",\"parts\":[{}],\"fingerprint\":\"{}\",\"bos\":{},\"eos\":{},\"n_layers\":{},\"dim\":{},\"hidden\":{},\"n_heads\":{},\"n_kv_heads\":{},\"vocab\":{},\"seq_len\":{},\"emb_cols\":{},\"layer_parts\":[{}],\"emb_parts\":[{}],\"classifier_parts\":[{}],\"classifier_unit_parts\":[{}],\"classifier_unit_cols\":[{}],\"logits_in_session\":{},\"wide_layers\":{},\"token_bytes\":{},\"head_size\":{},\"q_dim\":{},\"qk_norm\":{},\"wide_models\":{},\"chat_first\":{},\"chat_reply\":{},\"big_models\":{big_models},\"in_place_parts\":[{}],\"max_seq\":{max_seq},\"part_layers\":{part_layers},\"head_len\":{},\"kv_parts\":[{}],\"tokens_offset\":{},\"vocab\":[{}]}}",
-        dir.trim_end_matches('/'),
-        path.display(),
+        "{{\"name\":{},\"kind\":\"chat\",\"blob\":{},\"blob_len\":{},\"sha256\":\"{}\",\"parts\":[{}],\"fingerprint\":\"{}\",\"bos\":{},\"eos\":{},\"n_layers\":{},\"dim\":{},\"hidden\":{},\"n_heads\":{},\"n_kv_heads\":{},\"vocab\":{},\"seq_len\":{},\"emb_cols\":{},\"layer_parts\":[{}],\"emb_parts\":[{}],\"classifier_parts\":[{}],\"classifier_unit_parts\":[{}],\"classifier_unit_cols\":[{}],\"logits_in_session\":{},\"wide_layers\":{},\"token_bytes\":{},\"head_size\":{},\"q_dim\":{},\"qk_norm\":{},\"wide_models\":{},\"chat_first\":{},\"chat_reply\":{},\"big_models\":{big_models},\"in_place_parts\":[{}],\"max_seq\":{max_seq},\"part_layers\":{part_layers},\"head_len\":{},\"kv_parts\":[{}],\"tokens_offset\":{},\"vocab\":[{}]}}",
+        json(dir.trim_end_matches('/')),
+        json(&path.display().to_string()),
         blob.len(),
         sha256_hex(&blob),
         list(&lens),
@@ -1324,35 +1375,30 @@ fn main() {
             let out = weights(&format!("{stem}.nllm"));
             std::fs::write(&out, &blob).unwrap();
             let lay = neuron_llm_core::layout::SessionLayout::new(&model.cfg, steps).expect("--steps fits the model's context");
-            // Pieces as raw bytes: some are single bytes of a multi-byte character.
-            let vocab: Vec<String> = (0..model.cfg.vocab as u32)
-                .map(|t| format!("[{}]", model.piece(t).iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",")))
-                .collect();
-            let prompt_ids: Vec<String> = prompt.iter().map(|t| t.to_string()).collect();
             // The tokenizer's own pieces and merge scores (byte tokens still as "<0xAB>"), so a
             // client can encode text exactly like llama2.c.
             let Tok::Llama2c(tok) = &tok else { panic!("client-info for a Hugging Face model comes with the terminal's BPE support") };
-            let raw: Vec<String> = tok.pieces.iter().map(|p| format!("[{}]", p.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(","))).collect();
-            let scores: Vec<String> = tok.scores.iter().map(|s| format!("{s:?}")).collect();
             // Bigger than one account: the parts (cut between regions) and the fingerprint the
             // program will store for them.
             let parts = part_lens(&blob, FIRST_PART_MAX, PART_MAX).expect("the model fits in parts");
-            println!(
-                "{{\"name\":\"{stem}\",\"blob\":\"{}\",\"blob_len\":{},\"sha256\":\"{}\",\"parts\":[{}],\"fingerprint\":\"{}\",\"max_seq\":{},\"session_len\":{},\"tokens_offset\":{},\"bos\":{},\"prompt\":[{}],\"tok_pieces\":[{}],\"tok_scores\":[{}],\"vocab\":[{}]}}",
-                out.display(),
-                blob.len(),
-                sha256_hex(&blob),
-                parts.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(","),
-                fingerprint_hex(&blob, parts.len()),
-                steps,
-                lay.len,
-                lay.tokens,
-                model.cfg.bos,
-                prompt_ids.join(","),
-                raw.join(","),
-                scores.join(","),
-                vocab.join(",")
-            );
+            let info = ClientInfo {
+                name: &stem,
+                blob: &out,
+                blob_len: blob.len(),
+                sha256: sha256_hex(&blob),
+                fingerprint: fingerprint_hex(&blob, parts.len()),
+                parts,
+                max_seq: steps,
+                session_len: lay.len,
+                tokens_offset: lay.tokens,
+                bos: model.cfg.bos,
+                prompt: &prompt,
+                tok_pieces: &tok.pieces,
+                tok_scores: &tok.scores,
+                // Pieces as raw bytes: some are single bytes of a multi-byte character.
+                vocab: (0..model.cfg.vocab as u32).map(|t| model.piece(t)).collect(),
+            };
+            println!("{}", info.json());
         }
         "eval" => {
             // A model in several files: each one's hash, in order, as Hugging Face lists them.
@@ -1372,5 +1418,35 @@ fn main() {
             }
         }
         _ => eprintln!("usage: neuron-llm float|convert|balance|int|compare|pieces|client-info|eval|judge|replay [--ckpt FILE --tok FILE | --hf DIR] [--prompt TEXT] [--steps N]"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_info_is_json_whatever_the_blob_path_holds() {
+        let path = r#"C:\Users\someone\llm\weights\a "model".nllm"#;
+        let info = ClientInfo {
+            name: "model",
+            blob: Path::new(path),
+            blob_len: 3,
+            sha256: "ab".into(),
+            parts: vec![3],
+            fingerprint: "ab".into(),
+            max_seq: 8,
+            session_len: 64,
+            tokens_offset: 16,
+            bos: 1,
+            prompt: &[1],
+            tok_pieces: &[b"<0x0A>".to_vec()],
+            tok_scores: &[-1.5],
+            vocab: vec![&[0xe2, 0x80]],
+        };
+        let read: serde_json::Value = serde_json::from_str(&info.json()).expect("JSON");
+        assert_eq!(read["blob"], path);
+        assert_eq!(read["vocab"], serde_json::json!([[0xe2, 0x80]]));
+        assert_eq!(read["tok_scores"], serde_json::json!([-1.5]));
     }
 }

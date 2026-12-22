@@ -1,0 +1,73 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const { startLocalNode, ROLLUP, REPO } = require("../llm/chain.cjs");
+const { NeuronLane, Tokenizer } = require("./index.cjs");
+
+const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");
+const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
+const BLOB = path.join(REPO, "llm/weights/stories260K.nllm");
+const TOKENIZER = path.join(REPO, "llm/weights/tok512.bin");
+const missing = [NODE_BIN, PROGRAM, BLOB, TOKENIZER].filter((f) => !fs.existsSync(f));
+
+test("an app lists the models, asks one a question and ends the conversation", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-lane-pkg-"));
+  const node = await startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], lane: true });
+  const lane = new NeuronLane({ rpc: node.url, wallet: node.payer, tokenizer: Tokenizer.fromFile(TOKENIZER) });
+  try {
+    const models = await lane.models();
+    assert.deepStrictEqual(models.map((m) => m.address), node.models.map(String));
+
+    const conversation = await lane.open(models[0].address, { sampling: { temp: 0 } });
+    const streamed = [];
+    const answer = await conversation.ask("Once upon a time, there was a little dog", { maxNew: 24, onText: (t) => streamed.push(t) });
+    assert.ok(answer.text.length > 0);
+    assert.strictEqual(streamed.join(""), answer.text);
+    assert.strictEqual(answer.conversation, conversation.address);
+    const block = await node.connection.getBlock(answer.slot, { maxSupportedTransactionVersion: 0 });
+    assert.ok(block, `block ${answer.slot} is on the chain`);
+    assert.ok(await node.connection.getSignatureStatus(answer.askSignature, { searchTransactionHistory: true }));
+
+    const before = await node.connection.getBalance(node.payer.publicKey);
+    const ended = await conversation.end();
+    assert.ok(ended.returnedLamports > 0);
+    assert.strictEqual(await node.connection.getAccountInfo(new (require("@solana/web3.js").PublicKey)(answer.conversation)), null);
+    assert.ok((await node.connection.getBalance(node.payer.publicKey)) > before);
+
+    await assert.rejects(lane.open("11111111111111111111111111111111"), (e) => e.code === "no-such-model");
+    const poor = new NeuronLane({ rpc: node.url, wallet: require("@solana/web3.js").Keypair.generate(), tokenizer: Tokenizer.fromFile(TOKENIZER) });
+    const c2 = await poor.open(models[0].address);
+    await assert.rejects(c2.ask("hello", { maxNew: 4 }), (e) => e.code === "not-enough-funds");
+    poor.close();
+  } finally {
+    lane.close();
+    node.stop();
+    await node.done;
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("the docs page's example runs as written", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-lane-example-"));
+  const node = await startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], lane: true });
+  try {
+    const modules = path.join(work, "modules", "@neuron-network");
+    fs.mkdirSync(modules, { recursive: true });
+    fs.symlinkSync(__dirname, path.join(modules, "lane"));
+    const out = execFileSync(process.execPath, [path.join(__dirname, "examples/first-question.cjs")], {
+      env: { ...process.env, NODE_PATH: [path.join(work, "modules"), path.join(REPO, "node_modules")].join(path.delimiter), NEURON_RPC: node.url, NEURON_TOKENIZER: TOKENIZER },
+      timeout: 120_000,
+    }).toString();
+    assert.match(out, /conversation [1-9A-HJ-NP-Za-km-z]{32,44}, written in block \d+/);
+    assert.match(out, /\d+ lamports came back/);
+  } finally {
+    node.stop();
+    await node.done;
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});

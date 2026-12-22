@@ -1,0 +1,28 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
+
+const page = fs.readFileSync(path.join(__dirname, "../site/docs/ask-a-model.html"), "utf8");
+const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+test("the docs page shows examples/first-question.cjs exactly", () => {
+  const example = fs.readFileSync(path.join(__dirname, "examples/first-question.cjs"), "utf8").trimEnd();
+  assert.ok(page.includes(escape(example)), "the example on the page differs from the file");
+});
+
+test("the docs page tells how to install, get test funds and what each error means", () => {
+  assert.match(page, /npm install \.\/lane-client/);
+  assert.match(page, /requestAirdrop|airdrop/);
+  for (const code of ["no-such-model", "not-enough-funds", "question-too-long", "chain-unreachable"]) assert.ok(page.includes(code), code);
+});
+
+test("the docs menu lists the page", () => {
+  assert.match(fs.readFileSync(path.join(__dirname, "../site/docs/docs.js"), "utf8"), /ask-a-model\.html/);
+});
+
+test("the package is private to this repository: nothing in it publishes to a registry", () => {
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")).private, true);
+});

@@ -1,6 +1,6 @@
 // Operators: who runs a copy of the chain, and what each one last reported. An operator's node
-// (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on their own computer
-// and signs a report of the block it has reached. The terminal (llm/terminal.cjs,
+// (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on their own computer,
+// the model's answers as far as it can, and signs a report of the block it has reached. The terminal (llm/terminal.cjs,
 // llm/operators.cjs) checks each signature, compares the report with its own block and keeps
 // the public log; this page reads the list made from that log. On neuronnetwork.dev it's
 // proxied at /feed/operators/list, on your own computer it's
@@ -18,12 +18,14 @@
 
   const ui = {
     note: $("[data-note]"), counts: $("[data-counts]"), box: $("[data-table-box]"), rows: $("[data-rows]"),
-    more: $("[data-more]"), logLink: $("[data-log-link]"), cmd: $("[data-cmd]"), copy: $("[data-copy]"),
+    more: $("[data-more]"), logLink: $("[data-log-link]"), empty: $("[data-empty]"), hint: $("[data-hint]"),
+    pager: $("[data-pager]"), pageAt: $("[data-page-at]"), prev: $("[data-prev]"), next: $("[data-next]"),
+    info: $("[data-info]"), infoTitle: $("[data-info-title]"), infoJob: $("[data-info-job]"), infoKey: $("[data-info-key]"), infoFacts: $("[data-info-facts]"), infoClose: $("[data-info-close]"),
   };
   ui.logLink.href = `${BASE}/feed/operators`;
   // On your own computer the command follows the chain your terminal runs, which isn't chain 1
   // on Solana.
-  if (LOCAL) ui.cmd.textContent = ui.cmd.textContent.replace("https://neuronnetwork.dev", BASE).replace(" --chain-id 1", "");
+  if (LOCAL) document.querySelectorAll("[data-cmd]").forEach((c) => (c.textContent = c.textContent.replace("https://neuronnetwork.dev", BASE).replace(" --chain-id 1", "")));
 
   /** How long ago, in words. `ms` is measured on the server's clock, so a wrong clock here
    *  doesn't change it. */
@@ -65,18 +67,70 @@
     return claim ? [span, line(`at block ${fmt(block)}`), line("not confirmed")] : [span, line(`at block ${fmt(block)}`)];
   }
 
-  function row(f, now) {
+  function answersText(a) {
+    if (!a) return null;
+    if (a.mode === undefined) return a.checked ? "checked every answer" : "took answers as recorded";
+    if (a.mode === "none") return "took answers as recorded";
+    if (a.run === 0) return "checked no answers yet";
+    if (a.run >= a.seen) return "checked every answer";
+    return `checked 1 in ${fmt(Math.round(a.seen / a.run))} answers`;
+  }
+
+  const L = window.NeuronOperatorsList;
+  const JOB = { writes: "Writes answers", checks: "Checks the chain" };
+
+  function text(tag, className, content) {
+    return Object.assign(document.createElement(tag), { className, textContent: content });
+  }
+
+  const cardsText = (n) => (n === 1 ? "1 graphics card" : `${fmt(n)} graphics cards`);
+
+  function work(r) {
+    if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
+    const said = answersText(r.report.answers);
+    return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
+  }
+
+  function state(r) {
+    if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
+    const res = result(r.report);
+    return mark(res.text, res.kind);
+  }
+
+  function row(r) {
     const tr = document.createElement("tr");
-    if (!f.active) tr.className = "is-quiet";
-    const key = Object.assign(document.createElement("span"), { className: "key", textContent: short(f.key), title: f.key });
-    const first = Object.assign(document.createElement("span"), { className: "when", textContent: day(f.first) });
-    const last = Object.assign(document.createElement("time"), { className: "when", dateTime: f.last, textContent: ago(now - Date.parse(f.last)), title: new Date(f.last).toLocaleString("en-US") });
-    const blocks = cell("Blocks run again", fmt(f.checked));
-    blocks.classList.add("num");
-    const r = result(f);
-    const solana = f.solana === null ? mark("Not compared", "none") : mark("Matches", "same", f.solana);
-    tr.append(cell("Operator", key), cell("Reporting since", first), cell("Last report", last), blocks, cell("Its result", ...mark(r.text, r.kind, r.block, r.claim)), cell("Solana", ...solana));
+    if (!r.working) tr.className = "is-quiet";
+    const open = Object.assign(text("button", "key", short(r.key)), { type: "button", title: `${r.key}: see its numbers` });
+    open.addEventListener("click", () => info(r));
+    const num = cell("Work", ...work(r));
+    num.classList.add("num");
+    tr.append(cell("Operator", open), cell("Job", JOB[r.job]), num, cell("Status", ...state(r)));
+    tr.addEventListener("click", (e) => {
+      if (!e.target.closest("button")) info(r);
+    });
     return tr;
+  }
+
+  function facts(r) {
+    if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
+    const f = r.report;
+    const res = result(f);
+    return [
+      ["Reporting since", day(f.first)],
+      ["Last report", ago(shownAt - Date.parse(f.last))],
+      ["Blocks run again", fmt(f.checked)],
+      ...(answersText(f.answers) ? [["Answers", answersText(f.answers)]] : []),
+      ["Its result", `${res.text} at block ${fmt(res.block)}${res.claim ? ", not confirmed" : ""}`],
+      ["Solana", f.solana === null ? "Not compared" : `Matches at block ${fmt(f.solana)}`],
+    ];
+  }
+
+  function info(r) {
+    ui.infoTitle.textContent = short(r.key);
+    ui.infoJob.textContent = JOB[r.job];
+    ui.infoKey.textContent = r.key;
+    ui.infoFacts.replaceChildren(...facts(r).flatMap(([k, v]) => [text("dt", "", k), text("dd", "", v)]));
+    ui.info.showModal();
   }
 
   function say(parts) {
@@ -84,23 +138,57 @@
     ui.note.replaceChildren(...[].concat(parts));
   }
 
+  let all = [];
+  let at = 1;
+  let shownAt = Date.now();
+
+  function draw() {
+    const p = L.page(all, at);
+    at = p.at;
+    ui.rows.replaceChildren(...p.rows.map(row));
+    ui.pager.hidden = p.pages === 1;
+    ui.pageAt.textContent = `Page ${p.at} of ${p.pages}`;
+    ui.prev.disabled = p.at === 1;
+    ui.next.disabled = p.at === p.pages;
+  }
+
   function show(data) {
-    const now = Date.parse(data.at);
+    shownAt = Date.parse(data.at);
+    const c = L.counters(data);
     ui.counts.hidden = false;
-    ui.counts.textContent = `${count(data.count, "operator")} · ${fmt(data.active)} reporting now · ${count(data.reports, "report")}`;
-    if (!data.list.length) {
+    const cards = c.cards ? ` · ${count(c.cards, "graphics card")}` : "";
+    ui.counts.textContent = `${count(c.operators, "operator")}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
+    all = L.rows(data);
+    ui.hint.hidden = !all.length;
+    if (!all.length) {
       ui.box.hidden = true;
+      ui.pager.hidden = true;
       ui.more.hidden = true;
-      return say("No operator is listed yet. A new one shows up here after three reports that match our blocks.");
+      ui.empty.hidden = false;
+      ui.note.hidden = true;
+      return;
     }
+    ui.empty.hidden = true;
     ui.note.hidden = true;
     ui.box.classList.remove("is-waiting");
-    ui.note.textContent = "";
-    ui.rows.replaceChildren(...data.list.map((f) => row(f, now)));
     ui.box.hidden = false;
+    draw();
     ui.more.hidden = data.count <= data.list.length;
-    if (!ui.more.hidden) ui.more.textContent = `Showing ${fmt(data.list.length)} of ${fmt(data.count)}. The log has them all.`;
+    if (!ui.more.hidden) ui.more.textContent = `The list holds ${fmt(data.list.length)} of the ${fmt(data.count)} that check the chain. The log has them all.`;
   }
+
+  ui.prev.addEventListener("click", () => {
+    at -= 1;
+    draw();
+  });
+  ui.next.addEventListener("click", () => {
+    at += 1;
+    draw();
+  });
+  ui.infoClose.addEventListener("click", () => ui.info.close());
+  ui.info.addEventListener("click", (e) => {
+    if (e.target === ui.info) ui.info.close();
+  });
 
   let shown = false;
   async function load() {
@@ -141,13 +229,10 @@
     if (!document.hidden) load();
   });
 
-  ui.copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(ui.cmd.textContent);
-      ui.copy.textContent = "Copied";
-    } catch {
-      ui.copy.textContent = "Select and copy";
-    }
-    setTimeout(() => (ui.copy.textContent = "Copy"), 1500);
-  });
+  const manual = $("#manual");
+  const openManual = () => {
+    if (location.hash === "#manual") manual.open = true;
+  };
+  openManual();
+  window.addEventListener("hashchange", openManual);
 })();

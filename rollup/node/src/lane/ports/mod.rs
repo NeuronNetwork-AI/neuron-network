@@ -1,0 +1,16 @@
+use {neuron_sequencer::lane::Conversation, solana_pubkey::Pubkey, std::time::Duration};
+
+pub trait Operators: Send + Sync {
+    fn writes_here(&self) -> bool;
+    fn is_out(&self, key: &Pubkey) -> bool;
+    fn follow(&self) -> Duration;
+    fn share_pct(&self, key: &Pubkey) -> u64;
+    fn time_for(&self, question: &Conversation) -> Duration;
+    fn count_right(&self, key: &Pubkey);
+    fn count_late(&self, key: &Pubkey);
+    fn count_wrong(&self, key: &Pubkey);
+    fn save(&self);
+    fn has_checker(&self, _besides: Option<&Pubkey>) -> bool {
+        false
+    }
+}

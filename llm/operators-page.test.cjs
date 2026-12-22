@@ -1,0 +1,109 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const J = require("../site/operators/join.js");
+
+const JOBS = [
+  { write: true, check: false },
+  { write: false, check: true },
+  { write: true, check: true },
+];
+const every = () => JOBS.flatMap((jobs) => J.computers.flatMap((computer) => [false, true].map((background) => ({ ...jobs, computer, background }))));
+
+test("the setup is written for each of the three computers", () => {
+  assert.deepEqual(J.computers, ["windows", "mac", "linux"]);
+  const opening = (computer) => J.prompt({ write: true, check: false, computer, background: false }).split("\n")[0];
+  assert.match(opening("windows"), /^Set up this Windows PC .* Use PowerShell\./);
+  assert.match(opening("mac"), /^Set up this Mac .* Use the Terminal app\./);
+  assert.match(opening("linux"), /^Set up this Linux machine .* Use a terminal\./);
+});
+
+test("every setup gets the release for its computer, checks its sha256, and builds from the code only without one", () => {
+  const archive = { windows: "windows-x86_64.zip", mac: "macos-arm64.tar.gz", linux: "linux-x86_64.tar.gz" };
+  for (const choice of every()) {
+    const text = J.prompt(choice);
+    assert.ok(text.includes("https://github.com/NeuronNetwork-AI/neuron-network/releases/latest"), `${JSON.stringify(choice)}: the releases page`);
+    assert.ok(text.includes(archive[choice.computer]), `${JSON.stringify(choice)}: its own download`);
+    assert.match(text, /sha256/);
+    assert.match(text, /If that page has no such download, build the program from the code instead/);
+    assert.ok(text.indexOf("releases/latest") < text.indexOf("cargo build"), `${JSON.stringify(choice)}: the download comes first`);
+  }
+});
+
+test("only the jobs chosen are in the setup", () => {
+  for (const choice of every()) {
+    const text = J.prompt(choice);
+    assert.equal(text.includes(" write --for https://neuronnetwork.dev"), choice.write, `${JSON.stringify(choice)}: writing answers`);
+    assert.equal(text.includes("neuron-node link"), choice.write, `${JSON.stringify(choice)}: linking a wallet`);
+    assert.equal(text.includes(" follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades"), choice.check, `${JSON.stringify(choice)}: checking the chain`);
+  }
+});
+
+test("both jobs keep their copies in different folders", () => {
+  for (const computer of J.computers) {
+    const text = J.prompt({ write: true, check: true, computer, background: false });
+    const dirs = [...text.matchAll(/--data-dir (\S+)/g)].map((m) => m[1]);
+    assert.equal(dirs.length, 2, computer);
+    assert.notEqual(dirs[0], dirs[1], computer);
+  }
+});
+
+test("keeping it running uses each computer's own way of running a program in the background", () => {
+  const way = { windows: /Task Scheduler/, mac: /launchd/, linux: /systemd/ };
+  for (const choice of every()) {
+    const text = J.prompt(choice);
+    assert.equal(way[choice.computer].test(text), choice.background, `${JSON.stringify(choice)}`);
+    assert.equal(/Leave (it|both commands) running/.test(text), !choice.background, `${JSON.stringify(choice)}`);
+  }
+});
+
+test("writing answers asks for the card's driver, and checking the chain doesn't", () => {
+  const card = /needs the graphics card's|needs an Apple chip/;
+  assert.match(J.prompt({ write: true, check: false, computer: "linux", background: false }), /libvulkan1/);
+  for (const computer of J.computers) {
+    assert.match(J.prompt({ write: true, check: false, computer, background: false }), card, computer);
+    assert.doesNotMatch(J.prompt({ write: false, check: true, computer, background: false }), card, computer);
+  }
+});
+
+const L = require("../site/operators/list.js");
+const writer = (key, written, out = false, cards = 0) => ({ key, written, late: 0, wrong: out ? 3 : 0, out, cards });
+const checker = (key, active) => ({ key, active, first: "2026-12-18T00:00:00Z", last: "2026-12-21T00:00:00Z", slot: 10, checked: 9, agrees: true, disagrees: null, solana: null });
+
+test("one list holds the machines that write answers and the nodes that check the chain, the ones working now first", () => {
+  const data = { count: 2, active: 1, reports: 7, list: [checker("c-quiet", false), checker("c-on", true)], writers: [writer("w-on", 5), writer("w-out", 2, true)] };
+  const rows = L.rows(data);
+  assert.deepEqual(rows.map((r) => [r.key, r.job, r.working]), [
+    ["w-on", "writes", true],
+    ["c-on", "checks", true],
+    ["w-out", "writes", false],
+    ["c-quiet", "checks", false],
+  ]);
+});
+
+test("the counters add both jobs together and count every answer written and every card", () => {
+  const data = { count: 40, active: 3, reports: 1200, list: [checker("c", true)], writers: [writer("a", 10, false, 4), writer("b", 32, true, 1)] };
+  assert.deepEqual(L.counters(data), { operators: 42, cards: 5, answers: 42, reports: 1200 });
+  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, cards: 0, answers: 0, reports: 0 });
+});
+
+test("one machine with many cards is one operator, with its cards on its row", () => {
+  const rows = L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [writer("rig", 900, false, 8)] });
+  assert.deepEqual(rows.map((r) => [r.key, r.cards]), [["rig", 8]]);
+  assert.equal(L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [{ key: "old", written: 1, late: 0, wrong: 0, out: false }] })[0].cards, 0);
+});
+
+test("a server that lends no work gives a list of checking nodes only", () => {
+  const rows = L.rows({ count: 1, active: 1, reports: 3, list: [checker("c", true)], writers: null });
+  assert.deepEqual(rows.map((r) => r.job), ["checks"]);
+});
+
+test("the list is shown in pages of 25, and a page past either end shows the nearest one", () => {
+  const all = Array.from({ length: 60 }, (_, i) => ({ key: `k${i}` }));
+  assert.equal(L.PAGE, 25);
+  assert.deepEqual(L.page(all, 1).rows.map((r) => r.key).slice(0, 2), ["k0", "k1"]);
+  assert.deepEqual([L.page(all, 3).rows.length, L.page(all, 3).at, L.page(all, 3).pages], [10, 3, 3]);
+  assert.equal(L.page(all, 9).at, 3);
+  assert.equal(L.page(all, 0).at, 1);
+  assert.deepEqual([L.page([], 1).rows, L.page([], 1).pages], [[], 1]);
+});

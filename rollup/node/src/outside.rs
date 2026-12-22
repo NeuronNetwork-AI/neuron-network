@@ -29,9 +29,17 @@
 //!   as not on chain.
 //! - `/sync/work/answers` ([`Answers`], answered with [`Received`]): finished answers, each the
 //!   record a block holds.
+//! - `/sync/work/invite` ([`Invite`], answered with [`Invited`]): keys to add to the list of
+//!   those that may take work, and keys to take off it. Signed by `[lane.outside] invite_key` and
+//!   no other key, which takes no work. The list is kept in the data dir ([`INVITED_FILE`]), and
+//!   a key taken off it gets no more work and its requests go back in the queue. With
+//!   `[lane.outside] open` the list isn't looked at ([`Outside::lists`]).
 //!
-//! A signed call can be sent again by whoever saw it, within the few minutes its time allows.
-//! What that shows them the chain shows already, and it puts nothing in a block: words that were
+//! A change to the list is taken only if its time is later than the last change taken, which is
+//! kept with the list, so that a captured call can't be sent again to undo a later one.
+//!
+//! Any other signed call can be sent again by whoever saw it, within the few minutes its time
+//! allows. What that shows them the chain shows already, and it puts nothing in a block: words that were
 //! sent aren't sent twice, an answer is taken once, and a `take` gives the key's own requests
 //! again. A `take` sent again can also bring the key new requests, which its machine learns of
 //! with its next call, or give back ones it is writing, whose answers then aren't taken. Whoever
@@ -40,7 +48,8 @@
 use {
     crate::{
         config::OutsideConfig,
-        lane::{Job, Lane, RequestKey, Taken},
+        genesis::sync_dir,
+        lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
         node::Node,
         server::{authorized, unauthorized},
         store::AnswerRecord,
@@ -56,7 +65,7 @@ use {
         routing::post,
         Json, Router,
     },
-    log::warn,
+    log::{info, warn},
     neuron_sequencer::lane::{conversation_len, Conversation},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
     solana_clock::Slot,
@@ -65,7 +74,7 @@ use {
     solana_signature::Signature,
     solana_signer::Signer,
     std::{
-        collections::{BTreeMap, HashSet},
+        collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
         str::FromStr,
         sync::{Arc, Mutex, MutexGuard},
@@ -77,6 +86,8 @@ use {
 pub const VERSION: u32 = 1;
 /// What each key has done, in the data dir.
 pub const STANDING_FILE: &str = "lane-operators.json";
+/// The keys that may take work, in the data dir. The settings' `keys` only start it.
+pub const INVITED_FILE: &str = "lane-invited.json";
 pub const KEY_HEADER: &str = "x-neuron-key";
 pub use crate::upload::SIGNATURE_HEADER;
 /// The first line of what is signed for each route, so a signature made for one is never one for
@@ -84,6 +95,33 @@ pub use crate::upload::SIGNATURE_HEADER;
 pub const TAKE: &str = "Neuron Network: an operator's machine asks for work";
 pub const WORDS: &str = "Neuron Network: words an operator's machine is writing";
 pub const ANSWERS: &str = "Neuron Network: answers an operator's machine wrote";
+pub const CHECKED: &str = "Neuron Network: answers an operator's machine read again";
+pub const INVITE: &str = "Neuron Network: a change to the machines invited to write";
+pub const JOIN: &str = "Neuron Network: a machine asks to be invited to write";
+pub const REQUESTS: &str = "Neuron Network: the invite key asks who has asked to join";
+pub const LINK: &str = "Neuron Network: a machine says it belongs to a wallet";
+pub const UNBLOCK: &str = "Neuron Network: the invite key lets a blocked wallet lend again";
+pub const TRIAL_ANSWERS: u64 = 100;
+pub const TRIAL_SHARE_PCT: u64 = 25;
+pub const BLOCK_AFTER: usize = 3;
+pub const GATE_FILE: &str = "lane-gate.json";
+pub const GATE: &str = "Neuron Network: the gate says which wallets may lend";
+pub const LINKS_FILE: &str = "lane-links.json";
+pub const GATE_FRESH_SECS: i64 = 300;
+pub const MAX_LINKS: usize = 5_000;
+pub const MAX_PER_WALLET: usize = 20;
+/// How many graphics cards each key's machine last said it writes on, in the data dir.
+pub const CARDS_FILE: &str = "lane-cards.json";
+/// The most cards one machine is shown with.
+pub const MAX_CARDS: usize = 64;
+/// The machines that asked to join and aren't let in yet, in the data dir.
+pub const REQUESTS_FILE: &str = "lane-requests.json";
+/// The most requests to join that are kept, so that nobody can fill the list.
+pub const MAX_REQUESTS: usize = 200;
+/// How long a request to join is kept, in seconds.
+pub const REQUEST_KEEP_SECS: i64 = 14 * 24 * 60 * 60;
+/// How recently a machine must have asked for work to count as hosting its models, in seconds.
+pub const HOSTS_WITHIN_SECS: i64 = 300;
 /// How far a call's time may be from this node's clock, in seconds.
 pub const MAX_CLOCK_SECS: i64 = 300;
 /// The longest a call for work is held open.
@@ -92,6 +130,9 @@ pub const MAX_WAIT_MS: u64 = 20_000;
 /// `lane::MAX_HELD` requests; words and answers are a few bytes a token.
 const MAX_TAKE_BYTES: usize = 64 << 10;
 const MAX_WORK_BYTES: usize = 4 << 20;
+const MAX_JOIN_BYTES: usize = 1 << 10;
+const MAX_LINK_BYTES: usize = 2 << 10;
+const MAX_GATE_BYTES: usize = 512 << 10;
 /// How long a call's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -163,6 +204,18 @@ pub struct Take {
     pub holding: Vec<Named>,
     /// How long to hold the call open when there is nothing, `MAX_WAIT_MS` at most.
     pub wait_ms: u64,
+    /// How many answers another machine wrote it can read again now (level 1, docs/checking-answers.md).
+    /// A machine that doesn't send it is never asked to.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub checks: usize,
+    /// How many graphics cards it writes on, as it says: shown on the Operators page, never
+    /// believed for anything else. A machine that doesn't send it shows none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cards: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What `/sync/work/take` answers.
@@ -170,9 +223,14 @@ pub struct Take {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Given {
     pub jobs: Vec<JobRecord>,
+    /// Answers another machine wrote, for this one to read again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CheckRecord>,
     pub standing: Standing,
     /// Wrong answers before a key gets no more work.
     pub chances: u64,
+    /// How much of the full share of requests this key is given now, in percent.
+    pub share_pct: u64,
 }
 
 /// A request for a machine to write: the conversation's account as it waits, and nothing else.
@@ -205,6 +263,37 @@ impl JobRecord {
         (state.waiting && state.request_slot == self.request_slot)
             .then_some((address(&self.conversation)?, state))
     }
+}
+
+/// An answer for a machine to read again: the conversation as it waits, and the answer to it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckRecord {
+    pub job: JobRecord,
+    pub answer: AnswerRecord,
+}
+
+/// `/sync/work/checked`: what a machine found when it read answers again.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Checked {
+    pub checks: Vec<CheckedRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckedRecord {
+    pub conversation: String,
+    pub request_slot: Slot,
+    /// Whether the answer is the model's, to the byte.
+    pub right: bool,
+}
+
+/// What `/sync/work/checked` answers: for each, "taken" or "not yours".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Seen {
+    pub checks: Vec<String>,
 }
 
 /// `/sync/work/words`: words written so far, for the requests they belong to.
@@ -251,6 +340,227 @@ pub struct Standing {
     pub late: u64,
     /// Answers it sent that weren't the model's.
     pub wrong: u64,
+    /// Answers in time it still has to send to make up for the requests it was late with.
+    #[serde(default)]
+    pub behind: u64,
+}
+
+/// `/sync/work/invite`: keys to let in and keys to take out, taken out last.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Invite {
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+
+/// What `/sync/work/invite` answers: the list as it is now.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Invited {
+    pub keys: Vec<String>,
+}
+
+/// `/sync/work/join`: a machine whose key isn't listed asks to be let in. It says nothing else.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Join {}
+
+/// What `/sync/work/join` answers: "waiting" until the team lets the key in, then "invited".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Joined {
+    pub state: String,
+}
+
+/// `/sync/work/requests`: the machines that asked to join. Signed by the invite key.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Requests {}
+
+/// A machine that asked to join, and when (unix seconds) its first request came.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Asked {
+    pub key: String,
+    pub at: i64,
+}
+
+/// What `/sync/work/requests` answers, oldest first.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Requested {
+    pub requests: Vec<Asked>,
+}
+
+pub fn link_message(wallet: &str, machine: &str, genesis: &str, at: i64) -> String {
+    format!(
+        "Neuron Network: link a machine to my wallet\n\nWallet: {wallet}\nMachine: {machine}\nChain: {genesis}\nTime: {at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
+    )
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub wallet: String,
+    pub at: i64,
+    pub signature: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Linked {
+    pub wallet: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gate {
+    pub passing: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gated {
+    pub passing: usize,
+}
+
+/// `/sync/work/unblock`: wallets blocked for losing machines that may lend again. Signed by the
+/// invite key.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Unblock {
+    pub wallets: Vec<String>,
+}
+
+/// What `/sync/work/unblock` answers: how many machines got their chances back.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Unblocked {
+    pub machines: usize,
+}
+
+/// What a request to join came to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Joining {
+    /// The key is on the list already.
+    Listed,
+    /// The key is kept as waiting.
+    Waiting,
+    Paused,
+}
+
+/// Why a request to join wasn't kept.
+#[derive(Debug)]
+pub enum NotJoined {
+    /// `MAX_REQUESTS` keys are waiting already.
+    Full,
+    /// The key that changes the list never takes work, so it never asks.
+    InviteKey,
+    /// The requests couldn't be kept.
+    Disk(anyhow::Error),
+}
+
+/// The list as kept: the keys, and the time of the last change taken.
+struct List {
+    keys: BTreeSet<Pubkey>,
+    at: i64,
+}
+
+/// What `INVITED_FILE` holds. A file that is only the keys, as the first version wrote it, has
+/// no time yet.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum KeptList {
+    Keys(Vec<String>),
+    Kept {
+        keys: Vec<String>,
+        #[serde(rename = "lastChangeAt")]
+        last_change_at: i64,
+    },
+}
+
+fn read_invited(bytes: &[u8]) -> Result<List> {
+    let (named, at) = match serde_json::from_slice(bytes)? {
+        KeptList::Keys(keys) => (keys, 0),
+        KeptList::Kept {
+            keys,
+            last_change_at,
+        } => (keys, last_change_at),
+    };
+    let keys = named
+        .iter()
+        .map(|k| address(k).with_context(|| format!("{k:?} isn't a key")))
+        .collect::<Result<_>>()?;
+    Ok(List { keys, at })
+}
+
+/// Puts the list on disk so that a crash leaves the old one or the new one: the file is on disk
+/// before it takes the old one's place, and the place is on disk after.
+fn write_invited(path: &Path, list: &List) -> Result<()> {
+    let kept = KeptList::Kept {
+        keys: list.keys.iter().map(Pubkey::to_string).collect(),
+        last_change_at: list.at,
+    };
+    put_on_disk(path, &serde_json::to_vec_pretty(&kept)?)
+}
+
+/// Puts `bytes` in the file at `path` so that a crash leaves the old file or the new one.
+fn put_on_disk(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("json.tmp");
+    let put = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    put().with_context(|| format!("writing {}", path.display()))?;
+    path.parent().map_or(Ok(()), sync_dir)
+}
+
+/// The requests to join a file holds. A file that can't be read is a loss of waiting machines
+/// that ask again, so the node starts without them and says which file it left.
+fn read_requests(path: &Path) -> BTreeMap<Pubkey, i64> {
+    let read = || -> Result<BTreeMap<Pubkey, i64>> {
+        let named: BTreeMap<String, i64> = serde_json::from_slice(&std::fs::read(path)?)?;
+        named
+            .into_iter()
+            .map(|(key, at)| {
+                Ok((
+                    address(&key).with_context(|| format!("{key:?} isn't a key"))?,
+                    at,
+                ))
+            })
+            .collect()
+    };
+    match read() {
+        Ok(requests) => requests,
+        Err(e) if is_missing(&e) => BTreeMap::new(),
+        Err(e) => {
+            warn!(
+                "lane: {} can't be read ({e:#}), so the node starts with no requests to join: machines that are waiting ask again",
+                path.display()
+            );
+            BTreeMap::new()
+        }
+    }
+}
+
+fn is_missing(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Why a change to the list wasn't taken.
+#[derive(Debug)]
+pub enum NotInvited {
+    /// Its time isn't later than the last change taken: it may be an old call sent again.
+    Replayed,
+    /// It would let the key that changes the list take work.
+    OwnKey,
+    /// The list couldn't be kept, so it is as it was.
+    Disk(anyhow::Error),
 }
 
 /// An address spelled the one way it is written.
@@ -270,15 +580,151 @@ struct Book {
 pub struct Outside {
     /// The chain's genesis blockhash, which every call has to name.
     genesis: String,
-    keys: HashSet<Pubkey>,
+    keys: Mutex<List>,
+    invite_key: Option<Pubkey>,
+    gate_key: Option<Pubkey>,
+    open: bool,
+    invited_path: PathBuf,
+    requests: Mutex<BTreeMap<Pubkey, i64>>,
+    requests_path: PathBuf,
+    links: Mutex<BTreeMap<Pubkey, LinkRow>>,
+    links_path: PathBuf,
+    gate: Mutex<GateWord>,
+    gate_path: PathBuf,
+    blocked: Mutex<BTreeSet<Pubkey>>,
     chances: u64,
     writes_here: bool,
     job: Duration,
     word: Duration,
+    follow: Duration,
+    late_cut_pct: u64,
+    late_floor_pct: u64,
+    late_recover: u64,
     path: PathBuf,
     book: Mutex<Book>,
+    /// What each key last said it holds, and when it said it. Kept in memory only.
+    asked: Mutex<BTreeMap<Pubkey, (i64, Vec<Pubkey>)>>,
+    /// When each key last said it can read other machines' answers again. Kept in memory only.
+    checking: Mutex<BTreeMap<Pubkey, i64>>,
+    cards: Mutex<BTreeMap<Pubkey, usize>>,
+    cards_path: PathBuf,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LinkRow {
+    #[serde(with = "as_text")]
+    wallet: Pubkey,
+    at: i64,
+    let_in: bool,
+}
+
+mod as_text {
+    use {
+        serde::{Deserialize, Deserializer, Serializer},
+        solana_pubkey::Pubkey,
+        std::str::FromStr,
+    };
+
+    pub fn serialize<S: Serializer>(key: &Pubkey, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&key.to_string())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Pubkey, D::Error> {
+        let text = String::deserialize(d)?;
+        Pubkey::from_str(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Default)]
+struct GateWord {
+    passing: BTreeSet<Pubkey>,
+    at: i64,
+    heard: i64,
+}
+
+impl GateWord {
+    fn passes(&self, wallet: &Pubkey, now: i64) -> bool {
+        self.heard > 0 && now - self.heard <= GATE_FRESH_SECS && self.passing.contains(wallet)
+    }
+}
+
+#[derive(Debug)]
+pub enum NotLinked {
+    Replayed,
+    Full,
+    WalletFull,
+    Blocked,
+    Out,
+    Disk(anyhow::Error),
+}
+
+#[derive(Debug)]
+pub enum NotGated {
+    Replayed,
+    Disk(anyhow::Error),
+}
+
+fn read_gate_at(path: &Path) -> i64 {
+    #[derive(Deserialize)]
+    struct Kept {
+        at: i64,
+    }
+    let read = || -> Result<i64> {
+        let bytes = std::fs::read(path)?;
+        Ok(serde_json::from_slice::<Kept>(&bytes)?.at)
+    };
+    match read() {
+        Ok(at) => at,
+        Err(e) if is_missing(&e) => 0,
+        Err(e) => {
+            warn!(
+                "lane: {} can't be read ({e:#}): linked machines stay paused until the gate speaks, and every word made before now is refused",
+                path.display()
+            );
+            now_unix()
+        }
+    }
+}
+
+/// Only shown on a page, so a file that can't be read starts the counts again.
+fn read_cards(path: &Path) -> BTreeMap<Pubkey, usize> {
+    let read = || -> Result<BTreeMap<String, usize>> {
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    };
+    match read() {
+        Ok(named) => named
+            .into_iter()
+            .filter_map(|(key, n)| Some((address(&key)?, n.min(MAX_CARDS))))
+            .collect(),
+        Err(e) if is_missing(&e) => BTreeMap::new(),
+        Err(e) => {
+            warn!("lane: {} can't be read ({e:#}): each machine's cards show again once it asks for work", path.display());
+            BTreeMap::new()
+        }
+    }
+}
+
+fn read_links(path: &Path) -> Result<BTreeMap<Pubkey, LinkRow>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let named: BTreeMap<String, LinkRow> =
+        serde_json::from_slice(&bytes).with_context(|| format!("reading {}", path.display()))?;
+    named
+        .into_iter()
+        .map(|(key, row)| {
+            Ok((
+                address(&key)
+                    .with_context(|| format!("{}: {key:?} isn't a key", path.display()))?,
+                row,
+            ))
+        })
+        .collect()
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -301,29 +747,481 @@ impl Outside {
                 .with_context(|| format!("{}: {key:?} isn't a key", path.display()))?;
             standing.insert(key, s);
         }
-        Ok(Outside {
+        let invited_path = data_dir.join(INVITED_FILE);
+        let keys = match std::fs::read(&invited_path) {
+            Ok(bytes) => {
+                if !config.keys.is_empty() {
+                    info!(
+                        "lane: {} exists, so the {} keys of [lane.outside] keys are ignored: it holds the list now",
+                        invited_path.display(),
+                        config.keys.len()
+                    );
+                }
+                read_invited(&bytes)
+                    .with_context(|| format!("reading {}", invited_path.display()))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let first = List {
+                    keys: config.keys()?.into_iter().collect(),
+                    at: 0,
+                };
+                write_invited(&invited_path, &first)?;
+                first
+            }
+            Err(e) => return Err(e).with_context(|| format!("reading {}", invited_path.display())),
+        };
+        let requests_path = data_dir.join(REQUESTS_FILE);
+        let requests = read_requests(&requests_path);
+        let links_path = data_dir.join(LINKS_FILE);
+        let links = read_links(&links_path)?;
+        let gate_path = data_dir.join(GATE_FILE);
+        let last_word = read_gate_at(&gate_path);
+        let cards_path = data_dir.join(CARDS_FILE);
+        let cards = read_cards(&cards_path);
+        let outside = Outside {
+            cards: Mutex::new(cards),
+            cards_path,
+            links: Mutex::new(links),
+            links_path,
+            gate: Mutex::new(GateWord {
+                at: last_word,
+                ..GateWord::default()
+            }),
+            gate_path,
+            blocked: Mutex::new(BTreeSet::new()),
+            requests: Mutex::new(requests),
+            requests_path,
             genesis: genesis.to_string(),
-            keys: config.keys()?.into_iter().collect(),
+            keys: Mutex::new(keys),
+            invite_key: config.invite_key()?,
+            gate_key: config.gate_key()?,
+            open: config.open,
+            invited_path,
             chances: config.chances as u64,
             writes_here: config.write_here,
             job: Duration::from_millis(config.job_ms),
             word: Duration::from_millis(config.word_ms),
+            follow: Duration::from_millis(config.follow_ms),
+            late_cut_pct: config.late_cut_pct,
+            late_floor_pct: config.late_floor_pct,
+            late_recover: config.late_recover,
             path,
             book: Mutex::new(Book {
                 standing,
                 unsaved: false,
             }),
+            asked: Mutex::new(BTreeMap::new()),
+            checking: Mutex::new(BTreeMap::new()),
             saving: Mutex::new(()),
-        })
+        };
+        outside.refresh_blocked();
+        Ok(outside)
     }
 
-    /// Whether this node's own cards write answers too, or only read operators' again.
-    pub fn writes_here(&self) -> bool {
-        self.writes_here
-    }
-
+    /// Whether `key` may take work: the one place the list is looked at. The key that changes
+    /// the list never may.
     pub fn lists(&self, key: &Pubkey) -> bool {
-        self.keys.contains(key)
+        self.lists_at(key, now_unix())
+    }
+
+    pub fn lists_at(&self, key: &Pubkey, now: i64) -> bool {
+        if self.is_invite_key(key) || self.is_gate_key(key) {
+            return false;
+        }
+        if self.open {
+            return true;
+        }
+        let listed = lock(&self.keys).keys.contains(key);
+        listed && self.gate_passes(key, now) && !self.is_blocked_machine(key)
+    }
+
+    pub fn is_paused(&self, key: &Pubkey, now: i64) -> bool {
+        if self.open || self.is_invite_key(key) || self.is_gate_key(key) {
+            return false;
+        }
+        let listed = lock(&self.keys).keys.contains(key);
+        listed && !self.is_blocked_machine(key) && !self.gate_passes(key, now)
+    }
+
+    fn gate_passes(&self, key: &Pubkey, now: i64) -> bool {
+        let wallet = lock(&self.links).get(key).map(|row| row.wallet);
+        let Some(wallet) = wallet else {
+            return true;
+        };
+        lock(&self.gate).passes(&wallet, now)
+    }
+
+    pub fn is_invite_key(&self, key: &Pubkey) -> bool {
+        self.invite_key.as_ref() == Some(key)
+    }
+
+    pub fn wallet_of(&self, machine: &Pubkey) -> Option<Pubkey> {
+        lock(&self.links).get(machine).map(|row| row.wallet)
+    }
+
+    pub fn is_blocked(&self, wallet: &Pubkey) -> bool {
+        lock(&self.blocked).contains(wallet)
+    }
+
+    pub fn is_blocked_machine(&self, machine: &Pubkey) -> bool {
+        self.wallet_of(machine)
+            .is_some_and(|wallet| self.is_blocked(&wallet))
+    }
+
+    fn blocked_wallets(&self) -> BTreeSet<Pubkey> {
+        lock(&self.blocked).clone()
+    }
+
+    fn refresh_blocked(&self) {
+        let now = self.compute_blocked();
+        *lock(&self.blocked) = now;
+    }
+
+    fn compute_blocked(&self) -> BTreeSet<Pubkey> {
+        let linked: Vec<(Pubkey, Pubkey)> = lock(&self.links)
+            .iter()
+            .map(|(key, row)| (*key, row.wallet))
+            .collect();
+        let book = lock(&self.book);
+        let mut taken_out: BTreeMap<Pubkey, usize> = BTreeMap::new();
+        for (key, wallet) in linked {
+            let out = book
+                .standing
+                .get(&key)
+                .is_some_and(|s| s.wrong >= self.chances);
+            if out {
+                *taken_out.entry(wallet).or_default() += 1;
+            }
+        }
+        taken_out
+            .into_iter()
+            .filter(|(_, n)| *n >= BLOCK_AFTER)
+            .map(|(wallet, _)| wallet)
+            .collect()
+    }
+
+    pub fn unblock(&self, at: i64, wallets: &[Pubkey]) -> Result<usize, NotInvited> {
+        let mut list = lock(&self.keys);
+        if at <= list.at {
+            return Err(NotInvited::Replayed);
+        }
+        let next = List {
+            keys: list.keys.clone(),
+            at,
+        };
+        write_invited(&self.invited_path, &next).map_err(NotInvited::Disk)?;
+        *list = next;
+        drop(list);
+        let machines: Vec<Pubkey> = lock(&self.links)
+            .iter()
+            .filter(|(_, row)| wallets.contains(&row.wallet))
+            .map(|(key, _)| *key)
+            .collect();
+        let mut freed = 0;
+        {
+            let mut book = lock(&self.book);
+            for key in machines {
+                if let Some(s) = book.standing.get_mut(&key) {
+                    if s.wrong > 0 {
+                        s.wrong = 0;
+                        freed += 1;
+                    }
+                }
+            }
+            if freed > 0 {
+                book.unsaved = true;
+            }
+        }
+        self.save();
+        self.refresh_blocked();
+        Ok(freed)
+    }
+
+    pub fn is_gate_key(&self, key: &Pubkey) -> bool {
+        self.gate_key.as_ref() == Some(key)
+    }
+
+    pub fn invited(&self) -> Vec<Pubkey> {
+        lock(&self.keys).keys.iter().copied().collect()
+    }
+
+    /// Lets `add` in and takes `remove` out, in a change made at `at` (unix seconds), and keeps
+    /// the list. Returns the keys that were listed and aren't now. The list stays as it was if
+    /// the change isn't taken.
+    pub fn invite(
+        &self,
+        at: i64,
+        add: &[Pubkey],
+        remove: &[Pubkey],
+    ) -> Result<Vec<Pubkey>, NotInvited> {
+        let mut list = lock(&self.keys);
+        if at <= list.at {
+            return Err(NotInvited::Replayed);
+        }
+        if add.iter().any(|k| self.is_invite_key(k)) {
+            return Err(NotInvited::OwnKey);
+        }
+        let mut next = List {
+            keys: list.keys.clone(),
+            at,
+        };
+        next.keys.extend(add.iter().copied());
+        let gone: Vec<Pubkey> = remove
+            .iter()
+            .filter(|k| next.keys.remove(k))
+            .copied()
+            .collect();
+        write_invited(&self.invited_path, &next).map_err(NotInvited::Disk)?;
+        *list = next;
+        drop(list);
+        let mut waiting = lock(&self.requests);
+        if add.iter().any(|k| waiting.contains_key(k)) {
+            let mut next = waiting.clone();
+            for key in add {
+                next.remove(key);
+            }
+            match self.keep_requests(&next) {
+                Ok(()) => *waiting = next,
+                Err(e) => warn!("lane: couldn't keep the requests to join: {e:#}"),
+            }
+        }
+        drop(waiting);
+        let mut asked = lock(&self.asked);
+        for key in &gone {
+            asked.remove(key);
+        }
+        drop(asked);
+        self.mark_let_in(add);
+        Ok(gone)
+    }
+
+    /// `key` asks to be let in, at `now` (unix seconds). One request is kept for each key, the
+    /// first one's time stays, and no more than `MAX_REQUESTS` wait.
+    pub fn ask_to_join(&self, key: &Pubkey, now: i64) -> Result<Joining, NotJoined> {
+        if self.is_invite_key(key) || self.is_gate_key(key) {
+            return Err(NotJoined::InviteKey);
+        }
+        if self.lists_at(key, now) {
+            return Ok(Joining::Listed);
+        }
+        if self.is_paused(key, now) {
+            return Ok(Joining::Paused);
+        }
+        let mut waiting = lock(&self.requests);
+        let mut next = waiting.clone();
+        next.retain(|_, at| now - *at <= REQUEST_KEEP_SECS);
+        if !next.contains_key(key) {
+            if next.len() >= MAX_REQUESTS {
+                if next.len() != waiting.len() {
+                    self.keep_requests(&next).map_err(NotJoined::Disk)?;
+                    *waiting = next;
+                }
+                return Err(NotJoined::Full);
+            }
+            next.insert(*key, now);
+        }
+        if next != *waiting {
+            self.keep_requests(&next).map_err(NotJoined::Disk)?;
+            *waiting = next;
+        }
+        drop(waiting);
+        if self.settle(now).contains(key) {
+            return Ok(Joining::Listed);
+        }
+        Ok(Joining::Waiting)
+    }
+
+    pub fn link(
+        &self,
+        machine: &Pubkey,
+        wallet: &Pubkey,
+        at: i64,
+        now: i64,
+    ) -> Result<(), NotLinked> {
+        if self.is_blocked(wallet) {
+            return Err(NotLinked::Blocked);
+        }
+        let kept = lock(&self.links).get(machine).copied();
+        if let Some(row) = kept {
+            if self.standing(machine).wrong >= self.chances {
+                return Err(NotLinked::Out);
+            }
+            if self.is_blocked(&row.wallet) {
+                return Err(NotLinked::Blocked);
+            }
+        }
+        let team_listed = lock(&self.keys).keys.contains(machine);
+        let mut links = lock(&self.links);
+        let before = links.get(machine).copied();
+        match before {
+            Some(row) if at <= row.at => return Err(NotLinked::Replayed),
+            None if links.len() >= MAX_LINKS => return Err(NotLinked::Full),
+            _ => {}
+        }
+        let held = links
+            .iter()
+            .filter(|(key, row)| row.wallet == *wallet && *key != machine)
+            .count();
+        if held >= MAX_PER_WALLET {
+            return Err(NotLinked::WalletFull);
+        }
+        let mut next = links.clone();
+        next.insert(
+            *machine,
+            LinkRow {
+                wallet: *wallet,
+                at,
+                let_in: team_listed || before.is_some_and(|row| row.let_in),
+            },
+        );
+        self.keep_links(&next).map_err(NotLinked::Disk)?;
+        *links = next;
+        drop(links);
+        self.refresh_blocked();
+        self.settle(now);
+        Ok(())
+    }
+
+    fn keep_links(&self, links: &BTreeMap<Pubkey, LinkRow>) -> Result<()> {
+        let named: BTreeMap<String, &LinkRow> = links
+            .iter()
+            .map(|(key, row)| (key.to_string(), row))
+            .collect();
+        put_on_disk(&self.links_path, &serde_json::to_vec_pretty(&named)?)
+    }
+
+    pub fn gate(
+        &self,
+        at: i64,
+        passing: BTreeSet<Pubkey>,
+        now: i64,
+    ) -> Result<Vec<Pubkey>, NotGated> {
+        let mut word = lock(&self.gate);
+        if at <= word.at {
+            return Err(NotGated::Replayed);
+        }
+        put_on_disk(&self.gate_path, format!("{{\"at\": {at}}}").as_bytes())
+            .map_err(NotGated::Disk)?;
+        let linked: Vec<(Pubkey, Pubkey)> = lock(&self.links)
+            .iter()
+            .map(|(key, row)| (*key, row.wallet))
+            .collect();
+        let listed = lock(&self.keys).keys.clone();
+        let was: Vec<Pubkey> = linked
+            .iter()
+            .filter(|(key, wallet)| listed.contains(key) && word.passes(wallet, now))
+            .map(|(key, _)| *key)
+            .collect();
+        *word = GateWord {
+            passing,
+            at,
+            heard: now,
+        };
+        drop(word);
+        self.settle(now);
+        Ok(was
+            .into_iter()
+            .filter(|key| !self.lists_at(key, now))
+            .collect())
+    }
+
+    pub fn settle(&self, now: i64) -> Vec<Pubkey> {
+        let passing: BTreeSet<Pubkey> = {
+            let word = lock(&self.gate);
+            word.passing
+                .iter()
+                .filter(|wallet| word.passes(wallet, now))
+                .copied()
+                .collect()
+        };
+        if passing.is_empty() {
+            return Vec::new();
+        }
+        let blocked = self.blocked_wallets();
+        let mut links = lock(&self.links);
+        let mut waiting = lock(&self.requests);
+        let ready: Vec<Pubkey> = links
+            .iter()
+            .filter(|(key, row)| {
+                !row.let_in
+                    && passing.contains(&row.wallet)
+                    && !blocked.contains(&row.wallet)
+                    && waiting
+                        .get(key)
+                        .is_some_and(|at| now - at <= REQUEST_KEEP_SECS)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        if ready.is_empty() {
+            return ready;
+        }
+        let mut list = lock(&self.keys);
+        let mut next_links = links.clone();
+        let mut next_waiting = waiting.clone();
+        let next_list = List {
+            keys: list.keys.iter().chain(ready.iter()).copied().collect(),
+            at: list.at,
+        };
+        for key in &ready {
+            if let Some(row) = next_links.get_mut(key) {
+                row.let_in = true;
+            }
+            next_waiting.remove(key);
+        }
+        let kept = write_invited(&self.invited_path, &next_list)
+            .and_then(|()| self.keep_links(&next_links))
+            .and_then(|()| self.keep_requests(&next_waiting));
+        if let Err(e) = kept {
+            warn!("lane: couldn't let in the machines whose wallets pass: {e:#}");
+            return Vec::new();
+        }
+        *list = next_list;
+        *links = next_links;
+        *waiting = next_waiting;
+        info!(
+            "lane: {} linked machines were let in, their wallets pass the gate",
+            ready.len()
+        );
+        ready
+    }
+
+    fn mark_let_in(&self, keys: &[Pubkey]) {
+        let mut links = lock(&self.links);
+        if !keys
+            .iter()
+            .any(|key| links.get(key).is_some_and(|row| !row.let_in))
+        {
+            return;
+        }
+        let mut next = links.clone();
+        for key in keys {
+            if let Some(row) = next.get_mut(key) {
+                row.let_in = true;
+            }
+        }
+        match self.keep_links(&next) {
+            Ok(()) => *links = next,
+            Err(e) => warn!("lane: couldn't keep the links: {e:#}"),
+        }
+    }
+
+    fn keep_requests(&self, requests: &BTreeMap<Pubkey, i64>) -> Result<()> {
+        let named: BTreeMap<String, i64> = requests
+            .iter()
+            .map(|(key, at)| (key.to_string(), *at))
+            .collect();
+        put_on_disk(&self.requests_path, &serde_json::to_vec_pretty(&named)?)
+    }
+
+    /// The keys that asked to join and aren't let in, oldest first, with the time of each.
+    pub fn requests(&self, now: i64) -> Vec<(Pubkey, i64)> {
+        let mut all: Vec<(Pubkey, i64)> = lock(&self.requests)
+            .iter()
+            .map(|(k, at)| (*k, *at))
+            .filter(|(_, at)| now - at <= REQUEST_KEEP_SECS)
+            .collect();
+        all.sort_by_key(|(key, at)| (*at, *key));
+        all
     }
 
     pub fn chances(&self) -> u64 {
@@ -338,22 +1236,6 @@ impl Outside {
             .unwrap_or_default()
     }
 
-    /// The key has sent as many wrong answers as it had chances, and gets no more work.
-    pub fn is_out(&self, key: &Pubkey) -> bool {
-        self.standing(key).wrong >= self.chances
-    }
-
-    /// How long a machine has for the request `c` waits on: every word of the conversation may
-    /// have to be read, and the answer may take all the words it is allowed.
-    pub fn time_for(&self, c: &Conversation) -> Duration {
-        let room = (c.capacity as usize).saturating_sub(c.tokens.len());
-        let writes = match c.max_new {
-            0 => room,
-            most => room.min(most as usize),
-        };
-        self.job + self.word * (c.tokens.len() + writes) as u32
-    }
-
     fn count(&self, key: &Pubkey, what: impl FnOnce(&mut Standing)) -> Standing {
         let mut book = lock(&self.book);
         let standing = book.standing.entry(*key).or_default();
@@ -362,29 +1244,87 @@ impl Outside {
         book.unsaved = true;
         now
     }
+}
 
-    pub(crate) fn right(&self, key: &Pubkey) {
-        self.count(key, |s| s.written += 1);
+impl Operators for Outside {
+    /// Whether this node's own cards write answers too, or only read operators' again.
+    fn writes_here(&self) -> bool {
+        self.writes_here
     }
 
-    pub(crate) fn late(&self, key: &Pubkey) {
-        self.count(key, |s| s.late += 1);
+    /// The key has sent as many wrong answers as it had chances, and gets no more work.
+    fn is_out(&self, key: &Pubkey) -> bool {
+        self.standing(key).wrong >= self.chances
     }
 
-    /// Counts a wrong answer. `true` when it was the key's last chance.
-    pub(crate) fn wrong(&self, key: &Pubkey) -> bool {
+    /// How long a machine has for the request `c` waits on: every word of the conversation may
+    /// have to be read, and the answer may take all the words it is allowed.
+    fn time_for(&self, c: &Conversation) -> Duration {
+        let room = (c.capacity as usize).saturating_sub(c.tokens.len());
+        let writes = match c.max_new {
+            0 => room,
+            most => room.min(most as usize),
+        };
+        self.job + self.word * (c.tokens.len() + writes) as u32
+    }
+
+    fn follow(&self) -> Duration {
+        self.follow
+    }
+
+    /// The part of the full share this key is given: each late request it hasn't made up for
+    /// takes `late_cut_pct` off, to `late_floor_pct` at the least.
+    fn share_pct(&self, key: &Pubkey) -> u64 {
+        let owed = self.standing(key).behind.div_ceil(self.late_recover);
+        let cut = self.late_cut_pct.saturating_mul(owed);
+        let pct = 100u64.saturating_sub(cut).max(self.late_floor_pct);
+        let linked = lock(&self.links).contains_key(key);
+        if linked && self.standing(key).written < TRIAL_ANSWERS {
+            return pct.min(TRIAL_SHARE_PCT);
+        }
+        pct
+    }
+
+    fn count_right(&self, key: &Pubkey) {
+        let recovered = |s: &mut Standing| {
+            s.written += 1;
+            s.behind = s.behind.saturating_sub(1);
+        };
+        self.count(key, recovered);
+    }
+
+    fn count_late(&self, key: &Pubkey) {
+        let recover = self.late_recover;
+        self.count(key, |s| {
+            s.late += 1;
+            s.behind += recover;
+        });
+    }
+
+    fn count_wrong(&self, key: &Pubkey) {
         let now = self.count(key, |s| s.wrong += 1);
         if now.wrong == self.chances {
+            self.refresh_blocked();
             warn!(
                 "lane: operator {key} has sent {} wrong answers and gets no more work",
                 now.wrong
             );
         }
-        now.wrong >= self.chances
     }
 
     /// Puts what the keys have done on disk, if it has changed.
-    pub fn save(&self) {
+    fn has_checker(&self, besides: Option<&Pubkey>) -> bool {
+        let now = now_unix();
+        let checking = lock(&self.checking).clone();
+        checking.iter().any(|(key, at)| {
+            Some(key) != besides
+                && now - at <= HOSTS_WITHIN_SECS
+                && self.lists(key)
+                && !self.is_out(key)
+        })
+    }
+
+    fn save(&self) {
         let _one = lock(&self.saving);
         let text = {
             let mut book = lock(&self.book);
@@ -408,6 +1348,56 @@ impl Outside {
     }
 }
 
+impl Outside {
+    /// `key`'s machine asked for work at `at` (unix seconds) and said it holds `models`.
+    pub fn note_take(&self, key: &Pubkey, models: &[Pubkey], at: i64) {
+        let mut models = models.to_vec();
+        models.sort();
+        models.dedup();
+        lock(&self.asked).insert(*key, (at, models));
+    }
+
+    /// `key`'s machine said it writes on `cards` graphics cards. Put on disk when it changes.
+    pub fn note_cards(&self, key: &Pubkey, cards: usize) {
+        let cards = cards.min(MAX_CARDS);
+        let mut all = lock(&self.cards);
+        if cards == 0 || all.get(key) == Some(&cards) {
+            return;
+        }
+        all.insert(*key, cards);
+        let named: BTreeMap<String, usize> = all.iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        let kept = serde_json::to_vec_pretty(&named)
+            .map_err(anyhow::Error::from)
+            .and_then(|bytes| put_on_disk(&self.cards_path, &bytes));
+        if let Err(e) = kept {
+            warn!("lane: couldn't keep how many cards {key} has: {e:#}");
+        }
+    }
+
+    /// How many graphics cards `key`'s machine last said it writes on, 0 if it never said.
+    pub fn cards(&self, key: &Pubkey) -> usize {
+        lock(&self.cards).get(key).copied().unwrap_or(0)
+    }
+
+    /// `key`'s machine said at `at` (unix seconds) that it can read answers again.
+    pub fn note_checking(&self, key: &Pubkey, at: i64) {
+        lock(&self.checking).insert(*key, at);
+    }
+
+    /// For each model, how many machines asked for work for it within `HOSTS_WITHIN_SECS` of `now`.
+    pub fn hosts(&self, now: i64) -> BTreeMap<Pubkey, usize> {
+        let mut hosts = BTreeMap::new();
+        for (at, models) in lock(&self.asked).values() {
+            if now - at <= HOSTS_WITHIN_SECS {
+                for model in models {
+                    *hosts.entry(*model).or_insert(0) += 1;
+                }
+            }
+        }
+        hosts
+    }
+}
+
 // ----- the routes -----
 
 pub fn routes() -> Router<Arc<Node>> {
@@ -415,6 +1405,25 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/take", post(take))
         .route("/sync/work/words", post(words))
         .route("/sync/work/answers", post(answers))
+        .route("/sync/work/checked", post(checked))
+        .route("/sync/work/invite", post(invite))
+        .route("/sync/work/join", post(join))
+        .route("/sync/work/requests", post(requests))
+        .route("/sync/work/link", post(link))
+        .route("/sync/work/gate", post(gate))
+        .route("/sync/work/unblock", post(unblock))
+}
+
+/// Who a signed call has to come from.
+#[derive(Clone, Copy)]
+enum Who {
+    /// A key the list lets in.
+    Writer,
+    /// The key that changes the list.
+    InviteKey,
+    /// Any key but the one that changes the list: it asks to join, so it need not be listed.
+    Asking,
+    GateKey,
 }
 
 /// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
@@ -424,14 +1433,15 @@ async fn signed<'n, T: DeserializeOwned>(
     request: Request,
     heading: &str,
     max: usize,
-) -> Result<(&'n Lane, &'n Outside, Pubkey, T), Response> {
+    from: Who,
+) -> Result<(&'n Lane, &'n Outside, Pubkey, T, i64), Response> {
     let (head, body) = request.into_parts();
     if !authorized(node, &head.headers, &head.uri) {
         return Err(unauthorized());
     }
     let Some((lane, outside)) = node
         .lane()
-        .and_then(|lane| Some((&**lane, lane.outside()?)))
+        .and_then(|lane| Some((&**lane, &**node.outside()?)))
     else {
         return Err(refuse(
             StatusCode::NOT_FOUND,
@@ -446,12 +1456,31 @@ async fn signed<'n, T: DeserializeOwned>(
             .unwrap_or_default()
             .to_string()
     };
-    let key = address(&text(&head.headers, KEY_HEADER)).filter(|key| outside.lists(key));
+    let named = address(&text(&head.headers, KEY_HEADER));
+    if let (Who::Writer, Some(key)) = (from, &named) {
+        if outside.is_blocked_machine(key) {
+            return Err(blocked());
+        }
+        if outside.is_paused(key, now_unix()) {
+            return Err(paused());
+        }
+    }
+    let key = named.filter(|key| match from {
+        Who::Writer => outside.lists(key),
+        Who::InviteKey => outside.is_invite_key(key),
+        Who::Asking => !outside.is_invite_key(key) && !outside.is_gate_key(key),
+        Who::GateKey => outside.is_gate_key(key),
+    });
     let Some(key) = key else {
         return Err(refuse(
             StatusCode::FORBIDDEN,
             "key",
-            "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+            match from {
+                Who::Writer => "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+                Who::InviteKey => "Only the key this node names for changing its list may make this call, and the key in X-Neuron-Key isn't it.",
+                Who::Asking => "The key in X-Neuron-Key is not a machine's key: it changes this node's list or says what the gate says, and never takes work.",
+                Who::GateKey => "Only the key this node names for the gate may make this call, and the key in X-Neuron-Key isn't it.",
+            },
         ));
     };
     let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(body, max)).await {
@@ -506,7 +1535,37 @@ async fn signed<'n, T: DeserializeOwned>(
             ),
         ));
     }
-    Ok((lane, outside, key, call.call))
+    Ok((lane, outside, key, call.call, call.at))
+}
+
+fn paused() -> Response {
+    refuse(
+        StatusCode::FORBIDDEN,
+        "paused",
+        "This machine is paused: the wallet it is linked to doesn't pass the site's gate for lending right now. It carries on by itself when the wallet passes again.",
+    )
+}
+
+fn blocked() -> Response {
+    refuse(
+        StatusCode::FORBIDDEN,
+        "blocked",
+        "This machine's wallet is blocked: three of its machines were taken out for wrong answers, so none of them gets work and it can't link new ones. The team can let it lend again.",
+    )
+}
+
+fn unlisted(outside: &Outside, key: &Pubkey) -> Response {
+    if outside.is_blocked_machine(key) {
+        return blocked();
+    }
+    if outside.is_paused(key, now_unix()) {
+        return paused();
+    }
+    refuse(
+        StatusCode::FORBIDDEN,
+        "key",
+        "This key was taken off the list while it waited here.",
+    )
 }
 
 fn not_a_request() -> Response {
@@ -518,8 +1577,8 @@ fn not_a_request() -> Response {
 }
 
 async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, outside, key, call) =
-        match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES).await {
+    let (lane, outside, key, call, _) =
+        match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
@@ -528,12 +1587,20 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (Some(models), Some(holding)) = (models, holding) else {
         return not_a_request();
     };
+    outside.note_take(&key, &models, now_unix());
+    outside.note_cards(&key, call.cards);
+    if call.checks > 0 {
+        outside.note_checking(&key, now_unix());
+    }
     let until = tokio::time::Instant::now() + Duration::from_millis(call.wait_ms.min(MAX_WAIT_MS));
     let _waiting = lane.caller();
     // What it holds is as it said when it called: only then is a request it doesn't name one
     // that was lost. Later looks give it new requests only.
     let mut holding = Some(holding);
     loop {
+        if !outside.lists(&key) {
+            return unlisted(outside, &key);
+        }
         // Also when its last chance went while it waited here.
         if outside.is_out(&key) {
             return refuse(
@@ -548,25 +1615,58 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         let asked = lane.asked();
         tokio::pin!(asked);
         asked.as_mut().enable();
-        let jobs = lane.hand_out(&key, &models, call.room, holding.take().as_deref());
-        let wait = jobs.is_empty() && call.room > 0 && !lane.is_closed();
+        let room = Call {
+            models: &models,
+            room: call.room,
+            holding: holding.as_deref(),
+        };
+        let jobs = lane.hand_out(&key, &room);
+        let checks = lane.hand_checks(&key, call.checks);
+        if !outside.lists(&key) {
+            lane.take_back(&key);
+            return unlisted(outside, &key);
+        }
+        holding = None;
+        let wait = jobs.is_empty()
+            && checks.is_empty()
+            && (call.room > 0 || call.checks > 0)
+            && !lane.is_closed();
         if !wait || tokio::time::Instant::now() >= until {
             return Json(Given {
                 jobs: jobs.iter().map(JobRecord::new).collect(),
+                checks: checks
+                    .iter()
+                    .map(|check| CheckRecord {
+                        job: JobRecord::new(&Job {
+                            conversation: check.conversation,
+                            state: check.job.state.clone(),
+                            within: check.job.within,
+                        }),
+                        answer: AnswerRecord::new(&check.job.answer),
+                    })
+                    .collect(),
                 standing: outside.standing(&key),
                 chances: outside.chances(),
+                share_pct: outside.share_pct(&key),
             })
             .into_response();
         }
-        let _ = tokio::time::timeout_at(until, asked).await;
+        let follow = tokio::time::Instant::now() + outside.follow();
+        let recheck = if outside.follow().is_zero() {
+            until
+        } else {
+            until.min(follow)
+        };
+        let _ = tokio::time::timeout_at(recheck, asked).await;
     }
 }
 
 async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, _, key, call) = match signed::<Words>(&node, request, WORDS, MAX_WORK_BYTES).await {
-        Ok(call) => call,
-        Err(refused) => return refused,
-    };
+    let (lane, _, key, call, _) =
+        match signed::<Words>(&node, request, WORDS, MAX_WORK_BYTES, Who::Writer).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
     let named: Option<Vec<Pubkey>> = call
         .words
         .iter()
@@ -576,14 +1676,19 @@ async fn words(State(node): State<Arc<Node>>, request: Request) -> Response {
         return not_a_request();
     };
     for (w, conversation) in call.words.iter().zip(named) {
-        lane.hear(&key, (conversation, w.request_slot), w.from, &w.tokens);
+        let heard = Heard {
+            request: (conversation, w.request_slot),
+            from: w.from,
+            tokens: &w.tokens,
+        };
+        lane.hear(&key, &heard);
     }
     StatusCode::NO_CONTENT.into_response()
 }
 
 async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
-    let (lane, outside, key, call) =
-        match signed::<Answers>(&node, request, ANSWERS, MAX_WORK_BYTES).await {
+    let (lane, outside, key, call, _) =
+        match signed::<Answers>(&node, request, ANSWERS, MAX_WORK_BYTES, Who::Writer).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
@@ -604,4 +1709,287 @@ async fn answers(State(node): State<Arc<Node>>, request: Request) -> Response {
         standing: outside.standing(&key),
     })
     .into_response()
+}
+
+async fn invite(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, outside, _, call, at) =
+        match signed::<Invite>(&node, request, INVITE, MAX_TAKE_BYTES, Who::InviteKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let add: Option<Vec<Pubkey>> = call.add.iter().map(|k| address(k)).collect();
+    let remove: Option<Vec<Pubkey>> = call.remove.iter().map(|k| address(k)).collect();
+    let (Some(add), Some(remove)) = (add, remove) else {
+        return not_a_request();
+    };
+    let gone =
+        match outside.invite(at, &add, &remove) {
+            Ok(gone) => gone,
+            Err(NotInvited::Replayed) => return refuse(
+                StatusCode::CONFLICT,
+                "replay",
+                "A change to the list has to be made later than the last one taken. Make it again.",
+            ),
+            Err(NotInvited::OwnKey) => {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    "own key",
+                    "The key that changes the list can't be on it.",
+                )
+            }
+            Err(NotInvited::Disk(e)) => {
+                warn!("lane: couldn't keep the list of invited keys: {e:#}");
+                return refuse(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "disk",
+                    "The list couldn't be kept, so it is as it was.",
+                );
+            }
+        };
+    for key in &gone {
+        lane.take_back(key);
+    }
+    Json(Invited {
+        keys: outside.invited().iter().map(Pubkey::to_string).collect(),
+    })
+    .into_response()
+}
+
+async fn join(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, key, _, _) =
+        match signed::<Join>(&node, request, JOIN, MAX_JOIN_BYTES, Who::Asking).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let state = match outside.ask_to_join(&key, now_unix()) {
+        Ok(Joining::Listed) => "invited",
+        Ok(Joining::Waiting) => "waiting",
+        Ok(Joining::Paused) => "paused",
+        Err(NotJoined::Full) => {
+            return refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "full",
+                "This node keeps no more requests to join right now. Ask again later.",
+            )
+        }
+        Err(NotJoined::InviteKey) => {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "key",
+                "The key that changes the list never takes work, so it never asks to join.",
+            )
+        }
+        Err(NotJoined::Disk(e)) => {
+            warn!("lane: couldn't keep a request to join: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The request couldn't be kept. Ask again later.",
+            );
+        }
+    };
+    Json(Joined {
+        state: state.to_string(),
+    })
+    .into_response()
+}
+
+async fn requests(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, _, _, _) =
+        match signed::<Requests>(&node, request, REQUESTS, MAX_JOIN_BYTES, Who::InviteKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    Json(Requested {
+        requests: outside
+            .requests(now_unix())
+            .into_iter()
+            .map(|(key, at)| Asked {
+                key: key.to_string(),
+                at,
+            })
+            .collect(),
+    })
+    .into_response()
+}
+
+async fn checked(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, _, key, call, _) =
+        match signed::<Checked>(&node, request, CHECKED, MAX_WORK_BYTES, Who::Writer).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let named: Option<Vec<Pubkey>> = call
+        .checks
+        .iter()
+        .map(|c| address(&c.conversation))
+        .collect();
+    let Some(named) = named else {
+        return not_a_request();
+    };
+    let said: Vec<(RequestKey, bool)> = call
+        .checks
+        .iter()
+        .zip(named)
+        .map(|(c, conversation)| ((conversation, c.request_slot), c.right))
+        .collect();
+    let checks = lane.take_checks(&key, &said);
+    Json(Seen {
+        checks: checks.into_iter().map(String::from).collect(),
+    })
+    .into_response()
+}
+
+async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, machine, call, _) =
+        match signed::<Link>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let Some(wallet) = address(&call.wallet) else {
+        return not_a_request();
+    };
+    let now = now_unix();
+    if (now - call.at).abs() > MAX_CLOCK_SECS {
+        return refuse(
+            StatusCode::CONFLICT,
+            "clock",
+            format!(
+                "The wallet signed this link at {} and this node's clock says {now}: more than {MAX_CLOCK_SECS} seconds apart. Sign it again.",
+                call.at
+            ),
+        );
+    }
+    let said = link_message(
+        &call.wallet,
+        &machine.to_string(),
+        &outside.genesis,
+        call.at,
+    );
+    let signed_by_wallet = unb64(&call.signature)
+        .ok()
+        .and_then(|bytes| Signature::try_from(bytes.as_slice()).ok())
+        .is_some_and(|signature| signature.verify(wallet.as_ref(), said.as_bytes()));
+    if !signed_by_wallet {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "wallet",
+            "The wallet hasn't signed that this machine is its own, on this chain.",
+        );
+    }
+    match outside.link(&machine, &wallet, call.at, now) {
+        Ok(()) => {}
+        Err(NotLinked::Replayed) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "replay",
+                "A link has to be signed later than the one this machine has now. Sign it again.",
+            )
+        }
+        Err(NotLinked::Blocked) => return blocked(),
+        Err(NotLinked::Out) => {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "out",
+                "This machine was taken out for wrong answers, so it can't be linked to another wallet. The team can let it back in.",
+            )
+        }
+        Err(NotLinked::Full) => {
+            return refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "full",
+                "This node keeps no more links right now. Try again later.",
+            )
+        }
+        Err(NotLinked::WalletFull) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "wallet full",
+                format!("A wallet links {MAX_PER_WALLET} machines at most."),
+            )
+        }
+        Err(NotLinked::Disk(e)) => {
+            warn!("lane: couldn't keep a link: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The link couldn't be kept. Try again later.",
+            );
+        }
+    }
+    let state = if outside.lists_at(&machine, now) {
+        "invited"
+    } else if outside.is_paused(&machine, now) {
+        "paused"
+    } else if outside.requests(now).iter().any(|(key, _)| *key == machine) {
+        "waiting"
+    } else {
+        "linked"
+    };
+    Json(Linked {
+        wallet: call.wallet,
+        state: state.to_string(),
+    })
+    .into_response()
+}
+
+async fn gate(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (lane, outside, _, call, at) =
+        match signed::<Gate>(&node, request, GATE, MAX_GATE_BYTES, Who::GateKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let passing: Option<BTreeSet<Pubkey>> = call.passing.iter().map(|w| address(w)).collect();
+    let Some(passing) = passing else {
+        return not_a_request();
+    };
+    let count = passing.len();
+    match outside.gate(at, passing, now_unix()) {
+        Ok(paused) => {
+            for key in &paused {
+                lane.take_back(key);
+            }
+        }
+        Err(NotGated::Disk(e)) => {
+            warn!("lane: couldn't keep the gate's last word: {e:#}");
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "disk",
+                "The gate's word couldn't be kept, so it was not taken.",
+            );
+        }
+        Err(NotGated::Replayed) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "replay",
+                "The gate's word has to be made later than the last one taken. Say it again.",
+            )
+        }
+    }
+    Json(Gated { passing: count }).into_response()
+}
+
+async fn unblock(State(node): State<Arc<Node>>, request: Request) -> Response {
+    let (_, outside, _, call, at) =
+        match signed::<Unblock>(&node, request, UNBLOCK, MAX_TAKE_BYTES, Who::InviteKey).await {
+            Ok(call) => call,
+            Err(refused) => return refused,
+        };
+    let wallets: Option<Vec<Pubkey>> = call.wallets.iter().map(|w| address(w)).collect();
+    let Some(wallets) = wallets else {
+        return not_a_request();
+    };
+    match outside.unblock(at, &wallets) {
+        Ok(machines) => Json(Unblocked { machines }).into_response(),
+        Err(NotInvited::Replayed) => refuse(
+            StatusCode::CONFLICT,
+            "replay",
+            "A change has to be made later than the last one taken. Make it again.",
+        ),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "disk",
+            "The change couldn't be kept, so it is as it was.",
+        ),
+    }
 }

@@ -13,7 +13,7 @@ use {
         config::{Config, LaneConfig, StorageConfig},
         follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions},
         genesis::Genesis,
-        lane::{Answers, Runner},
+        lane::{Answers, Runner, Share},
         models,
         node::{RpcOptions, SettlementInfo},
         server::{self, Listeners},
@@ -21,7 +21,7 @@ use {
         snapshot::{self, Snapshot},
         store, upload,
         util::{read_keypair, Redactor},
-        write::{Pace, WriteOptions, Writer},
+        write::{chain_models, Pace, WriteOptions, Writer},
         Mismatch, Node, NodeOptions,
     },
     neuron_sequencer::{
@@ -72,6 +72,10 @@ enum Command {
     /// when it asks, reads every answer again on its own cards before a block holds it, and has
     /// to list this machine's key first (`[lane.outside] keys`). Needs no copy of the chain.
     Write(WriteArgs),
+    /// Let operators' machines in, or take them out, on a running node, with no restart. Signed
+    /// with the key the node's `[lane.outside] invite_key` names. Prints the list as it is now.
+    Invite(InviteArgs),
+    Link(LinkArgs),
     /// Re-execute every block from genesis with the recorded timestamps and check
     /// each blockhash and state root. Exits non-zero on the first mismatch.
     Replay {
@@ -201,6 +205,10 @@ struct LaneArgs {
     /// can't run the models: it then can't tell a wrong answer from a right one.
     #[arg(long)]
     trust_answers: bool,
+    /// Which answers to run again: `auto` (every one while the node keeps up, otherwise as many
+    /// as it can), `all`, a share such as `1/20`, or `none` (as --trust-answers).
+    #[arg(long, value_name = "SETTING")]
+    check_answers: Option<Share>,
     /// Run the lane's engine on a graphics card (a neuron-node built with --features gpu).
     #[arg(long)]
     lane_gpu: bool,
@@ -213,6 +221,7 @@ struct LaneArgs {
 impl LaneArgs {
     fn apply(self, mut config: LaneConfig) -> LaneConfig {
         config.trust_answers |= self.trust_answers;
+        config.check_answers = self.check_answers.unwrap_or(config.check_answers);
         config.gpu |= self.lane_gpu;
         config.cards = self.lane_cards.or(config.cards);
         config
@@ -296,6 +305,52 @@ struct WriteArgs {
     /// The most a new data dir may download, and the largest model fetched later.
     #[arg(long, default_value_t = 8192)]
     max_download_mb: u64,
+    /// The models this machine hosts, as addresses separated by commas. It downloads and offers
+    /// these and no others, and a model the chain adds later waits until it is added here and the
+    /// machine is restarted. Default: every model the chain has when it starts.
+    #[arg(long, value_delimiter = ',', value_name = "LIST")]
+    models: Option<Vec<String>>,
+    /// Print the chain's models with the size of each download, and leave.
+    #[arg(long)]
+    list_models: bool,
+}
+
+#[derive(Args)]
+struct InviteArgs {
+    /// The node: its RPC address, or a site that passes /sync and /rpc on to it.
+    #[arg(long = "to", value_name = "URL")]
+    node: String,
+    /// The keypair of the key that changes the list.
+    #[arg(long)]
+    key: PathBuf,
+    /// Keys (base58) to let in.
+    #[arg(long)]
+    add: Vec<String>,
+    /// Keys (base58) to take out.
+    #[arg(long)]
+    remove: Vec<String>,
+    /// Print the machines that asked to join, oldest first, with when each asked, and change
+    /// nothing.
+    #[arg(long, conflicts_with_all = ["add", "remove", "unblock"])]
+    requests: bool,
+    #[arg(long, conflicts_with_all = ["add", "remove"], help = "Wallets (base58) blocked after three of their machines were taken out: they may lend again, and those machines get their chances back")]
+    unblock: Vec<String>,
+}
+
+#[derive(Args)]
+struct LinkArgs {
+    #[arg(long = "to", value_name = "URL")]
+    node: String,
+    #[arg(long)]
+    key: Option<PathBuf>,
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+    #[arg(long)]
+    wallet: String,
+    #[arg(long)]
+    at: i64,
+    #[arg(long)]
+    signature: String,
 }
 
 #[derive(Args)]
@@ -358,6 +413,8 @@ fn main() {
         Some(Command::Run(args)) => run(args),
         Some(Command::Follow(args)) => follow(args),
         Some(Command::Write(args)) => write(args),
+        Some(Command::Invite(args)) => invite(args),
+        Some(Command::Link(args)) => link(args),
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
         Some(Command::CheckAnswer(args)) => std::process::exit(check_answer(args)),
         Some(Command::Info(args)) => print_info(args),
@@ -534,7 +591,14 @@ fn run(args: RunArgs) -> Result<()> {
     })
 }
 
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    info!("shutting down");
+}
+
 /// Ctrl-C or a kill (SIGTERM: what a host sends before stopping the process).
+#[cfg(unix)]
 async fn shutdown_signal() {
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .expect("a SIGTERM handler");
@@ -611,7 +675,84 @@ fn follow(args: FollowArgs) -> Result<()> {
     }
 }
 
+fn invite(args: InviteArgs) -> Result<()> {
+    let token = std::env::var("NEURON_FOLLOW_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
+    if args.requests {
+        let key = read_keypair(&args.key)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        for (key, at) in runtime.block_on(neuron_node::invite::requests(&args.node, token, key))? {
+            println!("{key}  {}", neuron_node::invite::utc(at));
+        }
+        return Ok(());
+    }
+    if !args.unblock.is_empty() {
+        let key = read_keypair(&args.key)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let freed = runtime.block_on(neuron_node::invite::unblock(
+            &args.node,
+            token,
+            key,
+            args.unblock,
+        ))?;
+        println!("{freed} machines have their chances back");
+        return Ok(());
+    }
+    let change = neuron_node::outside::Invite {
+        add: args.add,
+        remove: args.remove,
+    };
+    let key = read_keypair(&args.key)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let keys = runtime.block_on(neuron_node::invite::send(&args.node, token, key, change))?;
+    for key in keys {
+        println!("{key}");
+    }
+    Ok(())
+}
+
+fn link(args: LinkArgs) -> Result<()> {
+    let path = match (args.key, args.data_dir) {
+        (Some(key), _) => key,
+        (None, Some(dir)) => dir.join(neuron_node::follow::KEY_FILE),
+        (None, None) => anyhow::bail!("say which key this machine writes with: --key, or --data-dir where its operator-key.json is"),
+    };
+    let key = read_keypair(&path)?;
+    let token = std::env::var("NEURON_FOLLOW_TOKEN")
+        .ok()
+        .filter(|t| !t.is_empty());
+    let link = neuron_node::outside::Link {
+        wallet: args.wallet,
+        at: args.at,
+        signature: args.signature,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let linked = runtime.block_on(neuron_node::link::send(&args.node, token, key, link))?;
+    println!("linked to {}: {}", linked.wallet, linked.state);
+    Ok(())
+}
+
 fn write(args: WriteArgs) -> Result<()> {
+    let models = args
+        .models
+        .map(|list| {
+            list.iter()
+                .map(|m| {
+                    Pubkey::from_str(m.trim())
+                        .map_err(|_| anyhow::anyhow!("{m:?} isn't a model address"))
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
     let options = WriteOptions {
         from: args.node.trim_end_matches('/').to_string(),
         token: std::env::var("NEURON_FOLLOW_TOKEN")
@@ -630,10 +771,17 @@ fn write(args: WriteArgs) -> Result<()> {
             })),
             ..LaneConfig::default()
         },
+        models,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
+    if args.list_models {
+        for m in runtime.block_on(chain_models(&options))? {
+            println!("{}  {}", m.model, m.size());
+        }
+        return Ok(());
+    }
     let (pace, paced) = tokio::sync::watch::channel(Pace::Write);
     // The first signal finishes what is in hand, and a second one leaves at once.
     runtime.spawn(async move {

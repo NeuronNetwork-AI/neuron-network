@@ -11,9 +11,10 @@
 use {
     crate::{
         chain::{Chain, IndexedTx},
+        lane::{ended_name, fingerprint_start},
         node::{AirdropError, Node, SubmitError},
         proof::BlockHeader,
-        util::{b58, b64, unb64},
+        util::{b58, b64, now_unix, unb64},
     },
     neuron_sequencer::{
         added::ModelRecord,
@@ -280,6 +281,7 @@ pub fn call(node: &Node, method: &str, params: &Value) -> RpcResult {
         "getConversation" => get_conversation(node, p),
         "getLaneQueue" => get_lane_queue(node),
         "getLaneModels" => get_lane_models(node),
+        "getLaneHosts" => get_lane_hosts(node),
         "getAnswerTrace" => get_answer_trace(node, p),
         "getAnswerProof" => get_answer_proof(node, p),
 
@@ -1717,13 +1719,6 @@ fn answer_json(node: &Node, a: &Answer) -> Value {
     })
 }
 
-fn ended_name(ended: u8) -> Value {
-    crate::lane::ENDED_NAMES
-        .iter()
-        .find(|(code, _)| *code == ended)
-        .map_or(Value::Null, |(_, name)| json!(name))
-}
-
 /// The text of `tokens`, once this node's engine has read the model.
 fn decode(node: &Node, model: &Pubkey, tokens: &[u32]) -> Option<String> {
     node.lane_runner()?.decode(model, tokens)
@@ -1766,7 +1761,8 @@ fn get_conversation(node: &Node, p: Params) -> RpcResult {
     Ok(json!({"context": context, "value": value}))
 }
 
-/// `getLaneQueue`: the requests waiting, in the order they run and land.
+/// `getLaneQueue`: the requests waiting, in the order they run and land, and how many answers
+/// this node's cards wrote were read again on another card (`secondLook`).
 fn get_lane_queue(node: &Node) -> RpcResult {
     let lane = node.lane().ok_or_else(|| {
         RpcError::new(
@@ -1783,10 +1779,44 @@ fn get_lane_queue(node: &Node) -> RpcResult {
         })
         .collect();
     let rules = lane.rules();
+    let look = lane.look_status();
     Ok(json!({
         "context": context(&node.chain()),
         "value": entries,
         "rules": {"expirySlots": rules.expiry_slots, "maxPositions": rules.max_positions},
+        "secondLook": {
+            "hasSecondCard": look.has_second_card,
+            "note": look.note,
+            "read": look.numbers.read,
+            "wrong": look.numbers.wrong,
+            "cardsOut": look.numbers.out,
+        },
+        "levelOne": {
+            "hasSecondCard": look.has_second_card,
+            "note": look.level_one_note,
+            "waitMs": look.check_wait.as_millis() as u64,
+            "checkedByMachines": look.checks.by_machines,
+            "checkedByNode": look.checks.by_node,
+            "readOnWritersCard": look.checks.on_writers_card,
+            "readByNodeAfterWaiting": look.checks.lapsed,
+        },
+    }))
+}
+
+/// `getLaneHosts`: for each model, how many operators' machines asked for work for it lately,
+/// and how lately that is. Never which machines.
+fn get_lane_hosts(node: &Node) -> RpcResult {
+    let hosts: serde_json::Map<String, Value> = node
+        .outside()
+        .map(|outside| outside.hosts(now_unix()))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(model, count)| (model.to_string(), json!(count)))
+        .collect();
+    Ok(json!({
+        "context": context(&node.chain()),
+        "value": hosts,
+        "withinSecs": crate::outside::HOSTS_WITHIN_SECS,
     }))
 }
 
@@ -1867,10 +1897,10 @@ fn get_answer_trace(node: &Node, p: Params) -> RpcResult {
             "this node makes no blocks with the model lane",
         )
     })?;
-    Ok(match lane.trace(&key, request_slot) {
+    Ok(match lane.trace(&(key, request_slot)) {
         None => Value::Null,
         Some(trace) => {
-            let start = crate::lane::fingerprint_start(&key, request_slot);
+            let start = fingerprint_start(&key, request_slot);
             json!({
                 "start": hex::encode(start),
                 "steps": trace

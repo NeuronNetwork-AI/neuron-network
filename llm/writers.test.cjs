@@ -1,0 +1,133 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
+
+const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const OTHER = "11111111111111111111111111111112";
+
+function dataDirWith(standing) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "writers-"));
+  if (standing) fs.writeFileSync(path.join(dir, STANDING_FILE), JSON.stringify(standing));
+  return dir;
+}
+
+test("a listed key lists what the node counted for it", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 12, late: 1, wrong: 0 } });
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 12, late: 1, wrong: 0, out: false, cards: 0 }]);
+});
+
+test("a key shows the cards its machine last said it writes on, and none when the file can't be read", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 3, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, CARDS_FILE), JSON.stringify({ [KEY_A]: 4, [KEY_B]: "many" }));
+  assert.deepEqual(writers(dir, [KEY_A, KEY_B], 3).map((w) => [w.key, w.cards]), [[KEY_A, 4], [KEY_B, 0]]);
+  fs.writeFileSync(path.join(dir, CARDS_FILE), "not json");
+  assert.equal(writers(dir, [KEY_A], 3)[0].cards, 0);
+});
+
+test("a listed key the node has no count for has written nothing yet", () => {
+  const dir = dataDirWith(null);
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 0, late: 0, wrong: 0, out: false, cards: 0 }]);
+});
+
+test("a key at its last chance is out", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 4, late: 0, wrong: 3 } });
+  assert.equal(writers(dir, [KEY_A], 3)[0].out, true);
+});
+
+test("a key with chances left is not out", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 4, late: 0, wrong: 2 } });
+  assert.equal(writers(dir, [KEY_A], 3)[0].out, false);
+});
+
+test("a counted key that is no longer listed is left out", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_A]);
+});
+
+test("the key that wrote the most comes first", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 2, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  assert.deepEqual(writers(dir, [KEY_A, KEY_B], 3).map((w) => w.key), [KEY_B, KEY_A]);
+});
+
+test("a counts file that can't be read stops the list", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, STANDING_FILE), "{ not json");
+  assert.throws(() => writers(dir, [KEY_A], 3), SyntaxError);
+});
+
+test("the list is the node's own once it keeps one, not the one the driver started with", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify([KEY_B]));
+  assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_B]);
+});
+
+test("a node that keeps an empty list lists no one", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, INVITED_FILE), "[]");
+  assert.deepEqual(writers(dir, [KEY_A], 3), []);
+});
+
+test("a list file that can't be read doesn't fail the whole list: the start-up keys stand in", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, INVITED_FILE), "[\"7xK");
+  const logged = [];
+  const was = console.error;
+  console.error = (...args) => logged.push(args.join(" "));
+  try {
+    assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_A]);
+  } finally {
+    console.error = was;
+  }
+  assert.match(logged.join("\n"), /lane-invited\.json/);
+});
+
+test("a list file that holds the keys and the time of the last change is read", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 }, [KEY_B]: { written: 9, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_B], lastChangeAt: 5 }));
+  assert.deepEqual(writers(dir, [KEY_A], 3).map((w) => w.key), [KEY_B]);
+});
+
+test("an address is waiting, let in, or not known", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_A], lastChangeAt: 5 }));
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
+  assert.equal(joinStatus(dir, [], KEY_A), "invited");
+  assert.equal(joinStatus(dir, [], KEY_B, 100), "waiting");
+  assert.equal(joinStatus(dir, [], OTHER, 100), "unknown");
+});
+
+test("with no files yet, the keys the driver started with are let in and nobody waits", () => {
+  const dir = dataDirWith(null);
+  assert.equal(joinStatus(dir, [KEY_A], KEY_A), "invited");
+  assert.equal(joinStatus(dir, [KEY_A], KEY_B), "unknown");
+});
+
+test("a key let in is not waiting even if its request is still in the file", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [KEY_B], lastChangeAt: 5 }));
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
+  assert.equal(joinStatus(dir, [], KEY_B), "invited");
+});
+
+test("a requests file that can't be read leaves nobody waiting", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), "{");
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(joinStatus(dir, [], KEY_B), "unknown");
+  } finally {
+    console.error = log;
+  }
+});
+
+test("a request kept past its time is not shown as waiting", () => {
+  const dir = dataDirWith(null);
+  fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({ [KEY_B]: 100 }));
+  assert.equal(joinStatus(dir, [], KEY_B, 100 + REQUEST_KEEP_SECS), "waiting");
+  assert.equal(joinStatus(dir, [], KEY_B, 100 + REQUEST_KEEP_SECS + 1), "unknown");
+});

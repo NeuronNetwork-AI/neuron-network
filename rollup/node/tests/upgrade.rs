@@ -17,7 +17,7 @@ use {
     neuron_node::{
         chain::{replay_data_dir_from_checking, NoModelFile},
         config::{GenesisConfig, GenesisLane, StorageConfig, UpgradesConfig},
-        follow::{Ended, FollowError, FollowOptions, Follower},
+        follow::{AnswersChecked, AnswersMode, Ended, FollowError, FollowOptions, Follower},
         genesis::Genesis,
         models,
         node::RpcOptions,
@@ -30,7 +30,7 @@ use {
     },
     neuron_sequencer::{
         added::{Announcement, ModelRecord},
-        lane::{conversation_address, instruction, Sampling},
+        lane::{conversation_address, instruction, Conversation, Sampling},
         Block,
     },
     serde_json::json,
@@ -520,6 +520,8 @@ fn an_announcement_is_taken_back_and_its_file_let_go() {
         &NodeOptions {
             upgrades: UpgradesConfig {
                 model_lane_from: None,
+                answer_levels: false,
+                answer_levels_from: None,
                 ..upgrades
             },
             ..options(&dir)
@@ -657,7 +659,13 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
 
     // A copy that hasn't agreed to the change checks every block before it and stops there,
     // without calling the next one wrong.
-    let plain = follow_options(addr, copies[0].clone());
+    let plain = FollowOptions {
+        lane: neuron_node::config::LaneConfig {
+            check_answers: neuron_node::lane::Share::All,
+            ..Default::default()
+        },
+        ..follow_options(addr, copies[0].clone())
+    };
     let mut follower = Follower::open(&plain).await.unwrap();
     let stopped = follow_to(&mut follower, chain.slot()).await.unwrap_err();
     assert!(
@@ -685,7 +693,18 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     let file = models::path(&accepting.data_dir, &model);
     assert_eq!(std::fs::read(&file).unwrap(), second);
     let report = follower.report(None).verify().unwrap();
-    assert_eq!((report.v, report.answers.unwrap().checked), (2, true));
+    assert_eq!(
+        (report.v, report.answers),
+        (
+            3,
+            Some(AnswersChecked::Counted {
+                mode: AnswersMode::All,
+                from: Some(8),
+                seen: 2,
+                run: 2
+            })
+        )
+    );
     drop(follower);
     // And as any data dir: it replays by itself.
     replay_data_dir(&accepting.data_dir, |_| {}).unwrap();
@@ -1863,4 +1882,152 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
         chain
     });
     drop(chain.await.unwrap());
+}
+
+#[test]
+fn answer_levels_start_at_their_slot_and_a_chain_replays_as_it_was_before_it() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("levels");
+    let data_dir = dir.join("data");
+    let config = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let before = NodeOptions {
+        upgrades: LANE,
+        ..options(&dir)
+    };
+    let chain = open(&before, Some(&config));
+    let model = chain.node.chain().genesis.models[0]
+        .address
+        .parse()
+        .unwrap();
+    chain.send(&[transfer(&alice().pubkey(), &keypair(2).pubkey(), SOL)]);
+    chain.to(4);
+    let old = (1..=4)
+        .map(|s| chain.node.chain().header(s).unwrap().blockhash)
+        .collect::<Vec<_>>();
+    drop(chain);
+
+    let after = NodeOptions {
+        upgrades: UpgradesConfig {
+            answer_levels: true,
+            answer_levels_from: Some(8),
+            ..LANE
+        },
+        ..options(&dir)
+    };
+    let chain = open(&after, Some(&config));
+    assert_eq!(
+        Genesis::load(&data_dir)
+            .unwrap()
+            .unwrap()
+            .upgrades
+            .answer_levels,
+        Some(8)
+    );
+    assert_eq!(
+        (1..=4)
+            .map(|s| chain.node.chain().header(s).unwrap().blockhash)
+            .collect::<Vec<_>>(),
+        old
+    );
+    let me = alice().pubkey();
+    let opened = |id: u64, level: Option<u8>| {
+        let ix = match level {
+            Some(level) => {
+                instruction::open_at_level(&me, &model, id, CAPACITY, Sampling::default(), 0, level)
+            }
+            None => instruction::open(&me, &model, id, CAPACITY, Sampling::default(), 0),
+        };
+        vec![ix]
+    };
+    chain.node.submit(chain.sign(&opened(1, Some(0)))).unwrap();
+    let early = chain.block();
+    assert!(early.slot < 8);
+    assert_eq!(
+        format!("{:?}", early.transactions[0].status),
+        "Err(InstructionError(0, Custom(0)))",
+        "before the slot a level makes an Open malformed, as a wrong length always did"
+    );
+    chain.to(7);
+    chain.send(&opened(2, Some(0)));
+    chain.send(&opened(3, Some(1)));
+    chain.send(&opened(4, None));
+    let level = |id: u64| {
+        let (key, _) = conversation_address(&me, id);
+        let account = chain.node.chain().rollup.get_account(&key).unwrap();
+        Conversation::of(&account).unwrap().level
+    };
+    assert_eq!((level(2), level(3), level(4)), (Some(0), Some(1), None));
+    let tip = chain.tip();
+    drop(chain);
+
+    let replayed = replay_data_dir(&data_dir, |_| {}).unwrap();
+    assert_eq!(
+        (
+            replayed.chain.slot(),
+            replayed.chain.tip().blockhash.to_string(),
+            hex::encode(replayed.chain.rollup.state_root())
+        ),
+        tip
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_goes_through_the_start_of_answer_levels() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("levels-follow");
+    let config = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let before = NodeOptions {
+        upgrades: LANE,
+        ..options(&dir)
+    };
+    let chain = open(&before, Some(&config));
+    chain.to(3);
+    let addr = serve(chain.node.clone()).await;
+    let copy = dir.join("copy");
+    let mut follower = Follower::open(&follow_options(addr, copy.clone()))
+        .await
+        .unwrap();
+    follow_to(&mut follower, 3).await.unwrap();
+    drop(follower);
+
+    let moved = dir.join("moved");
+    copy_dir(&before.data_dir, &moved.join("data"));
+    let after = NodeOptions {
+        upgrades: UpgradesConfig {
+            answer_levels: true,
+            answer_levels_from: Some(6),
+            ..LANE
+        },
+        data_dir: moved.join("data"),
+        ..before.clone()
+    };
+    let chain = open(&after, Some(&config));
+    let addr = serve(chain.node.clone()).await;
+    chain.to(9);
+
+    let plain = follow_options(addr, copy.clone());
+    let mut follower = Follower::open(&plain).await.unwrap();
+    let stopped = follow_to(&mut follower, chain.slot()).await.unwrap_err();
+    assert!(
+        matches!(&stopped, FollowError::NewRules(c) if c.slot == 6 && c.what == "answer levels"),
+        "{stopped}"
+    );
+    assert_eq!(tip(&follower.node).0, 5);
+    drop(follower);
+
+    let accepting = FollowOptions {
+        accept_upgrades: true,
+        ..plain
+    };
+    let mut follower = Follower::open(&accepting).await.unwrap();
+    follow_to(&mut follower, chain.slot()).await.unwrap();
+    assert_eq!(tip(&follower.node), chain.tip());
+    assert_eq!(
+        Genesis::load(&copy)
+            .unwrap()
+            .unwrap()
+            .upgrades
+            .answer_levels,
+        Some(6)
+    );
 }

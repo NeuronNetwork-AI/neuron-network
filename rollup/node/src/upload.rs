@@ -130,7 +130,13 @@ pub fn tidy(data_dir: &Path, waiting: impl Fn(&Pubkey) -> Option<u64>) {
     }
 }
 
+#[cfg(not(unix))]
+fn free_bytes(_path: &Path) -> Option<u64> {
+    None
+}
+
 /// Bytes free for this process on the disk `path` is on.
+#[cfg(unix)]
 fn free_bytes(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
@@ -633,7 +639,8 @@ mod tests {
 
     #[test]
     fn a_file_is_taken_in_only_if_the_chain_keeps_its_room() {
-        assert!(free_bytes(&std::env::temp_dir()).is_some_and(|free| free > 0));
+        let free_here = free_bytes(&std::env::temp_dir());
+        assert!(cfg!(not(unix)) || free_here.is_some_and(|free| free > 0));
         assert_eq!(free_bytes(Path::new("/no such place")), None);
         assert_eq!(
             (no_room(None, 1), no_room(Some(RESERVE + 5), 5)),

@@ -4,15 +4,38 @@ Thanks for helping with Neuron Network.
 
 - **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
-- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo, make your change on a branch, run the checks below and open a pull request.
+- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you still work in a fork or on your own machine, and follow all the steps below.
 
 The rest of this page is how we work in the repo, and it applies to pull requests too.
 
-## One branch per change
+## How a change gets in
 
-- Start a branch from `main` and name it for the change (`reader-picks`, `story-so-far`).
-- Merge it fast-forward once its checks pass. `main` stays one straight line.
-- Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the merge.
+Every change goes to `staging` first. Never push straight to `main`. From a fork, do steps 1 and 2 and open a pull request into `staging`. Steps 3 to 5 are for people who can push here.
+
+This repo holds only two branches, `main` and `staging`. Keep your own branches on your machine or in your fork, and never push them here, so the branch list stays short.
+
+1. Start a branch from the latest `staging` and name it for the change (`reader-picks`, `story-so-far`). One branch per change. In a fork, sync its `staging` with this repo first (the "Sync fork" button).
+
+   ```bash
+   git fetch origin
+   git checkout -b <branch> origin/staging
+   ```
+
+2. Make the change, and run the checks under "Before pushing".
+3. Merge it fast-forward and push `staging`. If the merge is refused, `staging` has moved: rebase your branch on `origin/staging`, run the checks again and retry.
+
+   ```bash
+   git fetch origin
+   git checkout staging
+   git merge --ff-only origin/staging
+   git merge --ff-only <branch>
+   git push origin staging
+   ```
+
+4. Look at it on the staging site. Pushing `staging` deploys the site, the terminal and the wallet check-up there by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)). If you don't have the address, ask in the issue.
+5. `main` gets the change once it works on staging, merged fast-forward with no new merge commit. That brings in everything on `staging`, so all of it has to work first.
+
+Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 
 ## Commit messages
 
@@ -24,40 +47,54 @@ Explorer: decode post-quantum key instructions and show who signed with which ke
 Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
 ```
 
-Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
+Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
-## Before merging
+## Before pushing
 
-GitHub is set to run these on every push to `main`, but it doesn't start them yet (see "Not yet" in the README). Until it does, run them yourself. They take a few seconds:
+Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`:
+
+```bash
+npm ci
+mkdir -p target/types && cp sdk/idl/*.ts target/types/
+```
+
+Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main`, but not on a push to `staging`:
 
 ```bash
 npm run typecheck
 npm run terminal:test
 npm run llm:replay:test
+npm run checkup:test
 node llm/pq.test.cjs
 npm run readme:check
 npm run fmt:check
 ```
 
-Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't.
+Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-The longer suites aren't run on GitHub yet. Run the ones your change touches:
+The longer suites aren't run on GitHub yet. They need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+
+- They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run rollup:build-programs` and `npm run llm:build-programs`. An old build fails tests the code would pass.
+- Fetch the small models once with `npm run llm:fetch`. Without them, some tests fail and others pass without testing anything.
+
+Then run the suites your change touches:
 
 | You changed | Run |
 |---|---|
-| `rollup/` or `llm/core/` | `npm run rollup:test` and `npm run llm:test` |
+| `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
 | `programs/`, `sdk/` or `plugins/` | `cargo test` and `anchor test` |
-| `llm/pq.cjs` or the keys code in `rollup/sequencer` | `node llm/pq.chain.test.cjs` |
+| `llm/pq.cjs` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node llm/pq.chain.test.cjs`, which runs that build |
 | The bridge | `npm run rollup:bridge-e2e` |
+| Settlement on Solana | `npm run rollup:settlement-e2e` |
 
 A new file that `llm/terminal.cjs` needs must also be added to the `COPY llm/...` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile), or the live service starts without it.
 
 ## Keep the README true
 
-- A row in "What runs today" changes in the same commit as the change that makes it true. Write **Live** only after it is running and you have checked it there.
+- A row in "Project status" changes in the same commit as the change that makes it true. Write **Live** only after it is running and you have checked it there.
 - When something is unfinished, add it to "Not yet" instead of leaving it out.
 - After adding or removing a test, run `npm run readme:tests` and commit the table. The push check fails if the table and the code disagree.
-- A new top-level folder gets a README and a row in "Where things are".
+- A new top-level folder gets a README and a row in "Repository layout".
 - The picture of the live story at the top (`docs/readme/live-story.png`) is a real screenshot. Retake it when the page's look changes, and put the new date in its caption.
 
 ## Words

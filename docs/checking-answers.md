@@ -96,7 +96,11 @@ Whatever the setting, the node still runs every transaction of every block and c
 
 **What it picks.** The node makes a secret when it starts and keeps it to itself. It picks a conversation when `sha256(secret ‖ conversation)` falls under a threshold that moves with how far behind it is. Nothing about the choice is public, so we can't avoid it. A choice worked out from public data, such as the block's hash, would be open to us: we make the blocks, and could try again until the wrong answer wasn't picked.
 
-**Whole conversations.** One pass over a finished conversation checks every answer in it. The node waits until a picked conversation is closed or has been quiet for ten minutes, or for an hour at most, then checks all of it at once. A conversation of ten turns costs one pass over its final text, not ten growing ones. A Rewind starts a new branch, and each branch is a pass.
+**Whole conversations.** One pass over a finished conversation checks every answer in it. The node waits until a picked conversation has been quiet for ten minutes, or for an hour at most, then checks all of it at once. Closing a conversation doesn't cut the wait short. A conversation of ten turns costs one pass over its final text, not ten growing ones. A Rewind starts a new branch, and each branch is a pass.
+
+**What the node holds, and what it loses.** A picked answer is held in memory with its question until its pass. The node holds at most 128 MB of words: past that it runs the oldest conversation early. Questions that grow from one another in a conversation are held once, so a long conversation costs its final text, not each step of it. When the share is every answer (`all`, or `auto` while the node keeps up) nothing is held and each answer is run as its block comes. What is held is saved beside each snapshot the node writes, including the one it writes when asked to stop, so a stop runs none of it and is over as soon as the snapshot is written, well inside a host's shutdown grace. A restart, after a stop, a crash or a kill, takes back what was held at the snapshot it starts from, and replays the blocks after it with a new secret, so it picks again from those. What it takes back or picks again from blocks it had already been through is checked when due and isn't counted again in its reports. The file tells whoever reads it which conversations were picked. It stays in the operator's data dir and nothing sends it anywhere: a writer would have to read that machine's disk.
+
+**Keeping the choice secret.** A writer who could see which of their conversations a node ran could write honestly in those. The node's report says how many answers it ran, and the time a conversation is run would give it away, so two things blur it. Each held conversation waits a random extra time of up to ten minutes, drawn from the node's secret, so the pass comes between ten and twenty minutes after the last word, closed or not: a writer who closes a conversation learns nothing from when it is run. And a report that says `picked` gives `run` rounded down to a multiple of a twentieth of the answers seen (at least 10), and counts each conversation's pass for at most a tenth of that step (a two-hundredth of the answers seen, at least 1), however many answers it held. So one conversation's pass, even a long one while few answers have been seen, rarely moves it, and `run` can be lower than what was run but never higher. `seen` and, for `all` and `none`, `run` are exact, because nothing about them is secret. This is not a proof: a writer who makes many conversations at once and watches the reports for long enough learns something, but not which of their own were run.
 
 **When one is wrong.** The node stops, as it does today, and its report names the answer and the first word that differs. Anyone can then run `check-answer` on that one answer and see for themselves within seconds. Nobody has to take the reporter's word for it, or ours.
 
@@ -106,7 +110,7 @@ Whatever the setting, the node still runs every transaction of every block and c
 "answers": { "mode": "picked", "from": 120400, "seen": 81200, "run": 4060 }
 ```
 
-The Operators page shows that as "checked 1 in 20 answers". Today it says an operator's node runs every block again, "the language model included". That sentence has to change before a chain with sampling goes live.
+The Operators page shows that as "checked 1 in 20 answers". Its lead says an operator's node runs every block again and checks as many of the language model's answers as it can, and each row says how many it checked.
 
 ### How likely is a wrong answer to be caught?
 
@@ -134,6 +138,16 @@ An answer in a block can't be taken back, and a consumer graphics card can make 
 - **If one is wrong,** it isn't recorded. The request runs again, the card that wrote it is taken out, and its other finished answers are checked before they are used.
 
 This needs a node that runs several cards, which it can ("Several cards" in [rollup/README.md](../rollup/README.md#the-model-lane)).
+
+## 4. Levels: the app chooses
+
+Built on 2026-12-21, for the test network only. An app's builder picks a level once, the app puts it on every conversation it opens, and the conversation keeps it on the chain.
+
+- **Level 0:** the answer is used as the card that wrote it sent it, except for a secret random share that the node reads again first (the draw of the second look, so no machine can tell which).
+- **Level 1:** a card other than the writer reads it again, every time, before a block holds it: another operator's machine when there is one, and this node's own card when there isn't. The writer is never given its own answer to read. Only when no card but the writer works, as on a node with one card, does the answer wait a bounded time for a machine and then get read again on the card that wrote it, as a last resort. That isn't a second check, and the log and `getLaneQueue` mark it so.
+- **No level:** level 1 from the levels slot on. Before it, and on a chain without levels, a lending machine's answers got that anyway and the node's own cards' answers keep the second look's shares.
+
+A wrong answer found at either level isn't recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([rollup/README.md](../rollup/README.md#levels-how-many-times-an-apps-answers-are-checked)).
 
 ## Later: checking one layer
 
@@ -164,8 +178,8 @@ Each needs its own go.
 
 1. **The one-pass check in the engine,** on the processor a layer at a time, and on a card. It's proven by changing words, sampling states and weights and seeing each one caught. Built on 2026-12-17.
 2. **`check-answer`**, with `getAnswerProof` and `getBlockHeaders`. Built on 2026-12-17.
-3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page.
-4. **The second look,** on a node with several cards.
+3. **`--check-answers`** for nodes that follow, version 3 reports, and the Operators page. Built on 2026-12-21.
+4. **The second look,** on a node with several cards. Built on 2026-12-21 (`second_look_idle`, `second_look_busy` under `[lane]`; see [rollup/README.md](../rollup/README.md#the-model-lane)).
 
 Step 3 doesn't need a graphics card, and can be tested on a local chain with the models already converted.
 

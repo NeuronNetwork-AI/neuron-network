@@ -6,20 +6,38 @@
 mod common;
 
 use {
+    axum::{
+        extract::{Request as HttpRequest, State},
+        http::StatusCode,
+        response::{IntoResponse, Response},
+        Router,
+    },
     common::*,
-    neuron_llm_core::{host::generate_int, layout::Sampling as CoreSampling, matmul::Reference},
-    neuron_llm_engine::Wrong,
+    neuron_llm_core::{
+        host::generate_int,
+        layout::{Model, Sampling as CoreSampling},
+        matmul::Reference,
+    },
+    neuron_llm_engine::{
+        card_check::{OnClaimPick, OnPick, RunsModel},
+        EngineError, Options, Pick, Reread, Stats, Text, Wrong,
+    },
     neuron_node::{
-        config::{GenesisLane, LaneConfig, OutsideConfig},
+        config::{GenesisLane, LaneConfig, OutsideConfig, UpgradesConfig},
         follow::Source,
         genesis::Genesis,
-        lane::{misshapen, Differs, LaneEvent, Request, Runner},
+        lane::{
+            Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request, RunError, Runner,
+            Taken,
+        },
         outside::{
-            Named, Outside, Signed, Standing, Take, ANSWERS, KEY_HEADER, SIGNATURE_HEADER,
-            STANDING_FILE, TAKE,
+            link_message, CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside,
+            Requests, Signed, Standing, Take, Unblock, ANSWERS, CARDS_FILE, GATE, GATE_FRESH_SECS,
+            INVITE, INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_CARDS, MAX_REQUESTS, REQUESTS,
+            SIGNATURE_HEADER, STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
-        write::{CallError, Client, Pace, WriteOptions, Writer},
+        write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::lane::{
@@ -33,7 +51,10 @@ use {
     std::{
         collections::HashMap,
         path::PathBuf,
-        sync::Arc,
+        sync::{
+            atomic::{AtomicUsize, Ordering::SeqCst},
+            Arc,
+        },
         time::{Duration, Instant},
     },
     tokio::sync::watch,
@@ -56,6 +77,13 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         write_here: false,
         job_ms: 30_000,
         word_ms: 500,
+        follow_ms: 0,
+        late_cut_pct: 25,
+        late_floor_pct: 10,
+        late_recover: 2,
+        invite_key: None,
+        gate_key: None,
+        open: false,
     }
 }
 
@@ -73,9 +101,35 @@ struct Net {
 
 impl Net {
     async fn open(name: &str, outside: Option<OutsideConfig>) -> Option<Net> {
+        Net::open_with_models(name, outside, 0).await
+    }
+
+    async fn open_with_models(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        more: usize,
+    ) -> Option<Net> {
+        Net::open_as(name, outside, more, false, LaneConfig::default()).await
+    }
+
+    async fn open_levels(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        lane: LaneConfig,
+    ) -> Option<Net> {
+        Net::open_as(name, outside, 0, true, lane).await
+    }
+
+    async fn open_as(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        more: usize,
+        levels: bool,
+        lane: LaneConfig,
+    ) -> Option<Net> {
         let blob = stories260k()?;
         let dir = temp_dir(name);
-        let config = lane_genesis_config(
+        let mut config = lane_genesis_config(
             &dir,
             &blob,
             GenesisLane {
@@ -84,12 +138,17 @@ impl Net {
                 authority: None,
             },
         );
+        for i in 0..more {
+            let mut model = config.models[0].clone();
+            model.address = other_model(i).to_string();
+            config.models.push(model);
+        }
         let options = NodeOptions {
-            upgrades: LANE,
-            lane: LaneConfig {
-                outside,
-                ..Default::default()
+            upgrades: UpgradesConfig {
+                answer_levels: levels,
+                ..LANE
             },
+            lane: LaneConfig { outside, ..lane },
             ..options(&dir)
         };
         let node = Arc::new(Node::open(options, Some(&config), Some(faucet())).unwrap());
@@ -120,14 +179,31 @@ impl Net {
 
     /// Questions `ids`, each in a conversation of its own, all in one block.
     fn ask(&mut self, ids: std::ops::Range<u64>) -> Vec<Pubkey> {
+        self.ask_at(ids, None)
+    }
+
+    /// `ask`, with each conversation opened at `level` when there is one.
+    fn ask_at(&mut self, ids: std::ops::Range<u64>, level: Option<u8>) -> Vec<Pubkey> {
         let alice = alice();
         let bh = self.node.chain().rollup.latest_blockhash();
         let mut conversations = Vec::new();
         for i in ids {
             let (conv, _) = conversation_address(&alice.pubkey(), i);
             let (words, max_new, seed) = Net::question(i);
+            let open = match level {
+                Some(level) => instruction::open_at_level(
+                    &alice.pubkey(),
+                    &lane_model(),
+                    i,
+                    CAPACITY,
+                    WARM,
+                    seed,
+                    level,
+                ),
+                None => instruction::open(&alice.pubkey(), &lane_model(), i, CAPACITY, WARM, seed),
+            };
             let ixs = [
-                instruction::open(&alice.pubkey(), &lane_model(), i, CAPACITY, WARM, seed),
+                open,
                 instruction::add(&alice.pubkey(), &conv, &words),
                 instruction::ask(&alice.pubkey(), &conv, &lane_model(), max_new, u64::MAX),
             ];
@@ -197,13 +273,12 @@ impl Net {
         )
     }
 
-    /// `neuron-node write` for this node with `key`, on `cards`.
-    async fn writer(&self, name: &str, key: &Keypair, cards: &str) -> Writer {
+    fn write_options(&self, name: &str, key: &Keypair, cards: &str) -> WriteOptions {
         let data_dir = self.dir.join(name);
         std::fs::create_dir_all(&data_dir).unwrap();
         let key_file = self.dir.join(format!("{name}-key.json"));
         solana_keypair::write_keypair_file(key, &key_file).unwrap();
-        let options = WriteOptions {
+        WriteOptions {
             from: self.url.clone(),
             token: None,
             data_dir,
@@ -213,7 +288,12 @@ impl Net {
                 cards: Some(cards.into()),
                 ..Default::default()
             },
-        };
+            models: None,
+        }
+    }
+
+    async fn writer(&self, name: &str, key: &Keypair, cards: &str) -> Writer {
+        let options = self.write_options(name, key, cards);
         let writer = Writer::open(&options).await.unwrap();
         assert_eq!(
             (writer.key(), writer.models()),
@@ -223,12 +303,7 @@ impl Net {
     }
 
     fn standing(&self, key: &Keypair) -> Standing {
-        self.node
-            .lane()
-            .unwrap()
-            .outside()
-            .unwrap()
-            .standing(&key.pubkey())
+        self.node.outside().unwrap().standing(&key.pubkey())
     }
 
     /// Waits until the node has `want` for `key`: its cards read answers again on their own time.
@@ -289,6 +364,235 @@ impl Honest {
     }
 }
 
+struct MaybeFaulty {
+    faulty: bool,
+    copy: ModelCopy,
+}
+
+impl RunsModel for MaybeFaulty {
+    fn model(&self) -> &Model<'_> {
+        self.copy.model()
+    }
+
+    fn options(&self) -> Options {
+        self.copy.options()
+    }
+
+    fn can_freeze(&self) -> bool {
+        self.copy.can_freeze()
+    }
+
+    fn run_picks(&self, sessions: &mut [&mut [u8]], on_pick: OnPick) -> Result<Stats, EngineError> {
+        self.copy.run_picks(sessions, &mut |p| {
+            let token = p.token ^ self.faulty as u32;
+            on_pick(Pick { token, ..p })
+        })
+    }
+
+    fn reread(&self, texts: &[Text], on_pick: OnClaimPick) -> Result<Reread, EngineError> {
+        self.copy.reread(texts, on_pick)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_fails_with_one_model_gets_no_requests_for_any_and_the_others_write_them_all() {
+    let Some(mut net) = Net::open("cards-one-faulty", Some(outside(&[&keypair(40)]))).await else {
+        return;
+    };
+    let data = net.dir.join("data");
+    let mut genesis = Genesis::load(&data).unwrap().unwrap();
+    let (good, other) = (lane_model(), keypair(21).pubkey());
+    let mut same_file = genesis.models[0].clone();
+    same_file.address = other.to_string();
+    genesis.models.push(same_file);
+    let config = LaneConfig {
+        cards: Some("processor,processor,processor".into()),
+        ..Default::default()
+    };
+    let runner = Runner::new(&genesis, &data, config).unwrap();
+    assert_eq!(runner.copies(), 3);
+
+    let checked = AtomicUsize::new(0);
+    let offered = runner
+        .keep_cards_that_pass(&[good, other], |copy| MaybeFaulty {
+            faulty: checked.fetch_add(1, SeqCst) >= 3 && copy.place() == 0,
+            copy,
+        })
+        .unwrap();
+
+    assert_eq!((offered.models, runner.copies()), (vec![good, other], 2));
+    let why = format!(
+        "the processor failed its check with model {other}: its work isn't the model's: together: tokens"
+    );
+    assert!(
+        offered.failed.len() == 1 && offered.failed[0].starts_with(&why),
+        "{:?}",
+        offered.failed
+    );
+    let conversations = net.ask(0..6);
+    let honest = Honest::new(&net);
+    for model in [good, other] {
+        let requests: Vec<Request> = conversations
+            .iter()
+            .map(|&conversation| {
+                let account = net.node.chain().rollup.get_account(&conversation).unwrap();
+                let mut state = Conversation::of(&account).unwrap();
+                state.model = model;
+                Request {
+                    conversation,
+                    state,
+                }
+            })
+            .collect();
+        for (request, written) in requests.iter().zip(runner.run(&requests, |_, _| {})) {
+            let mut asked = request.state.clone();
+            asked.model = good;
+            assert_eq!(
+                written.unwrap().answer,
+                honest.answer(request.conversation, &asked)
+            );
+        }
+        let ran = runner.ran(&model).unwrap();
+        assert_eq!((ran[0], ran[1] + ran[2]), (0, 6), "{ran:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_whose_cards_all_fail_stops_and_asks_for_no_work() {
+    let key = keypair(40);
+    let Some(mut net) = Net::open("cards-all-faulty", Some(outside(&[&key]))).await else {
+        return;
+    };
+    net.ask(0..2);
+    let options = net.write_options("writer", &key, "processor,processor");
+
+    let opened = Writer::open_with(&options, |copy| MaybeFaulty { faulty: true, copy }).await;
+
+    let said = opened.err().expect("no card passed").to_string();
+    assert!(
+        said.starts_with(
+            "no card of this machine passed its check, so it asks for no work: the processor failed"
+        ),
+        "{said}"
+    );
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+}
+
+fn other_model(i: usize) -> Pubkey {
+    keypair(60 + i as u8).pubkey()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_with_a_list_holds_those_models_and_says_which_it_leaves_out() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("list", Some(outside(&[&key])), 1).await else {
+        return;
+    };
+    let (kept, left) = (lane_model(), other_model(0));
+    let mut options = net.write_options("writer", &key, "processor");
+
+    let seen = chain_models(&options).await.unwrap();
+    assert_eq!(
+        seen.iter().map(|m| m.model).collect::<Vec<_>>(),
+        vec![kept, left]
+    );
+    assert!(seen.iter().all(|m| m.bytes.unwrap() > 100_000), "{seen:?}");
+
+    options.models = Some(vec![kept]);
+    let writer = Writer::open(&options).await.unwrap();
+    assert_eq!(writer.models(), &[kept][..]);
+    assert_eq!(
+        writer
+            .left_out()
+            .iter()
+            .map(|m| m.model)
+            .collect::<Vec<_>>(),
+        vec![left]
+    );
+
+    options.models = Some(vec![kept, left]);
+    let both = Writer::open(&options).await.unwrap();
+    assert_eq!(both.models(), &[kept, left][..]);
+    assert!(both.left_out().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_genesis_model_whose_size_is_not_recorded_is_listed_as_size_unknown() {
+    let key = keypair(40);
+    let Some(net) = Net::open("list-unknown-size", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let options = net.write_options("writer", &key, "processor");
+    let sized = chain_models(&options).await.unwrap();
+    assert!(sized[0].size().ends_with(" MB") && sized[0].size() != "0.0 MB");
+
+    let path = Genesis::path(&options.data_dir);
+    let mut genesis: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    genesis["models"][0]["parts"] = json!([]);
+    std::fs::write(&path, serde_json::to_vec(&genesis).unwrap()).unwrap();
+
+    let unsized_ = chain_models(&options).await.unwrap();
+    assert_eq!(unsized_[0].size(), "size unknown");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_with_a_model_the_chain_does_not_have_is_refused_by_name() {
+    let key = keypair(40);
+    let Some(net) = Net::open("list-missing", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let nowhere = keypair(99).pubkey();
+    let mut options = net.write_options("writer", &key, "processor");
+    options.models = Some(vec![lane_model(), nowhere]);
+
+    let said = Writer::open(&options)
+        .await
+        .err()
+        .expect("refused")
+        .to_string();
+
+    assert!(
+        said.starts_with(&format!("not models of this chain: {nowhere} ")),
+        "{said}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_the_chain_has_later_waits_until_the_owner_adds_it() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("list-later", Some(outside(&[&key])), 1).await else {
+        return;
+    };
+    let (first, later) = (lane_model(), other_model(0));
+    let mut options = net.write_options("writer", &key, "processor");
+    options.models = Some(vec![first]);
+    let before = Writer::open(&options).await.unwrap();
+    assert_eq!(before.models(), &[first][..]);
+    drop(before);
+
+    let restarted = Writer::open(&options).await.unwrap();
+    assert_eq!(restarted.models(), &[first][..]);
+    assert_eq!(restarted.left_out()[0].model, later);
+
+    options.models = Some(vec![first, later]);
+    let added = Writer::open(&options).await.unwrap();
+    assert_eq!(added.models(), &[first, later][..]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_with_no_list_holds_every_model_the_chain_has() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("list-none", Some(outside(&[&key])), 1).await else {
+        return;
+    };
+    let options = net.write_options("writer", &key, "processor");
+
+    let writer = Writer::open(&options).await.unwrap();
+
+    assert_eq!(writer.models(), &[lane_model(), other_model(0)][..]);
+    assert!(writer.left_out().is_empty());
+}
+
 /// A call for work that doesn't wait.
 fn take(room: usize, holding: &[(Pubkey, u64)]) -> Take {
     Take {
@@ -296,6 +600,8 @@ fn take(room: usize, holding: &[(Pubkey, u64)]) -> Take {
         room,
         holding: holding.iter().map(Named::of).collect(),
         wait_ms: 0,
+        checks: 0,
+        cards: 0,
     }
 }
 
@@ -356,7 +662,9 @@ async fn operators_machines_write_and_the_node_reads_every_answer_again() {
     // The node's cards wrote none of them, and read all of them.
     let lane = net.node.lane().unwrap();
     assert_eq!(
-        lane.runner()
+        net.node
+            .lane_runner()
+            .unwrap()
             .ran(&lane_model())
             .unwrap()
             .iter()
@@ -388,7 +696,7 @@ async fn operators_machines_write_and_the_node_reads_every_answer_again() {
     );
     // The trace of an operator's answer is that of the card that read it again.
     let conv = conversations[0];
-    let trace = lane.trace(&conv, answers[&conv].request_slot).unwrap();
+    let trace = lane.trace(&(conv, answers[&conv].request_slot)).unwrap();
     assert_eq!(
         trace.last().unwrap().fingerprint,
         answers[&conv].fingerprint
@@ -459,7 +767,14 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
     };
     let honest = Honest::new(&net);
     let mut events = net.node.lane().unwrap().subscribe();
-    net.ask(0..2);
+    let mut ready: HashMap<Pubkey, Answer> = net
+        .ask(0..2)
+        .into_iter()
+        .map(|c| {
+            let account = net.node.chain().rollup.get_account(&c).unwrap();
+            (c, honest.answer(c, &Conversation::of(&account).unwrap()))
+        })
+        .collect();
 
     let machine = net.client(&slow);
     let given = machine.take(take(2, &[])).await.unwrap();
@@ -478,7 +793,7 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
 
     // It writes three words of the first and stops. Of the second it sends a wrong word, then
     // nothing until its time is up.
-    let answers: Vec<Answer> = jobs.iter().map(|(c, s)| honest.answer(*c, s)).collect();
+    let answers: Vec<Answer> = jobs.iter().map(|(c, _)| ready.remove(c).unwrap()).collect();
     let words = |i: usize, from: u32, tokens: Vec<u32>| neuron_node::outside::WordsRecord {
         conversation: jobs[i].0.to_string(),
         request_slot: jobs[i].1.request_slot,
@@ -500,6 +815,7 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
             written: 0,
             late: 2,
             wrong: 0,
+            behind: 4,
         },
     )
     .await;
@@ -507,7 +823,9 @@ async fn a_machine_that_stops_or_is_late_loses_its_requests_to_another() {
     // Its answer is right and too late, and neither request comes to it again.
     let received = machine.answers(&answers[1..]).await.unwrap();
     assert_eq!(received.answers, ["not yours"]);
-    assert!(machine.take(take(2, &[])).await.unwrap().jobs.is_empty());
+    let given = machine.take(take(2, &[])).await.unwrap();
+    assert!(given.jobs.is_empty());
+    assert_eq!((given.standing.behind, given.share_pct), (4, 50));
 
     let (pace, ended) = start(net.writer("writer", &good, "processor").await);
     let recorded = net.answered(2).await;
@@ -543,6 +861,7 @@ async fn a_changed_word_is_caught_each_time_and_the_key_is_out_at_the_third() {
         written: 0,
         late: 0,
         wrong: n,
+        ..Standing::default()
     };
     let mut had = Vec::new();
 
@@ -610,13 +929,7 @@ async fn a_changed_word_is_caught_each_time_and_the_key_is_out_at_the_third() {
         .await
         .unwrap();
     assert_eq!(received.answers, ["not yours"]);
-    assert!(net
-        .node
-        .lane()
-        .unwrap()
-        .outside()
-        .unwrap()
-        .is_out(&cheat.pubkey()));
+    assert!(net.node.outside().unwrap().is_out(&cheat.pubkey()));
 
     // None of it reached a block: another machine writes all five, and each is the model's.
     let (pace, ended) = start(net.writer("writer", &good, "processor").await);
@@ -685,6 +998,31 @@ async fn what_a_machine_has_no_room_for_goes_back_in_the_queue() {
     assert_eq!(machine.take(take(3, &[])).await.unwrap().jobs.len(), 3);
 }
 
+/// How many cards a machine says it writes on is kept in the data dir for the Operators page. A
+/// call that doesn't say keeps the last count, and a count past the most is shown as the most.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_says_how_many_cards_it_writes_on_and_the_node_keeps_the_count() {
+    let key = keypair(47);
+    let Some(net) = Net::open("outside-cards", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let kept = || -> Value {
+        let file = std::fs::read(net.dir.join("data").join(CARDS_FILE)).unwrap();
+        serde_json::from_slice(&file).unwrap()
+    };
+    let machine = net.client(&key);
+    let says = |cards| Take {
+        cards,
+        ..take(0, &[])
+    };
+    machine.take(says(3)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): 3 }));
+    machine.take(says(0)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): 3 }));
+    machine.take(says(10_000)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): MAX_CARDS }));
+}
+
 /// A machine's call for work is held open for longer than a block takes. A node that is told to
 /// stop ends it at once, so that the call doesn't keep the node's server from closing, and gives
 /// out nothing after that.
@@ -728,6 +1066,73 @@ async fn a_node_that_stops_lets_go_of_the_calls_it_holds() {
     net.ask(0..1);
     let given = net.client(&key).take(take(1, &[])).await.unwrap();
     assert!(given.jobs.is_empty());
+}
+
+#[test]
+fn a_node_that_stops_first_writes_down_what_a_key_did() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("outside-stop");
+    let key = keypair(40);
+    let genesis = lane_genesis_config(&dir, &blob, GenesisLane::default());
+    let options = NodeOptions {
+        upgrades: LANE,
+        lane: LaneConfig {
+            outside: Some(outside(&[&key])),
+            ..Default::default()
+        },
+        ..options(&dir)
+    };
+    let node = Node::open(options, Some(&genesis), Some(faucet())).unwrap();
+    node.produce_block(GENESIS + 1);
+    let alice = alice();
+    let (conversation, _) = conversation_address(&alice.pubkey(), 0);
+    let ask = [
+        instruction::open(
+            &alice.pubkey(),
+            &lane_model(),
+            0,
+            CAPACITY,
+            Sampling::default(),
+            7,
+        ),
+        instruction::add(&alice.pubkey(), &conversation, &[1, 300]),
+        instruction::ask(&alice.pubkey(), &conversation, &lane_model(), 30, u64::MAX),
+    ];
+    let bh = node.chain().rollup.latest_blockhash();
+    let tx = Transaction::new_signed_with_payer(&ask, Some(&alice.pubkey()), &[&alice], bh);
+    node.submit(tx).unwrap();
+    node.produce_block(GENESIS + 2);
+    let lane = node.lane().unwrap();
+    let call = Call {
+        models: &[lane_model()],
+        room: 1,
+        holding: None,
+    };
+    let job = lane.hand_out(&key.pubkey(), &call).remove(0);
+    let wrong = Answer {
+        conversation,
+        request_slot: job.state.request_slot,
+        tokens: vec![3; 30],
+        ended: ENDED_LIMIT,
+        rng: 0,
+        fingerprint: [0; 32],
+        positions_read: job.state.read,
+        positions_written: 30,
+    };
+    assert_eq!(lane.take_answer(&key.pubkey(), wrong), Taken::Yes);
+    let is_sent = |entry: &QueueEntry| entry.status == "reading" && entry.positions > 0;
+    let sent = Instant::now();
+    while lane.entries().iter().any(is_sent) {
+        assert!(
+            sent.elapsed() < Duration::from_secs(10),
+            "no card took the answer to read: {:?}",
+            lane.entries()
+        );
+        std::thread::yield_now();
+    }
+    drop(node);
+    let book = Outside::open(&outside(&[&key]), &dir.join("data"), "").unwrap();
+    assert_eq!(book.standing(&key.pubkey()).wrong, 1);
 }
 
 /// Reading an answer again finds every way it can differ from what the model writes, and says
@@ -788,7 +1193,7 @@ fn reading_again_finds_whatever_was_changed() {
         .map(|w| w.unwrap())
         .collect();
     let ran = runner.ran(&lane_model()).unwrap();
-    let read = |sent: &[(&Request, &Answer)]| -> Vec<Result<Option<Differs>, String>> {
+    let read = |sent: &[(&Request, &Answer)]| -> Vec<Result<Option<Differs>, RunError>> {
         runner
             .read_again(sent)
             .into_iter()
@@ -805,7 +1210,6 @@ fn reading_again_finds_whatever_was_changed() {
     for (i, reading) in runner.read_again(&pairs).into_iter().enumerate() {
         let (reading, w) = (reading.unwrap(), &written[i]);
         assert_eq!((reading.differs, &reading.trace), (None, &w.trace));
-        assert_eq!(misshapen(&requests[i].state, &w.answer), None);
         assert!(w.answer.tokens.len() > 5, "{} words", w.answer.tokens.len());
     }
 
@@ -864,17 +1268,6 @@ fn reading_again_finds_whatever_was_changed() {
     ]);
     assert!(found[0].is_err() && found[1].is_err(), "{found:?}");
     assert_eq!(found[2], Ok(None));
-    // The queue sees these before a card's time goes on them.
-    let state = &requests[2].state;
-    assert!(misshapen(state, &unknown).is_some());
-    let (mut long, mut counts) = (a(2), a(2));
-    long.tokens.push(3);
-    counts.positions_written += 1;
-    ending = a(2);
-    ending.ended = 0;
-    for bad in [&long, &counts, &ending] {
-        assert!(misshapen(state, bad).is_some(), "{bad:?}");
-    }
     // Reading is not writing: no session was run for any of it.
     assert_eq!(runner.ran(&lane_model()).unwrap(), ran);
 }
@@ -1006,4 +1399,1741 @@ async fn only_a_listed_keys_own_calls_are_taken() {
     )
     .await;
     assert_eq!(refused(said), (404, "none".into()));
+}
+
+/// A call that changes the list, signed by `by`, as the node answers it.
+async fn invite(net: &Net, by: &Keypair, add: &[&Keypair], remove: &[&Keypair]) -> (u16, Value) {
+    let named = |keys: &[&Keypair]| keys.iter().map(|k| k.pubkey().to_string()).collect();
+    let change = Invite {
+        add: named(add),
+        remove: named(remove),
+    };
+    let (body, signature) = Signed::new(&net.genesis, change).sign(INVITE, by);
+    post(
+        &net.url,
+        "/sync/work/invite",
+        &by.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+fn listed(said: &Value) -> Vec<String> {
+    let mut keys: Vec<String> = said["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap().to_string())
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// The key that changes the list lets a machine in, and the machine gets work on its next call,
+/// with no restart. Nobody else changes the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_added_machine_gets_work_on_its_next_call_and_only_the_list_key_adds() {
+    let (admin, machine, stranger) = (keypair(60), keypair(61), keypair(62));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
+        ..outside(&[])
+    };
+    let Some(mut net) = Net::open("outside-invite-add", Some(config)).await else {
+        return;
+    };
+    net.ask(0..1);
+    let refused = net.client(&machine).take(take(1, &[])).await.unwrap_err();
+    assert!(
+        matches!(refused, CallError::Refused { status: 403, .. }),
+        "{refused:?}"
+    );
+
+    let said = invite(&net, &stranger, &[&machine], &[]).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    let said = invite(&net, &machine, &[&machine], &[]).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    let (body, _) = Signed::new(&net.genesis, Invite::default()).sign(INVITE, &admin);
+    let (_, theirs) = Signed::new(&net.genesis, Invite::default()).sign(INVITE, &stranger);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        body,
+        &theirs,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("signature")),
+        "{said:?}"
+    );
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    let said = invite(&net, &admin, &[&machine], &[]).await;
+    assert_eq!(
+        (said.0, listed(&said.1)),
+        (200, vec![machine.pubkey().to_string()])
+    );
+    let given = net.client(&machine).take(take(1, &[])).await.unwrap();
+    assert_eq!(given.jobs.len(), 1);
+    let kept = std::fs::read(net.dir.join("data").join(INVITED_FILE)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&kept).unwrap()["keys"],
+        json!([machine.pubkey().to_string()])
+    );
+}
+
+/// A machine taken off the list gets no more work, what it held goes straight back in the queue
+/// for another, and the node keeps the list across a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_machine_gets_nothing_more_and_what_it_held_goes_to_another() {
+    let (admin, first, second) = (keypair(63), keypair(64), keypair(65));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
+        ..outside(&[&first, &second])
+    };
+    let Some(mut net) = Net::open("outside-invite-remove", Some(config)).await else {
+        return;
+    };
+    net.ask(0..2);
+    let statuses = |net: &Net| -> Vec<String> { net.queue().into_iter().map(|e| e.1).collect() };
+    let given = net.client(&first).take(take(2, &[])).await.unwrap();
+    assert_eq!(given.jobs.len(), 2);
+    assert_eq!(statuses(&net), ["out", "out"]);
+
+    let said = invite(&net, &admin, &[], &[&first]).await;
+    assert_eq!(
+        (said.0, listed(&said.1)),
+        (200, vec![second.pubkey().to_string()])
+    );
+    assert_eq!(statuses(&net), ["queued", "queued"]);
+    let refused = net.client(&first).take(take(2, &[])).await.unwrap_err();
+    assert!(
+        matches!(refused, CallError::Refused { status: 403, .. }),
+        "{refused:?}"
+    );
+    assert_eq!(
+        net.client(&second)
+            .take(take(2, &[]))
+            .await
+            .unwrap()
+            .jobs
+            .len(),
+        2
+    );
+
+    let reopened = Outside::open(&outside(&[&first]), &net.dir.join("data"), &net.genesis).unwrap();
+    assert_eq!(reopened.invited(), [second.pubkey()]);
+}
+
+/// A change somebody saw go by can't be sent again to undo a later one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_captured_add_sent_again_after_a_remove_is_refused() {
+    let (admin, machine) = (keypair(66), keypair(67));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
+        ..outside(&[])
+    };
+    let Some(net) = Net::open("outside-invite-replay", Some(config)).await else {
+        return;
+    };
+    let now = neuron_node::util::now_unix();
+    let change = |at: i64, add: &[&Keypair], remove: &[&Keypair]| {
+        let named = |keys: &[&Keypair]| keys.iter().map(|k| k.pubkey().to_string()).collect();
+        let call = Signed {
+            at,
+            ..Signed::new(
+                &net.genesis,
+                Invite {
+                    add: named(add),
+                    remove: named(remove),
+                },
+            )
+        };
+        call.sign(INVITE, &admin)
+    };
+    let (add, add_signature) = change(now, &[&machine], &[]);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        add.clone(),
+        &add_signature,
+    )
+    .await;
+    assert_eq!(said.0, 200, "{said:?}");
+    let (remove, remove_signature) = change(now + 1, &[], &[&machine]);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        remove,
+        &remove_signature,
+    )
+    .await;
+    assert_eq!(said.0, 200, "{said:?}");
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        add,
+        &add_signature,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (409, Some("replay")),
+        "{said:?}"
+    );
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    let (own, own_signature) = change(now + 2, &[&admin], &[]);
+    let said = post(
+        &net.url,
+        "/sync/work/invite",
+        &admin.pubkey(),
+        own,
+        &own_signature,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (400, Some("own key")),
+        "{said:?}"
+    );
+}
+
+async fn join(net: &Net, who: &Keypair) -> (u16, Value) {
+    let (body, signature) = Signed::new(&net.genesis, Join::default()).sign(JOIN, who);
+    post(&net.url, "/sync/work/join", &who.pubkey(), body, &signature).await
+}
+
+async fn requested(net: &Net, by: &Keypair) -> (u16, Value) {
+    let (body, signature) = Signed::new(&net.genesis, Requests::default()).sign(REQUESTS, by);
+    post(
+        &net.url,
+        "/sync/work/requests",
+        &by.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+fn asked(said: &Value) -> Vec<String> {
+    said["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn state(said: &(u16, Value)) -> (u16, Option<&str>) {
+    (said.0, said.1["state"].as_str())
+}
+
+/// A machine that isn't listed asks to join with a call its key signed. The node keeps the
+/// request, with when it came, and the machine is still given nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_not_listed_asks_to_join_and_the_node_keeps_the_request() {
+    let (admin, machine) = (keypair(70), keypair(71));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
+        ..outside(&[])
+    };
+    let Some(net) = Net::open("outside-join", Some(config)).await else {
+        return;
+    };
+    let before = neuron_node::util::now_unix();
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    let said = requested(&net, &admin).await;
+    assert_eq!(said.0, 200, "{said:?}");
+    assert_eq!(asked(&said.1), [machine.pubkey().to_string()]);
+    assert!(said.1["requests"][0]["at"].as_i64().unwrap() >= before);
+    let refused = net.client(&machine).take(take(1, &[])).await.unwrap_err();
+    assert!(
+        matches!(refused, CallError::Refused { status: 403, .. }),
+        "{refused:?}"
+    );
+    assert!(net.node.outside().unwrap().invited().is_empty());
+
+    invite(&net, &admin, &[&machine], &[]).await;
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("invited")));
+    assert!(asked(&requested(&net, &admin).await.1).is_empty());
+}
+
+/// A request not signed by the key it names is refused and keeps nothing, and only the invite
+/// key reads the list of requests.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_not_signed_by_the_key_it_names_is_refused_and_only_the_invite_key_lists() {
+    let (admin, machine, other) = (keypair(72), keypair(73), keypair(74));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
+        ..outside(&[])
+    };
+    let Some(net) = Net::open("outside-join-forged", Some(config)).await else {
+        return;
+    };
+    let (body, _) = Signed::new(&net.genesis, Join::default()).sign(JOIN, &machine);
+    let (_, theirs) = Signed::new(&net.genesis, Join::default()).sign(JOIN, &other);
+    let said = post(
+        &net.url,
+        "/sync/work/join",
+        &machine.pubkey(),
+        body,
+        &theirs,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("signature")),
+        "{said:?}"
+    );
+
+    let (body, signature) = Signed::new(&net.genesis, Join::default()).sign(TAKE, &machine);
+    let said = post(
+        &net.url,
+        "/sync/work/join",
+        &machine.pubkey(),
+        body,
+        &signature,
+    )
+    .await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (400, Some("call")),
+        "{said:?}"
+    );
+
+    let said = join(&net, &admin).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    assert!(net
+        .node
+        .outside()
+        .unwrap()
+        .requests(neuron_node::util::now_unix())
+        .is_empty());
+
+    join(&net, &machine).await;
+    let said = requested(&net, &machine).await;
+    assert_eq!(
+        (said.0, said.1["error"].as_str()),
+        (403, Some("key")),
+        "{said:?}"
+    );
+    assert_eq!(asked(&requested(&net, &admin).await.1).len(), 1);
+}
+
+/// One person with many keys can't fill the list: past the most kept, a new key is turned away,
+/// and a key already waiting still hears that it waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_stop_at_the_most_kept_and_a_key_waiting_already_is_not_turned_away() {
+    let first = keypair(75);
+    let Some(net) = Net::open("outside-join-cap", Some(outside(&[]))).await else {
+        return;
+    };
+    join(&net, &first).await;
+    for _ in 1..MAX_REQUESTS {
+        assert_eq!(state(&join(&net, &Keypair::new()).await).0, 200);
+    }
+    let over = join(&net, &Keypair::new()).await;
+    assert_eq!(
+        (over.0, over.1["error"].as_str()),
+        (503, Some("full")),
+        "{over:?}"
+    );
+    assert_eq!(state(&join(&net, &first).await), (200, Some("waiting")));
+    assert_eq!(
+        net.node
+            .outside()
+            .unwrap()
+            .requests(neuron_node::util::now_unix())
+            .len(),
+        MAX_REQUESTS
+    );
+}
+
+/// `neuron-node write` with a key the node doesn't list asks to join once, does nothing else,
+/// and starts writing on its own once the team lets the key in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_not_listed_asks_to_join_and_writes_once_it_is_let_in() {
+    let (admin, machine) = (keypair(76), keypair(77));
+    let config = OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: None,
+        ..outside(&[])
+    };
+    let Some(mut net) = Net::open("outside-join-writes", Some(config)).await else {
+        return;
+    };
+    let writer = net
+        .writer("writer", &machine, "processor")
+        .await
+        .asking_again_every(Duration::from_millis(50));
+    net.ask(0..2);
+    let (_pace, task) = start(writer);
+    let started = Instant::now();
+    while net
+        .node
+        .outside()
+        .unwrap()
+        .requests(neuron_node::util::now_unix())
+        .len()
+        != 1
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "no request to join"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        net.node
+            .outside()
+            .unwrap()
+            .requests(neuron_node::util::now_unix())[0]
+            .0,
+        machine.pubkey()
+    );
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+
+    invite(&net, &admin, &[&machine], &[]).await;
+    net.answered(2).await;
+    assert_eq!(net.standing(&machine).written, 2);
+    task.abort();
+}
+
+/// A machine of the test's own that only reads other machines' answers again, with an engine
+/// that is right: what an honest `neuron-node write` does with the answers it is given.
+async fn read_for(
+    net: &Net,
+    checker: &Keypair,
+    honest: &Honest,
+    take: Take,
+) -> (usize, Vec<String>) {
+    let client = net.client(checker);
+    let given = client.take(take).await.unwrap();
+    let mut found = Vec::new();
+    for check in &given.checks {
+        let (conversation, state) = check.job.decode().unwrap();
+        let request = Request {
+            conversation,
+            state,
+        };
+        let answer = check.answer.decode().unwrap();
+        let reading = honest
+            .0
+            .read_again(&[(&request, &answer)])
+            .remove(0)
+            .unwrap();
+        found.push(CheckedRecord {
+            conversation: conversation.to_string(),
+            request_slot: answer.request_slot,
+            right: reading.differs.is_none(),
+        });
+    }
+    if found.is_empty() {
+        return (0, Vec::new());
+    }
+    (
+        given.checks.len(),
+        client.checked(found).await.unwrap().checks,
+    )
+}
+
+fn can_read(room: usize) -> Take {
+    Take {
+        models: Vec::new(),
+        room: 0,
+        holding: Vec::new(),
+        wait_ms: 0,
+        checks: room,
+        cards: 0,
+    }
+}
+
+fn slow_to_give_up() -> LaneConfig {
+    LaneConfig {
+        check_wait_ms: 120_000,
+        ..Default::default()
+    }
+}
+
+async fn until_all_are_with_checkers(net: &Net, n: usize) {
+    let started = Instant::now();
+    while net.queue().iter().filter(|(_, s)| s == "checking").count() < n {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            net.queue()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// One machine writes, another only reads again: the writer is never offered its own answers,
+/// the other gets them all, and the node's own cards read none.
+async fn two_machines(name: &str, level: Option<u8>, checked_by_machine: bool) {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open_levels(name, Some(outside(&[&a, &b])), slow_to_give_up()).await
+    else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    let (n, taken) = read_for(&net, &b, &honest, can_read(8)).await;
+    assert_eq!((n, taken.len()), (0, 0));
+    net.ask_at(0..6, level);
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    if checked_by_machine {
+        until_all_are_with_checkers(&net, 6).await;
+        let (_, own) = read_for(&net, &a, &honest, can_read(8)).await;
+        assert!(own.is_empty(), "the writer was offered its own answers");
+        let (n, taken) = read_for(&net, &b, &honest, can_read(8)).await;
+        assert_eq!((n, taken), (6, vec!["taken".to_string(); 6]));
+    }
+    net.answered(6).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    if checked_by_machine {
+        assert_eq!((checks.by_machines, checks.by_node), (6, 0));
+    } else {
+        assert_eq!(checks.by_machines, 0);
+        assert!(checks.by_node <= 6, "{checks:?}");
+    }
+    if checked_by_machine {
+        assert_eq!(net.standing(&a).written, 6);
+    }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_1_answer_is_read_again_by_a_machine_that_did_not_write_it() {
+    two_machines("levels-two", Some(1), true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_with_no_level_is_level_1_once_the_chain_has_levels() {
+    two_machines("levels-none", None, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_0_answer_is_not_handed_to_another_machine() {
+    two_machines("levels-zero", Some(0), false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn before_the_chain_has_levels_a_machines_answer_is_read_by_the_node_as_it_was() {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open("levels-before", Some(outside(&[&a, &b]))).await else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    read_for(&net, &b, &honest, can_read(8)).await;
+    net.ask(0..4);
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!((checks.by_machines, checks.by_node), (0, 4));
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// The only machine wrote the answers, so the node's own card reads them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_one_machine_the_nodes_own_card_reads_a_level_1_answer_again() {
+    let a = keypair(40);
+    let Some(mut net) =
+        Net::open_levels("levels-one", Some(outside(&[&a])), slow_to_give_up()).await
+    else {
+        return;
+    };
+    net.ask_at(0..4, Some(1));
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!(
+        (checks.by_machines, checks.by_node, checks.lapsed),
+        (0, 4, 0)
+    );
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// The node's one card wrote them, and a machine that asked to read reads them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_reads_again_what_the_nodes_one_card_wrote() {
+    let b = keypair(41);
+    let config = OutsideConfig {
+        write_here: true,
+        ..outside(&[&b])
+    };
+    let Some(mut net) = Net::open_levels("levels-card", Some(config), slow_to_give_up()).await
+    else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    read_for(&net, &b, &honest, can_read(8)).await;
+    net.ask_at(0..4, Some(1));
+    until_all_are_with_checkers(&net, 4).await;
+    let (n, taken) = read_for(&net, &b, &honest, can_read(8)).await;
+    assert_eq!((n, taken), (4, vec!["taken".to_string(); 4]));
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!((checks.by_machines, checks.by_node), (4, 0));
+}
+
+fn one_card_waiting(wait_ms: u64) -> LaneConfig {
+    LaneConfig {
+        cards: Some("processor".into()),
+        check_wait_ms: wait_ms,
+        ..Default::default()
+    }
+}
+
+/// A node with one card and no machine: level 1 answers wait a little, then the card that wrote
+/// them reads them again as a last resort, and it says that this is not a second check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_card_node_with_no_machine_says_level_1_cant_get_a_second_card_and_reads_after_the_wait(
+) {
+    let Some(mut net) = Net::open_levels("levels-single", None, one_card_waiting(300)).await else {
+        return;
+    };
+    net.ask_at(0..4, Some(1));
+    net.answered(4).await;
+    let look = net.node.lane().unwrap().look_status();
+    assert!(!look.has_second_card);
+    assert_eq!(
+        (
+            look.checks.by_machines,
+            look.checks.by_node,
+            look.checks.on_writers_card,
+            look.checks.lapsed
+        ),
+        (0, 0, 4, 4)
+    );
+    let queue = result(&net.node, "getLaneQueue", json!([]));
+    let note = queue["levelOne"]["note"].as_str().unwrap();
+    assert!(
+        note.contains("level 1")
+            && note.contains("second card")
+            && note.contains("one card")
+            && note.contains("last resort")
+            && note.contains("not a second check"),
+        "{note}"
+    );
+    assert_eq!(queue["levelOne"]["waitMs"], 300);
+    assert_eq!(queue["levelOne"]["checkedByNode"], 0);
+    assert_eq!(queue["levelOne"]["readOnWritersCard"], 4);
+    assert_eq!(queue["levelOne"]["readByNodeAfterWaiting"], 4);
+}
+
+/// The last resort reads: a level 1 answer the node's one card wrote wrong is caught on that
+/// card, never recorded, and written again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_level_1_answer_a_one_card_node_wrote_wrong_is_caught_on_that_card() {
+    let Some(mut net) = Net::open_levels("levels-single-wrong", None, one_card_waiting(300)).await
+    else {
+        return;
+    };
+    net.node.lane_runner().unwrap().fake_wrong_writes_on(0, 1);
+    net.ask_at(0..4, Some(1));
+    net.answered(4).await;
+    let look = net.node.lane().unwrap().look_status();
+    assert_eq!(
+        (look.checks.by_node, look.checks.on_writers_card),
+        (0, 5),
+        "four answers and the one written again were read on the card"
+    );
+    assert!(look.numbers.out.is_empty(), "the only card stays in use");
+}
+
+/// With two cards and no machine, a no-level conversation on a chain with levels is level 1:
+/// every answer is read again on the other card, even with the shares at none.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_a_chain_with_levels_a_no_level_answer_is_read_again_whatever_the_shares_say() {
+    let lane = LaneConfig {
+        cards: Some("processor,processor".into()),
+        second_look_idle: neuron_node::lane::Share::None,
+        second_look_busy: neuron_node::lane::Share::None,
+        ..Default::default()
+    };
+    let Some(mut net) = Net::open_levels("levels-shares", None, lane).await else {
+        return;
+    };
+    net.ask(0..6);
+    net.answered(6).await;
+    let look = net.node.lane().unwrap().look_status();
+    assert!(look.has_second_card);
+    assert_eq!(look.numbers.read, 6);
+}
+
+/// A server in front of a node that passes every call on. `takes` is, for each `take` that
+/// reached it, whether it said `checks`. As an older node, it refuses a `take` that says
+/// `checks`, as a node that doesn't know the field does.
+async fn in_front(
+    to: std::net::SocketAddr,
+    takes: Arc<std::sync::Mutex<Vec<bool>>>,
+    is_older: bool,
+) -> std::net::SocketAddr {
+    type Behind = (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<bool>>>, bool);
+    async fn pass(State((to, takes, is_older)): State<Behind>, request: HttpRequest) -> Response {
+        let (parts, body) = request.into_parts();
+        let body = axum::body::to_bytes(body, 8 << 20).await.unwrap();
+        let path = parts
+            .uri
+            .path_and_query()
+            .map(|p| p.as_str())
+            .unwrap_or("/");
+        if path == "/sync/work/take" {
+            let says_checks = String::from_utf8_lossy(&body).contains("\"checks\"");
+            takes.lock().unwrap().push(says_checks);
+            if says_checks && is_older {
+                let said = r#"{"error":"call","message":"This isn't a call this route takes (version 1)."}"#;
+                let mut out = said.into_response();
+                *out.status_mut() = StatusCode::BAD_REQUEST;
+                out.headers_mut()
+                    .insert("content-type", "application/json".parse().unwrap());
+                return out;
+            }
+        }
+        let mut call = reqwest::Client::new().request(parts.method, format!("http://{to}{path}"));
+        for (name, value) in &parts.headers {
+            if name != "host" && name != "content-length" {
+                call = call.header(name, value);
+            }
+        }
+        let response = call.body(body).send().await.unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        let mut out = response.bytes().await.unwrap().to_vec().into_response();
+        *out.status_mut() = status;
+        if let Some(kind) = headers.get("content-type") {
+            out.headers_mut().insert("content-type", kind.clone());
+        }
+        out
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = Router::new()
+        .fallback(pass)
+        .with_state((to, takes, is_older));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_writing() {
+    let a = keypair(40);
+    let Some(mut net) = Net::open("outside-older", Some(outside(&[&a]))).await else {
+        return;
+    };
+    let takes = Arc::default();
+    let behind = net.url.trim_start_matches("http://").parse().unwrap();
+    let older = in_front(behind, Arc::clone(&takes), true).await;
+    let mut options = net.write_options("writer-older", &a, "processor,processor");
+    options.from = format!("http://{older}");
+    let writer = Writer::open(&options).await.unwrap();
+    net.ask(0..4);
+    let (pace, ended) = start(writer);
+    net.answered(4).await;
+    assert_eq!(net.standing(&a).written, 4);
+    {
+        let takes = takes.lock().unwrap();
+        assert!(takes.len() >= 2, "{takes:?}");
+        assert_eq!(takes[0], true, "it offered to read answers first");
+        assert!(takes[1..].iter().all(|says| !says), "{takes:?}");
+    }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// A machine reads other machines' answers on a card it keeps for them, so it offers to only
+/// while two of its cards are free: one card never offers, and two offer at the first call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_offers_to_read_answers_again_only_with_a_card_to_keep_for_them() {
+    let a = keypair(40);
+    let Some(net) = Net::open("outside-keeps-a-card", Some(outside(&[&a]))).await else {
+        return;
+    };
+    let behind = net.url.trim_start_matches("http://").parse().unwrap();
+    for (cards, offers) in [("processor", false), ("processor,processor", true)] {
+        let takes: Arc<std::sync::Mutex<Vec<bool>>> = Arc::default();
+        let front = in_front(behind, Arc::clone(&takes), false).await;
+        let mut options = net.write_options(&format!("writer-{offers}"), &a, cards);
+        options.from = format!("http://{front}");
+        let (pace, ended) = start(Writer::open(&options).await.unwrap());
+        let started = Instant::now();
+        while takes.lock().unwrap().is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(30));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        pace.send(Pace::Finish).unwrap();
+        ended.await.unwrap().unwrap();
+        assert_eq!(takes.lock().unwrap()[0], offers, "{cards}");
+    }
+}
+
+/// Waits until `key` has had `written` answers counted right, and holds that the machine's
+/// task hasn't ended meanwhile.
+async fn until_written(
+    net: &Net,
+    key: &Keypair,
+    written: u64,
+    ended: &tokio::task::JoinHandle<anyhow::Result<()>>,
+) {
+    let started = Instant::now();
+    while net.standing(key).written < written {
+        assert!(!ended.is_finished(), "the machine stopped");
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?} after a minute; the queue: {:?}",
+            net.standing(key),
+            net.queue()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A machine with two free cards is given an answer to read and more requests than one card
+/// holds, among them one it held before it started. It keeps one card to read and asks only
+/// for the requests the other can write.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_given_an_answer_to_read_and_many_requests_keeps_a_card_to_read_it() {
+    let (a, b) = (keypair(40), keypair(41));
+    let Some(mut net) = Net::open_levels(
+        "levels-read-and-write",
+        Some(outside(&[&a, &b])),
+        slow_to_give_up(),
+    )
+    .await
+    else {
+        return;
+    };
+    let honest = Honest::new(&net);
+    read_for(&net, &a, &honest, can_read(8)).await;
+    let first = net.ask_at(0..1, Some(1))[0];
+    let other = net.client(&b);
+    let given = other.take(take(1, &[])).await.unwrap();
+    let (conversation, state) = given.jobs[0].decode().unwrap();
+    assert_eq!(conversation, first);
+    other
+        .answers(&[honest.answer(conversation, &state)])
+        .await
+        .unwrap();
+    until_all_are_with_checkers(&net, 1).await;
+    net.ask_at(1..18, Some(1));
+    let held = net.client(&a).take(take(1, &[])).await.unwrap();
+    assert_eq!(held.jobs.len(), 1);
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor,processor").await);
+    until_written(&net, &a, 17, &ended).await;
+    net.answered(18).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!(checks.by_machines, 1);
+    assert_eq!(net.standing(&b).written, 1);
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+/// A machine waiting in its call to read answers again is woken as soon as one is there to
+/// read, whether the node's one card wrote it or another machine did.
+async fn woken_to_read(name: &str, by_machine: bool) {
+    let (a, b) = (keypair(40), keypair(41));
+    let config = OutsideConfig {
+        write_here: !by_machine,
+        ..outside(&[&a, &b])
+    };
+    let lane = LaneConfig {
+        cards: Some("processor".into()),
+        ..slow_to_give_up()
+    };
+    let Some(mut net) = Net::open_levels(name, Some(config), lane).await else {
+        return;
+    };
+    let reader = net.client(&b);
+    let waiting = tokio::spawn(async move {
+        let started = Instant::now();
+        let given = reader
+            .take(Take {
+                wait_ms: 20_000,
+                ..can_read(8)
+            })
+            .await
+            .unwrap();
+        (given.checks.len(), started.elapsed())
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    net.ask_at(0..1, Some(1));
+    let writer = match by_machine {
+        true => Some(start(net.writer("writer-a", &a, "processor").await)),
+        false => None,
+    };
+    let (checks, waited) = waiting.await.unwrap();
+    assert_eq!(checks, 1);
+    assert!(waited < Duration::from_secs(10), "woken after {waited:?}");
+    if let Some((pace, ended)) = writer {
+        pace.send(Pace::Finish).unwrap();
+        ended.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_waiting_to_read_is_woken_by_an_answer_the_nodes_card_wrote() {
+    woken_to_read("levels-woken-card", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_waiting_to_read_is_woken_by_an_answer_another_machine_wrote() {
+    woken_to_read("levels-woken-machine", true).await;
+}
+
+/// A node whose cards only read again: a card waiting for work is idle, so level 0 answers are
+/// read by the idle share.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_only_reads_draws_level_0_answers_from_the_idle_share() {
+    let a = keypair(40);
+    let lane = LaneConfig {
+        second_look_idle: neuron_node::lane::Share::All,
+        second_look_busy: neuron_node::lane::Share::None,
+        ..Default::default()
+    };
+    let Some(mut net) = Net::open_levels("levels-zero-idle", Some(outside(&[&a])), lane).await
+    else {
+        return;
+    };
+    net.ask_at(0..4, Some(0));
+    let (pace, ended) = start(net.writer("writer-a", &a, "processor").await);
+    net.answered(4).await;
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert!(checks.by_node >= 1, "{checks:?}");
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+fn lending(admin: &Keypair, gate_key: &Keypair) -> OutsideConfig {
+    OutsideConfig {
+        invite_key: Some(admin.pubkey().to_string()),
+        gate_key: Some(gate_key.pubkey().to_string()),
+        ..outside(&[])
+    }
+}
+
+fn wallet_says(wallet: &Keypair, machine: &Pubkey, genesis: &str, ago: i64) -> Link {
+    let at = neuron_node::util::now_unix() - ago;
+    let message = link_message(
+        &wallet.pubkey().to_string(),
+        &machine.to_string(),
+        genesis,
+        at,
+    );
+    Link {
+        wallet: wallet.pubkey().to_string(),
+        at,
+        signature: neuron_node::util::b64(wallet.sign_message(message.as_bytes()).as_ref()),
+    }
+}
+
+async fn link(net: &Net, machine: &Keypair, call: Link) -> (u16, Value) {
+    let (body, signature) = Signed::new(&net.genesis, call).sign(LINK, machine);
+    post(
+        &net.url,
+        "/sync/work/link",
+        &machine.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+async fn link_to(net: &Net, machine: &Keypair, wallet: &Keypair, ago: i64) -> (u16, Value) {
+    let said = wallet_says(wallet, &machine.pubkey(), &net.genesis, ago);
+    link(net, machine, said).await
+}
+
+async fn gate_says(net: &Net, by: &Keypair, wallets: &[&Keypair], ahead: i64) -> (u16, Value) {
+    let call = Signed {
+        at: neuron_node::util::now_unix() + ahead,
+        ..Signed::new(
+            &net.genesis,
+            Gate {
+                passing: wallets.iter().map(|w| w.pubkey().to_string()).collect(),
+            },
+        )
+    };
+    let (body, signature) = call.sign(GATE, by);
+    post(&net.url, "/sync/work/gate", &by.pubkey(), body, &signature).await
+}
+
+fn why(said: (u16, Value)) -> (u16, String) {
+    (said.0, said.1["error"].as_str().unwrap_or("").to_string())
+}
+
+fn refused_with(e: CallError) -> (u16, String) {
+    match e {
+        CallError::Refused { status, error, .. } => (status, error),
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn lend(net: &Net, machine: &Keypair, wallet: &Keypair, gate_key: &Keypair, ahead: i64) {
+    assert_eq!(link_to(net, machine, wallet, 5).await.0, 200);
+    assert_eq!(state(&join(net, machine).await), (200, Some("waiting")));
+    assert_eq!(gate_says(net, gate_key, &[wallet], ahead).await.0, 200);
+    assert_eq!(state(&join(net, machine).await), (200, Some("invited")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_signed_by_only_one_side_or_for_another_machine_or_chain_is_refused() {
+    let (admin, gate_key) = (keypair(80), keypair(81));
+    let (machine, other_machine, wallet, thief) =
+        (keypair(82), keypair(83), keypair(84), keypair(85));
+    let Some(net) = Net::open("outside-link-sides", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+
+    let mut by_thief = wallet_says(&thief, &machine.pubkey(), &net.genesis, 5);
+    by_thief.wallet = wallet.pubkey().to_string();
+    assert_eq!(
+        why(link(&net, &machine, by_thief).await),
+        (403, "wallet".into())
+    );
+
+    let for_other = wallet_says(&wallet, &other_machine.pubkey(), &net.genesis, 5);
+    assert_eq!(
+        why(link(&net, &machine, for_other).await),
+        (403, "wallet".into())
+    );
+
+    let for_other_chain = wallet_says(&wallet, &machine.pubkey(), "SomeOtherChain", 5);
+    assert_eq!(
+        why(link(&net, &machine, for_other_chain).await),
+        (403, "wallet".into())
+    );
+
+    let theirs = wallet_says(&wallet, &machine.pubkey(), &net.genesis, 5);
+    let (body, _) = Signed::new(&net.genesis, theirs.clone()).sign(LINK, &machine);
+    let (_, by_wallet_only) = Signed::new(&net.genesis, theirs).sign(LINK, &wallet);
+    let said = post(
+        &net.url,
+        "/sync/work/link",
+        &machine.pubkey(),
+        body,
+        &by_wallet_only,
+    )
+    .await;
+    assert_eq!(why(said), (403, "signature".into()));
+    assert_eq!(node.wallet_of(&machine.pubkey()), None);
+
+    let said = link_to(&net, &machine, &wallet, 5).await;
+    assert_eq!(said.0, 200, "{said:?}");
+    assert_eq!(said.1["wallet"], wallet.pubkey().to_string());
+    assert_eq!(said.1["state"], "linked");
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(wallet.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_sent_again_is_refused_and_does_not_point_the_machine_back_at_its_old_wallet() {
+    let (admin, gate_key) = (keypair(86), keypair(87));
+    let (machine, first, second) = (keypair(88), keypair(89), keypair(90));
+    let Some(net) = Net::open("outside-link-replay", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+
+    let old = wallet_says(&first, &machine.pubkey(), &net.genesis, 60);
+    assert_eq!(link(&net, &machine, old.clone()).await.0, 200);
+    assert_eq!(
+        why(link(&net, &machine, old.clone()).await),
+        (409, "replay".into())
+    );
+    assert_eq!(link_to(&net, &machine, &second, 30).await.0, 200);
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(second.pubkey()));
+    assert_eq!(why(link(&net, &machine, old).await), (409, "replay".into()));
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(second.pubkey()));
+
+    let stale = link_to(&net, &machine, &first, 3_600).await;
+    assert_eq!(why(stale), (409, "clock".into()));
+    let ahead = link_to(&net, &machine, &first, -3_600).await;
+    assert_eq!(why(ahead), (409, "clock".into()));
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(second.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_gates_key_says_which_wallets_pass_and_an_old_word_is_not_taken() {
+    let (admin, gate_key, machine, wallet) = (keypair(91), keypair(92), keypair(93), keypair(94));
+    let Some(net) = Net::open("outside-gate-key", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    assert_eq!(
+        why(gate_says(&net, &machine, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert_eq!(
+        why(gate_says(&net, &admin, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 5).await.0, 200);
+    assert_eq!(
+        why(gate_says(&net, &gate_key, &[], 5).await),
+        (409, "replay".into())
+    );
+    assert_eq!(
+        why(gate_says(&net, &gate_key, &[], 4).await),
+        (409, "replay".into())
+    );
+    assert_eq!(gate_says(&net, &gate_key, &[], 6).await.0, 200);
+    let said = join(&net, &gate_key).await;
+    assert_eq!(
+        why(said),
+        (403, "key".into()),
+        "the gate's key never takes work"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_machine_is_let_in_when_its_wallet_passes_and_not_when_it_does_not() {
+    let (admin, gate_key) = (keypair(95), keypair(96));
+    let (machine, poor, wallet, poor_wallet) =
+        (keypair(97), keypair(98), keypair(99), keypair(100));
+    let Some(net) = Net::open("outside-let-in", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    for (m, w) in [(&machine, &wallet), (&poor, &poor_wallet)] {
+        assert_eq!(link_to(&net, m, w, 5).await.0, 200);
+        let refused = net.client(m).take(take(1, &[])).await.unwrap_err();
+        assert_eq!(refused_with(refused), (403, "key".into()));
+    }
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert_eq!(state(&join(&net, &poor).await), (200, Some("waiting")));
+    assert!(
+        node.invited().is_empty(),
+        "no word from the gate: nobody is let in"
+    );
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    assert_eq!(
+        node.invited(),
+        [machine.pubkey()],
+        "the wallet that passes is let in and the other is not"
+    );
+    assert!(net.client(&machine).take(take(1, &[])).await.is_ok());
+    assert_eq!(state(&join(&net, &poor).await), (200, Some("waiting")));
+    assert_eq!(
+        asked(&requested(&net, &admin).await.1),
+        [poor.pubkey().to_string()]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_order_of_the_link_the_join_and_the_gate_does_not_matter() {
+    let (admin, gate_key) = (keypair(101), keypair(102));
+    let (late_link, late_gate, wallet) = (keypair(103), keypair(104), keypair(105));
+    let Some(net) = Net::open("outside-let-in-order", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    assert_eq!(state(&join(&net, &late_link).await), (200, Some("waiting")));
+    let said = link_to(&net, &late_link, &wallet, 5).await;
+    assert_eq!(
+        (said.0, said.1["state"].as_str()),
+        (200, Some("invited")),
+        "{said:?}"
+    );
+    assert!(node.lists(&late_link.pubkey()));
+
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    assert_eq!(link_to(&net, &late_gate, &wallet, 5).await.0, 200);
+    assert_eq!(state(&join(&net, &late_gate).await), (200, Some("waiting")));
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 3).await.0, 200);
+    assert!(node.lists(&late_gate.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wallet_that_stops_passing_has_its_machine_paused_and_what_it_holds_goes_to_another() {
+    let (admin, gate_key) = (keypair(106), keypair(107));
+    let (lender, team, wallet) = (keypair(108), keypair(109), keypair(110));
+    let config = OutsideConfig {
+        keys: vec![team.pubkey().to_string()],
+        ..lending(&admin, &gate_key)
+    };
+    let Some(mut net) = Net::open("outside-pause", Some(config)).await else {
+        return;
+    };
+    net.ask(0..1);
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    let held = net.client(&lender).take(take(1, &[])).await.unwrap();
+    assert_eq!(held.jobs.len(), 1, "the lender holds the request");
+    assert!(net
+        .client(&team)
+        .take(take(1, &[]))
+        .await
+        .unwrap()
+        .jobs
+        .is_empty());
+
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    assert!(!net.node.outside().unwrap().lists(&lender.pubkey()));
+    let refused = net.client(&lender).take(take(1, &[])).await.unwrap_err();
+    let CallError::Refused {
+        status,
+        error,
+        message,
+    } = refused
+    else {
+        panic!("not a refusal");
+    };
+    assert_eq!((status, error.as_str()), (403, "paused"));
+    assert!(message.contains("gate"), "{message}");
+    assert_eq!(
+        net.client(&team)
+            .take(take(1, &[]))
+            .await
+            .unwrap()
+            .jobs
+            .len(),
+        1,
+        "what it held goes to another"
+    );
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 3).await.0, 200);
+    assert!(
+        net.client(&lender).take(take(0, &[])).await.is_ok(),
+        "it carries on by itself"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_held_open_ends_with_a_clear_refusal_when_the_wallet_stops_passing() {
+    let (admin, gate_key) = (keypair(111), keypair(112));
+    let (lender, wallet) = (keypair(113), keypair(114));
+    let Some(net) = Net::open("outside-pause-held", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    let client = net.client(&lender);
+    let waiting = tokio::spawn(async move {
+        client
+            .take(Take {
+                wait_ms: 20_000,
+                ..take(1, &[])
+            })
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    let ended = tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("the held call ended within seconds of the pause")
+        .unwrap();
+    let (status, error) = refused_with(ended.unwrap_err());
+    assert_eq!((status, error.as_str()), (403, "paused"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_of_a_wallets_machines_pause_and_resume_together_and_another_wallets_carry_on() {
+    let (admin, gate_key) = (keypair(115), keypair(116));
+    let (one, two, other) = (keypair(117), keypair(118), keypair(119));
+    let (wallet, other_wallet) = (keypair(120), keypair(121));
+    let Some(net) = Net::open("outside-several", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    for (m, w) in [(&one, &wallet), (&two, &wallet), (&other, &other_wallet)] {
+        assert_eq!(link_to(&net, m, w, 5).await.0, 200);
+        join(&net, m).await;
+    }
+    assert_eq!(
+        gate_says(&net, &gate_key, &[&wallet, &other_wallet], 1)
+            .await
+            .0,
+        200
+    );
+    let listed = |keys: &[&Keypair]| {
+        keys.iter()
+            .map(|k| node.lists(&k.pubkey()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&[&one, &two, &other]), [true, true, true]);
+
+    assert_eq!(gate_says(&net, &gate_key, &[&other_wallet], 2).await.0, 200);
+    assert_eq!(listed(&[&one, &two, &other]), [false, false, true]);
+    assert_eq!(
+        gate_says(&net, &gate_key, &[&wallet, &other_wallet], 3)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(listed(&[&one, &two, &other]), [true, true, true]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_the_team_removed_is_not_let_back_in_when_its_wallet_passes() {
+    let (admin, gate_key) = (keypair(122), keypair(123));
+    let (machine, wallet) = (keypair(124), keypair(125));
+    let Some(net) = Net::open("outside-removed", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend(&net, &machine, &wallet, &gate_key, 1).await;
+    assert_eq!(invite(&net, &admin, &[], &[&machine]).await.0, 200);
+    assert!(!node.lists(&machine.pubkey()));
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 2).await.0, 200);
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert_eq!(link_to(&net, &machine, &wallet, 2).await.0, 200);
+    assert!(!node.lists(&machine.pubkey()));
+    assert!(node.invited().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_fresh_word_from_the_gate_a_linked_machine_is_paused() {
+    let (admin, gate_key) = (keypair(126), keypair(127));
+    let (listed, unlinked, wallet) = (keypair(128), keypair(129), keypair(130));
+    let Some(net) = Net::open("outside-stale", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    assert_eq!(
+        invite(&net, &admin, &[&listed, &unlinked], &[]).await.0,
+        200
+    );
+    assert_eq!(link_to(&net, &listed, &wallet, 5).await.0, 200);
+    let now = neuron_node::util::now_unix();
+    assert!(!node.lists_at(&listed.pubkey(), now), "no word yet");
+    assert!(
+        node.lists_at(&unlinked.pubkey(), now),
+        "a machine with no wallet is the team's"
+    );
+
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    let now = neuron_node::util::now_unix();
+    assert!(node.lists_at(&listed.pubkey(), now));
+    assert!(node.lists_at(&listed.pubkey(), now + GATE_FRESH_SECS - 5));
+    assert!(
+        !node.lists_at(&listed.pubkey(), now + GATE_FRESH_SECS + 10),
+        "the word has gone stale"
+    );
+    assert!(node.lists_at(&unlinked.pubkey(), now + GATE_FRESH_SECS + 10));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_waits_while_its_wallet_does_not_pass_and_writes_once_it_does() {
+    let (admin, gate_key) = (keypair(131), keypair(132));
+    let (machine, wallet) = (keypair(133), keypair(134));
+    let Some(mut net) = Net::open("outside-writer-gate", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    assert_eq!(link_to(&net, &machine, &wallet, 5).await.0, 200);
+    let writer = net
+        .writer("writer", &machine, "processor")
+        .await
+        .asking_again_every(Duration::from_millis(50));
+    net.ask(0..2);
+    let (_pace, task) = start(writer);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    net.answered(2).await;
+    assert_eq!(net.standing(&machine).written, 2);
+
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    net.ask(2..3);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        net.queue().iter().any(|(_, status)| status == "queued"),
+        "paused: it takes nothing"
+    );
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 3).await.0, 200);
+    net.answered(1).await;
+    assert_eq!(net.standing(&machine).written, 3);
+    task.abort();
+}
+
+async fn unblock_says(net: &Net, by: &Keypair, wallets: &[&Keypair], ahead: i64) -> (u16, Value) {
+    let call = Signed {
+        at: neuron_node::util::now_unix() + ahead,
+        ..Signed::new(
+            &net.genesis,
+            Unblock {
+                wallets: wallets.iter().map(|w| w.pubkey().to_string()).collect(),
+            },
+        )
+    };
+    let (body, signature) = call.sign(UNBLOCK, by);
+    post(
+        &net.url,
+        "/sync/work/unblock",
+        &by.pubkey(),
+        body,
+        &signature,
+    )
+    .await
+}
+
+async fn lend_all(net: &Net, machines: &[&Keypair], wallet: &Keypair, gate_key: &Keypair) {
+    for (i, machine) in machines.iter().enumerate() {
+        assert_eq!(link_to(net, machine, wallet, 5).await.0, 200);
+        join(net, machine).await;
+        assert_eq!(
+            gate_says(net, gate_key, &[wallet], 1 + i as i64).await.0,
+            200
+        );
+        assert!(net.node.outside().unwrap().lists(&machine.pubkey()));
+    }
+}
+
+fn take_out(net: &Net, machine: &Keypair) {
+    let node = net.node.outside().unwrap();
+    for _ in 0..3 {
+        node.count_wrong(&machine.pubkey());
+    }
+    assert!(node.is_out(&machine.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_machine_gets_a_quarter_share_until_it_has_100_correct_answers() {
+    let (admin, gate_key) = (keypair(140), keypair(141));
+    let (lender, team, wallet) = (keypair(142), keypair(143), keypair(144));
+    let config = OutsideConfig {
+        keys: vec![team.pubkey().to_string()],
+        ..lending(&admin, &gate_key)
+    };
+    let Some(net) = Net::open("outside-trial", Some(config)).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    assert_eq!(node.share_pct(&lender.pubkey()), 25);
+    assert_eq!(node.share_pct(&team.pubkey()), 100);
+    for _ in 0..TRIAL_ANSWERS - 1 {
+        node.count_right(&lender.pubkey());
+    }
+    assert_eq!(node.share_pct(&lender.pubkey()), 25);
+    node.count_right(&lender.pubkey());
+    assert_eq!(node.share_pct(&lender.pubkey()), 100);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wallet_whose_third_machine_is_taken_out_is_blocked_and_cannot_link_another() {
+    let (admin, gate_key) = (keypair(145), keypair(146));
+    let (one, two, three, four, fifth) = (
+        keypair(147),
+        keypair(148),
+        keypair(149),
+        keypair(150),
+        keypair(151),
+    );
+    let (wallet, other_wallet, other_machine) = (keypair(152), keypair(153), keypair(154));
+    let Some(net) = Net::open("outside-block", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend_all(&net, &[&one, &two, &three, &four], &wallet, &gate_key).await;
+    assert_eq!(link_to(&net, &other_machine, &other_wallet, 5).await.0, 200);
+    join(&net, &other_machine).await;
+    assert_eq!(
+        gate_says(&net, &gate_key, &[&wallet, &other_wallet], 9)
+            .await
+            .0,
+        200
+    );
+
+    take_out(&net, &one);
+    take_out(&net, &two);
+    assert!(!node.is_blocked(&wallet.pubkey()));
+    assert!(node.lists(&three.pubkey()) && node.lists(&four.pubkey()));
+
+    take_out(&net, &three);
+    assert!(node.is_blocked(&wallet.pubkey()));
+    assert!(!node.lists(&four.pubkey()));
+    let refused = net.client(&four).take(take(1, &[])).await.unwrap_err();
+    assert_eq!(refused_with(refused), (403, "blocked".into()));
+    assert_eq!(
+        why(link_to(&net, &fifth, &wallet, 5).await),
+        (403, "blocked".into())
+    );
+    assert_eq!(node.wallet_of(&fifth.pubkey()), None);
+    assert!(node.lists(&other_machine.pubkey()));
+    assert!(!node.is_blocked(&other_wallet.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_team_can_let_a_blocked_wallet_lend_again_and_nobody_else_can() {
+    let (admin, gate_key) = (keypair(155), keypair(156));
+    let (one, two, three, four, fifth) = (
+        keypair(157),
+        keypair(158),
+        keypair(159),
+        keypair(160),
+        keypair(161),
+    );
+    let wallet = keypair(162);
+    let Some(net) = Net::open("outside-unblock", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend_all(&net, &[&one, &two, &three, &four], &wallet, &gate_key).await;
+    for machine in [&one, &two, &three] {
+        take_out(&net, machine);
+    }
+    assert!(node.is_blocked(&wallet.pubkey()));
+
+    assert_eq!(
+        why(unblock_says(&net, &gate_key, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert_eq!(
+        why(unblock_says(&net, &one, &[&wallet], 1).await),
+        (403, "key".into())
+    );
+    assert!(node.is_blocked(&wallet.pubkey()));
+
+    let said = unblock_says(&net, &admin, &[&wallet], 5).await;
+    assert_eq!((said.0, said.1["machines"].as_u64()), (200, Some(3)));
+    assert_eq!(
+        why(unblock_says(&net, &admin, &[&wallet], 4).await),
+        (409, "replay".into())
+    );
+    assert!(!node.is_blocked(&wallet.pubkey()));
+    assert!(!node.is_out(&one.pubkey()));
+    assert!(node.lists(&four.pubkey()));
+    assert_eq!(link_to(&net, &fifth, &wallet, 5).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_the_team_listed_before_it_linked_is_not_let_in_again_after_the_team_removes_it()
+{
+    let (admin, gate_key) = (keypair(170), keypair(171));
+    let (machine, wallet) = (keypair(172), keypair(173));
+    let Some(net) = Net::open(
+        "outside-listed-then-linked",
+        Some(lending(&admin, &gate_key)),
+    )
+    .await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    assert_eq!(invite(&net, &admin, &[&machine], &[]).await.0, 200);
+    assert_eq!(link_to(&net, &machine, &wallet, 5).await.0, 200);
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 1).await.0, 200);
+    assert!(node.lists(&machine.pubkey()));
+
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(invite(&net, &admin, &[], &[&machine]).await.0, 200);
+    assert!(!node.lists(&machine.pubkey()));
+    assert_eq!(gate_says(&net, &gate_key, &[&wallet], 2).await.0, 200);
+    assert_eq!(state(&join(&net, &machine).await), (200, Some("waiting")));
+    assert!(!node.lists(&machine.pubkey()));
+    assert!(node.invited().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_out_or_on_a_blocked_wallet_cannot_link_to_a_fresh_wallet() {
+    let (admin, gate_key) = (keypair(174), keypair(175));
+    let (one, two, three, four) = (keypair(176), keypair(177), keypair(178), keypair(179));
+    let (wallet, fresh) = (keypair(180), keypair(181));
+    let Some(net) = Net::open("outside-relink-escape", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    lend_all(&net, &[&one, &two, &three, &four], &wallet, &gate_key).await;
+    for machine in [&one, &two, &three] {
+        take_out(&net, machine);
+    }
+    assert!(node.is_blocked(&wallet.pubkey()));
+
+    assert_eq!(
+        why(link_to(&net, &one, &fresh, 3).await),
+        (403, "out".into())
+    );
+    assert_eq!(
+        why(link_to(&net, &four, &fresh, 3).await),
+        (403, "blocked".into())
+    );
+    assert_eq!(node.wallet_of(&one.pubkey()), Some(wallet.pubkey()));
+    assert_eq!(node.wallet_of(&four.pubkey()), Some(wallet.pubkey()));
+    assert!(node.is_blocked(&wallet.pubkey()));
+    assert!(!node.is_blocked(&fresh.pubkey()));
+}
+
+#[test]
+fn the_words_a_wallet_signs_are_the_ones_the_operators_page_makes() {
+    let said = link_message(
+        "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "11111111111111111111111111111112",
+        "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+        1_800_000_000,
+    );
+    assert_eq!(
+        said,
+        "Neuron Network: link a machine to my wallet\n\nWallet: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\nMachine: 11111111111111111111111111111112\nChain: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d\nTime: 1800000000\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
+    );
+}
+
+fn run_link(url: &str, key_file: &std::path::Path, said: &Link) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_neuron-node"))
+        .args(["link", "--to", url, "--key"])
+        .arg(key_file)
+        .args(["--wallet", &said.wallet, "--at", &said.at.to_string()])
+        .args(["--signature", &said.signature])
+        .env_remove("NEURON_FOLLOW_TOKEN")
+        .output()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shipped_link_command_signs_with_the_machine_key_and_the_node_takes_it() {
+    let (admin, gate_key) = (keypair(182), keypair(183));
+    let (machine, thief, wallet) = (keypair(184), keypair(185), keypair(186));
+    let Some(net) = Net::open("outside-link-command", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let node = net.node.outside().unwrap();
+    let files = |name: &str, key: &Keypair| {
+        let file = net.dir.join(name);
+        solana_keypair::write_keypair_file(key, &file).unwrap();
+        file
+    };
+    let (machine_file, thief_file) = (files("m.json", &machine), files("t.json", &thief));
+    let said = wallet_says(&wallet, &machine.pubkey(), &net.genesis, 5);
+
+    let url = net.url.clone();
+    let (s, f) = (said.clone(), thief_file);
+    let wrong = tokio::task::spawn_blocking(move || run_link(&url, &f, &s))
+        .await
+        .unwrap();
+    assert!(!wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("hasn't signed"));
+    assert_eq!(node.wallet_of(&thief.pubkey()), None);
+    assert_eq!(node.wallet_of(&machine.pubkey()), None);
+
+    let url = net.url.clone();
+    let right = tokio::task::spawn_blocking(move || run_link(&url, &machine_file, &said))
+        .await
+        .unwrap();
+    assert!(
+        right.status.success(),
+        "{}",
+        String::from_utf8_lossy(&right.stderr)
+    );
+    assert!(String::from_utf8_lossy(&right.stdout)
+        .contains(&format!("linked to {}: linked", wallet.pubkey())));
+    assert_eq!(node.wallet_of(&machine.pubkey()), Some(wallet.pubkey()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_on_a_blocked_wallet_waits_and_writes_soon_after_the_team_lets_it_lend_again() {
+    let (admin, gate_key) = (keypair(187), keypair(188));
+    let (one, two, three, machine) = (keypair(189), keypair(190), keypair(191), keypair(192));
+    let wallet = keypair(193);
+    let Some(mut net) = Net::open("outside-blocked-writer", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    lend_all(&net, &[&one, &two, &three, &machine], &wallet, &gate_key).await;
+    for m in [&one, &two, &three] {
+        take_out(&net, m);
+    }
+    assert!(net.node.outside().unwrap().is_blocked(&wallet.pubkey()));
+    let writer = net
+        .writer("writer", &machine, "processor")
+        .await
+        .asking_again_every(Duration::from_millis(50));
+    net.ask(0..1);
+    let (_pace, task) = start(writer);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(net.queue().iter().all(|(_, status)| status == "queued"));
+
+    assert_eq!(unblock_says(&net, &admin, &[&wallet], 5).await.0, 200);
+    tokio::time::timeout(Duration::from_secs(3), net.answered(1))
+        .await
+        .expect("it writes within seconds of the unblock");
+    task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_word_of_the_gate_survives_a_restart_so_a_recent_one_cannot_be_sent_again() {
+    let dir = temp_dir("outside-gate-restart");
+    let config = outside(&[]);
+    let now = neuron_node::util::now_unix();
+    let first = Outside::open(&config, &dir, "genesis").unwrap();
+    assert!(first.gate(now + 5, Default::default(), now).is_ok());
+    drop(first);
+    let again = Outside::open(&config, &dir, "genesis").unwrap();
+    assert!(matches!(
+        again.gate(now + 5, Default::default(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(matches!(
+        again.gate(now + 3, Default::default(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(again.gate(now + 6, Default::default(), now).is_ok());
+}
+
+#[test]
+fn a_corrupt_record_of_the_gates_last_word_starts_the_node_with_lending_paused_and_old_words_refused(
+) {
+    let dir = temp_dir("outside-gate-corrupt");
+    std::fs::write(dir.join(neuron_node::outside::GATE_FILE), b"{ not json").unwrap();
+    let (team, lender, wallet) = (keypair(200), keypair(201), keypair(202));
+    let config = OutsideConfig {
+        keys: vec![team.pubkey().to_string(), lender.pubkey().to_string()],
+        ..outside(&[])
+    };
+    let opened = Outside::open(&config, &dir, "genesis");
+    assert!(opened.is_ok(), "{:?}", opened.as_ref().err());
+    let node = opened.unwrap();
+    let now = neuron_node::util::now_unix();
+
+    assert!(node
+        .link(&lender.pubkey(), &wallet.pubkey(), now, now)
+        .is_ok());
+    assert!(
+        !node.lists_at(&lender.pubkey(), now),
+        "no linked machine passes"
+    );
+    assert!(
+        node.lists_at(&team.pubkey(), now),
+        "a machine the team listed works"
+    );
+
+    assert!(matches!(
+        node.gate(now - 30, [wallet.pubkey()].into(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(matches!(
+        node.gate(now, [wallet.pubkey()].into(), now),
+        Err(NotGated::Replayed)
+    ));
+    assert!(node.gate(now + 1, [wallet.pubkey()].into(), now).is_ok());
+    assert!(node.lists_at(&lender.pubkey(), now));
 }

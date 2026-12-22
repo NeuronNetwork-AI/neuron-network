@@ -15,7 +15,7 @@
 "use strict";
 
 const { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { PROGRAM_ID } = require("./lane.cjs");
+const { PROGRAM_ID } = require("../lane-client/lane.cjs");
 const { pass, refuse } = require("./pass.cjs");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
