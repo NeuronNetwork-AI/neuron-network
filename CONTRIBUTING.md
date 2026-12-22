@@ -4,9 +4,22 @@ Thanks for helping with Neuron Network.
 
 - **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
-- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you still work in a fork or on your own machine, and follow all the steps below.
+- **Want to send a change?** Start with a ticket, as [Every change has a ticket](#every-change-has-a-ticket) says. For anything bigger than a small fix, agree on the approach there first. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you still work in a fork or on your own machine, and follow all the steps below.
 
 The rest of this page is how we work in the repo, and it applies to pull requests too.
+
+## Every change has a ticket
+
+A ticket is a GitHub issue. Every change has one, small fixes too, so there is a record of what was done and why.
+
+1. Look for an [open issue](https://github.com/NeuronNetwork-AI/neuron-network/issues) that covers the change. If there is none, open one.
+2. Assign it to yourself. If you can't assign issues here, say in a comment that you're taking it. If someone else has it, pick another or offer to help there.
+3. Start. The ticket is the only claim on work: nobody owns a folder or a file, and you don't need to ask who else is in the code.
+4. Name the ticket in the commit message or the pull request (`#50`), and close it once the change is on `main` and works.
+
+If two tickets touch the same code, the second one to merge rebases on `staging` and fixes the conflict. If you stop working on a ticket, unassign yourself so someone else can take it.
+
+A ticket for a security problem would make it public, so report those as [SECURITY.md](SECURITY.md) describes instead.
 
 ## How a change gets in
 
@@ -33,7 +46,7 @@ This repo holds only two branches, `main` and `staging`. Keep your own branches 
    ```
 
 4. Look at it on the staging site. Pushing `staging` deploys the site, the terminal and the wallet check-up there by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)). If you don't have the address, ask in the issue.
-5. `main` gets the change once it works on staging, merged fast-forward with no new merge commit. That brings in everything on `staging`, so all of it has to work first.
+5. `main` gets the change once it works on staging, through a pull request from `staging` into `main`, which GitHub requires. Merge it with "Create a merge commit", so both branches keep the same commits. That brings in everything on `staging`, so all of it has to work first.
 
 Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 

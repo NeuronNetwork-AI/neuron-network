@@ -1,6 +1,8 @@
 ## What this changes
 
-<!-- What someone using the site, the chain or the code would notice. Link the issue if there is one. -->
+<!-- What someone using the site, the chain or the code would notice. -->
+
+Ticket: #
 
 ## Checks
 
