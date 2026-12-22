@@ -202,6 +202,13 @@ kbd { padding: 0 0.35em; border: 1px solid var(--color-border-strong); border-ra
 .composer__hint.is-error { color: var(--color-action); }
 .composer__hint a { color: var(--color-text-secondary); }
 .composer__note { font-size: 12px; color: var(--color-text-faint); text-align: center; }
+/* Private: the next messages go to two approved machines and aren't written on the chain. */
+.composer__switch { justify-self: center; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: 999px; background: transparent; color: var(--color-text-secondary); font-size: 13px; font-weight: 700; cursor: pointer; }
+.composer__switch::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-strong); }
+.composer__switch[aria-checked="true"] { border-color: var(--color-primary); color: var(--color-text-primary); background: var(--color-surface-2); }
+.composer__switch[aria-checked="true"]::before { background: var(--color-primary); }
+.composer__switch[hidden] { display: none; }
+@media (pointer: coarse) { .composer__switch { min-height: var(--target); } }
 
 /* At home the box is larger and sits under the question, its controls on a row below. */
 .home__slot .composer__box { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; grid-template-areas: "input input input input input input" "slash keys . count pick send"; align-items: center; gap: 10px var(--space-2); padding: 16px 14px 12px 18px; border-radius: 20px; }
