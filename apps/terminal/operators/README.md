@@ -9,9 +9,11 @@ The page they see is [site/operators](../../../site/operators). How to set it up
 `llm/terminal.cjs` loads only [index.cjs](index.cjs):
 
 ```js
-const operators = operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending });
+const operators = operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending, privately });
 if (operators.takes(req.method, url)) return operators.answer(req, res, url);
 ```
+
+`privately` is null unless private chats are on. Then a machine's take, words and answers calls are read whole and handed to it first ([private](../private/README.md)), and only a call it gives back null for goes on to the node.
 
 ## Routes
 

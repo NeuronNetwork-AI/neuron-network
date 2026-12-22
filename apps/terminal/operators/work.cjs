@@ -19,7 +19,7 @@
 "use strict";
 
 const { PublicKey } = require("@solana/web3.js");
-const { pass, refuse } = require("../http/index.cjs");
+const { pass, refuse, sendJson } = require("../http/index.cjs");
 
 const WORK = /^\/sync\/work\/(take|words|answers|checked|invite|join|requests|link|unblock)$/;
 // The most the node reads of each call (outside.rs, MAX_TAKE_BYTES and MAX_WORK_BYTES).
@@ -85,4 +85,38 @@ function passWork(req, res, nodeUrl, answered) {
   pass(req, res, new URL(url, nodeUrl), headers, answered);
 }
 
-module.exports = { operatorKeys, passWork, joinLimit, WORK };
+// The calls a private question travels on (apps/terminal/private).
+const PRIVATE_ROUTES = new Set(["take", "words", "answers"]);
+
+/** As passWork, for a call that `privately` may answer instead of the node: the call is read
+ *  whole, `privately({ route, key, signature, body })` is asked about it, and what it gives back
+ *  ({ status, body }) is the answer. When it gives back null, the call goes on to the node as it
+ *  came. `answered` is told the status either way. */
+async function passWorkPrivately(req, res, nodeUrl, privately, answered = () => {}) {
+  const [url] = (req.url || "").split("?");
+  const route = WORK.exec(url);
+  if (!route || req.method !== "POST" || !PRIVATE_ROUTES.has(route[1])) return passWork(req, res, nodeUrl, answered);
+  const max = CALL_MAX[route[1]];
+  const tooLong = () => refuse(req, res, 413, "size", `A call is 1 to ${max} bytes, and says how long it is.`);
+  const length = Number(req.headers["content-length"] ?? NaN);
+  if (!(length >= 1 && length <= max)) return tooLong();
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > length) return tooLong();
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  const said = await privately({ route: route[1], key: req.headers["x-neuron-key"], signature: req.headers["x-neuron-signature"], body: body.toString("utf8") });
+  if (!said) {
+    const headers = { "Content-Length": body.length };
+    for (const h of ["x-neuron-key", "x-neuron-signature"]) if (req.headers[h]) headers[h] = req.headers[h];
+    return pass(req, res, new URL(url, nodeUrl), headers, answered, body);
+  }
+  answered(said.status);
+  if (said.body === null) return res.writeHead(said.status, { "Cache-Control": "no-store" }).end();
+  return sendJson(res, said.status, said.body);
+}
+
+module.exports = { operatorKeys, passWork, passWorkPrivately, joinLimit, WORK };

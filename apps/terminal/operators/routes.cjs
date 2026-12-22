@@ -4,7 +4,7 @@ const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.cjs
 const { OperatorError } = require("./operators.cjs");
 const { writers, joinStatus } = require("./writers.cjs");
 const { withReconnecting } = require("./reconnecting.cjs");
-const { passWork, joinLimit, WORK } = require("./work.cjs");
+const { passWork, passWorkPrivately, joinLimit, WORK } = require("./work.cjs");
 const { lendingRoute, joining, isAddress } = require("./lending.cjs");
 const { proxySync } = require("./sync.cjs");
 
@@ -22,7 +22,7 @@ const queryOf = (req) => new URL(req.url, "http://x").searchParams;
 
 const serves = ({ path, under, matching }, url) => url === path || (under !== undefined && url.startsWith(under)) || (matching !== undefined && matching.test(url));
 
-function operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending, log = console.error }) {
+function operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending, privately = null, log = console.error }) {
   const joins = joinLimit();
 
   const machinesJoining = () => {
@@ -82,11 +82,16 @@ function operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, 
       if (!joins.open(client)) return sendJson(res, 429, TOO_MANY_JOINS);
       return passWork(req, res, nodeUrl(), (code) => code === 200 && joins.count(client));
     }
-    if (url === "/sync/work/take" && lastAsked) {
-      const key = req.headers["x-neuron-key"];
-      return passWork(req, res, nodeUrl(), (code) => code === 200 && isAddress(key) && lastAsked.note(key, Date.now()));
+    const key = req.headers["x-neuron-key"];
+    const noteTake = url === "/sync/work/take" && lastAsked ? (code) => code === 200 && isAddress(key) && lastAsked.note(key, Date.now()) : undefined;
+    // A private question's calls are looked at here first (apps/terminal/private).
+    if (privately) {
+      return passWorkPrivately(req, res, nodeUrl(), privately, noteTake).catch((e) => {
+        log(`operators: a machine's call couldn't be passed on (${e.message})`);
+        if (!res.headersSent) res.writeHead(500).end();
+      });
     }
-    return passWork(req, res, nodeUrl());
+    return passWork(req, res, nodeUrl(), noteTake);
   };
 
   const download = (req, res) => {
