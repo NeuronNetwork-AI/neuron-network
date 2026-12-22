@@ -4,7 +4,8 @@
   const BASE = LOCAL ? "http://127.0.0.1:4174" : "";
   const SITE = LOCAL ? BASE : "https://neuronnetwork.dev";
   const EVERY_MS = 30_000;
-  const { current: currentWallet, base64 } = window.NeuronWallet || { current: () => null, base64: () => "" };
+  const currentWallet = () => (window.NeuronWallet ? window.NeuronWallet.current() : null);
+  const base64 = (bytes) => window.NeuronWallet.base64(bytes);
 
   const ui = {
     mine: $("[data-mine]"),
