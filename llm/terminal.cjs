@@ -1685,6 +1685,7 @@ async function runChat() {
   let chats = null;
   let modelsApi = null;
   let lendingApi = null;
+  let gateFeed = null;
   if (READER_TERMINAL) {
     const list = readerModels(MODEL, info.name);
     const liveIds = new Set();
@@ -1759,7 +1760,6 @@ async function runChat() {
     const access = new Access(GATE_ACCESS_FILE, { log: (m) => console.error(m) });
     const gated = (room) => access.of("models", room.id, room.holders ? "gated" : "free") === "gated";
     let passes = null;
-    let gateFeed = null;
     if (held.length || GATE_ACCESS_FILE) {
       if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
       const plan = gatePlan(process.env);
