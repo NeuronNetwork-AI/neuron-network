@@ -140,6 +140,7 @@ impl Desk {
             keys: vec![],
             chances: CHANCES,
             write_here: false,
+            keep_owners: Vec::new(),
             job_ms: JOB_MS,
             word_ms: 0,
             follow_ms: 0,
@@ -370,7 +371,8 @@ fn recorded_answers_that_cannot_be_checked_are_told_apart() {
         }
         let asked_at = if *key == conversation(2) { 6 } else { 5 };
         Some(waiting(asked_at))
-    });
+    })
+    .details;
     assert_eq!(details.len(), 3);
     for (i, n) in [(0, 1), (1, 2)] {
         let not_waiting = format!(
@@ -763,6 +765,7 @@ fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64)
         keys: vec![],
         chances: CHANCES,
         write_here: false,
+        keep_owners: Vec::new(),
         job_ms: JOB_MS,
         word_ms: 0,
         follow_ms: 0,
@@ -834,4 +837,105 @@ fn a_machine_that_hands_its_work_back_keeps_its_full_share() {
     assert_eq!(desk.statuses(), ["queued"]);
     assert_eq!(desk.outside.standing(&key), Standing::default());
     assert_eq!(desk.outside.share_pct(&key), 100);
+}
+
+fn story_owner() -> Pubkey {
+    Pubkey::new_from_array([9; 32])
+}
+
+fn unix_now() -> i64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.unwrap().as_secs() as i64
+}
+
+/// A node whose own cards write too and keep the story's conversations, with `lending`
+/// machines that said they host the model.
+fn sharing_desk(follow_ms: u64, lending: &[Pubkey]) -> Desk {
+    let dir = new_dir();
+    let config = OutsideConfig {
+        keys: vec![],
+        chances: CHANCES,
+        write_here: true,
+        keep_owners: vec![story_owner().to_string()],
+        job_ms: JOB_MS,
+        word_ms: 0,
+        follow_ms,
+        late_cut_pct: 25,
+        late_floor_pct: 10,
+        late_recover: 2,
+        invite_key: None,
+        gate_key: None,
+        open: true,
+    };
+    let outside = Arc::new(Outside::open(&config, &dir, "").unwrap());
+    lending
+        .iter()
+        .for_each(|key| outside.note_take(key, &[model()], unix_now()));
+    let lane = lane_with(&dir, outside.clone());
+    let events = lane.subscribe();
+    Desk {
+        lane,
+        outside,
+        events,
+    }
+}
+
+impl Desk {
+    fn ask_story(&self, n: u8, request_slot: u64) {
+        let question = Conversation {
+            owner: story_owner(),
+            ..waiting(request_slot)
+        };
+        self.set(conversation(n), Some(question));
+    }
+
+    fn until_written_here(&self) {
+        let started = Instant::now();
+        while self.statuses() != ["failed"] {
+            assert!(started.elapsed() < LONG_ENOUGH, "{:?}", self.statuses());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[test]
+fn a_story_request_never_goes_to_a_lending_machine() {
+    let desk = sharing_desk(60_000, &[operator(1)]);
+    desk.ask_story(1, 1);
+    assert!(desk.take(&operator(1), 4, None).is_empty());
+    desk.lane.spawn();
+    desk.until_written_here();
+    desk.lane.stop_within(LONG_ENOUGH);
+}
+
+#[test]
+fn a_chat_request_goes_to_a_lending_machine_that_hosts_its_model_before_the_node_writes_it() {
+    let desk = sharing_desk(60_000, &[operator(1)]);
+    desk.lane.spawn();
+    let request = desk.ask(1, 1);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(desk.statuses(), ["queued"]);
+    assert_eq!(desk.take(&operator(1), 4, None), [request]);
+    desk.lane.stop_within(LONG_ENOUGH);
+}
+
+#[test]
+fn a_chat_request_no_lending_machine_takes_in_time_is_written_by_the_node() {
+    let follow = Duration::from_millis(300);
+    let desk = sharing_desk(follow.as_millis() as u64, &[operator(1)]);
+    desk.lane.spawn();
+    let asked = Instant::now();
+    desk.ask(1, 1);
+    desk.until_written_here();
+    assert!(asked.elapsed() >= follow, "{:?}", asked.elapsed());
+    desk.lane.stop_within(LONG_ENOUGH);
+}
+
+#[test]
+fn a_chat_request_with_no_machine_hosting_its_model_is_written_by_the_node_at_once() {
+    let desk = sharing_desk(60_000, &[]);
+    desk.lane.spawn();
+    desk.ask(1, 1);
+    desk.until_written_here();
+    desk.lane.stop_within(LONG_ENOUGH);
 }

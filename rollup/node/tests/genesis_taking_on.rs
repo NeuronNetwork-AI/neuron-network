@@ -1,13 +1,16 @@
-use neuron_node::{
-    genesis::{LaneRecord, ProgramRecord, Upgrades},
-    Genesis,
+mod genesis_record;
+
+use {
+    genesis_record::rules,
+    neuron_node::{
+        genesis::{ProgramRecord, Upgrades},
+        Genesis,
+    },
 };
 
 fn plain() -> Genesis {
     Genesis {
-        version: 2,
         genesis_time: 100,
-        accounts: Vec::new(),
         programs: vec![ProgramRecord {
             program_id: "p".into(),
             source: "/here/p.so".into(),
@@ -15,12 +18,9 @@ fn plain() -> Genesis {
             sha256: "00".into(),
             upgrade_authority: None,
         }],
-        faucet: None,
         genesis_blockhash: "h".into(),
         genesis_state_root: "r".into(),
-        models: Vec::new(),
-        upgrades: Upgrades::default(),
-        lane: None,
+        ..genesis_record::plain()
     }
 }
 
@@ -28,11 +28,7 @@ fn upgraded(upgrades: Upgrades) -> Genesis {
     Genesis {
         version: 3,
         upgrades,
-        lane: upgrades.model_lane.map(|_| LaneRecord {
-            expiry_slots: 10,
-            max_positions: 40,
-            authority: None,
-        }),
+        lane: upgrades.model_lane.map(|_| rules()),
         ..plain()
     }
 }

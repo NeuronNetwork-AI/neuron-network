@@ -29,7 +29,7 @@ function eventsOf(doc, proxy, window) {
 }
 
 function fakeDocument(html, window) {
-  const doc = { listeners: {}, hidden: false, activeElement: null };
+  const doc = { listeners: {}, hidden: false, activeElement: null, readyState: "complete" };
   const proxy = loud(doc);
   doc.createElement = (tag) => new FakeNode(tag, proxy);
   doc.createElementNS = (_, tag) => new FakeNode(tag, proxy);
@@ -37,6 +37,7 @@ function fakeDocument(html, window) {
   Object.assign(doc, eventsOf(doc, proxy, window));
   doc.documentElement = doc.createElement("html");
   doc.parse(html.replace(OUTER_TAG, ""), doc.documentElement);
+  doc.head = doc.documentElement.querySelector("head");
   doc.body = doc.documentElement.querySelector("body");
   doc.querySelectorAll = (selector) => doc.documentElement.querySelectorAll(selector);
   doc.querySelector = (selector) => doc.documentElement.querySelector(selector);

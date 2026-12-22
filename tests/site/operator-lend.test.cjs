@@ -10,16 +10,18 @@ const wallet = (address, sign = async () => new Uint8Array([9, 8, 7])) => ({ add
 const machines = (...rows) => () => reply(200, { machines: rows });
 const prepared = () => reply(200, { message: "the words", at: 1_800_000_000 });
 
-async function opened({ connected = wallet("WalletA"), mine = machines(), link = prepared } = {}) {
+async function opened({ connected = wallet("WalletA"), mine = machines(), link = prepared, walletScriptLate = false } = {}) {
   const now = { connected };
+  const NeuronWallet = { current: () => now.connected, base64: (bytes) => Buffer.from(bytes).toString("base64") };
   const page = loadPage({
     html: "operators/index.html",
     scripts: ["operators/lend.js"],
     url: "https://neuronnetwork.dev/operators/",
     fetch: (url) => (url.startsWith("/feed/operators/mine") ? mine(url) : link(url)),
-    globals: { NeuronWallet: { current: () => now.connected, base64: (bytes) => Buffer.from(bytes).toString("base64") } },
+    globals: { NeuronWallet: walletScriptLate ? undefined : NeuronWallet },
   });
   await page.settle();
+  page.window.NeuronWallet = NeuronWallet;
   const switchTo = async (next) => {
     now.connected = next;
     page.window.dispatchEvent(new page.window.CustomEvent("neuron:wallet"));
@@ -48,6 +50,15 @@ test("a wallet's machines are listed with their status and answers", async () =>
 
   assert.deepEqual(rows(page), [["Abcd…WXyz", "trial", "12", "1"]]);
   assert.equal(page.$("[data-mine]").hidden, false);
+});
+
+test("a wallet script that loads after this one still has its wallet seen", async () => {
+  const page = await opened({ connected: null, mine: machines(machine()), walletScriptLate: true });
+  const before = page.requests.length;
+
+  await page.switchTo(wallet("WalletA"));
+
+  assert.deepEqual([before, rows(page).length], [0, 1]);
 });
 
 test("a wallet with no machines is told so", async () => {

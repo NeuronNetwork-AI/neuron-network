@@ -1,4 +1,5 @@
 const { matchesSelector } = require("./selectors.cjs");
+const { addProperties } = require("./fake-properties.cjs");
 
 const isUnknown = (target, key) => typeof key === "string" && key !== "then" && !(key in target);
 const loud = (target) => new Proxy(target, {
@@ -10,6 +11,11 @@ const loud = (target) => new Proxy(target, {
 
 const NO_LAYOUT = { scrollTop: 0, scrollHeight: 0, clientHeight: 0, offsetHeight: 0, offsetWidth: 0, scrollWidth: 0, clientWidth: 0, scrollLeft: 0 };
 const dataAttribute = (key) => `data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+
+const radioGroup = (radios) => ({
+  get value() { return radios.find((r) => r.checked)?.value ?? ""; },
+  set value(v) { for (const radio of radios) radio.checked = radio.value === v; },
+});
 
 class FakeNode {
   constructor(tag, doc) {
@@ -43,7 +49,9 @@ class FakeNode {
     return siblings[siblings.indexOf(this.self) + 1] ?? null;
   }
   get elements() {
-    const named = Object.fromEntries(this.querySelectorAll("[name]").map((e) => [e.name, e]));
+    const fields = this.querySelectorAll("[name]");
+    const radios = fields.filter((e) => e.type === "radio");
+    const named = Object.fromEntries(fields.map((e) => [e.name, radios.includes(e) ? radioGroup(radios.filter((r) => r.name === e.name)) : e]));
     return { ...named, namedItem: (name) => named[name] ?? null };
   }
 
@@ -131,18 +139,6 @@ class FakeNode {
   }
 }
 
-const TEXT_PROPERTIES = { className: "class", id: "id", title: "title", href: "href", src: "src", alt: "alt", type: "type", name: "name", rel: "rel", target: "target", placeholder: "placeholder", dateTime: "datetime", maxLength: "maxlength", tabIndex: "tabindex", width: "width", height: "height" };
-for (const [property, attribute] of Object.entries(TEXT_PROPERTIES)) {
-  Object.defineProperty(FakeNode.prototype, property, {
-    get() { return this.getAttribute(attribute) ?? ""; },
-    set(value) { this.setAttribute(attribute, value); },
-  });
-}
-for (const property of ["hidden", "disabled", "open"]) {
-  Object.defineProperty(FakeNode.prototype, property, {
-    get() { return this.hasAttribute(property); },
-    set(on) { on ? this.setAttribute(property, "") : this.removeAttribute(property); },
-  });
-}
+addProperties(FakeNode.prototype);
 
 module.exports = { FakeNode, loud };

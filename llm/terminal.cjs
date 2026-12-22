@@ -32,7 +32,7 @@
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
-const { Keypair, PublicKey } = require("@solana/web3.js");
+const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
 const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
@@ -51,11 +51,13 @@ const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./page
 const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
 const { writers, joinStatus } = require("./writers.cjs");
+const { withReconnecting, LastAsked } = require("./reconnecting.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
-const { Lending, lendingRoute } = require("./lending.cjs");
+const { Lending, lendingRoute, gateKey, joining } = require("./lending.cjs");
+const { guarded, stopTaking } = require("./requests.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -267,6 +269,10 @@ const OPERATORS_LOG =
 // 33 MB a month. The hourly cap (operators.cjs) keeps a flood of new keys to about 23 MB a day,
 // or 130 MB with every report at its largest: a week at least before a flood fills the log.
 const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) * 1024 * 1024;
+// Blocks where an operator alone said a block differs while others got ours, before it is taken
+// off the list (operators.cjs).
+const OPERATORS_ODD_AFTER = Number(process.env.TERMINAL_OPERATORS_ODD_AFTER || 3);
+if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw new Error(`TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not ${process.env.TERMINAL_OPERATORS_ODD_AFTER}`);
 
 function loadState() {
   if (!STATE_FILE) return null;
@@ -503,10 +509,11 @@ async function takeReport(req, res, follow) {
 }
 
 // What an operator downloads: /sync and the routes under it are passed on to the node as they
-// are asked (rollup/node/src/sync.rs has what each one gives), and nothing else is. A request
+// are asked (rollup/node/src/sync.rs has what each one gives), and nothing else is: the chain's
+// files, a model's card check answers (/sync/check/<model>), snapshots and blocks. A request
 // for blocks counts as one call against the same allowance as /rpc. The big ones (a model, a
 // snapshot) count as twenty, and only SYNC_BIG_AT_ONCE of them run at a time.
-const SYNC_PATH = /^\/sync(?:\/genesis\.json|\/file\/(?:programs|models)\/[A-Za-z0-9._-]{1,128}|\/snapshot\/\d{1,20}|\/blocks)?$/;
+const SYNC_PATH = /^\/sync(?:\/genesis\.json|\/file\/(?:programs|models)\/[A-Za-z0-9._-]{1,128}|\/check\/[1-9A-HJ-NP-Za-km-z]{32,44}|\/snapshot\/\d{1,20}|\/blocks)?$/;
 const SYNC_BIG = /^\/sync\/(?:file|snapshot)\//;
 const SYNC_BIG_AT_ONCE = 4;
 let syncBig = 0;
@@ -707,8 +714,8 @@ async function hostsAt(url) {
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
-  http
-    .createServer((req, res) => {
+  const server = http
+    .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
       if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
       const url = (req.url || "").split("?")[0];
@@ -768,7 +775,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, { ...follow.list(), writers: laneWriters() });
+        else sendJson(res, 200, withReconnecting({ checked: follow.list(), writers: laneWriters(), pending: [...laneJoining(), ...follow.pending()] }, { startedAt: feed.started, now: Date.now(), lastAsked: (key) => (laneAsked ? laneAsked.last(key) : null) }));
       } else if (url === "/feed/operators/status" && req.method === "GET") {
         const key = new URL(req.url, "http://x").searchParams.get("key") || "";
         if (!LANE || !LANE_OUTSIDE) sendJson(res, 404, { error: "lane", message: "This chain doesn't take requests to join." });
@@ -776,7 +783,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
         else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
       } else if ((url === "/feed/operators/link" || url === "/feed/operators/mine") && req.method === "GET") {
-        lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
+        return lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
@@ -790,6 +797,9 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else if (url === "/sync/work/join") {
           const client = clientOf(req);
           passWork(req, res, rpc.url(), (status) => status === 200 && joinLimited.count(client));
+        } else if (url === "/sync/work/take" && laneAsked) {
+          const key = req.headers["x-neuron-key"];
+          passWork(req, res, rpc.url(), (status) => status === 200 && isAddress(key) && laneAsked.note(key, Date.now()));
         } else passWork(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
@@ -822,12 +832,14 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else {
         res.writeHead(404).end();
       }
-    })
+      return undefined;
+    }, (m) => console.error(m)))
     .listen(FEED_PORT, FEED_HOST);
   // Comments keep idle connections open through proxies.
   setInterval(() => {
     for (const res of feed.clients) res.write(": ping\n\n");
   }, 15_000).unref();
+  return server;
 }
 
 /** The words a character uses most, ignoring common ones and the cast's names. */
@@ -1155,10 +1167,29 @@ const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
 const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.LANE_GATE_SECONDS) : 30) * 1000;
 if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
-const LANE_GATE_KEY = process.env.LANE_GATE_KEY_FILE ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.LANE_GATE_KEY_FILE, "utf8")))) : null;
-if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("LANE_GATE_KEY_FILE says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
+const LANE_GATE_KEY = gateKey(process.env);
+if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
+const fileSize = (file) => {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return null;
+  }
+};
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
+// When each writer last asked for work, so the Operators list can tell which were working
+// before a restart (reconnecting.cjs).
+const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
+const laneJoining = () => {
+  if (!(LANE && LANE_OUTSIDE)) return [];
+  try {
+    return joining(laneDataDir(), LANE_OPERATORS);
+  } catch (e) {
+    console.error(`operators: the machines joining can't be read (${e.message})`);
+    return [];
+  }
+};
 const joinLimited = joinLimit();
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
@@ -1183,13 +1214,40 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null } : null } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null, keepPayer: true } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
   const keys = await bootKeys(node, llm, work, [...CAST.map((c) => c.id), NARRATOR.id]);
+  const chatsLlm = LANE && READER_TERMINAL ? await bootChatsKey(node, llm, work, keys) : llm;
   if (LANE) await bootLane(node, llm);
-  return { node, llm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
+  return { node, llm, chatsLlm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
+}
+
+/** On the lane, readers' chats are owned by a key of their own, apart from the story key, so
+ *  the node can tell them apart: the story stays on its own cards (`keepPayer`), and readers'
+ *  chats go to a lending machine that hosts their model first. The key lives beside the chain
+ *  and is funded by the payer; on a chain with post-quantum keys it requires one too. */
+async function bootChatsKey(node, llm, work, keys) {
+  const dir = path.join(work, "keys");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, "chats.json");
+  if (!fs.existsSync(file)) pq.createSecretFile(file, JSON.stringify([...Keypair.generate().secretKey]));
+  let owner;
+  try {
+    owner = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(pq.readSecretFile(file))));
+  } catch (e) {
+    throw new Error(`${file} is not a readable keypair file${e.code ? `: ${e.code}` : ""}`); // (never what it holds)
+  }
+  const shared = { maxTxBytes: llm.maxTxBytes, pollMs: llm.pollMs, pq: llm.pq, ...(llm.stepPayer !== llm.payer ? { stepPayer: llm.stepPayer } : {}) };
+  const chatsLlm = new Llm(node.connection, owner, node.program, llm.info, shared);
+  if ((await node.connection.getBalance(owner.publicKey, "processed")) < 100 * LAMPORTS_PER_SOL) {
+    const ix = SystemProgram.transfer({ fromPubkey: node.payer.publicKey, toPubkey: owner.publicKey, lamports: 1000 * LAMPORTS_PER_SOL });
+    await llm.sendAll([() => [[ix]]], "fund the key readers' chats are written under", { resendMs: 30_000 });
+  }
+  if (keys) await chatsLlm.requirePq(owner, pq.PqKey.readOrCreate(path.join(dir, "chats.pq.json")));
+  console.error(`readers' chats are written under ${owner.publicKey.toBase58()}; the story's key stays on this node's own cards`);
+  return chatsLlm;
 }
 
 /** Says what the lane's rules are on this chain, and where they aren't what this run asked for (they
@@ -1320,6 +1378,7 @@ async function runChat() {
   // Stopped (a deploy): tell viewers, end the turn being written, save, and go. Registered
   // before the node starts, so it runs before chain.cjs's own handler.
   let snapshot = null;
+  let feedServer = null;
   let now = null; // the turn being written, for the explorer: { n, who, kind }
   let chain = null;
   // Set once a stop begins: from then on a turn that fails (its node is going away) waits for
@@ -1330,7 +1389,9 @@ async function runChat() {
     stopping = true;
     if (now) emit({ type: "skip", n: now.n, who: now.who });
     emit({ type: "pause", reason: "update" });
+    if (feedServer) stopTaking(feedServer, feed.clients);
     if (snapshot) saveState(snapshot(now ? now.n : null));
+    if (laneAsked) laneAsked.save();
     console.error("stopping: the story is saved");
     // The node saves a snapshot of the chain as it stops: wait for it (but not forever).
     if (chain && chain.node.isRunning()) {
@@ -1552,6 +1613,7 @@ async function runChat() {
           const b = await nodeCall("getBlock", [slot, { transactionDetails: "none", rewards: false }]);
           return b && b.neuron ? { blockhash: b.blockhash, stateRoot: b.neuron.stateRoot } : null;
         },
+        limits: { oddAfter: OPERATORS_ODD_AFTER },
       });
       if (fs.existsSync(OPERATORS_LOG)) each(OPERATORS_LOG, (e) => operators.addLogged(e));
     } catch (e) {
@@ -1576,6 +1638,7 @@ async function runChat() {
       return { ok: true, id: entry.id, agrees: entry.agrees, ...operators.info() };
     },
     list: () => operators.list(),
+    pending: () => operators.pending(),
   };
   const keep = (entry) => {
     if (!transcript) return false;
@@ -1685,6 +1748,7 @@ async function runChat() {
   let chats = null;
   let modelsApi = null;
   let lendingApi = null;
+  let gateFeed = null;
   if (READER_TERMINAL) {
     const list = readerModels(MODEL, info.name);
     const liveIds = new Set();
@@ -1693,7 +1757,7 @@ async function runChat() {
     const encoders = new Map([[MODEL, enc]]);
     const rooms = [];
     const open = async (e, i, room, info, tokens) => {
-      const backend = chainBackend({ chain: () => chain, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
+      const backend = chainBackend({ chain: () => chain, llm: () => chain.chatsLlm, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
       await backend.init();
       room.chats = new Chats(backend, { log });
     };
@@ -1759,7 +1823,6 @@ async function runChat() {
     const access = new Access(GATE_ACCESS_FILE, { log: (m) => console.error(m) });
     const gated = (room) => access.of("models", room.id, room.holders ? "gated" : "free") === "gated";
     let passes = null;
-    let gateFeed = null;
     if (held.length || GATE_ACCESS_FILE) {
       if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
       const plan = gatePlan(process.env);
@@ -1772,6 +1835,8 @@ async function runChat() {
         mint: HOLDERS_MINT,
         price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
         seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
+        passesFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-passes.json") : null,
+        locksFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-locks.json") : null,
         onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
         onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
         log: (m) => console.error(m),
@@ -1789,7 +1854,7 @@ async function runChat() {
       console.error(`wallet gate for wallets holding ${token} (${amount}), ${plan.mode === "closed" ? "no provider, so gated models stay closed" : `${plan.mode} through ${plan.providers.map((p) => p.name).join(" and ")}`}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
     }
     if (LANE_GATE_KEY) {
-      if (!passes) throw new Error("LANE_GATE_KEY_FILE needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
+      if (!passes) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
       lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: () => chain.node.genesis.genesis_blockhash, key: LANE_GATE_KEY, log: (m) => console.error(m) });
       const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
       setInterval(tell, LANE_GATE_EVERY_MS).unref();
@@ -1804,7 +1869,8 @@ async function runChat() {
       if (Date.now() - listed.at > 5000) {
         const live = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
         const hosts = LANE ? await hostsAt(chain.node.url).catch(() => null) : null;
-        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list: offered, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58() }) } };
+        const sizes = Object.fromEntries(offered.map((e) => addressOf(e).toBase58()).map((a) => [a, fileSize(path.join(laneDataDir(), "models", `${a}.nllm`))]));
+        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list: offered, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58(), sizes }) } };
       }
       return listed.value;
     };
@@ -1842,7 +1908,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

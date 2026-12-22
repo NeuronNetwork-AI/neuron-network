@@ -29,12 +29,18 @@
 	# /feed/chat and /feed/chat/events are a reader's own terminal (site/terminal/, llm/chats.cjs),
 	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (llm/holders.cjs).
 	# /sync is what an operator's node (`neuron-node follow`) starts from and the blocks it runs again;
-	# /feed/operators takes its signed reports, and /feed/operators/list and /feed/operators/status
+	# /feed/operators takes its signed reports, /feed/operators/link and /feed/operators/mine link a
+	# machine to a wallet and list a wallet's machines, and /feed/operators/list and /feed/operators/status
 	# are the list and a machine's request to join on /operators/.
-	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /feed/chat /feed/chat/events /feed/holder /feed/models /feed/operators /feed/operators/list /feed/operators/status /rpc /rpc/info /sync /sync/*
+	# While the terminal restarts (a deploy stops the old copy before the new one starts, since
+	# both use the chain's volume), a request waits here for up to a minute and goes through
+	# once the new copy takes connections. A stream that ends reconnects the same way.
+	@feed path /feed /feed/health /feed/ask /feed/story /feed/picks /feed/profile /feed/profiles /feed/pages /feed/share/* /feed/card/* /feed/chat /feed/chat/events /feed/holder /feed/models /feed/operators /feed/operators/list /feed/operators/status /feed/operators/link /feed/operators/mine /rpc /rpc/info /sync /sync/*
 	handle @feed {
 		reverse_proxy {$TERMINAL_FEED:terminal.railway.internal:8080} {
 			flush_interval -1
+			lb_try_duration 60s
+			lb_try_interval 250ms
 		}
 	}
 
@@ -62,6 +68,12 @@
 	@hit path_regexp ^/hit/[a-z0-9-]{1,24}$
 	header @hit Cache-Control "no-store"
 	respond @hit 204
+
+	# Railway asks for this before it moves traffic to a new copy of the site (the service's
+	# healthcheck path), so a deploy of the site has no gap.
+	@healthz path /healthz
+	header @healthz Cache-Control "no-store"
+	respond @healthz "ok" 200
 
 	# The pages moved on 2026-12-15: the live story from /terminal/ to /story/, and a reader's
 	# own terminal from /cli/ to /terminal/. Old /cli links go to the terminal's new address.
@@ -107,9 +119,19 @@
 
 	file_server
 
+	# A request for the terminal that still can't reach it after that minute gets an answer the
+	# pages and machines can read, not the page for a missing address.
 	handle_errors {
-		root * /srv
-		rewrite * /404.html
-		file_server
+		handle @feed {
+			header Content-Type application/json
+			header Cache-Control no-store
+			header Retry-After 10
+			respond `{"error":"down","message":"The chain is restarting. Try again in a few seconds."}` 503
+		}
+		handle {
+			root * /srv
+			rewrite * /404.html
+			file_server
+		}
 	}
 }

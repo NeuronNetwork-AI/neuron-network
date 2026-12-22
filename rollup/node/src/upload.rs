@@ -415,18 +415,24 @@ fn store(
         .append(true)
         .open(&tmp)
         .map_err(failed)?;
+    // Through a handle opened to write: Windows refuses to cut a file through one opened to
+    // append.
+    let cut_back = || {
+        let _ = OpenOptions::new()
+            .write(true)
+            .open(&tmp)
+            .and_then(|f| f.set_len(have));
+    };
     if let Err(e) = out.write_all(piece).and_then(|()| out.sync_data()) {
-        let _ = out.set_len(have);
+        drop(out);
+        cut_back();
         return Err(failed(e));
     }
     drop(out);
     if have + piece.len() as u64 == file.length {
         if let Err(e) = std::fs::rename(&tmp, &dest) {
             // Without its last piece it is asked for again.
-            let _ = OpenOptions::new()
-                .write(true)
-                .open(&tmp)
-                .and_then(|f| f.set_len(have));
+            cut_back();
             return Err(failed(e));
         }
         let _ = sync_dir(dir);

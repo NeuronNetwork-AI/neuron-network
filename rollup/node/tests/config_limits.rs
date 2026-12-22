@@ -1,17 +1,7 @@
+mod node_config;
 mod scratch;
 
-use {neuron_node::config::Config, scratch::Scratch};
-
-fn load(rest: &str) -> Result<Config, String> {
-    let dir = Scratch::new();
-    let path = dir.path().join("node.toml");
-    std::fs::write(&path, format!("data_dir = \"d\"\n{rest}\n")).unwrap();
-    Config::load(&path).map_err(|e| format!("{e:#}"))
-}
-
-fn refusal(rest: &str) -> String {
-    load(rest).expect_err("the config is refused")
-}
+use node_config::{load, refusal};
 
 const SETTLEMENT: &str = "[settlement]\nsolana_rpc_url = \"http://127.0.0.1:1\"\nchain_id = 1\nsequencer_keypair = \"s.json\"\n";
 

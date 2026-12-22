@@ -110,6 +110,12 @@ pub const LINKS_FILE: &str = "lane-links.json";
 pub const GATE_FRESH_SECS: i64 = 300;
 pub const MAX_LINKS: usize = 5_000;
 pub const MAX_PER_WALLET: usize = 20;
+/// How many graphics cards each key's machine last said it writes on, in the data dir.
+pub const CARDS_FILE: &str = "lane-cards.json";
+/// The most cards one machine is shown with.
+pub const MAX_CARDS: usize = 64;
+/// The most memory one machine's cards are shown with: past it, none is shown.
+pub const MAX_CARD_BYTES: u64 = 1 << 46;
 /// The machines that asked to join and aren't let in yet, in the data dir.
 pub const REQUESTS_FILE: &str = "lane-requests.json";
 /// The most requests to join that are kept, so that nobody can fill the list.
@@ -204,10 +210,78 @@ pub struct Take {
     /// A machine that doesn't send it is never asked to.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub checks: usize,
+    /// How many graphics cards it writes on, as it says: shown on the Operators page, never
+    /// believed for anything else. A machine that doesn't send it shows none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cards: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shared: bool,
 }
 
 fn is_zero(n: &usize) -> bool {
     *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// What a machine last said of its cards, as kept in `CARDS_FILE`: how many, and their memory
+/// when it said, `shared` where they share the machine's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaidCards {
+    pub cards: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shared: bool,
+}
+
+impl SaidCards {
+    /// What `take` says of the machine's cards, with the count held to `MAX_CARDS` and memory
+    /// that is none or past `MAX_CARD_BYTES` left out.
+    pub fn of(take: &Take) -> SaidCards {
+        SaidCards {
+            cards: take.cards,
+            card_bytes: take.card_bytes,
+            shared: take.shared,
+        }
+        .bounded()
+    }
+
+    fn bounded(self) -> SaidCards {
+        let card_bytes = self
+            .card_bytes
+            .filter(|bytes| (1..=MAX_CARD_BYTES).contains(bytes));
+        SaidCards {
+            cards: self.cards.min(MAX_CARDS),
+            card_bytes,
+            shared: self.shared && card_bytes.is_some(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum KeptCards {
+    Count(usize),
+    Said(SaidCards),
+}
+
+impl KeptCards {
+    fn said(self) -> SaidCards {
+        match self {
+            KeptCards::Count(cards) => SaidCards {
+                cards,
+                ..SaidCards::default()
+            },
+            KeptCards::Said(said) => said,
+        }
+        .bounded()
+    }
 }
 
 /// What `/sync/work/take` answers.
@@ -586,6 +660,7 @@ pub struct Outside {
     blocked: Mutex<BTreeSet<Pubkey>>,
     chances: u64,
     writes_here: bool,
+    keep_owners: BTreeSet<Pubkey>,
     job: Duration,
     word: Duration,
     follow: Duration,
@@ -598,6 +673,8 @@ pub struct Outside {
     asked: Mutex<BTreeMap<Pubkey, (i64, Vec<Pubkey>)>>,
     /// When each key last said it can read other machines' answers again. Kept in memory only.
     checking: Mutex<BTreeMap<Pubkey, i64>>,
+    cards: Mutex<BTreeMap<Pubkey, SaidCards>>,
+    cards_path: PathBuf,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
 }
@@ -679,6 +756,25 @@ fn read_gate_at(path: &Path) -> i64 {
     }
 }
 
+/// Only shown on a page, so a file that can't be read starts the counts again. A file an older
+/// node kept holds only the counts.
+fn read_cards(path: &Path) -> BTreeMap<Pubkey, SaidCards> {
+    let read = || -> Result<BTreeMap<String, KeptCards>> {
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    };
+    match read() {
+        Ok(named) => named
+            .into_iter()
+            .filter_map(|(key, kept)| Some((address(&key)?, kept.said())))
+            .collect(),
+        Err(e) if is_missing(&e) => BTreeMap::new(),
+        Err(e) => {
+            warn!("lane: {} can't be read ({e:#}): each machine's cards show again once it asks for work", path.display());
+            BTreeMap::new()
+        }
+    }
+}
+
 fn read_links(path: &Path) -> Result<BTreeMap<Pubkey, LinkRow>> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -748,7 +844,11 @@ impl Outside {
         let links = read_links(&links_path)?;
         let gate_path = data_dir.join(GATE_FILE);
         let last_word = read_gate_at(&gate_path);
+        let cards_path = data_dir.join(CARDS_FILE);
+        let cards = read_cards(&cards_path);
         let outside = Outside {
+            cards: Mutex::new(cards),
+            cards_path,
             links: Mutex::new(links),
             links_path,
             gate: Mutex::new(GateWord {
@@ -767,6 +867,7 @@ impl Outside {
             invited_path,
             chances: config.chances as u64,
             writes_here: config.write_here,
+            keep_owners: config.keep_owners()?.into_iter().collect(),
             job: Duration::from_millis(config.job_ms),
             word: Duration::from_millis(config.word_ms),
             follow: Duration::from_millis(config.follow_ms),
@@ -1280,7 +1381,28 @@ impl Operators for Outside {
         }
     }
 
-    /// Puts what the keys have done on disk, if it has changed.
+    /// A conversation of one of `keep_owners`, such as the live story, which this node's own
+    /// cards write and never hand to a machine.
+    fn keeps(&self, question: &Conversation) -> bool {
+        self.writes_here && self.keep_owners.contains(&question.owner)
+    }
+
+    /// Every other conversation waits up to `follow` for a machine that hosts its model before
+    /// this node's own cards write it.
+    fn lends_first(&self, question: &Conversation) -> bool {
+        if self.keeps(question) {
+            return false;
+        }
+        let now = now_unix();
+        let asked = lock(&self.asked).clone();
+        asked.iter().any(|(key, (at, models))| {
+            now - at <= HOSTS_WITHIN_SECS
+                && models.contains(&question.model)
+                && self.lists(key)
+                && !self.is_out(key)
+        })
+    }
+
     fn has_checker(&self, besides: Option<&Pubkey>) -> bool {
         let now = now_unix();
         let checking = lock(&self.checking).clone();
@@ -1292,6 +1414,7 @@ impl Operators for Outside {
         })
     }
 
+    /// Puts what the keys have done on disk, if it has changed.
     fn save(&self) {
         let _one = lock(&self.saving);
         let text = {
@@ -1323,6 +1446,29 @@ impl Outside {
         models.sort();
         models.dedup();
         lock(&self.asked).insert(*key, (at, models));
+    }
+
+    /// `key`'s machine said `said` of its cards. A call that says no cards keeps the last. Put on
+    /// disk when it changes.
+    pub fn note_cards(&self, key: &Pubkey, said: SaidCards) {
+        let mut all = lock(&self.cards);
+        if said.cards == 0 || all.get(key) == Some(&said) {
+            return;
+        }
+        all.insert(*key, said);
+        let named: BTreeMap<String, SaidCards> =
+            all.iter().map(|(k, said)| (k.to_string(), *said)).collect();
+        let kept = serde_json::to_vec_pretty(&named)
+            .map_err(anyhow::Error::from)
+            .and_then(|bytes| put_on_disk(&self.cards_path, &bytes));
+        if let Err(e) = kept {
+            warn!("lane: couldn't keep how many cards {key} has: {e:#}");
+        }
+    }
+
+    /// What `key`'s machine last said of its cards, no cards if it never said.
+    pub fn cards(&self, key: &Pubkey) -> SaidCards {
+        lock(&self.cards).get(key).copied().unwrap_or_default()
     }
 
     /// `key`'s machine said at `at` (unix seconds) that it can read answers again.
@@ -1534,6 +1680,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         return not_a_request();
     };
     outside.note_take(&key, &models, now_unix());
+    outside.note_cards(&key, SaidCards::of(&call));
     if call.checks > 0 {
         outside.note_checking(&key, now_unix());
     }

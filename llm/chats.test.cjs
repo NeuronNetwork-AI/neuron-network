@@ -545,6 +545,34 @@ test("each model starts from its own family's system message, in the chat format
   assert.strictEqual(said.pop(), "system\nBe brief.");
 });
 
+test("kept readers' sessions are taken back only by the key that owns them", async () => {
+  const fs = require("fs");
+  const os = require("os");
+  const path = require("path");
+  const { Keypair } = require("@solana/web3.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-chats-"));
+  const [story, readers] = [Keypair.generate(), Keypair.generate()];
+  const key = () => Keypair.generate().publicKey;
+  const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: { payer: story }, model: { program: key(), address: key() } };
+  const info = { name: "smollm2-360m-instruct", vocab: [], max_seq: 1024, bos: 1, parts: [1], kv_parts: [] };
+  const enc = { encode: async () => [7] };
+  let files = 0;
+  const reattached = async (kept, llm) => {
+    const file = path.join(dir, `kept-${files++}.json`);
+    fs.writeFileSync(file, JSON.stringify({ genesis: "g", maxSeq: 1024, ...kept, sessions: [[0, key().toBase58()]] }));
+    let attached = 0;
+    const Session = { attach: async () => (attached++, { read: async () => {} }) };
+    await chainBackend({ chain: () => chain, llm: () => llm, info, enc, file, Session }).init();
+    return attached;
+  };
+  const chats = { payer: readers };
+  assert.strictEqual(await reattached({ owner: readers.publicKey.toBase58() }, chats), 1);
+  assert.strictEqual(await reattached({ owner: story.publicKey.toBase58() }, chats), 0);
+  // A file from before owners were kept holds the story key's sessions.
+  assert.strictEqual(await reattached({}, chats), 0);
+  assert.strictEqual(await reattached({}, chain.llm), 1);
+});
+
 test("the holders' model carries the rule in dollars to the page, and the open model doesn't", () => {
   const { all, passes } = rooms(["small", "big"], { holders: true });
   passes.rule = () => ({ minUsd: 50, minFrom: "2026-12-22T14:00:00.000Z" });

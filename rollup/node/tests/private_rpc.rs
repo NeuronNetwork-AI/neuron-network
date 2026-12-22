@@ -498,19 +498,21 @@ fn an_unreadable_sequencer_key_stops_startup() {
     let dir = temp_dir("no-sequencer-key");
     let faucet_path = dir.join("faucet.json");
     solana_keypair::write_keypair_file(&faucet(), &faucet_path).unwrap();
+    // The paths are in single quotes, which TOML takes as they are: a Windows path's
+    // backslashes would be read as escapes in double ones.
     let config = format!(
         r#"data_dir = "data"
 rpc_addr = "127.0.0.1:0"
 
 [genesis]
 genesis_time = {GENESIS}
-faucet_keypair = "{faucet}"
-accounts = [{{ keypair = "{faucet}", lamports = 1000000000 }}]
+faucet_keypair = '{faucet}'
+accounts = [{{ keypair = '{faucet}', lamports = 1000000000 }}]
 
 [settlement]
 solana_rpc_url = "https://mainnet.helius-rpc.com/?api-key=SECRET-KEY-DO-NOT-LOG"
 chain_id = 1
-sequencer_keypair = "{missing}"
+sequencer_keypair = '{missing}'
 "#,
         faucet = faucet_path.display(),
         missing = dir.join("missing-sequencer.json").display(),

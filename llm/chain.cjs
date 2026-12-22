@@ -201,7 +201,9 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * lane starts. `{ operators: { keys, writeHere, inviteKey } }` has the node give requests to the machines
  * that hold those keys (addresses; `[lane.outside]`, work.cjs), `inviteKey` names the key that
  * changes that list on the running node (`neuron-node invite`), and with `writeHere: false`
- * write none itself; it is read at each start. `laneFrom` in the result is the slot the lane
+ * write none itself; it is read at each start. With `keepPayer: true` the payer's own
+ * conversations (the story's) stay on this node's cards and never go to a machine, while every
+ * other conversation goes to a machine that hosts its model first. `laneFrom` in the result is the slot the lane
  * starts at (null: this chain has none), and the chain has reached it when this returns.
  *
  * `postQuantumKeys` asks the node for post-quantum keys (`[upgrades]`): a new chain has them
@@ -256,7 +258,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     ...(settlement ? { settlement } : {}),
     // Only when asked for: a neuron-node from before upgrades doesn't know the section.
     ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...laneUpgrade(lane) } } : {}),
-    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false, ...(lane.operators.inviteKey ? { invite_key: lane.operators.inviteKey } : {}), ...(lane.operators.gateKey ? { gate_key: lane.operators.gateKey } : {}) } } : {}) } } : {}),
+    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false, ...(lane.operators.inviteKey ? { invite_key: lane.operators.inviteKey } : {}), ...(lane.operators.gateKey ? { gate_key: lane.operators.gateKey } : {}), ...(lane.operators.keepPayer ? { keep_owners: [payer.publicKey.toBase58()] } : {}) } } : {}) } } : {}),
     genesis: {
       ...(lane && (lane.authority || lane.maxPositions) ? { lane: { ...(lane.authority ? { authority: new PublicKey(lane.authority).toBase58() } : {}), ...(lane.maxPositions ? { max_positions: lane.maxPositions } : {}) } } : {}),
       accounts: [
@@ -282,11 +284,21 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const stop = () => {
     if (!exited) node.kill("SIGINT");
   };
-  node.on("exit", () => {
+  const markGone = () => {
     exited = true;
     process.removeListener("exit", stop);
     markExited();
+  };
+  node.on("exit", markGone);
+  // A program that can't be started (missing, or not one this system runs) never exits: it
+  // fails here, and without a handler that failure would end the whole driver.
+  let startError = null;
+  node.on("error", (e) => {
+    if (node.pid !== undefined) return;
+    startError = e;
+    markGone();
   });
+  const gone = () => new Error(startError ? `neuron-node could not be started: ${startError.message}` : `neuron-node exited; see ${logFile}`);
   process.on("exit", stop);
   // Ctrl-C or a kill stops the node too (exit handlers only run on a normal exit). Hooked
   // once per process, so drivers that restart their node don't pile up listeners, and not for
@@ -304,7 +316,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const up = async () => {
     let connection = null;
     for (let i = 0; ; i++) {
-      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      if (exited) throw gone();
       const url = connection ? null : servedAt(logFile, logFrom);
       if (url) connection = new Connection(url, "confirmed");
       try {
@@ -321,7 +333,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     // A chain that has just taken the lane on has it from its next block (an empty one comes
     // within seconds): its program isn't there before.
     while (lane && (await connection.getSlot("processed")) < laneFrom) {
-      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      if (exited) throw gone();
       await sleep(50);
     }
     return { url: connection.rpcEndpoint, connection, genesis, postQuantumFrom, laneFrom };

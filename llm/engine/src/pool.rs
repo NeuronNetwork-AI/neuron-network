@@ -33,6 +33,51 @@ enum State {
     Lost(String),
 }
 
+/// What one card needs for its share of a model, and what its driver says it has free.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Room {
+    pub card: usize,
+    pub name: String,
+    pub needs: u64,
+    /// `None`: the driver doesn't say, and the card is let try.
+    pub free: Option<u64>,
+}
+
+impl Room {
+    pub fn fits(&self) -> bool {
+        self.free.is_none_or(|free| free >= self.needs)
+    }
+
+    /// Why it doesn't fit, when it doesn't.
+    pub fn short(&self) -> Option<String> {
+        let gb = |b: u64| b as f64 / 1e9;
+        let free = self.free.filter(|_| !self.fits())?;
+        Some(format!(
+            "it needs {:.1} GB free on card {} ({}), and that card has {:.1} GB free",
+            gb(self.needs),
+            self.card,
+            self.name,
+            gb(free)
+        ))
+    }
+}
+
+/// What each card of `place` needs for its share of `model`, and has free now. Nothing for the
+/// processor, whose memory is the machine's.
+#[cfg(feature = "gpu")]
+pub fn room(model: &Model, opts: Options, place: &Place) -> Vec<Room> {
+    match place {
+        Place::Cards(cards) => crate::gpu::room(model, opts.max_rows, cards),
+        Place::Processor => Vec::new(),
+    }
+}
+
+/// [`room`] in a build without `--features gpu`: there are no cards.
+#[cfg(not(feature = "gpu"))]
+pub fn room(_: &Model, _: Options, _: &Place) -> Vec<Room> {
+    Vec::new()
+}
+
 /// Where one copy of a model runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
@@ -563,7 +608,10 @@ fn open_one<'a>(
     match place {
         Place::Processor => Engine::new(model, opts),
         #[cfg(feature = "gpu")]
-        Place::Cards(cards) => Engine::new_split(model, opts, cards),
+        Place::Cards(cards) => {
+            crate::gpu::room_for(model, opts.max_rows, cards).map_err(EngineError::Gpu)?;
+            Engine::new_split(model, opts, cards)
+        }
         #[cfg(not(feature = "gpu"))]
         Place::Cards(_) => Err(EngineError::Gpu(
             "this was built without --features gpu".into(),
@@ -574,6 +622,24 @@ fn open_one<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_with_less_free_than_a_model_needs_is_refused_and_one_its_driver_says_nothing_of_may_try(
+    ) {
+        let room = |needs: u64, free: Option<u64>| Room {
+            card: 2,
+            name: "A".into(),
+            needs,
+            free,
+        };
+        assert_eq!(
+            room(4_400_000_000, Some(3_100_000_000)).short(),
+            Some("it needs 4.4 GB free on card 2 (A), and that card has 3.1 GB free".into())
+        );
+        assert!(room(3_000_000_000, Some(3_100_000_000)).fits());
+        assert!(room(u64::MAX, None).fits());
+        assert_eq!(room(u64::MAX, None).short(), None);
+    }
 
     #[test]
     fn a_list_of_cards_names_places() {

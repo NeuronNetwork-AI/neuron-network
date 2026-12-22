@@ -20,6 +20,7 @@ fn config(keys: &[Pubkey]) -> OutsideConfig {
         keys: keys.iter().map(Pubkey::to_string).collect(),
         chances: 3,
         write_here: false,
+        keep_owners: Vec::new(),
         job_ms: 30_000,
         word_ms: 500,
         follow_ms: 0,

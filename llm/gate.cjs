@@ -158,7 +158,7 @@ class Access {
  * kept for holders stay closed; with the old RPC alone or two providers, a lookup tries each
  * in turn. `onWatch` and `onChange` tell the feed and the log; `fetch` is for tests.
  */
-function holdersFor(plan, { chain, mint = NEURON_MINT, price = null, fetch = globalThis.fetch, seenFile = null, onWatch = () => false, onChange = () => {}, log = () => {} }) {
+function holdersFor(plan, { chain, mint = NEURON_MINT, price = null, fetch = globalThis.fetch, seenFile = null, passesFile = null, locksFile = null, onWatch = () => false, onChange = () => {}, log = () => {} }) {
   const { rule } = plan;
   const lookup = async (wallet) => {
     if (!plan.providers.length) throw new Error("no Solana provider is set");
@@ -182,6 +182,8 @@ function holdersFor(plan, { chain, mint = NEURON_MINT, price = null, fetch = glo
     price,
     testDay: rule.testDay ? { ms: rule.testDayMs, minWhole: rule.minNeuron } : null,
     seenFile,
+    passesFile,
+    locksFile,
     limits: { priceMs: rule.priceMs },
     onWatch,
     onChange,

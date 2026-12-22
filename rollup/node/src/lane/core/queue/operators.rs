@@ -39,6 +39,7 @@ pub struct Sharing<'t> {
     pub follow: Duration,
     pub pct: u64,
     pub time_for: &'t dyn Fn(&Conversation) -> Duration,
+    pub keeps: &'t dyn Fn(&Conversation) -> bool,
 }
 
 pub struct Check {
@@ -162,7 +163,7 @@ impl Queue {
                 .expect("an open turn is waiting");
             let state = entry.queued().expect("an open request is queued").clone();
             let within = (sharing.time_for)(&state);
-            entry.give_to(*key, sharing.now + within);
+            entry.give_to(*key, sharing.now, sharing.now + within);
             jobs.push(Job {
                 conversation,
                 state,
@@ -179,7 +180,10 @@ impl Queue {
     fn open_to(&mut self, key: &Pubkey, call: &Call, sharing: &Sharing) -> Vec<Turn> {
         let who = Writer::Operator(*key);
         let waiting = self.waiting.iter_mut();
-        let open = waiting.filter(|(_, entry)| entry.is_open_to(key, call.models));
+        let open = waiting.filter(|(_, entry)| {
+            let kept = entry.queued().is_some_and(sharing.keeps);
+            !kept && entry.is_open_to(key, call.models)
+        });
         let open = open.filter_map(|(&turn, entry)| {
             let (_, conversation) = turn;
             let held = self

@@ -1,96 +1,12 @@
 mod common;
 mod scratch;
+mod work_desk;
 
 use {
     common::*,
-    neuron_node::{
-        config::{GenesisLane, LaneConfig, OutsideConfig},
-        outside::{Signed, Take, KEY_HEADER, SIGNATURE_HEADER, TAKE},
-        util::{b64, now_unix},
-        Node, NodeOptions,
-    },
-    scratch::Scratch,
-    serde_json::Value,
-    solana_keypair::Keypair,
-    solana_signer::Signer,
-    std::sync::Arc,
+    neuron_node::util::now_unix,
+    work_desk::{post, post_signed, served, take_at},
 };
-
-struct Served {
-    url: String,
-    genesis: String,
-    _dir: Scratch,
-}
-
-async fn served(listed: &Keypair) -> Option<Served> {
-    let blob = stories260k()?;
-    let scratch = Scratch::new();
-    let dir = scratch.path().to_path_buf();
-    let lane = GenesisLane {
-        expiry_slots: 100,
-        max_positions: 4096,
-        authority: None,
-    };
-    let config = lane_genesis_config(&dir, &blob, lane);
-    let outside: OutsideConfig =
-        toml::from_str(&format!("keys = [\"{}\"]", listed.pubkey())).unwrap();
-    let options = NodeOptions {
-        upgrades: LANE,
-        lane: LaneConfig {
-            outside: Some(outside),
-            ..LaneConfig::default()
-        },
-        ..options(&dir)
-    };
-    let node = Arc::new(Node::open(options, Some(&config), Some(faucet())).unwrap());
-    let genesis = node.chain().genesis.genesis_blockhash.clone();
-    let url = format!("http://{}", serve(node).await);
-    Some(Served {
-        url,
-        genesis,
-        _dir: scratch,
-    })
-}
-
-fn take_at(served: &Served, at: i64, key: &Keypair) -> (String, String) {
-    let call = Take {
-        models: vec![lane_model().to_string()],
-        room: 1,
-        holding: Vec::new(),
-        wait_ms: 0,
-        checks: 0,
-    };
-    Signed {
-        at,
-        ..Signed::new(&served.genesis, call)
-    }
-    .sign(TAKE, key)
-}
-
-async fn post(
-    served: &Served,
-    path: &str,
-    key: &Keypair,
-    body: String,
-    signature: String,
-) -> (u16, String) {
-    let response = reqwest::Client::new()
-        .post(format!("{}{path}", served.url))
-        .header(KEY_HEADER, key.pubkey().to_string())
-        .header(SIGNATURE_HEADER, signature)
-        .body(body)
-        .send()
-        .await
-        .unwrap();
-    let status = response.status().as_u16();
-    let said: Value = response.json().await.unwrap_or(Value::Null);
-    (status, said["error"].as_str().unwrap_or("").to_string())
-}
-
-async fn post_signed(served: &Served, path: &str, key: &Keypair, body: String) -> (u16, String) {
-    let signature = b64(key.sign_message(body.as_bytes()).as_ref());
-    post(served, path, key, body, signature).await
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_dated_five_minutes_ahead_is_taken() {

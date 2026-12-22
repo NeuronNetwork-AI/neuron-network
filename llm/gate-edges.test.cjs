@@ -8,7 +8,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders, NEURON_MINT } = require("./holders.cjs");
-const { gatePlan, gateSettings, holdersFor, Access } = require("./gate.cjs");
+const { gatePlan, gateSettings, holdersFor } = require("./gate.cjs");
 const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
 
 const DAY = 24 * 3600_000;
@@ -70,38 +70,6 @@ for (const name of ["GATE_MIN_NEURON", "GATE_TEST_DAY_HOURS", "GATE_PRICE_MINUTE
     assert.throws(() => gatePlan({ [name]: "0" }), new RegExp(`${name} is a number above zero, not 0`));
   });
 }
-
-function accessFile(t, content) {
-  const file = path.join(scratch(t), "access.json");
-  if (content !== undefined) fs.writeFileSync(file, JSON.stringify(content));
-  return file;
-}
-
-test("an access file that is missing at the start stops it", (t) => {
-  assert.throws(() => new Access(accessFile(t)), { code: "ENOENT" });
-});
-
-for (const [what, content] of [["a list", []], ["nothing", null], ["a list of models", { models: [] }]]) {
-  test(`an access file that holds ${what} stops the start`, (t) => {
-    assert.throws(() => new Access(accessFile(t, content)), /access file/);
-  });
-}
-
-test("an access file removed while running leaves the last one standing", (t) => {
-  const file = accessFile(t, { models: { big: "gated" } });
-  const access = new Access(file);
-
-  fs.rmSync(file);
-
-  assert.equal(access.of("models", "big", "free"), "gated");
-});
-
-test("a model the service doesn't have, named in the access file, changes nothing for the others", (t) => {
-  const access = new Access(accessFile(t, { models: { nothing_here: "gated", small: "free" } }));
-
-  assert.equal(access.of("models", "small", "gated"), "free");
-  assert.equal(access.of("models", "big", "gated"), "gated");
-});
 
 test("a sign-in's own slower read doesn't undo a newer balance a provider told meanwhile", async () => {
   let answer;

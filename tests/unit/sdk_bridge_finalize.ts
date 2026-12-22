@@ -1,21 +1,15 @@
-import { BN } from "@coral-xyz/anchor";
-import { PublicKey } from "@solana/web3.js";
 import { expect } from "chai";
 import { bridgeProgram, settlementProgram } from "../../sdk/src/accounts";
 import { finalizeWithdrawalInstructions } from "../../sdk/src/bridge";
 import { failsUntilFixed } from "../fails-until-fixed.cjs";
+import { Checkpoint, k, settlementAccount, withdrawalAccount } from "./sdk_bridge_accounts";
 import { FakeRpc, Reply, accountReply, fakeRpc } from "./sdk_rpc_fake";
 
-const k = (n: number) => new PublicKey(Buffer.alloc(32, n));
 const BRIDGE = "3a9bnLetTB5TRzRmLW3c6tcKQ6Qcb9cU73BhaS4Qc4ji";
 const WITHDRAWAL = "5dPRb5FkigyFthLNQohRjdHVg7SLs3VtowfJJLkAKow6";
 const LEAF = "adfcd7c4a23e290141f56e42494a1a40d8721fe7f0ad7ed85b4d7f32e0eb3c2c";
 const ROOT = "4e6db207e33277f1dbc29dc8f8392ead74cf71ed92c5a2ba536f40743fb063e4";
 
-interface Checkpoint {
-  slot: number;
-  root: string;
-}
 interface Scene {
   checkpoints: Checkpoint[];
   snapshots: number[];
@@ -27,46 +21,6 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   siblings: ["08".repeat(32), "09".repeat(32)],
   ...over,
 });
-
-const ZEROS = Array(32).fill(0);
-
-const withdrawalAccount = (bridge: ReturnType<typeof bridgeProgram>) =>
-  bridge.coder.accounts.encode("withdrawal", {
-    index: new BN(1),
-    sender: k(1),
-    recipient: k(2),
-    mint: k(3),
-    amount: new BN(5_000_000),
-    slot: new BN(100),
-    bump: 255,
-  });
-
-const recorded = (checkpoint?: Checkpoint) => ({
-  slot: new BN(checkpoint?.slot ?? 0),
-  blockhash: ZEROS,
-  stateRoot: [...Buffer.from(checkpoint?.root ?? "00".repeat(32), "hex")],
-  postedAt: new BN(checkpoint ? 1_000 : 0),
-  invalidated: false,
-});
-
-const settlementAccount = (settle: ReturnType<typeof settlementProgram>, checkpoints: Checkpoint[]) =>
-  settle.coder.accounts.encode("rollupState", {
-    admin: k(1),
-    sequencer: k(1),
-    chainId: new BN(7),
-    genesisBlockhash: ZEROS,
-    latestSlot: new BN(120),
-    latestBlockhash: ZEROS,
-    latestStateRoot: ZEROS,
-    checkpointCount: new BN(checkpoints.length),
-    chain: ZEROS,
-    lastPostedAt: new BN(1_000),
-    paused: false,
-    recent: Array.from({ length: 8 }, (_, i) => recorded(checkpoints[i])),
-    bump: 255,
-    challengePeriod: new BN(60),
-    pendingAdmin: PublicKey.default,
-  });
 
 describe("building a payout of a rollup withdrawal (unit)", () => {
   let rpc: FakeRpc;

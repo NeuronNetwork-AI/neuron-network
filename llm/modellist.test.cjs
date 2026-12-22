@@ -39,6 +39,16 @@ test("with one model the list has one, and with none live it is empty", () => {
   assert.deepStrictEqual(ask({ live: new Set() }), []);
 });
 
+test("each model comes with the size of its file, and one whose size isn't known says so", () => {
+  const got = ask({ sizes: { A: 365666711, C: 4035751933 } });
+  assert.deepStrictEqual(got.map((m) => [m.id, m.bytes]), [
+    ["tiny", 365666711],
+    ["mid", null],
+    ["big", 4035751933],
+  ]);
+  assert.ok(ask({}).every((m) => m.bytes === null));
+});
+
 test("a count for a model that is not on the list is not shown", () => {
   assert.strictEqual(ask({ hosts: { Z: 9 } }).length, 3);
 });

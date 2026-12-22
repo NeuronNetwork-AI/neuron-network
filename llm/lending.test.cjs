@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Lending, linkMessage, readLinks, signedGate, machineRows, LINKS_FILE, GATE_HEADING } = require("./lending.cjs");
+const { Lending, linkMessage, readLinks, signedGate, machineRows, joining, LINKS_FILE, GATE_HEADING } = require("./lending.cjs");
 const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
 
 const WALLET_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
@@ -150,4 +150,16 @@ test("only the machines linked to the wallet are shown, and the gate is asked ab
   const l = new Lending({ dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
   assert.deepEqual((await l.mine(WALLET_A)).map((r) => [r.key, r.status]), [[M1, "trial"]]);
   assert.deepEqual(calls, [WALLET_A]);
+});
+
+test("machines joining are the linked ones not let in and the ones that asked, never one the node lists", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "joining-"));
+  const [linked, letIn, asked, listed] = [Keypair.generate(), Keypair.generate(), Keypair.generate(), Keypair.generate()].map((k) => k.publicKey.toBase58());
+  const wallet = Keypair.generate().publicKey.toBase58();
+  fs.writeFileSync(path.join(dir, LINKS_FILE), JSON.stringify({ [linked]: { wallet, at: 1797000000, letIn: false }, [letIn]: { wallet, at: 1797000000, letIn: true } }));
+  fs.writeFileSync(path.join(dir, "lane-requests.json"), JSON.stringify({ [asked]: 1797000000, [listed]: 1797000000 }));
+  fs.writeFileSync(path.join(dir, "lane-invited.json"), JSON.stringify({ keys: [letIn, listed], at: 1 }));
+  const rows = joining(dir, [], 1797000100);
+  assert.deepEqual(rows.map((r) => [r.key, r.step]), [[linked, "linked"], [asked, "asked"]]);
+  assert.equal(rows[0].since, new Date(1797000000 * 1000).toISOString());
 });

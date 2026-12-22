@@ -49,12 +49,13 @@ fn hand_out(queue: &mut Queue, key: &Pubkey, now: Instant) -> usize {
         follow: Duration::ZERO,
         pct: 100,
         time_for: &|_| JOB,
+        keeps: &|_| false,
     };
     queue.hand_out(key, &call, &sharing).jobs.len()
 }
 
 fn write_batch(queue: &mut Queue, idle_cards: usize) -> Vec<Request> {
-    queue.take_batch(idle_cards, Instant::now(), Duration::ZERO)
+    queue.take_batch(idle_cards, Instant::now(), Duration::ZERO, &|_| false)
 }
 
 fn send_for_reading(queue: &mut Queue, slot: u64) -> (RequestKey, SentAnswer) {
@@ -276,6 +277,7 @@ fn a_machine_offered_less_is_given_that_part_of_what_a_full_share_is() {
             follow: Duration::ZERO,
             pct,
             time_for: &|_| JOB,
+            keeps: &|_| false,
         };
         queue.hand_out(&operator(1), &call, &sharing).jobs.len()
     };
@@ -289,6 +291,16 @@ fn other_model() -> Pubkey {
 }
 
 fn take(queue: &mut Queue, key: &Pubkey, models: &[Pubkey], now: Instant) -> usize {
+    take_unless_kept(queue, key, models, now, &|_| false)
+}
+
+fn take_unless_kept(
+    queue: &mut Queue,
+    key: &Pubkey,
+    models: &[Pubkey],
+    now: Instant,
+    keeps: &dyn Fn(&Conversation) -> bool,
+) -> usize {
     let call = Call {
         models,
         room: 99,
@@ -300,6 +312,7 @@ fn take(queue: &mut Queue, key: &Pubkey, models: &[Pubkey], now: Instant) -> usi
         follow: FOLLOW,
         pct: 100,
         time_for: &|_| JOB,
+        keeps,
     };
     queue.hand_out(key, &call, &sharing).jobs.len()
 }
@@ -329,7 +342,29 @@ fn ask_again((conversation, slot): RequestKey, queue: &mut Queue) {
 }
 
 fn cards_take(queue: &mut Queue, now: Instant) -> usize {
-    queue.take_batch(1, now, FOLLOW).len()
+    queue.take_batch(1, now, FOLLOW, &|_| false).len()
+}
+
+fn cards_take_lending(queue: &mut Queue, now: Instant) -> usize {
+    queue.take_batch(1, now, FOLLOW, &|_| true).len()
+}
+
+fn story_owner() -> Pubkey {
+    Pubkey::new_from_array([9; 32])
+}
+
+fn is_story(question: &Conversation) -> bool {
+    question.owner == story_owner()
+}
+
+fn ask_story(queue: &mut Queue, slot: u64) -> RequestKey {
+    let conversation = Pubkey::new_from_array([slot as u8; 32]);
+    let question = Conversation {
+        owner: story_owner(),
+        ..waiting(slot)
+    };
+    queue.update(conversation, Some(question));
+    (conversation, slot)
 }
 
 #[test]
@@ -381,13 +416,77 @@ fn the_wait_is_counted_from_the_first_time_a_request_is_held() {
 }
 
 #[test]
-fn a_follow_up_to_the_own_cards_is_held_from_operators_and_the_cards_take_it() {
+fn a_story_request_never_goes_to_a_machine_and_the_cards_take_it_at_once() {
+    let mut queue = Queue::default();
+    ask_story(&mut queue, 1);
+    let start = Instant::now();
+    let models = [Pubkey::default()];
+    for later in [Duration::ZERO, FOLLOW, JOB] {
+        let took = take_unless_kept(&mut queue, &operator(1), &models, start + later, &is_story);
+        assert_eq!(took, 0);
+    }
+    assert_eq!(cards_take(&mut queue, start), 1);
+}
+
+#[test]
+fn a_request_that_is_not_the_storys_still_goes_to_a_machine() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    let models = [Pubkey::default()];
+    let took = take_unless_kept(&mut queue, &operator(1), &models, Instant::now(), &is_story);
+    assert_eq!(took, 1);
+}
+
+#[test]
+fn a_follow_up_to_the_own_cards_goes_to_a_machine_at_once() {
     let mut queue = Queue::default();
     let first = written_by_cards(&mut queue);
     ask_again(first, &mut queue);
+    assert_eq!(take_now(&mut queue, &operator(1), Instant::now()), 1);
+}
+
+#[test]
+fn a_request_for_a_machine_is_held_from_the_cards_while_a_machine_takes_it() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    let start = Instant::now();
+    assert_eq!(cards_take_lending(&mut queue, start), 0);
+    assert_eq!(take_now(&mut queue, &operator(1), start + FOLLOW / 2), 1);
+    assert_eq!(cards_take_lending(&mut queue, start + FOLLOW), 0);
+    assert_eq!(statuses(&queue)[0].0, "out");
+}
+
+#[test]
+fn a_request_for_a_machine_that_none_takes_is_written_by_the_cards_after_follow() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    let start = Instant::now();
+    assert_eq!(cards_take_lending(&mut queue, start), 0);
+    let almost = start + FOLLOW - Duration::from_nanos(1);
+    assert_eq!(cards_take_lending(&mut queue, almost), 0);
+    assert_eq!(queue.next_deadline(start), Some(start + FOLLOW));
+    assert_eq!(cards_take_lending(&mut queue, start + FOLLOW), 1);
+}
+
+#[test]
+fn a_request_a_machine_was_late_with_is_written_by_the_cards_at_once() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    let start = Instant::now();
+    assert_eq!(take_now(&mut queue, &operator(1), start), 1);
+    assert_eq!(queue.reclaim(start + JOB).len(), 1);
+    assert_eq!(cards_take_lending(&mut queue, start + JOB), 1);
+}
+
+#[test]
+fn a_follow_up_to_a_machine_stays_with_it_while_the_cards_wait() {
+    let mut queue = Queue::default();
+    let first = written_by_operator(&mut queue, &operator(1));
+    ask_again(first, &mut queue);
     let now = Instant::now();
-    assert_eq!(take_now(&mut queue, &operator(1), now), 0);
-    assert_eq!(cards_take(&mut queue, now), 1);
+    assert_eq!(cards_take_lending(&mut queue, now), 0);
+    assert_eq!(take_now(&mut queue, &operator(2), now), 0);
+    assert_eq!(take_now(&mut queue, &operator(1), now), 1);
 }
 
 #[test]

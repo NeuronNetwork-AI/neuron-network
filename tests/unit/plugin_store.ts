@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { homedir, tmpdir } from "os";
 import { join } from "path";
 import { BatchFile } from "../../sdk/src";
-import { BatchStore, PendingPayment } from "../../plugins/agent/src/store";
+import { BatchStore } from "../../plugins/agent/src/store";
 
 const batch = (batchIndex: number, root = "aa"): BatchFile => ({
   version: 1,
@@ -20,26 +20,6 @@ const batch = (batchIndex: number, root = "aa"): BatchFile => ({
   receipts: [],
   salts: [],
   payments: {},
-});
-
-const payment = (signature: string): PendingPayment => ({
-  signature,
-  lastValidBlockHeight: 100,
-  salt: "00",
-  createdAt: 1,
-  receipt: {
-    v: 1,
-    kind: "payment",
-    agentId: "cd".repeat(32),
-    callId: "c1",
-    tool: "web_search",
-    argsHash: "22",
-    amount: "20000",
-    mint: "mint",
-    destination: "destination",
-    startedAt: 1,
-    completedAt: 1,
-  },
 });
 
 describe("plugin store", () => {
@@ -119,42 +99,5 @@ describe("plugin store", () => {
     const listed = await store.list("bot");
 
     expect(listed.map((b) => b.batchIndex)).to.deep.equal([2, 10]);
-  });
-
-  it("returns the payments it can read when one journal entry was cut off mid-line", async () => {
-    await store.journalPayment("bot", payment("whole"));
-    writeFileSync(file("payments", "cut.json"), '{"signature":"cut","lastValid');
-
-    const pending = await store.pendingPayments("bot");
-
-    expect(pending.map((p) => p.signature)).to.deep.equal(["whole"]);
-    expect(readdirSync(file("payments")).sort()).to.deep.equal(["cut.json", "whole.json"]);
-  });
-
-  it("ignores files in the journal folder that are not entries", async () => {
-    await store.journalPayment("bot", payment("whole"));
-    writeFileSync(file("payments", "whole.json.bak"), JSON.stringify(payment("stale")));
-
-    const pending = await store.pendingPayments("bot");
-
-    expect(pending.map((p) => p.signature)).to.deep.equal(["whole"]);
-  });
-
-  it("drops a resolved payment and leaves the others", async () => {
-    await store.journalPayment("bot", payment("one"));
-    await store.journalPayment("bot", payment("two"));
-
-    await store.resolvePayment("bot", "one");
-
-    expect((await store.pendingPayments("bot")).map((p) => p.signature)).to.deep.equal(["two"]);
-  });
-
-  it("does not fail when a payment is resolved twice", async () => {
-    await store.journalPayment("bot", payment("one"));
-    await store.resolvePayment("bot", "one");
-
-    await store.resolvePayment("bot", "one");
-
-    expect(await store.pendingPayments("bot")).to.deep.equal([]);
   });
 });

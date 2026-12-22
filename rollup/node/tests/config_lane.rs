@@ -1,24 +1,11 @@
+mod node_config;
 mod scratch;
 
-use {
-    neuron_node::{config::Config, lane::Share},
-    scratch::Scratch,
-};
+use node_config::{load, refusal};
 
 const LANE: &str = "[upgrades]\nmodel_lane = true\n";
 const MODEL: &str =
     "[[genesis.models]]\npath = \"m\"\naddress = \"a\"\nprogram_id = \"p\"\nauthority = \"u\"\n";
-
-fn load(rest: &str) -> Result<Config, String> {
-    let dir = Scratch::new();
-    let path = dir.path().join("node.toml");
-    std::fs::write(&path, format!("data_dir = \"d\"\n{rest}\n")).unwrap();
-    Config::load(&path).map_err(|e| format!("{e:#}"))
-}
-
-fn refusal(rest: &str) -> String {
-    load(rest).expect_err("the config is refused")
-}
 
 #[test]
 fn wide_models_without_big_models_are_refused() {
@@ -118,50 +105,4 @@ fn an_invite_key_that_is_not_a_key_is_refused() {
     let err = refusal("[lane.outside]\ninvite_key = \"admin\"");
 
     assert!(err.contains("invite_key: \"admin\" isn't a key"), "{err}");
-}
-
-#[test]
-fn check_answers_takes_auto_all_none_and_a_share() {
-    let set = |text: &str| {
-        load(&format!("[lane]\ncheck_answers = \"{text}\""))
-            .unwrap()
-            .lane
-            .check_answers
-    };
-
-    assert_eq!(set("auto"), Share::Auto);
-    assert_eq!(set("all"), Share::All);
-    assert_eq!(set("none"), Share::None);
-    assert_eq!(set("1/20"), Share::Of(1, 20));
-    assert_eq!(set("20/20"), Share::Of(20, 20));
-}
-
-#[test]
-fn check_answers_is_auto_when_the_config_does_not_say() {
-    let lane = load("").unwrap().lane;
-
-    assert_eq!(lane.check_answers, Share::Auto);
-}
-
-#[test]
-fn a_check_answers_share_outside_nothing_to_everything_is_refused() {
-    for text in [
-        "0/20", "21/20", "1/0", "every", "", "Auto", "1/20 ", "+1/20",
-    ] {
-        let err = refusal(&format!("[lane]\ncheck_answers = \"{text}\""));
-
-        assert!(
-            err.contains("is not auto, all, none or a share such as 1/20"),
-            "{text:?}: {err}"
-        );
-    }
-}
-
-#[test]
-fn a_node_that_trusts_answers_checks_none_whatever_check_answers_says() {
-    let lane = load("[lane]\ncheck_answers = \"all\"\ntrust_answers = true")
-        .unwrap()
-        .lane;
-
-    assert_eq!(lane.share(), Share::None);
 }

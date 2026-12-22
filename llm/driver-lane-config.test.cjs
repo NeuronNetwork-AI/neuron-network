@@ -18,15 +18,16 @@ async function configTheDriverWrites(t, settings) {
   const work = path.join(dir, "work");
   const driver = runDriver(["--lane", "--model", CHAT_MODEL, "--port", "0"], { ...settings, NEURON_NODE_BIN: fakeNode, TERMINAL_WORK: work });
   await driver.exited;
-  return JSON.parse(fs.readFileSync(path.join(work, "config.json"), "utf8"));
+  const read = (file) => JSON.parse(fs.readFileSync(path.join(work, file), "utf8"));
+  return { config: read("config.json"), storyKey: Keypair.fromSecretKey(Uint8Array.from(read("payer.json"))).publicKey.toBase58() };
 }
 
-test("an invite key and LANE_FROM_SLOT set together give the node both the start slot and the invite key", { skip: skipWithout(...needs), timeout: 40_000 }, async (t) => {
+test("an invite key and LANE_FROM_SLOT set together give the node both, and the story stays on the node's own cards", { skip: skipWithout(...needs), timeout: 40_000 }, async (t) => {
   const inviteKey = Keypair.generate().publicKey.toBase58();
 
-  const config = await configTheDriverWrites(t, { LANE_INVITE_KEY: inviteKey, LANE_FROM_SLOT: "5000000" });
+  const { config, storyKey } = await configTheDriverWrites(t, { LANE_INVITE_KEY: inviteKey, LANE_FROM_SLOT: "5000000" });
 
   assert.equal(config.upgrades.model_lane, true);
   assert.equal(config.upgrades.model_lane_from, 5000000);
-  assert.deepEqual(config.lane.outside, { keys: [], write_here: true, invite_key: inviteKey });
+  assert.deepEqual(config.lane.outside, { keys: [], write_here: true, invite_key: inviteKey, keep_owners: [storyKey] });
 });

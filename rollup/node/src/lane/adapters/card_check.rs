@@ -4,8 +4,9 @@ use {
     log::{error, info},
     neuron_llm_core::layout::Model,
     neuron_llm_engine::{
-        card_check::{check_each, CardFault, OnClaimPick, OnPick, RunsModel, Silence},
+        card_check::{check_each, CardFault, Limits, OnClaimPick, OnPick, RunsModel},
         check::specs,
+        reference::Reference,
         Engine, EngineError, Options, Reread, Stats, Text,
     },
     solana_pubkey::Pubkey,
@@ -16,7 +17,10 @@ use {
     },
 };
 
+/// How long a card may go without a sign of work.
 const SILENCE_LIMIT: Duration = Duration::from_secs(120);
+/// How long a card may take over one step of its check.
+const STEP_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 pub struct ModelCopy {
     loaded: Arc<Loaded>,
@@ -68,18 +72,19 @@ struct Verdicts {
 }
 
 impl Copies {
+    /// Checks every card with each model against that model's right answers.
     pub fn keep_cards_that_pass<C: RunsModel + Send + Sync + 'static>(
         &self,
-        models: &[Pubkey],
+        models: &[(Pubkey, Arc<Reference>)],
         wrap: impl Fn(ModelCopy) -> C,
     ) -> Result<Offered, RunError> {
         let loaded = models
             .iter()
-            .map(|model| Ok((*model, self.of(model)?)))
+            .map(|(model, _)| Ok((*model, self.of(model)?)))
             .collect::<Result<Vec<_>, RunError>>()?;
         let mut verdicts = Verdicts::default();
-        for (model, copies) in &loaded {
-            self.check_with(model, copies, &wrap, &mut verdicts);
+        for ((model, copies), (_, right)) in loaded.iter().zip(models) {
+            self.check_with(model, copies, right, &wrap, &mut verdicts);
         }
         for (_, copies) in &loaded {
             copies.retire(&verdicts.failed);
@@ -98,6 +103,7 @@ impl Copies {
         &self,
         model: &Pubkey,
         copies: &Arc<Loaded>,
+        right: &Arc<Reference>,
         wrap: &impl Fn(ModelCopy) -> C,
         verdicts: &mut Verdicts,
     ) {
@@ -115,11 +121,14 @@ impl Copies {
             .collect();
         info!("checking {} cards with model {model}", names.len());
         let started = Instant::now();
+        let heard: Vec<String> = names.iter().map(|(_, card)| card.clone()).collect();
+        let on = *model;
         let found = check_each(
-            copies.model,
             checked.into_iter().map(wrap).collect(),
             &specs(copies.model, 1),
-            Silence::of(SILENCE_LIMIT),
+            right.clone(),
+            Limits::of(SILENCE_LIMIT, STEP_LIMIT),
+            Arc::new(move |card, step| info!("{} with model {on}: {step}", heard[card])),
         );
         info!("checked with model {model} in {:.1?}", started.elapsed());
         for ((place, card), verdict) in names.into_iter().zip(found) {

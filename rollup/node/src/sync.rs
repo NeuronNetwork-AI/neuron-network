@@ -1,6 +1,8 @@
 //! What a node gives to a node that follows it (`crate::follow`): the chain's genesis files, a
-//! snapshot to start from, and the blocks after any slot. All of it is what the chain is made
-//! of and is public wherever the chain's RPC is; nothing else in the data dir is served.
+//! snapshot to start from, and the blocks after any slot; and to a machine that writes for it
+//! (`crate::write`), the card check's right answers for a model. All of it is what the chain is
+//! made of, or worked out from its models alone, and is public wherever the chain's RPC is;
+//! nothing else in the data dir is served.
 //!
 //! `GET` routes on the RPC address, behind the same token as the RPC when one is set:
 //!
@@ -8,6 +10,10 @@
 //! - `/sync/genesis.json`: the genesis file.
 //! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives, or a
 //!   model announced or added since (`models/<address>.nllm`), once this node has its file.
+//! - `/sync/check/<model>`: the card check's right answers for a model of the chain
+//!   (`crate::lane::card_reference`), which a writer holds its cards to before it offers the
+//!   model. The first call for a model starts working them out on this node's processor: until
+//!   they are ready the answer is 202 with `{"state": "working"}`, and the writer asks again.
 //! - `/sync/snapshot/<slot>`: a snapshot (`crate::snapshot`).
 //! - `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]`: the block records after `slot`, in
 //!   order, one JSON object a line, as in the block log. At most `limit` (200 by default,
@@ -19,7 +25,8 @@
 use {
     crate::{
         chain::{Header, IndexedTx},
-        genesis::{Genesis, GENESIS_FILE},
+        genesis::{Genesis, GENESIS_FILE, MODELS_DIR},
+        lane::card_reference::Asked,
         models,
         node::Node,
         server::{authorized, unauthorized},
@@ -39,7 +46,14 @@ use {
     serde::{Deserialize, Serialize},
     serde_json::json,
     solana_clock::Slot,
-    std::{io::Write, path::PathBuf, sync::Arc, time::Duration},
+    solana_pubkey::Pubkey,
+    std::{
+        io::Write,
+        path::PathBuf,
+        str::FromStr,
+        sync::Arc,
+        time::{Duration, Instant},
+    },
     tokio_util::io::ReaderStream,
 };
 
@@ -51,6 +65,9 @@ pub const MAX_BLOCKS: usize = 1_000;
 pub const MAX_BATCH_BYTES: usize = 8 << 20;
 pub const MAX_WAIT_MS: u64 = 20_000;
 pub const TIP_HEADER: &str = "x-neuron-tip";
+/// How long a call for a model's right answers waits for them before it says they are being
+/// worked out.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 
 /// `GET /sync`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +125,7 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync", get(info))
         .route("/sync/genesis.json", get(genesis))
         .route("/sync/file/{*path}", get(file))
+        .route("/sync/check/{model}", get(check_answers))
         .route("/sync/snapshot/{slot}", get(snapshot_file))
         .route("/sync/blocks", get(blocks))
 }
@@ -258,6 +276,64 @@ async fn file(
             "none",
             "This chain names no such file.",
         ),
+    }
+}
+
+/// The model of this chain `address` names, spelled as the chain spells it.
+fn chain_model(node: &Node, address: &str) -> Option<Pubkey> {
+    let model = Pubkey::from_str(address)
+        .ok()
+        .filter(|m| m.to_string() == address)?;
+    let chain = node.chain();
+    let at_genesis = chain.genesis.models.iter().any(|m| m.address == address);
+    let added = || models::asked_for(&chain.rollup, &format!("{MODELS_DIR}/{address}.nllm"));
+    (at_genesis || added().is_some()).then_some(model)
+}
+
+async fn check_answers(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    UrlPath(address): UrlPath<String>,
+) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    let Some(model) = chain_model(&node, &address) else {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "This chain has no such model.",
+        );
+    };
+    let Some(runner) = node.lane_runner().cloned() else {
+        return refuse(StatusCode::NOT_FOUND, "none", "This node runs no models.");
+    };
+    let asked_at = Instant::now();
+    loop {
+        match runner.answers_for_writers(&model) {
+            Asked::Ready(path) => return send_file(path, "application/json").await,
+            Asked::Working if asked_at.elapsed() < ANSWERS_WITHIN => {
+                tokio::time::sleep(Duration::from_millis(100)).await
+            }
+            Asked::Working => {
+                return (
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "state": "working",
+                        "message": "This node is working out the check's answers for that model. Ask again in a little while.",
+                    })),
+                )
+                    .into_response()
+            }
+            Asked::Failed(why) => {
+                return refuse(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "failed",
+                    format!("This node couldn't work out the check's answers for that model: {why}"),
+                )
+            }
+        }
     }
 }
 

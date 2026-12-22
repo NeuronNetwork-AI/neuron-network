@@ -1,6 +1,7 @@
 //! The model lane's engine on a GPU: milestone 2 of the model lane (docs/model-lane.md).
 //!
-//! Every step of a layer runs on the card, all the layers of a round in one submission: the
+//! Every step of a layer runs on the card, a round's layers in as few submissions as keep each
+//! well under the time Windows allows a card's work (`PIECE_SECS`): the
 //! norms, the rounding to int8, the products, q/k-norm and RoPE, writing keys and values into
 //! the session caches, attention, SiLU and the residual adds. The processor only embeds the
 //! round's tokens before and samples after. The kernels (`gpu/*.wgsl`) are `neuron-llm-core`'s
@@ -11,6 +12,7 @@
 //! The session caches go to the card when a run starts and come back when it ends, in the
 //! session buffer's own layout, so the bytes compared are the same ones the Step path writes.
 
+use crate::pool::Room;
 use neuron_llm_core::{
     fixed::{rd_i32, LOG2E_Q16},
     layout::{MatView, Model, SessionLayout},
@@ -34,6 +36,58 @@ pub struct Card {
     pub discrete: bool,
     /// Why the engine can't use it, if it can't.
     pub problem: Option<String>,
+    /// Its own memory, when its driver says.
+    pub memory: Option<CardMemory>,
+}
+
+/// A card's own memory, in bytes: all of it, and what is free for this program now when the
+/// driver says (Vulkan's memory budget).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardMemory {
+    pub total: u64,
+    pub free: Option<u64>,
+}
+
+/// The memory a card's driver reports: the largest heap of the card's own, and what is left of
+/// this program's budget on it.
+#[cfg(not(target_vendor = "apple"))]
+fn memory_of(adapter: &wgpu::Adapter) -> Option<CardMemory> {
+    use ash::vk;
+    // SAFETY: the driver's handles are only read here, while `adapter` holds them.
+    let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    let shared = hal.shared_instance();
+    let (instance, device) = (shared.raw_instance(), hal.raw_physical_device());
+    // SAFETY: `device` is a physical device of `instance`.
+    let heaps = unsafe { instance.get_physical_device_memory_properties(device) };
+    let own = (0..heaps.memory_heap_count as usize)
+        .filter(|&i| {
+            heaps.memory_heaps[i]
+                .flags
+                .contains(vk::MemoryHeapFlags::DEVICE_LOCAL)
+        })
+        .max_by_key(|&i| heaps.memory_heaps[i].size)?;
+    let total = heaps.memory_heaps[own].size;
+    // SAFETY: as above.
+    let extensions = unsafe { instance.enumerate_device_extension_properties(device) };
+    let has_budget = shared.instance_api_version() >= vk::API_VERSION_1_1
+        && extensions.is_ok_and(|all| {
+            all.iter()
+                .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::memory_budget::NAME))
+        });
+    let free = has_budget.then(|| {
+        let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+        let mut props = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+        // SAFETY: as above; the instance is Vulkan 1.1 or later.
+        unsafe { instance.get_physical_device_memory_properties2(device, &mut props) };
+        budget.heap_budget[own].saturating_sub(budget.heap_usage[own])
+    });
+    Some(CardMemory { total, free })
+}
+
+/// On a Mac the card shares the machine's memory, which the machine's own check covers.
+#[cfg(target_vendor = "apple")]
+fn memory_of(_: &wgpu::Adapter) -> Option<CardMemory> {
+    None
 }
 
 impl std::fmt::Display for Card {
@@ -98,6 +152,7 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
         let driver = format!("{} {}", info.driver, info.driver_info)
             .trim()
             .to_string();
+        let memory = memory_of(&a);
         (
             a,
             Card {
@@ -106,6 +161,7 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
                 driver,
                 discrete: info.device_type == wgpu::DeviceType::DiscreteGpu,
                 problem,
+                memory,
             },
         )
     })
@@ -347,6 +403,49 @@ pub struct Gpu {
     cls: Option<(wgpu::Buffer, wgpu::Buffer)>,
     weight_bytes: usize,
     run: Mutex<Option<RunState>>,
+    /// What this card's pieces of work took lately: (layers, classifier).
+    pace: Mutex<(Pace, Pace)>,
+}
+
+/// How long one submission to a card should take at most. Windows resets a card whose work runs
+/// past two seconds, and other programs drawing on the card can slow a piece down, so pieces
+/// aim well under that: long enough that the short wait between two of them costs nothing
+/// that shows.
+const PIECE_SECS: f64 = 0.25;
+
+/// What pieces of a card's work took lately, to size the next: for each power of two of rows,
+/// the last piece's rows and its seconds for one unit of work (a layer, or the whole piece).
+#[derive(Default)]
+struct Pace(Vec<(usize, f64)>);
+
+impl Pace {
+    fn note(&mut self, rows: usize, secs: f64) {
+        let at = rows.ilog2() as usize;
+        if self.0.len() <= at {
+            self.0.resize(at + 1, (0, 0.0));
+        }
+        self.0[at] = (rows, secs);
+    }
+
+    /// The seconds a unit of work on `rows` rows should take, from the nearest piece measured,
+    /// in proportion to rows: the products and attention take time in proportion to them once
+    /// a piece is long enough to matter. None before any piece is measured.
+    fn guess(&self, rows: usize) -> Option<f64> {
+        let at = rows.ilog2() as usize;
+        let (m, secs) = self
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.0 > 0)
+            .min_by_key(|&(i, _)| (i.abs_diff(at), i))?
+            .1;
+        Some(secs * rows as f64 / *m as f64)
+    }
+}
+
+/// `total` units of work in as few pieces of at most `most` as it takes, of even size.
+fn pieces(total: usize, most: usize) -> usize {
+    total.div_ceil(total.div_ceil(most.clamp(1, total)))
 }
 
 #[derive(Clone, Copy)]
@@ -456,6 +555,73 @@ fn multipliers(views: &[MatView], out: &mut Vec<i32>) {
 
 fn i32s(b: &[u8]) -> Vec<i32> {
     (0..b.len() / 4).map(|i| rd_i32(b, i)).collect()
+}
+
+/// Bytes of weights a card holds for the layers in `share` of `model`, with the classifier's if
+/// it holds the last: what [`Gpu::weight_bytes`] says once they are on it.
+pub fn weight_bytes_of(model: &Model, share: Range<usize>) -> u64 {
+    let c = model.cfg;
+    let (dim, hid, hs) = (c.dim, c.hidden, c.head_size());
+    let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), c.q_dim().div_ceil(4), hid.div_ceil(4));
+    let nq = c.q_dim() + 2 * c.kv_dim();
+    let words = kw_dim * p4(nq) + kw_qd * p4(dim) + kw_dim * p4(2 * hid) + kw_hid * p4(dim);
+    let multipliers = nq + dim + 2 * hid + dim + 2 * dim + 2 * hs;
+    let layer = (words + multipliers) * 4;
+    let classifier = if share.end == c.n_layers {
+        (kw_dim * p4(c.vocab) + c.vocab + dim) * 4
+    } else {
+        0
+    };
+    (share.len() * layer + classifier) as u64
+}
+
+/// Bytes a card needs for its share of `model`: the weights, the buffers a round of `max_rows`
+/// positions works in, and one session at the model's whole context with the logits of
+/// `max_rows` picks. More sessions at once take more, and a run that can't have it says so.
+pub fn card_bytes(model: &Model, max_rows: usize, share: Range<usize>) -> u64 {
+    let c = model.cfg;
+    let (dim, hid, hs, qd, kvd) = (c.dim, c.hidden, c.head_size(), c.q_dim(), c.kv_dim());
+    let nq = qd + 2 * kvd;
+    let qw = dim.div_ceil(4).max(qd.div_ceil(4)).max(hid.div_ceil(4));
+    let acs = nq.max(2 * hid).max(dim);
+    let per_row = 16 + 2 * dim * 4 + qw * 4 + 4 + 2 * qd * 4 + 2 * kvd * 4 + acs * 4;
+    let rope = c.seq_len * (hs / 2) * 8;
+    let session = SessionLayout::new(&c, c.seq_len).map_or(0, |l| {
+        { l.kv_block(share.start)..l.kv_block(share.end) }.len()
+    });
+    let logits = if share.end == c.n_layers {
+        2 * max_rows * c.vocab * 4
+    } else {
+        0
+    };
+    weight_bytes_of(model, share) + (max_rows * per_row + rope + session + logits) as u64
+}
+
+/// What each card of `cards` needs for its share of `model` (see [`card_bytes`]), as one
+/// copy split over them in order, and what each has free now.
+pub fn room(model: &Model, max_rows: usize, cards: &[usize]) -> Vec<Room> {
+    let c = model.cfg;
+    let extra = (c.dim * c.vocab).div_ceil(model.lay.layer_stride.max(1));
+    let listed = self::cards();
+    let room_on = |(&card, share): (&usize, Range<usize>)| {
+        let found = listed.get(card)?;
+        Some(Room {
+            card,
+            name: found.name.clone(),
+            needs: card_bytes(model, max_rows, share),
+            free: found.memory.and_then(|m| m.free),
+        })
+    };
+    let shares = shares(c.n_layers, extra, cards.len());
+    cards.iter().zip(shares).filter_map(room_on).collect()
+}
+
+/// Whether each card of `cards` has room for its share of `model`: the reason if one hasn't.
+pub fn room_for(model: &Model, max_rows: usize, cards: &[usize]) -> Result<(), String> {
+    match room(model, max_rows, cards).iter().find_map(Room::short) {
+        Some(short) => Err(short),
+        None => Ok(()),
+    }
 }
 
 /// How `n_layers` layers are split over `k` cards, in order: as even as they go, counting the
@@ -954,6 +1120,7 @@ impl Gpu {
             cls,
             weight_bytes,
             run: Mutex::new(None),
+            pace: Mutex::default(),
         })
     }
 
@@ -1129,9 +1296,7 @@ impl Gpu {
     fn map(&self, buf: &wgpu::Buffer, bytes: usize, f: impl FnOnce(&[u8])) {
         let slice = buf.slice(..bytes as u64);
         slice.map_async(wgpu::MapMode::Read, |r| r.expect("mapping a GPU buffer"));
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("waiting for the GPU");
+        self.wait();
         f(&slice.get_mapped_range().expect("a mapped buffer"));
         buf.unmap();
     }
@@ -1171,6 +1336,48 @@ impl Gpu {
             .write_buffer(&self.b.rd, 0, words_u(&[n as u32, 0, 0, 0]));
         self.queue.write_buffer(&self.b.rows, 0, words_u(&info));
         self.queue.write_buffer(&self.b.x, 0, words(x0));
+        // The layers go to the card in pieces short enough for any card, each waited on before
+        // the next is sized; a round that fits in one piece is one submission.
+        let total = self.layers.len();
+        let mut done = 0;
+        loop {
+            let most = match self.pace.lock().unwrap().0.guess(n) {
+                Some(secs) => (PIECE_SECS / secs) as usize,
+                None => 1,
+            };
+            let take = pieces(total - done, most);
+            let t = std::time::Instant::now();
+            let mut enc = self.record_layers(rs, n, done..done + take);
+            done += take;
+            let last = done == total;
+            if last {
+                let bytes = (n * d.dim * 4) as u64;
+                enc.copy_buffer_to_buffer(&self.b.x, 0, &self.b.x_read, 0, bytes);
+            }
+            self.queue.submit([enc.finish()]);
+            let out = if last {
+                self.read_i32(&self.b.x_read, n * d.dim)
+            } else {
+                self.wait();
+                vec![]
+            };
+            let secs = t.elapsed().as_secs_f64();
+            self.pace.lock().unwrap().0.note(n, secs / take as f64);
+            if last {
+                return out;
+            }
+        }
+    }
+
+    fn wait(&self) {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("waiting for the GPU");
+    }
+
+    /// Records layers `ls` for a round of `n` rows.
+    fn record_layers(&self, rs: &RunState, n: usize, ls: Range<usize>) -> wgpu::CommandEncoder {
+        let d = self.d;
         let gx = |cols: usize| cols.div_ceil(256) as u32;
         let n32 = n as u32;
         let mut enc = self.device.create_command_encoder(&Default::default());
@@ -1183,7 +1390,8 @@ impl Gpu {
             };
             let p = &self.p;
             let zero = &self.b.zero_acc;
-            for (l, lg) in self.layers.iter().enumerate() {
+            for l in ls {
+                let lg = &self.layers[l];
                 go(&p.norm_att, &lg.norm_att, [n32, 1, 1]);
                 p.gemm_qkv.run(n, &mut go, zero, &lg.gemm_qkv);
                 go(&p.qkv, &lg.qkv, [n32, 1, 1]);
@@ -1199,9 +1407,7 @@ impl Gpu {
                 go(&p.add_w2, &lg.add_w2, [gx(d.dim), n32, 1]);
             }
         }
-        enc.copy_buffer_to_buffer(&self.b.x, 0, &self.b.x_read, 0, (n * d.dim * 4) as u64);
-        self.queue.submit([enc.finish()]);
-        self.read_i32(&self.b.x_read, n * d.dim)
+        enc
     }
 
     /// The final norm and the classifier for `x` (`n` residuals of `dim`): the logits, back in
@@ -1214,8 +1420,24 @@ impl Gpu {
             .and_then(|r| r.cls.as_ref())
             .expect("begin() before logits(), on the card with the classifier");
         let mut out = Vec::with_capacity(n * d.vocab);
-        for chunk in x.chunks(rs.picks * d.dim) {
-            let m = chunk.len() / d.dim;
+        let mut done = 0;
+        while done < n {
+            // As many rows as fit in a piece, by what the nearest piece took, in whole tiles
+            // of rows.
+            let most = match self.pace.lock().unwrap().1.guess(rs.picks) {
+                Some(secs) => (PIECE_SECS / secs * rs.picks as f64) as usize,
+                None => 1,
+            };
+            let tile = TRS[TRS.len() - 1];
+            let most = if most > tile {
+                most - most % tile
+            } else {
+                most
+            };
+            let m = pieces(n - done, most.min(rs.picks));
+            let chunk = &x[done * d.dim..(done + m) * d.dim];
+            done += m;
+            let t = std::time::Instant::now();
             self.queue
                 .write_buffer(&self.b.rd, 0, words_u(&[m as u32, 0, 0, 0]));
             self.queue.write_buffer(&self.b.x, 0, words(chunk));
@@ -1240,11 +1462,17 @@ impl Gpu {
             }
             enc.copy_buffer_to_buffer(&rs.logits, 0, &rs.logits_read, 0, (m * d.vocab * 4) as u64);
             self.queue.submit([enc.finish()]);
-            out.extend(self.read_i32(&rs.logits_read, m * d.vocab));
+            let got = self.read_i32(&rs.logits_read, m * d.vocab);
+            let secs = t.elapsed().as_secs_f64();
+            self.pace.lock().unwrap().1.note(m, secs);
+            out.extend(got);
         }
         out
     }
 }
+
+#[cfg(test)]
+mod piece_limits;
 
 #[cfg(test)]
 mod tests {
@@ -1257,6 +1485,7 @@ mod tests {
             driver: String::new(),
             discrete,
             problem: (!ok).then(|| "no".into()),
+            memory: None,
         }
     }
 
@@ -1288,6 +1517,37 @@ mod tests {
         assert_eq!(
             listed(&[card("A", "", true, true), card("A", "", true, true)]),
             [0, 1]
+        );
+    }
+
+    #[test]
+    fn work_goes_in_even_pieces_no_bigger_than_asked() {
+        assert_eq!(pieces(36, 100), 36, "all of it when it fits");
+        assert_eq!(
+            pieces(36, 10),
+            9,
+            "four pieces of nine, not three of ten and six"
+        );
+        assert_eq!(pieces(36, 0), 1, "at least one unit a piece");
+        assert_eq!(pieces(5, 2), 2);
+        assert_eq!(pieces(1, 1), 1);
+    }
+
+    #[test]
+    fn a_piece_is_sized_by_the_nearest_one_measured() {
+        let mut pace = Pace::default();
+        assert_eq!(pace.guess(16), None, "nothing measured yet");
+        pace.note(16, 0.004);
+        pace.note(256, 0.080);
+        let near = |rows, want: f64| (pace.guess(rows).unwrap() - want).abs() < 1e-12;
+        assert!(near(16, 0.004));
+        assert!(near(20, 0.005), "in proportion to rows");
+        assert!(near(200, 0.0625), "from the round of 256, the nearer");
+        assert!(near(1, 0.004 / 16.0));
+        pace.note(17, 0.006);
+        assert!(
+            (pace.guess(16).unwrap() - 0.006 * 16.0 / 17.0).abs() < 1e-12,
+            "the latest of its size"
         );
     }
 

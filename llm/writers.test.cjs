@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
+const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -17,12 +17,47 @@ function dataDirWith(standing) {
 
 test("a listed key lists what the node counted for it", () => {
   const dir = dataDirWith({ [KEY_A]: { written: 12, late: 1, wrong: 0 } });
-  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 12, late: 1, wrong: 0, out: false }]);
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 12, late: 1, wrong: 0, out: false, cards: 0 }]);
+});
+
+test("a key shows the cards its machine last said it writes on, and none when the file can't be read", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 3, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, CARDS_FILE), JSON.stringify({ [KEY_A]: 4, [KEY_B]: "many" }));
+  assert.deepEqual(writers(dir, [KEY_A, KEY_B], 3).map((w) => [w.key, w.cards]), [[KEY_A, 4], [KEY_B, 0]]);
+  fs.writeFileSync(path.join(dir, CARDS_FILE), "not json");
+  assert.equal(writers(dir, [KEY_A], 3)[0].cards, 0);
+});
+
+test("a key shows its cards' memory as its machine last said it, and none that isn't a positive whole number of bytes", () => {
+  const dir = dataDirWith({});
+  const keys = [KEY_A, KEY_B, OTHER, "4", "5", "6", "7"];
+  fs.writeFileSync(
+    path.join(dir, CARDS_FILE),
+    JSON.stringify({
+      [KEY_A]: { cards: 3, cardBytes: 36 * 2 ** 30 },
+      [KEY_B]: { cards: 1, cardBytes: 24 * 2 ** 30, shared: true },
+      [OTHER]: 2,
+      4: { cards: 2, cardBytes: -1 },
+      5: { cards: 2, cardBytes: 2 ** 60 },
+      6: { cards: 2, cardBytes: "lots", shared: true },
+      7: { cards: 0, cardBytes: 8 * 2 ** 30 },
+    }),
+  );
+  const shown = Object.fromEntries(writers(dir, keys, 3).map(({ key, cards, cardBytes, shared }) => [key, { cards, cardBytes, shared }]));
+  assert.deepEqual(shown, {
+    [KEY_A]: { cards: 3, cardBytes: 36 * 2 ** 30, shared: false },
+    [KEY_B]: { cards: 1, cardBytes: 24 * 2 ** 30, shared: true },
+    [OTHER]: { cards: 2, cardBytes: undefined, shared: undefined },
+    4: { cards: 2, cardBytes: undefined, shared: undefined },
+    5: { cards: 2, cardBytes: undefined, shared: undefined },
+    6: { cards: 2, cardBytes: undefined, shared: undefined },
+    7: { cards: 0, cardBytes: undefined, shared: undefined },
+  });
 });
 
 test("a listed key the node has no count for has written nothing yet", () => {
   const dir = dataDirWith(null);
-  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 0, late: 0, wrong: 0, out: false }]);
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 0, late: 0, wrong: 0, out: false, cards: 0 }]);
 });
 
 test("a key at its last chance is out", () => {

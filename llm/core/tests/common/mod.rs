@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use neuron_llm_core::layout::{Config, Layout};
+use neuron_llm_core::layout::{Config, Error, Layout, Sampling, Session, SessionLayout};
 
 pub fn small_config() -> Config {
     Config {
@@ -27,4 +27,12 @@ pub fn zero_model() -> Vec<u8> {
     let mut blob = vec![0; Layout::new(&config).vocab_bytes];
     config.write(&mut blob);
     blob
+}
+
+pub fn buffer() -> Vec<u8> {
+    vec![0; SessionLayout::new(&small_config(), 8).unwrap().len]
+}
+
+pub fn start(buf: &mut [u8], prompt: &[u32]) -> Result<(), Error> {
+    Session::init(small_config(), buf, 8, prompt, Sampling::GREEDY, &[0; 32]).map(drop)
 }

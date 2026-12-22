@@ -76,3 +76,8 @@ pub fn int8s(seed: u64, len: usize) -> Vec<i8> {
         })
         .collect()
 }
+
+pub fn changed(mut bytes: Vec<u8>, at: usize, to: u8) -> Vec<u8> {
+    bytes[at] = to;
+    bytes
+}

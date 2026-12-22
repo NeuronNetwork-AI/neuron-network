@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { Keypair } = require("@solana/web3.js");
 const { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.cjs");
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
@@ -39,12 +40,16 @@ async function refusal(t, settings, accessFile) {
 }
 
 const FREE = JSON.stringify({ models: {} });
+const GATE_KEY = JSON.stringify(Array.from(Keypair.fromSeed(new Uint8Array(32).fill(7)).secretKey));
 const REFUSED = [
   ["a dollar minimum of zero", { GATE_MIN_USD: "0" }, FREE, /GATE_MIN_USD is a number above zero, not 0/],
   ["an old-named minimum that isn't a number", { HOLDERS_MIN_USD: "fifty" }, FREE, /HOLDERS_MIN_USD is a number above zero, not fifty/],
   ["an access file that isn't there", {}, undefined, /ENOENT.*access\.json/],
   ["an access file that isn't JSON", {}, "{ models", /SyntaxError/],
   ["an access file that says neither free nor gated", {}, JSON.stringify({ models: { smollm2: "open" } }), /it is free or gated/],
+  ["the lending gate's key given both as a file and as a setting", { LANE_GATE_KEY_FILE: "gate.json", LANE_GATE_KEY: GATE_KEY }, FREE, /Set LANE_GATE_KEY_FILE or LANE_GATE_KEY, not both/],
+  ["a lending gate key that isn't a keypair", { LANE_GATE_KEY: "[1,2,3]" }, FREE, /The gate key isn't a keypair's JSON, a list of 64 numbers/],
+  ["a lending gate key where no operator's machine can be let in", { LANE_GATE_KEY: GATE_KEY }, FREE, /neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in/],
 ];
 test.describe("refused at the start", { concurrency: true }, () => {
   for (const [what, settings, accessFile, message] of REFUSED) {

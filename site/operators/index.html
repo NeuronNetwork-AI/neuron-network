@@ -35,13 +35,12 @@
   <main class="ops" id="main">
     <header class="ops__head">
       <div class="ops__copy">
-        <h1>Lend your graphics card</h1>
-        <p class="lead">Your card writes the language model's answers for Neuron Network. Copy the setup for your computer and paste it into an AI coding agent. It sets the machine up. The machine asks to join by itself, with no account anywhere.</p>
+        <h1>Help run the network</h1>
+        <p class="lead">A computer with a graphics card can write the language model's answers for Neuron Network, and any computer can keep a copy of the chain and check it. Choose what yours does, and paste the setup into an AI coding agent. It sets the machine up, with no account anywhere.</p>
         <div class="ops__actions">
-          <button type="button" class="btn btn--primary" data-copy-agent="linux"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Linux setup</span></button>
-          <button type="button" class="btn btn--secondary" data-copy-agent="windows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></svg><span>Copy the Windows setup</span></button>
+          <button type="button" class="btn btn--primary" data-join-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span>Join the network</span></button>
         </div>
-        <p class="ops__note">Operators are invited for now. To set it up by hand, follow <a href="#lend-h">the steps below</a>.</p>
+        <p class="ops__note">To set it up by hand, follow <a href="#manual">the steps below</a>.</p>
       </div>
       <figure class="term" aria-label="What the program prints when it starts">
         <div class="term__bar" aria-hidden="true"><i></i><i></i><i></i><span>neuron-node write</span></div>
@@ -50,11 +49,12 @@
 <span class="term__dim">model ready in 4.9s, on</span> NVIDIA GeForce RTX 4060
 <span class="term__ok">writing for https://neuronnetwork.dev</span></pre>
       </figure>
+      <a class="ops__down" href="#who-h" aria-label="Down to who runs the network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M6 14l6 6 6-6" /></svg></a>
     </header>
 
     <header class="ops__sub">
-      <h2>Who else runs the chain?</h2>
-      <p class="lead">An operator runs Neuron Network's software on their own computer. Their node runs every block again and checks as many of the language model's answers as it can, and its report says how many. It signs a report of what it got.</p>
+      <h2 id="who-h">Who runs the network?</h2>
+      <p class="lead">An operator runs Neuron Network's software on their own computer, in one of two jobs. A machine that writes answers runs the language model on its graphics card, and every answer is read again before a block holds it. A node that checks the chain runs every block again and signs a report of what it got.</p>
     </header>
 
     <section class="card panel" aria-labelledby="list-h">
@@ -67,226 +67,249 @@
           <thead>
             <tr>
               <th scope="col">Operator</th>
-              <th scope="col">Reporting since</th>
-              <th scope="col">Last report</th>
-              <th scope="col" class="num">Blocks run again</th>
-              <th scope="col">Its result</th>
-              <th scope="col">Solana</th>
+              <th scope="col">Job</th>
+              <th scope="col" class="num">Work</th>
+              <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody data-rows>
-            <!-- Where the first operator goes, until the list is here (.sk: site.css). -->
-            <tr><td data-label="Operator"><i class="sk" style="width:12ch"></i></td><td data-label="Reporting since"><i class="sk" style="width:9ch"></i></td><td data-label="Last report"><i class="sk" style="width:8ch"></i></td><td data-label="Blocks run again" class="num"><i class="sk" style="width:6ch"></i></td><td data-label="Its result"><i class="sk" style="width:11ch"></i></td><td data-label="Solana"><i class="sk" style="width:8ch"></i></td></tr>
+            <tr><td data-label="Operator"><i class="sk" style="width:12ch"></i></td><td data-label="Job"><i class="sk" style="width:14ch"></i></td><td data-label="Work" class="num"><i class="sk" style="width:9ch"></i></td><td data-label="Status"><i class="sk" style="width:11ch"></i></td></tr>
           </tbody>
         </table>
       </div>
+      <div class="pager" data-pager hidden>
+        <button type="button" class="btn btn--secondary" data-prev>Previous</button>
+        <span class="pager__at" data-page-at></span>
+        <button type="button" class="btn btn--secondary" data-next>Next</button>
+      </div>
+      <div class="empty" data-empty hidden>
+        <p class="empty__h">Nobody runs part of the network yet.</p>
+        <p class="empty__p">Be the first: write the model's answers on a graphics card, or keep a copy of the chain and check it on any computer.</p>
+        <button type="button" class="btn btn--primary" data-join-open>Join the network</button>
+      </div>
       <p class="panel__note" role="status" aria-live="polite" data-note><span class="wait">Loading the list…</span></p>
       <p class="panel__fine" data-more hidden></p>
+      <p class="panel__fine" data-hint hidden>Open an operator to see its numbers.</p>
     </section>
 
-    <section class="card panel" aria-labelledby="cards-h" data-cards hidden>
+    <section class="card panel mine" aria-labelledby="mine-h" id="mine">
       <div class="panel__top">
-        <h2 class="panel__h" id="cards-h">Cards writing answers</h2>
-        <p class="hud" data-cards-counts></p>
+        <h2 class="panel__h" id="mine-h">Your machines</h2>
       </div>
-      <div class="rows">
-        <table class="rows__t">
-          <thead>
-            <tr>
-              <th scope="col">Operator</th>
-              <th scope="col" class="num">Answers written</th>
-              <th scope="col" class="num">Late</th>
-              <th scope="col" class="num">Wrong</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody data-card-rows></tbody>
-        </table>
-      </div>
-      <p class="panel__fine">Every answer an operator's card writes is read again on one of our cards before a block holds it. A wrong answer is never recorded.</p>
-    </section>
-
-    <section class="about" aria-label="About operators">
-      <div>
-        <h2>What a report shows</h2>
-        <ul class="facts">
-          <li>Every ten minutes an operator's node signs the block it has reached and what it got for it. Reports go into a public log. Anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature.</li>
-          <li><b>Same as ours</b> means the block hash and state root in the report are the ones our server has for that block.</li>
-          <li>A new operator is listed once three of its reports have matched our blocks, at least 15 minutes apart. The log has every report from the first.</li>
-          <li>A node stops at the first block where it gets something else, and its next report names that block. The list shows that as <b>Says it differs</b>.</li>
-          <li><b>Solana</b> is the newest checkpoint on Solana devnet that the node found to match its own copy.</li>
-        </ul>
-      </div>
-      <div>
-        <h2>What it doesn't show</h2>
-        <ul class="facts">
-          <li>A signature shows which key sent a report. It can't show that the computer did the work. The values in a report are public, so an operator could copy them. We haven't built a check for that.</li>
-          <li>A key can also say a block differs when it doesn't. We can't check that from here, so a result that differs is marked <b>not confirmed</b>.</li>
-          <li>Operators can't stop a block. They can only say it differs.</li>
-          <li>Nothing is paid for running a node.</li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="run" aria-labelledby="run-h">
-      <h2 id="run-h">Run a node</h2>
-      <p>The code is on <a href="https://github.com/louz514/neuron-network">GitHub</a>. You need Rust and Node.js, as in the <a href="../docs/quickstart.html">quickstart</a>. Then clone it and start a node:</p>
-      <div class="cmd">
-        <button type="button" class="copy" data-copy>Copy</button>
-        <pre><code data-cmd>git clone https://github.com/louz514/neuron-network.git
-cd neuron-network
-npm run rollup:follow -- --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades</code></pre>
-      </div>
-      <ul class="facts">
-        <li>This chain will take on the model lane from a block to be announced, with the same genesis and history, so lending machines can write its answers. A <code>neuron-node</code> from 2026-12-17 or later, started with <code>--accept-upgrades</code> as above, takes the change on and carries on. An older one, or one started without it, stops at that block and says that it differs. Run <code>git pull</code> and start again before then.</li>
-        <li>The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes. Each file is checked against the hash in the chain's genesis file.</li>
-        <li><code>--chain-id 1</code> is the chain's number on Solana. The node checks its copy against our checkpoints there, read from Solana itself rather than from us, and stops if they don't match.</li>
-        <li>It then runs each new block as it is made and keeps its own copy of the chain in <code>operator-data</code>, about 2 GB at most.</li>
-        <li>It makes a key of its own in that folder the first time. The key signs reports and nothing else, and holds no funds.</li>
-        <li>Stop it with Ctrl-C. Started again, it carries on from where it was.</li>
-        <li>To update a node, stop it, run <code>git pull</code> in the <code>neuron-network</code> folder, and start it again with the command above. It builds the new version first, then carries on with the same copy and key.</li>
-      </ul>
-    </section>
-
-    <section class="run" aria-labelledby="lend-h">
-      <h2 id="lend-h">Lend a graphics card</h2>
-      <p>An operator's card can also write the model's answers for the chain. Operators are invited for now, so a machine starts writing once its address is on our list.</p>
-      <ul class="facts">
-        <li>The model is Qwen3-4B, a 4 GB download. A card with 8 GB of memory should be enough. That hasn't been measured on many cards yet.</li>
-      </ul>
-
-      <h3>Download the program</h3>
-      <p>Each version has a download for <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">Windows, Mac and Linux</a>, with a sha256 file to check it against. You need your graphics card's driver, and on Linux the Vulkan loader (<code>libvulkan1</code>). The downloads are not signed, so Windows and macOS warn you the first time. Unpack it and run <code>neuron-node write --for https://neuronnetwork.dev</code>. Or build it yourself, as below.</p>
-
-      <h3>Choose your models</h3>
-      <p>By default your machine downloads and runs every model the chain has. To see them, with the size of each download, run <code>neuron-node write --for https://neuronnetwork.dev --list-models</code>. To host only some, give their addresses: <code>neuron-node write --for https://neuronnetwork.dev --models ADDRESS,ADDRESS</code>. A model the chain adds later is not downloaded until you add it to the list and start the program again. Its log says which models of the chain it leaves out. With Docker, add the same words after <code>neuron-operator</code>.</p>
-
-      <h3>On Linux</h3>
-        <template data-agent="linux">
-Set up this Linux machine to lend its graphics card to Neuron Network. It runs the network's operator package in Docker. Ask me before you install or change anything other than what these steps name.
-
-1. Check that Docker works: `docker info`.
-2. Check the graphics card's driver. For an NVIDIA card, `nvidia-smi` has to list the card. Then check that Docker can use it: `docker run --rm --gpus all ubuntu nvidia-smi`. If that fails, install the NVIDIA Container Toolkit and restart Docker. An AMD card uses the Mesa driver inside the package and needs nothing more.
-3. Build the package. It takes a few minutes the first time:
-   docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
-4. Start it. On an AMD card, use `--device /dev/dri` in place of `--gpus all`:
-   docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
-5. Read its log with `docker logs neuron-operator`. On its first start it prints "made this operator's key: " followed by the machine's address.
-6. Give me that address, and leave the machine running. It asks to join by itself the first time it starts, so there is nothing to fill in. I can see whether it is waiting or let in by entering the address under "Has your machine been let in?" on https://neuronnetwork.dev/operators/.
-
-Good to know: until the address is on the network's list, the machine asks every 30 seconds and does nothing else. It needs no open port. Its key is kept in the `neuron-operator` volume, signs the machine's work and holds no funds, so keep that volume.
-        </template>
-      <p>You need Docker and a graphics card with its driver. An NVIDIA card also needs the NVIDIA Container Toolkit. Build the package from the code on GitHub. It takes a few minutes the first time:</p>
-      <div class="cmd">
-        <button type="button" class="copy" data-copy-card>Copy</button>
-        <pre><code>docker build -t neuron-operator -f deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main</code></pre>
-      </div>
-      <p>Start it. On an AMD card, use <code>--device /dev/dri</code> in place of <code>--gpus all</code>:</p>
-      <div class="cmd">
-        <button type="button" class="copy" data-copy-card>Copy</button>
-        <pre><code>docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator</code></pre>
-      </div>
-      <p>Find your machine's address in what it prints:</p>
-      <div class="cmd">
-        <button type="button" class="copy" data-copy-card>Copy</button>
-        <pre><code>docker logs neuron-operator</code></pre>
-      </div>
-
-      <h3>On Windows</h3>
-        <template data-agent="windows">
-Set up this Windows PC to lend its graphics card to Neuron Network. It builds the network's program from its code and runs it. Use PowerShell. Ask me before you install or change anything other than what these steps name.
-
-1. Check that Git is installed: `git --version`. If not, install Git for Windows.
-2. Install Rust with the GNU setup: download rustup-init.exe from https://rustup.rs and run `.\rustup-init.exe -y --default-host x86_64-pc-windows-gnu`. Then open a new PowerShell so `cargo` is found.
-3. Install MinGW-w64 from https://winlibs.com: the UCRT build for 64-bit Windows. Unzip it and put its `mingw64\bin` folder on PATH. `gcc --version` and `dlltool --version` have to work in a new PowerShell.
-4. Get the code and build the program. The first build takes a while:
-   git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-   cd neuron-network\rollup
-   cargo build --release --locked -p neuron-node --features gpu
-5. Start it, and leave its window open:
-   .\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
-6. On its first start it prints "made this operator's key: " followed by the PC's address, and the name of the graphics card the model loaded on. Give me both, and leave the program running. It asks to join by itself the first time it starts, so there is nothing to fill in. I can see whether it is waiting or let in by entering the address under "Has your machine been let in?" on https://neuronnetwork.dev/operators/.
-
-Good to know: until the address is on the network's list, the program asks every 30 seconds and does nothing else. It needs no open port. Ctrl-C stops it. Its key is in the neuron-operator folder in my home folder, signs the PC's work and holds no funds, so keep that folder.
-        </template>
-      <p>You need Git, Rust and MinGW-w64, and a current driver for your card. The program is built from the code on GitHub, in PowerShell. Install Rust with the GNU setup (<code>rustup-init.exe --default-host x86_64-pc-windows-gnu</code>), and put MinGW-w64's <code>mingw64\bin</code> folder on PATH. Then:</p>
-      <div class="cmd">
-        <button type="button" class="copy" data-copy-card>Copy</button>
-        <pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-cd neuron-network\rollup
-cargo build --release --locked -p neuron-node --features gpu</code></pre>
-      </div>
-      <p>Start it and leave the window open. It prints your PC's address on its first start:</p>
-      <div class="cmd">
-        <button type="button" class="copy" data-copy-card>Copy</button>
-        <pre><code>.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre>
-      </div>
-      <ul class="facts">
-        <li>Windows has been tried with the small test model only. With Qwen3-4B the card stopped mid-answer on the one PC tried. Windows may be resetting a card that stays busy for more than 2 seconds. That hasn't been checked.</li>
-      </ul>
-
-      <h3>Then</h3>
-      <p>Your machine asks to join by itself the first time it starts, with a request its own key signs. The request holds the machine's address and nothing else, and no account is needed. The team lets it in from the requests it has received.</p>
-      <h4 id="status-h">Has your machine been let in?</h4>
-      <form class="status" data-status>
-        <label for="status-key">Your machine's address</label>
-        <input id="status-key" name="key" type="text" autocomplete="off" spellcheck="false" required />
-        <button type="submit" class="btn btn--secondary">Check</button>
-        <p class="status__answer" data-status-answer role="status" hidden></p>
-      </form>
-      <ul class="facts">
-        <li>Once the team has let it in, the machine takes work by itself. It checks every 30 seconds, and it needs no open port.</li>
-        <li>It sees only questions that are already public on the chain.</li>
-        <li>Every answer it writes is read again on one of our cards. After three wrong answers it gets no more work.</li>
-        <li>Its key signs the machine's work and holds no funds.</li>
-        <li>Nothing is paid for writing answers yet.</li>
-      </ul>
-
-      <h3 id="link-h">Link your machines to your wallet</h3>
-      <p>Link a machine to your wallet and the team doesn't have to let it in. Once the machine has passed its card check and asked to join, and your wallet passes the same gate as the NEURON holders' models on the Terminal, the machine is let in on its own. Signing costs nothing and moves no funds.</p>
-      <ul class="facts">
-        <li>Connect your wallet with the button at the top of the page.</li>
-        <li>Enter the machine's address below and approve the message. It says that this wallet owns that machine, for this chain, now.</li>
-        <li>Run the command the page shows on the machine. The machine signs as well, and a link signed by only one side is refused.</li>
-      </ul>
-      <p class="status__answer" data-mine-note role="status">Connect your wallet with the button at the top of the page to link a machine and see yours.</p>
-      <form class="status" data-link hidden>
-        <label for="link-machine">Your machine's address</label>
-        <input id="link-machine" name="machine" type="text" autocomplete="off" spellcheck="false" required />
-        <button type="submit" class="btn btn--secondary">Sign and show the command</button>
-        <p class="status__answer" data-link-answer role="status" hidden></p>
-        <div class="cmd" data-link-cmd hidden>
-          <button type="button" class="copy" data-link-copy>Copy</button>
-          <pre><code data-link-cmd-text></code></pre>
+      <p class="mine__lede">Link a machine to your wallet and it is let in by itself, once it has passed its card check and your wallet holds enough NEURON. <span data-mine-min></span> Signing is free and moves no funds.</p>
+      <div class="mine__grid">
+        <div class="mine__link">
+          <ol class="steps">
+            <li><span>01</span><span>Connect your wallet with the button at the top of the page.</span></li>
+            <li><span>02</span><span>Enter the machine's address and approve the message. It says this wallet owns that machine, for this chain, now.</span></li>
+            <li><span>03</span><span>Run the command the page shows on the machine, within five minutes. A link signed by only one side is refused.</span></li>
+          </ol>
+          <p class="status__answer" data-mine-note role="status">Connect your wallet with the button at the top of the page to link a machine and see yours.</p>
+          <form class="status" data-link hidden>
+            <label for="link-machine">Your machine's address</label>
+            <input id="link-machine" name="machine" type="text" autocomplete="off" spellcheck="false" required />
+            <button type="submit" class="btn btn--primary">Sign and show the command</button>
+            <p class="status__answer" data-link-answer role="status" hidden></p>
+            <div class="cmd" data-link-cmd hidden>
+              <button type="button" class="copy" data-link-copy>Copy</button>
+              <pre><code data-link-cmd-text></code></pre>
+            </div>
+          </form>
         </div>
-      </form>
-      <div class="rows" data-mine hidden>
-        <h4>My machines</h4>
-        <table class="rows__t">
-          <thead>
-            <tr>
-              <th scope="col">Machine</th>
-              <th scope="col">Status</th>
-              <th scope="col" class="num">Correct answers</th>
-              <th scope="col" class="num">Wrong answers</th>
-            </tr>
-          </thead>
-          <tbody data-mine-rows></tbody>
-        </table>
+        <div class="mine__list">
+          <div class="rows" data-mine hidden>
+            <table class="rows__t">
+              <thead>
+                <tr>
+                  <th scope="col">Machine</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="num">Correct</th>
+                  <th scope="col" class="num">Wrong</th>
+                </tr>
+              </thead>
+              <tbody data-mine-rows></tbody>
+            </table>
+          </div>
+          <form class="status status--quiet" data-status>
+            <label for="status-key">Has a machine been let in? Its address:</label>
+            <div class="status__row">
+              <input id="status-key" name="key" type="text" autocomplete="off" spellcheck="false" required />
+              <button type="submit" class="btn btn--secondary">Check</button>
+            </div>
+            <p class="status__answer" data-status-answer role="status" hidden></p>
+          </form>
+        </div>
       </div>
-      <ul class="facts">
-        <li><b>The gate.</b> When your wallet stops passing, your machines are paused within about 30 seconds: they get no new work, and what they hold goes to other machines. They carry on by themselves when the wallet passes again. If this site can't tell, they are paused after five minutes.</li>
-        <li><b>The trial.</b> A new machine gets a quarter of a full share of requests, and a full share after 100 correct answers.</li>
-        <li><b>Wrong answers.</b> Three wrong answers take out that machine. Your other machines carry on.</li>
-        <li><b>The team</b> can still remove any machine. A machine it removed is not let back in by itself.</li>
-        <li>The machine's card check runs on your own machine, so it is your word. Wrong answers are caught whatever it says.</li>
+      <ul class="rules">
+        <li><b>The gate</b><span>When your wallet stops passing, your machines are paused within about 30 seconds, and carry on by themselves when it passes again.</span></li>
+        <li><b>The trial</b><span>A new machine gets a quarter of a full share of requests, and a full share after 100 correct answers.</span></li>
+        <li><b>Wrong answers</b><span>Three wrong answers take out that machine. Your other machines carry on.</span></li>
+        <li><b>The team</b><span>Can still remove any machine. A machine it removed is not let back in by itself.</span></li>
       </ul>
     </section>
+
+    <section class="faq" aria-labelledby="faq-h">
+      <h2 id="faq-h">Questions</h2>
+      <details>
+        <summary>What does a report show?</summary>
+        <div class="faq__a">
+          <p>That a node ran the chain itself and got the same result we did. Every ten minutes, each node that checks the chain signs the block it has reached and what it got there.</p>
+          <p>Reports go into a public log, so anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature. A new node is listed once three of its reports match our blocks, at least 15 minutes apart.</p>
+          <p><b>Same as ours</b> means the block hash and state root match what our server has. <b>Says it differs</b> means the node got something else at that block, and it stops there. <b>Solana</b> is the newest checkpoint on Solana devnet that matches the node's own copy.</p>
+          <p><b>Answers</b> says how many of the model's answers the node ran again itself. A node whose computer doesn't have the memory for a model takes that model's answers as recorded, and <b>Models</b> names it.</p>
+        </div>
+      </details>
+      <details>
+        <summary>What if a report is wrong?</summary>
+        <div class="faq__a">
+          <p>Nothing on the chain changes. A report can't stop or change a block. It only says what one node got when it ran the blocks again, signed with that node's key.</p>
+          <p>If a node says a block differs, the list shows it as <b>not confirmed</b> until other nodes reach that block. If they all got ours, it is marked <b>odd one out</b>, and after three of those it comes off the list. Anyone can run the same block and see who is right.</p>
+          <p>A signature ties a report to a key, not to a computer, so the list counts the keys that agree.</p>
+        </div>
+      </details>
+      <details>
+        <summary>What does a machine that writes answers see and do?</summary>
+        <div class="faq__a">
+          <p>Only questions that are already public on the chain. It asks for work by itself, so it needs no open port.</p>
+          <p>It gets readers' chat questions for the models it runs, and other machines' answers to read again. It doesn't write the live story.</p>
+          <p>Every answer it writes is read again on another machine before a block holds it. A wrong answer is never recorded, whatever the machine or its card check says.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Which model, and what card does it need?</summary>
+        <div class="faq__a">
+          <p>A card with 8 GB of memory should run the larger model, Qwen3-4B, a 4 GB download. We are still measuring it across more cards.</p>
+          <p>On Windows, start with the small test model for now. Qwen3-4B stopped mid-answer on the one Windows PC tried, likely because Windows resets a card that stays busy for more than 2 seconds.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Is anything paid, and what does the key hold?</summary>
+        <div class="faq__a">
+          <p>Not yet. Running a node or writing answers isn't paid for now.</p>
+          <p>Each machine makes its own key the first time it starts. The key only signs that machine's work, and it holds no funds.</p>
+        </div>
+      </details>
+    </section>
+
+    <details class="manual" id="manual">
+      <summary><span class="manual__h" id="run-h">Set it up by hand</span><span class="manual__sub">The same steps the setup gives an AI coding agent.</span></summary>
+      <div class="manual__body">
+        <div class="seg" role="radiogroup" aria-label="Your computer">
+          <label><input type="radio" name="manual-os" value="windows" checked><span>Windows</span></label>
+          <label><input type="radio" name="manual-os" value="mac"><span>Mac</span></label>
+          <label><input type="radio" name="manual-os" value="linux"><span>Linux</span></label>
+        </div>
+
+        <fieldset class="pick" data-pick hidden>
+          <legend>Models to host</legend>
+          <p class="pick__lede">The write command below hosts the ones picked.</p>
+          <div class="pick__list" data-pick-list></div>
+          <p class="pick__note" data-pick-note role="status"></p>
+        </fieldset>
+
+        <div class="os" data-os="windows">
+          <h3>Get the program</h3>
+          <p>Download the file ending in <code>windows-x86_64.zip</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file. In PowerShell, compare the hash with the one in that file, then unpack it. Windows warns you the first time, because the download isn't signed.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>Get-FileHash .\neuron-node-*-windows-x86_64.zip
+Expand-Archive .\neuron-node-*-windows-x86_64.zip</code></pre></div>
+          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Git, Rust installed with the GNU setup (<code>rustup-init.exe --default-host x86_64-pc-windows-gnu</code>) and MinGW-w64's <code>mingw64\bin</code> on PATH. The program is then <code>rollup\target\release\neuron-node.exe</code>.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
+cd neuron-network\rollup
+cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
+          <h3>Write answers</h3>
+          <p>With your card's current driver. Leave the window open. It prints your PC's address on its first start.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre></div>
+          <h3>Check the chain</h3>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>.\neuron-node.exe follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir "$HOME\neuron-chain"</code></pre></div>
+        </div>
+
+        <div class="os" data-os="mac">
+          <h3>Get the program</h3>
+          <p>Download the file ending in <code>macos-arm64.tar.gz</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file. It is for Apple chips. In the Terminal app, check it and unpack it. macOS warns you the first time, because the download isn't signed.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>shasum -a 256 --check neuron-node-*-macos-arm64.tar.gz.sha256
+tar -xzf neuron-node-*-macos-arm64.tar.gz</code></pre></div>
+          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Apple's command line tools (<code>xcode-select --install</code>) and Rust. The program is then <code>rollup/target/release/neuron-node</code>.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
+cd neuron-network/rollup
+cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
+          <h3>Write answers</h3>
+          <p>Leave the window open. It prints your Mac's address on its first start.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
+          <h3>Check the chain</h3>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>
+        </div>
+
+        <div class="os" data-os="linux">
+          <h3>Get the program</h3>
+          <p>Download the file ending in <code>linux-x86_64.tar.gz</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file, then check it and unpack it. Writing answers also needs the Vulkan loader (<code>libvulkan1</code> on Debian and Ubuntu; an AMD card also needs <code>mesa-vulkan-drivers</code>).</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>sha256sum --check neuron-node-*-linux-x86_64.tar.gz.sha256
+tar -xzf neuron-node-*-linux-x86_64.tar.gz</code></pre></div>
+          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Git, a C compiler, clang and Rust. The program is then <code>rollup/target/release/neuron-node</code>.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
+cd neuron-network/rollup
+cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
+          <h3>Write answers</h3>
+          <p>It prints your machine's address on its first start. With Docker instead, see <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/deploy/operator">the operator package</a>.</p>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
+          <h3>Check the chain</h3>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>
+        </div>
+
+        <ul class="facts">
+          <li><b>Your models.</b> A machine that writes answers hosts the models picked above. With all of them picked, the command needs no <code>--models</code>. <code>--list-models</code> shows the chain's models with the size of each download.</li>
+          <li><b>Checking the chain.</b> The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes, each checked against the chain's genesis file. It then runs every new block again and keeps its copy in its <code>--data-dir</code>, about 2 GB at most. <code>--chain-id 1</code> is the chain's number on Solana: the node compares its copy with our checkpoints there, read from Solana itself, and stops if they don't match.</li>
+          <li><b>Rule changes.</b> The chain has had the model lane since 2026-12-18. <code>--accept-upgrades</code> takes on the rule changes the chain schedules. Without it, the node stops at the first one and says that it differs.</li>
+          <li><b>Stopping and updating.</b> Ctrl-C stops either one. To update, get the new version and start it again with the same command: it carries on with the same copy and key.</li>
+        </ul>
+      </div>
+    </details>
   </main>
+  <dialog class="opinfo" aria-labelledby="opinfo-h" data-info>
+    <div class="join__head">
+      <div>
+        <h2 id="opinfo-h" class="opinfo__h" data-info-title></h2>
+        <p class="opinfo__job" data-info-job></p>
+      </div>
+      <button type="button" class="join__close" aria-label="Close" data-info-close><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <p class="opinfo__key" data-info-key></p>
+    <dl class="opinfo__facts" data-info-facts></dl>
+  </dialog>
+  <dialog class="join" aria-labelledby="join-h" data-join>
+    <div class="join__head">
+      <h2 id="join-h">Join the network</h2>
+      <button type="button" class="join__close" aria-label="Close" data-join-close><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <p class="join__lede">Choose what your computer does. The setup below changes with your choices. Paste it into an AI coding agent on that computer.</p>
+    <form class="join__form" data-join-form>
+      <fieldset class="join__group">
+        <legend>What it does</legend>
+        <label class="join__choice"><input type="checkbox" name="write" checked autofocus><span><b>Write answers</b><small>Runs the language model on its graphics card.</small></span></label>
+        <label class="join__choice"><input type="checkbox" name="check"><span><b>Check the chain</b><small>Keeps a copy of the chain and runs every block again. Any computer.</small></span></label>
+        <p class="join__note" data-join-note hidden>Choose at least one.</p>
+      </fieldset>
+      <fieldset class="join__group">
+        <legend>Your computer</legend>
+        <div class="seg">
+          <label><input type="radio" name="computer" value="windows"><span>Windows</span></label>
+          <label><input type="radio" name="computer" value="mac"><span>Mac</span></label>
+          <label><input type="radio" name="computer" value="linux"><span>Linux</span></label>
+        </div>
+      </fieldset>
+      <label class="join__choice join__choice--solo"><input type="checkbox" name="background"><span><b>Keep it running</b><small>In the background, and again after a restart.</small></span></label>
+    </form>
+    <div class="join__out">
+      <pre class="join__prompt" tabindex="0" aria-label="The setup to paste" data-join-prompt></pre>
+      <button type="button" class="btn btn--primary join__copy" data-join-copy>Copy the setup</button>
+    </div>
+  </dialog>
   <div data-site-footer data-root="../"></div>
   <script src="../chrome.js"></script>
+  <script src="list.js" defer></script>
   <script src="cards.js" defer></script>
   <script src="operators.js" defer></script>
   <script src="lend.js" defer></script>
+  <script src="join.js" defer></script>
+  <script src="hosting.js" defer></script>
 </body>
 </html>

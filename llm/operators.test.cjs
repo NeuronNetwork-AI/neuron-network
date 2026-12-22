@@ -138,10 +138,46 @@ test("a version 3 report says how many answers were seen and how many were run a
   await listed(operators, clock, kp);
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 4990, { v: 3, answers: { mode: "picked", from: 4500, seen: 400, run: 20 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "picked", from: 4500, seen: 400, run: 20 });
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "picked", from: 4500, seen: 400, run: 20, taken: 0, recorded: [] });
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000, { v: 3, answers: { mode: "none", seen: 400, run: 0 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "none", from: null, seen: 400, run: 0 });
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "none", from: null, seen: 400, run: 0, taken: 0, recorded: [] });
+});
+
+test("a version 4 report counts the answers of models taken as recorded apart, and names the models", async () => {
+  const small = Keypair.generate().publicKey.toBase58();
+  const large = Keypair.generate().publicKey.toBase58();
+  const as = (v, answers) => parseReport(report(Keypair.generate(), { t: 1797000600_000 }, 1200, { v, from: 1000, answers }).message);
+  assert.ok(as(3, { mode: "all", from: 1100, seen: 7, run: 7 }), "the version 3 report these are built on reads");
+
+  // `seen` holds only the answers of the models it runs, so `all` still ran every one of them.
+  const r = as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large] });
+  assert.deepStrictEqual([r.v, r.answers], [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large] }]);
+  assert.ok(as(4, { mode: "picked", from: 1100, seen: 7, run: 1, taken: 9, recorded: [small, large] }));
+  // After a start where the model fits again, the answers taken before are still counted.
+  assert.ok(as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }));
+  for (const [v, bad] of [
+    [4, { mode: "all", from: 1100, seen: 7, run: 3, taken: 5, recorded: [large] }], // every answer, but not run
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }], // version 4 without the count
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: -1, recorded: [large] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large, large] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: ["not an address"] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: large }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: Array.from({ length: 17 }, (_, i) => `${large.slice(0, -2)}${"ABCDEFGHJKLMNPQRS"[i]}a`) }],
+    [4, { mode: "none", seen: 7, run: 0, taken: 5, recorded: [large] }], // taking all as recorded is version 3's `none`
+    [3, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }], // version 3 has no count apart
+    [3, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }], // nor models
+  ]) {
+    assert.strictEqual(as(v, bad), null, JSON.stringify([v, bad]));
+  }
+
+  const { operators, clock } = setup();
+  const kp = Keypair.generate();
+  await listed(operators, clock, kp);
+  clock.t += 10 * 60_000;
+  await send(operators, report(kp, clock, 4990, { v: 4, answers: { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] } }));
+  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] });
 });
 
 test("a report is taken, compared with our block and listed", async () => {
@@ -362,4 +398,103 @@ test("the log is enough to bring the list back, and each line checks by itself",
   assert.deepStrictEqual(again.info(), { operators: 0, active: 0, reports: 0 });
   assert.strictEqual(again.list().list.length, 0);
   fs.rmSync(dir, { recursive: true });
+});
+
+test("a key reporting and not listed yet is joining, with how many reports matched, until it is listed", async () => {
+  const { operators, clock } = setup();
+  const kp = Keypair.generate();
+  await send(operators, report(kp, clock, 4980));
+  assert.deepStrictEqual(operators.pending().map((p) => [p.key, p.job, p.matched, p.needs]), [[kp.publicKey.toBase58(), "checks", 1, 3]]);
+  assert.strictEqual(operators.list().list.length, 0);
+  for (let i = 1; i < 3; i++) {
+    clock.t += 10 * 60_000;
+    await send(operators, report(kp, clock, 4980 + i));
+  }
+  assert.deepStrictEqual(operators.pending(), []);
+  assert.strictEqual(operators.list().list.length, 1);
+});
+
+test("a joining key that has gone quiet is no longer shown", async () => {
+  const { operators, clock } = setup();
+  await send(operators, report(Keypair.generate(), clock, 4980));
+  clock.t += 31 * 60_000;
+  assert.deepStrictEqual(operators.pending(), []);
+});
+
+/** Keys listed one after another, each from its own address. */
+async function listedMany(operators, clock, n) {
+  const keys = [];
+  for (let i = 0; i < n; i++) {
+    const kp = Keypair.generate();
+    await listed(operators, clock, kp, `10.0.0.${i + 1}`);
+    keys.push(kp);
+  }
+  return keys;
+}
+const rowOf = (operators, kp) => operators.list().list.find((f) => f.key === kp.publicKey.toBase58());
+
+test("one operator that says a block differs while others got ours there is the odd one out for that block", async () => {
+  const { operators, clock } = setup();
+  const [a, b, c] = await listedMany(operators, clock, 3);
+  clock.t += 10 * 60_000;
+  await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: ["state_root: recorded aa, replayed bb"] } }), "10.0.0.1");
+  const row = rowOf(operators, a);
+  assert.deepStrictEqual(row.verdict, { slot: 4981, kind: "odd", agree: 2 });
+  assert.deepStrictEqual(row.odd, { at: [4981], after: 3 });
+  // The others are untouched.
+  assert.strictEqual(rowOf(operators, b).verdict, null);
+  assert.deepStrictEqual(rowOf(operators, c).odd.at, []);
+});
+
+test("a block only one operator reported stays not confirmed, until another runs it and gets ours", async () => {
+  const { operators, clock } = setup();
+  const [a, b] = await listedMany(operators, clock, 2);
+  clock.t += 10 * 60_000;
+  // b has run up to block 4982; nobody else has reached 4995.
+  await send(operators, report(a, clock, 4994, { disagrees: { slot: 4995, details: [] } }), "10.0.0.1");
+  assert.deepStrictEqual(rowOf(operators, a).verdict, { slot: 4995, kind: "alone" });
+  assert.deepStrictEqual(rowOf(operators, a).odd.at, []);
+  // b reports a block past it that matches ours: a is now the odd one out there.
+  await send(operators, report(b, clock, 5000), "10.0.0.2");
+  assert.deepStrictEqual(rowOf(operators, a).verdict, { slot: 4995, kind: "odd", agree: 1 });
+
+  // On its own, with no other operator listed, a block that differs is not confirmed.
+  const alone = setup();
+  const [solo] = await listedMany(alone.operators, alone.clock, 1);
+  alone.clock.t += 10 * 60_000;
+  await send(alone.operators, report(solo, alone.clock, 4990, { stateRoot: "11".repeat(32) }), "10.0.0.1");
+  assert.deepStrictEqual(rowOf(alone.operators, solo).verdict, { slot: 4990, kind: "alone" });
+});
+
+test("when several operators say the same block differs, none of them is marked: it is a disagreement", async () => {
+  const { operators, clock } = setup();
+  const [a, b, c] = await listedMany(operators, clock, 3);
+  clock.t += 10 * 60_000;
+  const differs = { disagrees: { slot: 4981, details: [] } };
+  await send(operators, report(a, clock, 4990, differs), "10.0.0.1");
+  await send(operators, report(b, clock, 4990, differs), "10.0.0.2");
+  for (const kp of [a, b]) {
+    assert.deepStrictEqual(rowOf(operators, kp).verdict, { slot: 4981, kind: "shared" });
+    assert.deepStrictEqual(rowOf(operators, kp).odd.at, []);
+  }
+  // c got ours there, and that doesn't make either of them the odd one out.
+  assert.strictEqual(rowOf(operators, c).verdict, null);
+  assert.strictEqual(operators.list().count, 3);
+});
+
+test("an operator that is the odd one out for the set number of blocks is taken off the list", async () => {
+  const { operators, clock } = setup({ oddAfter: 2 });
+  const [a, b] = await listedMany(operators, clock, 2);
+  clock.t += 10 * 60_000;
+  await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: [] } }), "10.0.0.1");
+  assert.deepStrictEqual(rowOf(operators, a).odd, { at: [4981], after: 2 });
+  assert.strictEqual(operators.list().count, 2);
+  // A second block, sent as a block that isn't ours, where b got ours.
+  clock.t += 10 * 60_000;
+  await send(operators, report(a, clock, 4982, { stateRoot: "11".repeat(32) }), "10.0.0.1");
+  assert.strictEqual(rowOf(operators, a), undefined);
+  assert.deepStrictEqual(operators.list().list.map((f) => f.key), [b.publicKey.toBase58()]);
+  assert.strictEqual(operators.info().operators, 1);
+  // Its reports stay in what it counted: it isn't shown as joining either.
+  assert.ok(!operators.pending().some((p) => p.key === a.publicKey.toBase58()));
 });

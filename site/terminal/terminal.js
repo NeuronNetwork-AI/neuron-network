@@ -565,7 +565,7 @@
     try {
       const message = chat ? { chat, text } : { text, ...(to ? { model: to.id } : {}) };
       if (pass) message.pass = pass;
-      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message), signal: AbortSignal.timeout?.(20_000) });
+      r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message), signal: AbortSignal.timeout?.(75_000) });
       body = await r.json().catch(() => ({}));
     } catch (_) {
       r = null;
@@ -630,13 +630,17 @@
   // A holders' model may need a minimum in dollars, from a set time: { minUsd, minFrom }.
   const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   const minNow = (m) => Boolean(m.minUsd) && (!m.minFrom || Date.parse(m.minFrom) <= Date.now());
-  const holdWords = (m) => (minNow(m) ? `at least ${dollars(m.minUsd)} of NEURON` : "NEURON");
   const when = (iso) => `${new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
-  const laterWords = (m) => (m.minUsd && !minNow(m) ? ` (at least ${dollars(m.minUsd)} of it from ${when(m.minFrom)})` : "");
+  // What a wallet has to hold, as one or two sentences.
+  const ruleWords = (m) => {
+    if (!m.minUsd) return "Your wallet only has to hold NEURON.";
+    const keep = `${dollars(m.minUsd)} of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.`;
+    return minNow(m) ? `Hold ${keep}` : `Your wallet only has to hold NEURON. From ${when(m.minFrom)}, hold ${keep}`;
+  };
   const aboutOf = (m) => {
     if (!m) return "";
     if (!m.holders) return m.line;
-    return `${m.line} For wallets that hold ${holdWords(m)}${laterWords(m)}.`;
+    return `${m.line} It costs nothing to use. ${ruleWords(m)}`;
   };
   const holdersModel = () => models.find((m) => m.holders) || null;
   function showModels(list) {
@@ -840,7 +844,7 @@
     closeDrawer();
     const free = models.find((x) => !x.holders);
     wTitle.textContent = walletFor ? `Talk to ${walletFor.name}` : "Connect a wallet";
-    wLede.textContent = walletFor ? `${walletFor.name} is open to wallets that hold ${holdWords(walletFor)}${laterWords(walletFor)}. Connect yours and approve one message, and the terminal checks what it holds.` : "Connect a Solana wallet and approve one message.";
+    wLede.textContent = walletFor ? `${walletFor.name} costs nothing to use. ${ruleWords(walletFor)} Connect yours and approve one message, and the terminal checks what it holds.` : "Connect a Solana wallet and approve one message.";
     wFree.textContent = free ? free.name : "";
     wFoot.hidden = !(walletFor && free);
     wSay("");
@@ -918,7 +922,7 @@
   }
   async function postHolder(body) {
     try {
-      const r = await fetch(`${FEED}/holder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(20_000) });
+      const r = await fetch(`${FEED}/holder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(75_000) });
       return await r.json();
     } catch (_) {
       return { message: "The terminal can't be reached. Check your connection and try again." };
@@ -1054,7 +1058,7 @@
     const lane = ev.answerSlot != null;
     const [first, last] = ev.slots || [];
     receiptBody.textContent = "";
-    receiptBody.append(el("p", "receipt__lede", "Your message and this reply were written to Neuron Network's testnet. Anyone can look them up in the Explorer, now or later."));
+    receiptBody.append(el("p", "receipt__lede", "Your message and this reply were written to Neuron Network's testnet. Anyone can look them up in the Explorer."));
 
     const steps = el("ol", "steps");
     const step = (title, ...text) => {
@@ -1073,10 +1077,10 @@
     step("Your message went on chain", "The terminal sent it for you, in one transaction.", ...(ev.promptTx ? [" ", link("See it", `tx/${ev.promptTx}`)] : []));
     if (lane) {
       step("A node wrote the reply", `A node of Neuron Network ran ${t.name} on your message and wrote ${plural(ev.tokens, "word piece")} in ${secs(ev.ms)} s.`);
-      step(`Recorded in block ${fmt(ev.answerSlot)}`, "The reply was added to the conversation there, where it stays for anyone to read.");
+      step(`Recorded in block ${fmt(ev.answerSlot)}`, "The reply was added to the conversation there.");
     } else {
       step("The chain wrote the reply", `${t.name} chose each of its ${plural(ev.tokens, "word piece")} on chain, in ${plural(ev.steps, "transaction")}.`);
-      if (ev.slots) step(first === last ? `In block ${fmt(first)}` : `In blocks ${fmt(first)} to ${fmt(last)}`, "Every one of those transactions stays there for anyone to read.");
+      if (ev.slots) step(first === last ? `In block ${fmt(first)}` : `In blocks ${fmt(first)} to ${fmt(last)}`);
     }
     receiptBody.append(steps);
 

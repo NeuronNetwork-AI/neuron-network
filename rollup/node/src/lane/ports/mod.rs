@@ -13,4 +13,10 @@ pub trait Operators: Send + Sync {
     fn has_checker(&self, _besides: Option<&Pubkey>) -> bool {
         false
     }
+    fn keeps(&self, _question: &Conversation) -> bool {
+        false
+    }
+    fn lends_first(&self, _question: &Conversation) -> bool {
+        false
+    }
 }

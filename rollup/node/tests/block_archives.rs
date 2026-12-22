@@ -1,42 +1,16 @@
+mod block_files;
 mod scratch;
 
 use {
+    block_files::{line, names, put, slots},
     neuron_node::store::{list_archives, read_blocks, tidy_archives},
     scratch::Scratch,
-    std::path::{Path, PathBuf},
+    std::path::Path,
 };
-
-fn line(slot: u64) -> String {
-    format!(
-        "{{\"slot\":{slot},\"unix_timestamp\":1790000000,\"parent_blockhash\":\"p\",\"blockhash\":\"h\",\"state_root\":\"00\",\"transactions\":[]}}\n"
-    )
-}
-
-fn put(data_dir: &Path, name: &str, text: &str) -> PathBuf {
-    let folder = data_dir.join("blocks");
-    std::fs::create_dir_all(&folder).unwrap();
-    let path = folder.join(name);
-    std::fs::write(&path, text).unwrap();
-    path
-}
-
-fn names(data_dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(data_dir.join("blocks"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .collect();
-    names.sort();
-    names
-}
 
 fn ranges(data_dir: &Path) -> Vec<(u64, u64)> {
     let archives = list_archives(data_dir).unwrap();
     archives.iter().map(|a| (a.first, a.last)).collect()
-}
-
-fn slots(data_dir: &Path) -> Vec<u64> {
-    let loaded = read_blocks(data_dir).unwrap();
-    loaded.blocks.iter().map(|b| b.slot).collect()
 }
 
 #[test]

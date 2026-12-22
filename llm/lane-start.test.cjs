@@ -8,6 +8,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { Keypair } = require("@solana/web3.js");
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-lane-start-"));
 const fakeNode = path.join(dir, "neuron-node");
@@ -35,6 +36,15 @@ test("the config the driver writes names the slot the lane starts at, and no slo
   const without = (await configFor({ from: null })).upgrades;
   assert.strictEqual(without.model_lane, true);
   assert.ok(!("model_lane_from" in without));
+});
+
+test("the story's key is kept on the node's own cards when asked, and nothing is kept otherwise", async () => {
+  const work = fs.mkdtempSync(path.join(dir, "work-"));
+  await startLocalNode({ work, programSo: fakeProgram, lane: { operators: { keys: [], keepPayer: true } } }).catch(() => {});
+  const config = JSON.parse(fs.readFileSync(path.join(work, "config.json"), "utf8"));
+  const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(path.join(work, "payer.json"), "utf8"))));
+  assert.deepStrictEqual(config.lane.outside.keep_owners, [payer.publicKey.toBase58()]);
+  assert.ok(!("keep_owners" in (await configFor({ operators: { keys: [] } })).lane.outside));
 });
 
 test("LANE_FROM_SLOT is a whole number of 1 or more, or nothing", () => {

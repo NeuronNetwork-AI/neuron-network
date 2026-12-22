@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { PublicKey } = require("@solana/web3.js");
+const { PublicKey, Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { readInvited, readRequests, readStanding } = require("./writers.cjs");
 
@@ -36,6 +36,20 @@ function readLinks(dataDir) {
   }
   if (!kept || typeof kept !== "object" || Array.isArray(kept)) throw new Error(`${LINKS_FILE} isn't a list of links`);
   return new Map(Object.entries(kept).map(([machine, l]) => [machine, { wallet: l.wallet, at: l.at, letIn: l.letIn === true }]));
+}
+
+/** Machines on their way in, for the Operators page: linked to a wallet and not let in yet, or
+ *  asked to join and not listed. A key the node lists already is left out: it is on the list. */
+function joining(dataDir, first, now = Date.now() / 1000) {
+  const listed = new Set(readInvited(dataDir, first));
+  const rows = new Map();
+  for (const [key, link] of readLinks(dataDir)) {
+    if (!link.letIn && !listed.has(key)) rows.set(key, { key, job: "writes", since: new Date(link.at * 1000).toISOString(), step: "linked" });
+  }
+  for (const key of readRequests(dataDir, now)) {
+    if (!listed.has(key) && !rows.has(key)) rows.set(key, { key, job: "writes", since: null, step: "asked" });
+  }
+  return [...rows.values()];
 }
 
 function signedGate({ key, chain, passing, at }) {
@@ -163,4 +177,20 @@ async function lendingRoute({ lending, path, query, allowed }) {
   }
 }
 
-module.exports = { lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };
+/** The gate's keypair: the file LANE_GATE_KEY_FILE names, or the same JSON in LANE_GATE_KEY for a
+ *  service with no place to keep a file. Never both, so it is clear which one is used. */
+function gateKey(env, readFile = (p) => fs.readFileSync(p, "utf8")) {
+  if (env.LANE_GATE_KEY_FILE && env.LANE_GATE_KEY) throw new Error("Set LANE_GATE_KEY_FILE or LANE_GATE_KEY, not both");
+  const text = env.LANE_GATE_KEY_FILE ? readFile(env.LANE_GATE_KEY_FILE) : env.LANE_GATE_KEY;
+  if (!text) return null;
+  let bytes;
+  try {
+    bytes = JSON.parse(text);
+  } catch {
+    throw new Error("The gate key isn't a keypair's JSON, a list of 64 numbers");
+  }
+  if (!Array.isArray(bytes) || bytes.length !== 64) throw new Error("The gate key isn't a keypair's JSON, a list of 64 numbers");
+  return Keypair.fromSecretKey(Uint8Array.from(bytes));
+}
+
+module.exports = { joining, gateKey, lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };

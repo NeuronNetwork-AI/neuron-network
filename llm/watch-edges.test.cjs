@@ -5,33 +5,9 @@ const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders } = require("./holders.cjs");
-const { BalanceFeed, wsProvider } = require("./watch.cjs");
+const { BalanceFeed } = require("./watch.cjs");
 const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
-
-const PLENTY = 1_000_000_000_000n;
-
-function fakeProvider(name) {
-  const p = {
-    name,
-    opened: 0,
-    watched: [],
-    unwatched: [],
-    reads: [],
-    confirms: true,
-    read: async () => ({ amount: PLENTY, slot: 100 }),
-    async open(handlers) {
-      p.opened += 1;
-      p.handlers = handlers;
-      return {
-        watch: async (wallet) => (p.watched.push(wallet), p.confirms),
-        unwatch: (wallet) => p.unwatched.push(wallet),
-        read: (wallet, minSlot) => (p.reads.push([wallet, minSlot]), p.read()),
-        close: () => {},
-      };
-    },
-  };
-  return p;
-}
+const { PLENTY, fakeProvider } = require("./fake-provider.cjs");
 
 async function signIn(holders) {
   const keypair = Keypair.generate();
@@ -156,41 +132,3 @@ test("a wallet no provider confirms after a reconnect is read again by age", fai
 
   assert.equal(lookups.length, before + 1);
 }));
-
-function socketThat(behave) {
-  return class {
-    constructor() {
-      socketThat.last = this;
-      setImmediate(() => behave(this));
-    }
-    send() {}
-    close() {
-      this.closed = true;
-    }
-  };
-}
-const provider = (WebSocketImpl, openMs) => wsProvider({ name: "x", rpc: "http://rpc.invalid", ws: "ws://ws.invalid", mint: "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump", WebSocketImpl, openMs, answerMs: 20 });
-
-test("a websocket that never opens is given up on and closed", async () => {
-  const opening = provider(socketThat(() => {}), 10).open({});
-
-  await assert.rejects(opening, /no answer/);
-
-  assert.equal(socketThat.last.closed, true);
-});
-
-test("a websocket that fails to connect is reported", async () => {
-  const opening = provider(socketThat((s) => s.onerror())).open({});
-
-  await assert.rejects(opening, /couldn't connect/);
-});
-
-test("a message that isn't JSON is passed over and the next one is still read", async () => {
-  const slots = [];
-  await provider(socketThat((s) => s.onopen())).open({ onSlot: (slot) => slots.push(slot) });
-
-  socketThat.last.onmessage({ data: "<html>busy</html>" });
-  socketThat.last.onmessage({ data: JSON.stringify({ method: "slotNotification", params: { result: { slot: 9 } } }) });
-
-  assert.deepEqual(slots, [9]);
-});

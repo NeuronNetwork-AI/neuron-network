@@ -23,21 +23,25 @@ use {
         EngineError, Options, Pick, Reread, Stats, Text, Wrong,
     },
     neuron_node::{
-        config::{GenesisLane, LaneConfig, OutsideConfig, UpgradesConfig},
+        config::{
+            GenesisConfig, GenesisLane, GenesisModel, LaneConfig, OutsideConfig, UpgradesConfig,
+        },
         follow::Source,
         genesis::Genesis,
         lane::{
-            Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request, RunError, Runner,
-            Taken,
+            card_reference, Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request,
+            RunError, Runner, Taken,
         },
+        memory::CardsMemory,
         outside::{
             link_message, CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside,
-            Requests, Signed, Standing, Take, Unblock, ANSWERS, GATE, GATE_FRESH_SECS, INVITE,
-            INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
-            STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
+            Requests, SaidCards, Signed, Standing, Take, Unblock, ANSWERS, CARDS_FILE, GATE,
+            GATE_FRESH_SECS, INVITE, INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_CARDS,
+            MAX_CARD_BYTES, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE,
+            TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
-        write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
+        write::{chain_models, AnswersFrom, CallError, Client, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::lane::{
@@ -75,6 +79,7 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         keys: keys.iter().map(|k| k.pubkey().to_string()).collect(),
         chances: 3,
         write_here: false,
+        keep_owners: Vec::new(),
         job_ms: 30_000,
         word_ms: 500,
         follow_ms: 0,
@@ -127,6 +132,24 @@ impl Net {
         levels: bool,
         lane: LaneConfig,
     ) -> Option<Net> {
+        Net::open_edited(name, outside, levels, lane, |_, config| {
+            for i in 0..more {
+                let mut model = config.models[0].clone();
+                model.address = other_model(i).to_string();
+                config.models.push(model);
+            }
+        })
+        .await
+    }
+
+    /// A chain whose genesis `edit` changes, given the chain's directory, before it starts.
+    async fn open_edited(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        levels: bool,
+        lane: LaneConfig,
+        edit: impl FnOnce(&PathBuf, &mut GenesisConfig),
+    ) -> Option<Net> {
         let blob = stories260k()?;
         let dir = temp_dir(name);
         let mut config = lane_genesis_config(
@@ -138,11 +161,7 @@ impl Net {
                 authority: None,
             },
         );
-        for i in 0..more {
-            let mut model = config.models[0].clone();
-            model.address = other_model(i).to_string();
-            config.models.push(model);
-        }
+        edit(&dir, &mut config);
         let options = NodeOptions {
             upgrades: UpgradesConfig {
                 answer_levels: levels,
@@ -289,6 +308,8 @@ impl Net {
                 ..Default::default()
             },
             models: None,
+            fake_free_memory: None,
+            fake_cards_memory: None,
         }
     }
 
@@ -392,6 +413,135 @@ impl RunsModel for MaybeFaulty {
     fn reread(&self, texts: &[Text], on_pick: OnClaimPick) -> Result<Reread, EngineError> {
         self.copy.reread(texts, on_pick)
     }
+
+    fn reread_on_processor(&self, _: &[Text], _: OnClaimPick) -> Result<Reread, EngineError> {
+        panic!("a card's check reads nothing again on the processor")
+    }
+}
+
+/// A writer's card check holds its cards to the answers its node serves, worked out on the node
+/// once: the writer runs nothing on its processor for them, and keeps them for its next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_checks_its_cards_against_the_answers_its_node_serves_and_keeps_them() {
+    let key = keypair(40);
+    let Some(net) = Net::open("answers-served", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let options = net.write_options("writer", &key, "processor,processor");
+    let honest = |copy| MaybeFaulty {
+        faulty: false,
+        copy,
+    };
+
+    let writer = Writer::open_with(&options, honest).await.unwrap();
+
+    let model = lane_model();
+    assert_eq!(writer.models(), &[model][..]);
+    assert_eq!(writer.answers_from(&model), Some(AnswersFrom::Node));
+    let on_node = std::fs::read(card_reference::path(&net.dir.join("data"), &model)).unwrap();
+    let kept = std::fs::read(card_reference::path(&options.data_dir, &model)).unwrap();
+    assert_eq!(on_node, kept);
+    drop(writer);
+    let restarted = Writer::open_with(&options, honest).await.unwrap();
+    assert_eq!(restarted.answers_from(&model), Some(AnswersFrom::Kept));
+}
+
+/// Answers a node serves for one model under another's address are refused, and the writer
+/// works out that model's own on its processor and still offers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_served_for_another_model_are_refused_and_worked_out_here() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("answers-wrong-model", Some(outside(&[&key])), 1).await
+    else {
+        return;
+    };
+    let (model, other) = (lane_model(), other_model(0));
+    let data = net.dir.join("data");
+    let runner = net.node.lane_runner().unwrap();
+    let right = runner
+        .work_out_answers(&model, Duration::from_secs(600))
+        .unwrap();
+    card_reference::keep(&data, &model, &right).unwrap();
+    std::fs::create_dir_all(card_reference::path(&data, &other).parent().unwrap()).unwrap();
+    std::fs::copy(
+        card_reference::path(&data, &model),
+        card_reference::path(&data, &other),
+    )
+    .unwrap();
+    let options = net.write_options("writer", &key, "processor");
+
+    let writer = Writer::open(&options).await.unwrap();
+
+    assert_eq!(writer.models(), &[model, other][..]);
+    assert_eq!(writer.answers_from(&model), Some(AnswersFrom::Node));
+    assert_eq!(writer.answers_from(&other), Some(AnswersFrom::Here));
+    let kept = std::fs::read(card_reference::path(&options.data_dir, &other)).unwrap();
+    let kept: card_reference::Kept = serde_json::from_slice(&kept).unwrap();
+    assert_eq!(kept.model, other.to_string());
+}
+
+/// stories15M as a blob, or `None` without its weights.
+fn stories15m() -> Option<Vec<u8>> {
+    use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
+    let weights = rollup_dir().join("../llm/weights");
+    let (Ok(ck), Ok(tk)) = (
+        std::fs::read(weights.join("stories15M.bin")),
+        std::fs::read(weights.join("tokenizer.bin")),
+    ) else {
+        eprintln!("no stories15M weights; skipped");
+        return None;
+    };
+    let ck = Checkpoint::parse(&ck).unwrap();
+    Some(convert(
+        &ck,
+        &Tokenizer::parse(&tk, ck.shape.vocab).unwrap(),
+    ))
+}
+
+/// A model too big for the memory a machine has free is left out before it is loaded, with both
+/// numbers, and the machine writes with the models that fit; named on its own, it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_leaves_out_a_model_that_does_not_fit_in_its_memory_and_offers_the_rest() {
+    let key = keypair(40);
+    let Some(big) = stories15m() else {
+        return;
+    };
+    let big_model = other_model(0);
+    let (big_len, edit_big) = (big.len() as u64, big.clone());
+    let Some(net) = Net::open_edited(
+        "memory-too-small",
+        Some(outside(&[&key])),
+        false,
+        LaneConfig::default(),
+        move |dir, config| {
+            std::fs::write(dir.join("stories15M.nllm"), &edit_big).unwrap();
+            let mut model: GenesisModel = config.models[0].clone();
+            model.path = dir.join("stories15M.nllm");
+            model.address = big_model.to_string();
+            config.models.push(model);
+        },
+    )
+    .await
+    else {
+        return;
+    };
+    let mut options = net.write_options("writer", &key, "processor");
+    options.fake_free_memory = Some(big_len / 2);
+
+    let writer = Writer::open(&options).await.unwrap();
+
+    assert_eq!(writer.models(), &[lane_model()][..]);
+    assert_eq!(writer.answers_from(&big_model), None);
+    options.models = Some(vec![big_model]);
+    let said = Writer::open(&options).await.err().unwrap().to_string();
+    assert_eq!(
+        said,
+        format!(
+            "model {big_model} needs {:.1} GB of free memory to load, and this machine has {:.1} GB free; it isn't offered",
+            big_len as f64 / 1e9,
+            (big_len / 2) as f64 / 1e9
+        )
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -413,8 +563,12 @@ async fn a_card_that_fails_with_one_model_gets_no_requests_for_any_and_the_other
     assert_eq!(runner.copies(), 3);
 
     let checked = AtomicUsize::new(0);
+    let right = |model: Pubkey| {
+        let worked = runner.work_out_answers(&model, Duration::from_secs(600));
+        (model, Arc::new(worked.unwrap()))
+    };
     let offered = runner
-        .keep_cards_that_pass(&[good, other], |copy| MaybeFaulty {
+        .keep_cards_that_pass(&[right(good), right(other)], |copy| MaybeFaulty {
             faulty: checked.fetch_add(1, SeqCst) >= 3 && copy.place() == 0,
             copy,
         })
@@ -601,6 +755,9 @@ fn take(room: usize, holding: &[(Pubkey, u64)]) -> Take {
         holding: holding.iter().map(Named::of).collect(),
         wait_ms: 0,
         checks: 0,
+        cards: 0,
+        card_bytes: None,
+        shared: false,
     }
 }
 
@@ -995,6 +1152,114 @@ async fn what_a_machine_has_no_room_for_goes_back_in_the_queue() {
 
     // None of it counted as late, so the requests come to the key again.
     assert_eq!(machine.take(take(3, &[])).await.unwrap().jobs.len(), 3);
+}
+
+/// How many cards a machine says it writes on is kept in the data dir for the Operators page. A
+/// call that doesn't say keeps the last count, and a count past the most is shown as the most.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_says_how_many_cards_it_writes_on_and_the_node_keeps_the_count() {
+    let key = keypair(47);
+    let Some(net) = Net::open("outside-cards", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let kept = || -> Value {
+        let file = std::fs::read(net.dir.join("data").join(CARDS_FILE)).unwrap();
+        serde_json::from_slice(&file).unwrap()
+    };
+    let machine = net.client(&key);
+    let says = |cards| Take {
+        cards,
+        ..take(0, &[])
+    };
+    machine.take(says(3)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): { "cards": 3 } }));
+    machine.take(says(0)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): { "cards": 3 } }));
+    machine.take(says(10_000)).await.unwrap();
+    assert_eq!(
+        kept(),
+        json!({ key.pubkey().to_string(): { "cards": MAX_CARDS } })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_says_how_much_memory_its_cards_have_and_the_node_keeps_it_with_the_count() {
+    let key = keypair(47);
+    let Some(net) = Net::open("outside-card-bytes", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let kept = || -> Value {
+        let file = std::fs::read(net.dir.join("data").join(CARDS_FILE)).unwrap();
+        serde_json::from_slice::<Value>(&file).unwrap()[key.pubkey().to_string()].clone()
+    };
+    let outside = net.node.outside().unwrap();
+    let machine = net.client(&key);
+    let says = |cards, card_bytes, shared| Take {
+        cards,
+        card_bytes,
+        shared,
+        ..take(0, &[])
+    };
+    let twelve_gb = 12 << 30;
+
+    machine
+        .take(says(3, Some(3 * twelve_gb), false))
+        .await
+        .unwrap();
+    assert_eq!(kept(), json!({ "cards": 3, "cardBytes": 3 * twelve_gb }));
+    assert_eq!(outside.cards(&key.pubkey()).card_bytes, Some(3 * twelve_gb));
+
+    machine.take(says(1, Some(24 << 30), true)).await.unwrap();
+    assert_eq!(
+        kept(),
+        json!({ "cards": 1, "cardBytes": 24u64 << 30, "shared": true })
+    );
+
+    machine.take(says(3, None, true)).await.unwrap();
+    assert_eq!(kept(), json!({ "cards": 3 }));
+    assert_eq!(
+        outside.cards(&key.pubkey()),
+        SaidCards {
+            cards: 3,
+            ..SaidCards::default()
+        }
+    );
+
+    for nonsense in [0, MAX_CARD_BYTES + 1] {
+        machine.take(says(2, Some(nonsense), false)).await.unwrap();
+        assert_eq!(kept(), json!({ "cards": 2 }), "{nonsense}");
+    }
+}
+
+#[test]
+fn a_node_reads_the_counts_an_older_node_kept_beside_the_memory_it_keeps_now() {
+    let (old, new) = (keypair(47), keypair(48));
+    let dir = temp_dir("outside-cards-kept");
+    std::fs::write(
+        dir.join(CARDS_FILE),
+        json!({
+            old.pubkey().to_string(): 4,
+            new.pubkey().to_string(): { "cards": 2, "cardBytes": 16u64 << 30 },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let outside = Outside::open(&outside(&[&old, &new]), &dir, "").unwrap();
+    assert_eq!(
+        outside.cards(&old.pubkey()),
+        SaidCards {
+            cards: 4,
+            ..SaidCards::default()
+        }
+    );
+    assert_eq!(
+        outside.cards(&new.pubkey()),
+        SaidCards {
+            cards: 2,
+            card_bytes: Some(16 << 30),
+            shared: false,
+        }
+    );
 }
 
 /// A machine's call for work is held open for longer than a block takes. A node that is told to
@@ -1844,6 +2109,9 @@ fn can_read(room: usize) -> Take {
         holding: Vec::new(),
         wait_ms: 0,
         checks: room,
+        cards: 0,
+        card_bytes: None,
+        shared: false,
     }
 }
 
@@ -2062,16 +2330,21 @@ async fn on_a_chain_with_levels_a_no_level_answer_is_read_again_whatever_the_sha
     assert_eq!(look.numbers.read, 6);
 }
 
-/// A server in front of a node that passes every call on. `takes` is, for each `take` that
-/// reached it, whether it said `checks`. As an older node, it refuses a `take` that says
-/// `checks`, as a node that doesn't know the field does.
+fn says(take: &str, field: &str) -> bool {
+    take.contains(&format!("\"{field}\""))
+}
+
 async fn in_front(
     to: std::net::SocketAddr,
-    takes: Arc<std::sync::Mutex<Vec<bool>>>,
-    is_older: bool,
+    takes: Arc<std::sync::Mutex<Vec<String>>>,
+    refuses: &'static [&'static str],
 ) -> std::net::SocketAddr {
-    type Behind = (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<bool>>>, bool);
-    async fn pass(State((to, takes, is_older)): State<Behind>, request: HttpRequest) -> Response {
+    type Behind = (
+        std::net::SocketAddr,
+        Arc<std::sync::Mutex<Vec<String>>>,
+        &'static [&'static str],
+    );
+    async fn pass(State((to, takes, refuses)): State<Behind>, request: HttpRequest) -> Response {
         let (parts, body) = request.into_parts();
         let body = axum::body::to_bytes(body, 8 << 20).await.unwrap();
         let path = parts
@@ -2079,10 +2352,14 @@ async fn in_front(
             .path_and_query()
             .map(|p| p.as_str())
             .unwrap_or("/");
+        if refuses.contains(&"checks") && path.starts_with("/sync/check/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
         if path == "/sync/work/take" {
-            let says_checks = String::from_utf8_lossy(&body).contains("\"checks\"");
-            takes.lock().unwrap().push(says_checks);
-            if says_checks && is_older {
+            let take = String::from_utf8_lossy(&body).to_string();
+            let is_refused = refuses.iter().any(|field| says(&take, field));
+            takes.lock().unwrap().push(take);
+            if is_refused {
                 let said = r#"{"error":"call","message":"This isn't a call this route takes (version 1)."}"#;
                 let mut out = said.into_response();
                 *out.status_mut() = StatusCode::BAD_REQUEST;
@@ -2110,7 +2387,7 @@ async fn in_front(
     let addr = listener.local_addr().unwrap();
     let app = Router::new()
         .fallback(pass)
-        .with_state((to, takes, is_older));
+        .with_state((to, takes, refuses));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     addr
 }
@@ -2123,9 +2400,46 @@ async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_wr
     };
     let takes = Arc::default();
     let behind = net.url.trim_start_matches("http://").parse().unwrap();
-    let older = in_front(behind, Arc::clone(&takes), true).await;
+    let older = in_front(behind, Arc::clone(&takes), &["checks"]).await;
     let mut options = net.write_options("writer-older", &a, "processor,processor");
     options.from = format!("http://{older}");
+    let writer = Writer::open(&options).await.unwrap();
+    assert_eq!(writer.answers_from(&lane_model()), Some(AnswersFrom::Here));
+    net.ask(0..4);
+    let (pace, ended) = start(writer);
+    net.answered(4).await;
+    assert_eq!(net.standing(&a).written, 4);
+    {
+        let takes = takes.lock().unwrap();
+        assert!(takes.len() >= 2, "{takes:?}");
+        assert!(
+            says(&takes[0], "checks"),
+            "it offered to read answers first"
+        );
+        assert!(
+            takes[1..].iter().all(|take| !says(take, "checks")),
+            "{takes:?}"
+        );
+    }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_whose_node_refuses_its_cards_memory_asks_again_without_it_and_keeps_writing() {
+    let a = keypair(40);
+    let Some(mut net) = Net::open("outside-older-memory", Some(outside(&[&a]))).await else {
+        return;
+    };
+    let takes = Arc::default();
+    let behind = net.url.trim_start_matches("http://").parse().unwrap();
+    let older = in_front(behind, Arc::clone(&takes), &["cardBytes"]).await;
+    let mut options = net.write_options("writer-older-memory", &a, "processor,processor");
+    options.from = format!("http://{older}");
+    options.fake_cards_memory = Some(CardsMemory {
+        bytes: 36 << 30,
+        shared: false,
+    });
     let writer = Writer::open(&options).await.unwrap();
     net.ask(0..4);
     let (pace, ended) = start(writer);
@@ -2134,9 +2448,54 @@ async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_wr
     {
         let takes = takes.lock().unwrap();
         assert!(takes.len() >= 2, "{takes:?}");
-        assert_eq!(takes[0], true, "it offered to read answers first");
-        assert!(takes[1..].iter().all(|says| !says), "{takes:?}");
+        assert!(
+            says(&takes[0], "cardBytes"),
+            "it said its cards' memory first"
+        );
+        assert!(
+            takes[1..].iter().all(|take| !says(take, "cardBytes")),
+            "{takes:?}"
+        );
+        assert!(
+            says(&takes[1], "checks"),
+            "it still offers to read answers: {takes:?}"
+        );
     }
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_whose_node_knows_neither_card_memory_nor_checks_drops_both_and_keeps_writing() {
+    let a = keypair(40);
+    let Some(mut net) = Net::open("outside-oldest", Some(outside(&[&a]))).await else {
+        return;
+    };
+    let takes = Arc::default();
+    let behind = net.url.trim_start_matches("http://").parse().unwrap();
+    let older = in_front(behind, Arc::clone(&takes), &["cardBytes", "checks"]).await;
+    let mut options = net.write_options("writer-oldest", &a, "processor,processor");
+    options.from = format!("http://{older}");
+    options.fake_cards_memory = Some(CardsMemory {
+        bytes: 36 << 30,
+        shared: true,
+    });
+    let writer = Writer::open(&options).await.unwrap();
+    net.ask(0..4);
+
+    let (pace, ended) = start(writer);
+    net.answered(4).await;
+
+    let said: Vec<[bool; 3]> = {
+        let takes = takes.lock().unwrap();
+        let fields = ["cardBytes", "shared", "checks"];
+        takes
+            .iter()
+            .map(|take| fields.map(|field| says(take, field)))
+            .collect()
+    };
+    assert_eq!(said[..2], [[true, true, true], [false, false, true]]);
+    assert!(said[2..].iter().all(|take| *take == [false; 3]), "{said:?}");
     pace.send(Pace::Finish).unwrap();
     ended.await.unwrap().unwrap();
 }
@@ -2151,8 +2510,8 @@ async fn a_machine_offers_to_read_answers_again_only_with_a_card_to_keep_for_the
     };
     let behind = net.url.trim_start_matches("http://").parse().unwrap();
     for (cards, offers) in [("processor", false), ("processor,processor", true)] {
-        let takes: Arc<std::sync::Mutex<Vec<bool>>> = Arc::default();
-        let front = in_front(behind, Arc::clone(&takes), false).await;
+        let takes: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let front = in_front(behind, Arc::clone(&takes), &[]).await;
         let mut options = net.write_options(&format!("writer-{offers}"), &a, cards);
         options.from = format!("http://{front}");
         let (pace, ended) = start(Writer::open(&options).await.unwrap());
@@ -2163,7 +2522,7 @@ async fn a_machine_offers_to_read_answers_again_only_with_a_card_to_keep_for_the
         }
         pace.send(Pace::Finish).unwrap();
         ended.await.unwrap().unwrap();
-        assert_eq!(takes.lock().unwrap()[0], offers, "{cards}");
+        assert_eq!(says(&takes.lock().unwrap()[0], "checks"), offers, "{cards}");
     }
 }
 

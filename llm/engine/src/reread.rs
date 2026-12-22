@@ -25,12 +25,13 @@ use neuron_llm_core::{
     layout::{xorshift_star, Config, Model, SessionLayout, DONE_EOS, DONE_FULL, DONE_LIMIT},
 };
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 /// Picks the classifier makes together. Each takes a row of logits, 0.6 MB for Qwen's vocabulary.
 const PICKS: usize = 64;
 
 /// A finished text: a conversation up to the end of an answer, or of several.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Text {
     /// Every word, the question's and the answers'.
     pub tokens: Vec<u32>,
@@ -47,7 +48,7 @@ pub struct Text {
 }
 
 /// An answer in a [`Text`] that is said to be the model's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
     /// Its first word's place in the text, and how many it has. The word that ended the turn is
     /// not in the text, so an answer can have none.
@@ -63,14 +64,14 @@ pub struct Claim {
 }
 
 /// What comes next in an answer: a word, or its end and why (`DONE_*`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Next {
     Word(u32),
     End(u32),
 }
 
 /// How an answer differs from what the model writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Wrong {
     /// The first place where they part, counted in words from the start of the answer.
     At {

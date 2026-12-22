@@ -14,7 +14,7 @@ const listing = (models, secs = 300) => open(() => reply(200, { models, window: 
 
 const hostCases = [
   ["a model whose machines weren't counted says so", null, "Machines not counted right now"],
-  ["a model with no machine says our cards still answer it", 0, "No lending machine hosts it. The network's own cards still answer it."],
+  ["a model with no machine says none hosts it", 0, "No machine hosts it now"],
   ["a model with one machine says so in the singular", 1, "1 machine hosts it now"],
   ["a model with many machines counts them", 1200, "1,200 machines host it now"],
 ];

@@ -20,6 +20,7 @@ fn book(name: &str) -> Outside {
         keys: Vec::new(),
         chances: 3,
         write_here: false,
+        keep_owners: Vec::new(),
         job_ms: 30_000,
         word_ms: 500,
         follow_ms: 0,
