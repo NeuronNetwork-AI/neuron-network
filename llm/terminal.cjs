@@ -46,7 +46,8 @@ const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("../apps/te
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { explorerRoutes } = require("../apps/terminal/explorer/index.cjs");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("../apps/terminal/models/index.cjs");
-const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("../apps/terminal/operators/index.cjs");
+const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked, readStanding } = require("../apps/terminal/operators/index.cjs");
+const { privateRoutes, approvedMachines, WorkLink, Receipts, PrivateDesk } = require("../apps/terminal/private/index.cjs");
 const { guarded, stopTaking } = require("./requests.cjs");
 
 function arg(name, fallback) {
@@ -239,7 +240,7 @@ if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw
 
 const rpcAllowed = allowance();
 
-function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null } = {}) {
+function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null, privateDesk = null, privateLink = null } = {}) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const explorer = explorerRoutes({ allowed: rpcAllowed, chain: rpc, notices: LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null });
   const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
@@ -252,7 +253,10 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     lastAsked: laneAsked,
     reports,
     lending,
+    privately: privateLink ? (call) => privateLink.call(call) : null,
+    log: (m) => console.error(m),
   });
+  const readersPrivate = privateRoutes({ allowed: rpcAllowed, desk: privateDesk, log: (m) => console.error(m) });
   const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
   const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks });
@@ -263,7 +267,7 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       const origin = req.headers.origin;
       if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
       const url = (req.url || "").split("?")[0];
-      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
+      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder" || url === "/feed/private" || url === "/feed/private/check") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
       } else if (explorer.takes(req.method, url)) {
@@ -276,6 +280,8 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
         return readersProfiles.answer(req, res, url);
       } else if (readersChat.takes(req.method, url)) {
         return readersChat.answer(req, res, url);
+      } else if (readersPrivate.takes(req.method, url)) {
+        return readersPrivate.answer(req, res, url);
       } else if (access.takes(req.method, url)) {
         return access.answer(req, res, url);
       } else if (modelsOffered.takes(req.method, url)) {
@@ -614,6 +620,16 @@ const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), 
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
 }
+// Private chats (apps/terminal/private): a reader's question that is never written on the chain.
+// Two machines from the team's list of approved ones (PRIVATE_MACHINES, a file holding
+// { "machines": [keys] }, read again when it changes) write the answer over their link to this
+// terminal, the answer goes only to the reader, and only a receipt is kept (PRIVATE_RECEIPTS,
+// beside the story or the chain). Off unless PRIVATE_CHATS=1.
+const PRIVATE_CHATS = arg("private", null) !== null || process.env.PRIVATE_CHATS === "1";
+const PRIVATE_MACHINES = process.env.PRIVATE_MACHINES || null;
+const PRIVATE_RECEIPTS = process.env.PRIVATE_RECEIPTS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "private-receipts.jsonl") : path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "private-receipts.jsonl"));
+if (PRIVATE_CHATS && !(READER_TERMINAL && LANE && LANE_OUTSIDE)) throw new Error("Private chats (PRIVATE_CHATS=1) need readers' terminals (READER_TERMINAL=1) and operators' machines on the model lane (MODEL_LANE=1, with LANE_OPERATORS or LANE_INVITE_KEY)");
+if (PRIVATE_CHATS && !PRIVATE_MACHINES) throw new Error("Private chats (PRIVATE_CHATS=1) need PRIVATE_MACHINES: the file that lists the machines approved to answer them");
 if (!LANE_WRITE_HERE && !LANE_OUTSIDE) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
@@ -931,6 +947,8 @@ async function runChat() {
   let modelsApi = null;
   let lendingApi = null;
   let gate = null;
+  let privateDesk = null;
+  let privateLink = null;
   if (READER_TERMINAL) {
     const list = readerModels({ file: process.env.TERMINAL_CHAT_MODELS, model: MODEL, name: info.name });
     const readers = await openRooms({
@@ -974,6 +992,12 @@ async function runChat() {
     const offered = LANE ? list : list.filter((e) => !e.address);
     modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir(), "models") });
     chats = await readers.start({ passes, gated });
+    if (PRIVATE_CHATS) {
+      const approved = approvedMachines(PRIVATE_MACHINES);
+      privateLink = new WorkLink({ genesis, standing: (key) => readStanding(laneDataDir())[key] ?? null, chances: LANE_CHANCES });
+      privateDesk = new PrivateDesk({ models: chats, approved, link: privateLink, receipts: new Receipts(PRIVATE_RECEIPTS), log: (m) => console.error(m) });
+      console.error(`private chats: ${approved().size} approved machines in ${PRIVATE_MACHINES}, receipts kept in ${PRIVATE_RECEIPTS}`);
+    }
   }
   const status = () => {
     const told = story.info();
@@ -982,7 +1006,7 @@ async function runChat() {
 
   const hello = () => story.hello();
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, { asks: story.asks, picks, profiles, chats, reports, models: modelsApi, lending: lendingApi });
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, { asks: story.asks, picks, profiles, chats, reports, models: modelsApi, lending: lendingApi, privateDesk, privateLink });
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   await story.run();

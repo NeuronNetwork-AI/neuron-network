@@ -23,6 +23,8 @@ const HANDED_ON = [
   { at: "/feed/profile", error: "closed" },
   { at: "/feed/chat", error: "closed" },
   { at: "/feed/chat/events", error: "closed" },
+  { at: "/feed/private", error: "closed" },
+  { method: "POST", at: "/feed/private/check", error: "closed" },
 ];
 const ANY_METHOD = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 

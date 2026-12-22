@@ -28,6 +28,7 @@ const FEATURES = {
   reports: { take: async () => ({ from: "reports" }) },
   models: async () => ({ from: "models" }),
   lending: { prepareLink: () => ({ from: "lending" }) },
+  privateDesk: { info: () => ({}), ask: async () => ({ from: "private" }) },
 };
 
 let server;
@@ -54,6 +55,7 @@ const REACHED = [
   ["reports", (viewer) => post("/feed/operators", viewer)],
   ["models", (viewer) => get("/feed/models", viewer)],
   ["lending", (viewer) => get("/feed/operators/link", viewer)],
+  ["private", (viewer) => post("/feed/private", viewer, { text: "hello" })],
 ];
 for (const [name, call] of REACHED) {
   test(`the server's ${name} answer at their own address`, LIMIT, async () => {
