@@ -370,7 +370,8 @@ fn recorded_answers_that_cannot_be_checked_are_told_apart() {
         }
         let asked_at = if *key == conversation(2) { 6 } else { 5 };
         Some(waiting(asked_at))
-    });
+    })
+    .details;
     assert_eq!(details.len(), 3);
     for (i, n) in [(0, 1), (1, 2)] {
         let not_waiting = format!(

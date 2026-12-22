@@ -348,8 +348,8 @@ pub struct Report {
     /// A block whose result differs from what the followed node recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disagrees: Option<Disagreement>,
-    /// On a chain with the model lane (and only there, in a report of version 2 or 3): what this
-    /// node did with the answers.
+    /// On a chain with the model lane (and only there, in a report of version 2, 3 or 4): what
+    /// this node did with the answers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answers: Option<AnswersChecked>,
     pub software: String,
@@ -358,16 +358,20 @@ pub struct Report {
 }
 
 /// What a report on a chain with the model lane says of the answers in its blocks.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(untagged)]
 pub enum AnswersChecked {
-    /// Version 3: how many answers the node saw after `from` and how many it ran again.
+    /// Versions 3 and 4: how many answers the node saw after `from` and how many it ran again.
+    /// Version 4 also names the models whose answers it took as recorded, for want of room to
+    /// run them (`recorded`); version 3 is one without any.
     Counted {
         mode: AnswersMode,
         #[serde(skip_serializing_if = "Option::is_none")]
         from: Option<Slot>,
         seen: u64,
         run: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        recorded: Vec<String>,
     },
     /// Version 2, which a node no longer signs: every answer after `from` was run again, or none.
     Whether {
@@ -378,17 +382,33 @@ pub enum AnswersChecked {
 }
 
 impl AnswersChecked {
-    fn of(state: &FollowerState) -> AnswersChecked {
+    fn of(state: &FollowerState, recorded: &[Pubkey]) -> AnswersChecked {
         let mode = state.answers_mode.unwrap_or(AnswersMode::None);
         let run = match mode {
             AnswersMode::Picked => coarse_run(state.answers_seen, state.answers_run),
             _ => state.answers_run,
+        };
+        // Taking every answer as recorded already says it of each model.
+        let recorded = match mode {
+            AnswersMode::None => Vec::new(),
+            _ => recorded.iter().map(Pubkey::to_string).collect(),
         };
         AnswersChecked::Counted {
             mode,
             from: state.answers_from,
             seen: state.answers_seen,
             run,
+            recorded,
+        }
+    }
+
+    /// The report version that says this: 4 when it names models taken as recorded, which a
+    /// collector of version 3 alone would read as more than it says.
+    fn version(&self) -> u32 {
+        match self {
+            AnswersChecked::Counted { recorded, .. } if !recorded.is_empty() => 4,
+            AnswersChecked::Counted { .. } => 3,
+            AnswersChecked::Whether { .. } => 2,
         }
     }
 }
@@ -1394,10 +1414,14 @@ impl Follower {
                 .unwrap_or_else(|| chain.tip()),
             None => chain.tip(),
         };
+        let answers = chain
+            .has_lane()
+            .then(|| AnswersChecked::of(&self.state, &chain.taken_as_recorded()));
         Report {
-            // Version 3 says how many answers were seen and how many were run again: one that
-            // collects only version 1 or 2 turns it down, rather than read it as more than it says.
-            v: if chain.has_lane() { 3 } else { 1 },
+            // Version 3 says how many answers were seen and how many were run again, and 4 also
+            // which models' answers were taken as recorded: one that collects only older versions
+            // turns it down, rather than read it as more than it says.
+            v: answers.as_ref().map_or(1, AnswersChecked::version),
             genesis: chain.genesis_hash().to_string(),
             key: self.key.pubkey().to_string(),
             slot: header.slot,
@@ -1417,7 +1441,7 @@ impl Follower {
                     .take(8)
                     .collect(),
             }),
-            answers: chain.has_lane().then(|| AnswersChecked::of(&self.state)),
+            answers,
             software: sync::software(),
             at: now_unix(),
         }
@@ -1829,6 +1853,7 @@ mod tests {
                 from: Some(1_100),
                 seen: 81_200,
                 run: 4_060,
+                recorded: vec![],
             }),
             ..report.clone()
         };
@@ -1848,12 +1873,13 @@ mod tests {
             answers_run: 1_234,
         };
         assert_eq!(
-            AnswersChecked::of(&state),
+            AnswersChecked::of(&state, &[]),
             AnswersChecked::Counted {
                 mode: AnswersMode::Picked,
                 from: Some(1_100),
                 seen: 10_000,
-                run: 1_000
+                run: 1_000,
+                recorded: vec![],
             }
         );
         let every = FollowerState {
@@ -1862,12 +1888,13 @@ mod tests {
             ..state
         };
         assert_eq!(
-            AnswersChecked::of(&every),
+            AnswersChecked::of(&every, &[]),
             AnswersChecked::Counted {
                 mode: AnswersMode::All,
                 from: Some(1_100),
                 seen: 10_000,
-                run: 10_000
+                run: 10_000,
+                recorded: vec![],
             }
         );
         let trusted = Report {
@@ -1876,6 +1903,7 @@ mod tests {
                 from: None,
                 seen: 7,
                 run: 0,
+                recorded: vec![],
             }),
             ..lane
         };
@@ -1883,6 +1911,31 @@ mod tests {
             .sign(&key)
             .message
             .contains("\"answers\":{\"mode\":\"none\",\"seen\":7,\"run\":0},"));
+
+        // Version 4 names the models whose answers were taken as recorded. Version 3, which
+        // never has them, still reads, and versions 2 and 3 are what the others are.
+        let model = Pubkey::new_from_array([7; 32]);
+        let named = AnswersChecked::of(&every, &[model]);
+        assert_eq!(named.version(), 4);
+        assert_eq!(AnswersChecked::of(&every, &[]).version(), 3);
+        assert_eq!(
+            AnswersChecked::Whether {
+                checked: true,
+                from: Some(1)
+            }
+            .version(),
+            2
+        );
+        let four = Report {
+            v: 4,
+            answers: Some(named),
+            ..trusted
+        };
+        let signed = four.sign(&key);
+        assert!(signed.message.contains(&format!(
+            "\"answers\":{{\"mode\":\"all\",\"from\":1100,\"seen\":10000,\"run\":10000,\"recorded\":[\"{model}\"]}},"
+        )));
+        assert_eq!(signed.verify().unwrap(), four);
     }
 
     #[test]

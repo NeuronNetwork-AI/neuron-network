@@ -701,7 +701,8 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
                 mode: AnswersMode::All,
                 from: Some(8),
                 seen: 2,
-                run: 2
+                run: 2,
+                recorded: vec![]
             })
         )
     );

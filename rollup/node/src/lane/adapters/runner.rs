@@ -11,12 +11,15 @@ use {
             core::{error::RunError, picking::Share, session::SessionCache},
             lock::lock,
         },
+        memory,
     },
     anyhow::Result,
+    log::warn,
     neuron_llm_core::{host::decode, layout::Model},
     neuron_llm_engine::{card_check::RunsModel, reference::Reference},
     solana_pubkey::Pubkey,
     std::{
+        collections::BTreeMap,
         path::Path,
         sync::{
             atomic::{AtomicU64, Ordering::Relaxed},
@@ -37,8 +40,13 @@ pub struct Runner {
     check_wait: std::time::Duration,
     /// The card check's right answers this node serves to writers.
     served: Served,
+    /// For each model whose recorded answers were to be run again here, whether this machine
+    /// had room for it: decided once, the first time, and kept until the node starts again.
+    room: Mutex<BTreeMap<Pubkey, bool>>,
     #[cfg(feature = "test-hooks")]
     faulty: Mutex<Option<(usize, u32)>>,
+    #[cfg(feature = "test-hooks")]
+    fake_free_memory: Mutex<Option<u64>>,
 }
 
 impl Runner {
@@ -52,8 +60,11 @@ impl Runner {
             look_shares: (config.second_look_idle, config.second_look_busy),
             check_wait: std::time::Duration::from_millis(config.check_wait_ms),
             served: Served::default(),
+            room: Mutex::default(),
             #[cfg(feature = "test-hooks")]
             faulty: Mutex::new(None),
+            #[cfg(feature = "test-hooks")]
+            fake_free_memory: Mutex::new(None),
         })
     }
 
@@ -95,6 +106,48 @@ impl Runner {
             }
         }
         tokens
+    }
+
+    /// The memory this machine has free, said here instead of asked of the system.
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_free_memory(&self, bytes: u64) {
+        *lock(&self.fake_free_memory) = Some(bytes);
+    }
+
+    fn free_memory(&self) -> Option<u64> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(free) = *lock(&self.fake_free_memory) {
+            return Some(free);
+        }
+        memory::free()
+    }
+
+    /// Whether model `model`'s recorded answers can be run again here. The first time, a model
+    /// not yet read has to fit in the memory free then and on the lane's cards. One that doesn't
+    /// is said once in the log, and its answers are taken as recorded until the node starts
+    /// again, rather than read into memory the machine doesn't have.
+    pub fn has_room_to_check(&self, model: &Pubkey) -> bool {
+        let mut room = lock(&self.room);
+        if let Some(&fits) = room.get(model) {
+            return fits;
+        }
+        let lacks = match self.copies.model_in_memory(model) {
+            Some(_) => None,
+            None => self.copies.needs(model, self.free_memory()).lacks(model),
+        };
+        if let Some(why) = &lacks {
+            warn!("{why}; its answers are taken as recorded, not run again, until this node starts again");
+        }
+        *room.entry(*model).or_insert(lacks.is_none())
+    }
+
+    /// The models whose recorded answers are taken as recorded here, for want of room.
+    pub fn taken_as_recorded(&self) -> Vec<Pubkey> {
+        let room = lock(&self.room);
+        room.iter()
+            .filter(|(_, fits)| !**fits)
+            .map(|(model, _)| *model)
+            .collect()
     }
 
     pub fn is_taken_out(&self, card: usize) -> bool {

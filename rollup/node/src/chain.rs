@@ -347,6 +347,10 @@ impl Chain {
             Some(Answers::Pick { runner, .. }) if !held.is_empty() => runner.clone(),
             _ => return Ok(()),
         };
+        let held = held
+            .into_iter()
+            .filter(|h| runner.has_room_to_check(&h.request.state.model))
+            .collect();
         let (passes, unreadable) = runs(held);
         let who = |h: &Held| {
             format!(
@@ -412,6 +416,22 @@ impl Chain {
     /// The answers this chain has run again since it was opened, in blocks that matched.
     pub fn answers_run(&self) -> AnswersRun {
         self.answers_run
+    }
+
+    /// The models whose answers this machine takes as recorded, for want of room to run them.
+    pub fn taken_as_recorded(&self) -> Vec<Pubkey> {
+        match &self.answers {
+            Some(Answers::Run(runner) | Answers::Pick { runner, .. }) => runner.taken_as_recorded(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The memory this machine has free, as its runner of answers is told.
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_free_memory(&self, bytes: u64) {
+        if let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers {
+            runner.fake_free_memory(bytes);
+        }
     }
 
     /// The model lane's work in `slot`'s block, while held (`None` for a block without any).
@@ -1160,17 +1180,17 @@ impl Chain {
             };
             ran.seen = work.answers.len() as u64;
             if let Some(runner) = runner {
-                let details = check_answers(&runner, &work.answers, |key| {
+                let checked = check_answers(&runner, &work.answers, |key| {
                     rollup.get_account(key).as_ref().and_then(Conversation::of)
                 });
-                if !details.is_empty() {
-                    return Err(mismatch(details));
+                if !checked.details.is_empty() {
+                    return Err(mismatch(checked.details));
                 }
-                ran.answers = work.answers.len() as u64;
+                ran.answers = checked.run.len() as u64;
                 ran.credited =
-                    self.credit(work.answers.iter().map(|a| (&a.conversation, record.slot)));
-                ran.positions = work
-                    .answers
+                    self.credit(checked.run.iter().map(|a| (&a.conversation, record.slot)));
+                ran.positions = checked
+                    .run
                     .iter()
                     .map(|a| u64::from(a.positions_read) + u64::from(a.positions_written))
                     .sum();

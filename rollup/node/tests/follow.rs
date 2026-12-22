@@ -800,7 +800,37 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
                 mode: AnswersMode::All,
                 from: Some(0),
                 seen: 1,
-                run: 1
+                run: 1,
+                recorded: vec![],
+            })
+        )
+    );
+    drop(follower);
+
+    // A follower whose machine has no room for the model takes its answers as recorded, reaches
+    // the same block, and its report is version 4 and names the model.
+    let mut follower = Follower::open(&FollowOptions {
+        data_dir: dir.join("follower-no-room"),
+        ..all(follow_options(format!("http://{addr}"), &dir))
+    })
+    .await
+    .unwrap();
+    follower.node.chain().fake_free_memory(1);
+    follow_to(&mut follower, t as u64 - GENESIS as u64).await;
+    assert_eq!(tip(&follower.node), tip(&node));
+    assert_eq!(follower.node.chain().answers_run().answers, 0);
+    assert_eq!(follower.node.chain().taken_as_recorded(), [lane_model()]);
+    let report = follower.report(None).verify().unwrap();
+    assert_eq!(
+        (report.v, report.answers),
+        (
+            4,
+            Some(AnswersChecked::Counted {
+                mode: AnswersMode::All,
+                from: Some(0),
+                seen: 1,
+                run: 0,
+                recorded: vec![lane_model().to_string()],
             })
         )
     );
@@ -832,7 +862,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
                 mode: AnswersMode::None,
                 from: None,
                 seen: 1,
-                run: 0
+                run: 0,
+                recorded: vec![],
             })
         )
     );
@@ -852,7 +883,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             mode: AnswersMode::Picked,
             from: Some(at),
             seen: 0,
-            run: 0
+            run: 0,
+            recorded: vec![],
         })
     );
     drop(follower);
@@ -863,7 +895,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             mode: AnswersMode::Picked,
             from: Some(at),
             seen: 0,
-            run: 0
+            run: 0,
+            recorded: vec![],
         })
     );
     drop(follower);
@@ -905,7 +938,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             mode: AnswersMode::Picked,
             from: Some(0),
             seen: 1,
-            run: 0
+            run: 0,
+            recorded: vec![],
         })
     );
     drop(follower);
@@ -991,7 +1025,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             mode: AnswersMode::All,
             from: Some(0),
             seen: 0,
-            run: 0
+            run: 0,
+            recorded: vec![],
         })
     );
     assert!(report

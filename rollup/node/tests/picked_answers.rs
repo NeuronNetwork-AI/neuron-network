@@ -197,7 +197,8 @@ async fn a_restarted_follower_counts_each_answer_once() {
             mode: AnswersMode::All,
             from: Some(0),
             seen: 1,
-            run: 1
+            run: 1,
+            recorded: vec![],
         })
     );
 }
@@ -303,7 +304,8 @@ async fn a_long_conversation_checked_does_not_move_the_reported_count_on_its_own
             mode: AnswersMode::Picked,
             from: Some(0),
             seen: 13,
-            run: 0
+            run: 0,
+            recorded: vec![],
         })
     );
 }

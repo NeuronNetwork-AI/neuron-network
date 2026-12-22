@@ -96,6 +96,16 @@ pub fn needs(
     }
 }
 
+/// The first bytes of a model's file, which say its shape, when the file is there.
+pub fn header_of(file: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut header = vec![0; MODEL_HEADER];
+    std::fs::File::open(file)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .ok()?;
+    Some(header)
+}
+
 fn gb(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
@@ -104,9 +114,16 @@ impl Needs {
     /// Why model `model` isn't offered here, if it isn't: too little memory, or no copy whose
     /// cards all have room for it.
     pub fn short(&self, model: &Pubkey) -> Option<String> {
+        self.lacks(model)
+            .map(|why| format!("{why}; it isn't offered"))
+    }
+
+    /// What this machine lacks for model `model`, if anything: free memory, or a copy whose
+    /// cards all have room for it.
+    pub fn lacks(&self, model: &Pubkey) -> Option<String> {
         if let Some(free) = self.free_memory.filter(|&free| free < self.memory) {
             return Some(format!(
-                "model {model} needs {} of free memory to load, and this machine has {} free; it isn't offered",
+                "model {model} needs {} of free memory to load, and this machine has {} free",
                 gb(self.memory),
                 gb(free)
             ));
@@ -116,9 +133,7 @@ impl Needs {
             return None;
         }
         let first = self.copies.iter().flatten().find_map(Room::short)?;
-        Some(format!(
-            "model {model} doesn't fit: {first}; it isn't offered"
-        ))
+        Some(format!("model {model} doesn't fit: {first}"))
     }
 
     /// What `--list-models` says of it: one line for the memory, and one for each card.
@@ -173,6 +188,11 @@ mod tests {
         assert_eq!(
             needs.short(&model),
             Some(format!("model {model} needs 4.0 GB of free memory to load, and this machine has 2.5 GB free; it isn't offered"))
+        );
+        // A chain checker says the same, without the writer's words.
+        assert_eq!(
+            needs.lacks(&model),
+            Some(format!("model {model} needs 4.0 GB of free memory to load, and this machine has 2.5 GB free"))
         );
         assert_eq!(
             needs.lines(),

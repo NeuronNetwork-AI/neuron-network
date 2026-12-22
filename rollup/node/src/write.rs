@@ -219,21 +219,12 @@ pub async fn chain_models(options: &WriteOptions) -> Result<Vec<ChainModel>> {
 
 /// The first bytes of a model's file: from the data dir when it is there, else from the node.
 async fn header(source: &Source, data_dir: &Path, m: &ChainModel) -> Option<Vec<u8>> {
-    let local = header_here(&data_dir.join(&m.path));
+    let local = memory::header_of(&data_dir.join(&m.path));
     if local.is_some() {
         return local;
     }
     let path = format!("/sync/file/{}", m.path);
     source.first_bytes(&path, MODEL_HEADER).await.ok()
-}
-
-fn header_here(file: &Path) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let mut header = vec![0; MODEL_HEADER];
-    std::fs::File::open(file)
-        .and_then(|mut f| f.read_exact(&mut header))
-        .ok()?;
-    Some(header)
 }
 
 /// Every model of the chain, with what it needs on this machine (`--list-models`).
@@ -267,7 +258,7 @@ fn needs_here(options: &WriteOptions, places: &[Place], m: &ChainModel) -> Needs
     let length = std::fs::metadata(&file).map(|f| f.len()).ok().or(m.bytes);
     memory::needs(
         length.unwrap_or(0),
-        header_here(&file).as_deref(),
+        memory::header_of(&file).as_deref(),
         places,
         options.engine_options(),
         options.free_memory(),

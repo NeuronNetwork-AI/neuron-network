@@ -45,14 +45,26 @@ pub fn claimed<'a>(
     (asked, details)
 }
 
-pub fn check_answers(
+/// What `check_answers` found: what differs, and the answers it ran again. The answers of a
+/// model this machine has no room for are taken as recorded (`Runner::has_room_to_check`).
+pub struct Checked<'a> {
+    pub details: Vec<String>,
+    pub run: Vec<&'a Answer>,
+}
+
+pub fn check_answers<'a>(
     runner: &Runner,
-    recorded: &[Answer],
+    recorded: &'a [Answer],
     conversation: impl FnMut(&Pubkey) -> Option<Conversation>,
-) -> Vec<String> {
+) -> Checked<'a> {
     let (claimed, mut details) = claimed(recorded, conversation);
+    let claimed: Vec<_> = claimed
+        .into_iter()
+        .filter(|(_, request, _)| runner.has_room_to_check(&request.state.model))
+        .collect();
     let requests: Vec<Request> = claimed.iter().map(|(_, r, _)| r.clone()).collect();
     let asked: Vec<(usize, &Answer)> = claimed.iter().map(|(i, _, a)| (*i, *a)).collect();
+    let run = asked.iter().map(|(_, a)| *a).collect();
     let results = runner.run(&requests, |_, _| {});
     for ((i, answer), result) in asked.into_iter().zip(results) {
         match result {
@@ -71,5 +83,5 @@ pub fn check_answers(
             )),
         }
     }
-    details
+    Checked { details, run }
 }
