@@ -51,6 +51,8 @@ neuron gateway config set pluginPackages '["/path/to/neuron-network/packages/age
 # or: NEURON_PLUGIN_PACKAGES=/path/to/neuron-network/packages/agent-plugin/index.cjs
 ```
 
+If you already use the plugin from `plugins/agent/`, build it again after you pull (`npm run build:plugin`) and register the new path.
+
 ### Use a private RPC
 
 Run against a private RPC endpoint (Helius, Triton, QuickNode, ...), not the public one. You get reliability under load, no shared rate limits, and your assistants' traffic isn't sent through a public endpoint.

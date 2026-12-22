@@ -1,17 +1,19 @@
 # deploy
 
-The two services in the Railway project `neuron-network`.
+The three services in the Railway project `neuron-network`.
 
 | Folder | Service | What it is |
 |---|---|---|
 | [`site/`](site) | `site` | Caddy serving [`apps/site/`](../apps/site) at neuronnetwork.dev. It also passes `/feed` and `/rpc` through to the `terminal` service |
 | [`terminal/`](terminal/README.md) | `terminal` | A Neuron Network node and the script that keeps the characters writing. It has no public address of its own |
+| [`checkup/`](checkup) | `checkup` | The wallet check-up's server ([`apps/checkup/`](../apps/checkup/README.md)). `site` passes it four paths under `/checkup/` |
 
-Both images are built from the repo root, so paths in the Dockerfiles start there.
+All three images are built from the repo root, so paths in the Dockerfiles start there.
 
 ```bash
 railway up --ci --service site
 railway up --ci --service terminal
+railway up --ci --service checkup
 ```
 
 A deploy of `terminal` restarts the live story's process. Read [`terminal/README.md`](terminal/README.md) first: the chain and the story carry on across a deploy, and some of its switches can't be turned back off. A deploy of it has a gap of about half a minute, which the site holds requests through; [What a deploy does to the site](terminal/README.md#what-a-deploy-does-to-the-site) says what people see, and how to roll one back.

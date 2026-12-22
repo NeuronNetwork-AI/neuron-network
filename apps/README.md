@@ -1,6 +1,6 @@
 # Apps
 
-What runs or ships on its own, one folder each. Code that two or more of them build in goes in [packages/](../packages/README.md).
+What runs or ships on its own, one folder each. Code that apps, tests and other people's programs build on is in [packages/](../packages/README.md).
 
 | Folder | What's in it |
 |---|---|
