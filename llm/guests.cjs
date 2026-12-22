@@ -14,13 +14,13 @@
 // What a reader may send is narrow on purpose. It goes into the model's prompt, onto a public
 // page and onto the chain for good, and the model is small enough to repeat what it's told. So
 // only the name is typed, it is letters only, and it passes the same word list a reader's
-// question does (asks.cjs). The rest is picked from lists, and the thing a character loves is
+// question does (apps/terminal/words). The rest is picked from lists, and the thing a character loves is
 // one of the topics the model is known to write about (cast.json).
 //
 // This file is the character and the line. Who a wallet is, and the message it signs, are in
 // profiles.cjs.
 
-const { blocked } = require("./asks.cjs");
+const { blocked } = require("../apps/terminal/words/index.cjs");
 
 const NAME_MIN = 2;
 const NAME_MAX = 12;
@@ -29,7 +29,7 @@ const TYPES = ["girl", "boy", "dog", "cat", "robot", "dragon", "bear"];
 // Not names: the story's own words for who speaks, and words a sentence would trip on.
 const RESERVED = new Set("narrator story reader readers guest guests friend friends system user assistant you he she it they we the and me my nobody everyone".split(" "));
 // Found anywhere inside a name. A name is one word, so the worst words are looked for inside
-// it; the milder ones in asks.cjs only count as the whole name ("Cassie" and "Essex" are names).
+// it; the milder ones in apps/terminal/words only count as the whole name ("Cassie" and "Essex" are names).
 const NAME_STEMS = ["hitler", "nazi", "porn", "bitch", "whore", "shit", "penis", "vagina"];
 
 /** Something wrong with a character, worded for the person who made it. `code` is for the page. */

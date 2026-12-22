@@ -17,7 +17,7 @@
 // does, which is why it is held to the narrower rules in guests.cjs.
 
 const crypto = require("crypto");
-const { plain, blocked } = require("./asks.cjs");
+const { plain, blocked } = require("../apps/terminal/words/index.cjs");
 const { walletBytes, verifySignature } = require("../apps/terminal/signatures/index.cjs");
 const { GuestError, NAME_MIN, NAME_MAX, NAME_STEMS, TRAITS, TYPES, aboutOf } = require("./guests.cjs");
 

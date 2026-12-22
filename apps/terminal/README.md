@@ -9,6 +9,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [operators/](operators/README.md) | People who check the chain or lend a graphics card |
 | [http/](http/README.md) | Reading a request and answering it |
 | [signatures/](signatures/README.md) | Whether a wallet signed a message |
+| [words/](words/README.md) | What text people may write |
 
 ## Add or change a feature
 

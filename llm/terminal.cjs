@@ -38,7 +38,8 @@ const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSys
 const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
 const pq = require("./pq.cjs");
 const { sendJson, clientOf, postedObject, sendLog } = require("../apps/terminal/http/index.cjs");
-const { Asks, AskError, TEXT_MAX, blocked } = require("./asks.cjs");
+const { TEXT_MAX, blocked } = require("../apps/terminal/words/index.cjs");
+const { Asks, AskError } = require("./asks.cjs");
 const { Transcript, each } = require("./transcript.cjs");
 const { Picks, PickError } = require("./picks.cjs");
 const { Guests, sameSheet } = require("./guests.cjs");

@@ -32,7 +32,7 @@ const fs = require("fs");
 const path = require("path");
 const { PublicKey } = require("@solana/web3.js");
 const { ChatModel, StorySession, DONE } = require("./story.cjs");
-const { blocked } = require("./asks.cjs");
+const { blocked } = require("../apps/terminal/words/index.cjs");
 
 const LIMITS = {
   textMax: 500, // characters in one message

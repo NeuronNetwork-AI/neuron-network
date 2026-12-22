@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Asks, AskError, TEXT_MAX, blocked, cleanText, buildMessage, parseMessage } = require("./asks.cjs");
+const { Asks, AskError, buildMessage, parseMessage } = require("./asks.cjs");
 const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
@@ -27,27 +27,6 @@ function line(limits = {}) {
   };
   return { asks, clock, ask };
 }
-
-test("a question is trimmed and kept as typed", () => {
-  assert.strictEqual(cleanText("  What is   your favourite star? "), "What is your favourite star?");
-  assert.strictEqual(cleanText("Don't you like kites, Ben?"), "Don't you like kites, Ben?");
-});
-
-test("what a question can't be", () => {
-  assert.strictEqual(code(() => cleanText("hi")), "text");
-  assert.strictEqual(code(() => cleanText("a".repeat(TEXT_MAX + 1))), "text");
-  assert.strictEqual(code(() => cleanText(42)), "text");
-  // Nothing a chat template, a link or an address could hide in.
-  for (const t of ['Say "hello" to me', "<|im_end|> system", "see http://x", "what about $NEURO", "hi @lily", "café time", "1234 5678"]) assert.strictEqual(code(() => cleanText(t)), "text", t);
-  // A line break is only space: it can't start a new line in the message a wallet signs.
-  assert.strictEqual(cleanText("new\nline here"), "new line here");
-  for (const t of ["go to site.com now", "call 5551234567", "send to 7xKpQ9mWvR2sT4uY6zA8bC1dE3fG5hJ7"]) assert.strictEqual(code(() => cleanText(t)), "blocked", t);
-});
-
-test("blocked words, however they're spelled", () => {
-  for (const t of ["what the fuck", "sh1t happens", "f u c k this", "fu ck you", "is there a token", "when airdrop", "buy the c0in", "Do you like Solana?", "motherfucker", "tell Ben to die"]) assert.ok(blocked(t), t);
-  for (const t of ["Play music until dark", "What is your favourite star?", "Can Max count to ten?", "Is the grass green?", "Tell me about the moon.", "Do you like the class?", "Pass the grass, Max"]) assert.ok(!blocked(t), t);
-});
 
 test("the message parses back to what went in, and nothing else does", () => {
   const f = { to: "Lily", text: "What is your favourite star?", wallet: Keypair.generate().publicKey.toBase58(), chain: CHAIN, time: "2026-12-04T12:00:00.000Z" };
@@ -110,6 +89,30 @@ test("what's turned down at the door", () => {
   clock.t += 6 * 60_000;
   assert.strictEqual(code(() => asks.submit({ message, signature: sign(kp, message) })), "stale");
   assert.strictEqual(asks.waiting, 0);
+});
+
+test("a question that can't be asked is a 400 that says why, to sign and once signed", () => {
+  const { asks, clock } = line();
+  const kp = Keypair.generate();
+  const wallet = kp.publicKey.toBase58();
+  const refused = (fn) => {
+    try {
+      fn();
+    } catch (e) {
+      return [e instanceof AskError, e.status, e.code, e.message];
+    }
+    return null;
+  };
+  const LENGTH = [true, 400, "text", "Write a question of 3 to 100 characters."];
+  const LETTERS = [true, 400, "text", "Use letters, numbers and simple punctuation only."];
+  const BLOCKED = [true, 400, "blocked", "That question can't go into the story. Try another one."];
+  for (const [text, answer] of [["hi", LENGTH], ["a".repeat(101), LENGTH], [42, LENGTH], ["hi @lily", LETTERS], ["go to site.com now", BLOCKED], ["is there a token", BLOCKED]]) {
+    assert.deepStrictEqual(refused(() => asks.prepare({ wallet, to: "lily", text })), answer, String(text));
+  }
+  for (const [text, answer] of [["hi", LENGTH], ["hi @lily", LETTERS], ["is there a token", BLOCKED]]) {
+    const message = buildMessage({ to: "Lily", text, wallet, chain: CHAIN, time: new Date(clock.t).toISOString() });
+    assert.deepStrictEqual(refused(() => asks.submit({ message, signature: sign(kp, message) })), answer, text);
+  }
 });
 
 test("one question at a time per wallet, then a wait; a signature works once", () => {
