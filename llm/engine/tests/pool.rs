@@ -1,4 +1,4 @@
-//! Sessions spread over several engines (see `pool`), on stories260K (llm/fetch.sh; skipped
+//! Sessions spread over several engines (see `pool`), on stories260K (llm/scripts/fetch.sh; skipped
 //! without it). Processor engines stand in for cards where a machine has none. Built with
 //! `--features gpu`, the machine's own card is opened twice, so that two cards' worth of work
 //! runs at the same time, and beside a processor engine, so that two kinds of hardware share

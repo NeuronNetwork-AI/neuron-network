@@ -284,7 +284,7 @@ test("each: every entry of a record with its hash, or only the newest", (t) => {
 });
 
 test("a copy of the log checks out, or says what's wrong with it", (t) => {
-  const { check } = require("../../../llm/picks-backup.cjs");
+  const { check } = require("../scripts/picks-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "picks-copy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const story = new Transcript(path.join(dir, "story.jsonl"));

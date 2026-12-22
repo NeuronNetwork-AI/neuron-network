@@ -13,7 +13,7 @@
 //
 // Words are set in the site's faces. JetBrains Mono is in the repo (apps/site/fonts). Satoshi isn't:
 // the site loads it from Fontshare, and we haven't checked that its licence lets us hand its
-// files on. llm/fetch.sh downloads them from Fontshare (NEURON_FETCH_FONTS=1) into
+// files on. llm/scripts/fetch.sh downloads them from Fontshare (NEURON_FETCH_FONTS=1) into
 // llm/weights/fonts. Without them, or without the drawing library, there are no pictures and
 // a shared link shows the site's own card.
 

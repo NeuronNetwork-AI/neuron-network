@@ -6,7 +6,7 @@ The page readers see is [apps/site/explorer](../../site/explorer). How the windo
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const explorer = explorerRoutes({ allowed, chain: { url, node, info }, notices });

@@ -1,6 +1,6 @@
 //! Long-running sessions: a turn appended to a finished one continues exactly as a fresh
 //! session over the whole text would, a cache kept in parts computes the same as one account,
-//! and a token limit stops a turn where it should. Uses llm/weights (llm/fetch.sh); skipped if
+//! and a token limit stops a turn where it should. Uses llm/weights (llm/scripts/fetch.sh); skipped if
 //! they aren't there.
 #![cfg(feature = "host")]
 

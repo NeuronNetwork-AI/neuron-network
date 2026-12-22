@@ -226,8 +226,8 @@ The engine runs on Linux through Vulkan. It has run on this laptop's card only, 
 sudo apt-get install -y build-essential curl vulkan-tools mesa-vulkan-drivers   # the last is AMD's driver
 vulkaninfo --summary                                                            # should list every card
 curl -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"
-llm/rig-check.sh        # a tiny model: every card proved in a minute or so
-llm/rig-check.sh 4b     # Qwen3-4B: an 8 GB download, then every card proved and timed
+llm/scripts/rig-check.sh        # a tiny model: every card proved in a minute or so
+llm/scripts/rig-check.sh 4b     # Qwen3-4B: an 8 GB download, then every card proved and timed
 ```
 
 The report is kept in `llm/target/rig-report.txt`. The script also checks that the converted model is the same file the laptop runs. `CARDS=0,2` picks cards, and `CARDS=0+1` splits the model over two. `neuron-llm cards` lists them.

@@ -12,7 +12,7 @@ on:
       - "llm/engine/**"
       - "llm/Cargo.toml"
       - "llm/Cargo.lock"
-      - "llm/fetch.sh"
+      - "llm/scripts/fetch.sh"
       - "rollup/Cargo.toml"
       - "rollup/Cargo.lock"
       - "rollup/rust-toolchain.toml"

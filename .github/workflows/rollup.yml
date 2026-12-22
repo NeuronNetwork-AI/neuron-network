@@ -11,7 +11,7 @@ on:
       - "llm/core/**"
       - "llm/engine/**"
       - "llm/Cargo.toml"
-      - "llm/fetch.sh"
+      - "llm/scripts/fetch.sh"
       - "programs/**"
       - "Cargo.toml"
       - "Cargo.lock"

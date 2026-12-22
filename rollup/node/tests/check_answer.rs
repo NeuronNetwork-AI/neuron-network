@@ -1,7 +1,7 @@
 //! `neuron-node check-answer` (docs/checking-answers.md, step 2): someone without a copy of the
 //! chain checks one answer. Right answers are found right, with the model and the checkpoint they
 //! were tied to. Wrong answers in a chain that is otherwise sound are found wrong, and a node that
-//! gives anything else than what its chain holds is caught at it. Uses stories260K (llm/fetch.sh);
+//! gives anything else than what its chain holds is caught at it. Uses stories260K (llm/scripts/fetch.sh);
 //! skipped without the weights.
 
 mod common;

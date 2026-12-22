@@ -1,4 +1,4 @@
-// Answers written on operators' machines, through the driver (terminal.cjs with --lane and
+// Answers written on operators' machines, through the driver (server.cjs with --lane and
 // LANE_OPERATORS; deploy/terminal/README.md, "Answers written on other machines").
 //
 // The driver's node can give requests on the model lane to other machines, which write the answers

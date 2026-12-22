@@ -32,9 +32,9 @@
 //!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
 //!                                                           a story's session run again from the
 //!                                                           model's bytes alone (see replay.rs;
-//!                                                           llm/replay.cjs reads them from a chain)
+//!                                                           llm/scripts/replay.cjs reads them from a chain)
 //!
-//! Defaults read llm/weights/stories260K.bin and tok512.bin (see llm/fetch.sh); pick another
+//! Defaults read llm/weights/stories260K.bin and tok512.bin (see llm/scripts/fetch.sh); pick another
 //! model with `--ckpt stories15M.bin --tok tokenizer.bin`, or a Hugging Face Llama model with
 //! `--hf smollm2-135m` (a folder in llm/weights holding config.json, model.safetensors and
 //! tokenizer.json) and `--ctx N` for its context (default 2048). A name with a `/` is a path
@@ -83,7 +83,7 @@ fn balance_file(stem: &str) -> PathBuf {
 }
 
 fn read(path: &PathBuf) -> Vec<u8> {
-    std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e} (run llm/fetch.sh)", path.display()))
+    std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e} (run llm/scripts/fetch.sh)", path.display()))
 }
 
 struct Args(Vec<String>);
@@ -294,7 +294,7 @@ const EVAL_PROMPTS: [&str; 8] = [
     "Ben was sad because",
 ];
 const EVAL_SEEDS: [u64; 3] = [1, 2, 3];
-// The live terminal's settings (llm/terminal.cjs).
+// The live terminal's settings (apps/terminal/server.cjs).
 const EVAL_TEMP: f64 = 0.8;
 const EVAL_MIN_P: f64 = 0.1;
 
@@ -524,7 +524,7 @@ fn eval(
                 .unwrap_or_default()
         );
     }
-    // Rounded half away from zero, like the scorecard table (llm/scorecard.cjs).
+    // Rounded half away from zero, like the scorecard table (llm/scripts/scorecard.cjs).
     println!("  its own stories ({} written): {}% ended on their own, {:.1}% repeated 4-word runs, {} words on average", stats.len(), (ended * 100.0).round(), repeated * 100.0, words.round());
     println!("  wrote {}", out.display());
 }

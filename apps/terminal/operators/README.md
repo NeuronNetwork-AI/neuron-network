@@ -6,7 +6,7 @@ The page they see is [apps/site/operators](../../site/operators). How to set it 
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const operators = operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending });

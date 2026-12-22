@@ -2,7 +2,7 @@
 //
 // work.cjs: what the driver passes on from an operator's machine that writes answers. The last
 // test runs a real neuron-node with stories260K that writes nothing itself, behind a small server
-// that passes things on as terminal.cjs does, and `neuron-node write` beside it as another machine
+// that passes things on as server.cjs does, and `neuron-node write` beside it as another machine
 // would run it: it gets the chain's files through /sync, the list of models through /rpc and its
 // work through /sync/work, and the answer it writes lands in a block. Skipped without the node or
 // the weights.
@@ -16,7 +16,7 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { Keypair } = require("@solana/web3.js");
-const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("../../../llm/chain.cjs");
+const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("../../../packages/model-client/index.cjs");
 const { LaneSession } = require("../../../packages/lane-client/lane.cjs");
 const { pass } = require("../http/index.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
@@ -129,7 +129,7 @@ test("what a machine found reading answers again is passed on, up to the 4 MB th
   }
 });
 
-/** The parts of terminal.cjs's server an operator's machine uses: its calls, which work.cjs
+/** The parts of server.cjs's server an operator's machine uses: its calls, which work.cjs
  *  passes on, the downloads under /sync, and lookups at /rpc. */
 function serve(node) {
   const seen = { take: 0, words: 0, answers: 0 };

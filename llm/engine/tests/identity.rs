@@ -1,5 +1,5 @@
 //! The engine leaves every session byte for byte where the Step path leaves it (see
-//! `check`), for the small story models in llm/weights (llm/fetch.sh); skipped if they aren't
+//! `check`), for the small story models in llm/weights (llm/scripts/fetch.sh); skipped if they aren't
 //! there. `NEURON_LANE_MODELS` names more converted models to check (paths to .nllm files,
 //! separated by commas): `npm run llm:lane-check` runs every model there is. Built with
 //! `--features gpu`, the same checks run on the GPU engine too, skipped on a machine with no

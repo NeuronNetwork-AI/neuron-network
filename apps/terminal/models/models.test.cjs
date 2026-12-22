@@ -2,7 +2,7 @@
 //
 // models.cjs: what the driver passes on from the key that adds models, and nothing from anybody
 // else. The second half runs a real neuron-node with stories260K behind a small server that passes
-// things on as terminal.cjs does, and adds a model to it with `neuron-node model` from outside:
+// things on as server.cjs does, and adds a model to it with `neuron-node model` from outside:
 // announced through /rpc, sent through /sync/upload/, live. Skipped without the node or the weights.
 "use strict";
 
@@ -15,7 +15,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("../../../llm/chain.cjs");
+const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("../../../packages/model-client/index.cjs");
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { explorerRoutes } = require("../explorer/index.cjs");
 const { modelsRoutes, NOTICE_METHODS } = require("./index.cjs");

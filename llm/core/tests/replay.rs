@@ -1,6 +1,6 @@
 //! `host::replay`: a session run again from the model's bytes gives the run the program does,
 //! can stop part way, and can be written in the cache order of the first story's account.
-//! Uses llm/weights (llm/fetch.sh); skipped if they aren't there.
+//! Uses llm/weights (llm/scripts/fetch.sh); skipped if they aren't there.
 
 use neuron_llm_core::{
     host::{

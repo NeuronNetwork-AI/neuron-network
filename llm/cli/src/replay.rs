@@ -1,5 +1,5 @@
 //! `neuron-llm replay`: a story's session run again from the model's bytes, with nothing read
-//! from llm/weights. llm/replay.cjs reads those bytes and the story's StartSession from a
+//! from llm/weights. llm/scripts/replay.cjs reads those bytes and the story's StartSession from a
 //! chain, runs this, and compares what comes out with what the chain recorded.
 //!
 //!   neuron-llm replay --blob FILE --tag HEX --max-seq N --prompt 1,403,…
@@ -50,7 +50,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 pub fn run(a: &Args) {
     let need = |flag: &str| {
         a.get(flag)
-            .unwrap_or_else(|| panic!("replay needs {flag} (llm/replay.cjs gives it everything)"))
+            .unwrap_or_else(|| panic!("replay needs {flag} (llm/scripts/replay.cjs gives it everything)"))
     };
     let blob = read(&PathBuf::from(need("--blob")));
     let tag: [u8; 32] = unhex(need("--tag"))

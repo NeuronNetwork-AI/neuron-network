@@ -1,5 +1,5 @@
 # Neuron Terminal, always on: a Neuron rollup node with the LLM program at genesis, and the
-# driver (llm/terminal.cjs) that keeps the characters talking on it, turn after turn.
+# driver (apps/terminal/server.cjs) that keeps the characters talking on it, turn after turn.
 # Built by Railway from the repo root (service variable
 # RAILWAY_DOCKERFILE_PATH=deploy/terminal/Dockerfile). The site proxies its feed at /feed.
 
@@ -34,8 +34,8 @@ RUN cargo build --release --locked --manifest-path rollup/Cargo.toml -p neuron-n
 # its tokenizer and config stay beside the converted model. Of Qwen3-4B-Instruct only the
 # tokenizer and config come along (11 MB): a model added to the chain later is read from the
 # node's own copy, and the driver needs its tokenizer to talk to it (TERMINAL_CHAT_MODELS).
-COPY llm/fetch.sh llm/fetch.sh
-RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_QWEN3_4B=tokenizer NEURON_FETCH_FONTS=1 sh llm/fetch.sh \
+COPY llm/scripts/fetch.sh llm/scripts/fetch.sh
+RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_QWEN3_4B=tokenizer NEURON_FETCH_FONTS=1 sh llm/scripts/fetch.sh \
  && llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048 \
  && rm llm/weights/smollm2-360m-instruct/model.safetensors
 
@@ -62,7 +62,7 @@ COPY LICENSES LICENSES
 # see deploy/terminal/README.md for its sha256 and how to refresh it.
 COPY deploy/terminal/neuron_llm_rollup.so rollup/target/deploy/neuron_llm_rollup.so
 COPY apps/terminal apps/terminal
-COPY llm/*.cjs llm/cast.json llm/
+COPY packages/model-client packages/model-client
 COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/terminal/profile/card.cjs): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.

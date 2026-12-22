@@ -1,5 +1,5 @@
 //! A language model in the genesis state: it runs from slot 1 without an upload, and a data
-//! dir holding it replays to the same chain. Needs llm/weights (llm/fetch.sh) and the rollup
+//! dir holding it replays to the same chain. Needs llm/weights (llm/scripts/fetch.sh) and the rollup
 //! build of the LLM program (`npm run llm:build-programs`); skipped without the weights.
 
 mod common;

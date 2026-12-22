@@ -198,7 +198,7 @@ pub const LANE: UpgradesConfig = UpgradesConfig {
 pub const READ_PRICE: u64 = 100;
 pub const WRITE_PRICE: u64 = 1_000;
 
-/// stories260K as a blob, or `None` without the weights (llm/fetch.sh).
+/// stories260K as a blob, or `None` without the weights (llm/scripts/fetch.sh).
 pub fn stories260k() -> Option<Vec<u8>> {
     use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
     let weights = rollup_dir().join("../llm/weights");

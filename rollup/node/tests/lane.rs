@@ -1,6 +1,6 @@
 //! The model lane on a running node (docs/model-lane.md, milestone 3): an Ask lands, the node's
 //! engine writes the answer away from the block loop, a later block records it, and replay runs
-//! it again. Uses stories260K (llm/fetch.sh) and the rollup build of the LLM program, which owns
+//! it again. Uses stories260K (llm/scripts/fetch.sh) and the rollup build of the LLM program, which owns
 //! the genesis model's accounts; skipped without the weights.
 
 mod common;

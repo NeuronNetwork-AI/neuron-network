@@ -1,7 +1,7 @@
 // The model lane, from Node.js: conversations whose answers the node writes into blocks
 // (rollup/README.md, "The model lane"; docs/model-lane.md).
 //
-//   LaneSession            a conversation, with the calls story.cjs's StorySession has (create,
+//   LaneSession            a conversation, with the calls model-client's StorySession has (create,
 //                          attach, restart, append, rewind, run, read, close, text), so the story
 //                          and readers' terminals drive either one the same way
 //   LaneEvents             one WebSocket to a node's laneSubscribe, shared by its conversations
@@ -20,7 +20,7 @@
 const { PublicKey, SystemProgram, TransactionInstruction } = require("@solana/web3.js");
 
 const PROGRAM_ID = new PublicKey("NeuronLane111111111111111111111111111111111");
-// As a session's `done` (story.cjs DONE), so a caller reads either the same way.
+// As a session's `done` (model-client DONE), so a caller reads either the same way.
 const DONE = { running: 0, ended: 1, full: 2, limit: 3 };
 const ENDED = { turn: DONE.ended, full: DONE.full, limit: DONE.limit };
 // No more than this for an Ask's fee: the price is the chain's, and the conversation pays.
@@ -225,7 +225,7 @@ function wsUrl(http) {
 class LaneSession {
   /**
    * Opens a conversation of the payer's for `model` and asks it about `prompt` (token ids, BOS
-   * first): Open, Add and Ask in one transaction. `model` is a story.cjs ChatModel (or anything
+   * first): Open, Add and Ask in one transaction. `model` is a model-client ChatModel (or anything
    * with `address`, `info.max_seq` and `vocab`). `capacity`: the words it may hold (the model's
    * `max_seq` by default). `id` picks which of the payer's conversations it is (any u64).
    */
@@ -409,7 +409,7 @@ async function rpc(connection, method, params) {
   return body.result;
 }
 
-// What chats.cjs and terminal.cjs check to tell a lane conversation from a Step session.
+// What chats.cjs and server.cjs check to tell a lane conversation from a Step session.
 LaneSession.onLane = true;
 
 module.exports = { LaneSession, LaneEvents, instructions, conversationAddress, modelTermsAddress, levelsAddress, PROGRAM_ID, DONE, rpc };

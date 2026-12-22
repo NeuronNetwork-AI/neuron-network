@@ -6,7 +6,7 @@ const path = require("path");
 const { Guests } = require("./guests.cjs");
 const { Profiles } = require("./profiles.cjs");
 const { Cards, momentOf, wordsFor, sharePage, wrap, balanced, W, H } = require("./card.cjs");
-const { topics } = require("../../../llm/cast.json");
+const { topics } = require("../story/index.cjs").loadCast();
 
 const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../llm/weights/fonts");
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";

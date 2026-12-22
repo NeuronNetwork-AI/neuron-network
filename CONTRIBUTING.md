@@ -80,7 +80,7 @@ npm run sdk:test
 npm run site:test
 npm run llm:replay:test
 npm run checkup:test
-node llm/pq.test.cjs
+node packages/model-client/pq.test.cjs
 npm run readme:check
 npm run fmt:check
 ```
@@ -99,11 +99,11 @@ Then run the suites your change touches:
 |---|---|
 | `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
 | `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
-| `llm/pq.cjs` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node llm/pq.chain.test.cjs`, which runs that build |
+| `packages/model-client/` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
 | The bridge | `npm run rollup:bridge-e2e` |
 | Settlement on Solana | `npm run rollup:settlement-e2e` |
 
-Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `llm/` holds what starts the server and runs the model. The tests pick up a new test in either place by themselves. The server's image takes every file in `apps/terminal` and every `.cjs` file in `llm/`. Any other file in `llm/` that the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
+Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `apps/terminal/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/terminal` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 
 ## Keep the README true
 

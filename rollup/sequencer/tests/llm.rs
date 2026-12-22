@@ -6,7 +6,7 @@
 //! - `neuron_llm.so`: plain bytecode, runs on Solana (mainnet).
 //! - `neuron_llm_rollup.so`: matmuls via `sol_infer` on the Neuron rollup.
 //!
-//! Needs `llm/fetch.sh` (weights) and `npm run llm:build-programs`. Run with
+//! Needs `llm/scripts/fetch.sh` (weights) and `npm run llm:build-programs`. Run with
 //! `--nocapture` to see the story and the cost per token.
 
 mod common;
@@ -1778,7 +1778,7 @@ fn llm_unfinished_parts_return_their_deposits() {
 
 /// stories15M (15M parameters, a 32,000-token vocabulary, 15.96 MB: two accounts) end to
 /// end on the rollup: upload, seal, finalize, then a sampled story that must match the host
-/// token for token. Needs llm/weights/stories15M.bin and tokenizer.bin (llm/fetch.sh).
+/// token for token. Needs llm/weights/stories15M.bin and tokenizer.bin (llm/scripts/fetch.sh).
 #[test]
 #[ignore]
 fn llm_stories15m_on_the_rollup() {
@@ -2857,7 +2857,7 @@ fn llm_genesis_model_in_parts_matches_the_host() {
 // in the transaction without being handed to the program (StepInPlace, instruction 11). The
 // tests use the small model, whose parts would fit anywhere; what they check doesn't depend on
 // a part's size. SmolLM2-1.7B itself, whose layers are 67 MB each, is checked end to end by
-// `node llm/story-check.cjs --model smollm2-1.7b-instruct`.
+// `node llm/scripts/story-check.cjs --model smollm2-1.7b-instruct`.
 
 const WRONG_PART: u32 = 0x4c0c;
 

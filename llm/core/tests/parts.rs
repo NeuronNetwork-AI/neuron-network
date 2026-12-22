@@ -1,5 +1,5 @@
 //! A model stored in parts runs exactly like the whole blob, and parts are only ever cut
-//! between regions. Uses llm/weights (llm/fetch.sh); skipped if they aren't there.
+//! between regions. Uses llm/weights (llm/scripts/fetch.sh); skipped if they aren't there.
 #![cfg(feature = "host")]
 
 use neuron_llm_core::{

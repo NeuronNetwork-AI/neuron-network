@@ -7,7 +7,7 @@ const path = require("path");
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram } = require("@solana/web3.js");
 const pages = require("./pages.cjs");
 const { Transcript, check } = require("../record/index.cjs");
-const reading = require("../../../llm/pages-check.cjs");
+const reading = require("../scripts/pages-check.cjs");
 
 const { Pages, CHUNK, ZERO } = pages;
 const T0 = Date.parse("2026-12-06T00:49:41.000Z");

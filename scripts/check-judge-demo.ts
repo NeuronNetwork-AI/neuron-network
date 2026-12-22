@@ -45,7 +45,7 @@ import * as path from "path";
 import { checkProgram, recordPda, rulesPda, withCheck } from "../packages/sdk/src";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { readKeypair } = require("../llm/chain.cjs");
+const { readKeypair } = require("../packages/model-client/index.cjs");
 
 const KEYS = path.join(os.homedir(), ".config/neuron");
 const URLS: Record<string, string> = {

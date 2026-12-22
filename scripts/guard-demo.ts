@@ -65,7 +65,7 @@ import {
 } from "../packages/sdk/src";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Llm, loadInfo, CLI, readKeypair } = require("../llm/chain.cjs");
+const { Llm, loadInfo, CLI, readKeypair } = require("../packages/model-client/index.cjs");
 
 const REPO = path.resolve(__dirname, "..");
 const KEYS = path.join(os.homedir(), ".config/neuron");

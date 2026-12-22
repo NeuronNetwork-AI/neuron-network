@@ -1,7 +1,7 @@
 //! A running chain changes without starting again (docs/model-lane.md, "Adding a model"): a chain
 //! made without the model lane takes it on from a set slot, models are announced and added to it
 //! and answer, and everything that holds a copy of the chain (a restart, replay, a snapshot, a
-//! node that follows) gets through both. Uses stories260K (llm/fetch.sh); skipped without it.
+//! node that follows) gets through both. Uses stories260K (llm/scripts/fetch.sh); skipped without it.
 
 mod common;
 

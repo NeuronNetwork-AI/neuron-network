@@ -213,7 +213,7 @@ test("a finished visit can be shared: the link, the words of the post and the pa
 });
 
 test("a shared visit gets a picture of its own where it can be drawn", async (t) => {
-  if (!fs.existsSync(path.join(FONTS, "Satoshi-Bold.ttf"))) return t.skip("the site's typeface isn't here: NEURON_FETCH_FONTS=1 sh llm/fetch.sh");
+  if (!fs.existsSync(path.join(FONTS, "Satoshi-Bold.ttf"))) return t.skip("the site's typeface isn't here: NEURON_FETCH_FONTS=1 sh llm/scripts/fetch.sh");
   const { profiles } = opened(t, { fonts: FONTS });
   const who = reader();
   save(profiles, who, { character: sheet("Mia") });

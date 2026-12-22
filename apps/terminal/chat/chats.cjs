@@ -19,7 +19,7 @@
 //   chainBackend(...)          what Chats asks of the chain: start, append, run a reply
 //   cleanMessage(raw)          a reader's message as it will be sent, or a ChatError
 //
-// On a chain with the model lane (terminal.cjs --lane) the sessions are lane conversations
+// On a chain with the model lane (server.cjs --lane) the sessions are lane conversations
 // (lane.cjs LaneSession), driven the same way: a message is one transaction, and the node
 // writes the reply into a later block.
 //
@@ -447,9 +447,9 @@ class ChatRooms {
 /**
  * The chain's side of Chats: readers' sessions on the chain `chain()` (the terminal's current
  * one, which a restart replaces), for the chat model `info` (chat-info at readers' context
- * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
+ * length). `enc` is the model's tokenizer (model-client Encoder). `file` keeps the sessions'
  * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
- * the model lane. `modelAt(info, program, address)`: story.cjs ChatModel.at. `system`: the message every conversation starts from (the model family's
+ * the model lane. `modelAt(info, program, address)`: model-client ChatModel.at. `system`: the message every conversation starts from (the model family's
  * own, from SYSTEMS, unless given). `llm`: the Llm readers' sessions are made with, and owned
  * by its payer (the chain's own unless given). Kept sessions another key owns are let go. Call
  * `init()` before use.

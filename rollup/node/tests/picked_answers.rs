@@ -1,6 +1,6 @@
 //! A node that checks a share of the answers: what it holds for a later check, what it does with
 //! it at a stop, a crash and a restart, and what its reports let a writer learn. Uses stories260K
-//! (llm/fetch.sh); skipped without it.
+//! (llm/scripts/fetch.sh); skipped without it.
 
 mod common;
 

@@ -52,7 +52,7 @@ jobs:
       - name: The wallet check-up's tests
         run: npm run checkup:test
       - name: Post-quantum key formats
-        run: node llm/pq.test.cjs
+        run: node packages/model-client/pq.test.cjs
       - name: README tests table matches the code
         run: npm run readme:check
 

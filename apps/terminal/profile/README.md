@@ -6,7 +6,7 @@ The page they see is [apps/site/profile](../../site/profile). How to switch it o
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const profiles = openProfiles({ file, asked, picked, cast, loves, chain, chainNo, chapterAt, turnMs, saved, site, fonts, emit });
@@ -16,7 +16,7 @@ if (routes.takes(req.method, url)) return routes.answer(req, res, url);
 
 `profiles` is null while characters are off. The log can still be read then, and a shared link goes to the story.
 
-[llm/profiles-backup.cjs](../../../llm/profiles-backup.cjs) uses `parseMessage` to check a copy of the log.
+[apps/terminal/scripts/profiles-backup.cjs](../scripts/profiles-backup.cjs) uses `parseMessage` to check a copy of the log.
 
 ## What the story asks
 
@@ -45,7 +45,7 @@ Other features report what a wallet did with `noteAsk` and `notePicks`.
 | `GET /feed/share/<wallet>[/<n>]` | The page a shared link opens | 1 |
 | `GET /feed/card/<wallet>/<n>.png` | The picture of that visit | 2 |
 
-`OPTIONS /feed/profile` is answered in `llm/terminal.cjs`, with the other routes that pages post to.
+`OPTIONS /feed/profile` is answered in `apps/terminal/server.cjs`, with the other routes that pages post to.
 
 ## Files
 
@@ -58,7 +58,7 @@ Other features report what a wallet did with `noteAsk` and `notePicks`.
 | `sharing.cjs` | The link, the page and the picture of one visit |
 | `card.cjs` | Writes the page, and draws the picture in a second process |
 
-Run its tests with `node --test 'apps/terminal/profile/*.test.cjs'`. To draw a real picture in them, get the typeface first with `NEURON_FETCH_FONTS=1 sh llm/fetch.sh`, or name its folder in `NEURON_FONTS`.
+Run its tests with `node --test 'apps/terminal/profile/*.test.cjs'`. To draw a real picture in them, get the typeface first with `NEURON_FETCH_FONTS=1 sh llm/scripts/fetch.sh`, or name its folder in `NEURON_FONTS`.
 
 ## Must not
 

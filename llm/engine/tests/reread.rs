@@ -2,7 +2,7 @@
 //! that check to writing the answer again, on the answers of `check::specs` and on altered ones,
 //! and tests/identity.rs runs it with the rest. Here are the things it leaves out: long answers,
 //! changed weights, texts that can't be read, and cards. Uses the small story models in
-//! llm/weights (llm/fetch.sh); skipped if they aren't there.
+//! llm/weights (llm/scripts/fetch.sh); skipped if they aren't there.
 
 use neuron_llm_core::{
     host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer},

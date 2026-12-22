@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { openRooms } = require("./index.cjs");
-const story = require("../../../llm/story.cjs");
+const story = require("../../../packages/model-client/index.cjs");
 const lane = require("../../../packages/lane-client/lane.cjs");
 
 const key = () => Keypair.generate().publicKey;

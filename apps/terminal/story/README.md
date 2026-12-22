@@ -6,7 +6,7 @@ The page readers see is [apps/site/story](../../site/story). How to switch each 
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const feed = openFeed({ recording });
@@ -27,7 +27,7 @@ The server owns the chain and passes it in: `chain()` gives the current one, `re
 | `leaveTurn()`, `save()` | For a stop: the turn being written ends for viewers, and is written again after the restart |
 | `chainNo`, `chapterAt`, `turnMs`, `sameChain`, `record`, `castNames()` | What picks and profiles need to know about the story |
 
-Three scripts load the door too: [llm/asks-backup.cjs](../../../llm/asks-backup.cjs) uses `parseMessage`, and [llm/pages-check.cjs](../../../llm/pages-check.cjs) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`. The small story models, still in `llm/terminal.cjs`, use the feed and the cast.
+Three scripts load the door too: [apps/terminal/scripts/asks-backup.cjs](../scripts/asks-backup.cjs) uses `parseMessage`, and [apps/terminal/scripts/pages-check.cjs](../scripts/pages-check.cjs) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`. The small story models, still in `apps/terminal/server.cjs`, use the feed and the cast.
 
 ## Routes
 
@@ -40,7 +40,7 @@ Three scripts load the door too: [llm/asks-backup.cjs](../../../llm/asks-backup.
 | `POST /feed/ask` with `{ wallet, to, text }` | Gives the message to sign | 0 |
 | `POST /feed/ask` with `{ message, signature }` | Puts the question in line | 0 |
 
-`OPTIONS /feed/ask` is answered in `llm/terminal.cjs`, with the other routes that pages post to.
+`OPTIONS /feed/ask` is answered in `apps/terminal/server.cjs`, with the other routes that pages post to.
 
 ## Files
 
@@ -60,11 +60,11 @@ Three scripts load the door too: [llm/asks-backup.cjs](../../../llm/asks-backup.
 | `pages.cjs` | Cuts the record into pages and posts them. It also runs by itself: `node apps/terminal/story/pages.cjs` |
 | `posting.cjs` | Starts posting pages from the settings |
 
-The cast is [llm/cast.json](../../../llm/cast.json). Run the tests with `node --test 'apps/terminal/story/*.test.cjs'`.
+The cast is [cast.json](cast.json). Run the tests with `node --test 'apps/terminal/story/*.test.cjs'`.
 
 ## Must not
 
-- Load anything from `llm/`, or another feature's files. The chain, the tokenizer and the session class are passed in.
+- Load anything from `packages/model-client/`, or another feature's files. The chain, the tokenizer and the session class are passed in.
 - Put a line on the feed that the model didn't write.
 - Change or remove an entry of a log. The record and the questions only grow.
 - Let Solana, a log or a saved file that goes wrong stop the story.

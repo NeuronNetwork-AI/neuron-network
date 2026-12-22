@@ -39,7 +39,7 @@ lane.after_block(landed, |key| conversation_at(key));
 
 ## Tests
 
-From `rollup/`. The first two need no model. The others need `llm/weights` ([llm/fetch.sh](../../../../llm/fetch.sh)), and pass without testing anything when it is missing.
+From `rollup/`. The first two need no model. The others need `llm/weights` ([llm/scripts/fetch.sh](../../../../llm/scripts/fetch.sh)), and pass without testing anything when it is missing.
 
 ```bash
 cargo test --release -p neuron-node --lib lane

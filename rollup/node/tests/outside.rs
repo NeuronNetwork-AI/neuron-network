@@ -1,7 +1,7 @@
 //! Operators' machines writing answers for a node (docs/outside-cards.md): `neuron-node write`
 //! against a local chain, with every answer read again on the node's own cards before a
 //! block holds it. A machine that stops in the middle of a request, one that is late, and one
-//! built to change a word. Uses stories260K (llm/fetch.sh); skipped without the weights.
+//! built to change a word. Uses stories260K (llm/scripts/fetch.sh); skipped without the weights.
 
 mod common;
 

@@ -1,5 +1,5 @@
 //! A story's session run again from the model's bytes: what `neuron-llm replay` prints and
-//! llm/replay.cjs compares with what a chain recorded.
+//! llm/scripts/replay.cjs compares with what a chain recorded.
 
 use crate::{
     forward::{step, Scratch, Step},

@@ -9,7 +9,7 @@ Solana program, with integer-only math so every validator gets the same answer.
 | `core/src/host/` | Host only (feature `host`): llama2.c checkpoint loader, tokenizer, float32 reference (a port of `run.c`), the converter to the on-chain format, and balancing for a big model (below) |
 | `cli/` | `neuron-llm`: `float`, `convert`, `balance`, `int`, `compare`, `pieces` |
 | `balance/` | A balanced model's exponents, one file per model. The converter reads it |
-| `fetch.sh` | Downloads the v0 weights (karpathy/tinyllamas stories260K, MIT) and checks their SHA-256 |
+| `scripts/` | What a person runs: `fetch.sh` downloads the weights and checks their SHA-256, and the others deploy the program, run stories, check them, and close accounts |
 | `../rollup/programs/neuron_llm/` | The Solana program. Default build: plain bytecode (Solana). `--features sol-infer`: the rollup's matmul syscall |
 | `../rollup/sequencer/tests/llm.rs` | End to end on the real SVM: upload, finalize, generate, compare with the host token for token, and a lockstep check of the whole session after every layer |
 
@@ -51,9 +51,9 @@ any account a Solana program is handed, so each layer has an account of its own 
 call reads in place. It runs on a local chain. The live chain doesn't have that room.
 
 ```bash
-NEURON_FETCH_SMOLLM2_1_7B=1 sh llm/fetch.sh                             # 3.4 GB, pinned by sha256
+NEURON_FETCH_SMOLLM2_1_7B=1 sh llm/scripts/fetch.sh                             # 3.4 GB, pinned by sha256
 llm/target/release/neuron-llm convert --hf smollm2-1.7b-instruct --ctx 2048   # 1.72 GB on chain
-node llm/story-check.cjs --model smollm2-1.7b-instruct                  # a local chain, every reply checked against the host
+node llm/scripts/story-check.cjs --model smollm2-1.7b-instruct                  # a local chain, every reply checked against the host
 llm/target/release/neuron-llm eval --hf smollm2-1.7b-instruct --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 17 minutes
 ```
 
@@ -109,9 +109,9 @@ as well as big ones for that (`[upgrades] wide_models = true`, see
 [rollup/README.md](../rollup/README.md#wide-models)). Every other model runs exactly as before.
 
 ```bash
-NEURON_FETCH_QWEN3_1_7B=1 sh llm/fetch.sh                  # 4.1 GB, pinned by sha256
+NEURON_FETCH_QWEN3_1_7B=1 sh llm/scripts/fetch.sh                  # 4.1 GB, pinned by sha256
 llm/target/release/neuron-llm convert --hf qwen3-1.7b --ctx 2048   # 1.73 GB on chain
-node llm/story-check.cjs --model qwen3-1.7b                # a local chain, every reply checked against the host
+node llm/scripts/story-check.cjs --model qwen3-1.7b                # a local chain, every reply checked against the host
 llm/target/release/neuron-llm eval --hf qwen3-1.7b --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 20 minutes
 ```
 
@@ -148,9 +148,9 @@ with nothing extra. Its 36 layers and 38 classifier blocks make 76 parts, so a m
 have up to 128 (it was 64).
 
 ```bash
-NEURON_FETCH_QWEN3_4B=1 sh llm/fetch.sh                    # 8.1 GB, pinned by sha256
+NEURON_FETCH_QWEN3_4B=1 sh llm/scripts/fetch.sh                    # 8.1 GB, pinned by sha256
 llm/target/release/neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048   # 4.04 GB on chain
-node llm/story-check.cjs --model qwen3-4b-instruct-2507    # a local chain, every reply checked against the host
+node llm/scripts/story-check.cjs --model qwen3-4b-instruct-2507    # a local chain, every reply checked against the host
 llm/target/release/neuron-llm eval --hf qwen3-4b-instruct-2507 --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 45 minutes
 ```
 
@@ -188,26 +188,26 @@ transactions don't name a position, so a batch runs back to back in one block.
 ## Agent terminal
 
 ```bash
-NEURON_FETCH_SMOLLM2=1 sh llm/fetch.sh                        # SmolLM2-360M-Instruct, 724 MB
+NEURON_FETCH_SMOLLM2=1 sh llm/scripts/fetch.sh                        # SmolLM2-360M-Instruct, 724 MB
 llm/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048
 npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for apps/site/story
 npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
 npm run terminal -- --model smollm2-360m-instruct --lane      # the same on the model lane (a new local chain)
-node llm/story-check.cjs                                      # a scripted story on chain, checked against the host
+node llm/scripts/story-check.cjs                                      # a scripted story on chain, checked against the host
 ```
 
-`terminal.cjs` runs Lily, Ben, Max and a narrator on a local rollup node. With a chat model
+`apps/terminal/server.cjs` runs Lily, Ben, Max and a narrator on a local rollup node. With a chat model
 (SmolLM2) the model is placed in the node's first block, the whole story is one session
-(`story.cjs`: append a question, run Steps that bring only the accounts each layer reads,
+(`packages/model-client/session.cjs`: append a question, run Steps that bring only the accounts each layer reads,
 two blocks' worth in flight without waiting for each other, rewind what the line didn't use), and `neuron-llm encode` is the tokenizer. With
 `--model stories15M` or `stories260K` it's the older setup: one session per character,
-restarted each turn with the story so far, and the JS tokenizer in `chain.cjs`. Try prompts on
+restarted each turn with the story so far, and the JS tokenizer in `packages/lane-client/tokenizer.cjs`. Try prompts on
 the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.json`. See
 `apps/site/docs/llm.html#terminal`.
 
 With `--lane` (or `MODEL_LANE=1`) the node's chain has the model lane
 ([rollup/README.md](../rollup/README.md#the-model-lane)), and the story and readers' terminals are
-lane conversations (`lane.cjs`, which has the same calls as `story.cjs`'s session). A line is then
+lane conversations (`packages/lane-client/lane.cjs`, which has the same calls as `packages/model-client/session.cjs`'s session). A line is then
 one transaction, an Ask, and the node's engine writes the answer into a later block, streaming
 its words over `laneSubscribe` meanwhile. With SmolLM2-360M on an M4 Pro, a line took 0.1 to 0.4
 seconds in one transaction (283 to 966 Step transactions and 0.9 to 5.8 seconds on the Step path),
@@ -221,8 +221,8 @@ It is read once, when the lane starts, and without it no model can ever be added
 ## Real clusters
 
 ```bash
-BUILD=1 sh llm/deploy.sh devnet                   # keys: ~/.config/neuron/devnet-deployer.json, neuron_llm-program.json
-node llm/run-chain.cjs --cluster devnet --greedy   # uploads + locks the model once (llm/weights/devnet-state.json), verified story
+BUILD=1 sh llm/scripts/deploy.sh devnet                   # keys: ~/.config/neuron/devnet-deployer.json, neuron_llm-program.json
+node llm/scripts/run-chain.cjs --cluster devnet --greedy   # uploads + locks the model once (llm/weights/devnet-state.json), verified story
 ```
 
 Devnet and mainnet take a deploy or an upgrade only in the newer program format (sBPFv3), so
@@ -244,7 +244,7 @@ one needs the program's space extended first, by at least 10,240 bytes, in a tra
 its own; the script does that. On `mainnet-beta` it stops after the plan unless `YES=1` is
 set. `RPC_URL` overrides the cluster's endpoint and an API key in it is never printed, and
 `PRIORITY_MICROLAMPORTS` sets the priority fee (1000, or 50000 on mainnet). With
-`RPC_URL=http://127.0.0.1:18899 sh llm/deploy.sh localnet` and `--cluster localnet --url ...`
+`RPC_URL=http://127.0.0.1:18899 sh llm/scripts/deploy.sh localnet` and `--cluster localnet --url ...`
 the same flow runs against a local `solana-test-validator`.
 
 The script was rehearsed on 2026-12-15 on a 4.4.2 local validator with mainnet's features: a
@@ -271,8 +271,8 @@ mainnet's features (`--clone-feature-set --url mainnet-beta`). The deploy was do
 the three steps `deploy.sh` now takes, then the model and a story:
 
 ```bash
-SO=<the file> YES=1 RPC_URL=<rpc> sh llm/deploy.sh mainnet-beta   # what deploy.sh does now
-node llm/run-chain.cjs --cluster mainnet-beta --url <rpc> --greedy --tokens 128 --priority 20000 --concurrency 2 --rate 4
+SO=<the file> YES=1 RPC_URL=<rpc> sh llm/scripts/deploy.sh mainnet-beta   # what deploy.sh does now
+node llm/scripts/run-chain.cjs --cluster mainnet-beta --url <rpc> --greedy --tokens 128 --priority 20000 --concurrency 2 --rate 4
 ```
 
 The first try went in one step (`solana program deploy --use-rpc`) through an RPC provider.
@@ -291,8 +291,8 @@ That file is also older than one rule in the source. Today a new account becomes
 part or a session only in an instruction it signs itself, so nobody else can claim an account
 between the transaction that makes it and the one that first uses it, then close it and keep
 its deposit. The file on devnet and mainnet takes an empty account from whoever names it
-first. `chain.cjs` makes and claims each account in one transaction, which leaves no gap on
-either build. A session with its cache in parts (`story.cjs`) takes several transactions to
+first. `packages/model-client/chain.cjs` makes and claims each account in one transaction, which leaves no gap on
+either build. A session with its cache in parts (`packages/model-client/session.cjs`) takes several transactions to
 make, so it needs a build with the rule, or a chain that takes transactions from nobody else.
 
 ### Check a story
@@ -304,8 +304,8 @@ npm run llm:replay -- --quick      # the accounts only: a few seconds
 npm run llm:replay -- --session <address> [--cluster devnet|mainnet-beta|localnet] [--url <rpc>]
 ```
 
-`llm/replay.cjs` checks a story the model wrote on Solana, using the chain and this repository
-and nothing else. It needs Rust and Node: no `npm ci`, and no weights from `llm/fetch.sh`,
+`llm/scripts/replay.cjs` checks a story the model wrote on Solana, using the chain and this repository
+and nothing else. It needs Rust and Node: no `npm ci`, and no weights from `llm/scripts/fetch.sh`,
 because the model's bytes come from the model account. It reads:
 
 - every transaction on the story's address: StartSession (the prompt, and how words are
@@ -359,8 +359,8 @@ What to know before relying on it:
   (StartSessionWith, Append, a model in parts) aren't covered, and it says so if pointed at one.
 
 ```bash
-node llm/close.cjs <account> --cluster devnet         # dry run: what it is, its deposit, its authority
-node llm/close.cjs <account> --cluster devnet --yes   # close it; the deposit goes to the keypair (or --to)
+node llm/scripts/close.cjs <account> --cluster devnet         # dry run: what it is, its deposit, its authority
+node llm/scripts/close.cjs <account> --cluster devnet --yes   # close it; the deposit goes to the keypair (or --to)
 ```
 
 `close.cjs` closes a session, or a model whose upload was never finished, and returns the

@@ -41,7 +41,7 @@ import { confirmedProvider, expectError, sha256 } from "./helpers";
 
 // The model's client (CommonJS): uploads the judge and knows where the tools are.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Llm, loadInfo, CLI } = require("../llm/chain.cjs");
+const { Llm, loadInfo, CLI } = require("../packages/model-client/index.cjs");
 
 const usd = (n: number) => new BN(Math.round(n * 1_000_000));
 const WEEK = new BN(7 * 24 * 60 * 60);

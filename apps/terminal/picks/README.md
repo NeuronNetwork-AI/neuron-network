@@ -6,7 +6,7 @@ The page they see is [apps/site/picks](../../site/picks). How to switch it on is
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const picks = openPicks({ log, logged, story, cast, chain, saved, onTaken });
@@ -17,7 +17,7 @@ if (routes.takes(req.method, url)) return routes.answer(req, res, url);
 
 `picks` is null while picks are closed. The log can still be read then.
 
-[llm/picks-backup.cjs](../../../llm/picks-backup.cjs) uses `parseMessage` and `sheetId` to check a copy of the log.
+[apps/terminal/scripts/picks-backup.cjs](../scripts/picks-backup.cjs) uses `parseMessage` and `sheetId` to check a copy of the log.
 
 ## Routes
 
@@ -28,7 +28,7 @@ if (routes.takes(req.method, url)) return routes.answer(req, res, url);
 | `POST /feed/picks` with `{ wallet, sheet, picks }` | Gives the message to sign |
 | `POST /feed/picks` with `{ message, signature }` | Takes the signed picks |
 
-Every post costs 5 calls. `OPTIONS /feed/picks` is answered in `llm/terminal.cjs`, with the other routes that pages post to.
+Every post costs 5 calls. `OPTIONS /feed/picks` is answered in `apps/terminal/server.cjs`, with the other routes that pages post to.
 
 ## Files
 

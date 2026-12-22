@@ -6,7 +6,7 @@ The page readers see is [apps/site/terminal](../../site/terminal). The rule and 
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const gate = await openGate({ env, accessFile, mint, priceUrl, priceHost, stateDir, chain, models, log });

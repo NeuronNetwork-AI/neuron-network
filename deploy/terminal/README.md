@@ -4,7 +4,7 @@ The always-on Neuron Terminal: the Railway service `terminal` in the `neuron-net
 
 **What runs.** One container holds two things:
 - A Neuron rollup node (`neuron-node`), with the LLM program and the model (SmolLM2-360M-Instruct, locked) in its first block.
-- `llm/terminal.cjs`, which keeps Lily, Ben, Max and the narrator talking on that node. Every word is computed by the program.
+- `apps/terminal/server.cjs`, which keeps Lily, Ben, Max and the narrator talking on that node. Every word is computed by the program.
 
 The node's RPC listens only inside the container. Only the story feed and the read-only `/rpc` window below leave it.
 
@@ -55,7 +55,7 @@ shasum -a 256 deploy/terminal/neuron_llm_rollup.so   # update the line above
 
 The characters run on **SmolLM2-360M-Instruct** (`NEURON_MODEL` in the Dockerfile; `stories15M`
 and `stories260K` still work, with the older one-session-per-character setup). The image
-downloads it at a pinned revision (`llm/fetch.sh`) and converts it while building, with a
+downloads it at a pinned revision (`llm/scripts/fetch.sh`) and converts it while building, with a
 context of 2,048 positions: 365.7 MB in 40 accounts, which the node puts in each fresh chain's
 first block, already locked, so nothing is uploaded. Converting takes about 3 GB of memory, once,
 in the build. It's Apache-2.0: the image carries `NOTICE` and `LICENSES/` next to the weights
@@ -65,7 +65,7 @@ in the build. It's Apache-2.0: the image carries `NOTICE` and `LICENSES/` next t
 the model's int8 math vectorizes. `start.sh` runs the AVX2 build when the machine has it and logs
 which one it chose. On Railway's Xeons that halves a Step, from about 36 ms to 19 ms (a benchmark
 of three story turns on the service's hardware). The math is whole numbers only, so both builds
-compute exactly the same tokens. Sending Steps without waiting (`llm/story.cjs`) adds about 10%
+compute exactly the same tokens. Sending Steps without waiting (`packages/model-client/session.cjs`) adds about 10%
 there, and much more on a machine whose state root is slow to hash.
 
 **Memory.** The node holds the model's accounts (366 MB) and the story session (46 MB) in memory,
@@ -109,7 +109,7 @@ What people see during the gap:
   sign in.
 
 A request whose code throws answers `500` with `{"error":"server"}` and the service carries on
-(`llm/requests.cjs`). Before, one such request stopped the whole service, and the restart then
+(`apps/terminal/http/requests.cjs`). Before, one such request stopped the whole service, and the restart then
 had to run up to 1,000 blocks again from the last snapshot.
 
 The site itself has no volume, so its deploys can overlap. Set its healthcheck path to
@@ -178,7 +178,7 @@ The keys live with the chain, on the volume. A required key that's lost can't be
 - A voice that loses its post-quantum key file just gets a new pair of keys (it owns nothing).
   The driver logs it and keeps the old files beside the new ones, named `*.lost-<time>`.
 
-To rehearse on your machine, `node llm/story-check.cjs --pq-upgrade --turns 3` starts a chain
+To rehearse on your machine, `node llm/scripts/story-check.cjs --pq-upgrade --turns 3` starts a chain
 without the keys, switches them on mid-story and checks every signature it reads back.
 
 ## Questions from readers
@@ -202,7 +202,7 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
   `TERMINAL_ASKS` names). A line there proves by itself that the wallet asked: it holds the
   message, the signature and the address. The chain's old blocks are deleted past 20 GB, and
   nothing else says who took part, so keep a copy of that file away from the server:
-  `node llm/asks-backup.cjs` fetches what's new from `https://neuronnetwork.dev/feed/ask`
+  `node apps/terminal/scripts/asks-backup.cjs` fetches what's new from `https://neuronnetwork.dev/feed/ask`
   (anyone can read the log there), adds it to `~/.config/neuron/asks-backup/asks.jsonl` and
   checks every signature in the copy. Run it again whenever; it only adds.
 - **What a question may say.** 3 to 100 characters: letters, numbers and simple punctuation, with
@@ -213,7 +213,7 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
 - **Switching it off.** Unset the variable and deploy: the page hides the form, and questions
   still in line are not asked.
 
-To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --asks` and
+To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --asks` and
 `npm run site`, then open `http://localhost:4173/story/` in a browser with a wallet.
 
 ## The record of the story
@@ -253,7 +253,7 @@ Each line of the file is one JSON entry:
   words, but the old blocks aren't published anywhere yet.
 - A turn's number can appear twice, rarely: the driver was stopped just after it wrote a line,
   and wrote that turn again when it came back. Both lines were computed on the chain.
-- **Keeping a copy.** `node llm/story-backup.cjs` fetches what's new, adds it to
+- **Keeping a copy.** `node apps/terminal/scripts/story-backup.cjs` fetches what's new, adds it to
   `~/.config/neuron/story-backup/story.jsonl`, and reads the whole copy to check that every
   entry follows the one before it. Run it again whenever; it only adds.
 
@@ -285,7 +285,7 @@ begins with the narrator's last line of the chapter before, word for word as rea
   one stopped more often than before. It is one line of memory and doesn't make a plot.
 - **Switching it off.** Unset the variable and deploy. The next chapter starts as before.
 
-To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --so-far`.
+To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --so-far`.
 
 ## Readers' picks
 
@@ -323,16 +323,16 @@ site has to pass `/feed/picks` through (`deploy/site/Caddyfile`), so deploy the 
   post to `/feed/picks` also counts as five calls against the `/rpc` allowance above.
 - **Across a restart.** The driver rebuilds what can be dealt from the end of the record, who
   has read what from the log, and the sets readers were in the middle of from `TERMINAL_STATE`.
-- **Keeping a copy.** `node llm/picks-backup.cjs` fetches what's new, adds it to
+- **Keeping a copy.** `node apps/terminal/scripts/picks-backup.cjs` fetches what's new, adds it to
   `~/.config/neuron/picks-backup/picks.jsonl`, and checks every entry and signature in the
-  copy. With a copy of the story beside it (`llm/story-backup.cjs`), it also checks that every
+  copy. With a copy of the story beside it (`apps/terminal/scripts/story-backup.cjs`), it also checks that every
   line picked is a line of that story. Run it again whenever; it only adds.
 - **What it's for.** Picks say which lines readers think are good, so a later version of the
   model can be trained on those. Nothing is paid for a pick, and the page doesn't say otherwise.
 - **Switching it off.** Unset the variable and deploy: the picks page says picks aren't open,
   the story page drops its link, and the log stays where it is.
 
-To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --picks` and
+To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --picks` and
 `npm run site`, then open `http://localhost:4173/picks/` in a browser with a wallet.
 
 ## Readers' characters and profiles
@@ -349,7 +349,7 @@ button reads "Put your character in the story", with three steps under the live 
 - **What a character is made of.** A name of 2 to 12 letters, one of seven words for what it is
   like (kind, shy, clever, silly, sleepy, bold, happy), one of seven for what it is (girl, boy,
   dog, cat, robot, dragon, bear), and one thing it loves from the 52 topics the model is known
-  to write about (`llm/cast.json`). Only the name is typed.
+  to write about (`apps/terminal/story/cast.json`). Only the name is typed.
 - **What a name may be.** Letters only, written the way a name is ("mia" becomes "Mia"). It
   can't be Lily, Ben, Max or Narrator, and it passes the word list a reader's question does
   (`apps/terminal/words`), with the worst words also looked for inside it. No list of words catches
@@ -403,10 +403,10 @@ button reads "Put your character in the story", with three steps under the live 
   character, whether it was sent in, the chain, the `message` and the `signature`, which is
   enough by itself to check that the wallet chose it. A visit entry holds the wallet, the
   character and its lines. Every entry carries `prev`, the sha256 of the entry before it.
-- **Keeping a copy.** `node llm/profiles-backup.cjs` fetches what's new, adds it to
+- **Keeping a copy.** `node apps/terminal/scripts/profiles-backup.cjs` fetches what's new, adds it to
   `~/.config/neuron/profiles-backup/profiles.jsonl`, and checks every entry and signature in
   the copy, and that each visit is of a character its wallet had signed. With a copy of the
-  story beside it (`llm/story-backup.cjs`), it also checks that every line of a visit is that
+  story beside it (`apps/terminal/scripts/story-backup.cjs`), it also checks that every line of a visit is that
   turn's line in the story. Run it again whenever; it only adds.
 - **Limits.** One character in line per wallet, and ten minutes after a visit before the next.
   A change that doesn't send the character in: one a minute per wallet. Six signed profiles in
@@ -435,7 +435,7 @@ button reads "Put your character in the story", with three steps under the live 
     first picture and stopped after ten idle minutes, with `@napi-rs/canvas`. If that process
     fails or takes more than 8 seconds it is stopped and the answer is "no picture"; the
     story never waits for it. Pictures are kept in memory (the latest 120).
-  - It needs Satoshi, which isn't in the repo: `NEURON_FETCH_FONTS=1 sh llm/fetch.sh` puts two
+  - It needs Satoshi, which isn't in the repo: `NEURON_FETCH_FONTS=1 sh llm/scripts/fetch.sh` puts two
     weights in `llm/weights/fonts` (the image does this; `NEURON_FONTS` says where they are).
     Without them, or without the drawing library, shared links show the site's own card. At
     its start the terminal draws one picture to find out and logs "pictures of readers'
@@ -456,7 +456,7 @@ a display name set, a second reader watching it arrive, and the profiles rebuilt
 restart. Sharing was tried the same way: the link on both pages, the page it opens and its
 picture. How X shows the link can only be seen once it is live.
 
-To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --characters`
+To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --characters`
 and `npm run site`, then open `http://localhost:4173/story/` in a browser with a wallet.
 
 ## Readers' own terminals
@@ -478,7 +478,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   chat. The chat stays with that model; choosing another starts a new chat. The chain knows a
   model only by its address, so the list is a JSON file that `TERMINAL_CHAT_MODELS` names: a list of
   `{ "id": "smollm2", "model": "smollm2-360m-instruct", "name": "SmolLM2 360M", "line": "Small and quick.", "address": "<model address>", "system": "<optional system message>" }`.
-  `id` is what the page sends, `model` is the model's name as `llm/fetch.sh` and
+  `id` is what the page sends, `model` is the model's name as `llm/scripts/fetch.sh` and
   `neuron-llm convert --hf` know it, and `address` is the model's address on the chain (left out:
   the chain's first model). A model with an address is one added to the lane, and its file is
   read from the node's own copy (`data/models/<address>.nllm`), so the image needs only its
@@ -624,7 +624,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
 - **Switching it off.** Unset the variable and deploy: the page says the terminal isn't open,
   and the sessions stay on the chain for the next time.
 
-To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --reader-terminal`
+To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --reader-terminal`
 and `npm run site`, then open `http://localhost:4173/terminal/`.
 
 ## The story on Solana
@@ -689,7 +689,7 @@ gives it is when it was posted.
   site has to pass `/feed/pages` through (`deploy/site/Caddyfile`).
 - `/rpc/info` gives `pages`: the program, the record's account, how many pages this run has
   posted and the last of them.
-- **Checking it from outside.** `node llm/pages-check.cjs --rpc <Solana RPC URL>` reads every
+- **Checking it from outside.** `node apps/terminal/scripts/pages-check.cjs --rpc <Solana RPC URL>` reads every
   page back from Solana's own history and works out the hashes again; they must end on the
   fingerprint in the record's account. With `--record <a copy of the record>` every page must
   also be exactly what that copy gives; `--print` prints the story. It needs a node that
@@ -927,7 +927,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
 
 Nothing is paid for running a node, and the page says so.
 
-To try it on your machine: `node llm/terminal.cjs --model smollm2-360m-instruct --keep-chain
+To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --keep-chain
 --operators`, then `npm run rollup:follow -- --from http://127.0.0.1:4174` in another terminal
 and `npm run site`, and open `http://localhost:4173/operators/`.
 
