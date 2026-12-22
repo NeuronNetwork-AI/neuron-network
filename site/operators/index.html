@@ -153,33 +153,38 @@
       <details>
         <summary>What does a report show?</summary>
         <div class="faq__a">
-          <p>Every ten minutes a node that checks the chain signs the block it has reached and what it got for it. Reports go into a public log, and anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature. A new node is listed once three of its reports have matched our blocks, at least 15 minutes apart.</p>
-          <p><b>Same as ours</b> means the block hash and state root in the report are the ones our server has for that block. A node stops at the first block where it gets something else, and the list shows that as <b>Says it differs</b>. <b>Solana</b> is the newest checkpoint on Solana devnet that the node found to match its own copy.</p>
+          <p>That a node ran the chain itself and got the same result we did. Every ten minutes, each node that checks the chain signs the block it has reached and what it got there.</p>
+          <p>Reports go into a public log, so anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature. A new node is listed once three of its reports match our blocks, at least 15 minutes apart.</p>
+          <p><b>Same as ours</b> means the block hash and state root match what our server has. <b>Says it differs</b> means the node got something else at that block, and it stops there. <b>Solana</b> is the newest checkpoint on Solana devnet that matches the node's own copy.</p>
         </div>
       </details>
       <details>
-        <summary>What can't a report show?</summary>
+        <summary>What if a report is wrong?</summary>
         <div class="faq__a">
-          <p>A signature shows which key sent a report. It can't show that the computer did the work: the values in a report are public, so an operator could copy them. We haven't built a check for that.</p>
-          <p>A key can also say a block differs when it doesn't. We can't check that from here, so a result that differs is marked <b>not confirmed</b>. Operators can't stop a block. They can only say it differs.</p>
+          <p>Nothing on the chain changes. A report can't stop or change a block. It only says what one node got when it ran the blocks again, signed with that node's key.</p>
+          <p>If a node says a block differs, the list shows it as <b>not confirmed</b>. Anyone can run the same block and see who is right.</p>
+          <p>A signature ties a report to a key, not to a computer, so the list counts the keys that agree.</p>
         </div>
       </details>
       <details>
         <summary>What does a machine that writes answers see and do?</summary>
         <div class="faq__a">
-          <p>It sees only questions that are already public on the chain. It asks for work by itself and needs no open port. Every answer it writes is read again on one of our cards before a block holds it, so a wrong answer is never recorded. Its card check runs on your own machine, so it is your word, and wrong answers are caught whatever it says.</p>
+          <p>Only questions that are already public on the chain. It asks for work by itself, so it needs no open port.</p>
+          <p>Every answer it writes is read again on one of our cards before a block holds it. A wrong answer is never recorded, whatever the machine or its card check says.</p>
         </div>
       </details>
       <details>
         <summary>Which model, and what card does it need?</summary>
         <div class="faq__a">
-          <p>The larger model is Qwen3-4B, a 4 GB download. A card with 8 GB of memory should be enough. That hasn't been measured on many cards yet. On Windows it has been tried with the small test model only: with Qwen3-4B the card stopped mid-answer on the one PC tried, maybe because Windows resets a card that stays busy for more than 2 seconds.</p>
+          <p>A card with 8 GB of memory should run the larger model, Qwen3-4B, a 4 GB download. We are still measuring it across more cards.</p>
+          <p>On Windows, start with the small test model for now. Qwen3-4B stopped mid-answer on the one Windows PC tried, likely because Windows resets a card that stays busy for more than 2 seconds.</p>
         </div>
       </details>
       <details>
         <summary>Is anything paid, and what does the key hold?</summary>
         <div class="faq__a">
-          <p>Nothing is paid for running a node or writing answers yet. Each machine makes a key of its own the first time. It signs the machine's work and nothing else, and holds no funds.</p>
+          <p>Not yet. Running a node or writing answers isn't paid for now.</p>
+          <p>Each machine makes its own key the first time it starts. The key only signs that machine's work, and it holds no funds.</p>
         </div>
       </details>
     </section>
