@@ -24,6 +24,7 @@
     "llm:live": "(cd rollup && cargo build --release -p neuron-node) && cargo build --release --manifest-path llm/Cargo.toml && node llm/live.cjs",
     "terminal": "(cd rollup && cargo build --release -p neuron-node) && cargo build --release --manifest-path llm/Cargo.toml && node llm/terminal.cjs",
     "terminal:test": "node --test 'apps/terminal/**/*.test.cjs' 'llm/!(pq|pq.chain|replay).test.cjs' 'lane-client/*.test.cjs'",
+    "terminal:test:all": "node --test --test-concurrency=1 --test-reporter=tap 'apps/terminal/**/*.test.cjs' 'llm/!(pq|pq.chain|replay).test.cjs' 'lane-client/*.test.cjs'",
     "llm:chain": "node llm/run-chain.cjs",
     "llm:replay": "cargo build --release --manifest-path llm/Cargo.toml -p neuron-llm && node llm/replay.cjs",
     "llm:replay:test": "node --test llm/replay.test.cjs",

@@ -51,7 +51,7 @@ const REFUSED = [
   ["a lending gate key that isn't a keypair", { LANE_GATE_KEY: "[1,2,3]" }, FREE, /The gate key isn't a keypair's JSON, a list of 64 numbers/],
   ["a lending gate key where no operator's machine can be let in", { LANE_GATE_KEY: GATE_KEY }, FREE, /neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in/],
 ];
-test.describe("refused at the start", { concurrency: true }, () => {
+test.describe("refused at the start", () => {
   for (const [what, settings, accessFile, message] of REFUSED) {
     test(`the driver refuses to start with ${what}`, { skip, timeout: 50_000 }, async (t) => {
       const r = await refusal(t, settings, accessFile);

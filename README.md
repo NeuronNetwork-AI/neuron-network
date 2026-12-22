@@ -239,7 +239,7 @@ Checked by scripts of their own:
 
 The push checks are the type check, the terminal's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds, and GitHub runs them on every pull request and every push to `main` or `staging`.
 
-GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). The tests that need a graphics card are skipped there. The validator suites and the scripts above aren't on GitHub, apart from the post-quantum key formats, so run the ones your change touches before merging.
+GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). In the same way it runs the terminal's tests again with the node and the models built ([terminal.yml](.github/workflows/terminal.yml)), because the push checks skip the ones that start a real server. The tests that need a graphics card are skipped there. The validator suites and the scripts above aren't on GitHub, apart from the post-quantum key formats, so run the ones your change touches before merging.
 
 ## Contributing
 

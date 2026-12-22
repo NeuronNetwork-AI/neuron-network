@@ -87,9 +87,10 @@ npm run fmt:check
 
 Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-GitHub also runs `cargo test`, `npm run llm:test` and `npm run rollup:test`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+GitHub also runs `cargo test`, `npm run llm:test`, `npm run rollup:test` and `npm run terminal:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
 - They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run rollup:build-programs` and `npm run llm:build-programs`. An old build fails tests the code would pass.
+- The terminal's tests that start a real server are skipped until the node, the model tool and the chat model are built. [terminal.yml](.github/workflows/terminal.yml) has the commands. Then run `npm run terminal:test:all`, which starts one server at a time.
 - Fetch the small models once with `npm run llm:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:
