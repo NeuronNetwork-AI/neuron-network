@@ -114,6 +114,7 @@ pub const MAX_PER_WALLET: usize = 20;
 pub const CARDS_FILE: &str = "lane-cards.json";
 /// The most cards one machine is shown with.
 pub const MAX_CARDS: usize = 64;
+/// The most memory one machine's cards are shown with: past it, none is shown.
 pub const MAX_CARD_BYTES: u64 = 1 << 46;
 /// The machines that asked to join and aren't let in yet, in the data dir.
 pub const REQUESTS_FILE: &str = "lane-requests.json";
@@ -227,6 +228,8 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// What a machine last said of its cards, as kept in `CARDS_FILE`: how many, and their memory
+/// when it said, `shared` where they share the machine's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaidCards {
@@ -238,6 +241,8 @@ pub struct SaidCards {
 }
 
 impl SaidCards {
+    /// What `take` says of the machine's cards, with the count held to `MAX_CARDS` and memory
+    /// that is none or past `MAX_CARD_BYTES` left out.
     pub fn of(take: &Take) -> SaidCards {
         SaidCards {
             cards: take.cards,
@@ -751,6 +756,8 @@ fn read_gate_at(path: &Path) -> i64 {
     }
 }
 
+/// Only shown on a page, so a file that can't be read starts the counts again. A file an older
+/// node kept holds only the counts.
 fn read_cards(path: &Path) -> BTreeMap<Pubkey, SaidCards> {
     let read = || -> Result<BTreeMap<String, KeptCards>> {
         Ok(serde_json::from_slice(&std::fs::read(path)?)?)
@@ -1441,6 +1448,8 @@ impl Outside {
         lock(&self.asked).insert(*key, (at, models));
     }
 
+    /// `key`'s machine said `said` of its cards. A call that says no cards keeps the last. Put on
+    /// disk when it changes.
     pub fn note_cards(&self, key: &Pubkey, said: SaidCards) {
         let mut all = lock(&self.cards);
         if said.cards == 0 || all.get(key) == Some(&said) {
@@ -1457,6 +1466,7 @@ impl Outside {
         }
     }
 
+    /// What `key`'s machine last said of its cards, no cards if it never said.
     pub fn cards(&self, key: &Pubkey) -> SaidCards {
         lock(&self.cards).get(key).copied().unwrap_or_default()
     }

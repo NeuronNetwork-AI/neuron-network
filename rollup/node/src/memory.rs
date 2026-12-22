@@ -19,11 +19,15 @@ fn meminfo(field: &str) -> Option<u64> {
     Some(kb * 1024)
 }
 
+/// Bytes of memory this machine can give now without swapping. `None` when it can't be told
+/// (a Mac, whose cards share the machine's memory anyway), and then a model is let try.
 #[cfg(target_os = "linux")]
 pub fn free() -> Option<u64> {
     meminfo("MemAvailable:")
 }
 
+/// Bytes of memory this machine has in all. `None` when it can't be told. Only a Mac's is sent
+/// to a node, as the memory its cards share.
 #[cfg(target_os = "linux")]
 pub fn total() -> Option<u64> {
     meminfo("MemTotal:")
@@ -60,6 +64,7 @@ fn memory_status() -> Option<MemoryStatusEx> {
         avail_virtual: 0,
         avail_extended_virtual: 0,
     };
+    // SAFETY: `status` is the struct the call fills, with its length set as it asks.
     let filled = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
     filled.then_some(status)
 }
@@ -78,6 +83,8 @@ pub fn total() -> Option<u64> {
 pub fn total() -> Option<u64> {
     let mut bytes: u64 = 0;
     let mut length = std::mem::size_of::<u64>();
+    // SAFETY: `hw.memsize` is a 64-bit number, and `bytes` and `length` are a 64-bit number and
+    // its size, as the call asks; nothing is written to the system.
     let read = unsafe {
         libc::sysctlbyname(
             c"hw.memsize".as_ptr(),
@@ -100,14 +107,20 @@ pub fn total() -> Option<u64> {
     None
 }
 
+/// The memory of the cards a machine writes on, as it tells its node for the Operators page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardsMemory {
     pub bytes: u64,
     pub shared: bool,
 }
 
+/// Whether this machine's cards share its memory rather than have their own: a Mac's do.
 pub const SHARES_MACHINE_MEMORY: bool = cfg!(target_vendor = "apple");
 
+/// The memory of the cards a machine writes on, given each card's own memory as its driver says
+/// (`own`, one for each card) and the machine's: the cards' own added up, or the machine's,
+/// marked shared, where the cards share it. `None` without cards, where a card's driver doesn't
+/// say, or where the machine's memory can't be told.
 pub fn of_cards(
     own: &[Option<u64>],
     machine: Option<u64>,

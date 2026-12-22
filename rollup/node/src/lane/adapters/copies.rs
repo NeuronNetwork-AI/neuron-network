@@ -86,10 +86,13 @@ impl Copies {
             .collect()
     }
 
+    /// Graphics cards in the copies still in use, a copy split over two counting both.
     pub fn cards(&self) -> usize {
         self.cards_in_use().len()
     }
 
+    /// The memory of the cards in the copies still in use (`memory::of_cards`). Each card's is
+    /// asked of its driver the first time.
     pub fn cards_memory(&self) -> Option<CardsMemory> {
         let card_totals = self.card_totals.get_or_init(card_totals_here);
         let own: Vec<Option<u64>> = self
