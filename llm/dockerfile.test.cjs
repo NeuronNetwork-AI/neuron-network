@@ -29,6 +29,6 @@ test("the server's image holds every file the terminal loads", () => {
     .split("\n")
     .filter((line) => line.startsWith("COPY "))
     .flatMap((line) => line.split(/\s+/).slice(1));
-  const missing = [...loaded("llm/terminal.cjs")].filter((f) => !copied.some((c) => f === c || f.startsWith(`${c}/`)));
+  const missing = [...loaded("llm/terminal.cjs")].filter((f) => !copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`)));
   assert.deepStrictEqual(missing, []);
 });

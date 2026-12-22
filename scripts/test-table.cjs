@@ -54,8 +54,8 @@ function rust(dir) {
 /** The terminal's tests are the files `npm run terminal:test` names. */
 function terminalTests() {
   const script = require(path.join(root, "package.json")).scripts["terminal:test"];
-  const named = script.split(/\s+/).map((w) => w.replace(/'/g, "")).filter((w) => w.endsWith(".test.cjs"));
-  const list = named.flatMap((w) => (w.includes("/**/") ? files(w.split("/**/")[0], ".test.cjs") : [path.join(root, w)]));
+  const patterns = [...script.matchAll(/'([^']+\.test\.cjs)'/g)].map((m) => m[1]);
+  const list = patterns.flatMap((p) => fs.globSync(p, { cwd: root })).map((f) => path.join(root, f));
   return { tests: count(list, NODE_TEST), ignored: 0 };
 }
 

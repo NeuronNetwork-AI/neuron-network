@@ -46,7 +46,7 @@ This repo holds only two branches, `main` and `staging`. Keep your own branches 
    ```
 
 4. Look at it on the staging site. Pushing `staging` deploys the site, the terminal and the wallet check-up there by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)). If you don't have the address, ask in the issue.
-5. `main` gets the change once it works on staging, through a pull request from `staging` into `main`, which GitHub requires. Merge it with "Create a merge commit", so both branches keep the same commits. That brings in everything on `staging`, so all of it has to work first.
+5. `main` gets the change once it works on staging, through a pull request from `staging` into `main`, which GitHub requires. Merge it with "Create a merge commit". Squash and rebase write new commits, and the two branches then no longer share a history. That brings in everything on `staging`, so all of it has to work first.
 
 Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 
@@ -55,9 +55,9 @@ Anything that changes what is live (a deploy, a switch on the terminal, a progra
 Write the area first, then what changed, as one plain sentence.
 
 ```
-Terminal: readers can ask the cast a question, signed by their wallet
-Explorer: decode post-quantum key instructions and show who signed with which keys
-Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
+Terminal: readers can ask the cast a question, signed by their wallet (#50)
+Explorer: decode post-quantum key instructions and show who signed with which keys (#51)
+Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library (#52)
 ```
 
 Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
@@ -102,7 +102,7 @@ Then run the suites your change touches:
 | The bridge | `npm run rollup:bridge-e2e` |
 | Settlement on Solana | `npm run rollup:settlement-e2e` |
 
-Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. Features that haven't moved there yet are in `llm/`: a new file there that `llm/terminal.cjs` needs must also be added to the `COPY llm/...` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile), or the live service starts without it.
+Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. Features that haven't moved there yet are in `llm/`. The server's image and the tests pick up a new file in either place by themselves.
 
 ## Keep the README true
 

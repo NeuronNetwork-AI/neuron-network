@@ -471,7 +471,7 @@ async function takeProfile(req, res, profile) {
 // The terminal's logs, for anyone to read and check: readers' questions (GET /feed/ask), the
 // story (GET /feed/story), readers' picks (GET /feed/picks), readers' profiles (GET
 // /feed/profiles) and operators' reports (GET /feed/operators). `?from=<byte>` gives whole
-// lines from that offset, up to LOG_CHUNK, with where the next read starts and the log's size in
+// lines from that offset, up to 256 KB, with where the next read starts and the log's size in
 // headers (X-Asks-Next and X-Asks-Size, or X-Story-…, X-Picks-…, X-Profiles-…, X-Operators-…).
 // A log only ever grows, so
 // a copy is kept up to date by asking for what comes after the copy's own size
@@ -2038,7 +2038,11 @@ async function runChat() {
   process.exit(0);
 }
 
-(CHAT ? runChat : main)().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (require.main === module) {
+  (CHAT ? runChat : main)().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+module.exports = { serveFeed };
