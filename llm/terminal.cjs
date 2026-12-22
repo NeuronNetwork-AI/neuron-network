@@ -1157,6 +1157,13 @@ const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.L
 if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
 const LANE_GATE_KEY = gateKey(process.env);
 if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
+const fileSize = (file) => {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return null;
+  }
+};
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
 const laneJoining = () => {
@@ -1814,7 +1821,8 @@ async function runChat() {
       if (Date.now() - listed.at > 5000) {
         const live = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
         const hosts = LANE ? await hostsAt(chain.node.url).catch(() => null) : null;
-        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list: offered, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58() }) } };
+        const sizes = Object.fromEntries(offered.map((e) => addressOf(e).toBase58()).map((a) => [a, fileSize(path.join(laneDataDir(), "models", `${a}.nllm`))]));
+        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list: offered, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58(), sizes }) } };
       }
       return listed.value;
     };

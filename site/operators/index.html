@@ -96,7 +96,7 @@
       <div class="panel__top">
         <h2 class="panel__h" id="mine-h">Your machines</h2>
       </div>
-      <p class="mine__lede">Link a machine to your wallet and it is let in by itself, once it has passed its card check and your wallet holds enough NEURON. Signing is free and moves no funds.</p>
+      <p class="mine__lede">Link a machine to your wallet and it is let in by itself, once it has passed its card check and your wallet holds <span data-mine-min>enough NEURON</span>. Signing is free and moves no funds.</p>
       <div class="mine__grid">
         <div class="mine__link">
           <ol class="steps">
@@ -198,6 +198,13 @@
           <label><input type="radio" name="manual-os" value="linux"><span>Linux</span></label>
         </div>
 
+        <fieldset class="pick" data-pick hidden>
+          <legend>Models to host</legend>
+          <p class="pick__lede">The write command below hosts the ones picked.</p>
+          <div class="pick__list" data-pick-list></div>
+          <p class="pick__note" data-pick-note role="status"></p>
+        </fieldset>
+
         <div class="os" data-os="windows">
           <h3>Get the program</h3>
           <p>Download the file ending in <code>windows-x86_64.zip</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file. In PowerShell, compare the hash with the one in that file, then unpack it. Windows warns you the first time, because the download isn't signed.</p>
@@ -209,7 +216,7 @@ cd neuron-network\rollup
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>With your card's current driver. Leave the window open. It prints your PC's address on its first start.</p>
-          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre></div>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>.\neuron-node.exe follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir "$HOME\neuron-chain"</code></pre></div>
         </div>
@@ -225,7 +232,7 @@ cd neuron-network/rollup
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>Leave the window open. It prints your Mac's address on its first start.</p>
-          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>
         </div>
@@ -241,13 +248,13 @@ cd neuron-network/rollup
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>It prints your machine's address on its first start. With Docker instead, see <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/deploy/operator">the operator package</a>.</p>
-          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>
         </div>
 
         <ul class="facts">
-          <li><b>Your models.</b> A machine that writes answers runs every model the chain has. <code>--list-models</code> shows them with the size of each download, and <code>--models ADDRESS,ADDRESS</code> hosts only those.</li>
+          <li><b>Your models.</b> A machine that writes answers hosts the models picked above. With all of them picked, the command needs no <code>--models</code>. <code>--list-models</code> shows the chain's models with the size of each download.</li>
           <li><b>Checking the chain.</b> The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes, each checked against the chain's genesis file. It then runs every new block again and keeps its copy in its <code>--data-dir</code>, about 2 GB at most. <code>--chain-id 1</code> is the chain's number on Solana: the node compares its copy with our checkpoints there, read from Solana itself, and stops if they don't match.</li>
           <li><b>Rule changes.</b> The chain has had the model lane since 2026-12-18. <code>--accept-upgrades</code> takes on the rule changes the chain schedules. Without it, the node stops at the first one and says that it differs.</li>
           <li><b>Stopping and updating.</b> Ctrl-C stops either one. To update, get the new version and start it again with the same command: it carries on with the same copy and key.</li>
@@ -301,5 +308,6 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
   <script src="operators.js" defer></script>
   <script src="lend.js" defer></script>
   <script src="join.js" defer></script>
+  <script src="hosting.js" defer></script>
 </body>
 </html>

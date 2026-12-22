@@ -114,3 +114,27 @@ test("the list is shown in pages of 25, and a page past either end shows the nea
   assert.equal(L.page(all, 0).at, 1);
   assert.deepEqual([L.page([], 1).rows, L.page([], 1).pages], [[], 1]);
 });
+
+const H = require("../site/operators/hosting.js");
+
+test("the write command hosts every model without --models, and only the ones picked with it", () => {
+  const base = "./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator";
+  assert.equal(H.command(base, ["A", "B"], ["A", "B"]), base);
+  assert.equal(H.command(base, ["B"], ["A", "B"]), `${base} --models B`);
+  assert.equal(H.command(base, ["A", "C"], ["A", "B", "C"]), `${base} --models A,C`);
+});
+
+test("a wallet's minimum is any NEURON, a dollar amount, or a dollar amount from a time to come", () => {
+  const from = "2026-12-22T14:00:00.000Z";
+  assert.equal(H.minimum({}, 0), "NEURON");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: null }, 0), "at least $50 of NEURON");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from) - 1), "NEURON (at least $50 of it from 22 Dec, 14:00 UTC)");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from)), "at least $50 of NEURON");
+  assert.equal(H.minimum({ minUsd: 12.5, minFrom: null }, 0), "at least $12.50 of NEURON");
+});
+
+test("a download's size reads in megabytes, or gigabytes from one", () => {
+  assert.equal(H.size(365666711), "366 MB");
+  assert.equal(H.size(4035751933), "4.0 GB");
+  assert.equal(H.size(1000), "1 MB");
+});
