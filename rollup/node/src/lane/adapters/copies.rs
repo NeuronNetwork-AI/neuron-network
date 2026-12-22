@@ -4,7 +4,7 @@ use {
         config::LaneConfig,
         genesis::Genesis,
         lane::{core::error::RunError, lock::lock},
-        memory::{self, Needs},
+        memory::{self, CardsMemory, Needs},
         models,
     },
     anyhow::{bail, Result},
@@ -19,7 +19,7 @@ use {
         collections::{BTreeMap, BTreeSet, HashMap},
         path::{Path, PathBuf},
         str::FromStr,
-        sync::{Arc, Mutex},
+        sync::{Arc, Mutex, OnceLock},
         time::{Instant, SystemTime},
     },
 };
@@ -32,6 +32,7 @@ pub struct Copies {
     data_dir: PathBuf,
     options: Options,
     places: Vec<Place>,
+    card_totals: OnceLock<Vec<Option<u64>>>,
     dropped: Mutex<BTreeSet<usize>>,
     taken_out: Mutex<BTreeMap<usize, String>>,
     loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
@@ -55,6 +56,7 @@ impl Copies {
                 max_rows: config.max_rows,
             },
             places,
+            card_totals: OnceLock::new(),
             dropped: Mutex::default(),
             taken_out: Mutex::default(),
             loaded: Mutex::default(),
@@ -69,8 +71,7 @@ impl Copies {
         self.places.len() - lock(&self.dropped).len()
     }
 
-    /// Graphics cards in the copies still in use, a copy split over two counting both.
-    pub fn cards(&self) -> usize {
+    fn cards_in_use(&self) -> Vec<usize> {
         let dropped = lock(&self.dropped);
         let in_use = self
             .places
@@ -78,11 +79,28 @@ impl Copies {
             .enumerate()
             .filter(|(i, _)| !dropped.contains(i));
         in_use
-            .map(|(_, place)| match place {
-                Place::Cards(cards) => cards.len(),
-                Place::Processor => 0,
+            .flat_map(|(_, place)| match place {
+                Place::Cards(cards) => cards.clone(),
+                Place::Processor => Vec::new(),
             })
-            .sum()
+            .collect()
+    }
+
+    /// Graphics cards in the copies still in use, a copy split over two counting both.
+    pub fn cards(&self) -> usize {
+        self.cards_in_use().len()
+    }
+
+    /// The memory of the cards in the copies still in use (`memory::of_cards`). Each card's is
+    /// asked of its driver the first time.
+    pub fn cards_memory(&self) -> Option<CardsMemory> {
+        let card_totals = self.card_totals.get_or_init(card_totals_here);
+        let own: Vec<Option<u64>> = self
+            .cards_in_use()
+            .into_iter()
+            .map(|card| card_totals.get(card).copied().flatten())
+            .collect();
+        memory::of_cards(&own, memory::total(), memory::SHARES_MACHINE_MEMORY)
     }
 
     pub fn is_taken_out(&self, place: usize) -> bool {
@@ -229,6 +247,19 @@ fn places_that_started(places: &[Place], failed: &[(Place, String)]) -> Vec<usiz
     (0..places.len())
         .filter(|&i| failed.next_if(|&place| *place == places[i]).is_none())
         .collect()
+}
+
+#[cfg(feature = "gpu")]
+fn card_totals_here() -> Vec<Option<u64>> {
+    neuron_llm_engine::gpu::cards()
+        .into_iter()
+        .map(|card| card.memory.map(|memory| memory.total))
+        .collect()
+}
+
+#[cfg(not(feature = "gpu"))]
+fn card_totals_here() -> Vec<Option<u64>> {
+    Vec::new()
 }
 
 fn places(config: &LaneConfig) -> Result<Vec<Place>> {

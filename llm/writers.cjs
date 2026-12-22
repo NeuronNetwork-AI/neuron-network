@@ -20,8 +20,6 @@ function readStanding(dataDir) {
   }
 }
 
-/** How many graphics cards each machine last said it writes on. Only shown, so a file that can't
- *  be read shows none. */
 function readCards(dataDir) {
   try {
     const kept = JSON.parse(fs.readFileSync(path.join(dataDir, CARDS_FILE), "utf8"));
@@ -65,8 +63,15 @@ function joinStatus(dataDir, first, key, now = Date.now() / 1000) {
   return readRequests(dataDir, now).includes(key) ? "waiting" : "unknown";
 }
 
+function shownCards(kept) {
+  const said = typeof kept === "number" ? { cards: kept } : kept ?? {};
+  const cards = Number.isInteger(said.cards) && said.cards > 0 ? said.cards : 0;
+  const hasMemory = cards > 0 && Number.isSafeInteger(said.cardBytes) && said.cardBytes > 0;
+  return hasMemory ? { cards, cardBytes: said.cardBytes, shared: said.shared === true } : { cards };
+}
+
 function writerRow(key, standing, chances, cards) {
-  return { key, written: standing.written, late: standing.late, wrong: standing.wrong, out: standing.wrong >= chances, cards: Number.isInteger(cards) && cards > 0 ? cards : 0 };
+  return { key, written: standing.written, late: standing.late, wrong: standing.wrong, out: standing.wrong >= chances, ...shownCards(cards) };
 }
 
 function byMostWritten(a, b) {

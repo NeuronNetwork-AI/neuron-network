@@ -67,7 +67,7 @@
   }
 
   const L = window.NeuronOperatorsList;
-  const { result, oddText, recordedText, modelsText } = L;
+  const { result, oddText, recordedText, modelsText, cardsText, cardsFact } = L;
   let models = []; // the chain's models by name (/feed/models), for the ones a checker takes as recorded
   const JOB = { writes: "Writes answers", checks: "Checks the chain" };
   const RECONNECTING = "Reconnecting after an update";
@@ -76,11 +76,9 @@
     return Object.assign(document.createElement(tag), { className, textContent: content });
   }
 
-  const cardsText = (n) => (n === 1 ? "1 GPU" : `${fmt(n)} GPUs`);
-
   function work(r) {
     if (r.pending) return [];
-    if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
+    if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r))] : [])];
     const lines = [answersText(r.report.answers), recordedText(r.report.answers, models)].filter(Boolean);
     return [text("span", "", `${fmt(r.report.checked)} blocks`), ...lines.map((line) => text("span", "res__at", line))];
   }
@@ -111,7 +109,7 @@
 
   function facts(r) {
     if (r.pending) return [["Status", "Pending"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
-    if (r.job === "writes") return [...(r.cards ? [["GPUs", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.reconnecting ? RECONNECTING : r.out ? "Out after three wrong answers" : "Taking work"]];
+    if (r.job === "writes") return [...(r.cards ? [["GPUs", cardsFact(r)]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.reconnecting ? RECONNECTING : r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
     return [
