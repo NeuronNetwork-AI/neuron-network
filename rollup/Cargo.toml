@@ -11,3 +11,9 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 license = "Apache-2.0"
+
+# The tests run models and programs, which takes minutes unoptimized. The overflow and debug
+# checks stay on, which a release build would drop.
+[profile.test]
+opt-level = 3
+debug = false
