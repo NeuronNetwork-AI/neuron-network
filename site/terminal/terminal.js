@@ -636,7 +636,7 @@
   const aboutOf = (m) => {
     if (!m) return "";
     if (!m.holders) return m.line;
-    return `${m.line} For wallets that hold ${holdWords(m)}${laterWords(m)}.`;
+    return `${m.line} It costs nothing to use. Your wallet only has to hold ${holdWords(m)}${laterWords(m)}.`;
   };
   const holdersModel = () => models.find((m) => m.holders) || null;
   function showModels(list) {
@@ -840,7 +840,7 @@
     closeDrawer();
     const free = models.find((x) => !x.holders);
     wTitle.textContent = walletFor ? `Talk to ${walletFor.name}` : "Connect a wallet";
-    wLede.textContent = walletFor ? `${walletFor.name} is open to wallets that hold ${holdWords(walletFor)}${laterWords(walletFor)}. Connect yours and approve one message, and the terminal checks what it holds.` : "Connect a Solana wallet and approve one message.";
+    wLede.textContent = walletFor ? `${walletFor.name} costs nothing to use. Your wallet only has to hold ${holdWords(walletFor)}${laterWords(walletFor)}. Connect yours and approve one message, and the terminal checks what it holds.` : "Connect a Solana wallet and approve one message.";
     wFree.textContent = free ? free.name : "";
     wFoot.hidden = !(walletFor && free);
     wSay("");
