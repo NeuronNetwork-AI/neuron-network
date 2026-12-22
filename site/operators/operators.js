@@ -93,7 +93,7 @@
   }
 
   function state(r) {
-    if (r.pending) return mark("Joining", "joining");
+    if (r.pending) return mark("Pending", "joining");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
     return mark(res.text, res.kind);
@@ -115,7 +115,7 @@
   }
 
   function facts(r) {
-    if (r.pending) return [["Status", "Joining"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
+    if (r.pending) return [["Status", "Pending"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
     if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
@@ -161,7 +161,7 @@
     const c = L.counters(data);
     ui.counts.hidden = false;
     const cards = c.cards ? ` · ${count(c.cards, "graphics card")}` : "";
-    const joining = c.joining ? ` · ${fmt(c.joining)} joining` : "";
+    const joining = c.joining ? ` · ${fmt(c.joining)} pending` : "";
     ui.counts.textContent = `${count(c.operators, "operator")}${joining}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
     all = L.rows(data);
     ui.hint.hidden = !all.length;
