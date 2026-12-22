@@ -10,7 +10,8 @@
 // the question and who it's for, and carry that wallet's signature.
 
 const fs = require("fs");
-const { parseMessage, verifySignature } = require("./asks.cjs");
+const { parseMessage } = require("./asks.cjs");
+const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
 const { arg, outFile, copyLog } = require("./copy-log.cjs");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");

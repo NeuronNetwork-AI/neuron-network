@@ -3,7 +3,8 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Asks, AskError, TEXT_MAX, blocked, cleanText, buildMessage, parseMessage, verifySignature } = require("./asks.cjs");
+const { Asks, AskError, TEXT_MAX, blocked, cleanText, buildMessage, parseMessage } = require("./asks.cjs");
+const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";

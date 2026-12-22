@@ -18,7 +18,7 @@ const { spawn } = require("child_process");
 const { Keypair } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
-const { pass } = require("./pass.cjs");
+const { pass } = require("../apps/terminal/http/index.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");

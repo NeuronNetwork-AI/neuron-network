@@ -15,8 +15,7 @@
 // public page, and the model is small enough to repeat what it's told.
 
 const crypto = require("crypto");
-const { PublicKey } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
+const { walletBytes, verifySignature } = require("../apps/terminal/signatures/index.cjs");
 
 const TEXT_MIN = 3;
 const TEXT_MAX = 100;
@@ -106,28 +105,6 @@ const MESSAGE = new RegExp(`^${HEADER}\\n\\nTo: ([A-Za-z]{1,24})\\nQuestion: ([^
 function parseMessage(message) {
   const m = typeof message === "string" ? MESSAGE.exec(message) : null;
   return m ? { to: m[1], text: m[2], wallet: m[3], chain: m[4], time: m[5] } : null;
-}
-
-/** The 32 bytes of a wallet address, or null. */
-function walletBytes(address) {
-  try {
-    return typeof address === "string" && address.length <= 44 ? new PublicKey(address).toBytes() : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/** Whether `signature` (base64, 64 bytes) is `wallet`'s Ed25519 signature of `message`. */
-function verifySignature(message, signature, wallet) {
-  const key = walletBytes(wallet);
-  if (!key || typeof signature !== "string" || signature.length > 100) return false;
-  const sig = Buffer.from(signature, "base64");
-  if (sig.length !== 64) return false;
-  try {
-    return ed25519.verify(sig, Buffer.from(message, "utf8"), key, { zip215: false });
-  } catch (_) {
-    return false;
-  }
 }
 
 // ---- the line of questions -------------------------------------------------------------------
@@ -263,4 +240,4 @@ class Asks {
   }
 }
 
-module.exports = { Asks, AskError, TEXT_MIN, TEXT_MAX, plain, blocked, cleanText, buildMessage, parseMessage, walletBytes, verifySignature };
+module.exports = { Asks, AskError, TEXT_MIN, TEXT_MAX, plain, blocked, cleanText, buildMessage, parseMessage };

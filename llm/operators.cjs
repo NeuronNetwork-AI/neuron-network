@@ -39,7 +39,7 @@
 // checked by anyone with nothing but the line.
 
 const crypto = require("crypto");
-const { walletBytes, verifySignature } = require("./asks.cjs");
+const { walletBytes, verifySignature } = require("../apps/terminal/signatures/index.cjs");
 
 const HEADING = "Neuron Network: an operator's report";
 const MESSAGE_MAX = 4096;

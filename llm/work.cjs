@@ -19,7 +19,7 @@
 "use strict";
 
 const { PublicKey } = require("@solana/web3.js");
-const { pass, refuse } = require("./pass.cjs");
+const { pass, refuse } = require("../apps/terminal/http/index.cjs");
 
 const WORK = /^\/sync\/work\/(take|words|answers|checked|invite|join|requests|link|unblock)$/;
 // The most the node reads of each call (outside.rs, MAX_TAKE_BYTES and MAX_WORK_BYTES).

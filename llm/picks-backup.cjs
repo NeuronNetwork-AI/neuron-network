@@ -18,7 +18,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { verifySignature } = require("./asks.cjs");
+const { verifySignature } = require("../apps/terminal/signatures/index.cjs");
 const { parseMessage, sheetId } = require("./picks.cjs");
 const { check: checkChain, each } = require("./transcript.cjs");
 const { arg, outFile, copyLog } = require("./copy-log.cjs");

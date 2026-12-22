@@ -61,7 +61,8 @@ COPY LICENSES LICENSES
 # The LLM program's rollup build (sol_infer). Built with `npm run llm:build-programs`;
 # see deploy/terminal/README.md for its sha256 and how to refresh it.
 COPY deploy/terminal/neuron_llm_rollup.so rollup/target/deploy/neuron_llm_rollup.so
-COPY llm/chain.cjs llm/pq.cjs llm/story.cjs llm/terminal.cjs llm/characters.cjs llm/asks.cjs llm/transcript.cjs llm/picks.cjs llm/guests.cjs llm/profiles.cjs llm/card.cjs llm/pages.cjs llm/chats.cjs llm/holders.cjs llm/gate.cjs llm/watch.cjs llm/operators.cjs llm/modellist.cjs llm/reads.cjs llm/models.cjs llm/pass.cjs llm/work.cjs llm/writers.cjs llm/lending.cjs llm/requests.cjs llm/reconnecting.cjs llm/cast.json llm/
+COPY apps/terminal apps/terminal
+COPY llm/chain.cjs llm/pq.cjs llm/story.cjs llm/terminal.cjs llm/characters.cjs llm/asks.cjs llm/transcript.cjs llm/picks.cjs llm/guests.cjs llm/profiles.cjs llm/card.cjs llm/pages.cjs llm/chats.cjs llm/holders.cjs llm/gate.cjs llm/watch.cjs llm/operators.cjs llm/modellist.cjs llm/reads.cjs llm/models.cjs llm/work.cjs llm/writers.cjs llm/lending.cjs llm/requests.cjs llm/reconnecting.cjs llm/cast.json llm/
 COPY lane-client/index.cjs lane-client/client.cjs lane-client/lane.cjs lane-client/sender.cjs lane-client/tokenizer.cjs lane-client/errors.cjs lane-client/package.json lane-client/
 # What a picture of a reader's character is drawn from (llm/card.cjs): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.

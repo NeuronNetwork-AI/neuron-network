@@ -18,7 +18,7 @@
 // Like a reader's question, the chain doesn't check the wallet's signature itself yet.
 
 const crypto = require("crypto");
-const { walletBytes, verifySignature } = require("./asks.cjs");
+const { walletBytes, verifySignature } = require("../apps/terminal/signatures/index.cjs");
 
 const SHEET = 10;
 const PICKS = ["good", "not good", "not sure"];
