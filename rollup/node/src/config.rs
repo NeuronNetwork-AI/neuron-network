@@ -780,7 +780,8 @@ headers = { "x-api-key" = "${NEURON_TEST_CFG_KEY}" }
             s.solana_rpc_url,
             "https://mainnet.helius-rpc.com/?api-key=abc-123"
         );
-        assert_eq!(s.sequencer_keypair, PathBuf::from("/keys/sequencer.json"));
+        // "/keys" is a full path on Unix, and on Windows one on the config's own drive.
+        assert_eq!(s.sequencer_keypair, dir.join("/keys/sequencer.json"));
         assert_eq!(s.headers["x-api-key"], "abc-123");
         assert_eq!(
             config.rpc_auth_token.as_deref(),

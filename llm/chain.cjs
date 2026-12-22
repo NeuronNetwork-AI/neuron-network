@@ -284,11 +284,21 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const stop = () => {
     if (!exited) node.kill("SIGINT");
   };
-  node.on("exit", () => {
+  const markGone = () => {
     exited = true;
     process.removeListener("exit", stop);
     markExited();
+  };
+  node.on("exit", markGone);
+  // A program that can't be started (missing, or not one this system runs) never exits: it
+  // fails here, and without a handler that failure would end the whole driver.
+  let startError = null;
+  node.on("error", (e) => {
+    if (node.pid !== undefined) return;
+    startError = e;
+    markGone();
   });
+  const gone = () => new Error(startError ? `neuron-node could not be started: ${startError.message}` : `neuron-node exited; see ${logFile}`);
   process.on("exit", stop);
   // Ctrl-C or a kill stops the node too (exit handlers only run on a normal exit). Hooked
   // once per process, so drivers that restart their node don't pile up listeners, and not for
@@ -306,7 +316,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const up = async () => {
     let connection = null;
     for (let i = 0; ; i++) {
-      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      if (exited) throw gone();
       const url = connection ? null : servedAt(logFile, logFrom);
       if (url) connection = new Connection(url, "confirmed");
       try {
@@ -323,7 +333,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
     // A chain that has just taken the lane on has it from its next block (an empty one comes
     // within seconds): its program isn't there before.
     while (lane && (await connection.getSlot("processed")) < laneFrom) {
-      if (exited) throw new Error(`neuron-node exited; see ${logFile}`);
+      if (exited) throw gone();
       await sleep(50);
     }
     return { url: connection.rpcEndpoint, connection, genesis, postQuantumFrom, laneFrom };
