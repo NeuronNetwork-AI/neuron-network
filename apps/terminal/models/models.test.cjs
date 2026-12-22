@@ -1,4 +1,4 @@
-// node --test llm/models.test.cjs
+// node --test apps/terminal/models/models.test.cjs
 //
 // models.cjs: what the driver passes on from the key that adds models, and nothing from anybody
 // else. The second half runs a real neuron-node with stories260K behind a small server that passes
@@ -15,9 +15,9 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("./chain.cjs");
-const { PROGRAM_ID } = require("../lane-client/lane.cjs");
-const { Reads } = require("./reads.cjs");
+const { loadInfo, startLocalNode, Llm, ROLLUP, REPO } = require("../../../llm/chain.cjs");
+const { PROGRAM_ID } = require("../../../lane-client/lane.cjs");
+const { Reads } = require("../../../llm/reads.cjs");
 const { readRules, isNotice, sendNotice, fundAuthority, passUpload, UPLOAD, RULES } = require("./models.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(ROLLUP, "target/release/neuron-node");

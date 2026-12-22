@@ -6,6 +6,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 
 | Folder | What's in it |
 |---|---|
+| [models/](models/README.md) | Which models the chain offers, and how one is added |
 | [operators/](operators/README.md) | People who check the chain or lend a graphics card |
 | [picks/](picks/README.md) | Readers' signed picks on the story's lines |
 | [http/](http/README.md) | Reading a request and answering it |

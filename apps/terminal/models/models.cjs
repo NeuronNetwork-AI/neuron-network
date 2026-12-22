@@ -15,8 +15,8 @@
 "use strict";
 
 const { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { PROGRAM_ID } = require("../lane-client/lane.cjs");
-const { pass, refuse } = require("../apps/terminal/http/index.cjs");
+const { PROGRAM_ID } = require("../../../lane-client/lane.cjs");
+const { pass, refuse } = require("../http/index.cjs");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 // The lane program's instructions (rollup/sequencer/src/lane.rs): the tag, and the data's length.

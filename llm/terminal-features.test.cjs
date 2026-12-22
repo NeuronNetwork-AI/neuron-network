@@ -9,6 +9,7 @@ const { serveFeed } = require("./terminal.cjs");
 
 const MODEL = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const HANDED_ON = [
+  { at: "/feed/models", error: "closed" },
   { at: "/feed/operators/list", error: "closed" },
   { at: "/feed/operators/link", error: "lend" },
   { at: "/sync/genesis.json", error: "closed" },

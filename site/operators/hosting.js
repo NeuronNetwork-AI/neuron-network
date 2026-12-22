@@ -1,5 +1,5 @@
 // What a machine hosts and what lets it in. The manual set-up's write commands follow the
-// models picked (/feed/models, llm/modellist.cjs): with every one picked they need no --models.
+// models picked (/feed/models, apps/terminal/models/modellist.cjs): with every one picked they need no --models.
 // "Your machines" says how much NEURON a wallet needs to let its machines in, from the same rule
 // the holders' model has (/feed/chat, llm/chats.cjs offered()), since both go through one gate.
 (() => {

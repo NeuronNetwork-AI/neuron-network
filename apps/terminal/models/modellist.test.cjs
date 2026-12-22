@@ -1,4 +1,4 @@
-// node --test llm/modellist.test.cjs
+// node --test apps/terminal/models/modellist.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const { listModels } = require("./modellist.cjs");

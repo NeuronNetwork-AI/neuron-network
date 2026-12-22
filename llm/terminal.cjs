@@ -50,10 +50,9 @@ const { HolderError, NEURON_MINT, tokenPrice } = require("./holders.cjs");
 const { gatePlan, holdersFor, Access } = require("./gate.cjs");
 const { BalanceFeed, wsProvider } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
-const { listModels } = require("./modellist.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
-const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
+const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("../apps/terminal/models/index.cjs");
 const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("../apps/terminal/operators/index.cjs");
 const { guarded, stopTaking } = require("./requests.cjs");
 
@@ -573,25 +572,10 @@ function readerSessionsFile(file, id, index) {
   return file.replace(/(\.json)?$/, `-${id}$1`);
 }
 
-/** The live models of the chain at `url`, as getLaneModels gives them (its `value` also holds
- *  the lane's first block, the models announced and not live yet, and the key that adds them). */
-async function laneModelsAt(url) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneModels", params: [] }), signal: AbortSignal.timeout(5000) });
-  const { result, error } = await r.json();
-  if (error) throw new Error(error.message);
-  return result.value.live;
-}
-
-/** How many machines asked for work for each model lately, by address (null: the node can't say). */
-async function hostsAt(url) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneHosts", params: [] }), signal: AbortSignal.timeout(5000) });
-  const { result, error } = await r.json();
-  return error ? null : result;
-}
-
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, reports = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
+  const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
   const operators = operatorsRoutes({
     allowed: rpcAllowed,
     nodeUrl: rpc.url,
@@ -651,15 +635,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveShared(req, res, share, SHARED.exec(url));
       } else if (req.method === "GET" && CARD.test(url)) {
         serveCard(req, res, share, CARD.exec(url)).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
-      } else if (url === "/feed/models" && req.method === "GET") {
-        if (!models) sendJson(res, 404, CHAT_CLOSED);
-        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else models().then((list) => sendJson(res, 200, list), () => sendJson(res, 502, { error: "node", message: "The node didn't answer; try again in a moment." }));
-      } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
-        // A model's file, from the key that adds models. A piece is checked against a signature.
-        if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
-        else if (!rpcAllowed(clientOf(req), 5)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else passUpload(req, res, rpc.url());
+      } else if (modelsOffered.takes(req.method, url)) {
+        return modelsOffered.answer(req, res, url);
       } else if (operators.takes(req.method, url)) {
         return operators.answer(req, res, url);
       } else if (url === "/rpc/info") {
@@ -1027,13 +1004,6 @@ const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.L
 if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
 const LANE_GATE_KEY = gateKey(process.env);
 if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
-const fileSize = (file) => {
-  try {
-    return fs.statSync(file).size;
-  } catch {
-    return null;
-  }
-};
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 // When each writer last asked for work, so the Operators list can tell which were working
 // before a restart (reconnecting.cjs).
@@ -1673,16 +1643,7 @@ async function runChat() {
     await refreshLive();
     setInterval(refreshLive, 10_000).unref();
     const offered = LANE ? list : list.filter((e) => !e.address);
-    let listed = { at: 0, value: null };
-    modelsApi = async () => {
-      if (Date.now() - listed.at > 5000) {
-        const live = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
-        const hosts = LANE ? await hostsAt(chain.node.url).catch(() => null) : null;
-        const sizes = Object.fromEntries(offered.map((e) => addressOf(e).toBase58()).map((a) => [a, fileSize(path.join(laneDataDir(), "models", `${a}.nllm`))]));
-        listed = { at: Date.now(), value: { window: hosts ? hosts.withinSecs : null, models: listModels({ list: offered, live, hosts: hosts && hosts.value, addressOf: (e) => addressOf(e).toBase58(), sizes }) } };
-      }
-      return listed.value;
-    };
+    modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir(), "models") });
     chats = new ChatRooms(rooms, { live: () => liveIds, passes, gated });
     setInterval(() => chats.sweep(), 60_000).unref();
     console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
