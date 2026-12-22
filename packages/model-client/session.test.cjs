@@ -1,4 +1,4 @@
-// The Step planner against the program's own rule (chain/programs/neuron_llm, MeteredBudget):
+// The Step planner against the program's own rule (apps/chain/programs/neuron_llm, MeteredBudget):
 // a unit after the first runs only with a quarter more compute left than the dearest unit so
 // far took, its own work included. A plan that asks for more units than that rule lets run
 // makes every Step land short of the plan, and a turn that keeps replanning gives up. That

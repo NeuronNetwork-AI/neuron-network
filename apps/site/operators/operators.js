@@ -1,5 +1,5 @@
 // Operators: who runs a copy of the chain, and what each one last reported. An operator's node
-// (`neuron-node follow`, chain/node/src/follow.rs) runs every block again on their own computer,
+// (`neuron-node follow`, apps/chain/node/src/follow.rs) runs every block again on their own computer,
 // the model's answers as far as it can, and signs a report of the block it has reached. The terminal (apps/terminal/server.cjs,
 // apps/terminal/operators/operators.cjs) checks each signature, compares the report with its own block and keeps
 // the public log; this page reads the list made from that log. On neuronnetwork.dev it's

@@ -11,13 +11,13 @@ on:
       - "apps/terminal/**"
       - "packages/lane-client/**"
       - "packages/model-client/**"
-      - "model/**"
-      - "chain/Cargo.toml"
-      - "chain/Cargo.lock"
-      - "chain/rust-toolchain.toml"
-      - "chain/node/**"
-      - "chain/sequencer/**"
-      - "chain/programs/**"
+      - "packages/model/**"
+      - "apps/chain/Cargo.toml"
+      - "apps/chain/Cargo.lock"
+      - "apps/chain/rust-toolchain.toml"
+      - "apps/chain/node/**"
+      - "apps/chain/sequencer/**"
+      - "apps/chain/programs/**"
       - "deploy/terminal/gate-access.json"
       - "apps/site/brand/**"
       - "apps/site/fonts/**"
@@ -59,42 +59,42 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
       - name: Rust toolchains, the repo's and the rollup's
         run: |
-          for file in rust-toolchain.toml chain/rust-toolchain.toml; do
+          for file in rust-toolchain.toml apps/chain/rust-toolchain.toml; do
             rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$file")" --profile minimal
           done
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
-            model
-            chain
+            packages/model
+            apps/chain
           cache-on-failure: true
       - uses: ./.github/actions/test-files
       - name: The node and the model tool
         run: |
-          (cd chain && cargo build --release --locked -p neuron-node)
-          cargo build --release --locked --manifest-path model/Cargo.toml -p neuron-llm
+          (cd apps/chain && cargo build --release --locked -p neuron-node)
+          cargo build --release --locked --manifest-path packages/model/Cargo.toml -p neuron-llm
       - name: Converted models and the site's typeface
         id: converted
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
-            model/weights/*.nllm
-            model/weights/${{ env.CHAT_MODEL }}
-            model/weights/fonts
-          key: converted-${{ hashFiles('model/scripts/fetch.sh', 'model/Cargo.toml', 'model/Cargo.lock', 'model/core/**', 'model/cli/**', 'model/balance/**', '.github/workflows/terminal.yml') }}
+            packages/model/weights/*.nllm
+            packages/model/weights/${{ env.CHAT_MODEL }}
+            packages/model/weights/fonts
+          key: converted-${{ hashFiles('packages/model/scripts/fetch.sh', 'packages/model/Cargo.toml', 'packages/model/Cargo.lock', 'packages/model/core/**', 'packages/model/cli/**', 'packages/model/balance/**', '.github/workflows/terminal.yml') }}
       - name: Fetch and convert the models
         if: steps.converted.outputs.cache-hit != 'true'
         run: |
           NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 npm run model:fetch
-          model/target/release/neuron-llm convert
-          model/target/release/neuron-llm convert --hf "$CHAT_MODEL" --ctx 2048
-          rm "model/weights/$CHAT_MODEL/model.safetensors"
+          packages/model/target/release/neuron-llm convert
+          packages/model/target/release/neuron-llm convert --hf "$CHAT_MODEL" --ctx 2048
+          rm "packages/model/weights/$CHAT_MODEL/model.safetensors"
       - name: The terminal's tests, one file at a time
         shell: bash
         run: npm run terminal:test:all | tee "$RUNNER_TEMP/terminal.tap"
       - name: The story replay's tests
         shell: bash
-        run: node --test --test-reporter=tap model/scripts/replay.test.cjs | tee "$RUNNER_TEMP/replay.tap"
+        run: node --test --test-reporter=tap packages/model/scripts/replay.test.cjs | tee "$RUNNER_TEMP/replay.tap"
       - name: No test was skipped
         run: |
           if grep -h '# SKIP' "$RUNNER_TEMP/terminal.tap" "$RUNNER_TEMP/replay.tap"; then

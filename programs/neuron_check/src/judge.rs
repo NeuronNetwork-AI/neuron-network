@@ -5,14 +5,14 @@
 //! tokens emptied), counted over the last ten minutes; whether it loses more than in any of its
 //! last 50 transactions; how many transactions the record holds; and whether an address new to
 //! the wallet gains anything. A drainer can choose everything else about a transaction, so the
-//! judge reads only these (model/judge/transfers/README.md has the evidence).
+//! judge reads only these (packages/model/judge/transfers/README.md has the evidence).
 //!
 //! Two sets of answers:
 //!
 //! - `STRICT`: ask when half or more of the SOL or of a token leaves and an address new to the
 //!   wallet gains. A drainer who knows it can't get half of anything past it in one go.
 //! - `FEWER_ASKS`: the transfer judge's answers for all 13,824 inputs, computed on the integer
-//!   path the chain runs (model/judge/transfers/table.py writes `judge_table.bin`). It asks about
+//!   path the chain runs (packages/model/judge/transfers/table.py writes `judge_table.bin`). It asks about
 //!   fewer ordinary transactions and lets more drains through to a drainer who studies it.
 
 use anchor_lang::prelude::*;

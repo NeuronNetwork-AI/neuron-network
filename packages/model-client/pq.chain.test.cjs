@@ -3,7 +3,7 @@
 // then every way this client signs, and every refusal it must report, is tried on it.
 // (pq.test.cjs checks the formats without a chain; story-check --pq runs a whole story.)
 //
-// Needs the node (cargo build --release --manifest-path chain/Cargo.toml -p neuron-node, or
+// Needs the node (cargo build --release --manifest-path apps/chain/Cargo.toml -p neuron-node, or
 // NEURON_NODE_BIN) and the LLM program's rollup build, which the node puts at genesis.
 
 const assert = require("assert");

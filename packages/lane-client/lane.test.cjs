@@ -20,8 +20,8 @@ const { Keypair, PublicKey, SystemProgram } = require("@solana/web3.js");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
-const BLOB = path.join(REPO, "model/weights/stories260K.nllm");
-const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
+const BLOB = path.join(REPO, "packages/model/weights/stories260K.nllm");
+const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "packages/model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
 
 async function joinWhileWaiting(ask, attach) {
   for (let tries = 0; tries < 10; tries++) {

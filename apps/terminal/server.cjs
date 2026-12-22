@@ -55,7 +55,7 @@ function arg(name, fallback) {
 
 // Which model the characters run on: stories260K or stories15M (chain.cjs MODELS), uploaded on
 // each fresh chain and prompted with TinyStories-style story text; or a chat model converted
-// into model/weights (smollm2-360m-instruct), placed in each chain's first block and asked a
+// into packages/model/weights (smollm2-360m-instruct), placed in each chain's first block and asked a
 // question every turn (see runChat). NEURON_MODEL on the server.
 const MODEL = arg("model", process.env.NEURON_MODEL || "stories260K");
 const CHAT = !MODELS[MODEL];
@@ -209,7 +209,7 @@ const PAGES = STORY_PAGES
 
 // Operators (OPERATORS=1 on the server, and only with a chain that carries on): someone else's
 // neuron-node can follow this chain from here. /sync passes its requests for the chain's
-// genesis files, a snapshot and the blocks on to the node (chain/node/src/sync.rs), and that
+// genesis files, a snapshot and the blocks on to the node (apps/chain/node/src/sync.rs), and that
 // node re-executes every block on its operator's machine. Every ten minutes it signs a report of
 // the block it has reached and posts it to /feed/operators; each one is compared with our own
 // block and added to a log beside the story, kept like the others, each entry naming the hash
@@ -570,7 +570,7 @@ async function main() {
 // them; nothing more is computed for it.
 const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 
-// The model lane (--lane, MODEL_LANE=1; chain/README.md, "The model lane"): the chat model's
+// The model lane (--lane, MODEL_LANE=1; apps/chain/README.md, "The model lane"): the chat model's
 // chain has the lane, and the story and readers' terminals are lane conversations (lane.cjs).
 // A turn is then one transaction, an Ask, and the node's engine writes the reply into a later
 // block instead of hundreds of Steps. A kept chain without the lane takes it on from its next
@@ -859,7 +859,7 @@ async function runChat() {
         turnMs: () => story.turnMs,
         saved: saved && saved.guests,
         site: SITE_URL,
-        fonts: process.env.NEURON_FONTS || path.join(REPO, "model", "weights", "fonts"),
+        fonts: process.env.NEURON_FONTS || path.join(REPO, "packages", "model", "weights", "fonts"),
         emit,
       })
     : null;

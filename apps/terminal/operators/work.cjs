@@ -8,7 +8,7 @@
 //   - LANE_OPERATORS lists the keys that get work (operatorKeys), and the node is started with
 //     them (chain.cjs). The node does the checking: it reads a call only from a listed key, takes
 //     it only when that key signed it, and reads every answer again itself before a block holds
-//     it (chain/node/src/outside.rs).
+//     it (apps/chain/node/src/outside.rs).
 //   - The machine's calls, the routes under /sync/work, are passed on as they are
 //     (passWork). Anybody can send one, so none is longer than the node would read. A machine that
 //     isn't listed asks to join with /sync/work/join, signed by its own key: the node keeps the

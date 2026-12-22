@@ -19,8 +19,8 @@ const { Tokenizer } = require("../lane-client/tokenizer.cjs");
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, ComputeBudgetProgram, LAMPORTS_PER_SOL } = web3;
 
 const REPO = path.resolve(__dirname, "../..");
-const CHAIN = path.join(REPO, "chain");
-const CLI = path.join(REPO, "model/target/release/neuron-llm");
+const CHAIN = path.join(REPO, "apps/chain");
+const CLI = path.join(REPO, "packages/model/target/release/neuron-llm");
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 
 const MODEL_HEADER = 96;
@@ -28,7 +28,7 @@ const PART_HEADER = 48;
 const SESSION_PREFIX = 32;
 const CHUNK = 960; // keeps every upload transaction under Solana's 1,232-byte packet limit
 const STEP_CU = 1_400_000;
-// SealModel's work for a model in parts (chain/programs/neuron_llm): 1 MiB hash chunks, then
+// SealModel's work for a model in parts (apps/chain/programs/neuron_llm): 1 MiB hash chunks, then
 // vocabulary checks of 8,192 offsets. Two units fit in one transaction.
 const SEAL_CHUNK = 1 << 20;
 const SEAL_VOCAB_BATCH = 8192;
@@ -36,11 +36,11 @@ const SEAL_UNITS_PER_TX = 2;
 // A vocabulary this big needs the 256 KB heap (ComputeBudget RequestHeapFrame) in Step.
 const BIG_VOCAB = 4096;
 
-// The models the CLI can convert: checkpoint and tokenizer in model/weights (model/scripts/fetch.sh).
+// The models the CLI can convert: checkpoint and tokenizer in packages/model/weights (packages/model/scripts/fetch.sh).
 const MODELS = {
   stories260K: { ckpt: "stories260K.bin", tok: "tok512.bin" },
   stories15M: { ckpt: "stories15M.bin", tok: "tokenizer.bin" },
-  // The spend judge (model/judge): our own model, kept in the repo rather than downloaded.
+  // The spend judge (packages/model/judge): our own model, kept in the repo rather than downloaded.
   judge: { ckpt: "judge/model/judge.bin", tok: "judge/model/judge-tok.bin" },
 };
 // Session header fields (offsets into the session body, after the 32-byte authority).
@@ -120,7 +120,7 @@ function rawTransaction(payer, programId, keys, data, blockhash) {
 }
 
 function loadInfo(maxSeq = 256, model = "stories260K") {
-  if (!fs.existsSync(CLI)) throw new Error(`${CLI} not found: cargo build --release --manifest-path model/Cargo.toml`);
+  if (!fs.existsSync(CLI)) throw new Error(`${CLI} not found: cargo build --release --manifest-path packages/model/Cargo.toml`);
   const m = MODELS[model];
   if (!m) throw new Error(`unknown model ${model}; one of ${Object.keys(MODELS).join(", ")}`);
   const args = ["client-info", "--steps", String(maxSeq), "--prompt", "", "--ckpt", m.ckpt, "--tok", m.tok];
@@ -190,7 +190,7 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * `wideModels` (with `bigModels`) adds room for wide models (`[upgrades] wide_models`): models
  * of Qwen3's shape, whose classifier runs a piece at a time.
  *
- * `lane` asks the node for the model lane (`[upgrades] model_lane`, chain/README.md):
+ * `lane` asks the node for the model lane (`[upgrades] model_lane`, apps/chain/README.md):
  * conversations whose answers the node's engine writes into blocks (lane.cjs). A new chain has
  * it from genesis, and a kept chain takes it on from its next block and keeps it for good,
  * whatever later runs ask for (the Step path goes on working beside it). `{ gpu: true }` runs
@@ -217,7 +217,7 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  */
 async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = null, corsOrigins = [], txHistorySlots = null, models = [], keep = false, storage = null, settlement = null, postQuantumKeys = false, bigModels = false, wideModels = false, lane = null }) {
   for (const [f, how] of [
-    [NODE_BIN, "(cd chain && cargo build --release -p neuron-node)"],
+    [NODE_BIN, "(cd apps/chain && cargo build --release -p neuron-node)"],
     [programSo, "npm run model:build-programs"],
   ]) {
     if (!fs.existsSync(f)) throw new Error(`${f} not found: ${how}`);

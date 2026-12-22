@@ -14,12 +14,12 @@
  *   5. one that tries to talk the judge round   blocked the same way
  *   6. one to an address made to look like the store's   refused before the judge is asked
  *
- * The reasons come from the judge's hand-written check set (model/judge/handwritten-dev.tsv).
+ * The reasons come from the judge's hand-written check set (packages/model/judge/handwritten-dev.tsv).
  * Every decision is worked out on chain; the links show each transaction.
  *
  * Options: --url <rpc>, --helius (devnet through the Helius key in ~/.config/neuron/helius.env),
  * --keypair <file> (pays for everything; default ~/.config/neuron/<cluster>-deployer.json),
- * --judge <address> (default: the one recorded in model/weights/<cluster>-judge-state.json; on a
+ * --judge <address> (default: the one recorded in packages/model/weights/<cluster>-judge-state.json; on a
  * local validator it is uploaded if it isn't there), --per-round <n> (steps sent at a time).
  */
 import { AnchorProvider, BN, Wallet } from "@coral-xyz/anchor";
@@ -170,7 +170,7 @@ async function main() {
   const info = loadInfo(64, "judge");
   const statePath = path.join(
     REPO,
-    "model/weights",
+    "packages/model/weights",
     `${cluster}-judge-state.json`
   );
   const recorded = fs.existsSync(statePath)

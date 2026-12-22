@@ -8,8 +8,8 @@ on:
   pull_request:
     paths:
       - "programs/**"
-      - "model/Cargo.toml"
-      - "model/core/**"
+      - "packages/model/Cargo.toml"
+      - "packages/model/core/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

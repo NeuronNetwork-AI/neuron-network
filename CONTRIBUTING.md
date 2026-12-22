@@ -71,7 +71,7 @@ npm ci
 mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
 ```
 
-If your copy is from before `llm/` became `model/` and `rollup/` became `chain/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `model/`, and `rollup/target` into `chain/`. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
+If your copy still has `llm/` or `rollup/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `packages/model/`, and `rollup/target` into `apps/chain/`. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
 
 Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main` or `staging`:
 
@@ -99,9 +99,9 @@ Then run the suites your change touches:
 
 | You changed | Run |
 |---|---|
-| `chain/`, `model/core/`, `model/engine/` or `model/cli/` | `npm run chain:test` and `npm run model:test` |
+| `apps/chain/`, `packages/model/core/`, `packages/model/engine/` or `packages/model/cli/` | `npm run chain:test` and `npm run model:test` |
 | `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
-| `packages/model-client/` or the keys code in `chain/sequencer` | `(cd chain && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
+| `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
 | The bridge | `npm run chain:bridge-e2e` |
 | Settlement on Solana | `npm run chain:settlement-e2e` |
 

@@ -7,11 +7,11 @@ on:
     branches: [main, staging]
   pull_request:
     paths:
-      - "chain/**"
-      - "model/core/**"
-      - "model/engine/**"
-      - "model/Cargo.toml"
-      - "model/scripts/fetch.sh"
+      - "apps/chain/**"
+      - "packages/model/core/**"
+      - "packages/model/engine/**"
+      - "packages/model/Cargo.toml"
+      - "packages/model/scripts/fetch.sh"
       - "programs/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -44,12 +44,12 @@ jobs:
       - name: Build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
       - name: The rollup's Rust toolchain
-        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' chain/rust-toolchain.toml)" --profile minimal
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' apps/chain/rust-toolchain.toml)" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: chain
+          workspaces: apps/chain
           # The action's own key leaves out the build settings in Cargo.toml.
-          key: ${{ hashFiles('chain/Cargo.toml') }}
+          key: ${{ hashFiles('apps/chain/Cargo.toml') }}
           cache-on-failure: true
       - uses: ./.github/actions/test-files
       - name: The rollup's tests

@@ -23,8 +23,8 @@ const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
-const BLOB = path.join(REPO, "model/weights/stories260K.nllm");
-const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
+const BLOB = path.join(REPO, "packages/model/weights/stories260K.nllm");
+const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "packages/model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
 
 const address = () => Keypair.generate().publicKey.toBase58();
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));

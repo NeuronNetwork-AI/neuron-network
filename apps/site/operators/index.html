@@ -212,9 +212,9 @@
           <p>Download the file ending in <code>windows-x86_64.zip</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file. In PowerShell, compare the hash with the one in that file, then unpack it. Windows warns you the first time, because the download isn't signed.</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>Get-FileHash .\neuron-node-*-windows-x86_64.zip
 Expand-Archive .\neuron-node-*-windows-x86_64.zip</code></pre></div>
-          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Git, Rust installed with the GNU setup (<code>rustup-init.exe --default-host x86_64-pc-windows-gnu</code>) and MinGW-w64's <code>mingw64\bin</code> on PATH. The program is then <code>chain\target\release\neuron-node.exe</code>.</p>
+          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Git, Rust installed with the GNU setup (<code>rustup-init.exe --default-host x86_64-pc-windows-gnu</code>) and MinGW-w64's <code>mingw64\bin</code> on PATH. The program is then <code>apps\chain\target\release\neuron-node.exe</code>.</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-cd neuron-network\chain
+cd neuron-network\apps\chain
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>With your card's current driver. Leave the window open. It prints your PC's address on its first start.</p>
@@ -228,9 +228,9 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <p>Download the file ending in <code>macos-arm64.tar.gz</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file. It is for Apple chips. In the Terminal app, check it and unpack it. macOS warns you the first time, because the download isn't signed.</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>shasum -a 256 --check neuron-node-*-macos-arm64.tar.gz.sha256
 tar -xzf neuron-node-*-macos-arm64.tar.gz</code></pre></div>
-          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Apple's command line tools (<code>xcode-select --install</code>) and Rust. The program is then <code>chain/target/release/neuron-node</code>.</p>
+          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Apple's command line tools (<code>xcode-select --install</code>) and Rust. The program is then <code>apps/chain/target/release/neuron-node</code>.</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-cd neuron-network/chain
+cd neuron-network/apps/chain
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>Leave the window open. It prints your Mac's address on its first start.</p>
@@ -244,9 +244,9 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <p>Download the file ending in <code>linux-x86_64.tar.gz</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file, then check it and unpack it. Writing answers also needs the Vulkan loader (<code>libvulkan1</code> on Debian and Ubuntu; an AMD card also needs <code>mesa-vulkan-drivers</code>).</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>sha256sum --check neuron-node-*-linux-x86_64.tar.gz.sha256
 tar -xzf neuron-node-*-linux-x86_64.tar.gz</code></pre></div>
-          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Git, a C compiler, clang and Rust. The program is then <code>chain/target/release/neuron-node</code>.</p>
+          <p>Or build it from the <a href="https://github.com/NeuronNetwork-AI/neuron-network">code on GitHub</a>, with Git, a C compiler, clang and Rust. The program is then <code>apps/chain/target/release/neuron-node</code>.</p>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code>git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-cd neuron-network/chain
+cd neuron-network/apps/chain
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>It prints your machine's address on its first start. With Docker instead, see <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/deploy/operator">the operator package</a>.</p>

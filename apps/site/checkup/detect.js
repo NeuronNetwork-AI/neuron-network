@@ -1,5 +1,5 @@
 // Wallet check-up: finds address poisoning in a wallet's history. One file for the page, the
-// server and the measurements (model/judge/transfers/poisoning.cjs): a browser loads it as a
+// server and the measurements (packages/model/judge/transfers/poisoning.cjs): a browser loads it as a
 // script (window.NeuronCheckup), Node requires it. It reads transactions as Solana's RPC gives
 // them with `encoding: "jsonParsed"`, and nothing else: no network, no keys.
 //

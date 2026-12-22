@@ -13,7 +13,7 @@
 //   GET  /checkup/health                                 how many scans today, and the cap
 //
 // What it finds comes from apps/site/checkup/detect.js, the same code the measurements ran
-// (model/judge/transfers/poisoning.cjs).
+// (packages/model/judge/transfers/poisoning.cjs).
 //
 // Privacy: the address travels in the request's body, so the request log Railway keeps (paths
 // only) never holds it, and nothing here writes an address or a visitor's IP anywhere. Both

@@ -6,7 +6,7 @@
 //   - A transaction that announces a model, or takes an announcement back, signed by the key the
 //     lane's rules name, is passed on (isNotice, sendNotice). `neuron-node model announce` sends it.
 //   - The announced model's file is passed on piece by piece (passUpload) to the node, which checks
-//     that the same key signed each piece before it reads any (chain/node/src/upload.rs).
+//     that the same key signed each piece before it reads any (apps/chain/node/src/upload.rs).
 //     `neuron-node model upload` sends it.
 //   - That key pays the fee and the record's rent itself, so the story's payer keeps a little SOL
 //     on it (fundAuthority).
@@ -19,7 +19,7 @@ const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { pass, refuse } = require("../http/index.cjs");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
-// The lane program's instructions (chain/sequencer/src/lane.rs): the tag, and the data's length.
+// The lane program's instructions (apps/chain/sequencer/src/lane.rs): the tag, and the data's length.
 const ANNOUNCE = { tag: 7, length: 65, accounts: 4 };
 const RETRACT = { tag: 8, length: 1, accounts: 3 };
 // What the node is asked besides /rpc's lookups to sign and send one.

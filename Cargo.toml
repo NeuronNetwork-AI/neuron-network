@@ -3,8 +3,8 @@ members = [
     "programs/*"
 ]
 # The rollup is its own workspace (host build, newer dependencies), and so is the model: the
-# allowance program uses model/core, which takes its edition from the model's workspace.
-exclude = ["chain", "model"]
+# allowance program uses packages/model/core, which takes its edition from the model's workspace.
+exclude = ["apps/chain", "packages/model"]
 resolver = "2"
 
 [profile.release]

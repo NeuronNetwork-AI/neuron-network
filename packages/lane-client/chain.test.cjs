@@ -11,8 +11,8 @@ const { NeuronLane, Tokenizer } = require("./index.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
-const BLOB = path.join(REPO, "model/weights/stories260K.nllm");
-const TOKENIZER = path.join(REPO, "model/weights/tok512.bin");
+const BLOB = path.join(REPO, "packages/model/weights/stories260K.nllm");
+const TOKENIZER = path.join(REPO, "packages/model/weights/tok512.bin");
 const missing = [NODE_BIN, PROGRAM, BLOB, TOKENIZER].filter((f) => !fs.existsSync(f));
 
 test("an app lists the models, asks one a question and ends the conversation", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {

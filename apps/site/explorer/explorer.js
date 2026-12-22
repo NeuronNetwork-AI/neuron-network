@@ -227,7 +227,7 @@
     llm.add(id);
     LABELS[id] ||= "Language model program";
   };
-  // Instruction = first byte (chain/programs/neuron_llm/src/lib.rs).
+  // Instruction = first byte (apps/chain/programs/neuron_llm/src/lib.rs).
   const LLM_IX = {
     0: ["InitModel", "Create the model account", ["model", "authority"]],
     1: ["WriteModel", "Upload part of the model", ["model", "authority"]],
@@ -377,13 +377,13 @@
   }
 
   // ---------------------------------------------------------------- the model lane
-  // Built into Neuron Network's nodes on a chain that has it (chain/README.md, "The model
+  // Built into Neuron Network's nodes on a chain that has it (apps/chain/README.md, "The model
   // lane"). One transaction adds words to a conversation and asks the model; the node's engine
   // runs the model and writes the answer into a later block, with no transaction of its own.
   // getBlock lists a block's answers (neuron.answers), and getConversation reads one, decoded.
   const LANE = "NeuronLane111111111111111111111111111111111";
   LABELS[LANE] = "Model lane";
-  // Instruction = first byte (chain/sequencer/src/lane.rs).
+  // Instruction = first byte (apps/chain/sequencer/src/lane.rs).
   const LANE_IX = {
     0: ["Open", "Open a conversation with the model", ["conversation", "owner", "model_terms", "system_program"]],
     1: ["Add", "Add words to the conversation", ["conversation", "owner"]],
@@ -729,7 +729,7 @@
     return out;
   }
 
-  // Post-quantum keys on Neuron Network (chain/sequencer/src/pq.rs). A signer can register a
+  // Post-quantum keys on Neuron Network (apps/chain/sequencer/src/pq.rs). A signer can register a
   // second, post-quantum key; an Attest instruction carries that key's signature over the
   // whole transaction, next to the signer's ordinary (Ed25519) one.
   const PQ_PROGRAM = "NeuronPostQuantumKeys1111111111111111111111";
@@ -1869,7 +1869,7 @@
 
   // A story's text comes straight from its accounts, in three small reads: the session holds
   // every token, and the model's vocabulary (the last part of the model account) turns tokens
-  // into text. Offsets follow model/core/src/layout.rs. Cheaper on a public RPC than fetching
+  // into text. Offsets follow packages/model/core/src/layout.rs. Cheaper on a public RPC than fetching
   // dozens of transactions, and exactly what the program wrote.
   const align8 = (x) => (x + 7) & ~7;
   const vocabs = new Map();

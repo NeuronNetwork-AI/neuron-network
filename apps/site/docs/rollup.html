@@ -59,7 +59,7 @@
       <p>Both figures include transaction overhead. At this naive rate, about 23 CU per multiply-add, an 8M-parameter model would need roughly 140 Solana transactions per token; on Neuron Network it's one. The 260K-parameter model on Solana uses a faster packed kernel and takes about 2 to 3 transactions per token there (<a href="llm.html#measured">measured</a>).</p>
 
       <h2 id="node">Run a node</h2>
-<pre><code>neuron-node --config chain/node/dev.toml          # run (the default command)
+<pre><code>neuron-node --config apps/chain/node/dev.toml          # run (the default command)
 neuron-node replay --data-dir &lt;dir&gt;                # re-execute from genesis, check every block
 neuron-node info --config &lt;file&gt;                   # genesis blockhash and state root
 neuron-node init-settlement --config &lt;file&gt; --admin &lt;upgrade-authority keypair&gt;</code></pre>

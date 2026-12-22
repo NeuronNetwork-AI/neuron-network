@@ -1,12 +1,12 @@
 # Outside graphics cards (design)
 
-Status: written 2026-12-18. Step 1 was built the same day and has run on one laptop only ([what it has and what it leaves out](#steps)). Nothing after it is built, and nothing is on the live chain. The decisions at the end were made the same day. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded, and it leans on the one-pass check from [checking-answers.md](checking-answers.md). Two things come first: the lane on the live chain, and the card check on our own rig ([model/engine](../model/engine/README.md#checking-a-machines-cards)), since the engine has only run on one laptop's card so far. The timings are from that laptop.
+Status: written 2026-12-18. Step 1 was built the same day and has run on one laptop only ([what it has and what it leaves out](#steps)). Nothing after it is built, and nothing is on the live chain. The decisions at the end were made the same day. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded, and it leans on the one-pass check from [checking-answers.md](checking-answers.md). Two things come first: the lane on the live chain, and the card check on our own rig ([packages/model/engine](../packages/model/engine/README.md#checking-a-machines-cards)), since the engine has only run on one laptop's card so far. The timings are from that laptop.
 
 ## In plain words
 
 Today the node that makes the blocks writes every answer on its own machine. This design lets graphics cards in other machines write answers too: our own rigs first, then cards that operators run at home.
 
-An operator is someone who runs a node of their own. Today an operator's node follows the chain and runs every block again ([chain/README.md](../chain/README.md#following-a-chain)). With this design it gets a second job, writing answers on its cards. It is the same person, the same key and the same Operators page. An operator can do either job or both.
+An operator is someone who runs a node of their own. Today an operator's node follows the chain and runs every block again ([apps/chain/README.md](../apps/chain/README.md#following-a-chain)). With this design it gets a second job, writing answers on its cards. It is the same person, the same key and the same Operators page. An operator can do either job or both.
 
 A card somewhere else can't be trusted the way a card in our own machine can. It doesn't need to be. The model's maths uses whole numbers only, so every card that runs a question has to come back with exactly the same answer, byte for byte. An answer from an outside card is checked against that before it goes into a block, and a wrong one is thrown away and written again. There is never a judgement call about whether two answers are close enough.
 
@@ -126,7 +126,7 @@ The engine spreads work over the cards in one machine and no further. Our rigs a
 
 ## Settings
 
-On the node. Off unless the section is there. Step 1 has these ([chain/README.md](../chain/README.md#answers-written-on-other-machines)):
+On the node. Off unless the section is there. Step 1 has these ([apps/chain/README.md](../apps/chain/README.md#answers-written-on-other-machines)):
 
 ```toml
 [lane.outside]
@@ -185,7 +185,7 @@ Each needs its own go.
 
 1. **Writing for a node, on one laptop.** `neuron-node write`, the node's queue handing work to other machines beside its own cards, and every outside answer read again before the block. Tested on a local chain with two machines' worth of writing, one on the processor and one on the card: one stopped in the middle of a job, one that is late, and one built to change a word, which has to be caught each time and put out at the third. No chain rule changes.
 
-   **Built on 2026-12-18.** How to run it is in [chain/README.md](../chain/README.md#answers-written-on-other-machines).
+   **Built on 2026-12-18.** How to run it is in [apps/chain/README.md](../apps/chain/README.md#answers-written-on-other-machines).
 
    - **What was checked,** with the small test model (stories260K) on one laptop: two machines wrote all 40 answers of a chain whose node only read them again, one on the processor and one on the laptop's card, and a replay of that chain ran every answer again and agreed. A machine that stopped three words into a request, and was late with another, lost both to another machine. An answer with one changed word was caught each of the three times, none reached a block, and the key got no more work after the third, also after the node restarted. The node and two separate `neuron-node write` processes were also run by hand, one on the processor and one on the laptop's card, with each key listed after its machine's first start: each wrote 6 of 12 answers, and a replay of that chain agreed.
    - **What it leaves out** of the design above: test questions for a new key, and a conversation's next question going to the machine that kept its working memory. There is no public log or Operators page for it, and no packaged download.

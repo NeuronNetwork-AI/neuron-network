@@ -1,5 +1,5 @@
 // Post-quantum keys for Neuron Network transactions: the client side of
-// chain/sequencer/src/pq.rs, which is the reference for every byte here.
+// apps/chain/sequencer/src/pq.rs, which is the reference for every byte here.
 //
 // A transaction keeps its ordinary Ed25519 signatures. A signer that has registered a
 // post-quantum key also adds an Attest instruction carrying a signature by that key over the

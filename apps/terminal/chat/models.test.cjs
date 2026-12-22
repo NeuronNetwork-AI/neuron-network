@@ -27,8 +27,8 @@ test("a list is taken in its order, with everything an entry says", (t) => {
 });
 
 test("a list that can't be used is refused", (t) => {
-  assert.throws(() => listed(t, []), /must list at least one model/);
-  assert.throws(() => listed(t, { models: [SMALL] }), /must list at least one model/);
+  assert.throws(() => listed(t, []), /must list at least one packages/model/);
+  assert.throws(() => listed(t, { models: [SMALL] }), /must list at least one packages/model/);
   for (const key of ["id", "model", "name", "line"]) assert.throws(() => listed(t, [{ ...SMALL, [key]: "" }]), /every model needs an id, a model, a name and a line/, key);
   assert.throws(() => listed(t, [null]), /every model needs/);
   assert.throws(() => listed(t, [SMALL, SMALL]), /two models have the same id/);

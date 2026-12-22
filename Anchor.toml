@@ -32,4 +32,4 @@ upgradeable = true
 # npm run model:build-programs
 [[test.genesis]]
 address = "BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt"
-program = "chain/target/deploy/neuron_llm.so"
+program = "apps/chain/target/deploy/neuron_llm.so"

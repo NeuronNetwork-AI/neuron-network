@@ -15,7 +15,7 @@ const CHAPTER = "2026-12-12T11:58:00.000Z";
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const NEXT_CHAIN = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }];
-const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../model/weights/fonts");
+const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../packages/model/weights/fonts");
 const NO_LOG = "profiles last only until this stops: there is no place to keep them (TERMINAL_STATE)";
 const CONSONANTS = "bdfgklmnprtvz";
 const nameOf = (i) => `Zo${CONSONANTS[Math.floor(i / 13) % 13]}e${CONSONANTS[i % 13]}${"aeo"[Math.floor(i / 169)]}`;
@@ -213,7 +213,7 @@ test("a finished visit can be shared: the link, the words of the post and the pa
 });
 
 test("a shared visit gets a picture of its own where it can be drawn", async (t) => {
-  if (!fs.existsSync(path.join(FONTS, "Satoshi-Bold.ttf"))) return t.skip("the site's typeface isn't here: NEURON_FETCH_FONTS=1 sh model/scripts/fetch.sh");
+  if (!fs.existsSync(path.join(FONTS, "Satoshi-Bold.ttf"))) return t.skip("the site's typeface isn't here: NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh");
   const { profiles } = opened(t, { fonts: FONTS });
   const who = reader();
   save(profiles, who, { character: sheet("Mia") });
