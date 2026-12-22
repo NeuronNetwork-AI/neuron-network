@@ -151,14 +151,17 @@ const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 /** What a wallet's NEURON is worth, as a sentence says it. */
 const worth = (v) => (v < 0.01 ? "less than $0.01" : `about $${v.toFixed(2)}`);
 
+const answerOf = (told) => (told && typeof told === "object" ? { amount: told.amount, slot: told.slot ?? null, covered: told.covered } : { amount: told, slot: null });
+
 // ---- passes ------------------------------------------------------------------------------------
 
 class Holders {
   /**
-   * `balance(wallet)` resolves to the wallet's amount (a BigInt) or rejects when Solana can't
-   * be asked. `chain()` is the chain's genesis blockhash now. `minUsd`: the least a wallet's
-   * NEURON has to be worth, in US dollars (null: any amount), from `minFrom` (a time in ms;
-   * null: from the start), priced by `price()`, which resolves to { usd, decimals } or rejects.
+   * `balance(wallet)` resolves to the wallet's amount (a BigInt), or to { amount, slot, covered }
+   * with the block it was read at, or rejects when Solana can't be asked. `chain()` is the
+   * chain's genesis blockhash now. `minUsd`: the least a wallet's NEURON has to be worth, in US
+   * dollars (null: any amount), from `minFrom` (a time in ms; null: from the start), priced by
+   * `price()`, which resolves to { usd, decimals } or rejects.
    * `limits` override LIMITS; `now` is the clock. `log` is told, at most once a minute, when
    * Solana or the price can't be asked.
    *
@@ -190,7 +193,7 @@ class Holders {
     this.L = { ...LIMITS, ...limits };
     this.now = now;
     this.passes = new Map(); // a pass's sha256 -> { wallet, until }, oldest first
-    this.balances = new Map(); // wallet -> { at, amount }: the last answer from Solana
+    this.balances = new Map(); // wallet -> { at, amount, slot, live }: the newest balance known
     this.asking = new Map(); // wallet -> the lookup under way, shared by everyone waiting on it
     this.lookups = []; // times of the last minute's lookups
     this.seen = new Map(); // signature taken -> its message's time: a sign-in can't be sent twice
@@ -300,7 +303,10 @@ class Holders {
     try {
       const now = this.now();
       for (const [key, p] of JSON.parse(fs.readFileSync(this.passesFile, "utf8"))) {
-        if (typeof key === "string" && p && typeof p.wallet === "string" && p.until > now) this.passes.set(key, { wallet: p.wallet, until: p.until });
+        if (typeof key === "string" && p && typeof p.wallet === "string" && p.until > now) {
+          this.passes.set(key, { wallet: p.wallet, until: p.until });
+          this.readByAge(p.wallet);
+        }
       }
     } catch (e) {
       this.log(`holders: the passes kept in ${this.passesFile} couldn't be read (${e.message}); their wallets sign in again`);
@@ -367,7 +373,7 @@ class Holders {
       } catch (_) {
         confirmed = false;
       }
-      if (confirmed === false) this.polled.add(m.wallet);
+      if (confirmed === false) this.readByAge(m.wallet);
       held = await this.holding(m.wallet, this.L.retryMs);
     } finally {
       this.pending.delete(m.wallet);
@@ -429,15 +435,28 @@ class Holders {
     this.unknown = on === true;
   }
 
+  /** No provider tells this wallet's changes, so its balance is read again once it is old. */
+  readByAge(wallet) {
+    this.polled.add(wallet);
+  }
+
+  isOlder(wallet, slot) {
+    const known = this.balances.get(wallet);
+    return Boolean(known) && typeof known.slot === "number" && typeof slot === "number" && slot < known.slot;
+  }
+
+  keep(wallet, amount, slot) {
+    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.watching && !this.polled.has(wallet) });
+  }
+
   /**
    * A balance told by a provider: `amount` (a BigInt) at block `slot`. An older block's is
    * ignored. A wallet with a pass that stops or starts passing is told to `onChange` at once.
    */
   observe(wallet, amount, slot = null) {
     if (typeof amount !== "bigint" || amount < 0n) return;
-    const known = this.balances.get(wallet);
-    if (known && typeof known.slot === "number" && typeof slot === "number" && slot < known.slot) return;
-    this.balances.set(wallet, { at: this.now(), amount, slot: typeof slot === "number" ? slot : null, live: this.watching && !this.polled.has(wallet) });
+    if (this.isOlder(wallet, slot)) return;
+    this.keep(wallet, amount, slot);
     this.judge(wallet);
   }
 
@@ -468,9 +487,9 @@ class Holders {
       [...this.standing.keys()].map(async (wallet) => {
         try {
           this.asked += 1;
-          const told = await this.balance(wallet);
-          if (told && typeof told === "object" && told.covered === false) this.polled.add(wallet);
-          this.observe(wallet, told && typeof told === "object" ? told.amount : told, null);
+          const { amount, slot, covered } = answerOf(await this.balance(wallet));
+          if (covered === false) this.readByAge(wallet);
+          this.observe(wallet, amount, slot);
         } catch (e) {
           this.failed += 1;
         }
@@ -571,20 +590,20 @@ class Holders {
       this.asking.set(wallet, asking);
     }
     let amount;
+    let slot;
     try {
-      amount = await asking;
-      if (amount && typeof amount === "object") {
-        if (amount.covered === false) this.polled.add(wallet);
-        amount = amount.amount;
-      }
+      const answer = answerOf(await asking);
+      if (answer.covered === false) this.readByAge(wallet);
+      ({ amount, slot } = answer);
       if (typeof amount !== "bigint" || amount < 0n) throw new Error("not an amount");
     } catch (_) {
       if (stands) return known.amount;
       throw new HolderError("lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60);
     }
     const told = this.balances.get(wallet);
-    if (told && told.slot !== null && told.at >= now) return told.amount;
-    this.balances.set(wallet, { at: this.now(), amount, slot: null, live: this.watching && !this.polled.has(wallet) });
+    if (this.isOlder(wallet, slot)) return told.amount;
+    if (slot === null && told && told.slot !== null && told.at >= now) return told.amount;
+    this.keep(wallet, amount, slot);
     return amount;
   }
 

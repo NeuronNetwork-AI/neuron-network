@@ -6,7 +6,6 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders } = require("./holders.cjs");
 const { BalanceFeed } = require("./watch.cjs");
-const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 const { PLENTY, fakeProvider } = require("./fake-provider.cjs");
 
 async function signIn(holders) {
@@ -18,11 +17,12 @@ async function signIn(holders) {
   return { wallet, pass };
 }
 
-async function watchedWallet() {
+async function watchedWallet({ bConfirms = true } = {}) {
   const clock = { t: 0 };
   const changes = [];
   const lookups = [];
   const providers = [fakeProvider("a"), fakeProvider("b")];
+  providers[1].confirms = bConfirms;
   let feed;
   const holders = new Holders({
     chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B",
@@ -117,8 +117,7 @@ test("two providers of one company don't start the feed", async () => {
   await assert.rejects(feed.start(), /two different Solana providers, and has 1/);
 });
 
-const unheard = "watch.cjs connect() ignores whether the watch was confirmed after a reconnect, so the balance is never read again";
-test("a wallet no provider confirms after a reconnect is read again by age", failsUntilFixed(unheard, async () => {
+test("a wallet no provider confirms after a reconnect is read again by age", async () => {
   const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
   a.confirms = false;
   b.confirms = false;
@@ -131,4 +130,52 @@ test("a wallet no provider confirms after a reconnect is read again by age", fai
   await holders.check(pass);
 
   assert.equal(lookups.length, before + 1);
-}));
+});
+
+test("a wallet one provider confirms after a reconnect stays watched and isn't read by age", async () => {
+  const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
+  a.confirms = false;
+  a.handlers.onClose();
+  b.handlers.onClose();
+  await feed.tick();
+  const before = lookups.length;
+
+  clock.t = 11 * 60_000;
+  await holders.check(pass);
+
+  assert.equal(lookups.length, before);
+});
+
+test("a wallet is read again by age once the only provider that confirmed it can't be opened", async () => {
+  const { feed, holders, clock, lookups, pass, a } = await watchedWallet({ bConfirms: false });
+  a.open = async () => {
+    throw new Error("down");
+  };
+  a.handlers.onClose();
+  await feed.tick();
+  const before = lookups.length;
+
+  clock.t = 11 * 60_000;
+  await holders.check(pass);
+
+  assert.equal(lookups.length, before + 1);
+});
+
+test("after an outage of both providers, wallets they confirm again aren't read by age", async () => {
+  const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
+  const open = [a.open, b.open];
+  a.open = b.open = async () => {
+    throw new Error("down");
+  };
+  a.handlers.onClose();
+  b.handlers.onClose();
+  await feed.tick();
+  [a.open, b.open] = open;
+  await feed.tick();
+  const before = lookups.length;
+
+  clock.t = 11 * 60_000;
+  await holders.check(pass);
+
+  assert.equal(lookups.length, before);
+});

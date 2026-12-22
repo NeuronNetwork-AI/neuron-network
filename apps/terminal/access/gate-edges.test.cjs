@@ -9,7 +9,6 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders, NEURON_MINT } = require("./holders.cjs");
 const { gatePlan, gateSettings, holdersFor } = require("./gate.cjs");
-const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 
 const DAY = 24 * 3600_000;
 const ONE_NEURON = 1_000_000n;
@@ -97,8 +96,7 @@ function watchedOverRpc(wallet, rpcSlot, rpcAmount) {
   return holdersFor(plan, { chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
 }
 
-const lost = "holders.cjs recheck() passes no block to observe(), so an older read replaces a newer balance";
-test("the check after an outage doesn't replace a newer balance with one from an older block", failsUntilFixed(lost, async () => {
+test("the check after an outage doesn't replace a newer balance with one from an older block", async () => {
   const keypair = Keypair.generate();
   const wallet = keypair.publicKey.toBase58();
   const holders = watchedOverRpc(wallet, 400, 1_000_000n * ONE_NEURON);
@@ -108,10 +106,9 @@ test("the check after an outage doesn't replace a newer balance with one from an
   await holders.recheck();
 
   assert.equal(holders.passing(wallet), false);
-}));
+});
 
-const forgot = "holders.cjs keeps no block for its own reads, so a provider's older report replaces them";
-test("a provider's report from an older block doesn't replace a balance the gate read itself", failsUntilFixed(forgot, async () => {
+test("a provider's report from an older block doesn't replace a balance the gate read itself", async () => {
   const keypair = Keypair.generate();
   const wallet = keypair.publicKey.toBase58();
   const holders = watchedOverRpc(wallet, 500, 1_000_000n * ONE_NEURON);
@@ -120,4 +117,46 @@ test("a provider's report from an older block doesn't replace a balance the gate
   holders.observe(wallet, 0n, 400);
 
   assert.equal(holders.passing(wallet), true);
-}));
+});
+
+test("a sign-in whose read is from an older block goes by the newer balance", async () => {
+  const keypair = Keypair.generate();
+  const wallet = keypair.publicKey.toBase58();
+  const clock = { t: 0 };
+  const { holders } = gate({ clock, balance: async () => ({ amount: 1_000_000n * ONE_NEURON, slot: 400 }) });
+  holders.observe(wallet, 0n, 500);
+
+  clock.t = DAY;
+
+  await assert.rejects(signIn(holders, keypair), { code: "none" });
+});
+
+test("the check after an outage takes a balance from a provider that doesn't say its block", async () => {
+  const keypair = Keypair.generate();
+  const wallet = keypair.publicKey.toBase58();
+  let amount = 1_000_000n * ONE_NEURON;
+  const { holders } = gate({ balance: async () => ({ amount, slot: null }) });
+  await signIn(holders, keypair);
+  holders.observe(wallet, amount, 500);
+
+  amount = 0n;
+  await holders.recheck();
+
+  assert.equal(holders.passing(wallet), false);
+});
+
+test("a wallet whose pass outlived a restart is read again by age, since nobody watches it", async (t) => {
+  const passesFile = path.join(scratch(t), "passes.json");
+  const clock = { t: 0 };
+  let amount = ONE_NEURON;
+  const restarted = () => new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, passesFile, balance: async () => amount });
+  const { pass } = await signIn(restarted(), Keypair.generate());
+  const holders = restarted();
+  holders.setWatching(true);
+  await holders.check(pass);
+
+  amount = 0n;
+  clock.t = 11 * 60_000;
+
+  await assert.rejects(holders.check(pass), { code: "none" });
+});

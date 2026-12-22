@@ -27,14 +27,13 @@ class BalanceFeed {
    * `staleMs` is replaced. `tick()` is called every few seconds.
    */
   constructor({ providers, holders, now = Date.now, staleMs = 30_000, log = () => {} }) {
-    this.providers = providers.map((p) => ({ p, conn: null, up: false, lastSlotAt: 0, opened: 0, owed: new Set() }));
+    this.providers = providers.map((p) => ({ p, conn: null, up: false, lastSlotAt: 0, opened: 0, owed: new Set(), heard: new Set() }));
     this.holders = holders;
     this.now = now;
     this.staleMs = staleMs;
     this.log = log;
     this.watched = new Set();
     this.subscribing = new Map(); // wallet -> the subscription under way, shared by every caller
-    this.confirmed = new Set(); // watched wallets that at least one provider confirmed
     this.lastSlot = 0;
     this.unknown = false;
   }
@@ -49,7 +48,7 @@ class BalanceFeed {
   /** Starts watching `wallet`; resolves to whether at least one provider confirmed the subscription. */
   watch(wallet) {
     if (this.subscribing.has(wallet)) return this.subscribing.get(wallet);
-    if (this.watched.has(wallet)) return Promise.resolve(this.confirmed.has(wallet));
+    if (this.watched.has(wallet)) return Promise.resolve(this.isHeard(wallet));
     this.watched.add(wallet);
     const done = this.subscribe(wallet).finally(() => this.subscribing.delete(wallet));
     this.subscribing.set(wallet, done);
@@ -57,18 +56,33 @@ class BalanceFeed {
   }
 
   async subscribe(wallet) {
-    const told = await Promise.all(
-      this.providers.map(async (s) => {
-        try {
-          return s.conn ? Boolean(await s.conn.watch(wallet)) : false;
-        } catch (e) {
-          return false;
-        }
-      }),
-    );
-    const ok = told.some(Boolean);
-    if (ok) this.confirmed.add(wallet);
-    return ok;
+    await Promise.all(this.providers.map((s) => this.listen(s, wallet)));
+    return this.isHeard(wallet);
+  }
+
+  async listen(s, wallet) {
+    const { conn, heard } = s;
+    if (!conn) return;
+    try {
+      if (await conn.watch(wallet)) heard.add(wallet);
+    } catch (e) {
+      this.log(`gate: ${s.p.name} couldn't watch a wallet (${e.message})`);
+    }
+  }
+
+  /** Whether a connection that is open now confirmed that it watches `wallet`. */
+  isHeard(wallet) {
+    return this.providers.some((s) => s.conn && s.heard.has(wallet));
+  }
+
+  readUnheardByAge() {
+    if (!this.providers.some((s) => s.up)) return;
+    for (const wallet of this.watched) if (!this.subscribing.has(wallet) && !this.isHeard(wallet)) this.holders.readByAge(wallet);
+  }
+
+  async listenAgain(s) {
+    await Promise.all([...this.watched].map((wallet) => this.listen(s, wallet)));
+    this.readUnheardByAge();
   }
 
   handlersOf(s) {
@@ -102,17 +116,19 @@ class BalanceFeed {
     try {
       const conn = await s.p.open(handlers);
       s.conn = conn;
+      s.heard = new Set();
       s.up = true;
       s.lastSlotAt = this.now();
       const again = s.opened > 0;
       s.opened += 1;
-      for (const wallet of this.watched) conn.watch(wallet);
+      this.listenAgain(s).catch((e) => this.log(`gate: ${e.message}`));
       if (again) for (const wallet of this.watched) s.owed.add(wallet);
       await this.settle(s);
     } catch (e) {
       s.conn = null;
       s.up = false;
       this.log(`gate: ${s.p.name} couldn't be opened (${e.message})`);
+      this.readUnheardByAge();
     }
   }
 
@@ -158,8 +174,10 @@ class BalanceFeed {
     for (const wallet of [...this.watched]) {
       if (wanted.has(wallet)) continue;
       this.watched.delete(wallet);
-      this.confirmed.delete(wallet);
-      for (const s of this.providers) if (s.conn && s.conn.unwatch) s.conn.unwatch(wallet);
+      for (const s of this.providers) {
+        s.heard.delete(wallet);
+        if (s.conn && s.conn.unwatch) s.conn.unwatch(wallet);
+      }
     }
     const now = this.now();
     for (const s of this.providers) {
