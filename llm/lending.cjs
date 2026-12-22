@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { PublicKey } = require("@solana/web3.js");
+const { PublicKey, Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { readInvited, readRequests, readStanding } = require("./writers.cjs");
 
@@ -163,4 +163,20 @@ async function lendingRoute({ lending, path, query, allowed }) {
   }
 }
 
-module.exports = { lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };
+/** The gate's keypair: the file LANE_GATE_KEY_FILE names, or the same JSON in LANE_GATE_KEY for a
+ *  service with no place to keep a file. Never both, so it is clear which one is used. */
+function gateKey(env, readFile = (p) => fs.readFileSync(p, "utf8")) {
+  if (env.LANE_GATE_KEY_FILE && env.LANE_GATE_KEY) throw new Error("Set LANE_GATE_KEY_FILE or LANE_GATE_KEY, not both");
+  const text = env.LANE_GATE_KEY_FILE ? readFile(env.LANE_GATE_KEY_FILE) : env.LANE_GATE_KEY;
+  if (!text) return null;
+  let bytes;
+  try {
+    bytes = JSON.parse(text);
+  } catch {
+    throw new Error("The gate key isn't a keypair's JSON, a list of 64 numbers");
+  }
+  if (!Array.isArray(bytes) || bytes.length !== 64) throw new Error("The gate key isn't a keypair's JSON, a list of 64 numbers");
+  return Keypair.fromSecretKey(Uint8Array.from(bytes));
+}
+
+module.exports = { gateKey, lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };

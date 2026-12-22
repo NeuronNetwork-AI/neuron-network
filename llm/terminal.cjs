@@ -55,7 +55,7 @@ const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
-const { Lending, lendingRoute } = require("./lending.cjs");
+const { Lending, lendingRoute, gateKey } = require("./lending.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -1155,8 +1155,8 @@ const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
 const LANE_CHANCES = 3;
 const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.LANE_GATE_SECONDS) : 30) * 1000;
 if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
-const LANE_GATE_KEY = process.env.LANE_GATE_KEY_FILE ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.LANE_GATE_KEY_FILE, "utf8")))) : null;
-if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("LANE_GATE_KEY_FILE says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
+const LANE_GATE_KEY = gateKey(process.env);
+if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
 const joinLimited = joinLimit();
@@ -1789,7 +1789,7 @@ async function runChat() {
       console.error(`wallet gate for wallets holding ${token} (${amount}), ${plan.mode === "closed" ? "no provider, so gated models stay closed" : `${plan.mode} through ${plan.providers.map((p) => p.name).join(" and ")}`}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
     }
     if (LANE_GATE_KEY) {
-      if (!passes) throw new Error("LANE_GATE_KEY_FILE needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
+      if (!passes) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
       lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: () => chain.node.genesis.genesis_blockhash, key: LANE_GATE_KEY, log: (m) => console.error(m) });
       const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
       setInterval(tell, LANE_GATE_EVERY_MS).unref();

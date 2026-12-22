@@ -75,6 +75,8 @@ enum Command {
     /// Let operators' machines in, or take them out, on a running node, with no restart. Signed
     /// with the key the node's `[lane.outside] invite_key` names. Prints the list as it is now.
     Invite(InviteArgs),
+    /// Say this machine belongs to a wallet: the machine's half of a link the wallet signed on the
+    /// Operators page. Run the command the page shows, within five minutes.
     Link(LinkArgs),
     /// Re-execute every block from genesis with the recorded timestamps and check
     /// each blockhash and state root. Exits non-zero on the first mismatch.
