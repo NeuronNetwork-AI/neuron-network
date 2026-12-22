@@ -56,6 +56,7 @@ const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
 const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
 const { Lending, lendingRoute, gateKey, joining } = require("./lending.cjs");
+const { guarded, stopTaking } = require("./requests.cjs");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -711,8 +712,8 @@ async function hostsAt(url) {
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
-  http
-    .createServer((req, res) => {
+  const server = http
+    .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
       if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
       const url = (req.url || "").split("?")[0];
@@ -780,7 +781,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
         else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
       } else if ((url === "/feed/operators/link" || url === "/feed/operators/mine") && req.method === "GET") {
-        lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
+        return lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
@@ -826,12 +827,14 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else {
         res.writeHead(404).end();
       }
-    })
+      return undefined;
+    }, (m) => console.error(m)))
     .listen(FEED_PORT, FEED_HOST);
   // Comments keep idle connections open through proxies.
   setInterval(() => {
     for (const res of feed.clients) res.write(": ping\n\n");
   }, 15_000).unref();
+  return server;
 }
 
 /** The words a character uses most, ignoring common ones and the cast's names. */
@@ -1340,6 +1343,7 @@ async function runChat() {
   // Stopped (a deploy): tell viewers, end the turn being written, save, and go. Registered
   // before the node starts, so it runs before chain.cjs's own handler.
   let snapshot = null;
+  let feedServer = null;
   let now = null; // the turn being written, for the explorer: { n, who, kind }
   let chain = null;
   // Set once a stop begins: from then on a turn that fails (its node is going away) waits for
@@ -1350,6 +1354,7 @@ async function runChat() {
     stopping = true;
     if (now) emit({ type: "skip", n: now.n, who: now.who });
     emit({ type: "pause", reason: "update" });
+    if (feedServer) stopTaking(feedServer, feed.clients);
     if (snapshot) saveState(snapshot(now ? now.n : null));
     console.error("stopping: the story is saved");
     // The node saves a snapshot of the chain as it stops: wait for it (but not forever).
@@ -1794,6 +1799,7 @@ async function runChat() {
         mint: HOLDERS_MINT,
         price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
         seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
+        passesFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-passes.json") : null,
         onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
         onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
         log: (m) => console.error(m),
@@ -1865,7 +1871,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

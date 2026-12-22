@@ -405,3 +405,56 @@ test("NEURON's price is read from Jupiter's answer for its mint, and nothing els
   }
   await assert.rejects(tokenPrice("u", NEURON_MINT, { fetch: answer(500, {}) }), /answered 500/);
 });
+
+function keptGate(passesFile) {
+  const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
+  const held = new Map();
+  const start = () => new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async (wallet) => held.get(wallet) || 0n, passesFile });
+  const holder = () => {
+    const kp = Keypair.generate();
+    held.set(kp.publicKey.toBase58(), 1n);
+    return kp;
+  };
+  const signIn = (holders, kp) => {
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
+  };
+  return { clock, start, holder, signIn };
+}
+
+const tempFile = (name) => require("path").join(require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "holders-")), name);
+
+test("a pass given before a restart still stands after it, and the kept file doesn't hold the pass itself", async () => {
+  const file = tempFile("holder-passes.json");
+  const { start, holder, signIn } = keptGate(file);
+  const kp = holder();
+  const { pass } = await signIn(start(), kp);
+
+  const restarted = start();
+  assert.strictEqual(await restarted.check(pass), kp.publicKey.toBase58());
+  assert.strictEqual(restarted.info().passes, 1);
+  assert.ok(!require("fs").readFileSync(file, "utf8").includes(pass));
+});
+
+test("a pass that ran out, or one kept by another file, doesn't stand after a restart", async () => {
+  const file = tempFile("holder-passes.json");
+  const { clock, start, holder, signIn } = keptGate(file);
+  const { pass } = await signIn(start(), holder());
+
+  clock.t += 25 * 3600_000;
+  const later = start();
+  assert.strictEqual(later.info().passes, 0);
+  assert.strictEqual(await code(later.check(pass)), "pass");
+
+  const elsewhere = keptGate(tempFile("holder-passes.json"));
+  assert.strictEqual(await code(elsewhere.start().check(pass)), "pass");
+});
+
+test("a kept file that can't be read starts with no passes and says so", async () => {
+  const file = tempFile("holder-passes.json");
+  require("fs").writeFileSync(file, "not json");
+  const said = [];
+  const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, passesFile: file, log: (m) => said.push(m) });
+  assert.strictEqual(holders.info().passes, 0);
+  assert.match(said.join("\n"), /couldn't be read/);
+});
