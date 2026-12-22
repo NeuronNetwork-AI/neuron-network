@@ -18,7 +18,9 @@
 
   const ui = {
     note: $("[data-note]"), counts: $("[data-counts]"), box: $("[data-table-box]"), rows: $("[data-rows]"),
-    more: $("[data-more]"), logLink: $("[data-log-link]"), cmd: $("[data-cmd]"), copy: $("[data-copy]"),
+    more: $("[data-more]"), logLink: $("[data-log-link]"), cmd: $("[data-cmd]"), copy: $("[data-copy]"), empty: $("[data-empty]"), hint: $("[data-hint]"),
+    pager: $("[data-pager]"), pageAt: $("[data-page-at]"), prev: $("[data-prev]"), next: $("[data-next]"),
+    info: $("[data-info]"), infoTitle: $("[data-info-title]"), infoJob: $("[data-info-job]"), infoKey: $("[data-info-key]"), infoFacts: $("[data-info-facts]"), infoClose: $("[data-info-close]"),
   };
   ui.logLink.href = `${BASE}/feed/operators`;
   // On your own computer the command follows the chain your terminal runs, which isn't chain 1
@@ -74,19 +76,59 @@
     return `checked 1 in ${fmt(Math.round(a.seen / a.run))} answers`;
   }
 
-  function row(f, now) {
+  const L = window.NeuronOperatorsList;
+  const JOB = { writes: "Writes answers", checks: "Checks the chain" };
+
+  function text(tag, className, content) {
+    return Object.assign(document.createElement(tag), { className, textContent: content });
+  }
+
+  function work(r) {
+    if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`)];
+    const said = answersText(r.report.answers);
+    return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
+  }
+
+  function state(r) {
+    if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
+    const res = result(r.report);
+    return mark(res.text, res.kind);
+  }
+
+  function row(r) {
     const tr = document.createElement("tr");
-    if (!f.active) tr.className = "is-quiet";
-    const key = Object.assign(document.createElement("span"), { className: "key", textContent: short(f.key), title: f.key });
-    const first = Object.assign(document.createElement("span"), { className: "when", textContent: day(f.first) });
-    const last = Object.assign(document.createElement("time"), { className: "when", dateTime: f.last, textContent: ago(now - Date.parse(f.last)), title: new Date(f.last).toLocaleString("en-US") });
-    const said = answersText(f.answers);
-    const blocks = cell("Blocks run again", fmt(f.checked), ...(said ? [Object.assign(document.createElement("span"), { className: "res__at", textContent: said })] : []));
-    blocks.classList.add("num");
-    const r = result(f);
-    const solana = f.solana === null ? mark("Not compared", "none") : mark("Matches", "same", f.solana);
-    tr.append(cell("Operator", key), cell("Reporting since", first), cell("Last report", last), blocks, cell("Its result", ...mark(r.text, r.kind, r.block, r.claim)), cell("Solana", ...solana));
+    if (!r.working) tr.className = "is-quiet";
+    const open = Object.assign(text("button", "key", short(r.key)), { type: "button", title: `${r.key}: see its numbers` });
+    open.addEventListener("click", () => info(r));
+    const num = cell("Work", ...work(r));
+    num.classList.add("num");
+    tr.append(cell("Operator", open), cell("Job", JOB[r.job]), num, cell("Status", ...state(r)));
+    tr.addEventListener("click", (e) => {
+      if (!e.target.closest("button")) info(r);
+    });
     return tr;
+  }
+
+  function facts(r) {
+    if (r.job === "writes") return [["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
+    const f = r.report;
+    const res = result(f);
+    return [
+      ["Reporting since", day(f.first)],
+      ["Last report", ago(shownAt - Date.parse(f.last))],
+      ["Blocks run again", fmt(f.checked)],
+      ...(answersText(f.answers) ? [["Answers", answersText(f.answers)]] : []),
+      ["Its result", `${res.text} at block ${fmt(res.block)}${res.claim ? ", not confirmed" : ""}`],
+      ["Solana", f.solana === null ? "Not compared" : `Matches at block ${fmt(f.solana)}`],
+    ];
+  }
+
+  function info(r) {
+    ui.infoTitle.textContent = short(r.key);
+    ui.infoJob.textContent = JOB[r.job];
+    ui.infoKey.textContent = r.key;
+    ui.infoFacts.replaceChildren(...facts(r).flatMap(([k, v]) => [text("dt", "", k), text("dd", "", v)]));
+    ui.info.showModal();
   }
 
   function say(parts) {
@@ -94,24 +136,56 @@
     ui.note.replaceChildren(...[].concat(parts));
   }
 
+  let all = [];
+  let at = 1;
+  let shownAt = Date.now();
+
+  function draw() {
+    const p = L.page(all, at);
+    at = p.at;
+    ui.rows.replaceChildren(...p.rows.map(row));
+    ui.pager.hidden = p.pages === 1;
+    ui.pageAt.textContent = `Page ${p.at} of ${p.pages}`;
+    ui.prev.disabled = p.at === 1;
+    ui.next.disabled = p.at === p.pages;
+  }
+
   function show(data) {
-    document.dispatchEvent(new CustomEvent("operators:list", { detail: data }));
-    const now = Date.parse(data.at);
+    shownAt = Date.parse(data.at);
+    const c = L.counters(data);
     ui.counts.hidden = false;
-    ui.counts.textContent = `${count(data.count, "operator")} · ${fmt(data.active)} reporting now · ${count(data.reports, "report")}`;
-    if (!data.list.length) {
+    ui.counts.textContent = `${count(c.operators, "operator")} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
+    all = L.rows(data);
+    ui.hint.hidden = !all.length;
+    if (!all.length) {
       ui.box.hidden = true;
+      ui.pager.hidden = true;
       ui.more.hidden = true;
-      return say("No operator is listed yet. A new one shows up here after three reports that match our blocks.");
+      ui.empty.hidden = false;
+      ui.note.hidden = true;
+      return;
     }
+    ui.empty.hidden = true;
     ui.note.hidden = true;
     ui.box.classList.remove("is-waiting");
-    ui.note.textContent = "";
-    ui.rows.replaceChildren(...data.list.map((f) => row(f, now)));
     ui.box.hidden = false;
+    draw();
     ui.more.hidden = data.count <= data.list.length;
-    if (!ui.more.hidden) ui.more.textContent = `Showing ${fmt(data.list.length)} of ${fmt(data.count)}. The log has them all.`;
+    if (!ui.more.hidden) ui.more.textContent = `The list holds ${fmt(data.list.length)} of the ${fmt(data.count)} that check the chain. The log has them all.`;
   }
+
+  ui.prev.addEventListener("click", () => {
+    at -= 1;
+    draw();
+  });
+  ui.next.addEventListener("click", () => {
+    at += 1;
+    draw();
+  });
+  ui.infoClose.addEventListener("click", () => ui.info.close());
+  ui.info.addEventListener("click", (e) => {
+    if (e.target === ui.info) ui.info.close();
+  });
 
   let shown = false;
   async function load() {

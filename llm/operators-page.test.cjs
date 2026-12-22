@@ -65,3 +65,39 @@ test("writing answers asks for the card's driver, and checking the chain doesn't
     assert.doesNotMatch(J.prompt({ write: false, check: true, computer, background: false }), card, computer);
   }
 });
+
+const L = require("../site/operators/list.js");
+const writer = (key, written, out = false) => ({ key, written, late: 0, wrong: out ? 3 : 0, out });
+const checker = (key, active) => ({ key, active, first: "2026-12-18T00:00:00Z", last: "2026-12-21T00:00:00Z", slot: 10, checked: 9, agrees: true, disagrees: null, solana: null });
+
+test("one list holds the machines that write answers and the nodes that check the chain, the ones working now first", () => {
+  const data = { count: 2, active: 1, reports: 7, list: [checker("c-quiet", false), checker("c-on", true)], writers: [writer("w-on", 5), writer("w-out", 2, true)] };
+  const rows = L.rows(data);
+  assert.deepEqual(rows.map((r) => [r.key, r.job, r.working]), [
+    ["w-on", "writes", true],
+    ["c-on", "checks", true],
+    ["w-out", "writes", false],
+    ["c-quiet", "checks", false],
+  ]);
+});
+
+test("the counters add both jobs together and count every answer written", () => {
+  const data = { count: 40, active: 3, reports: 1200, list: [checker("c", true)], writers: [writer("a", 10), writer("b", 32, true)] };
+  assert.deepEqual(L.counters(data), { operators: 42, answers: 42, reports: 1200 });
+  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, answers: 0, reports: 0 });
+});
+
+test("a server that lends no work gives a list of checking nodes only", () => {
+  const rows = L.rows({ count: 1, active: 1, reports: 3, list: [checker("c", true)], writers: null });
+  assert.deepEqual(rows.map((r) => r.job), ["checks"]);
+});
+
+test("the list is shown in pages of 25, and a page past either end shows the nearest one", () => {
+  const all = Array.from({ length: 60 }, (_, i) => ({ key: `k${i}` }));
+  assert.equal(L.PAGE, 25);
+  assert.deepEqual(L.page(all, 1).rows.map((r) => r.key).slice(0, 2), ["k0", "k1"]);
+  assert.deepEqual([L.page(all, 3).rows.length, L.page(all, 3).at, L.page(all, 3).pages], [10, 3, 3]);
+  assert.equal(L.page(all, 9).at, 3);
+  assert.equal(L.page(all, 0).at, 1);
+  assert.deepEqual([L.page([], 1).rows, L.page([], 1).pages], [[], 1]);
+});
