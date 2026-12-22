@@ -56,6 +56,10 @@ impl Runner {
         self.copies.count()
     }
 
+    pub fn cards(&self) -> usize {
+        self.copies.cards()
+    }
+
     pub fn check_wait(&self) -> std::time::Duration {
         self.check_wait
     }

@@ -83,8 +83,10 @@
     return Object.assign(document.createElement(tag), { className, textContent: content });
   }
 
+  const cardsText = (n) => (n === 1 ? "1 graphics card" : `${fmt(n)} graphics cards`);
+
   function work(r) {
-    if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`)];
+    if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
     const said = answersText(r.report.answers);
     return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
   }
@@ -110,7 +112,7 @@
   }
 
   function facts(r) {
-    if (r.job === "writes") return [["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
+    if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
     return [
@@ -154,7 +156,8 @@
     shownAt = Date.parse(data.at);
     const c = L.counters(data);
     ui.counts.hidden = false;
-    ui.counts.textContent = `${count(c.operators, "operator")} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
+    const cards = c.cards ? ` · ${count(c.cards, "graphics card")}` : "";
+    ui.counts.textContent = `${count(c.operators, "operator")}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
     all = L.rows(data);
     ui.hint.hidden = !all.length;
     if (!all.length) {

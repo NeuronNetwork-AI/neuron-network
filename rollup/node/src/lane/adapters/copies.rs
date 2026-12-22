@@ -68,6 +68,22 @@ impl Copies {
         self.places.len() - lock(&self.dropped).len()
     }
 
+    /// Graphics cards in the copies still in use, a copy split over two counting both.
+    pub fn cards(&self) -> usize {
+        let dropped = lock(&self.dropped);
+        let in_use = self
+            .places
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !dropped.contains(i));
+        in_use
+            .map(|(_, place)| match place {
+                Place::Cards(cards) => cards.len(),
+                Place::Processor => 0,
+            })
+            .sum()
+    }
+
     pub fn is_taken_out(&self, place: usize) -> bool {
         lock(&self.taken_out).contains_key(&place)
     }

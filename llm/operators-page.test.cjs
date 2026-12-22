@@ -67,7 +67,7 @@ test("writing answers asks for the card's driver, and checking the chain doesn't
 });
 
 const L = require("../site/operators/list.js");
-const writer = (key, written, out = false) => ({ key, written, late: 0, wrong: out ? 3 : 0, out });
+const writer = (key, written, out = false, cards = 0) => ({ key, written, late: 0, wrong: out ? 3 : 0, out, cards });
 const checker = (key, active) => ({ key, active, first: "2026-12-18T00:00:00Z", last: "2026-12-21T00:00:00Z", slot: 10, checked: 9, agrees: true, disagrees: null, solana: null });
 
 test("one list holds the machines that write answers and the nodes that check the chain, the ones working now first", () => {
@@ -81,10 +81,16 @@ test("one list holds the machines that write answers and the nodes that check th
   ]);
 });
 
-test("the counters add both jobs together and count every answer written", () => {
-  const data = { count: 40, active: 3, reports: 1200, list: [checker("c", true)], writers: [writer("a", 10), writer("b", 32, true)] };
-  assert.deepEqual(L.counters(data), { operators: 42, answers: 42, reports: 1200 });
-  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, answers: 0, reports: 0 });
+test("the counters add both jobs together and count every answer written and every card", () => {
+  const data = { count: 40, active: 3, reports: 1200, list: [checker("c", true)], writers: [writer("a", 10, false, 4), writer("b", 32, true, 1)] };
+  assert.deepEqual(L.counters(data), { operators: 42, cards: 5, answers: 42, reports: 1200 });
+  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, cards: 0, answers: 0, reports: 0 });
+});
+
+test("one machine with many cards is one operator, with its cards on its row", () => {
+  const rows = L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [writer("rig", 900, false, 8)] });
+  assert.deepEqual(rows.map((r) => [r.key, r.cards]), [["rig", 8]]);
+  assert.equal(L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [{ key: "old", written: 1, late: 0, wrong: 0, out: false }] })[0].cards, 0);
 });
 
 test("a server that lends no work gives a list of checking nodes only", () => {

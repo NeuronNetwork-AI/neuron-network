@@ -4,6 +4,7 @@ const path = require("path");
 const STANDING_FILE = "lane-operators.json";
 const INVITED_FILE = "lane-invited.json";
 const REQUESTS_FILE = "lane-requests.json";
+const CARDS_FILE = "lane-cards.json";
 const REQUEST_KEEP_SECS = 14 * 24 * 60 * 60;
 
 function standingPath(dataDir) {
@@ -16,6 +17,17 @@ function readStanding(dataDir) {
   } catch (e) {
     if (e.code === "ENOENT") return {};
     throw e;
+  }
+}
+
+/** How many graphics cards each machine last said it writes on. Only shown, so a file that can't
+ *  be read shows none. */
+function readCards(dataDir) {
+  try {
+    const kept = JSON.parse(fs.readFileSync(path.join(dataDir, CARDS_FILE), "utf8"));
+    return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : {};
+  } catch {
+    return {};
   }
 }
 
@@ -53,8 +65,8 @@ function joinStatus(dataDir, first, key, now = Date.now() / 1000) {
   return readRequests(dataDir, now).includes(key) ? "waiting" : "unknown";
 }
 
-function writerRow(key, standing, chances) {
-  return { key, written: standing.written, late: standing.late, wrong: standing.wrong, out: standing.wrong >= chances };
+function writerRow(key, standing, chances, cards) {
+  return { key, written: standing.written, late: standing.late, wrong: standing.wrong, out: standing.wrong >= chances, cards: Number.isInteger(cards) && cards > 0 ? cards : 0 };
 }
 
 function byMostWritten(a, b) {
@@ -63,8 +75,9 @@ function byMostWritten(a, b) {
 
 function writers(dataDir, first, chances) {
   const standing = readStanding(dataDir);
+  const cards = readCards(dataDir);
   const none = { written: 0, late: 0, wrong: 0 };
-  return readInvited(dataDir, first).map((key) => writerRow(key, standing[key] || none, chances)).sort(byMostWritten);
+  return readInvited(dataDir, first).map((key) => writerRow(key, standing[key] || none, chances, cards[key])).sort(byMostWritten);
 }
 
-module.exports = { writers, joinStatus, readInvited, readRequests, readStanding, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, REQUEST_KEEP_SECS };
+module.exports = { writers, joinStatus, readInvited, readRequests, readStanding, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS };

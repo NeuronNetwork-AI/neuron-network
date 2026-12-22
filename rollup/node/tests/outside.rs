@@ -32,9 +32,9 @@ use {
         },
         outside::{
             link_message, CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside,
-            Requests, Signed, Standing, Take, Unblock, ANSWERS, GATE, GATE_FRESH_SECS, INVITE,
-            INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER,
-            STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
+            Requests, Signed, Standing, Take, Unblock, ANSWERS, CARDS_FILE, GATE, GATE_FRESH_SECS,
+            INVITE, INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_CARDS, MAX_REQUESTS, REQUESTS,
+            SIGNATURE_HEADER, STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
         write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
@@ -601,6 +601,7 @@ fn take(room: usize, holding: &[(Pubkey, u64)]) -> Take {
         holding: holding.iter().map(Named::of).collect(),
         wait_ms: 0,
         checks: 0,
+        cards: 0,
     }
 }
 
@@ -995,6 +996,31 @@ async fn what_a_machine_has_no_room_for_goes_back_in_the_queue() {
 
     // None of it counted as late, so the requests come to the key again.
     assert_eq!(machine.take(take(3, &[])).await.unwrap().jobs.len(), 3);
+}
+
+/// How many cards a machine says it writes on is kept in the data dir for the Operators page. A
+/// call that doesn't say keeps the last count, and a count past the most is shown as the most.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_says_how_many_cards_it_writes_on_and_the_node_keeps_the_count() {
+    let key = keypair(47);
+    let Some(net) = Net::open("outside-cards", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let kept = || -> Value {
+        let file = std::fs::read(net.dir.join("data").join(CARDS_FILE)).unwrap();
+        serde_json::from_slice(&file).unwrap()
+    };
+    let machine = net.client(&key);
+    let says = |cards| Take {
+        cards,
+        ..take(0, &[])
+    };
+    machine.take(says(3)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): 3 }));
+    machine.take(says(0)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): 3 }));
+    machine.take(says(10_000)).await.unwrap();
+    assert_eq!(kept(), json!({ key.pubkey().to_string(): MAX_CARDS }));
 }
 
 /// A machine's call for work is held open for longer than a block takes. A node that is told to
@@ -1844,6 +1870,7 @@ fn can_read(room: usize) -> Take {
         holding: Vec::new(),
         wait_ms: 0,
         checks: room,
+        cards: 0,
     }
 }
 

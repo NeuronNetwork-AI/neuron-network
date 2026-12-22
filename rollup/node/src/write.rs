@@ -564,6 +564,7 @@ impl Writer {
                 holding: lock(&holding).iter().map(Named::of).collect(),
                 wait_ms: MAX_WAIT_MS,
                 checks: if keeps_a_card_to_read { MAX_BATCH } else { 0 },
+                cards: self.runner.cards(),
             };
             let asked_for_checks = take.checks > 0;
             let given = tokio::select! {
@@ -705,6 +706,7 @@ impl Writer {
                     holding: lock(&holding).iter().map(Named::of).collect(),
                     wait_ms: 0,
                     checks: 0,
+                    cards: 0,
                 };
                 if let Err(e) = self.client.take(leaving).await {
                     warn!("couldn't tell the node this machine is leaving: {e:#}");

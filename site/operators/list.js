@@ -1,7 +1,7 @@
 (() => {
   const PAGE = 25;
 
-  const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out });
+  const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0 });
   const checker = (f) => ({ job: "checks", key: f.key, working: f.active, report: f });
 
   function rows(data) {
@@ -11,7 +11,8 @@
 
   function counters(data) {
     const writers = data.writers ?? [];
-    return { operators: writers.length + data.count, answers: writers.reduce((sum, w) => sum + w.written, 0), reports: data.reports };
+    const sum = (field) => writers.reduce((total, w) => total + (w[field] ?? 0), 0);
+    return { operators: writers.length + data.count, cards: sum("cards"), answers: sum("written"), reports: data.reports };
   }
 
   function page(all, n) {

@@ -773,7 +773,8 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
   beside them, the story's model included. The service refuses to start with it when
   neither `LANE_OPERATORS` nor `LANE_INVITE_KEY` is set.
 - What each key has done (answers written, late, wrong) is in `lane-operators.json` in the node's
-  data dir. Nothing is paid for it.
+  data dir. Nothing is paid for it. How many graphics cards each machine says it writes on is in
+  `lane-cards.json` beside it, for the Operators page only.
 - To stop: unset `LANE_OPERATORS` and deploy. The machines are told the node gives no work and
   stop, and the node writes every answer itself again.
 

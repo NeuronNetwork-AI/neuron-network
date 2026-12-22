@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
+const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -17,12 +17,20 @@ function dataDirWith(standing) {
 
 test("a listed key lists what the node counted for it", () => {
   const dir = dataDirWith({ [KEY_A]: { written: 12, late: 1, wrong: 0 } });
-  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 12, late: 1, wrong: 0, out: false }]);
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 12, late: 1, wrong: 0, out: false, cards: 0 }]);
+});
+
+test("a key shows the cards its machine last said it writes on, and none when the file can't be read", () => {
+  const dir = dataDirWith({ [KEY_A]: { written: 3, late: 0, wrong: 0 } });
+  fs.writeFileSync(path.join(dir, CARDS_FILE), JSON.stringify({ [KEY_A]: 4, [KEY_B]: "many" }));
+  assert.deepEqual(writers(dir, [KEY_A, KEY_B], 3).map((w) => [w.key, w.cards]), [[KEY_A, 4], [KEY_B, 0]]);
+  fs.writeFileSync(path.join(dir, CARDS_FILE), "not json");
+  assert.equal(writers(dir, [KEY_A], 3)[0].cards, 0);
 });
 
 test("a listed key the node has no count for has written nothing yet", () => {
   const dir = dataDirWith(null);
-  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 0, late: 0, wrong: 0, out: false }]);
+  assert.deepEqual(writers(dir, [KEY_A], 3), [{ key: KEY_A, written: 0, late: 0, wrong: 0, out: false, cards: 0 }]);
 });
 
 test("a key at its last chance is out", () => {

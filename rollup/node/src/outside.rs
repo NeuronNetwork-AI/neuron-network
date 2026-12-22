@@ -110,6 +110,10 @@ pub const LINKS_FILE: &str = "lane-links.json";
 pub const GATE_FRESH_SECS: i64 = 300;
 pub const MAX_LINKS: usize = 5_000;
 pub const MAX_PER_WALLET: usize = 20;
+/// How many graphics cards each key's machine last said it writes on, in the data dir.
+pub const CARDS_FILE: &str = "lane-cards.json";
+/// The most cards one machine is shown with.
+pub const MAX_CARDS: usize = 64;
 /// The machines that asked to join and aren't let in yet, in the data dir.
 pub const REQUESTS_FILE: &str = "lane-requests.json";
 /// The most requests to join that are kept, so that nobody can fill the list.
@@ -204,6 +208,10 @@ pub struct Take {
     /// A machine that doesn't send it is never asked to.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub checks: usize,
+    /// How many graphics cards it writes on, as it says: shown on the Operators page, never
+    /// believed for anything else. A machine that doesn't send it shows none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cards: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -598,6 +606,8 @@ pub struct Outside {
     asked: Mutex<BTreeMap<Pubkey, (i64, Vec<Pubkey>)>>,
     /// When each key last said it can read other machines' answers again. Kept in memory only.
     checking: Mutex<BTreeMap<Pubkey, i64>>,
+    cards: Mutex<BTreeMap<Pubkey, usize>>,
+    cards_path: PathBuf,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
 }
@@ -679,6 +689,24 @@ fn read_gate_at(path: &Path) -> i64 {
     }
 }
 
+/// Only shown on a page, so a file that can't be read starts the counts again.
+fn read_cards(path: &Path) -> BTreeMap<Pubkey, usize> {
+    let read = || -> Result<BTreeMap<String, usize>> {
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    };
+    match read() {
+        Ok(named) => named
+            .into_iter()
+            .filter_map(|(key, n)| Some((address(&key)?, n.min(MAX_CARDS))))
+            .collect(),
+        Err(e) if is_missing(&e) => BTreeMap::new(),
+        Err(e) => {
+            warn!("lane: {} can't be read ({e:#}): each machine's cards show again once it asks for work", path.display());
+            BTreeMap::new()
+        }
+    }
+}
+
 fn read_links(path: &Path) -> Result<BTreeMap<Pubkey, LinkRow>> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -748,7 +776,11 @@ impl Outside {
         let links = read_links(&links_path)?;
         let gate_path = data_dir.join(GATE_FILE);
         let last_word = read_gate_at(&gate_path);
+        let cards_path = data_dir.join(CARDS_FILE);
+        let cards = read_cards(&cards_path);
         let outside = Outside {
+            cards: Mutex::new(cards),
+            cards_path,
             links: Mutex::new(links),
             links_path,
             gate: Mutex::new(GateWord {
@@ -1325,6 +1357,28 @@ impl Outside {
         lock(&self.asked).insert(*key, (at, models));
     }
 
+    /// `key`'s machine said it writes on `cards` graphics cards. Put on disk when it changes.
+    pub fn note_cards(&self, key: &Pubkey, cards: usize) {
+        let cards = cards.min(MAX_CARDS);
+        let mut all = lock(&self.cards);
+        if cards == 0 || all.get(key) == Some(&cards) {
+            return;
+        }
+        all.insert(*key, cards);
+        let named: BTreeMap<String, usize> = all.iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        let kept = serde_json::to_vec_pretty(&named)
+            .map_err(anyhow::Error::from)
+            .and_then(|bytes| put_on_disk(&self.cards_path, &bytes));
+        if let Err(e) = kept {
+            warn!("lane: couldn't keep how many cards {key} has: {e:#}");
+        }
+    }
+
+    /// How many graphics cards `key`'s machine last said it writes on, 0 if it never said.
+    pub fn cards(&self, key: &Pubkey) -> usize {
+        lock(&self.cards).get(key).copied().unwrap_or(0)
+    }
+
     /// `key`'s machine said at `at` (unix seconds) that it can read answers again.
     pub fn note_checking(&self, key: &Pubkey, at: i64) {
         lock(&self.checking).insert(*key, at);
@@ -1534,6 +1588,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         return not_a_request();
     };
     outside.note_take(&key, &models, now_unix());
+    outside.note_cards(&key, call.cards);
     if call.checks > 0 {
         outside.note_checking(&key, now_unix());
     }
