@@ -187,7 +187,8 @@ button.key:hover { text-decoration-color: currentColor; }
 .mine__lede { max-width: 60ch; font-size: 15px; line-height: 1.55; color: var(--color-text-secondary); }
 .mine__grid { display: grid; gap: var(--space-6); }
 @media (min-width: 860px) { .mine__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-8); } }
-.mine__link, .mine__list { display: grid; align-content: start; gap: var(--space-4); }
+.mine__link, .mine__list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); min-width: 0; }
+.mine .cmd pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .steps { display: grid; gap: 10px; margin: 0; padding: 14px var(--space-4); list-style: none; border-radius: var(--radius-md); background: var(--color-background); font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
 .steps li { display: flex; gap: var(--space-3); align-items: baseline; }
 .steps li > span:first-child { font: 500 12px var(--font-mono); color: var(--color-primary); }
