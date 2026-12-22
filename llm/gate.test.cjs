@@ -214,7 +214,7 @@ test("a wallet that drops below the rule loses access at the moment the change i
   assert.strictEqual(solana.asked, asked);
 });
 
-test("the price is read once for everyone, and a wallet that the new price puts below $50 is told at once", async () => {
+test("the price is read once for everyone, and a wallet that got in at $50 keeps passing when the price drops", async () => {
   const { holders, market, changes, holder, signIn } = pricedGate({ testDay: null });
   const a = holder(500_000);
   const b = holder(900_000);
@@ -224,10 +224,19 @@ test("the price is read once for everyone, and a wallet that the new price puts 
   market.usd = 0.00009;
   await holders.reprice();
   assert.strictEqual(market.asked, 2, "one request, whoever is watched");
-  assert.strictEqual(holders.passing(a.publicKey.toBase58()), false);
-  assert.strictEqual(holders.passing(b.publicKey.toBase58()), true);
-  assert.strictEqual(holders.passing(c.publicKey.toBase58()), true);
-  assert.deepStrictEqual(changes, [[a.publicKey.toBase58(), false]]);
+  for (const kp of [a, b, c]) assert.strictEqual(holders.passing(kp.publicKey.toBase58()), true);
+  assert.deepStrictEqual(changes, []);
+});
+
+test("a wallet on its test day gets no lock, and gets one when it first meets $50 after", async () => {
+  const { holders, clock, holder, signIn } = pricedGate();
+  const kp = holder(500_000);
+  const wallet = kp.publicKey.toBase58();
+  const { pass } = await signIn(kp);
+  assert.strictEqual(holders.locks.size, 0);
+  clock.t += DAY + 1;
+  assert.strictEqual(await holders.check(pass), wallet);
+  assert.strictEqual(holders.locks.get(wallet), NEURON(500_000));
 });
 
 test("while Solana can't be reached, a passing wallet keeps its access for as long as that lasts, and every wallet is checked again when it's back", async () => {

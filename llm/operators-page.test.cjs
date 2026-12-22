@@ -138,11 +138,12 @@ test("the write command hosts every model without --models, and only the ones pi
 
 test("a wallet's minimum is any NEURON, a dollar amount, or a dollar amount from a time to come", () => {
   const from = "2026-12-22T14:00:00.000Z";
-  assert.equal(H.minimum({}, 0), "NEURON");
-  assert.equal(H.minimum({ minUsd: 50, minFrom: null }, 0), "at least $50 of NEURON");
-  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from) - 1), "NEURON (at least $50 of it from 22 Dec, 14:00 UTC)");
-  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from)), "at least $50 of NEURON");
-  assert.equal(H.minimum({ minUsd: 12.5, minFrom: null }, 0), "at least $12.50 of NEURON");
+  const rule = "Hold $50 of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.";
+  assert.equal(H.minimum({}, 0), "Any amount counts.");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: null }, 0), rule);
+  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from) - 1), "From 22 Dec, 14:00 UTC, hold $50 of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops. Until then any amount counts.");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from)), rule);
+  assert.equal(H.minimum({ minUsd: 12.5, minFrom: null }, 0), rule.replace("$50", "$12.50"));
 });
 
 test("a download's size reads in megabytes, or gigabytes from one", () => {

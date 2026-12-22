@@ -1836,6 +1836,7 @@ async function runChat() {
         price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
         seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
         passesFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-passes.json") : null,
+        locksFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-locks.json") : null,
         onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
         onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
         log: (m) => console.error(m),
