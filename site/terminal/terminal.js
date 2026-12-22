@@ -630,13 +630,17 @@
   // A holders' model may need a minimum in dollars, from a set time: { minUsd, minFrom }.
   const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   const minNow = (m) => Boolean(m.minUsd) && (!m.minFrom || Date.parse(m.minFrom) <= Date.now());
-  const holdWords = (m) => (minNow(m) ? `at least ${dollars(m.minUsd)} of NEURON` : "NEURON");
   const when = (iso) => `${new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
-  const laterWords = (m) => (m.minUsd && !minNow(m) ? ` (at least ${dollars(m.minUsd)} of it from ${when(m.minFrom)})` : "");
+  // What a wallet has to hold, as one or two sentences.
+  const ruleWords = (m) => {
+    if (!m.minUsd) return "Your wallet only has to hold NEURON.";
+    const keep = `${dollars(m.minUsd)} of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.`;
+    return minNow(m) ? `Hold ${keep}` : `Your wallet only has to hold NEURON. From ${when(m.minFrom)}, hold ${keep}`;
+  };
   const aboutOf = (m) => {
     if (!m) return "";
     if (!m.holders) return m.line;
-    return `${m.line} It costs nothing to use. Your wallet only has to hold ${holdWords(m)}${laterWords(m)}.`;
+    return `${m.line} It costs nothing to use. ${ruleWords(m)}`;
   };
   const holdersModel = () => models.find((m) => m.holders) || null;
   function showModels(list) {
@@ -840,7 +844,7 @@
     closeDrawer();
     const free = models.find((x) => !x.holders);
     wTitle.textContent = walletFor ? `Talk to ${walletFor.name}` : "Connect a wallet";
-    wLede.textContent = walletFor ? `${walletFor.name} costs nothing to use. Your wallet only has to hold ${holdWords(walletFor)}${laterWords(walletFor)}. Connect yours and approve one message, and the terminal checks what it holds.` : "Connect a Solana wallet and approve one message.";
+    wLede.textContent = walletFor ? `${walletFor.name} costs nothing to use. ${ruleWords(walletFor)} Connect yours and approve one message, and the terminal checks what it holds.` : "Connect a Solana wallet and approve one message.";
     wFree.textContent = free ? free.name : "";
     wFoot.hidden = !(walletFor && free);
     wSay("");

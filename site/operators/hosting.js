@@ -11,11 +11,12 @@
     return picked.length === all.length ? base : `${base} --models ${picked.join(",")}`;
   }
 
-  /** What a wallet has to hold, from the holders' rule { minUsd, minFrom } at time `now`. */
+  /** How much NEURON is enough, in a sentence or two, from the holders' rule { minUsd, minFrom } at time `now`. */
   function minimum(rule, now) {
-    if (!rule.minUsd) return "NEURON";
-    if (!rule.minFrom || Date.parse(rule.minFrom) <= now) return `at least ${dollars(rule.minUsd)} of NEURON`;
-    return `NEURON (at least ${dollars(rule.minUsd)} of it from ${when(rule.minFrom)})`;
+    if (!rule.minUsd) return "Any amount counts.";
+    const keep = `${dollars(rule.minUsd)} of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.`;
+    if (!rule.minFrom || Date.parse(rule.minFrom) <= now) return `Hold ${keep}`;
+    return `From ${when(rule.minFrom)}, hold ${keep} Until then any amount counts.`;
   }
 
   /** A download's size, for the page. */
@@ -87,7 +88,7 @@
       const held = ((await get("/feed/chat")).models || []).find((m) => m.holders);
       if (held) ui.min.textContent = minimum(held, Date.now());
     } catch {
-      // "enough NEURON" stays
+      // "enough NEURON" stands alone
     }
   }
 

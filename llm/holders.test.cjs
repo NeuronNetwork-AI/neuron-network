@@ -293,24 +293,28 @@ test("an answer that isn't about this wallet and this mint is refused", async ()
 });
 
 /** Holders with a minimum in dollars over a made-up Solana and price: NEURON at $0.0001, 6 decimals. */
-function pricedGate({ minUsd = 50, minFrom = null } = {}) {
+function pricedGate({ minUsd = 50, minFrom = null, locksFile = null } = {}) {
   const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
   const solana = { held: new Map() };
   const market = { usd: 0.0001, asked: 0, down: false };
   const said = [];
-  const holders = new Holders({
-    chain: () => CHAIN,
-    now: () => clock.t,
-    minUsd,
-    minFrom,
-    balance: async (wallet) => solana.held.get(wallet) || 0n,
-    price: async () => {
-      market.asked += 1;
-      if (market.down) throw new Error("no answer");
-      return { usd: market.usd, decimals: 6 };
-    },
-    log: (m) => said.push(m),
-  });
+  // A new start of the same service: what it keeps in `locksFile` is all it knows.
+  const restart = () =>
+    new Holders({
+      chain: () => CHAIN,
+      now: () => clock.t,
+      minUsd,
+      minFrom,
+      locksFile,
+      balance: async (wallet) => solana.held.get(wallet) || 0n,
+      price: async () => {
+        market.asked += 1;
+        if (market.down) throw new Error("no answer");
+        return { usd: market.usd, decimals: 6 };
+      },
+      log: (m) => said.push(m),
+    });
+  const holders = restart();
   const holder = (whole) => {
     const kp = Keypair.generate();
     solana.held.set(kp.publicKey.toBase58(), BigInt(whole) * 1_000_000n);
@@ -328,7 +332,7 @@ function pricedGate({ minUsd = 50, minFrom = null } = {}) {
     }
     return null;
   };
-  return { holders, clock, solana, market, said, holder, signIn, refusal };
+  return { holders, restart, clock, solana, market, said, holder, signIn, refusal };
 }
 
 test("until the minimum starts any amount counts; from then on a wallet's NEURON has to be worth $50", async () => {
@@ -355,10 +359,117 @@ test("until the minimum starts any amount counts; from then on a wallet's NEURON
   assert.strictEqual(late.minUsd, 50);
   assert.strictEqual(holders.info().usdPrice, 0.0001);
 
-  // The price moves: the same tokens are worth less, and the holder at $50 is turned away.
+  // The price moves: the same tokens are worth less, and the holder that got in at $50 keeps them, so it stays in.
   market.usd = 0.00009;
   clock.t += 11 * 60_000;
-  assert.deepStrictEqual(await refusal(holders.check(late.pass)), ["none", "This wallet holds about $45.00 of NEURON now. The model is open to wallets that hold at least $50 of it."]);
+  assert.strictEqual(await holders.check(late.pass), late.wallet);
+});
+
+test("a wallet that qualifies keeps passing after the price halves, for as long as it keeps the tokens", async () => {
+  const { holders, clock, market, holder, signIn } = pricedGate();
+  const kp = holder(500_000); // $50
+  const wallet = kp.publicKey.toBase58();
+  const { pass } = await signIn(kp);
+  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n);
+
+  for (let i = 0; i < 30; i += 1) {
+    market.usd = 0.00005;
+    clock.t += 11 * 60_000;
+    await holders.reprice();
+    assert.strictEqual(await holders.check(pass), wallet);
+  }
+  assert.strictEqual(holders.passing(wallet), true);
+  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n, "the lock doesn't move while the wallet keeps qualifying");
+});
+
+test("a wallet that sells below its lock fails, its lock is dropped, and buying back in gives a new lock at that day's price", async () => {
+  const { holders, clock, solana, market, holder, signIn, refusal } = pricedGate();
+  const kp = holder(600_000); // $60
+  const wallet = kp.publicKey.toBase58();
+  const { pass } = await signIn(kp);
+  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n);
+
+  solana.held.set(wallet, 450_000_000_000n); // sold down to $45
+  clock.t += 11 * 60_000;
+  assert.deepStrictEqual(await refusal(holders.check(pass)), ["none", "This wallet holds about $45.00 of NEURON now. The model is open to wallets that hold at least $50 of it."]);
+  assert.strictEqual(holders.locks.has(wallet), false);
+
+  // A day later the price has doubled: the same $50 is half the tokens.
+  market.usd = 0.0002;
+  clock.t += 25 * 3600_000;
+  assert.strictEqual((await signIn(kp)).wallet, wallet);
+  assert.strictEqual(holders.locks.get(wallet), 250_000_000_000n);
+});
+
+test("a wallet qualifies on the mean price of the last day, so a short spike doesn't let it in", async () => {
+  const { holders, clock, market, holder, signIn, refusal } = pricedGate();
+  // A day at $0.0001, one price a minute.
+  for (let i = 0; i < 24 * 60; i += 1) {
+    await holders.reprice();
+    clock.t += 60_000;
+  }
+  assert.strictEqual(holders.samples.length, 24 * 60);
+  // Ten minutes at five times that.
+  market.usd = 0.0005;
+  for (let i = 0; i < 10; i += 1) {
+    await holders.reprice();
+    clock.t += 60_000;
+  }
+  const kp = holder(200_000); // $100 at the spike, about $26 at the day's mean
+  assert.strictEqual((await refusal(signIn(kp)))[0], "none");
+  assert.strictEqual(holders.locks.size, 0);
+  assert.ok(holders.samples.length <= 24 * 60 + 1, "prices older than a day are dropped");
+
+  // A wallet the mean does qualify is locked at the mean, not the spike.
+  const whale = holder(1_000_000);
+  await signIn(whale);
+  const mean = holders.meanUsd();
+  assert.ok(mean > 0.0001 && mean < 0.00013);
+  assert.strictEqual(holders.locks.get(whale.publicKey.toBase58()), BigInt(Math.ceil((50 / mean) * 1e6)));
+});
+
+test("nothing is locked before the minimum starts", async () => {
+  const start = Date.parse("2026-12-21T14:00:00.000Z");
+  const { holders, clock, solana, holder, signIn } = pricedGate({ minFrom: start + 3600_000 });
+  const kp = holder(600_000);
+  const wallet = kp.publicKey.toBase58();
+  const { pass } = await signIn(kp);
+  assert.strictEqual(holders.locks.size, 0);
+
+  // From the start it is judged at the price then, and locked.
+  clock.t = start + 3600_000;
+  solana.held.set(wallet, 500_000_000_000n);
+  assert.strictEqual(await holders.check(pass), wallet);
+  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n);
+});
+
+test("a lock and the day's prices survive a restart", async () => {
+  const file = tempFile("holder-locks.json");
+  const { holders, restart, clock, market, holder, signIn } = pricedGate({ locksFile: file });
+  const kp = holder(500_000);
+  const wallet = kp.publicKey.toBase58();
+  await signIn(kp);
+  clock.t += 60_000;
+  await holders.reprice();
+
+  market.usd = 0.00005;
+  const again = restart();
+  assert.strictEqual(again.locks.get(wallet), 500_000_000_000n);
+  assert.strictEqual(again.samples.length, 2);
+  // The price has halved since, and the wallet is judged by its lock alone.
+  const message = again.prepare({ wallet });
+  const { pass } = await again.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
+  assert.strictEqual(await again.check(pass), wallet);
+  assert.ok(!require("fs").existsSync(`${file}.next`));
+});
+
+test("a kept locks file that can't be read starts with no locks and says so", () => {
+  const file = tempFile("holder-locks.json");
+  require("fs").writeFileSync(file, "not json");
+  const said = [];
+  const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), locksFile: file, log: (m) => said.push(m) });
+  assert.strictEqual(holders.locks.size, 0);
+  assert.match(said.join("\n"), /locks kept .* couldn't be read/);
 });
 
 test("the price is asked at most once a minute; while it can't be, the last one stands for an hour, and with none nobody is let in", async () => {

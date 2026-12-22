@@ -20,6 +20,13 @@
 // time (minFrom): from then on a wallet's NEURON, at the price `price()` gives (Jupiter's, in
 // terminal.cjs), has to be worth at least that much. A pass in use meets the minimum from its
 // next message on.
+//
+// A wallet that meets the minimum keeps meeting it while it keeps its tokens: when it first
+// qualifies, the number of tokens that was worth the minimum then is locked for it, and from
+// then on it passes while it holds at least that many, whatever the price does. Qualifying goes
+// by the mean price of the last day, so a short spike in the price can't buy a cheap lock. A
+// wallet that holds less than its lock (it sold) loses the lock and is judged by the dollar
+// rule again, which may give it a new lock at that day's price.
 "use strict";
 
 const crypto = require("crypto");
@@ -46,6 +53,8 @@ const LIMITS = {
   lookupsPerMin: 120, // balance lookups in a minute, everyone's together
   perWallet: 5, // passes one wallet has at once (its devices)
   passesMax: 20_000, // passes kept, everyone's
+  meanMs: 24 * 3600_000, // the prices a wallet qualifies on: their mean over this long
+  locksMax: 100_000, // wallets with a lock kept, everyone's
 };
 
 /** Something wrong with a sign-in or a pass, worded for the person. `code` is for the page. */
@@ -160,8 +169,11 @@ class Holders {
    * wallets a feed (watch.cjs) has to watch, and may answer (a promise of) false when it
    * couldn't be confirmed, so that wallet's balance is read again by age, and `onChange(wallet, ok)` when a wallet with a
    * pass starts or stops passing.
+   *
+   * `locksFile` keeps each wallet's lock (the tokens it has to keep holding) and the prices of
+   * the last day across restarts.
    */
-  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, seenMax = 100_000, passesFile = null, onWatch = () => {}, onChange = () => {} }) {
+  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, seenMax = 100_000, passesFile = null, locksFile = null, onWatch = () => {}, onChange = () => {} }) {
     if (testDay !== null && !(testDay.ms > 0 && testDay.minWhole > 0)) throw new Error("holders: a test day has a length and a minimum above zero");
     if (minUsd !== null && !(typeof minUsd === "number" && Number.isFinite(minUsd) && minUsd > 0)) throw new Error(`holders: the minimum is a number of dollars above zero, not ${minUsd}`);
     if (minUsd !== null && typeof price !== "function") throw new Error("holders: a minimum in dollars needs a price");
@@ -213,6 +225,74 @@ class Holders {
     }
     this.passesFile = passesFile;
     this.loadPasses();
+    this.locks = new Map(); // wallet -> the tokens it keeps passing with (a BigInt), oldest first
+    this.samples = []; // [at, usd]: the prices of the last day, at most one per priceMs, oldest first
+    this.locksFile = locksFile;
+    this.loadLocks();
+  }
+
+  loadLocks() {
+    if (!this.locksFile || !fs.existsSync(this.locksFile)) return;
+    try {
+      const kept = JSON.parse(fs.readFileSync(this.locksFile, "utf8"));
+      for (const [wallet, amount] of kept.locks) {
+        if (typeof wallet === "string" && typeof amount === "string" && /^\d{1,30}$/.test(amount)) this.locks.set(wallet, BigInt(amount));
+      }
+      for (const [at, usd] of kept.samples) if (Number.isFinite(at) && usd > 0) this.samples.push([at, usd]);
+      this.trimLocks();
+    } catch (e) {
+      this.log(`holders: the locks kept in ${this.locksFile} couldn't be read (${e.message}); wallets qualify again`);
+    }
+  }
+
+  saveLocks() {
+    if (!this.locksFile) return;
+    const next = `${this.locksFile}.next`;
+    try {
+      fs.writeFileSync(next, JSON.stringify({ locks: [...this.locks].map(([w, a]) => [w, a.toString()]), samples: this.samples }));
+      fs.renameSync(next, this.locksFile);
+    } catch (e) {
+      this.log(`holders: the locks couldn't be kept in ${this.locksFile} (${e.message})`);
+    }
+  }
+
+  trimLocks() {
+    while (this.locks.size > this.L.locksMax) this.locks.delete(this.locks.keys().next().value);
+    const from = this.now() - this.L.meanMs;
+    while (this.samples.length && this.samples[0][0] < from) this.samples.shift();
+  }
+
+  /** The price a wallet qualifies on: the mean of the last day's prices, or null with none. */
+  meanUsd() {
+    this.trimLocks();
+    return this.samples.length ? this.samples.reduce((sum, [, usd]) => sum + usd, 0) / this.samples.length : null;
+  }
+
+  /** Whether `wallet` still holds its lock. One that holds less loses it. */
+  keepsLock(wallet, amount) {
+    const lock = this.locks.get(wallet);
+    if (lock === undefined) return false;
+    if (amount >= lock) return true;
+    this.locks.delete(wallet);
+    this.saveLocks();
+    return false;
+  }
+
+  /**
+   * What `amount` of NEURON is worth at the mean price (`last`: the price now, for its decimals
+   * and for when there is no mean). A wallet it qualifies gets a lock: the tokens worth `min`.
+   */
+  qualify(wallet, amount, min, last) {
+    const usd = this.meanUsd() ?? last.usd;
+    const value = (Number(amount) / 10 ** last.decimals) * usd;
+    if (value >= min) {
+      // Never above what it holds, which rounding in the division could otherwise make it.
+      const need = BigInt(Math.ceil((min / usd) * 10 ** last.decimals));
+      this.locks.set(wallet, need < amount ? need : amount);
+      this.trimLocks();
+      this.saveLocks();
+    }
+    return value;
   }
 
   loadPasses() {
@@ -368,9 +448,10 @@ class Holders {
     if (this.testDayOf(wallet)) return known.amount >= this.needRaw();
     const min = this.minimum();
     if (min === null) return known.amount > 0n;
+    if (this.keepsLock(wallet, known.amount)) return true;
     if (known.amount === 0n) return false;
     if (!this.priced) return null;
-    return (Number(known.amount) / 10 ** this.priced.decimals) * this.priced.usd >= min;
+    return this.qualify(wallet, known.amount, min, this.priced) >= min;
   }
 
   judge(wallet) {
@@ -447,9 +528,9 @@ class Holders {
       return { ok: amount >= need, amount, min: null, value: null, testDay: { holds: wholeOf(amount, this.decimals), needs: this.testDay.minWhole } };
     }
     const min = this.minimum();
+    if (min !== null && this.keepsLock(wallet, amount)) return { ok: true, amount, min, value: null };
     if (min === null || amount === 0n) return { ok: amount > 0n, amount, min, value: null };
-    const { usd, decimals } = await this.priceNow();
-    const value = (Number(amount) / 10 ** decimals) * usd;
+    const value = this.qualify(wallet, amount, min, await this.priceNow());
     return { ok: value >= min, amount, min, value };
   }
 
@@ -518,6 +599,12 @@ class Holders {
         .then((p) => {
           if (!p || !(p.usd > 0) || !Number.isInteger(p.decimals)) throw new Error("not a price");
           this.priced = { at: this.now(), usd: p.usd, decimals: p.decimals };
+          const newest = this.samples[this.samples.length - 1];
+          if (!newest || this.priced.at - newest[0] >= this.L.priceMs) {
+            this.samples.push([this.priced.at, p.usd]);
+            this.trimLocks();
+            this.saveLocks();
+          }
           return this.priced;
         })
         .finally(() => (this.pricing = null));
