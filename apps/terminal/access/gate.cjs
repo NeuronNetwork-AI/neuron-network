@@ -1,4 +1,4 @@
-// The wallet gate's settings (llm/holders.cjs is the gate itself; llm/watch.cjs keeps it told
+// The wallet gate's settings (apps/terminal/access/holders.cjs is the gate itself; apps/terminal/access/watch.cjs keeps it told
 // of balances).
 //
 // Two kinds of setting, both kept here so nothing about the rule is spread over the service:
@@ -71,7 +71,7 @@ function gateRule(env, notes = []) {
  * priceMs, providers: [{ name, rpc, ws }] }. Throws when fewer than two different providers
  * are named, or a setting isn't one.
  */
-function gateSettings(env = process.env) {
+function gateSettings(env) {
   const names = (env.GATE_PROVIDERS || "").split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
   if (new Set(names).size < 2) throw new Error(`the gate needs two different Solana providers (GATE_PROVIDERS), and has ${new Set(names).size}`);
   return { ...gateRule(env), providers: [...new Set(names)].map((n) => provider(n, env)) };
@@ -85,7 +85,7 @@ function gateSettings(env = process.env) {
  * closed while free ones are served. `problem` says what is missing, without any key. A wrong
  * amount or test-day setting still throws: it is a mistake, not a missing piece.
  */
-function gatePlan(env = process.env) {
+function gatePlan(env) {
   const notes = [];
   const rule = gateRule(env, notes);
   try {

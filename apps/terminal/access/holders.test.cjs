@@ -1,4 +1,4 @@
-// node --test llm/holders.test.cjs
+// node --test apps/terminal/access/holders.test.cjs
 "use strict";
 
 const test = require("node:test");

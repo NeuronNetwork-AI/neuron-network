@@ -10,6 +10,7 @@ const { serveFeed } = require("./terminal.cjs");
 const MODEL = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const HANDED_ON = [
   { at: "/feed/models", error: "closed" },
+  { method: "POST", at: "/feed/holder", error: "closed" },
   { at: "/feed/operators/list", error: "closed" },
   { at: "/feed/operators/link", error: "lend" },
   { at: "/sync/genesis.json", error: "closed" },
@@ -30,8 +31,8 @@ async function served(t) {
 
 test("the server hands each feature its addresses, and keeps a model's upload from operators", async (t) => {
   const url = await served(t);
-  for (const { at, error } of HANDED_ON) {
-    const answer = await fetch(url + at);
+  for (const { method, at, error } of HANDED_ON) {
+    const answer = await fetch(url + at, { method });
     assert.deepEqual([at, answer.status, (await answer.json()).error], [at, 404, error]);
   }
   assert.equal((await (await fetch(`${url}/sync/upload/${MODEL}`)).json()).error, "lane");

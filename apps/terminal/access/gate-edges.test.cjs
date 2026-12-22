@@ -9,7 +9,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders, NEURON_MINT } = require("./holders.cjs");
 const { gatePlan, gateSettings, holdersFor } = require("./gate.cjs");
-const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 
 const DAY = 24 * 3600_000;
 const ONE_NEURON = 1_000_000n;

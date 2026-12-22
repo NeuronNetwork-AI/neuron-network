@@ -46,9 +46,7 @@ const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
 const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
-const { HolderError, NEURON_MINT, tokenPrice } = require("./holders.cjs");
-const { gatePlan, holdersFor, Access } = require("./gate.cjs");
-const { BalanceFeed, wsProvider } = require("./watch.cjs");
+const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("../apps/terminal/access/index.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { explorerRoutes } = require("../apps/terminal/explorer/index.cjs");
@@ -190,11 +188,11 @@ const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER
 const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
 const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
 // A model on the readers' list (TERMINAL_CHAT_MODELS) can be kept for wallets that hold NEURON
-// ("holders": true; holders.cjs). A reader signs in with a wallet (POST /feed/holder) and the
+// ("holders": true; apps/terminal/access). A reader signs in with a wallet (POST /feed/holder) and the
 // terminal asks Solana, through the gate's providers, what the wallet holds of HOLDERS_MINT
 // (NEURON unless set, for trying this out with another token).
 const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
-// A model or tool kept for NEURON holders is gated by one rule (gate.cjs): the amounts, the test
+// A model or tool kept for NEURON holders is gated by one rule (apps/terminal/access): the amounts, the test
 // day and two Solana providers that tell balances as they change come from GATE_* settings, and
 // GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
 // changes (the file shipped in the image unless set). Without two providers the service says so and keeps
@@ -203,13 +201,6 @@ const GATE_ACCESS_DEFAULT = path.join(__dirname, "..", "deploy", "terminal", "ga
 const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || (fs.existsSync(GATE_ACCESS_DEFAULT) ? GATE_ACCESS_DEFAULT : null);
 // NEURON's price, from Jupiter's price API, is read once every GATE_PRICE_MINUTES for everyone.
 const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";
-const isAddress = (a) => {
-  try {
-    return typeof a === "string" && new PublicKey(a).toBase58() === a;
-  } catch (_) {
-    return false;
-  }
-};
 const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
 // Where the site is, for the link a reader shares about their character's visit: the page it
 // opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
@@ -386,7 +377,7 @@ async function serveCard(req, res, share, [, wallet, n]) {
 // A reader's own terminal (chats.cjs). GET /feed/chat says whether it's open and how busy it
 // is; POST /feed/chat ({ text, chat?, model?, pass? }) sends a message, in a new conversation when `chat` is
 // left out (with the model `model` names, one of the ids GET /feed/chat lists), and answers { chat, turn, ahead }.
-// A model kept for holders also needs `pass` with every message (takeHolder, below).
+// A model kept for holders also needs `pass` with every message (apps/terminal/access).
 // GET /feed/chat/events?chat=<id> streams that
 // conversation (Server-Sent Events): a hello with everything so far, then each thing as it
 // happens. Limits are per conversation and per reader (told apart the way /rpc tells them
@@ -402,27 +393,6 @@ async function takeChat(req, res, chats) {
     sendJson(res, 200, await chats.send(body.chat ?? null, body.text, clientOf(req), str(body.model), str(body.pass)));
   } catch (e) {
     if (!(e instanceof ChatError) && !(e instanceof HolderError)) throw e;
-    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-  }
-}
-// Signing in as a NEURON holder, for a model kept for holders, in two steps (see holders.cjs):
-// { wallet } gets back the message to sign ({ sign }); { message, signature } gets a holder a
-// pass ({ pass, wallet, until }), which the page sends with its messages to that model. A
-// signature is checked and Solana is asked for anything that looks like a sign-in, so every post
-// also counts against the viewer's and everyone's allowance of calls (rpcAllowed), five each.
-// A wallet that holds none is an ordinary answer ({ none: true, message }), not a refusal: many
-// wallets that try will hold none, and a browser writes a 403 into its console as an error.
-const HOLDERS_CLOSED = { error: "closed", message: "No model here is kept for holders right now." };
-async function takeHolder(req, res, passes) {
-  if (!passes) return sendJson(res, 404, HOLDERS_CLOSED);
-  if (!rpcAllowed(clientOf(req), 5)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 });
-  const { body, status } = await postedObject(req);
-  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't a sign-in this page made. Try again." });
-  try {
-    sendJson(res, 200, body.signature !== undefined ? await passes.signIn(body, clientOf(req)) : { sign: passes.prepare(body) });
-  } catch (e) {
-    if (!(e instanceof HolderError)) throw e;
-    if (e.code === "none") return sendJson(res, 200, { none: true, message: e.message, retryIn: e.retryIn });
     sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
   }
 }
@@ -451,7 +421,7 @@ function serveChatEvents(req, res, chats) {
 
 /** The models readers may choose (TERMINAL_CHAT_MODELS: a file holding a list of { id, model,
  *  name, line, address?, system?, holders? }); with none, the chain's first model alone.
- *  `holders: true` keeps a model for wallets that hold NEURON (holders.cjs). */
+ *  `holders: true` keeps a model for wallets that hold NEURON (apps/terminal/access). */
 function readerModels(model, name) {
   const file = process.env.TERMINAL_CHAT_MODELS;
   if (!file) return [{ id: model, model, name, line: "", address: null }];
@@ -486,6 +456,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
     lending,
   });
   const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks: pick });
+  const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -516,8 +487,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else sendJson(res, 200, { open: true, ...chats.info() });
       } else if (url === "/feed/chat/events" && req.method === "GET") {
         serveChatEvents(req, res, chats);
-      } else if (url === "/feed/holder" && req.method === "POST") {
-        takeHolder(req, res, chats && chats.passes).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+      } else if (access.takes(req.method, url)) {
+        return access.answer(req, res, url);
       } else if (url === "/feed/profile" && req.method === "POST") {
         takeProfile(req, res, profile).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/profile" && req.method === "GET") {
@@ -1423,7 +1394,7 @@ async function runChat() {
   let chats = null;
   let modelsApi = null;
   let lendingApi = null;
-  let gateFeed = null;
+  let gate = null;
   if (READER_TERMINAL) {
     const list = readerModels(MODEL, info.name);
     const liveIds = new Set();
@@ -1494,40 +1465,18 @@ async function runChat() {
     if (!LANE) for (const e of list) if (e.address) console.error(`${e.id} has an address, which only a model added to the model lane has: it isn't offered on this chain`);
     // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
     // use; only where the list keeps a model for holders.
-    const held = list.filter((e) => e.holders === true);
-    const access = new Access(GATE_ACCESS_FILE, { log: (m) => console.error(m) });
-    const gated = (room) => access.of("models", room.id, room.holders ? "gated" : "free") === "gated";
-    let passes = null;
-    if (held.length || GATE_ACCESS_FILE) {
-      if (!isAddress(HOLDERS_MINT)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${HOLDERS_MINT}`);
-      const plan = gatePlan(process.env);
-      const gate = plan.rule;
-      if (plan.problem) console.error(`wallet gate (${plan.mode}): ${plan.problem}`);
-      for (const note of plan.notes) console.error(`wallet gate: ${note}`);
-      let watcher = null;
-      passes = holdersFor(plan, {
-        chain: () => chain.node.genesis.genesis_blockhash,
-        mint: HOLDERS_MINT,
-        price: () => tokenPrice(HOLDERS_PRICE_URL, HOLDERS_MINT),
-        seenFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "wallets-seen.txt") : null,
-        passesFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-passes.json") : null,
-        locksFile: STATE_FILE ? path.join(path.dirname(STATE_FILE), "holder-locks.json") : null,
-        onWatch: (wallet) => (watcher ? watcher.watch(wallet) : false),
-        onChange: (wallet, ok) => console.error(`gate: a wallet ${ok ? "passes again" : "no longer passes"}`),
-        log: (m) => console.error(m),
-      });
-      if (plan.mode === "watched") {
-        const providers = plan.providers.map((p) => wsProvider({ ...p, mint: HOLDERS_MINT }));
-        watcher = new BalanceFeed({ providers, holders: passes, log: (m) => console.error(m) });
-        await watcher.start();
-        setInterval(() => watcher.tick().catch((e) => console.error(`gate: ${e.message}`)), 5000).unref();
-        gateFeed = watcher;
-      }
-      setInterval(() => passes.reprice().catch((e) => console.error(`gate: ${e.message}`)), gate.priceMs).unref();
-      const token = HOLDERS_MINT === NEURON_MINT ? "NEURON" : `the token ${HOLDERS_MINT}`;
-      const amount = `${gate.testDay ? `${gate.minNeuron} for ${gate.testDayMs / 3600_000} hours after a wallet first signs in, then ` : ""}at least $${gate.minUsd} of it, priced by ${hostOf(HOLDERS_PRICE_URL)}`;
-      console.error(`wallet gate for wallets holding ${token} (${amount}), ${plan.mode === "closed" ? "no provider, so gated models stay closed" : `${plan.mode} through ${plan.providers.map((p) => p.name).join(" and ")}`}; gated: ${list.filter(gated).map((e) => e.id).join(", ") || "none"}`);
-    }
+    gate = await openGate({
+      env: process.env,
+      accessFile: GATE_ACCESS_FILE,
+      mint: HOLDERS_MINT,
+      priceUrl: HOLDERS_PRICE_URL,
+      priceHost: hostOf(HOLDERS_PRICE_URL),
+      stateDir: STATE_FILE ? path.dirname(STATE_FILE) : null,
+      chain: () => chain.node.genesis.genesis_blockhash,
+      models: list,
+      log: (m) => console.error(m),
+    });
+    const { access, gated, holders: passes } = gate;
     if (LANE_GATE_KEY) {
       if (!passes) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
       lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: () => chain.node.genesis.genesis_blockhash, key: LANE_GATE_KEY, log: (m) => console.error(m) });
@@ -1544,7 +1493,7 @@ async function runChat() {
     setInterval(() => chats.sweep(), 60_000).unref();
     console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
   }
-  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: chats && chats.passes ? { ...chats.passes.info(), feed: gateFeed ? gateFeed.status() : null } : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
+  const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {
     chain.node.stop();
     await chain.node.done;

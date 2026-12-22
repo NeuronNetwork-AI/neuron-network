@@ -1,4 +1,4 @@
-// node --test llm/watch.test.cjs
+// node --test apps/terminal/access/watch.test.cjs
 "use strict";
 
 const test = require("node:test");

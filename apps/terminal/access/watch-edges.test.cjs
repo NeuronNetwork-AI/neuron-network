@@ -6,7 +6,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders } = require("./holders.cjs");
 const { BalanceFeed } = require("./watch.cjs");
-const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 const { PLENTY, fakeProvider } = require("./fake-provider.cjs");
 
 async function signIn(holders) {

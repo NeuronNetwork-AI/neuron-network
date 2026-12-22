@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM, systemFor } = require("./chats.cjs");
-const { HolderError } = require("./holders.cjs");
+const { HolderError } = require("../apps/terminal/access/index.cjs");
 
 // A stand-in for the chain: a token is a byte, each slot's session is a list of them, and a
 // reply is whatever `reply(prompt text)` says, one byte at a time. With `gated`, a reply

@@ -6,6 +6,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 
 | Folder | What's in it |
 |---|---|
+| [access/](access/README.md) | Which wallets may use the gated models and tools |
 | [explorer/](explorer/README.md) | The read-only window on the chain |
 | [models/](models/README.md) | Which models the chain offers, and how one is added |
 | [operators/](operators/README.md) | People who check the chain or lend a graphics card |
