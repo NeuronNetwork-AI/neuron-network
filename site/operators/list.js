@@ -3,7 +3,7 @@
 
   // A machine that was working before the server restarted and hasn't come back yet is
   // `reconnecting` (llm/reconnecting.cjs): it stays with the working ones.
-  const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0, reconnecting: Boolean(w.reconnecting) });
+  const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0, cardBytes: w.cardBytes ?? 0, shared: w.shared === true, reconnecting: Boolean(w.reconnecting) });
   const checker = (f) => ({ job: "checks", key: f.key, working: f.active || Boolean(f.reconnecting), report: f, reconnecting: Boolean(f.reconnecting) });
   const joiner = (p) => ({ job: p.job, key: p.key, working: false, pending: p });
   const fmt = (n) => Number(n).toLocaleString("en-US");
@@ -54,6 +54,11 @@
     return taken ? `${said} (${count(taken, "answer")} so far)` : said;
   }
 
+  const GB = 2 ** 30;
+  const memoryText = (r) => (r.cardBytes ? ` (${fmt(Math.round(r.cardBytes / GB))} GB${r.shared ? " shared" : ""})` : "");
+  const cardsText = (r) => `${r.cards === 1 ? "1 GPU" : `${fmt(r.cards)} GPUs`}${memoryText(r)}`;
+  const cardsFact = (r) => `${fmt(r.cards)}${memoryText(r)}, as the machine says`;
+
   function rows(data) {
     const all = [...(data.writers ?? []).map(writer), ...data.list.map(checker)];
     const joining = (data.pending ?? []).map(joiner);
@@ -72,7 +77,7 @@
     return { rows: all.slice((at - 1) * PAGE, at * PAGE), at, pages };
   }
 
-  const api = { rows, counters, page, result, oddText, recordedText, modelsText, PAGE };
+  const api = { rows, counters, page, result, oddText, recordedText, modelsText, cardsText, cardsFact, PAGE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.NeuronOperatorsList = api;
 })();

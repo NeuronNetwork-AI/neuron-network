@@ -76,6 +76,10 @@ impl Runner {
         self.copies.cards()
     }
 
+    pub fn cards_memory(&self) -> Option<memory::CardsMemory> {
+        self.copies.cards_memory()
+    }
+
     pub fn check_wait(&self) -> std::time::Duration {
         self.check_wait
     }

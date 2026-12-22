@@ -11,30 +11,40 @@ use {
     solana_pubkey::Pubkey,
 };
 
-/// Bytes of memory this machine can give now without swapping. `None` when it can't be told
-/// (a Mac, whose cards share the machine's memory anyway), and then a model is let try.
 #[cfg(target_os = "linux")]
-pub fn free() -> Option<u64> {
+fn meminfo(field: &str) -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let line = info.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    let line = info.lines().find(|l| l.starts_with(field))?;
     let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
     Some(kb * 1024)
 }
 
-#[cfg(windows)]
+#[cfg(target_os = "linux")]
 pub fn free() -> Option<u64> {
-    #[repr(C)]
-    struct MemoryStatusEx {
-        length: u32,
-        memory_load: u32,
-        total_phys: u64,
-        avail_phys: u64,
-        total_page_file: u64,
-        avail_page_file: u64,
-        total_virtual: u64,
-        avail_virtual: u64,
-        avail_extended_virtual: u64,
-    }
+    meminfo("MemAvailable:")
+}
+
+#[cfg(target_os = "linux")]
+pub fn total() -> Option<u64> {
+    meminfo("MemTotal:")
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct MemoryStatusEx {
+    length: u32,
+    memory_load: u32,
+    total_phys: u64,
+    avail_phys: u64,
+    total_page_file: u64,
+    avail_page_file: u64,
+    total_virtual: u64,
+    avail_virtual: u64,
+    avail_extended_virtual: u64,
+}
+
+#[cfg(windows)]
+fn memory_status() -> Option<MemoryStatusEx> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
@@ -50,14 +60,73 @@ pub fn free() -> Option<u64> {
         avail_virtual: 0,
         avail_extended_virtual: 0,
     };
-    // SAFETY: `status` is the struct the call fills, with its length set as it asks.
     let filled = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
-    filled.then_some(status.avail_phys)
+    filled.then_some(status)
+}
+
+#[cfg(windows)]
+pub fn free() -> Option<u64> {
+    memory_status().map(|status| status.avail_phys)
+}
+
+#[cfg(windows)]
+pub fn total() -> Option<u64> {
+    memory_status().map(|status| status.total_phys)
+}
+
+#[cfg(target_vendor = "apple")]
+pub fn total() -> Option<u64> {
+    let mut bytes: u64 = 0;
+    let mut length = std::mem::size_of::<u64>();
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            (&raw mut bytes).cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    (read && bytes > 0).then_some(bytes)
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn free() -> Option<u64> {
     None
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_vendor = "apple")))]
+pub fn total() -> Option<u64> {
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardsMemory {
+    pub bytes: u64,
+    pub shared: bool,
+}
+
+pub const SHARES_MACHINE_MEMORY: bool = cfg!(target_vendor = "apple");
+
+pub fn of_cards(
+    own: &[Option<u64>],
+    machine: Option<u64>,
+    shares_machine_memory: bool,
+) -> Option<CardsMemory> {
+    if own.is_empty() {
+        return None;
+    }
+    if shares_machine_memory {
+        return machine.map(|bytes| CardsMemory {
+            bytes,
+            shared: true,
+        });
+    }
+    let bytes = own.iter().copied().sum::<Option<u64>>()?;
+    Some(CardsMemory {
+        bytes,
+        shared: false,
+    })
 }
 
 /// What a model needs here, and what this machine has.
@@ -242,5 +311,39 @@ mod tests {
         if cfg!(any(target_os = "linux", windows)) {
             assert!(free().is_some_and(|free| free > 0));
         }
+    }
+
+    #[test]
+    fn this_machine_says_how_much_memory_it_has_in_all() {
+        if cfg!(any(target_os = "linux", windows, target_vendor = "apple")) {
+            assert!(total().is_some_and(|total| total > 0));
+        }
+        if cfg!(any(target_os = "linux", windows)) {
+            assert!(total() >= free());
+        }
+    }
+
+    #[test]
+    fn the_cards_memory_is_their_own_summed_or_the_machines_where_they_share_it() {
+        let gb = |n: u64| n << 30;
+        let twelve = Some(gb(12));
+        assert_eq!(
+            of_cards(&[twelve, twelve, twelve], Some(gb(64)), false),
+            Some(CardsMemory {
+                bytes: gb(36),
+                shared: false
+            })
+        );
+        assert_eq!(of_cards(&[twelve, None], Some(gb(64)), false), None);
+        assert_eq!(
+            of_cards(&[None], Some(gb(24)), true),
+            Some(CardsMemory {
+                bytes: gb(24),
+                shared: true
+            })
+        );
+        assert_eq!(of_cards(&[None], None, true), None);
+        assert_eq!(of_cards(&[], Some(gb(24)), true), None);
+        assert_eq!(of_cards(&[], Some(gb(24)), false), None);
     }
 }

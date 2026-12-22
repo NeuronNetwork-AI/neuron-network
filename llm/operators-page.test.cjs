@@ -105,6 +105,27 @@ test("one machine with many cards is one operator, with its cards on its row", (
   assert.equal(L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [{ key: "old", written: 1, late: 0, wrong: 0, out: false }] })[0].cards, 0);
 });
 
+test("a machine's GPUs show with their memory in whole GB, shared on a machine whose cards share its memory, and without brackets when it doesn't say", () => {
+  const GB = 2 ** 30;
+  const [rig, mac, old] = L.rows({
+    count: 0,
+    active: 0,
+    reports: 0,
+    list: [],
+    writers: [
+      { ...writer("rig", 3, false, 3), cardBytes: 35.8 * GB },
+      { ...writer("mac", 2, false, 1), cardBytes: 24 * GB, shared: true },
+      writer("old", 1, false, 3),
+    ],
+  });
+  assert.equal(L.cardsText(rig), "3 GPUs (36 GB)");
+  assert.equal(L.cardsFact(rig), "3 (36 GB), as the machine says");
+  assert.equal(L.cardsText(mac), "1 GPU (24 GB shared)");
+  assert.equal(L.cardsFact(mac), "1 (24 GB shared), as the machine says");
+  assert.equal(L.cardsText(old), "3 GPUs");
+  assert.equal(L.cardsFact(old), "3, as the machine says");
+});
+
 test("machines joining come after the ones working, and are counted apart from the operators", () => {
   const data = { count: 1, active: 1, reports: 3, list: [checker("c-on", true), checker("c-quiet", false)], writers: [], pending: [{ key: "j1", job: "writes", since: null, step: "asked" }, { key: "j2", job: "checks", since: "2026-12-22T00:00:00Z", matched: 1, needs: 3 }] };
   assert.deepEqual(L.rows(data).map((r) => [r.key, Boolean(r.pending)]), [["c-on", false], ["j1", true], ["j2", true], ["c-quiet", false]]);

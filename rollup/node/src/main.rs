@@ -777,6 +777,8 @@ fn write(args: WriteArgs) -> Result<()> {
         models,
         #[cfg(feature = "test-hooks")]
         fake_free_memory: None,
+        #[cfg(feature = "test-hooks")]
+        fake_cards_memory: None,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

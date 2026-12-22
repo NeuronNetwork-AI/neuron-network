@@ -28,7 +28,7 @@ use {
         follow::{self, fetch_genesis, operator_key, ModelFiles, Source, KEY_FILE},
         genesis::{Genesis, MODELS_DIR},
         lane::{card_reference, ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
-        memory::{self, Needs},
+        memory::{self, CardsMemory, Needs},
         models::ModelFile,
         outside::{
             Answers, CheckRecord, Checked, CheckedRecord, Given, Join, Joined, Named, Received,
@@ -100,6 +100,8 @@ pub struct WriteOptions {
     /// The memory this machine has free, said here instead of asked of the system.
     #[cfg(feature = "test-hooks")]
     pub fake_free_memory: Option<u64>,
+    #[cfg(feature = "test-hooks")]
+    pub fake_cards_memory: Option<CardsMemory>,
 }
 
 impl WriteOptions {
@@ -555,6 +557,8 @@ pub struct Writer {
     standing: Mutex<Option<Standing>>,
     unlisted_every: Duration,
     answers_from: BTreeMap<Pubkey, AnswersFrom>,
+    #[cfg(feature = "test-hooks")]
+    fake_cards_memory: Option<CardsMemory>,
 }
 
 impl Writer {
@@ -693,7 +697,17 @@ impl Writer {
             standing: Mutex::new(None),
             unlisted_every: UNLISTED_EVERY,
             answers_from,
+            #[cfg(feature = "test-hooks")]
+            fake_cards_memory: options.fake_cards_memory,
         })
+    }
+
+    fn cards_memory(&self) -> Option<CardsMemory> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(said) = self.fake_cards_memory {
+            return Some(said);
+        }
+        self.runner.cards_memory()
     }
 
     /// Where the card check got model `model`'s right answers.
@@ -754,6 +768,7 @@ impl Writer {
         // Whether to tell the node how many answers this machine can read again: an older node
         // refuses a call that says so, and then it is left out for the rest of the session.
         let mut offers_checks = true;
+        let mut tells_cards_memory = true;
 
         let ended = loop {
             // A free card first, then work for every card that is free, but one kept to read
@@ -773,6 +788,7 @@ impl Writer {
             }
             let keeps_a_card_to_read = offers_checks && free.len() > 1;
             let room = (free.len() - usize::from(keeps_a_card_to_read)) * MAX_BATCH;
+            let cards_memory = tells_cards_memory.then(|| self.cards_memory()).flatten();
             let take = Take {
                 models: self.models.iter().map(|m| m.to_string()).collect(),
                 room,
@@ -780,8 +796,11 @@ impl Writer {
                 wait_ms: MAX_WAIT_MS,
                 checks: if keeps_a_card_to_read { MAX_BATCH } else { 0 },
                 cards: self.runner.cards(),
+                card_bytes: cards_memory.map(|said| said.bytes),
+                shared: cards_memory.is_some_and(|said| said.shared),
             };
             let asked_for_checks = take.checks > 0;
+            let told_cards_memory = take.card_bytes.is_some();
             let given = tokio::select! {
                 biased;
                 _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
@@ -836,6 +855,13 @@ impl Writer {
                             batches.spawn_blocking(move || write(&runner, batch, &notes, card));
                         }
                     }
+                    continue;
+                }
+                Err(CallError::Refused {
+                    status: 400, error, ..
+                }) if error == "call" && told_cards_memory => {
+                    tells_cards_memory = false;
+                    warn!("the node doesn't take calls that say how much memory this machine's cards have, so it is an older neuron-node: this machine writes for it without saying");
                     continue;
                 }
                 Err(CallError::Refused {
@@ -922,6 +948,8 @@ impl Writer {
                     wait_ms: 0,
                     checks: 0,
                     cards: 0,
+                    card_bytes: None,
+                    shared: false,
                 };
                 if let Err(e) = self.client.take(leaving).await {
                     warn!("couldn't tell the node this machine is leaving: {e:#}");
