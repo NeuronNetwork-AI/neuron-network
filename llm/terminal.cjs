@@ -32,7 +32,7 @@
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
-const { Keypair, PublicKey } = require("@solana/web3.js");
+const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, ROLLUP, REPO } = require("./chain.cjs");
 const { loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 const { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE } = require("./story.cjs");
@@ -1207,13 +1207,40 @@ async function bootChatChain(info) {
     storage: KEEP_CHAIN ? STORAGE : null,
     settlement: SETTLEMENT,
     postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null } : null } : null,
+    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null, keepPayer: true } : null } : null,
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
   const keys = await bootKeys(node, llm, work, [...CAST.map((c) => c.id), NARRATOR.id]);
+  const chatsLlm = LANE && READER_TERMINAL ? await bootChatsKey(node, llm, work, keys) : llm;
   if (LANE) await bootLane(node, llm);
-  return { node, llm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
+  return { node, llm, chatsLlm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
+}
+
+/** On the lane, readers' chats are owned by a key of their own, apart from the story key, so
+ *  the node can tell them apart: the story stays on its own cards (`keepPayer`), and readers'
+ *  chats go to a lending machine that hosts their model first. The key lives beside the chain
+ *  and is funded by the payer; on a chain with post-quantum keys it requires one too. */
+async function bootChatsKey(node, llm, work, keys) {
+  const dir = path.join(work, "keys");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, "chats.json");
+  if (!fs.existsSync(file)) pq.createSecretFile(file, JSON.stringify([...Keypair.generate().secretKey]));
+  let owner;
+  try {
+    owner = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(pq.readSecretFile(file))));
+  } catch (e) {
+    throw new Error(`${file} is not a readable keypair file${e.code ? `: ${e.code}` : ""}`); // (never what it holds)
+  }
+  const shared = { maxTxBytes: llm.maxTxBytes, pollMs: llm.pollMs, pq: llm.pq, ...(llm.stepPayer !== llm.payer ? { stepPayer: llm.stepPayer } : {}) };
+  const chatsLlm = new Llm(node.connection, owner, node.program, llm.info, shared);
+  if ((await node.connection.getBalance(owner.publicKey, "processed")) < 100 * LAMPORTS_PER_SOL) {
+    const ix = SystemProgram.transfer({ fromPubkey: node.payer.publicKey, toPubkey: owner.publicKey, lamports: 1000 * LAMPORTS_PER_SOL });
+    await llm.sendAll([() => [[ix]]], "fund the key readers' chats are written under", { resendMs: 30_000 });
+  }
+  if (keys) await chatsLlm.requirePq(owner, pq.PqKey.readOrCreate(path.join(dir, "chats.pq.json")));
+  console.error(`readers' chats are written under ${owner.publicKey.toBase58()}; the story's key stays on this node's own cards`);
+  return chatsLlm;
 }
 
 /** Says what the lane's rules are on this chain, and where they aren't what this run asked for (they
@@ -1722,7 +1749,7 @@ async function runChat() {
     const encoders = new Map([[MODEL, enc]]);
     const rooms = [];
     const open = async (e, i, room, info, tokens) => {
-      const backend = chainBackend({ chain: () => chain, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
+      const backend = chainBackend({ chain: () => chain, llm: () => chain.chatsLlm, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
       await backend.init();
       room.chats = new Chats(backend, { log });
     };

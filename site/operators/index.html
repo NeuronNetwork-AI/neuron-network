@@ -89,7 +89,7 @@
       </div>
       <p class="panel__note" role="status" aria-live="polite" data-note><span class="wait">Loading the list…</span></p>
       <p class="panel__fine" data-more hidden></p>
-      <p class="panel__fine" data-hint hidden>Open an operator to see its numbers. Every answer a card writes is read again on one of our cards before a block holds it, so a wrong answer is never recorded.</p>
+      <p class="panel__fine" data-hint hidden>Open an operator to see its numbers. Every answer a card writes is read again, on another operator's machine or one of our cards, before a block holds it, so a wrong answer is never recorded.</p>
     </section>
 
     <section class="card panel mine" aria-labelledby="mine-h" id="mine">
@@ -171,7 +171,8 @@
         <summary>What does a machine that writes answers see and do?</summary>
         <div class="faq__a">
           <p>Only questions that are already public on the chain. It asks for work by itself, so it needs no open port.</p>
-          <p>Every answer it writes is read again on one of our cards before a block holds it. A wrong answer is never recorded, whatever the machine or its card check says.</p>
+          <p>Readers' chat questions for the models it runs come to the lending machines first, and so does reading other machines' answers again. Our own cards keep the live story, and take a question or a reading only when no machine does it within a few seconds.</p>
+          <p>Every answer it writes is read again before a block holds it, on another operator's machine or one of our cards. A wrong answer is never recorded, whatever the machine or its card check says.</p>
         </div>
       </details>
       <details>

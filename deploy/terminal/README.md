@@ -822,6 +822,15 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
   a block. It counts against its key, which gets no more work after the third.
 - Each call counts as one against the `/rpc` allowance. A machine that is writing sends its words
   four times a second, and a call turned down for coming too fast is made again.
+- Who gets which work: the live story stays on the node's own cards, since the driver names its
+  story key in `[lane.outside] keep_owners`. Readers' chats are written under a key of their own
+  (`keys/chats.json` beside the chain, funded by the story key, with a post-quantum key where the
+  chain has them), so the node can tell them apart, and they go first to a machine that hosts
+  their model. The node writes one itself only when no such machine has taken it within
+  `follow_ms` (2 seconds), or the one that took it runs late. Reading answers again also goes to
+  the machines first, and the node reads one itself after `check_wait_ms` (10 seconds). Readers'
+  sessions kept from a run before this, which the story key owns, are let go once and new ones
+  are made.
 - `LANE_WRITE_HERE=0` leaves every answer to those machines: the node writes none itself and only
   reads them again. The story then waits whenever none of them is running. Unset, the node writes
   beside them, the story's model included. The service refuses to start with it when

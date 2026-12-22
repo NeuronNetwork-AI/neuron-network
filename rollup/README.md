@@ -426,9 +426,10 @@ gate_key = "…"       # the key that says which wallets pass the site's gate fo
 open = false         # true: any key may take work
 chances = 3          # wrong answers before a key gets no more work
 write_here = true    # false: this node's cards only read operators' answers again
+keep_owners = ["…"]  # owners whose conversations this node's cards keep, such as the story's: never handed out
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
-follow_ms = 2000     # how long a conversation's next question waits for whoever wrote its last answer
+follow_ms = 2000     # how long a request waits for a machine: for the one that wrote its conversation's last answer, or for any that hosts its model
 late_cut_pct = 25    # the share a machine loses for each request it ran out of time with, until made up for
 late_floor_pct = 10  # the least share it is ever given
 late_recover = 2     # answers in time that make up for one such request
@@ -472,7 +473,9 @@ neuron-node write --for http://127.0.0.1:8999 --data-dir D [--key K] [--cards al
 
 **What it adds.** Reading an answer again on a busy card takes most of the time writing it took (about 85% on the laptop's card, [measured in the design](../docs/outside-cards.md#what-outside-cards-add)). So with every answer read again, other machines add little room. This step is there to prove the plumbing, and the room comes with a later step.
 
-**A conversation's next question goes first to whoever wrote its last answer.** The node remembers, for each conversation, whether an operator's key or its own cards wrote the last answer (up to 4,096 conversations, the oldest dropped first, nothing kept over a restart). Anyone else is held off from that question for `follow_ms` from the first time it is held, and after that anyone takes it. A first question, a writer whose key is out, and a writer whose latest call doesn't name the question's model hold nothing off. Set `follow_ms = 0` to turn the wait off.
+**Who gets which request.** With `write_here = true`, a conversation whose owner is in `keep_owners` (the story's driver names its story key) is written on this node's own cards and never handed to a machine. Every other conversation, such as a reader's chat, goes to the machines first: while a listed machine that isn't out has asked for work for its model in the last 5 minutes, this node's cards hold the request for `follow_ms` from the first time they look at it, and write it only when no machine has taken it by then. A request a machine took and lost (late, wrong or handed back) is open to the node's cards at once. Reading answers again goes to the machines first too (`check_wait_ms`, above). The trial share, the cut for late requests and `chances` apply as before.
+
+**A conversation's next question goes first to the machine that wrote its last answer,** so its working memory is used again. The node remembers, for each conversation, whether an operator's key or its own cards wrote the last answer (up to 4,096 conversations, the oldest dropped first, nothing kept over a restart). Any other machine, and the node's own cards, are held off from that question for `follow_ms` from the first time it is held, and after that anyone takes it. A first question, a writer whose key is out, and a writer whose latest call doesn't name the question's model hold nothing off. A question whose last answer the node's own cards wrote holds no machine off. Set `follow_ms = 0` to turn the waits off.
 
 **Not in this step,** though the design has them: the card check at the start of `write`, test questions for a new key, the same request written by two operators with a share read again, the public log and the Operators page, and a packaged download. A node that follows another takes no machines.
 
