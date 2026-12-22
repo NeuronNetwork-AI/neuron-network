@@ -373,3 +373,7 @@ kbd { padding: 0 0.35em; border: 1px solid var(--color-border-strong); border-ra
   .m.is-new { animation: none; }
   .side { transition: none; }
 }
+
+/* "Updating, back in a moment" (updating.js) sits over the conversation, under the top bar, clear
+   of the message box. */
+.main > .updating { position: absolute; top: calc(60px + var(--space-3)); bottom: auto; }

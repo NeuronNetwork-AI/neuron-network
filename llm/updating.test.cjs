@@ -1,7 +1,7 @@
 "use strict";
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const U = require("../site/chrome.js");
+const U = require("../site/updating.js");
 
 const here = "https://neuron.example/operators/";
 const at = Date.parse("2026-12-01T12:00:00Z");
