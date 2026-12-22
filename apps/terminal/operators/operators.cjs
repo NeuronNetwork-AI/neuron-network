@@ -5,7 +5,7 @@
 // differs. Every so often it signs a short report with its own key: the newest block it reached,
 // that block's blockhash and state root, where it started and how many blocks it has run again.
 // The terminal checks the signature, compares the block with its own, and adds the report to a
-// log beside the story (terminal.cjs), which anyone can read.
+// log beside the story (reports.cjs), which anyone can read.
 //
 // What a report proves: that the holder of the key said so, when. It doesn't prove the blocks
 // were run again. The blockhash and state root of a block are public as soon as the block is,

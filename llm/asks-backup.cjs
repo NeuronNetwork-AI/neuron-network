@@ -2,7 +2,7 @@
 //
 //   node llm/asks-backup.cjs [--url https://neuronnetwork.dev] [--out ~/.config/neuron/asks-backup/asks.jsonl]
 //
-// The terminal serves its log at /feed/ask (terminal.cjs, serveLog). The log only grows,
+// The terminal serves its log at /feed/ask (sendLog in apps/terminal/http). The log only grows,
 // so the copy is brought up to date by fetching what comes after its own size; it is never
 // shortened or replaced. If the server's log is shorter than the copy (a new volume, a log
 // that was removed), nothing is fetched and this says so: the copy is then the only record.

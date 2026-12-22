@@ -2,7 +2,7 @@
 //
 //   node llm/story-backup.cjs [--url https://neuronnetwork.dev] [--out ~/.config/neuron/story-backup/story.jsonl]
 //
-// The terminal serves the record at /feed/story (terminal.cjs, serveLog; transcript.cjs says
+// The terminal serves the record at /feed/story (sendLog in apps/terminal/http; transcript.cjs says
 // what it is). It only grows, so the copy is brought up to date by fetching what comes after
 // its own size; it is never shortened or replaced. If the server's record is shorter than the
 // copy, nothing is fetched and this says so: the copy is then the only record of the rest.

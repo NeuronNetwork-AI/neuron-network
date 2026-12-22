@@ -1,5 +1,5 @@
-// Who holds NEURON, for the model on the Terminal page that is kept for holders (terminal.cjs,
-// HOLDER_MODEL; site/terminal/).
+// Who holds NEURON, for the model on the Terminal page that is kept for holders (opening.cjs;
+// site/terminal/).
 //
 // A reader connects a Solana wallet and signs a message, which costs nothing and moves no
 // funds. The signature shows the wallet is theirs. The terminal then asks Solana how much
@@ -18,7 +18,7 @@
 //
 // Any amount counts, unless there is a minimum in US dollars (minUsd), which can start at a set
 // time (minFrom): from then on a wallet's NEURON, at the price `price()` gives (Jupiter's, in
-// terminal.cjs), has to be worth at least that much. A pass in use meets the minimum from its
+// opening.cjs), has to be worth at least that much. A pass in use meets the minimum from its
 // next message on.
 //
 // A wallet that meets the minimum keeps meeting it while it keeps its tokens: when it first

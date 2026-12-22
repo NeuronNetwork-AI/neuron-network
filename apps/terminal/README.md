@@ -2,7 +2,7 @@
 
 The server behind the live site, one folder for each feature. A ticket about one feature changes that feature's folder.
 
-[llm/terminal.cjs](../../llm/terminal.cjs) still starts the server and holds the features that haven't moved yet ([#50](https://github.com/NeuronNetwork-AI/neuron-network/issues/50)).
+[llm/terminal.cjs](../../llm/terminal.cjs) starts the server: it reads the settings, starts the chain, builds each feature and hands it its requests.
 
 | Folder | What's in it |
 |---|---|

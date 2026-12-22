@@ -1,4 +1,4 @@
-// Brings a copy of a log the terminal serves up to date (terminal.cjs, serveLog), for
+// Brings a copy of a log the terminal serves up to date (sendLog in apps/terminal/http), for
 // asks-backup.cjs, story-backup.cjs, picks-backup.cjs and profiles-backup.cjs. A log only grows, so the copy is brought up to date by
 // fetching what comes after its own size; it is never shortened or replaced.
 

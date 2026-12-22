@@ -102,7 +102,7 @@ Then run the suites your change touches:
 | The bridge | `npm run rollup:bridge-e2e` |
 | Settlement on Solana | `npm run rollup:settlement-e2e` |
 
-Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. Features that haven't moved there yet are in `llm/`. The server's image and the tests pick up a new file in either place by themselves.
+Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `llm/` holds what starts the server and runs the model. The tests pick up a new test in either place by themselves. The server's image takes every file in `apps/terminal` and every `.cjs` file in `llm/`. Any other file in `llm/` that the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 
 ## Keep the README true
 

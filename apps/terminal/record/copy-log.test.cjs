@@ -8,7 +8,7 @@ const path = require("path");
 const { copyLog } = require("./copy-log.cjs");
 const { Transcript, check } = require("./transcript.cjs");
 
-/** A server that answers the way the terminal serves a log (terminal.cjs, serveLog), a few
+/** A server that answers the way the terminal serves a log (sendLog in apps/terminal/http), a few
  *  hundred bytes at a time. `busy` requests are turned away first. */
 async function serve(t, file, { chunk = 300, busy = 0 } = {}) {
   const state = { requests: 0, busy };

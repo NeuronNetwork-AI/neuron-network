@@ -1,12 +1,12 @@
 // The story, kept. Every line the cast writes on the chain goes into one file that only ever
 // grows, one JSON entry per line of the file: the question the model was asked, the line it
-// wrote, who spoke, and the transaction and blocks it was computed in (terminal.cjs writes
+// wrote, who spoke, and the transaction and blocks it was computed in (story/telling.cjs writes
 // them; deploy/terminal/README.md lists the fields).
 //
 // Each entry names the sha256 of the entry before it (`prev`, over that entry's exact bytes),
 // so the sha256 of the last entry is a fingerprint of the whole file: two copies that end with
 // the same fingerprint hold the same story, and a changed, missing or reordered entry shows up
-// in `check`. The log of readers' picks is kept the same way (terminal.cjs, picks.cjs).
+// in `check`. The log of readers' picks is kept the same way (apps/terminal/picks).
 
 const crypto = require("crypto");
 const fs = require("fs");

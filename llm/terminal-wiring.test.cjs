@@ -9,7 +9,7 @@ const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const NOW = Date.now();
 process.env.PORT = "0";
 mock.method(Date, "now", () => NOW);
-const { serveFeed } = require("./terminal.cjs");
+const { serveFeed, moveToChain } = require("./terminal.cjs");
 const { HolderError } = require("../apps/terminal/access/index.cjs");
 
 const FEATURES = {
@@ -72,6 +72,14 @@ test("the wallet gate's refusal of a message is told to the reader, and a fault 
   assert.deepEqual([refused.status, await refused.json()], [401, { error: "pass", message: "Sign in first." }]);
   const broken = await post("/feed/chat", "gated", { text: "broken" });
   assert.deepEqual([broken.status, await broken.text()], [500, ""]);
+});
+
+test("on a new chain, picks, profiles and operators' reports all move to it, and the ones switched off are left out", () => {
+  const moved = [];
+  const follower = (name) => ({ reset: (chain) => moved.push([name, chain]) });
+  moveToChain({ picks: follower("picks"), profiles: follower("profiles"), reports: follower("reports") }, "chain two");
+  moveToChain({ picks: null, profiles: null, reports: null }, "chain three");
+  assert.deepEqual(moved, [["picks", "chain two"], ["profiles", "chain two"], ["reports", "chain two"]]);
 });
 
 const LIMITED = [

@@ -757,6 +757,12 @@ async function bootKeys(node, llm, work, voiceIds) {
   return { from: node.postQuantumFrom, story: node.payer.publicKey, steps: llm.stepPayer.publicKey, voices };
 }
 
+function moveToChain({ picks, profiles, reports }, nextChain) {
+  if (picks) picks.reset(nextChain);
+  if (profiles) profiles.reset(nextChain);
+  if (reports) reports.reset(nextChain);
+}
+
 async function runChat() {
   const state = openState({ file: STATE_FILE, model: MODEL });
   const saved = state.load();
@@ -807,11 +813,7 @@ async function runChat() {
       await chain.node.done;
       chain = await bootChatChain(info);
     },
-    onNewChain: (nextChain) => {
-      if (picks) picks.reset(nextChain);
-      if (profiles) profiles.reset(nextChain);
-      if (reports) reports.reset(nextChain);
-    },
+    onNewChain: (nextChain) => moveToChain({ picks, profiles, reports }, nextChain),
     Session,
     lane: LANE,
     kept: KEEP_CHAIN,
@@ -1001,4 +1003,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { serveFeed };
+module.exports = { serveFeed, moveToChain };

@@ -26,7 +26,7 @@ if (routes.takes(req.method, url)) return routes.answer(req, res, url);
 | `POST /feed/chat` with `{ text, chat?, model?, pass? }` | Sends a message. Without `chat` it opens a conversation. Costs 2 calls |
 | `GET /feed/chat/events?chat=<id>` | Streams the conversation as Server-Sent Events. Costs 2 calls |
 
-A gated model needs a good `pass` with every message. Reading a conversation needs none, because its words are on the chain. `POST /feed/holder`, where a wallet gets its pass, and `OPTIONS /feed/chat` are answered in `llm/terminal.cjs`.
+A gated model needs a good `pass` with every message. Reading a conversation needs none, because its words are on the chain. `POST /feed/holder`, where a wallet gets its pass, is answered in [access](../access/README.md). `OPTIONS /feed/chat` is answered in `llm/terminal.cjs`, with the other routes that pages post to.
 
 The stream starts with `retry: 3000` and `hello`, which holds the conversation so far. It is pinged every 15 seconds. It ends after `closed`, or after `gone` when there is no such conversation.
 

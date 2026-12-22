@@ -7,7 +7,7 @@
 // prompt, so it goes on chain with the answer, in the turn's first transaction.
 //
 // The chain doesn't check the wallet's signature itself yet (it has no program for a signed
-// message), so each signed question is also kept in a log beside the story (terminal.cjs).
+// message), so each signed question is also kept in a log beside the story (asks-log.cjs).
 // A line of that log proves on its own that the wallet asked: the message, the signature and
 // the address are all anyone needs to check it.
 
