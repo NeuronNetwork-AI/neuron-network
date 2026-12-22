@@ -17,7 +17,7 @@ use {
         settlement::{
             self, custom_error, RollupState, Settlement, ERR_SLOT_NOT_INCREASING, ERR_WRONG_PARENT,
         },
-        store::read_blocks,
+        store::{last_slot, read_blocks},
     },
     solana_commitment_config::CommitmentConfig,
     solana_hash::Hash,
@@ -125,7 +125,6 @@ async fn checkpoints_land_on_the_settlement_program() {
     let sequencer_path = write_keypair(&dir, "sequencer.json", &sequencer);
     let intruder_path = write_keypair(&dir, "intruder.json", &intruder);
 
-    // 1. Validator with the program upgradeable by `admin`.
     let log = std::fs::File::create(dir.join("validator.log")).unwrap();
     let _validator = Kill(
         Command::new(solana_bin("solana-test-validator"))
@@ -170,7 +169,6 @@ async fn checkpoints_land_on_the_settlement_program() {
         settlement::PROGRAM_ID
     );
 
-    // 2. Rollup config with a settlement section.
     let port = free_port_pair();
     let faucet_path = write_keypair(&dir, "faucet.json", &faucet());
     let config = format!(
@@ -199,7 +197,6 @@ every_blocks = {EVERY_BLOCKS}
     let config_arg = config_path.to_str().unwrap();
     let data_dir = dir.join("data");
 
-    // 3. `info` creates the genesis and prints it.
     let out = node_cmd(&["info", "--config", config_arg])
         .output()
         .unwrap();
@@ -214,7 +211,6 @@ every_blocks = {EVERY_BLOCKS}
     assert!(info.contains(&genesis.genesis_blockhash));
     assert!(info.contains(&genesis.genesis_state_root));
 
-    // 4. Only the upgrade authority may initialize.
     let out = node_cmd(&[
         "init-settlement",
         "--config",
@@ -249,7 +245,6 @@ every_blocks = {EVERY_BLOCKS}
         String::from_utf8_lossy(&out.stderr)
     );
     println!("{}", String::from_utf8_lossy(&out.stdout));
-    // Idempotent: a second run reports the existing state.
     let out = node_cmd(&[
         "init-settlement",
         "--config",
@@ -283,7 +278,6 @@ every_blocks = {EVERY_BLOCKS}
     assert_eq!(state.latest_slot, 0);
     assert_eq!(state.checkpoint_count, 0);
 
-    // 5. Run the node: the poster checkpoints every 5 blocks.
     let fetch = || async { settlement.fetch_state().await.ok().flatten() };
     let run_node = |name: &str| {
         let log = std::fs::File::create(dir.join(name)).unwrap();
@@ -321,13 +315,18 @@ every_blocks = {EVERY_BLOCKS}
         first.checkpoint_count, first.latest_slot
     );
 
-    // 6. Restart: the node replays, the poster resyncs from RollupState and continues.
     let node = run_node("node-2.log");
     let second = wait_for("2 more checkpoints", Duration::from_secs(90), || async {
         fetch()
             .await
             .filter(|s: &RollupState| s.checkpoint_count >= first.checkpoint_count + 2)
     })
+    .await;
+    wait_for(
+        "a block after the last checkpoint",
+        Duration::from_secs(30),
+        || async { (last_slot(&data_dir).unwrap() > second.latest_slot).then_some(()) },
+    )
     .await;
     drop(node);
     let (hash, root) = local_block(&data_dir, second.latest_slot);
@@ -350,7 +349,6 @@ every_blocks = {EVERY_BLOCKS}
         second.checkpoint_count, second.latest_slot
     );
 
-    // 7. The program's ordering errors, as the poster sees them.
     let blocks = read_blocks(&data_dir).unwrap().blocks;
     let tip = blocks.last().unwrap();
     let tip = Tip {
@@ -373,7 +371,6 @@ every_blocks = {EVERY_BLOCKS}
         .await
         .unwrap_err();
     assert_eq!(custom_error(&err), Some(ERR_SLOT_NOT_INCREASING), "{err}");
-    // And the right parent works.
     settlement
         .post_checkpoint(&sequencer, &tip, second.latest_blockhash)
         .await
@@ -386,9 +383,6 @@ every_blocks = {EVERY_BLOCKS}
         tip.slot
     );
 
-    // 8. Snapshots on, for the chain as it is: a graceful stop saves one, a restart starts from
-    // it (re-executing nothing), and the poster checks Solana's latest checkpoint against the
-    // history the restart brought back from the archived blocks, then carries on.
     let with_storage = std::fs::read_to_string(&config_path).unwrap()
         + "\n[storage]\nsnapshot_every_slots = 7\nsnapshots_keep = 2\n";
     std::fs::write(&config_path, with_storage).unwrap();
@@ -410,12 +404,16 @@ every_blocks = {EVERY_BLOCKS}
     assert!(stopped.success());
     let exit = node.0.wait().unwrap();
     assert!(exit.success(), "a graceful stop: {exit}");
-    let log3 = std::fs::read_to_string(dir.join("node-3.log")).unwrap();
-    assert!(
-        log3.contains("saved a snapshot at slot"),
-        "a stop saves a snapshot:\n{log3}"
+    let newest = neuron_node::snapshot::list(&data_dir)
+        .unwrap()
+        .iter()
+        .map(|(slot, _)| *slot)
+        .max();
+    assert_eq!(
+        newest,
+        Some(last_slot(&data_dir).unwrap()),
+        "a stop leaves a snapshot at the last block"
     );
-    assert!(!neuron_node::snapshot::list(&data_dir).unwrap().is_empty());
 
     let node = run_node("node-4.log");
     let fifth = wait_for(

@@ -24,6 +24,20 @@ const PROGRAM = path.join(ROLLUP, "target/deploy/neuron_llm_rollup.so");
 const BLOB = path.join(REPO, "llm/weights/stories260K.nllm");
 const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "llm/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
 
+async function joinWhileWaiting(ask, attach) {
+  for (let tries = 0; tries < 10; tries++) {
+    await ask();
+    const client = await attach();
+    try {
+      return { client, reply: await client.run() };
+    } catch (e) {
+      if (e.message !== "lane: nothing asked") throw e;
+      client.stop();
+    }
+  }
+  throw new Error("every answer landed before a second client could join");
+}
+
 test("a conversation on the model lane: asked, streamed, answered, carried on and closed", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-lane-js-"));
   const node = await startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], lane: true });
@@ -36,8 +50,6 @@ test("a conversation on the model lane: asked, streamed, answered, carried on an
     const greedy = { temp: 0 };
     const prompt = tok.encode("Once upon a time, there was a little dog");
 
-    // Opened and asked in one transaction; every word streamed comes before the answer, in
-    // order, and is the answer.
     const s = await LaneSession.create(llm, model, { prompt, maxNew: 24, sampling: greedy, id: 7 });
     assert.ok(s.session.equals(conversationAddress(node.payer.publicKey, 7n)));
     assert.strictEqual((await s.read()).nPrompt, prompt.length);
@@ -55,39 +67,30 @@ test("a conversation on the model lane: asked, streamed, answered, carried on an
     assert.ok(!st.waiting && st.done === r.done);
     assert.ok(s.text(r.tokens).length > 0);
 
-    // Carried on: the next turn's words after the answer.
     const more = tok.encode(" The dog", false);
     await s.append(more, 8);
     const r2 = await s.run();
     st = await s.read();
     assert.deepStrictEqual(st.tokens, [...prompt, ...r.tokens, ...more, ...r2.tokens]);
 
-    // Taken back to the question, and asked again: greedy, so the same answer.
     await s.rewind(prompt.length - 1);
     await s.append(prompt.slice(-1), 24);
     const again = await s.run();
     assert.deepStrictEqual(again.tokens, r.tokens);
 
-    // Another client attaches to the same conversation and carries on; one that attaches while
-    // it waits takes the waiting request over.
     const other = await LaneSession.attach(llm, model, s.session);
-    await other.append(tok.encode(" Then", false), 4);
-    const waiting = await LaneSession.attach(llm, model, s.session);
-    const r3 = await waiting.run();
+    const { client: waiting, reply: r3 } = await joinWhileWaiting(() => other.append(tok.encode(" Then", false), 4), () => LaneSession.attach(llm, model, s.session));
     assert.ok(r3.tokens.length > 0);
     assert.deepStrictEqual((await waiting.read()).tokens.slice(-r3.tokens.length), r3.tokens);
 
-    // Started over from another prompt.
     const fresh = tok.encode("The sun was hot");
     await s.restart({ prompt: fresh, maxNew: 6 });
     const r4 = await s.run();
     assert.deepStrictEqual((await s.read()).tokens, [...fresh, ...r4.tokens]);
 
-    // No room left: refused here, before anything is sent.
     await assert.rejects(LaneSession.create(llm, model, { prompt, maxNew: 4, capacity: prompt.length, id: 8 }), /full/);
     assert.strictEqual(await node.connection.getAccountInfo(conversationAddress(node.payer.publicKey, 8n)), null);
 
-    // Closed: its rent and balance go back to the payer.
     await s.close();
     await assert.rejects(s.read(), /no conversation/);
   } finally {

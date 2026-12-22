@@ -44,6 +44,8 @@ const NODE_TEST = /^\s*test\(/gm;
 const RUST = /^\s*#\[(tokio::)?test\b/gm;
 const RUST_IGNORED = /^\s*#\[ignore\b/gm;
 
+const isUnit = (file) => path.dirname(file) === path.join(root, "tests", "unit");
+
 function rust(dir) {
   const list = files(dir, ".rs");
   return { tests: count(list, RUST), ignored: count(list, RUST_IGNORED) };
@@ -60,9 +62,23 @@ const suites = [
   {
     name: "Solana programs and the agent plugin, on a local validator",
     where: "`tests/`",
-    ...{ tests: count(files("tests", ".ts"), MOCHA), ignored: 0 },
+    ...{ tests: count(files("tests", ".ts").filter((f) => !isUnit(f)), MOCHA), ignored: 0 },
     run: "`anchor test`",
     push: false,
+  },
+  {
+    name: "The SDK and the agent plugin, without a validator",
+    where: "`tests/unit/`",
+    ...{ tests: count(files("tests/unit", ".ts"), MOCHA), ignored: 0 },
+    run: "`npm run sdk:test`",
+    push: true,
+  },
+  {
+    name: "The site's pages, in a small fake browser",
+    where: "`tests/site/`",
+    ...{ tests: count(files("tests/site", ".test.cjs"), NODE_TEST), ignored: 0 },
+    run: "`npm run site:test`",
+    push: true,
   },
   { name: "Solana programs, unit tests", where: "`programs/`", ...rust("programs"), run: "`cargo test`", push: false },
   {
@@ -75,7 +91,7 @@ const suites = [
   { name: "The rollup's node", where: "`rollup/node/`", ...rust("rollup/node"), run: "`npm run rollup:test`", push: false },
   { name: "The model's math", where: "`llm/core/`", ...rust("llm/core"), run: "`npm run llm:test`", push: false },
   { name: "The model lane's engine", where: "`llm/engine/`", ...rust("llm/engine"), run: "`npm run llm:test`", push: false },
-  { name: "The terminal's driver", where: "`llm/*.test.cjs`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
+  { name: "The terminal's driver", where: "`llm/*.test.cjs`, `lane-client/`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
   {
     name: "The story replay",
     where: "`llm/replay.test.cjs`",
@@ -85,8 +101,8 @@ const suites = [
   },
   {
     name: "The wallet check-up",
-    where: "`checkup/checkup.test.cjs`",
-    ...{ tests: count([path.join(root, "checkup/checkup.test.cjs")], NODE_TEST), ignored: count([path.join(root, "checkup/checkup.test.cjs")], /^\s*test\([^\n]*skip:/gm) },
+    where: "`checkup/`",
+    ...{ tests: count(files("checkup", ".test.cjs"), NODE_TEST), ignored: count(files("checkup", ".test.cjs"), /^\s*test\([^\n]*skip:/gm) },
     run: "`npm run checkup:test`",
     push: true,
   },

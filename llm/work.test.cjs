@@ -156,7 +156,6 @@ test("an operator's machine writes the answer through the driver, and nobody els
   const key = Keypair.generate();
   const keyFile = path.join(machine, "key.json");
   fs.writeFileSync(keyFile, JSON.stringify([...key.secretKey]));
-  // The node lists the machine's key and writes nothing itself, so an answer is the machine's.
   const node = await startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], lane: { operators: { keys: [key.publicKey.toBase58()], writeHere: false } } });
   const { server, seen, url } = await serve(node);
   const writer = spawn(NODE_BIN, ["write", "--for", url, "--data-dir", path.join(machine, "data"), "--key", keyFile, "--cards", "processor"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, RUST_LOG: "info" } });
@@ -179,14 +178,12 @@ test("an operator's machine writes the answer through the driver, and nobody els
     assert.deepStrictEqual((await s.read()).tokens, [...prompt, ...r.tokens]);
     assert.ok(seen.take > 0 && seen.answers > 0, JSON.stringify(seen));
 
-    // A key the node doesn't list, and the listed key without its signature: the node's refusals.
     const call = (headers, body = "{}") => fetch(`${url}/sync/work/take`, { method: "POST", headers, body });
     const unsigned = Buffer.alloc(64).toString("base64");
     assert.deepStrictEqual(await said(await call({ "x-neuron-key": address(), "x-neuron-signature": unsigned })), [403, "key"]);
     assert.deepStrictEqual(await said(await call({})), [403, "key"]);
     assert.deepStrictEqual(await said(await call({ "x-neuron-key": key.publicKey.toBase58(), "x-neuron-signature": unsigned })), [403, "signature"]);
 
-    // Asked to stop, the machine gives back what it holds and leaves.
     writer.kill("SIGINT");
     assert.strictEqual(await left, 0, log);
   } finally {
@@ -197,9 +194,8 @@ test("an operator's machine writes the answer through the driver, and nobody els
     await node.done;
   }
   try {
-    // What the key has done is kept beside the chain.
     const standing = JSON.parse(fs.readFileSync(path.join(work, "data", "lane-operators.json"), "utf8"));
-    assert.deepStrictEqual(standing[key.publicKey.toBase58()], { written: 1, late: 0, wrong: 0 });
+    assert.deepStrictEqual(standing[key.publicKey.toBase58()], { written: 1, late: 0, wrong: 0, behind: 0 });
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
     fs.rmSync(machine, { recursive: true, force: true });

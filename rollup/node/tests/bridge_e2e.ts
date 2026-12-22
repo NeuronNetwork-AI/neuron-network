@@ -14,7 +14,7 @@
 import * as anchor from "@coral-xyz/anchor";
 import { BN } from "@coral-xyz/anchor";
 import { createMint, getAccount, getAssociatedTokenAddressSync, getOrCreateAssociatedTokenAccount, mintTo, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, RpcResponseAndContext, SignatureResult, SystemProgram, Transaction, TransactionConfirmationStrategy, TransactionInstruction } from "@solana/web3.js";
 import { expect } from "chai";
 import { ChildProcess, execFileSync, spawn } from "child_process";
 import * as fs from "fs";
@@ -63,6 +63,19 @@ async function waitFor<T>(what: string, timeoutMs: number, f: () => Promise<T | 
     await sleep(250);
   }
 }
+const CONFIRMED = ["confirmed", "finalized"];
+
+class AskingConnection extends Connection {
+  async confirmTransaction(strategy: string | TransactionConfirmationStrategy): Promise<RpcResponseAndContext<SignatureResult>> {
+    const signature = typeof strategy === "string" ? strategy : strategy.signature;
+    return waitFor(`transaction ${signature}`, 60_000, async () => {
+      const { context, value } = await this.getSignatureStatuses([signature]);
+      const status = value[0];
+      return CONFIRMED.includes(status?.confirmationStatus ?? "") && { context, value: { err: status!.err } };
+    });
+  }
+}
+
 const writeKey = (name: string, kp: Keypair) => {
   const p = path.join(DIR, `${name}.json`);
   fs.writeFileSync(p, JSON.stringify(Array.from(kp.secretKey)));
@@ -91,8 +104,8 @@ describe("bridge end to end (validator + neuron-node)", function () {
   const faucet = Keypair.generate();
   const alice = Keypair.generate();
   const bob = Keypair.generate();
-  const solana = new Connection(SOLANA_URL, "confirmed");
-  const rollupConn = new Connection(ROLLUP_URL, "confirmed");
+  const solana = new AskingConnection(SOLANA_URL, "confirmed");
+  const rollupConn = new AskingConnection(ROLLUP_URL, "confirmed");
   const bridge = bridgeProgram(provider(solana, admin));
   const settlement = settlementProgram(provider(solana, admin));
   const rollupBridge = bridgeProgram(provider(rollupConn, admin));
@@ -183,7 +196,6 @@ describe("bridge end to end (validator + neuron-node)", function () {
     const aliceUsdc = await getOrCreateAssociatedTokenAccount(solana, admin, usdc, alice.publicKey);
     await mintTo(solana, admin, usdc, aliceUsdc.address, admin, 1_000 * USDC);
 
-    // The rollup: bridge program at genesis (upgrade authority = admin), settlement, relayer.
     const key = (name: string, kp: Keypair) => writeKey(name, kp);
     config = path.join(DIR, "rollup.toml");
     fs.writeFileSync(
@@ -233,7 +245,6 @@ poll_ms = 500
       .accountsPartial({ admin: admin.publicKey, rollup: rollupStatePda(CHAIN_ID) })
       .rpc();
 
-    // The Solana bridge, pinned to that settlement state, accepting USDC.
     const programData = PublicKey.findProgramAddressSync([bridge.programId.toBuffer()], new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"))[0];
     await bridge.methods
       .initialize(new BN(CHAIN_ID))
@@ -247,7 +258,6 @@ poll_ms = 500
 
     startNode("node-1.log");
     await waitFor("rollup node", 60_000, () => rollupConn.getSlot().then((s) => s > 1));
-    // Only the genesis upgrade authority can set up the rollup half.
     const rollupProgramData = PublicKey.findProgramAddressSync([bridge.programId.toBuffer()], new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"))[0];
     const ix = await rollupBridge.methods
       .rollupInitialize(new BN(CHAIN_ID), relayer.publicKey)

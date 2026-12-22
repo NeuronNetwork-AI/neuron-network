@@ -39,6 +39,10 @@ jobs:
           npm run typecheck
       - name: The terminal's tests
         run: npm run terminal:test
+      - name: The SDK's and the plugin's tests
+        run: npm run sdk:test
+      - name: The site's page tests
+        run: npm run site:test
       # Nothing is built here, so the tests that run a real story are skipped.
       - name: The story replay's tests
         run: npm run llm:replay:test

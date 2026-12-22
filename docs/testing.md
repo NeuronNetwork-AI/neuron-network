@@ -1,0 +1,40 @@
+# How the tests work
+
+Every suite and the command that runs it is in the [root README](../README.md#tests). This page says what isn't visible from the tests themselves.
+
+## A test for a bug that isn't fixed yet
+
+A test always says what the code should do. When the code does something else, the test is marked instead of being changed to match, and the mark turns the test red the day the bug is fixed.
+
+- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/fails-until-fixed.cjs`](../tests/fails-until-fixed.cjs). It passes only while one of the test's own checks fails. A crash in the setup still fails the test.
+- In Rust, where the bug is a panic, the test has `#[should_panic(expected = "...")]` with the panic's words.
+
+When a marked test goes red with "fixed", take the mark off and keep the test. To list them: `grep -rn "failsUntilFixed(\|should_panic" --include="*.test.cjs" --include="*.ts" --include="*.rs" --exclude-dir=node_modules --exclude-dir=target .`
+
+## Tests that skip themselves
+
+The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what is missing, which is what happens on GitHub.
+
+## The site's pages
+
+The page scripts run in a small fake browser under [`tests/site/`](../tests/site): `parse-html.cjs` reads the real page, `fake-node.cjs` is an element, `selectors.cjs` finds elements and `fake-timers.cjs` runs timers when a test says so. Asking the fake for something it doesn't have is an error, so a page that starts using a new browser feature fails loudly until the fake has it.
+
+## Settlement end to end
+
+`rollup/node/tests/settlement_e2e.rs` starts a Solana validator with the settlement program and follows one chain through its life. The order matters, because each part starts from what the one before left:
+
+1. Only the key that may upgrade the program can set it up, and setting it up twice changes nothing.
+2. The node posts a checkpoint every 5 blocks, and each one matches the node's own block.
+3. After a restart, the node replays its blocks and the poster carries on from the program's record. The test waits for a block after the last checkpoint before it stops the node, because the next part needs a tip Solana hasn't seen.
+4. A checkpoint with the wrong parent or an old slot is refused, and one with the right parent is taken.
+5. With snapshots on, a clean stop leaves one at the last block. The next start runs no block again, and the poster still checks Solana's latest checkpoint against the older blocks.
+
+## The bridge end to end
+
+`rollup/node/tests/bridge_e2e.ts` starts its own validator and node. It confirms each transaction by asking the chain for its status. The Solana library waits on a websocket instead, which it closes when idle and sometimes doesn't reopen, and then a transaction that landed is reported as timed out. The bridge on Solana is set up against the settlement program's record of that rollup, so settlement comes first.
+
+## The model lane
+
+`lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
+
+In `llm/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.

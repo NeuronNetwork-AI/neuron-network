@@ -63,6 +63,8 @@ Then run these before every push. They take a few seconds. GitHub runs them too,
 ```bash
 npm run typecheck
 npm run terminal:test
+npm run sdk:test
+npm run site:test
 npm run llm:replay:test
 npm run checkup:test
 node llm/pq.test.cjs

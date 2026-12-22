@@ -1,0 +1,155 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { Keypair } = require("@solana/web3.js");
+const { ed25519 } = require("@noble/curves/ed25519");
+const { Holders, NEURON_MINT } = require("./holders.cjs");
+const { gatePlan, gateSettings, holdersFor, Access } = require("./gate.cjs");
+const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
+
+const DAY = 24 * 3600_000;
+const ONE_NEURON = 1_000_000n;
+const PRICE = { usd: 0.0001, decimals: 6 };
+
+function scratch(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-edges-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function signIn(holders, keypair) {
+  const message = holders.prepare({ wallet: keypair.publicKey.toBase58() });
+  const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
+  return holders.signIn({ message, signature }, "1.1.1.1");
+}
+
+function gate({ balance = async () => ONE_NEURON, seenFile = null, clock = { t: 0 } } = {}) {
+  const holders = new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance, price: async () => PRICE });
+  return { holders, clock };
+}
+
+test("at exactly 24 hours the test day is over", async () => {
+  const { holders, clock } = gate();
+  const { pass } = await signIn(holders, Keypair.generate());
+
+  clock.t = DAY;
+
+  await assert.rejects(holders.check(pass), { code: "none" });
+});
+
+test("on the test day, a millionth under 1 NEURON is not enough", async () => {
+  const { holders } = gate({ balance: async () => 999_999n });
+
+  await assert.rejects(signIn(holders, Keypair.generate()), { code: "none", message: /holds 0\.999999 NEURON/ });
+});
+
+test("a restart during the test day doesn't start the day again", async (t) => {
+  const seenFile = path.join(scratch(t), "seen.txt");
+  const clock = { t: 1000 };
+  const wallet = Keypair.generate();
+  await signIn(gate({ seenFile, clock }).holders, wallet);
+  clock.t = 1000 + 23 * 3600_000;
+  const { holders } = gate({ seenFile, clock });
+  const { pass } = await signIn(holders, wallet);
+
+  clock.t = 1000 + DAY;
+
+  await assert.rejects(holders.check(pass), { code: "none" });
+});
+
+test("providers named twice in different letter cases count as one", () => {
+  assert.throws(() => gateSettings({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "Helius, helius," }), /two different Solana providers \(GATE_PROVIDERS\), and has 1/);
+});
+
+for (const name of ["GATE_MIN_NEURON", "GATE_TEST_DAY_HOURS", "GATE_PRICE_MINUTES"]) {
+  test(`${name} of zero is refused by name`, () => {
+    assert.throws(() => gatePlan({ [name]: "0" }), new RegExp(`${name} is a number above zero, not 0`));
+  });
+}
+
+function accessFile(t, content) {
+  const file = path.join(scratch(t), "access.json");
+  if (content !== undefined) fs.writeFileSync(file, JSON.stringify(content));
+  return file;
+}
+
+test("an access file that is missing at the start stops it", (t) => {
+  assert.throws(() => new Access(accessFile(t)), { code: "ENOENT" });
+});
+
+for (const [what, content] of [["a list", []], ["nothing", null], ["a list of models", { models: [] }]]) {
+  test(`an access file that holds ${what} stops the start`, (t) => {
+    assert.throws(() => new Access(accessFile(t, content)), /access file/);
+  });
+}
+
+test("an access file removed while running leaves the last one standing", (t) => {
+  const file = accessFile(t, { models: { big: "gated" } });
+  const access = new Access(file);
+
+  fs.rmSync(file);
+
+  assert.equal(access.of("models", "big", "free"), "gated");
+});
+
+test("a model the service doesn't have, named in the access file, changes nothing for the others", (t) => {
+  const access = new Access(accessFile(t, { models: { nothing_here: "gated", small: "free" } }));
+
+  assert.equal(access.of("models", "small", "gated"), "free");
+  assert.equal(access.of("models", "big", "gated"), "gated");
+});
+
+test("a sign-in's own slower read doesn't undo a newer balance a provider told meanwhile", async () => {
+  let answer;
+  let asked;
+  const reading = new Promise((r) => (asked = r));
+  const { holders, clock } = gate({ balance: () => new Promise((r) => ((answer = r), asked())) });
+  const wallet = Keypair.generate();
+  clock.t = DAY;
+  const signing = signIn(holders, wallet);
+  await reading;
+
+  holders.observe(wallet.publicKey.toBase58(), 0n, 500);
+  answer(1_000_000n * ONE_NEURON);
+
+  await assert.rejects(signing, { code: "none" });
+});
+
+function laggingRpc(wallet, slot, amount) {
+  const account = { account: { data: { parsed: { info: { mint: NEURON_MINT, owner: wallet, tokenAmount: { amount: String(amount) } } } } } };
+  return async () => ({ ok: true, json: async () => ({ result: { context: { slot }, value: [account] } }) });
+}
+
+function watchedOverRpc(wallet, rpcSlot, rpcAmount) {
+  const plan = { rule: { minUsd: 50, minFrom: null, testDay: false, priceMs: 600_000 }, providers: [{ name: "a", rpc: "http://rpc.invalid" }] };
+  return holdersFor(plan, { chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
+}
+
+const lost = "holders.cjs recheck() passes no block to observe(), so an older read replaces a newer balance";
+test("the check after an outage doesn't replace a newer balance with one from an older block", failsUntilFixed(lost, async () => {
+  const keypair = Keypair.generate();
+  const wallet = keypair.publicKey.toBase58();
+  const holders = watchedOverRpc(wallet, 400, 1_000_000n * ONE_NEURON);
+  await signIn(holders, keypair);
+  holders.observe(wallet, 0n, 500);
+
+  await holders.recheck();
+
+  assert.equal(holders.passing(wallet), false);
+}));
+
+const forgot = "holders.cjs keeps no block for its own reads, so a provider's older report replaces them";
+test("a provider's report from an older block doesn't replace a balance the gate read itself", failsUntilFixed(forgot, async () => {
+  const keypair = Keypair.generate();
+  const wallet = keypair.publicKey.toBase58();
+  const holders = watchedOverRpc(wallet, 500, 1_000_000n * ONE_NEURON);
+  await signIn(holders, keypair);
+
+  holders.observe(wallet, 0n, 400);
+
+  assert.equal(holders.passing(wallet), true);
+}));

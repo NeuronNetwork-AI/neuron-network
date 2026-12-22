@@ -207,15 +207,17 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | Suite | Where | Tests | Run it with | In the push checks |
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
-| Solana programs, unit tests | `programs/` | 56 | `cargo test` | No |
-| The rollup's sequencer | `rollup/sequencer/` | 151 (7 only run when asked for) | `npm run rollup:test` | No |
-| The rollup's node | `rollup/node/` | 371 (1 only run when asked for) | `npm run rollup:test` | No |
-| The model's math | `llm/core/` | 37 | `npm run llm:test` | No |
-| The model lane's engine | `llm/engine/` | 33 | `npm run llm:test` | No |
-| The terminal's driver | `llm/*.test.cjs` | 286 | `npm run terminal:test` | Yes |
+| The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
+| The site's pages, in a small fake browser | `tests/site/` | 194 | `npm run site:test` | Yes |
+| Solana programs, unit tests | `programs/` | 72 | `cargo test` | No |
+| The rollup's sequencer | `rollup/sequencer/` | 189 (7 only run when asked for) | `npm run rollup:test` | No |
+| The rollup's node | `rollup/node/` | 519 (1 only run when asked for) | `npm run rollup:test` | No |
+| The model's math | `llm/core/` | 128 | `npm run llm:test` | No |
+| The model lane's engine | `llm/engine/` | 40 | `npm run llm:test` | No |
+| The terminal's driver | `llm/*.test.cjs`, `lane-client/` | 419 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
-| The wallet check-up | `checkup/checkup.test.cjs` | 19 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **1112** | | |
+| The wallet check-up | `checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
+| **All** | | **2006** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
@@ -233,7 +235,7 @@ Checked by scripts of their own:
 | Checkpoints on a local validator | `npm run rollup:settlement-e2e` |
 | A deposit and a withdrawal through the bridge, end to end | `npm run rollup:bridge-e2e` |
 
-The push checks are the type check, the terminal's tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds. The Rust and validator suites aren't in the workflow, so run the ones your change touches before merging.
+The push checks are the type check, the terminal's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds. The Rust and validator suites aren't in the workflow, so run the ones your change touches before merging.
 
 ## Contributing
 
