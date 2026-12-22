@@ -6,8 +6,8 @@
 //! So must the tokens each run wrote.
 
 use crate::{
-    card_check::RunsModel, Claim, Engine, EngineError, Next, Options, Pick, Pool, Reread, Stats,
-    Text, Wrong,
+    card_check::RunsModel, reference, Claim, Engine, EngineError, Next, Options, Pick, Pool,
+    Reread, Stats, Text, Wrong,
 };
 use neuron_llm_core::{
     forward::{step, Scratch, Step},
@@ -97,11 +97,11 @@ fn apply_turn(model: &Model, specs: &[Spec], bufs: &mut [Vec<u8>], t: usize) -> 
 }
 
 pub(crate) struct Run {
-    bufs: Vec<Vec<Vec<u8>>>,
-    tokens: Vec<Vec<Vec<u32>>>,
+    pub(crate) bufs: Vec<Vec<Vec<u8>>>,
+    pub(crate) tokens: Vec<Vec<Vec<u32>>>,
 }
 
-fn turns(specs: &[Spec]) -> usize {
+pub(crate) fn turns(specs: &[Spec]) -> usize {
     1 + specs.iter().map(|s| s.turns.len()).max().unwrap_or(0)
 }
 
@@ -276,6 +276,55 @@ pub(crate) fn compare_card(
     Ok(checked)
 }
 
+/// The steps of [`compare_card_to`], in order, as a card's check names them.
+pub const CARD_STEPS: [&str; 5] = [
+    "writing the sessions together",
+    "writing each session alone",
+    "writing the answers",
+    "reading the answers again",
+    "reading altered answers",
+];
+
+/// [`compare_card`] against right answers worked out already ([`reference::Reference`]), so that nothing
+/// runs on the processor: the sessions together and each alone, the answers they give and the
+/// picks behind them, those answers read again, and altered ones read. `step` hears each step
+/// as it starts.
+pub(crate) fn compare_card_to(
+    engine: &impl RunsModel,
+    specs: &[Spec],
+    right: &reference::Reference,
+    step: &mut dyn FnMut(&'static str),
+) -> Result<(), Mismatch> {
+    let [together, alone, writing, reading, altered] = CARD_STEPS;
+    let all: Vec<usize> = (0..specs.len()).collect();
+    let each: Vec<Vec<usize>> = all.iter().map(|&i| vec![i]).collect();
+    step(together);
+    right.compare_turns(&by_engine(engine, specs, &[all]), "together")?;
+    step(alone);
+    right.compare_turns(&by_engine(engine, specs, &each), "each alone")?;
+    step(writing);
+    right.compare_answers(&answered(engine, specs))?;
+    step(reading);
+    let texts = &right.written.texts;
+    let mut picks: Vec<Vec<Vec<Heard>>> =
+        texts.iter().map(|t| vec![vec![]; t.claims.len()]).collect();
+    let read = engine
+        .reread(texts, &mut |claim, p| {
+            picks[p.session][claim].push(heard(&p))
+        })
+        .expect("these texts can be read");
+    right.compare_reread(&read, &picks)?;
+    step(altered);
+    for some in right.altered.chunks(ALTERED_AT_ONCE) {
+        let texts: Vec<Text> = some.iter().map(|a| a.text.clone()).collect();
+        let read = engine
+            .reread(&texts, &mut |_, _| {})
+            .expect("these texts can be read");
+        right.compare_altered(some, &read)?;
+    }
+    Ok(())
+}
+
 /// [`compare_with`] for every engine of a pool, then the sessions spread over all of them. The
 /// Step path runs once, and is what each is held to. Every card of a rig has to pass on its own:
 /// one that adds wrong, whatever its make, would put an answer in a block that nobody else gets.
@@ -355,7 +404,7 @@ fn compare_runs(want: &Run, got: &Run, name: &str) -> Result<(), Mismatch> {
 /// A pick as it was reported, with its residual.
 pub type Heard = (usize, u32, bool, Vec<i32>);
 
-fn heard(p: &Pick) -> Heard {
+pub(crate) fn heard(p: &Pick) -> Heard {
     (p.pos, p.token, p.written, p.residual.to_vec())
 }
 
@@ -569,24 +618,8 @@ pub fn compare_reread(
             checked.reread += claims.len();
         }
     }
-    let mut altered: Vec<(usize, usize, Text)> = vec![];
-    for (i, text) in written.texts.iter().enumerate() {
-        let last = text.claims.len().saturating_sub(1);
-        for j in if every {
-            0..text.claims.len()
-        } else {
-            last..text.claims.len()
-        } {
-            let ways = alterations(text, j, model.cfg.vocab as u32)
-                .into_iter()
-                .enumerate();
-            altered.extend(
-                ways.filter(|(k, _)| every || k % written.texts.len() == i)
-                    .map(|(_, t)| (i, j, t)),
-            );
-        }
-    }
-    for some in altered.chunks(64) {
+    let altered = altered_texts(&written.texts, model.cfg.vocab as u32, every);
+    for some in altered.chunks(ALTERED_AT_ONCE) {
         let texts: Vec<Text> = some.iter().map(|(_, _, t)| t.clone()).collect();
         let want = verdicts(engine, &texts);
         for (name, way) in ways {
@@ -604,6 +637,32 @@ pub fn compare_reread(
         }
     }
     Ok(())
+}
+
+/// Altered texts read in one call.
+pub(crate) const ALTERED_AT_ONCE: usize = 64;
+
+/// The altered texts a check reads: for each text, its claims (`every`) or only its last, each
+/// altered every way, or with only every `texts.len()`th way kept for each text. Each comes with
+/// the index of the text and of the claim it alters.
+pub(crate) fn altered_texts(texts: &[Text], vocab: u32, every: bool) -> Vec<(usize, usize, Text)> {
+    let mut altered = vec![];
+    for (i, text) in texts.iter().enumerate() {
+        let last = text.claims.len().saturating_sub(1);
+        let claims = if every {
+            0..text.claims.len()
+        } else {
+            last..text.claims.len()
+        };
+        for j in claims {
+            let ways = alterations(text, j, vocab).into_iter().enumerate();
+            altered.extend(
+                ways.filter(|(k, _)| every || k % texts.len() == i)
+                    .map(|(_, t)| (i, j, t)),
+            );
+        }
+    }
+    altered
 }
 
 /// `text` with its claim `j` altered, one way in each.

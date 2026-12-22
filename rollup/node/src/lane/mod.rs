@@ -7,6 +7,7 @@ mod shell;
 pub use {
     adapters::{
         card_check::{ModelCopy, Offered},
+        card_reference,
         runner::Runner,
     },
     core::{

@@ -1,6 +1,7 @@
 use {
     super::{
         card_check::{ModelCopy, Offered},
+        card_reference::{self, Asked, Served},
         copies::Copies,
     },
     crate::{
@@ -12,15 +13,16 @@ use {
         },
     },
     anyhow::Result,
-    neuron_llm_core::host::decode,
-    neuron_llm_engine::card_check::RunsModel,
+    neuron_llm_core::{host::decode, layout::Model},
+    neuron_llm_engine::{card_check::RunsModel, reference::Reference},
     solana_pubkey::Pubkey,
     std::{
         path::Path,
         sync::{
             atomic::{AtomicU64, Ordering::Relaxed},
-            Mutex,
+            Arc, Mutex,
         },
+        time::Duration,
     },
 };
 
@@ -33,6 +35,8 @@ pub struct Runner {
     pub(super) started_new: AtomicU64,
     look_shares: (Share, Share),
     check_wait: std::time::Duration,
+    /// The card check's right answers this node serves to writers.
+    served: Served,
     #[cfg(feature = "test-hooks")]
     faulty: Mutex<Option<(usize, u32)>>,
 }
@@ -47,6 +51,7 @@ impl Runner {
             started_new: AtomicU64::default(),
             look_shares: (config.second_look_idle, config.second_look_busy),
             check_wait: std::time::Duration::from_millis(config.check_wait_ms),
+            served: Served::default(),
             #[cfg(feature = "test-hooks")]
             faulty: Mutex::new(None),
         })
@@ -135,10 +140,30 @@ impl Runner {
 
     pub fn keep_cards_that_pass<C: RunsModel + Send + Sync + 'static>(
         &self,
-        models: &[Pubkey],
+        models: &[(Pubkey, Arc<Reference>)],
         wrap: impl Fn(ModelCopy) -> C,
     ) -> Result<Offered, RunError> {
         self.copies.keep_cards_that_pass(models, wrap)
+    }
+
+    /// Model `model`, read from its file the first time.
+    pub fn model(&self, model: &Pubkey) -> Result<&'static Model<'static>, RunError> {
+        self.copies.model(model)
+    }
+
+    /// Works out model `model`'s card check answers here, on the processor, by `limit`.
+    pub fn work_out_answers(&self, model: &Pubkey, limit: Duration) -> Result<Reference, String> {
+        let read = self.model(model).map_err(|e| e.to_string())?;
+        card_reference::work_out(model, read, limit)
+    }
+
+    /// Model `model`'s card check answers, for a writer that asks: kept, or worked out the
+    /// first time they are asked for.
+    pub fn answers_for_writers(self: &Arc<Self>, model: &Pubkey) -> Asked {
+        let (runner, address) = (self.clone(), *model);
+        self.served.ask(self.copies.data_dir(), model, move || {
+            runner.model(&address).map_err(|e| e.to_string())
+        })
     }
 
     pub fn decode(&self, model: &Pubkey, tokens: &[u32]) -> Option<String> {

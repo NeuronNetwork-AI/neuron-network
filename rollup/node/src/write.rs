@@ -10,6 +10,11 @@
 //! - **Writing.** One call for work is open at a time. What it brings is shared out over the
 //!   cards that are free, at most `lane::MAX_BATCH` requests to a card. Words go to the node as
 //!   they are written, and each answer when it is whole.
+//! - **Starting.** A model that doesn't fit in this machine's free memory, or on its cards, is
+//!   left out and said so, before it is loaded. Each card is then checked with each model
+//!   against the check's right answers (`lane::card_reference`): kept from an earlier start, or
+//!   fetched from the node (`/sync/check/<model>`), or worked out here on the processor when the
+//!   node doesn't serve them. A card that fails, or takes too long over a step, isn't used.
 //! - **Being checked.** The node reads every answer again on its own cards. Each of its replies
 //!   says how many of this key's answers were right, late and wrong, and the machine says so when
 //!   that changes. A key that has used up its chances gets no more work, and the machine stops.
@@ -21,8 +26,9 @@ use {
     crate::{
         config::LaneConfig,
         follow::{self, fetch_genesis, operator_key, ModelFiles, Source, KEY_FILE},
-        genesis::Genesis,
-        lane::{ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
+        genesis::{Genesis, MODELS_DIR},
+        lane::{card_reference, ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
+        memory::{self, Needs},
         models::ModelFile,
         outside::{
             Answers, CheckRecord, Checked, CheckedRecord, Given, Join, Joined, Named, Received,
@@ -34,7 +40,14 @@ use {
     },
     anyhow::{anyhow, bail, Context, Result},
     log::{debug, error, info, warn},
-    neuron_llm_engine::card_check::RunsModel,
+    neuron_llm_core::layout::MODEL_HEADER,
+    neuron_llm_engine::{
+        card_check::RunsModel,
+        check::Spec,
+        pool::{self, Place},
+        reference::Reference,
+        Options,
+    },
     neuron_sequencer::{added::model_address, lane::Answer},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
     serde_json::json,
@@ -43,10 +56,10 @@ use {
     solana_signer::Signer,
     std::{
         collections::{BTreeMap, HashSet},
-        path::PathBuf,
+        path::{Path, PathBuf},
         str::FromStr,
         sync::{Arc, Mutex},
-        time::Duration,
+        time::{Duration, Instant},
     },
     tokio::{
         sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore},
@@ -65,6 +78,8 @@ const ANSWER_TRIES: u32 = 5;
 /// The most of a node's reply that is read: a call for work brings at most `lane::MAX_HELD`
 /// conversations.
 const MAX_REPLY_BYTES: usize = 64 << 20;
+/// How often to ask again for a model's right answers that the node is working out.
+const ANSWERS_AGAIN_EVERY: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
 pub struct WriteOptions {
@@ -82,12 +97,44 @@ pub struct WriteOptions {
     /// Where this machine's engine runs, as `[lane]` says it for a node.
     pub lane: LaneConfig,
     pub models: Option<Vec<Pubkey>>,
+    /// The memory this machine has free, said here instead of asked of the system.
+    #[cfg(feature = "test-hooks")]
+    pub fake_free_memory: Option<u64>,
+}
+
+impl WriteOptions {
+    fn free_memory(&self) -> Option<u64> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(free) = self.fake_free_memory {
+            return Some(free);
+        }
+        memory::free()
+    }
+
+    fn engine_options(&self) -> Options {
+        Options {
+            max_rows: self.lane.max_rows,
+        }
+    }
+}
+
+/// Where a writer's card check got a model's right answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswersFrom {
+    /// Kept in its data dir from an earlier start.
+    Kept,
+    /// Fetched from the node.
+    Node,
+    /// Worked out on this machine's processor, as the node doesn't serve them.
+    Here,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainModel {
     pub model: Pubkey,
     pub bytes: Option<u64>,
+    /// Where its file is in a data dir, and under the node's `/sync/file/`.
+    pub path: String,
     file: Option<ModelFile>,
 }
 
@@ -141,6 +188,7 @@ async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainMode
             models.push(ChainModel {
                 model,
                 bytes: Some(length),
+                path: format!("{MODELS_DIR}/{model}.nllm"),
                 file: Some(ModelFile {
                     model,
                     sha256,
@@ -148,15 +196,14 @@ async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainMode
                 }),
             });
         } else {
-            let bytes = genesis
-                .models
-                .iter()
-                .find(|g| g.address == m.model)
+            let at_genesis = genesis.models.iter().find(|g| g.address == m.model);
+            let bytes = at_genesis
                 .map(|g| g.parts.iter().map(|p| *p as u64).sum::<u64>())
                 .filter(|total| *total > 0);
             models.push(ChainModel {
                 model,
                 bytes,
+                path: at_genesis.map_or(format!("{MODELS_DIR}/{model}.nllm"), |g| g.file.clone()),
                 file: None,
             });
         }
@@ -168,6 +215,150 @@ pub async fn chain_models(options: &WriteOptions) -> Result<Vec<ChainModel>> {
     let source = Source::new(&options.from, options.token.clone())?;
     let (genesis, _) = reach(&source, options).await?;
     live_models(&source, &genesis).await
+}
+
+/// The first bytes of a model's file: from the data dir when it is there, else from the node.
+async fn header(source: &Source, data_dir: &Path, m: &ChainModel) -> Option<Vec<u8>> {
+    let local = header_here(&data_dir.join(&m.path));
+    if local.is_some() {
+        return local;
+    }
+    let path = format!("/sync/file/{}", m.path);
+    source.first_bytes(&path, MODEL_HEADER).await.ok()
+}
+
+fn header_here(file: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut header = vec![0; MODEL_HEADER];
+    std::fs::File::open(file)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .ok()?;
+    Some(header)
+}
+
+/// Every model of the chain, with what it needs on this machine (`--list-models`).
+pub async fn list_models(options: &WriteOptions) -> Result<Vec<(ChainModel, Needs)>> {
+    let source = Source::new(&options.from, options.token.clone())?;
+    let (genesis, _) = reach(&source, options).await?;
+    let places = places(options)?;
+    let mut listed = Vec::new();
+    for m in live_models(&source, &genesis).await? {
+        let header = header(&source, &options.data_dir, &m).await;
+        let needs = memory::needs(
+            m.bytes.unwrap_or(0),
+            header.as_deref(),
+            &places,
+            options.engine_options(),
+            options.free_memory(),
+        );
+        listed.push((m, needs));
+    }
+    Ok(listed)
+}
+
+fn places(options: &WriteOptions) -> Result<Vec<Place>> {
+    let cards = options.lane.cards.as_deref().unwrap_or("processor");
+    pool::places_here(cards).map_err(|e| anyhow!("cards {cards:?}: {e}"))
+}
+
+/// What model `m`, whose file is in the data dir, needs on this machine now.
+fn needs_here(options: &WriteOptions, places: &[Place], m: &ChainModel) -> Needs {
+    let file = options.data_dir.join(&m.path);
+    let length = std::fs::metadata(&file).map(|f| f.len()).ok().or(m.bytes);
+    memory::needs(
+        length.unwrap_or(0),
+        header_here(&file).as_deref(),
+        places,
+        options.engine_options(),
+        options.free_memory(),
+    )
+}
+
+/// Model `model`'s right answers from the node, if it serves them. While it is working them out
+/// it is asked again every `ANSWERS_AGAIN_EVERY`, up to the time it has to work them out.
+async fn answers_from_node(
+    source: &Source,
+    model: &Pubkey,
+    specs: &[Spec],
+) -> Result<Reference, String> {
+    let path = format!("/sync/check/{model}");
+    let asked = Instant::now();
+    loop {
+        let response = source.get(&path).await.map_err(|e| format!("{e:#}"))?;
+        match response.status() {
+            reqwest::StatusCode::OK => {
+                let said = follow::body(response, MAX_REPLY_BYTES)
+                    .await
+                    .map_err(|e| format!("{e:#}"))?;
+                return card_reference::accept(&said, model, specs)
+                    .map_err(|why| format!("the node's answers can't be used: {why}"));
+            }
+            reqwest::StatusCode::ACCEPTED if asked.elapsed() < card_reference::WORK_OUT_LIMIT => {
+                info!(
+                    "model {model}: the node is working out the card check's answers ({:.0?} so far); asking again in {ANSWERS_AGAIN_EVERY:?}",
+                    asked.elapsed()
+                );
+                tokio::time::sleep(ANSWERS_AGAIN_EVERY).await;
+            }
+            reqwest::StatusCode::ACCEPTED => {
+                return Err(format!(
+                    "the node was still working out the card check's answers after {:?}",
+                    card_reference::WORK_OUT_LIMIT
+                ))
+            }
+            reqwest::StatusCode::NOT_FOUND => {
+                return Err(
+                    "the node doesn't serve the card check's answers (an older neuron-node)".into(),
+                )
+            }
+            status => {
+                let said = follow::note(response).await;
+                return Err(format!("{:#}", source.refusal(&path, status, &said)));
+            }
+        }
+    }
+}
+
+/// Model `model`'s right answers for the card check, and where they came from: kept here from
+/// an earlier start, from the node, or worked out on this machine's processor. Whatever isn't
+/// kept yet is kept for the next start.
+async fn right_answers(
+    source: &Source,
+    runner: &Arc<Runner>,
+    data_dir: &Path,
+    model: Pubkey,
+) -> Result<(Reference, AnswersFrom), String> {
+    let read = {
+        let runner = runner.clone();
+        tokio::task::spawn_blocking(move || runner.model(&model))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?
+    };
+    let specs = card_reference::specs_of(read);
+    match card_reference::read(data_dir, &model, &specs) {
+        Some(Ok(kept)) => return Ok((kept, AnswersFrom::Kept)),
+        Some(Err(why)) => warn!(
+            "model {model}: the card check's answers kept in {} can't be used ({why}), so they are got again",
+            card_reference::path(data_dir, &model).display()
+        ),
+        None => {}
+    }
+    let (reference, from) = match answers_from_node(source, &model, &specs).await {
+        Ok(reference) => (reference, AnswersFrom::Node),
+        Err(why) => {
+            info!("model {model}: {why}; working the card check's answers out on this machine's processor instead");
+            let runner = runner.clone();
+            let worked = tokio::task::spawn_blocking(move || {
+                runner.work_out_answers(&model, card_reference::WORK_OUT_LIMIT)
+            });
+            (worked.await.map_err(|e| e.to_string())??, AnswersFrom::Here)
+        }
+    };
+    if let Err(e) = card_reference::keep(data_dir, &model, &reference) {
+        warn!("model {model}: the card check's answers couldn't be kept for the next start: {e}");
+    }
+    Ok((reference, from))
 }
 
 async fn reach(source: &Source, options: &WriteOptions) -> Result<(Genesis, u64)> {
@@ -372,6 +563,7 @@ pub struct Writer {
     /// What the node last said of this key.
     standing: Mutex<Option<Standing>>,
     unlisted_every: Duration,
+    answers_from: BTreeMap<Pubkey, AnswersFrom>,
 }
 
 impl Writer {
@@ -405,7 +597,7 @@ impl Writer {
             );
         }
         let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);
-        let mut held = Vec::new();
+        let mut held: Vec<&ChainModel> = Vec::new();
         for m in chosen {
             if let Some(file) = &m.file {
                 if let Err(e) = files
@@ -419,7 +611,7 @@ impl Writer {
                     continue;
                 }
             }
-            held.push(m.model);
+            held.push(m);
         }
 
         let runner = {
@@ -428,8 +620,17 @@ impl Writer {
             tokio::task::spawn_blocking(move || Runner::new(&genesis, &data_dir, lane)).await??
         };
         let runner = Arc::new(runner);
+        let places = places(options)?;
         let mut models = Vec::new();
-        for model in held {
+        for m in held {
+            let model = m.model;
+            if let Some(short) = needs_here(options, &places, m).short(&model) {
+                if named.is_some() {
+                    bail!("{short}");
+                }
+                warn!("{short}");
+                continue;
+            }
             let runner = runner.clone();
             match tokio::task::spawn_blocking(move || runner.warm(&model)).await? {
                 Ok(()) => models.push(model),
@@ -437,17 +638,34 @@ impl Writer {
                 Err(e) => warn!("model {model} isn't offered: {e}"),
             }
         }
-        if models.is_empty() {
+        let mut checked_against = Vec::new();
+        let mut answers_from = BTreeMap::new();
+        for model in models {
+            match right_answers(&source, &runner, &data_dir, model).await {
+                Ok((reference, from)) => {
+                    checked_against.push((model, Arc::new(reference)));
+                    answers_from.insert(model, from);
+                }
+                Err(why) if named.is_some() => {
+                    bail!("model {model} can't be checked on this machine: {why}")
+                }
+                Err(why) => {
+                    warn!("model {model} isn't offered: its card check can't be run: {why}")
+                }
+            }
+        }
+        if checked_against.is_empty() {
             bail!(
                 "none of the chain's {} models runs on this machine",
                 live.len()
             );
         }
         let checked = runner.clone();
-        let offered =
-            tokio::task::spawn_blocking(move || checked.keep_cards_that_pass(&models, wrap))
-                .await?
-                .map_err(|e| anyhow!(e))?;
+        let offered = tokio::task::spawn_blocking(move || {
+            checked.keep_cards_that_pass(&checked_against, wrap)
+        })
+        .await?
+        .map_err(|e| anyhow!(e))?;
         if offered.models.is_empty() {
             bail!(
                 "no card of this machine passed its check, so it asks for no work: {}",
@@ -483,7 +701,13 @@ impl Writer {
             left_out,
             standing: Mutex::new(None),
             unlisted_every: UNLISTED_EVERY,
+            answers_from,
         })
+    }
+
+    /// Where the card check got model `model`'s right answers.
+    pub fn answers_from(&self, model: &Pubkey) -> Option<AnswersFrom> {
+        self.answers_from.get(model).copied()
     }
 
     /// How often to ask a node that doesn't list this machine's key yet.

@@ -1,6 +1,7 @@
 use crate::{
-    check::{by_steps, compare_card, Mismatch, Spec},
+    check::{compare_card_to, Mismatch, Spec},
     pool::panic_text,
+    reference::Reference,
     reread_by_layer, Engine, EngineError, Options, Pick, Reread, Stats, Text,
 };
 use neuron_llm_core::layout::Model;
@@ -15,6 +16,8 @@ use std::{
 
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 const LONGEST_REASON: usize = 400;
+/// The step named before a card has started its first.
+const STARTING: &str = "starting the check";
 
 pub type OnPick<'p> = &'p mut (dyn FnMut(Pick) + Send);
 pub type OnClaimPick<'p> = &'p mut (dyn FnMut(usize, Pick) + Send);
@@ -61,7 +64,16 @@ impl RunsModel for Engine<'_> {
 pub enum CardFault {
     Differs(Mismatch),
     Stopped(String),
-    Silent(Duration),
+    /// A card gave no sign of work for `limit` during `step`.
+    Silent {
+        step: &'static str,
+        limit: Duration,
+    },
+    /// A step went on for longer than `limit`, signs or not.
+    TooSlow {
+        step: &'static str,
+        limit: Duration,
+    },
 }
 
 impl std::fmt::Display for CardFault {
@@ -80,11 +92,14 @@ impl std::fmt::Display for CardFault {
                 }
             }
             CardFault::Stopped(why) => write!(f, "it stopped during the check: {why}"),
-            CardFault::Silent(limit) => {
+            CardFault::Silent { step, limit } => {
                 write!(
                     f,
-                    "it stopped responding during the check: nothing for {limit:?}"
+                    "it stopped responding while {step}: nothing for {limit:?}"
                 )
+            }
+            CardFault::TooSlow { step, limit } => {
+                write!(f, "it took longer than {limit:?} {step}")
             }
         }
     }
@@ -92,34 +107,57 @@ impl std::fmt::Display for CardFault {
 
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
+/// How long a card may go without a sign of work (only a card can freeze; the processor is
+/// slow, never frozen), and how long any step of the check may take in all.
 #[derive(Clone)]
-pub struct Silence {
-    pub limit: Duration,
+pub struct Limits {
+    pub silent: Duration,
+    pub step: Duration,
     pub clock: Clock,
 }
 
-impl Silence {
-    pub fn of(limit: Duration) -> Silence {
-        Silence {
-            limit,
+impl Limits {
+    pub fn of(silent: Duration, step: Duration) -> Limits {
+        Limits {
+            silent,
+            step,
             clock: Arc::new(Instant::now),
         }
     }
 }
 
+/// Hears each card start each step of its check: the card's index and the step.
+pub type OnStep = Arc<dyn Fn(usize, &'static str) + Send + Sync>;
+
+#[derive(Default)]
+struct Watch {
+    /// The last sign of work, while a call is out to the card.
+    sign: Option<Instant>,
+    /// The step under way and when it started.
+    step: Option<(&'static str, Instant)>,
+}
+
 #[derive(Clone)]
 struct LastSign {
-    at: Arc<Mutex<Option<Instant>>>,
-    silence: Silence,
+    watch: Arc<Mutex<Watch>>,
+    limits: Limits,
 }
 
 impl LastSign {
+    fn watch(&self) -> std::sync::MutexGuard<'_, Watch> {
+        self.watch.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn set(&self, at: Option<Instant>) {
-        *self.at.lock().unwrap_or_else(|e| e.into_inner()) = at;
+        self.watch().sign = at;
     }
 
     fn given(&self) {
-        self.set(Some((self.silence.clock)()));
+        self.set(Some((self.limits.clock)()));
+    }
+
+    fn starts(&self, step: &'static str) {
+        self.watch().step = Some((step, (self.limits.clock)()));
     }
 
     fn expected_during<T>(&self, work: impl FnOnce() -> T) -> T {
@@ -129,10 +167,28 @@ impl LastSign {
         done
     }
 
-    fn is_overdue(&self) -> bool {
-        let last = *self.at.lock().unwrap_or_else(|e| e.into_inner());
-        let now = (self.silence.clock)();
-        last.is_some_and(|last| now.saturating_duration_since(last) > self.silence.limit)
+    fn step(&self) -> &'static str {
+        self.watch().step.map_or(STARTING, |(step, _)| step)
+    }
+
+    fn fault(&self, can_freeze: bool) -> Option<CardFault> {
+        let watch = self.watch();
+        let now = (self.limits.clock)();
+        let step = watch.step.map_or(STARTING, |(step, _)| step);
+        let longer = |since: Instant, limit: Duration| now.saturating_duration_since(since) > limit;
+        if can_freeze && watch.sign.is_some_and(|at| longer(at, self.limits.silent)) {
+            return Some(CardFault::Silent {
+                step,
+                limit: self.limits.silent,
+            });
+        }
+        watch
+            .step
+            .filter(|(_, at)| longer(*at, self.limits.step))
+            .map(|_| CardFault::TooSlow {
+                step,
+                limit: self.limits.step,
+            })
     }
 }
 
@@ -193,45 +249,57 @@ impl Running {
             match self.verdict.recv_timeout(LOOK_EVERY) {
                 Ok(verdict) => return verdict,
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(CardFault::Stopped("its thread ended".into()))
+                    return Err(CardFault::Stopped(format!(
+                        "its thread ended while {}",
+                        self.last_sign.step()
+                    )))
                 }
-                Err(RecvTimeoutError::Timeout)
-                    if self.last_sign.is_overdue() && self.can_freeze =>
-                {
-                    return Err(CardFault::Silent(self.last_sign.silence.limit))
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Some(fault) = self.last_sign.fault(self.can_freeze) {
+                        return Err(fault);
+                    }
                 }
-                Err(RecvTimeoutError::Timeout) => {}
             }
         }
     }
 }
 
+/// Checks every card on its own, all at once, against `reference`: the check's right answers for
+/// `specs`, worked out already, so no step runs on the processor. A card that gives no sign of
+/// work for `limits.silent`, or spends longer than `limits.step` on one step, fails with that
+/// step named, and its thread is left to itself.
 pub fn check_each<C: RunsModel + Send + Sync + 'static>(
-    model: &Model,
     cards: Vec<C>,
     specs: &[Spec],
-    silence: Silence,
+    reference: Arc<Reference>,
+    limits: Limits,
+    on_step: OnStep,
 ) -> Vec<Result<(), CardFault>> {
-    let expected = Arc::new((by_steps(model, specs), specs.to_vec()));
+    let specs = Arc::new(specs.to_vec());
     let running: Vec<Running> = cards
         .into_iter()
-        .map(|card| {
+        .enumerate()
+        .map(|(index, card)| {
             let (tell, verdict) = channel();
             let last_sign = LastSign {
-                at: Arc::default(),
-                silence: silence.clone(),
+                watch: Arc::default(),
+                limits: limits.clone(),
             };
             let can_freeze = card.can_freeze();
             let watched = Watched {
                 card,
                 last_sign: last_sign.clone(),
             };
-            let expected = expected.clone();
+            let (specs, reference, on_step) = (specs.clone(), reference.clone(), on_step.clone());
             std::thread::spawn(move || {
-                let (want, specs) = &*expected;
-                let found = catch_unwind(AssertUnwindSafe(|| compare_card(&watched, specs, want)));
+                let found = catch_unwind(AssertUnwindSafe(|| {
+                    compare_card_to(&watched, &specs, &reference, &mut |step| {
+                        watched.last_sign.starts(step);
+                        on_step(index, step);
+                    })
+                }));
                 let _ = tell.send(match found {
-                    Ok(Ok(_)) => Ok(()),
+                    Ok(Ok(())) => Ok(()),
                     Ok(Err(mismatch)) => Err(CardFault::Differs(mismatch)),
                     Err(panic) => Err(CardFault::Stopped(panic_text(&*panic))),
                 });

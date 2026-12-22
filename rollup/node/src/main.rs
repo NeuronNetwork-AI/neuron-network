@@ -21,7 +21,7 @@ use {
         snapshot::{self, Snapshot},
         store, upload,
         util::{read_keypair, Redactor},
-        write::{chain_models, Pace, WriteOptions, Writer},
+        write::{list_models, Pace, WriteOptions, Writer},
         Mismatch, Node, NodeOptions,
     },
     neuron_sequencer::{
@@ -312,7 +312,8 @@ struct WriteArgs {
     /// machine is restarted. Default: every model the chain has when it starts.
     #[arg(long, value_delimiter = ',', value_name = "LIST")]
     models: Option<Vec<String>>,
-    /// Print the chain's models with the size of each download, and leave.
+    /// Print the chain's models with the size of each download, the memory each needs on this
+    /// machine and on each card, and whether it fits, and leave.
     #[arg(long)]
     list_models: bool,
 }
@@ -774,13 +775,18 @@ fn write(args: WriteArgs) -> Result<()> {
             ..LaneConfig::default()
         },
         models,
+        #[cfg(feature = "test-hooks")]
+        fake_free_memory: None,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     if args.list_models {
-        for m in runtime.block_on(chain_models(&options))? {
+        for (m, needs) in runtime.block_on(list_models(&options))? {
             println!("{}  {}", m.model, m.size());
+            for line in needs.lines() {
+                println!("    {line}");
+            }
         }
         return Ok(());
     }

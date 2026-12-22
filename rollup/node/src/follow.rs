@@ -477,7 +477,7 @@ impl Source {
         &self.base
     }
 
-    async fn get(&self, path: &str) -> Result<reqwest::Response> {
+    pub(crate) async fn get(&self, path: &str) -> Result<reqwest::Response> {
         let mut request = self.http.get(format!("{}{path}", self.base));
         if let Some(token) = &self.token {
             request = request.bearer_auth(token);
@@ -517,6 +517,23 @@ impl Source {
                 format!(": {}", said.chars().take(200).collect::<String>())
             }
         )
+    }
+
+    /// The first `n` bytes of `path`'s answer, or all of it if it is shorter. The rest isn't read.
+    pub(crate) async fn first_bytes(&self, path: &str, n: usize) -> Result<Vec<u8>> {
+        let mut response = self.ok(path).await?;
+        let mut out = Vec::new();
+        while out.len() < n {
+            let Some(chunk) = response
+                .chunk()
+                .await
+                .with_context(|| format!("reading {}{path}", self.base))?
+            else {
+                break;
+            };
+            out.extend_from_slice(&chunk[..chunk.len().min(n - out.len())]);
+        }
+        Ok(out)
     }
 
     /// `path`'s answer, all of it, if it is a success of at most `max` bytes.

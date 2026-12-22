@@ -11,6 +11,7 @@
 //! The session caches go to the card when a run starts and come back when it ends, in the
 //! session buffer's own layout, so the bytes compared are the same ones the Step path writes.
 
+use crate::pool::Room;
 use neuron_llm_core::{
     fixed::{rd_i32, LOG2E_Q16},
     layout::{MatView, Model, SessionLayout},
@@ -34,6 +35,58 @@ pub struct Card {
     pub discrete: bool,
     /// Why the engine can't use it, if it can't.
     pub problem: Option<String>,
+    /// Its own memory, when its driver says.
+    pub memory: Option<CardMemory>,
+}
+
+/// A card's own memory, in bytes: all of it, and what is free for this program now when the
+/// driver says (Vulkan's memory budget).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardMemory {
+    pub total: u64,
+    pub free: Option<u64>,
+}
+
+/// The memory a card's driver reports: the largest heap of the card's own, and what is left of
+/// this program's budget on it.
+#[cfg(not(target_vendor = "apple"))]
+fn memory_of(adapter: &wgpu::Adapter) -> Option<CardMemory> {
+    use ash::vk;
+    // SAFETY: the driver's handles are only read here, while `adapter` holds them.
+    let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    let shared = hal.shared_instance();
+    let (instance, device) = (shared.raw_instance(), hal.raw_physical_device());
+    // SAFETY: `device` is a physical device of `instance`.
+    let heaps = unsafe { instance.get_physical_device_memory_properties(device) };
+    let own = (0..heaps.memory_heap_count as usize)
+        .filter(|&i| {
+            heaps.memory_heaps[i]
+                .flags
+                .contains(vk::MemoryHeapFlags::DEVICE_LOCAL)
+        })
+        .max_by_key(|&i| heaps.memory_heaps[i].size)?;
+    let total = heaps.memory_heaps[own].size;
+    // SAFETY: as above.
+    let extensions = unsafe { instance.enumerate_device_extension_properties(device) };
+    let has_budget = shared.instance_api_version() >= vk::API_VERSION_1_1
+        && extensions.is_ok_and(|all| {
+            all.iter()
+                .any(|e| e.extension_name_as_c_str() == Ok(ash::ext::memory_budget::NAME))
+        });
+    let free = has_budget.then(|| {
+        let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+        let mut props = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+        // SAFETY: as above; the instance is Vulkan 1.1 or later.
+        unsafe { instance.get_physical_device_memory_properties2(device, &mut props) };
+        budget.heap_budget[own].saturating_sub(budget.heap_usage[own])
+    });
+    Some(CardMemory { total, free })
+}
+
+/// On a Mac the card shares the machine's memory, which the machine's own check covers.
+#[cfg(target_vendor = "apple")]
+fn memory_of(_: &wgpu::Adapter) -> Option<CardMemory> {
+    None
 }
 
 impl std::fmt::Display for Card {
@@ -98,6 +151,7 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
         let driver = format!("{} {}", info.driver, info.driver_info)
             .trim()
             .to_string();
+        let memory = memory_of(&a);
         (
             a,
             Card {
@@ -106,6 +160,7 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
                 driver,
                 discrete: info.device_type == wgpu::DeviceType::DiscreteGpu,
                 problem,
+                memory,
             },
         )
     })
@@ -456,6 +511,73 @@ fn multipliers(views: &[MatView], out: &mut Vec<i32>) {
 
 fn i32s(b: &[u8]) -> Vec<i32> {
     (0..b.len() / 4).map(|i| rd_i32(b, i)).collect()
+}
+
+/// Bytes of weights a card holds for the layers in `share` of `model`, with the classifier's if
+/// it holds the last: what [`Gpu::weight_bytes`] says once they are on it.
+pub fn weight_bytes_of(model: &Model, share: Range<usize>) -> u64 {
+    let c = model.cfg;
+    let (dim, hid, hs) = (c.dim, c.hidden, c.head_size());
+    let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), c.q_dim().div_ceil(4), hid.div_ceil(4));
+    let nq = c.q_dim() + 2 * c.kv_dim();
+    let words = kw_dim * p4(nq) + kw_qd * p4(dim) + kw_dim * p4(2 * hid) + kw_hid * p4(dim);
+    let multipliers = nq + dim + 2 * hid + dim + 2 * dim + 2 * hs;
+    let layer = (words + multipliers) * 4;
+    let classifier = if share.end == c.n_layers {
+        (kw_dim * p4(c.vocab) + c.vocab + dim) * 4
+    } else {
+        0
+    };
+    (share.len() * layer + classifier) as u64
+}
+
+/// Bytes a card needs for its share of `model`: the weights, the buffers a round of `max_rows`
+/// positions works in, and one session at the model's whole context with the logits of
+/// `max_rows` picks. More sessions at once take more, and a run that can't have it says so.
+pub fn card_bytes(model: &Model, max_rows: usize, share: Range<usize>) -> u64 {
+    let c = model.cfg;
+    let (dim, hid, hs, qd, kvd) = (c.dim, c.hidden, c.head_size(), c.q_dim(), c.kv_dim());
+    let nq = qd + 2 * kvd;
+    let qw = dim.div_ceil(4).max(qd.div_ceil(4)).max(hid.div_ceil(4));
+    let acs = nq.max(2 * hid).max(dim);
+    let per_row = 16 + 2 * dim * 4 + qw * 4 + 4 + 2 * qd * 4 + 2 * kvd * 4 + acs * 4;
+    let rope = c.seq_len * (hs / 2) * 8;
+    let session = SessionLayout::new(&c, c.seq_len).map_or(0, |l| {
+        { l.kv_block(share.start)..l.kv_block(share.end) }.len()
+    });
+    let logits = if share.end == c.n_layers {
+        2 * max_rows * c.vocab * 4
+    } else {
+        0
+    };
+    weight_bytes_of(model, share) + (max_rows * per_row + rope + session + logits) as u64
+}
+
+/// What each card of `cards` needs for its share of `model` (see [`card_bytes`]), as one
+/// copy split over them in order, and what each has free now.
+pub fn room(model: &Model, max_rows: usize, cards: &[usize]) -> Vec<Room> {
+    let c = model.cfg;
+    let extra = (c.dim * c.vocab).div_ceil(model.lay.layer_stride.max(1));
+    let listed = self::cards();
+    let room_on = |(&card, share): (&usize, Range<usize>)| {
+        let found = listed.get(card)?;
+        Some(Room {
+            card,
+            name: found.name.clone(),
+            needs: card_bytes(model, max_rows, share),
+            free: found.memory.and_then(|m| m.free),
+        })
+    };
+    let shares = shares(c.n_layers, extra, cards.len());
+    cards.iter().zip(shares).filter_map(room_on).collect()
+}
+
+/// Whether each card of `cards` has room for its share of `model`: the reason if one hasn't.
+pub fn room_for(model: &Model, max_rows: usize, cards: &[usize]) -> Result<(), String> {
+    match room(model, max_rows, cards).iter().find_map(Room::short) {
+        Some(short) => Err(short),
+        None => Ok(()),
+    }
 }
 
 /// How `n_layers` layers are split over `k` cards, in order: as even as they go, counting the
@@ -1257,6 +1379,7 @@ mod tests {
             driver: String::new(),
             discrete,
             problem: (!ok).then(|| "no".into()),
+            memory: None,
         }
     }
 

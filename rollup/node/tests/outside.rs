@@ -23,12 +23,14 @@ use {
         EngineError, Options, Pick, Reread, Stats, Text, Wrong,
     },
     neuron_node::{
-        config::{GenesisLane, LaneConfig, OutsideConfig, UpgradesConfig},
+        config::{
+            GenesisConfig, GenesisLane, GenesisModel, LaneConfig, OutsideConfig, UpgradesConfig,
+        },
         follow::Source,
         genesis::Genesis,
         lane::{
-            Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request, RunError, Runner,
-            Taken,
+            card_reference, Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request,
+            RunError, Runner, Taken,
         },
         outside::{
             link_message, CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside,
@@ -37,7 +39,7 @@ use {
             SIGNATURE_HEADER, STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
-        write::{chain_models, CallError, Client, Pace, WriteOptions, Writer},
+        write::{chain_models, AnswersFrom, CallError, Client, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::lane::{
@@ -127,6 +129,24 @@ impl Net {
         levels: bool,
         lane: LaneConfig,
     ) -> Option<Net> {
+        Net::open_edited(name, outside, levels, lane, |_, config| {
+            for i in 0..more {
+                let mut model = config.models[0].clone();
+                model.address = other_model(i).to_string();
+                config.models.push(model);
+            }
+        })
+        .await
+    }
+
+    /// A chain whose genesis `edit` changes, given the chain's directory, before it starts.
+    async fn open_edited(
+        name: &str,
+        outside: Option<OutsideConfig>,
+        levels: bool,
+        lane: LaneConfig,
+        edit: impl FnOnce(&PathBuf, &mut GenesisConfig),
+    ) -> Option<Net> {
         let blob = stories260k()?;
         let dir = temp_dir(name);
         let mut config = lane_genesis_config(
@@ -138,11 +158,7 @@ impl Net {
                 authority: None,
             },
         );
-        for i in 0..more {
-            let mut model = config.models[0].clone();
-            model.address = other_model(i).to_string();
-            config.models.push(model);
-        }
+        edit(&dir, &mut config);
         let options = NodeOptions {
             upgrades: UpgradesConfig {
                 answer_levels: levels,
@@ -289,6 +305,7 @@ impl Net {
                 ..Default::default()
             },
             models: None,
+            fake_free_memory: None,
         }
     }
 
@@ -392,6 +409,135 @@ impl RunsModel for MaybeFaulty {
     fn reread(&self, texts: &[Text], on_pick: OnClaimPick) -> Result<Reread, EngineError> {
         self.copy.reread(texts, on_pick)
     }
+
+    fn reread_on_processor(&self, _: &[Text], _: OnClaimPick) -> Result<Reread, EngineError> {
+        panic!("a card's check reads nothing again on the processor")
+    }
+}
+
+/// A writer's card check holds its cards to the answers its node serves, worked out on the node
+/// once: the writer runs nothing on its processor for them, and keeps them for its next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_checks_its_cards_against_the_answers_its_node_serves_and_keeps_them() {
+    let key = keypair(40);
+    let Some(net) = Net::open("answers-served", Some(outside(&[&key]))).await else {
+        return;
+    };
+    let options = net.write_options("writer", &key, "processor,processor");
+    let honest = |copy| MaybeFaulty {
+        faulty: false,
+        copy,
+    };
+
+    let writer = Writer::open_with(&options, honest).await.unwrap();
+
+    let model = lane_model();
+    assert_eq!(writer.models(), &[model][..]);
+    assert_eq!(writer.answers_from(&model), Some(AnswersFrom::Node));
+    let on_node = std::fs::read(card_reference::path(&net.dir.join("data"), &model)).unwrap();
+    let kept = std::fs::read(card_reference::path(&options.data_dir, &model)).unwrap();
+    assert_eq!(on_node, kept);
+    drop(writer);
+    let restarted = Writer::open_with(&options, honest).await.unwrap();
+    assert_eq!(restarted.answers_from(&model), Some(AnswersFrom::Kept));
+}
+
+/// Answers a node serves for one model under another's address are refused, and the writer
+/// works out that model's own on its processor and still offers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_served_for_another_model_are_refused_and_worked_out_here() {
+    let key = keypair(40);
+    let Some(net) = Net::open_with_models("answers-wrong-model", Some(outside(&[&key])), 1).await
+    else {
+        return;
+    };
+    let (model, other) = (lane_model(), other_model(0));
+    let data = net.dir.join("data");
+    let runner = net.node.lane_runner().unwrap();
+    let right = runner
+        .work_out_answers(&model, Duration::from_secs(600))
+        .unwrap();
+    card_reference::keep(&data, &model, &right).unwrap();
+    std::fs::create_dir_all(card_reference::path(&data, &other).parent().unwrap()).unwrap();
+    std::fs::copy(
+        card_reference::path(&data, &model),
+        card_reference::path(&data, &other),
+    )
+    .unwrap();
+    let options = net.write_options("writer", &key, "processor");
+
+    let writer = Writer::open(&options).await.unwrap();
+
+    assert_eq!(writer.models(), &[model, other][..]);
+    assert_eq!(writer.answers_from(&model), Some(AnswersFrom::Node));
+    assert_eq!(writer.answers_from(&other), Some(AnswersFrom::Here));
+    let kept = std::fs::read(card_reference::path(&options.data_dir, &other)).unwrap();
+    let kept: card_reference::Kept = serde_json::from_slice(&kept).unwrap();
+    assert_eq!(kept.model, other.to_string());
+}
+
+/// stories15M as a blob, or `None` without its weights.
+fn stories15m() -> Option<Vec<u8>> {
+    use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
+    let weights = rollup_dir().join("../llm/weights");
+    let (Ok(ck), Ok(tk)) = (
+        std::fs::read(weights.join("stories15M.bin")),
+        std::fs::read(weights.join("tokenizer.bin")),
+    ) else {
+        eprintln!("no stories15M weights; skipped");
+        return None;
+    };
+    let ck = Checkpoint::parse(&ck).unwrap();
+    Some(convert(
+        &ck,
+        &Tokenizer::parse(&tk, ck.shape.vocab).unwrap(),
+    ))
+}
+
+/// A model too big for the memory a machine has free is left out before it is loaded, with both
+/// numbers, and the machine writes with the models that fit; named on its own, it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_writer_leaves_out_a_model_that_does_not_fit_in_its_memory_and_offers_the_rest() {
+    let key = keypair(40);
+    let Some(big) = stories15m() else {
+        return;
+    };
+    let big_model = other_model(0);
+    let (big_len, edit_big) = (big.len() as u64, big.clone());
+    let Some(net) = Net::open_edited(
+        "memory-too-small",
+        Some(outside(&[&key])),
+        false,
+        LaneConfig::default(),
+        move |dir, config| {
+            std::fs::write(dir.join("stories15M.nllm"), &edit_big).unwrap();
+            let mut model: GenesisModel = config.models[0].clone();
+            model.path = dir.join("stories15M.nllm");
+            model.address = big_model.to_string();
+            config.models.push(model);
+        },
+    )
+    .await
+    else {
+        return;
+    };
+    let mut options = net.write_options("writer", &key, "processor");
+    options.fake_free_memory = Some(big_len / 2);
+
+    let writer = Writer::open(&options).await.unwrap();
+
+    assert_eq!(writer.models(), &[lane_model()][..]);
+    assert_eq!(writer.answers_from(&big_model), None);
+    options.models = Some(vec![big_model]);
+    let said = Writer::open(&options).await.err().unwrap().to_string();
+    assert_eq!(
+        said,
+        format!(
+            "model {big_model} needs {:.1} GB of free memory to load, and this machine has {:.1} GB free; it isn't offered",
+            big_len as f64 / 1e9,
+            (big_len / 2) as f64 / 1e9
+        )
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -413,8 +559,12 @@ async fn a_card_that_fails_with_one_model_gets_no_requests_for_any_and_the_other
     assert_eq!(runner.copies(), 3);
 
     let checked = AtomicUsize::new(0);
+    let right = |model: Pubkey| {
+        let worked = runner.work_out_answers(&model, Duration::from_secs(600));
+        (model, Arc::new(worked.unwrap()))
+    };
     let offered = runner
-        .keep_cards_that_pass(&[good, other], |copy| MaybeFaulty {
+        .keep_cards_that_pass(&[right(good), right(other)], |copy| MaybeFaulty {
             faulty: checked.fetch_add(1, SeqCst) >= 3 && copy.place() == 0,
             copy,
         })
@@ -2091,7 +2241,7 @@ async fn on_a_chain_with_levels_a_no_level_answer_is_read_again_whatever_the_sha
 
 /// A server in front of a node that passes every call on. `takes` is, for each `take` that
 /// reached it, whether it said `checks`. As an older node, it refuses a `take` that says
-/// `checks`, as a node that doesn't know the field does.
+/// `checks`, as a node that doesn't know the field does, and has no `/sync/check`.
 async fn in_front(
     to: std::net::SocketAddr,
     takes: Arc<std::sync::Mutex<Vec<bool>>>,
@@ -2106,6 +2256,9 @@ async fn in_front(
             .path_and_query()
             .map(|p| p.as_str())
             .unwrap_or("/");
+        if is_older && path.starts_with("/sync/check/") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
         if path == "/sync/work/take" {
             let says_checks = String::from_utf8_lossy(&body).contains("\"checks\"");
             takes.lock().unwrap().push(says_checks);
@@ -2154,6 +2307,7 @@ async fn a_writer_whose_node_refuses_checks_asks_again_without_them_and_keeps_wr
     let mut options = net.write_options("writer-older", &a, "processor,processor");
     options.from = format!("http://{older}");
     let writer = Writer::open(&options).await.unwrap();
+    assert_eq!(writer.answers_from(&lane_model()), Some(AnswersFrom::Here));
     net.ask(0..4);
     let (pace, ended) = start(writer);
     net.answered(4).await;

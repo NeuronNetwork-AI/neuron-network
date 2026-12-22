@@ -813,6 +813,10 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
   too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words`,
   `/sync/work/answers` and `/sync/work/checked` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`llm/work.cjs`). The
   site passes everything under `/sync` through already.
+- Before it offers a model, the machine fetches the card check's right answers for it from
+  `GET /sync/check/<model>`, which the driver passes on with the other downloads. The node works
+  them out on the service's processor the first time a machine asks for a model, which for a big
+  model takes minutes, and keeps them in `checks/` in its data dir from then on.
 - The node takes a call only from a listed key, and only when that key signed it. It reads every
   answer again on the service's processor before a block holds it, so a wrong answer never reaches
   a block. It counts against its key, which gets no more work after the third.
@@ -846,8 +850,8 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
 `/feed/operators/list` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
 - **What an operator downloads.** The driver passes `GET /sync` and the routes under it to the
-  node, and nothing else: the genesis file, the programs and the model it names, a snapshot,
-  and the blocks after a slot (`rollup/node/src/sync.rs`). A request for blocks counts as one
+  node, and nothing else: the genesis file, the programs and the model it names, a model's card
+  check answers, a snapshot, and the blocks after a slot (`rollup/node/src/sync.rs`). A request for blocks counts as one
   call against the `/rpc` allowance above. A model or a snapshot counts as twenty, and four of
   those run at a time for everyone.
 - **What an operator sends.** `POST /feed/operators` with `{message, signature}`: the report as

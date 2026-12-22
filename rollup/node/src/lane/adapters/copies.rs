@@ -150,7 +150,12 @@ impl Copies {
         lock(&self.models).get(model).copied()
     }
 
-    fn model(&self, address: &Pubkey) -> Result<&'static Model<'static>, RunError> {
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Model `address`, read from its file the first time.
+    pub fn model(&self, address: &Pubkey) -> Result<&'static Model<'static>, RunError> {
         if let Some(model) = self.model_in_memory(address) {
             return Ok(model);
         }
