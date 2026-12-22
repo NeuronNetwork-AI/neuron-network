@@ -69,11 +69,18 @@ llm/target/release/neuron-llm lane --blob qwen3-4b-instruct-2507.nllm --hf qwen3
 
 ### Checking each card on its own
 
-`--check` stops at the first card that fails. `neuron-node write` has to know which cards are good, so it calls `card_check::check_each` ([`src/card_check.rs`](src/card_check.rs)), which gives a verdict for every card. All of them are held to one run of the Step path. Each card runs the sessions together and each alone, then its answers are read again in one pass as written and altered, each way of altering shared out over the conversations.
+`--check` stops at the first card that fails. `neuron-node write` has to know which cards are good, so it calls `card_check::check_each` ([`src/card_check.rs`](src/card_check.rs)), which gives a verdict for every card. Each card runs the sessions together and each alone, then its answers are read again in one pass as written and altered, each way of altering shared out over the conversations.
 
-- **It differs:** the verdict names the way of running, the session, the turn and the first byte or words that don't match.
+Every card is held to the check's right answers for the model, worked out once on a processor by `reference::work_out` ([`src/reference.rs`](src/reference.rs)): the Step path's run of the sessions, with a SHA-256 of each session's bytes after each turn in place of the bytes, what reading the answers again a layer at a time finds, and what it finds of each altered answer. They are a small JSON file (15 KB for a 366 MB model), tied to the sessions they were worked out for, so the node works them out once per model and serves them to every writer (`/sync/check/<model>`). A card's check then runs on the card alone, in seconds, and nothing of it waits on the machine's processor.
+
+- **It differs:** the verdict names the way of running, the session, the turn and the first words that don't match, or that a session's bytes differ.
 - **It crashes:** each card has a thread of its own, so a lost card ends its own check and no other.
-- **It stops responding:** a card that gives no pick for the time limit while it holds work has failed. Its thread can't be stopped, so it is left behind until the program ends. The time the processor takes for its own part doesn't count, and a copy on the processor has no limit.
+- **It stops responding:** a card that gives no pick for the silence limit while it holds work has failed, named with the step it was on. Its thread can't be stopped, so it is left behind until the program ends. A copy on the processor is slow, never frozen, so it has no silence limit.
+- **It takes too long:** every step has a time limit of its own, on a card or the processor, and a card past it fails with the step named. Each step is logged as it starts. Working out the right answers has a limit too, and says how far it has got every half minute.
+
+Before a writer loads a model it works out what the model needs: its whole file in the machine's memory, and on each card its share of the weights, the buffers a round of rows works in, one full-context session and the logits (`gpu::card_bytes`). A card's free memory comes from its Vulkan driver (`VK_EXT_memory_budget`); a card whose driver doesn't say is let try. A model that doesn't fit is left out with both numbers, and `neuron-node write --list-models` shows each model's needs and whether they fit.
+
+The sessions were not made shorter for big models. They are already short: five sessions of at most 64 positions, about 120 positions in all, each there for one case the engine has to get right (a rewind, a round of seven at an odd place in the context, the whole context, sampling, a one-word question). Their cost on the card is seconds, and the cost on the processor, which the Step path pays one position at a time, is now paid once per model on the node.
 
 ## Measured
 

@@ -154,6 +154,9 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wallet);
   else wallet();
 
+  // "Updating, back in a moment" while the server restarts, on a page that doesn't load it itself.
+  if (!window.NeuronUpdating) document.head.append(Object.assign(document.createElement("script"), { src: `${root}updating.js` }));
+
   // Mobile menu: opens and closes at once (Doherty), closes on a link or Escape.
   const nav = document.querySelector("[data-nav]");
   const toggle = document.querySelector("[data-nav-toggle]");

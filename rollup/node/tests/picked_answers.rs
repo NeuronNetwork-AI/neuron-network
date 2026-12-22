@@ -197,8 +197,43 @@ async fn a_restarted_follower_counts_each_answer_once() {
             mode: AnswersMode::All,
             from: Some(0),
             seen: 1,
-            run: 1
+            run: 1,
+            taken: None,
+            recorded: vec![],
         })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_answer_of_a_model_without_room_is_counted_apart_and_never_held() {
+    let Some(blob) = stories260k() else { return };
+    let mut producer = Producer::open("picked-no-room", &blob).await;
+    let conversation = producer.open_conversation(1);
+    producer.ask(&conversation);
+    producer.block();
+    let options = follow_options(&producer, "follower", NEARLY_ALL, 1_000_000);
+
+    let mut follower = Follower::open(&options).await.unwrap();
+    follower.node.chain().fake_free_memory(1);
+    follow_to(&mut follower, producer.slot()).await;
+    assert_eq!(held_and_run(&follower.node), (0, 0));
+    assert_eq!(counted(&follower), (0, 0));
+    assert_eq!(follower.state.answers_taken, 1);
+    let report = follower.report(None).verify().unwrap();
+    assert_eq!(report.v, 4);
+    assert!(
+        matches!(
+            report.answers,
+            Some(AnswersChecked::Counted {
+                mode: AnswersMode::Picked,
+                seen: 0,
+                taken: Some(1),
+                ref recorded,
+                ..
+            }) if recorded.len() == 1
+        ),
+        "{:?}",
+        report.answers
     );
 }
 
@@ -303,7 +338,9 @@ async fn a_long_conversation_checked_does_not_move_the_reported_count_on_its_own
             mode: AnswersMode::Picked,
             from: Some(0),
             seen: 13,
-            run: 0
+            run: 0,
+            taken: None,
+            recorded: vec![],
         })
     );
 }

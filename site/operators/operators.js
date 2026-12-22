@@ -38,16 +38,6 @@
     return `${Math.floor(h / 24)} days ago`;
   }
 
-  /** What an operator's last report came to: the words, which way it went, and the block.
-   *  Nothing checks a result that differs (a key can send one on purpose): it is the
-   *  operator's word, and says so. */
-  function result(f) {
-    if (f.disagrees !== null) return { text: "Says it differs", kind: "differs", block: f.disagrees, claim: true };
-    if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot, claim: true };
-    if (f.agrees === true) return { text: "Same as ours", kind: "same", block: f.slot };
-    return { text: "Not compared", kind: "none", block: f.slot };
-  }
-
   function cell(label, ...children) {
     const td = document.createElement("td");
     td.dataset.label = label;
@@ -55,16 +45,16 @@
     return td;
   }
 
-  /** A result: a dot and the words, with the block it is about on a line of its own. */
-  function mark(text, kind, block, claim = false) {
+  /** A result: a dot and the words, with the block it is about and a note on lines of their own. */
+  function mark(text, kind, block, note = null) {
     const span = document.createElement("span");
-    span.className = `res${kind === "same" ? " is-same" : kind === "differs" ? " is-differs" : ""}`;
+    span.className = ["same", "differs", "joining", "reconnecting"].includes(kind) ? `res is-${kind}` : "res";
     const dot = document.createElement("i");
     dot.setAttribute("aria-hidden", "true");
     span.append(dot, text);
     if (block === undefined) return [span];
     const line = (text) => Object.assign(document.createElement("span"), { className: "res__at", textContent: text });
-    return claim ? [span, line(`at block ${fmt(block)}`), line("not confirmed")] : [span, line(`at block ${fmt(block)}`)];
+    return note ? [span, line(`at block ${fmt(block)}`), line(note)] : [span, line(`at block ${fmt(block)}`)];
   }
 
   function answersText(a) {
@@ -77,29 +67,37 @@
   }
 
   const L = window.NeuronOperatorsList;
+  const { result, oddText, recordedText, modelsText } = L;
+  let models = []; // the chain's models by name (/feed/models), for the ones a checker takes as recorded
   const JOB = { writes: "Writes answers", checks: "Checks the chain" };
+  const RECONNECTING = "Reconnecting after an update";
 
   function text(tag, className, content) {
     return Object.assign(document.createElement(tag), { className, textContent: content });
   }
 
-  const cardsText = (n) => (n === 1 ? "1 graphics card" : `${fmt(n)} graphics cards`);
+  const cardsText = (n) => (n === 1 ? "1 GPU" : `${fmt(n)} GPUs`);
 
   function work(r) {
+    if (r.pending) return [];
     if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
-    const said = answersText(r.report.answers);
-    return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
+    const lines = [answersText(r.report.answers), recordedText(r.report.answers, models)].filter(Boolean);
+    return [text("span", "", `${fmt(r.report.checked)} blocks`), ...lines.map((line) => text("span", "res__at", line))];
   }
 
   function state(r) {
+    if (r.pending) return mark("Pending", "joining");
+    if (r.reconnecting) return mark("Reconnecting", "reconnecting");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
-    return mark(res.text, res.kind);
+    // Where the others have weighed in, the row says on which block and what they found.
+    return r.report.verdict && r.report.verdict.kind !== "alone" ? mark(res.text, res.kind, res.block, res.note) : mark(res.text, res.kind);
   }
 
   function row(r) {
     const tr = document.createElement("tr");
-    if (!r.working) tr.className = "is-quiet";
+    if (r.pending) tr.className = "is-joining";
+    else if (!r.working) tr.className = "is-quiet";
     const open = Object.assign(text("button", "key", short(r.key)), { type: "button", title: `${r.key}: see its numbers` });
     open.addEventListener("click", () => info(r));
     const num = cell("Work", ...work(r));
@@ -112,15 +110,19 @@
   }
 
   function facts(r) {
-    if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
+    if (r.pending) return [["Status", "Pending"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
+    if (r.job === "writes") return [...(r.cards ? [["GPUs", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.reconnecting ? RECONNECTING : r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
     return [
+      ...(r.reconnecting ? [["Status", RECONNECTING]] : []),
       ["Reporting since", day(f.first)],
       ["Last report", ago(shownAt - Date.parse(f.last))],
       ["Blocks run again", fmt(f.checked)],
       ...(answersText(f.answers) ? [["Answers", answersText(f.answers)]] : []),
-      ["Its result", `${res.text} at block ${fmt(res.block)}${res.claim ? ", not confirmed" : ""}`],
+      ...(modelsText(f.answers, models) ? [["Models", modelsText(f.answers, models)]] : []),
+      ["Its result", `${res.text} at block ${fmt(res.block)}${res.note ? ` (${res.note})` : ""}`],
+      ...(oddText(f) ? [["Odd one out", oddText(f)]] : []),
       ["Solana", f.solana === null ? "Not compared" : `Matches at block ${fmt(f.solana)}`],
     ];
   }
@@ -156,8 +158,8 @@
     shownAt = Date.parse(data.at);
     const c = L.counters(data);
     ui.counts.hidden = false;
-    const cards = c.cards ? ` · ${count(c.cards, "graphics card")}` : "";
-    ui.counts.textContent = `${count(c.operators, "operator")}${cards} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
+    const joining = c.joining ? ` · ${fmt(c.joining)} pending` : "";
+    ui.counts.textContent = `${count(c.operators, "operator")}${joining} · ${count(c.answers, "answer")} written · ${count(c.reports, "report")}`;
     all = L.rows(data);
     ui.hint.hidden = !all.length;
     if (!all.length) {
@@ -190,6 +192,16 @@
     if (e.target === ui.info) ui.info.close();
   });
 
+  /** The chain's models, or none while they can't be had: a checker's models then show by address. */
+  async function named() {
+    try {
+      const res = await fetch(`${BASE}/feed/models`, { signal: AbortSignal.timeout?.(10_000) });
+      return res.ok ? ((await res.json()).models || []).filter((m) => m.address && m.name) : [];
+    } catch {
+      return [];
+    }
+  }
+
   let shown = false;
   async function load() {
     let res;
@@ -200,7 +212,10 @@
     }
     if (res && res.ok) {
       try {
-        show(await res.json());
+        const data = await res.json();
+        // The names are fetched only once a checker names a model, and kept once had.
+        if (!models.length && data.list.some((f) => f.answers && f.answers.recorded && f.answers.recorded.length)) models = await named();
+        show(data);
         shown = true;
         return;
       } catch {

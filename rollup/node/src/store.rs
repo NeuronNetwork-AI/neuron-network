@@ -648,8 +648,14 @@ impl BlockLog {
             .open(&path)
             .with_context(|| format!("opening {}", path.display()))?;
         if file.metadata()?.len() != valid_len {
-            file.set_len(valid_len)?;
-            file.sync_all()?;
+            // Windows refuses to cut a file through a handle opened to append, so cut it
+            // through one opened to write.
+            let cut = OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .with_context(|| format!("cutting {}", path.display()))?;
+            cut.set_len(valid_len)?;
+            cut.sync_all()?;
         }
         if created {
             // Make the new file's directory entry durable too.

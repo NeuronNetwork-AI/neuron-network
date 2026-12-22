@@ -62,7 +62,7 @@ impl Writers {
         match self.last(conversation) {
             None => false,
             Some(last) if last == who => false,
-            Some(Writer::Cards) => true,
+            Some(Writer::Cards) => false,
             Some(Writer::Operator(key)) => {
                 let models = self.models.get(&key);
                 models.is_some_and(|models| models.contains(model))

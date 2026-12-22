@@ -24,6 +24,8 @@
 
 const crypto = require("crypto");
 const fs = require("fs");
+
+const passKey = (pass) => crypto.createHash("sha256").update(pass).digest("base64url");
 const { walletBytes, verifySignature } = require("./asks.cjs");
 
 /** NEURON's mint on Solana's main network. */
@@ -159,7 +161,7 @@ class Holders {
    * couldn't be confirmed, so that wallet's balance is read again by age, and `onChange(wallet, ok)` when a wallet with a
    * pass starts or stops passing.
    */
-  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, seenMax = 100_000, onWatch = () => {}, onChange = () => {} }) {
+  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = 6, seenFile = null, seenMax = 100_000, passesFile = null, onWatch = () => {}, onChange = () => {} }) {
     if (testDay !== null && !(testDay.ms > 0 && testDay.minWhole > 0)) throw new Error("holders: a test day has a length and a minimum above zero");
     if (minUsd !== null && !(typeof minUsd === "number" && Number.isFinite(minUsd) && minUsd > 0)) throw new Error(`holders: the minimum is a number of dollars above zero, not ${minUsd}`);
     if (minUsd !== null && typeof price !== "function") throw new Error("holders: a minimum in dollars needs a price");
@@ -175,7 +177,7 @@ class Holders {
     this.mint = mint;
     this.L = { ...LIMITS, ...limits };
     this.now = now;
-    this.passes = new Map(); // pass -> { wallet, until }, oldest first
+    this.passes = new Map(); // a pass's sha256 -> { wallet, until }, oldest first
     this.balances = new Map(); // wallet -> { at, amount }: the last answer from Solana
     this.asking = new Map(); // wallet -> the lookup under way, shared by everyone waiting on it
     this.lookups = []; // times of the last minute's lookups
@@ -208,6 +210,31 @@ class Holders {
         }
       }
       this.trimSeen();
+    }
+    this.passesFile = passesFile;
+    this.loadPasses();
+  }
+
+  loadPasses() {
+    if (!this.passesFile || !fs.existsSync(this.passesFile)) return;
+    try {
+      const now = this.now();
+      for (const [key, p] of JSON.parse(fs.readFileSync(this.passesFile, "utf8"))) {
+        if (typeof key === "string" && p && typeof p.wallet === "string" && p.until > now) this.passes.set(key, { wallet: p.wallet, until: p.until });
+      }
+    } catch (e) {
+      this.log(`holders: the passes kept in ${this.passesFile} couldn't be read (${e.message}); their wallets sign in again`);
+    }
+  }
+
+  savePasses() {
+    if (!this.passesFile) return;
+    const next = `${this.passesFile}.next`;
+    try {
+      fs.writeFileSync(next, JSON.stringify([...this.passes]));
+      fs.renameSync(next, this.passesFile);
+    } catch (e) {
+      this.log(`holders: the passes couldn't be kept in ${this.passesFile} (${e.message})`);
     }
   }
 
@@ -389,7 +416,8 @@ class Holders {
     while (this.passes.size >= this.L.passesMax) this.passes.delete(this.passes.keys().next().value);
     const pass = crypto.randomBytes(24).toString("base64url");
     const until = now + this.L.passMs;
-    this.passes.set(pass, { wallet, until });
+    this.passes.set(passKey(pass), { wallet, until });
+    this.savePasses();
     return { pass, wallet, until };
   }
 
@@ -399,8 +427,9 @@ class Holders {
    * now), `lookup` (Solana couldn't be asked).
    */
   async check(pass) {
-    const p = typeof pass === "string" && pass.length <= 64 ? this.passes.get(pass) : null;
-    if (p && p.until <= this.now()) this.passes.delete(pass);
+    const key = typeof pass === "string" && pass.length <= 64 ? passKey(pass) : null;
+    const p = key ? this.passes.get(key) : null;
+    if (p && p.until <= this.now()) this.passes.delete(key);
     if (!p || p.until <= this.now()) throw new HolderError("pass", 401, "Sign in with your wallet again to use this model.");
     const held = await this.holding(p.wallet, this.L.recheckMs);
     if (!held.ok) throw new HolderError("none", 403, short(held, " now"));
@@ -508,7 +537,9 @@ class Holders {
   /** Drops what has run out; call it every minute or so. */
   sweep() {
     const now = this.now();
-    for (const [pass, p] of this.passes) if (p.until <= now) this.passes.delete(pass);
+    const passes = this.passes.size;
+    for (const [key, p] of this.passes) if (p.until <= now) this.passes.delete(key);
+    if (this.passes.size !== passes) this.savePasses();
     const keep = Math.max(this.L.recheckMs, this.L.retryMs) + this.L.graceMs;
     const watched = new Set(this.watchedWallets());
     for (const wallet of this.standing.keys()) if (!watched.has(wallet)) this.standing.delete(wallet);

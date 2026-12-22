@@ -7,6 +7,7 @@ mod shell;
 pub use {
     adapters::{
         card_check::{ModelCopy, Offered},
+        card_reference,
         runner::Runner,
     },
     core::{
@@ -22,7 +23,7 @@ pub use {
     },
     ports::Operators,
     shell::{
-        check::{check_answers, claimed, Answers},
+        check::{check_answers, claimed, Answers, Checked},
         lane::{CheckNumbers, Landed, Lane, LookStatus},
         operators::{Caller, Taken},
     },

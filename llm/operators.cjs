@@ -14,8 +14,11 @@
 //
 // On a chain with the model lane, a report is version 3 and also says how many of the model's
 // answers the operator saw and how many it ran again, and from which block (`answers`), or that
-// it took them as recorded (`--check-answers none`). Version 2, which said only whether it ran
-// every one, is still read. That too is the operator's word.
+// it took them as recorded (`--check-answers none`). Version 4 is an operator whose machine had no
+// room to run some models: it counts their answers apart (`answers.taken`), so `seen` and `run`
+// are of the models it runs, and names the models it takes as recorded now (`answers.recorded`).
+// Version 2, which said only whether it ran every one, is still read. That
+// too is the operator's word.
 //
 // Nothing here can check a report that says a block differs, or one that names a block that
 // isn't ours: a key can send either on purpose. So a new key goes on the list only once three of
@@ -23,6 +26,14 @@
 // operator reports every ten minutes, so about 20 minutes after it catches up), and the page
 // marks a result that differs as the operator's word, not confirmed. Every report is in the log
 // from the first, listed or not. Reports from all keys together are capped by the hour.
+//
+// Other operators can still weigh a block one of them says differs. A listed operator whose
+// reports matched ours past that block ran it and got our result; one that says the same block
+// differs got something else too. When only one says it differs and others got ours, that one is
+// the odd one out for the block, and after a few such blocks (`oddAfter`) it is taken off the
+// list. When others say the same block differs, nobody is marked: that is a real disagreement.
+// When no other listed operator reported the block, the result stays not confirmed. Only listed
+// operators count as others here, so new keys can't mark one or shield one.
 //
 // A line of the log carries the report as it was signed and the signature, so the line can be
 // checked by anyone with nothing but the line.
@@ -34,6 +45,7 @@ const HEADING = "Neuron Network: an operator's report";
 const MESSAGE_MAX = 4096;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const HEX32 = /^[0-9a-f]{64}$/;
+const RECORDED_MAX = 16; // models a report may name as taken as recorded
 
 /** Something wrong with a report, worded for the operator. */
 class OperatorError extends Error {
@@ -47,25 +59,37 @@ class OperatorError extends Error {
 
 const count = (n) => Number.isSafeInteger(n) && n >= 0;
 
-/** A version 2 report's `answers`: run again from a block no earlier than where the
- *  operator started, or taken as recorded. */
+/** A report's `answers`, by its version. */
 function answersOk(r) {
-  return r.v === 3 ? countedAnswersOk(r) : keptAnswersOk(r);
+  return r.v === 2 ? keptAnswersOk(r) : countedAnswersOk(r);
 }
 
-/** A version 3 report's `answers`: how many answers the operator saw after `from`, and how many
- *  it ran again. Taking them as recorded is `none`, which ran none and has no `from`. */
+/** A version 3 or 4 report's `answers`: how many answers the operator saw after `from`, and how
+ *  many it ran again. Taking them as recorded is `none`, which ran none and has no `from`.
+ *  Version 4 is an operator that took some models' answers as recorded for want of room: it
+ *  counts those answers apart (`taken`, not in `seen`) and names the models it takes as
+ *  recorded now (`recorded`, left out when none). */
 function countedAnswersOk(r) {
   const a = r.answers;
   if (!a || typeof a !== "object" || Array.isArray(a)) return false;
-  if (Object.keys(a).some((k) => !["mode", "from", "seen", "run"].includes(k))) return false;
+  const fields = r.v === 4 ? ["mode", "from", "seen", "run", "taken", "recorded"] : ["mode", "from", "seen", "run"];
+  if (Object.keys(a).some((k) => !fields.includes(k))) return false;
   if (!count(a.seen) || !count(a.run) || a.run > a.seen) return false;
-  if (a.mode === "none") return a.from === undefined && a.run === 0;
+  if (r.v === 4 && (!count(a.taken) || (a.recorded !== undefined && !recordedOk(a.recorded)))) return false;
+  if (a.mode === "none") return r.v === 3 && a.from === undefined && a.run === 0;
   if (a.mode !== "all" && a.mode !== "picked") return false;
   if (a.mode === "all" && a.run !== a.seen) return false;
   return count(a.from) && a.from >= r.from;
 }
 
+/** The models a version 4 report names, when it names any: at least one, each once. */
+function recordedOk(list) {
+  if (!Array.isArray(list) || list.length === 0 || list.length > RECORDED_MAX) return false;
+  return list.every((m) => typeof m === "string" && BASE58.test(m)) && new Set(list).size === list.length;
+}
+
+/** Version 2 `answers`: run again from a block no earlier than where the operator started, or
+ *  taken as recorded. */
 function keptAnswersOk(r) {
   const a = r.answers;
   if (!a || typeof a !== "object" || Array.isArray(a) || typeof a.checked !== "boolean") return false;
@@ -82,14 +106,14 @@ function parseReport(message) {
   } catch (_) {
     return null;
   }
-  if (!r || typeof r !== "object" || Array.isArray(r) || (r.v !== 1 && r.v !== 2 && r.v !== 3)) return null;
+  if (!r || typeof r !== "object" || Array.isArray(r) || ![1, 2, 3, 4].includes(r.v)) return null;
   if (!BASE58.test(r.genesis) || !walletBytes(r.key) || !BASE58.test(r.blockhash) || !HEX32.test(r.stateRoot)) return null;
   if (![r.slot, r.since, r.from, r.checked, r.at].every(count)) return null;
   // It has run again every block after the one it started from, and no others.
   if (r.from > r.slot || r.checked !== r.slot - r.from) return null;
   if (r.solana !== undefined && !(count(r.solana) && r.solana <= r.slot)) return null;
   if (typeof r.software !== "string" || r.software.length > 64) return null;
-  // Versions 2 and 3, and only they, say what was done with the model's answers.
+  // Versions 2 to 4, and only they, say what was done with the model's answers.
   if (r.v === 1 ? r.answers !== undefined : !answersOk(r)) return null;
   if (r.disagrees !== undefined) {
     const d = r.disagrees;
@@ -111,6 +135,8 @@ const DEFAULT_LIMITS = {
   listAfter: 3, // reports that matched our blocks before a new key is listed
   listSpanMs: 15 * 60_000, // and how far apart the first and last of them must be
   perHour: 1200, // reports taken in an hour from all keys together
+  oddAfter: 3, // blocks where an operator was the odd one out before it is taken off the list
+  differsKept: 64, // blocks a key said differ that are remembered, the newest
 };
 
 const DAY = 24 * 3600_000;
@@ -152,13 +178,21 @@ class Operators {
     if (!this.recent.length || at >= this.recent[this.recent.length - 1]) this.recent.push(at);
     // A key that turns up on another chain starts over there.
     const old = this.byKey.get(r.key);
-    const f = old && old.chain === r.genesis ? old : { key: r.key, first: entry.at, reports: 0, disagreed: 0, matched: 0, matchedFirst: null, listed: false };
+    const f = old && old.chain === r.genesis ? old : { key: r.key, first: entry.at, reports: 0, disagreed: 0, matched: 0, matchedFirst: null, listed: false, differs: [], ranFrom: null, ranTo: null };
     f.reports += 1;
     // Matched our block, and said nothing differs: what puts a new key on the list.
     if (entry.agrees === true && !r.disagrees) {
       f.matched += 1;
       if (f.matchedFirst === null) f.matchedFirst = at;
       if (f.matched >= this.limits.listAfter && at - f.matchedFirst >= this.limits.listSpanMs) f.listed = true;
+      // It ran every block after `from` up to this one and got ours.
+      f.ranFrom = f.ranFrom === null ? r.from : Math.min(f.ranFrom, r.from);
+      f.ranTo = f.ranTo === null ? r.slot : Math.max(f.ranTo, r.slot);
+    }
+    const differs = r.disagrees ? r.disagrees.slot : entry.agrees === false ? r.slot : null;
+    if (differs !== null && !f.differs.includes(differs)) {
+      f.differs.push(differs);
+      if (f.differs.length > this.limits.differsKept) f.differs.shift();
     }
     f.last = entry.at;
     f.slot = r.slot;
@@ -169,9 +203,9 @@ class Operators {
     f.software = r.software;
     f.answers = !r.answers
       ? null
-      : r.v === 3
-        ? { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run }
-        : { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null };
+      : r.v === 2
+        ? { checked: r.answers.checked, from: r.answers.checked ? r.answers.from : null }
+        : { mode: r.answers.mode, from: r.answers.from === undefined ? null : r.answers.from, seen: r.answers.seen, run: r.answers.run, taken: r.answers.taken || 0, recorded: r.answers.recorded || [] };
     f.agrees = entry.agrees;
     f.disagrees = r.disagrees ? r.disagrees.slot : null;
     if (r.disagrees || entry.agrees === false) f.disagreed += 1;
@@ -248,9 +282,28 @@ class Operators {
     this.count(parseReport(entry.message), entry);
   }
 
-  /** On this chain's list: its reports have matched our blocks for long enough. */
+  /** What the other listed operators make of block `slot`, which `f` says differs: `shared`
+   *  when another says it differs too, `odd` when none does and `agree` of them got ours there,
+   *  `alone` when no other reported it. */
+  verdict(f, slot) {
+    let agree = 0;
+    for (const g of this.byKey.values()) {
+      if (g === f || g.chain !== this.chain || !g.listed) continue;
+      if (g.differs.includes(slot)) return { slot, kind: "shared" };
+      if (g.ranTo !== null && g.ranFrom < slot && slot <= g.ranTo) agree += 1;
+    }
+    return agree ? { slot, kind: "odd", agree } : { slot, kind: "alone" };
+  }
+
+  /** The blocks where `f` was the odd one out, oldest first. */
+  oddBlocks(f) {
+    return f.differs.filter((slot) => this.verdict(f, slot).kind === "odd");
+  }
+
+  /** On this chain's list: its reports have matched our blocks for long enough, and it hasn't
+   *  been the odd one out too often. */
   isListed(f) {
-    return f.chain === this.chain && f.listed;
+    return f.chain === this.chain && f.listed && this.oddBlocks(f).length < this.limits.oddAfter;
   }
 
   isActive(f, now = this.now()) {
@@ -272,13 +325,30 @@ class Operators {
     return { operators, active, reports };
   }
 
+  /** Keys on this chain that are reporting and not listed yet, none of whose reports differed,
+   *  heard from within activeMs: the page shows them as joining, with how many reports matched. */
+  pending() {
+    const now = this.now();
+    return [...this.byKey.values()]
+      .filter((f) => f.chain === this.chain && !f.listed && f.disagreed === 0 && now - Date.parse(f.last) < this.limits.activeMs)
+      .map((f) => ({ key: f.key, job: "checks", since: f.first, matched: f.matched, needs: this.limits.listAfter }))
+      .sort((a, b) => Date.parse(a.since) - Date.parse(b.since))
+      .slice(0, this.limits.listMax);
+  }
+
   /** What the page lists: this chain's listed operators, those running first, then the
    *  longest-running. */
   list() {
     const now = this.now();
     const rows = [...this.byKey.values()]
       .filter((f) => this.isListed(f))
-      .map((f) => ({ key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, solana: f.solana, answers: f.answers, software: f.software }))
+      .map((f) => {
+        // The block its last report says differs, and what the others make of it.
+        const differs = f.disagrees !== null ? f.disagrees : f.agrees === false ? f.slot : null;
+        const verdict = differs === null ? null : this.verdict(f, differs);
+        const odd = { at: this.oddBlocks(f), after: this.limits.oddAfter };
+        return { key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, verdict, odd, solana: f.solana, answers: f.answers, software: f.software };
+      })
       .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(a.first) - Date.parse(b.first));
     const { operators, active, reports } = this.info();
     return { count: operators, active, reports, at: new Date(now).toISOString(), list: rows.slice(0, this.limits.listMax) };

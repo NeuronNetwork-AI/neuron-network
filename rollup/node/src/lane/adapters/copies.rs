@@ -4,6 +4,7 @@ use {
         config::LaneConfig,
         genesis::Genesis,
         lane::{core::error::RunError, lock::lock},
+        memory::{self, Needs},
         models,
     },
     anyhow::{bail, Result},
@@ -150,7 +151,12 @@ impl Copies {
         lock(&self.models).get(model).copied()
     }
 
-    fn model(&self, address: &Pubkey) -> Result<&'static Model<'static>, RunError> {
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Model `address`, read from its file the first time.
+    pub fn model(&self, address: &Pubkey) -> Result<&'static Model<'static>, RunError> {
         if let Some(model) = self.model_in_memory(address) {
             return Ok(model);
         }
@@ -170,6 +176,19 @@ impl Copies {
         info!("lane: read model {address} in {:.1?}", started.elapsed());
         lock(&self.models).insert(*address, model);
         Ok(model)
+    }
+
+    /// What model `model` needs here, from its file's size and header, with `free_memory` free.
+    pub fn needs(&self, model: &Pubkey, free_memory: Option<u64>) -> Needs {
+        let file = self.file(model);
+        let length = std::fs::metadata(&file).map_or(0, |f| f.len());
+        memory::needs(
+            length,
+            memory::header_of(&file).as_deref(),
+            &self.places,
+            self.options,
+            free_memory,
+        )
     }
 
     fn file(&self, model: &Pubkey) -> PathBuf {

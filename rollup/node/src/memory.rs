@@ -1,0 +1,246 @@
+//! What a model needs on this machine before it is loaded: its whole file in memory, and on each
+//! card its share of the weights with room to work in. A writer leaves out a model that doesn't
+//! fit, saying why, rather than load it and stall; `neuron-node write --list-models` shows it.
+
+use {
+    neuron_llm_core::layout::{Model, MODEL_HEADER},
+    neuron_llm_engine::{
+        pool::{self, Place, Room},
+        Options,
+    },
+    solana_pubkey::Pubkey,
+};
+
+/// Bytes of memory this machine can give now without swapping. `None` when it can't be told
+/// (a Mac, whose cards share the machine's memory anyway), and then a model is let try.
+#[cfg(target_os = "linux")]
+pub fn free() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = info.lines().find(|l| l.starts_with("MemAvailable:"))?;
+    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb * 1024)
+}
+
+#[cfg(windows)]
+pub fn free() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        memory_load: 0,
+        total_phys: 0,
+        avail_phys: 0,
+        total_page_file: 0,
+        avail_page_file: 0,
+        total_virtual: 0,
+        avail_virtual: 0,
+        avail_extended_virtual: 0,
+    };
+    // SAFETY: `status` is the struct the call fills, with its length set as it asks.
+    let filled = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+    filled.then_some(status.avail_phys)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn free() -> Option<u64> {
+    None
+}
+
+/// What a model needs here, and what this machine has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Needs {
+    /// Its file, which is read into memory whole.
+    pub memory: u64,
+    pub free_memory: Option<u64>,
+    /// For each copy the lane's cards make, what each of its cards needs and has.
+    pub copies: Vec<Vec<Room>>,
+}
+
+/// What a model whose file is `length` bytes and starts with `header` needs with `places`.
+/// Without its header only the memory is known.
+pub fn needs(
+    length: u64,
+    header: Option<&[u8]>,
+    places: &[Place],
+    options: Options,
+    free_memory: Option<u64>,
+) -> Needs {
+    let model = header
+        .filter(|h| h.len() >= MODEL_HEADER)
+        .and_then(|h| Model::parse_present(vec![(0, &h[..MODEL_HEADER])], length as usize).ok());
+    let copies = model.map_or_else(Vec::new, |model| {
+        places
+            .iter()
+            .map(|place| pool::room(&model, options, place))
+            .filter(|cards| !cards.is_empty())
+            .collect()
+    });
+    Needs {
+        memory: length,
+        free_memory,
+        copies,
+    }
+}
+
+/// The first bytes of a model's file, which say its shape, when the file is there.
+pub fn header_of(file: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut header = vec![0; MODEL_HEADER];
+    std::fs::File::open(file)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .ok()?;
+    Some(header)
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+impl Needs {
+    /// Why model `model` isn't offered here, if it isn't: too little memory, or no copy whose
+    /// cards all have room for it.
+    pub fn short(&self, model: &Pubkey) -> Option<String> {
+        self.lacks(model)
+            .map(|why| format!("{why}; it isn't offered"))
+    }
+
+    /// What this machine lacks for model `model`, if anything: free memory, or a copy whose
+    /// cards all have room for it.
+    pub fn lacks(&self, model: &Pubkey) -> Option<String> {
+        if let Some(free) = self.free_memory.filter(|&free| free < self.memory) {
+            return Some(format!(
+                "model {model} needs {} of free memory to load, and this machine has {} free",
+                gb(self.memory),
+                gb(free)
+            ));
+        }
+        let fits = |cards: &Vec<Room>| cards.iter().all(Room::fits);
+        if self.copies.is_empty() || self.copies.iter().any(fits) {
+            return None;
+        }
+        let first = self.copies.iter().flatten().find_map(Room::short)?;
+        Some(format!("model {model} doesn't fit: {first}"))
+    }
+
+    /// What `--list-models` says of it: one line for the memory, and one for each card.
+    pub fn lines(&self) -> Vec<String> {
+        let fits = |yes: bool| if yes { "fits" } else { "doesn't fit" };
+        let memory = match self.free_memory {
+            Some(free) => format!(
+                "memory: needs {}, {} free: {}",
+                gb(self.memory),
+                gb(free),
+                fits(free >= self.memory)
+            ),
+            None => format!("memory: needs {}", gb(self.memory)),
+        };
+        let cards = self.copies.iter().flatten().map(|room| {
+            let free = room.free.map_or("its free memory unknown".into(), |free| {
+                format!("{} free", gb(free))
+            });
+            format!(
+                "card {} ({}): needs {}, {free}: {}",
+                room.card,
+                room.name,
+                gb(room.needs),
+                fits(room.fits())
+            )
+        });
+        std::iter::once(memory).chain(cards).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room(card: usize, needs: u64, free: u64) -> Room {
+        Room {
+            card,
+            name: "A".into(),
+            needs,
+            free: Some(free),
+        }
+    }
+
+    #[test]
+    fn a_model_bigger_than_the_free_memory_is_left_out_with_both_numbers() {
+        let model = Pubkey::new_unique();
+        let needs = Needs {
+            memory: 4_035_800_000,
+            free_memory: Some(2_500_000_000),
+            copies: vec![],
+        };
+        assert_eq!(
+            needs.short(&model),
+            Some(format!("model {model} needs 4.0 GB of free memory to load, and this machine has 2.5 GB free; it isn't offered"))
+        );
+        // A chain checker says the same, without the writer's words.
+        assert_eq!(
+            needs.lacks(&model),
+            Some(format!("model {model} needs 4.0 GB of free memory to load, and this machine has 2.5 GB free"))
+        );
+        assert_eq!(
+            needs.lines(),
+            ["memory: needs 4.0 GB, 2.5 GB free: doesn't fit"]
+        );
+        let unknown = Needs {
+            free_memory: None,
+            ..needs
+        };
+        assert_eq!(unknown.short(&model), None);
+    }
+
+    #[test]
+    fn a_model_is_left_out_only_when_no_copy_has_room_on_all_its_cards() {
+        let model = Pubkey::new_unique();
+        let short = |copies: Vec<Vec<Room>>| {
+            Needs {
+                memory: 1,
+                free_memory: Some(2),
+                copies,
+            }
+            .short(&model)
+        };
+        let full = room(2, 4_400_000_000, 3_100_000_000);
+        assert_eq!(
+            short(vec![vec![full.clone()]]),
+            Some(format!("model {model} doesn't fit: it needs 4.4 GB free on card 2 (A), and that card has 3.1 GB free; it isn't offered"))
+        );
+        assert_eq!(short(vec![vec![full.clone()], vec![room(0, 1, 2)]]), None);
+        assert_eq!(short(vec![]), None);
+        assert_eq!(
+            Needs {
+                memory: 1,
+                free_memory: None,
+                copies: vec![vec![full]],
+            }
+            .lines(),
+            [
+                "memory: needs 0.0 GB",
+                "card 2 (A): needs 4.4 GB, 3.1 GB free: doesn't fit"
+            ]
+        );
+    }
+
+    #[test]
+    fn this_machine_says_how_much_memory_it_has_free() {
+        if cfg!(any(target_os = "linux", windows)) {
+            assert!(free().is_some_and(|free| free > 0));
+        }
+    }
+}

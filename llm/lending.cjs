@@ -38,6 +38,20 @@ function readLinks(dataDir) {
   return new Map(Object.entries(kept).map(([machine, l]) => [machine, { wallet: l.wallet, at: l.at, letIn: l.letIn === true }]));
 }
 
+/** Machines on their way in, for the Operators page: linked to a wallet and not let in yet, or
+ *  asked to join and not listed. A key the node lists already is left out: it is on the list. */
+function joining(dataDir, first, now = Date.now() / 1000) {
+  const listed = new Set(readInvited(dataDir, first));
+  const rows = new Map();
+  for (const [key, link] of readLinks(dataDir)) {
+    if (!link.letIn && !listed.has(key)) rows.set(key, { key, job: "writes", since: new Date(link.at * 1000).toISOString(), step: "linked" });
+  }
+  for (const key of readRequests(dataDir, now)) {
+    if (!listed.has(key) && !rows.has(key)) rows.set(key, { key, job: "writes", since: null, step: "asked" });
+  }
+  return [...rows.values()];
+}
+
 function signedGate({ key, chain, passing, at }) {
   const body = `${GATE_HEADING}\n${JSON.stringify({ v: VERSION, genesis: chain, at, call: { passing } })}`;
   const signature = Buffer.from(ed25519.sign(Buffer.from(body), key.secretKey.slice(0, 32))).toString("base64");
@@ -179,4 +193,4 @@ function gateKey(env, readFile = (p) => fs.readFileSync(p, "utf8")) {
   return Keypair.fromSecretKey(Uint8Array.from(bytes));
 }
 
-module.exports = { gateKey, lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };
+module.exports = { joining, gateKey, lendingRoute, Lending, linkMessage, readLinks, signedGate, machineRows, machineStatus, isAddress, LINKS_FILE, GATE_HEADING, TRIAL_ANSWERS, STATUSES };

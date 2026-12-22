@@ -89,14 +89,14 @@
       </div>
       <p class="panel__note" role="status" aria-live="polite" data-note><span class="wait">Loading the list…</span></p>
       <p class="panel__fine" data-more hidden></p>
-      <p class="panel__fine" data-hint hidden>Open an operator to see its numbers. Every answer a card writes is read again on one of our cards before a block holds it, so a wrong answer is never recorded.</p>
+      <p class="panel__fine" data-hint hidden>Open an operator to see its numbers.</p>
     </section>
 
     <section class="card panel mine" aria-labelledby="mine-h" id="mine">
       <div class="panel__top">
         <h2 class="panel__h" id="mine-h">Your machines</h2>
       </div>
-      <p class="mine__lede">Link a machine to your wallet and it is let in by itself, once it has passed its card check and your wallet holds enough NEURON. Signing is free and moves no funds.</p>
+      <p class="mine__lede">Link a machine to your wallet and it is let in by itself, once it has passed its card check and your wallet holds <span data-mine-min>enough NEURON</span>. Signing is free and moves no funds.</p>
       <div class="mine__grid">
         <div class="mine__link">
           <ol class="steps">
@@ -156,13 +156,14 @@
           <p>That a node ran the chain itself and got the same result we did. Every ten minutes, each node that checks the chain signs the block it has reached and what it got there.</p>
           <p>Reports go into a public log, so anyone can read <a href="/feed/operators" data-log-link>the log</a> and check every signature. A new node is listed once three of its reports match our blocks, at least 15 minutes apart.</p>
           <p><b>Same as ours</b> means the block hash and state root match what our server has. <b>Says it differs</b> means the node got something else at that block, and it stops there. <b>Solana</b> is the newest checkpoint on Solana devnet that matches the node's own copy.</p>
+          <p><b>Answers</b> says how many of the model's answers the node ran again itself. A node whose computer doesn't have the memory for a model takes that model's answers as recorded, and <b>Models</b> names it.</p>
         </div>
       </details>
       <details>
         <summary>What if a report is wrong?</summary>
         <div class="faq__a">
           <p>Nothing on the chain changes. A report can't stop or change a block. It only says what one node got when it ran the blocks again, signed with that node's key.</p>
-          <p>If a node says a block differs, the list shows it as <b>not confirmed</b>. Anyone can run the same block and see who is right.</p>
+          <p>If a node says a block differs, the list shows it as <b>not confirmed</b> until other nodes reach that block. If they all got ours, it is marked <b>odd one out</b>, and after three of those it comes off the list. Anyone can run the same block and see who is right.</p>
           <p>A signature ties a report to a key, not to a computer, so the list counts the keys that agree.</p>
         </div>
       </details>
@@ -170,7 +171,8 @@
         <summary>What does a machine that writes answers see and do?</summary>
         <div class="faq__a">
           <p>Only questions that are already public on the chain. It asks for work by itself, so it needs no open port.</p>
-          <p>Every answer it writes is read again on one of our cards before a block holds it. A wrong answer is never recorded, whatever the machine or its card check says.</p>
+          <p>It gets readers' chat questions for the models it runs, and other machines' answers to read again. It doesn't write the live story.</p>
+          <p>Every answer it writes is read again on another machine before a block holds it. A wrong answer is never recorded, whatever the machine or its card check says.</p>
         </div>
       </details>
       <details>
@@ -198,6 +200,13 @@
           <label><input type="radio" name="manual-os" value="linux"><span>Linux</span></label>
         </div>
 
+        <fieldset class="pick" data-pick hidden>
+          <legend>Models to host</legend>
+          <p class="pick__lede">The write command below hosts the ones picked.</p>
+          <div class="pick__list" data-pick-list></div>
+          <p class="pick__note" data-pick-note role="status"></p>
+        </fieldset>
+
         <div class="os" data-os="windows">
           <h3>Get the program</h3>
           <p>Download the file ending in <code>windows-x86_64.zip</code> from the <a href="https://github.com/NeuronNetwork-AI/neuron-network/releases/latest">releases page</a>, with its <code>.sha256</code> file. In PowerShell, compare the hash with the one in that file, then unpack it. Windows warns you the first time, because the download isn't signed.</p>
@@ -209,7 +218,7 @@ cd neuron-network\rollup
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>With your card's current driver. Leave the window open. It prints your PC's address on its first start.</p>
-          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre></div>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>.\neuron-node.exe follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir "$HOME\neuron-chain"</code></pre></div>
         </div>
@@ -225,7 +234,7 @@ cd neuron-network/rollup
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>Leave the window open. It prints your Mac's address on its first start.</p>
-          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>
         </div>
@@ -241,13 +250,13 @@ cd neuron-network/rollup
 cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
           <h3>Write answers</h3>
           <p>It prints your machine's address on its first start. With Docker instead, see <a href="https://github.com/NeuronNetwork-AI/neuron-network/tree/main/deploy/operator">the operator package</a>.</p>
-          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
+          <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd data-write>./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator</code></pre></div>
           <h3>Check the chain</h3>
           <div class="cmd"><button type="button" class="copy" data-copy-card>Copy</button><pre><code data-cmd>./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain</code></pre></div>
         </div>
 
         <ul class="facts">
-          <li><b>Your models.</b> A machine that writes answers runs every model the chain has. <code>--list-models</code> shows them with the size of each download, and <code>--models ADDRESS,ADDRESS</code> hosts only those.</li>
+          <li><b>Your models.</b> A machine that writes answers hosts the models picked above. With all of them picked, the command needs no <code>--models</code>. <code>--list-models</code> shows the chain's models with the size of each download.</li>
           <li><b>Checking the chain.</b> The first start downloads the chain's programs, the model and the newest snapshot, a few hundred megabytes, each checked against the chain's genesis file. It then runs every new block again and keeps its copy in its <code>--data-dir</code>, about 2 GB at most. <code>--chain-id 1</code> is the chain's number on Solana: the node compares its copy with our checkpoints there, read from Solana itself, and stops if they don't match.</li>
           <li><b>Rule changes.</b> The chain has had the model lane since 2026-12-18. <code>--accept-upgrades</code> takes on the rule changes the chain schedules. Without it, the node stops at the first one and says that it differs.</li>
           <li><b>Stopping and updating.</b> Ctrl-C stops either one. To update, get the new version and start it again with the same command: it carries on with the same copy and key.</li>
@@ -301,5 +310,6 @@ cargo build --release --locked -p neuron-node --features gpu</code></pre></div>
   <script src="operators.js" defer></script>
   <script src="lend.js" defer></script>
   <script src="join.js" defer></script>
+  <script src="hosting.js" defer></script>
 </body>
 </html>

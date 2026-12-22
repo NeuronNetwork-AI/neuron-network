@@ -17,6 +17,7 @@ mod engine;
 pub mod gpu;
 pub mod kernel;
 pub mod pool;
+pub mod reference;
 pub mod reread;
 
 pub use engine::{Engine, EngineError, Options, Pick, Stats};

@@ -15,7 +15,7 @@
   /** What a model's card says about its machines. */
   function hosting(m) {
     if (m.hosts === null) return { text: "Machines not counted right now", kind: "unknown" };
-    if (m.hosts === 0) return { text: "No lending machine hosts it. The network's own cards still answer it.", kind: "none" };
+    if (m.hosts === 0) return { text: "No machine hosts it now", kind: "none" };
     return { text: `${count(m.hosts, "machine")} host${m.hosts === 1 ? "s" : ""} it now`, kind: "some" };
   }
 

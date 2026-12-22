@@ -87,7 +87,7 @@
     steps.push(choice.background ? pc.background : `Leave ${choice.write && choice.check ? "both commands" : "it"} running in ${choice.write && choice.check ? "their own windows" : "its window"}. Ctrl-C stops it, and started again with the same command it carries on.`);
     const facts = [
       "It needs no open port and no account. Its key is kept in its --data-dir, signs its work, and holds no funds.",
-      ...(choice.write ? ["Every answer it writes is read again on the network's own cards before a block holds it. Three wrong answers take it out."] : []),
+      ...(choice.write ? ["Every answer it writes is read again on another machine before a block holds it. Three wrong answers take it out."] : []),
       "Nothing is paid for this yet.",
     ];
     return `Set up this ${pc.noun} to ${jobsOf(choice)}. ${pc.shell} Ask me before you install or change anything other than what these steps name.\n\n${numbered(steps)}\n\nGood to know: ${facts.join(" ")}`;

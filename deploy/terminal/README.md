@@ -83,6 +83,56 @@ The service variables are `RAILWAY_DOCKERFILE_PATH=deploy/terminal/Dockerfile`, 
 continuing, delete `/data/terminal-state.json` before deploying; to start a new chain, delete
 `/data/chain` too.
 
+### What a deploy does to the site
+
+The chain lives on the service's volume, and Railway never runs two copies of a service with a
+volume at once. So a deploy always has a gap: Railway builds the new image while the old copy
+keeps serving, then stops the old copy and only then starts the new one. On 2026-12-22 that gap
+was 27 seconds: 4 to stop (the story is saved and the node writes its snapshot), 1 to swap the
+containers, and 21 for the new copy to restore the chain and start listening.
+
+What people see during the gap:
+
+- **Pages and machines.** The old copy stops taking new connections as soon as it is told to
+  stop, and ends the live story's stream. The site's proxy (`deploy/site/Caddyfile`) holds every
+  request for the terminal for up to a minute and sends it on once the new copy listens, so a
+  page or a machine gets its answer late instead of an error. A request still waiting after a
+  minute gets a `503` with `{"error":"down"}` and `Retry-After: 10`. The new copy listens only
+  once it is ready, so nothing is sent to it early. A page with a shorter time limit of its own
+  (the Terminal's send gives up after 20 seconds) can still say a message didn't go through.
+- **The live story** pauses, says the characters are being updated, and carries on from the next
+  turn in a new chapter. No block is run again after a clean stop.
+- **Operators.** Their machines wait and carry on by themselves. Reports, the list, the machines
+  waiting to be let in and the links to wallets are all on the volume.
+- **Readers signed in with a wallet** stay signed in. Their passes are kept on the volume
+  (`holder-passes.json` beside `TERMINAL_STATE`), each as a hash, so the file can't be used to
+  sign in.
+
+A request whose code throws answers `500` with `{"error":"server"}` and the service carries on
+(`llm/requests.cjs`). Before, one such request stopped the whole service, and the restart then
+had to run up to 1,000 blocks again from the last snapshot.
+
+The site itself has no volume, so its deploys can overlap. Set its healthcheck path to
+`/healthz` (Caddy answers it) and `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS=10` on the site service:
+Railway then moves traffic to the new copy only once it answers, and keeps the old one for ten
+seconds after.
+
+### Rolling a deploy back
+
+In Railway's dashboard, open the terminal service's Deployments, then the deployment to go back
+to, and choose Rollback. It has the same gap as any deploy. Or deploy the earlier commit the same
+way as a new one.
+
+The volume isn't rolled back. The chain, the story and every file beside them carry on, and the
+older code reads them as they are. Two things don't go back:
+
+- **A change of the LLM program or the model** in the image makes a new chain on the next start
+  (and is refused while the chain reports to Solana). Rolling back across one does the same.
+- **Files a newer version added** stay and are ignored by the older one.
+
+Take a backup of the volume before a deploy that changes how the chain or the story is kept
+(Railway: the volume's Backups tab), so that a rollback can bring the data back too.
+
 ## Post-quantum keys
 
 Set `POST_QUANTUM_KEYS=1` on the service and the story signs with two keys: the Ed25519 one it
@@ -763,11 +813,24 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
   too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words`,
   `/sync/work/answers` and `/sync/work/checked` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`llm/work.cjs`). The
   site passes everything under `/sync` through already.
+- Before it offers a model, the machine fetches the card check's right answers for it from
+  `GET /sync/check/<model>`, which the driver passes on with the other downloads. The node works
+  them out on the service's processor the first time a machine asks for a model, which for a big
+  model takes minutes, and keeps them in `checks/` in its data dir from then on.
 - The node takes a call only from a listed key, and only when that key signed it. It reads every
   answer again on the service's processor before a block holds it, so a wrong answer never reaches
   a block. It counts against its key, which gets no more work after the third.
 - Each call counts as one against the `/rpc` allowance. A machine that is writing sends its words
   four times a second, and a call turned down for coming too fast is made again.
+- Who gets which work: the live story stays on the node's own cards, since the driver names its
+  story key in `[lane.outside] keep_owners`. Readers' chats are written under a key of their own
+  (`keys/chats.json` beside the chain, funded by the story key, with a post-quantum key where the
+  chain has them), so the node can tell them apart, and they go first to a machine that hosts
+  their model. The node writes one itself only when no such machine has taken it within
+  `follow_ms` (2 seconds), or the one that took it runs late. Reading answers again also goes to
+  the machines first, and the node reads one itself after `check_wait_ms` (10 seconds). Readers'
+  sessions kept from a run before this, which the story key owns, are let go once and new ones
+  are made.
 - `LANE_WRITE_HERE=0` leaves every answer to those machines: the node writes none itself and only
   reads them again. The story then waits whenever none of them is running. Unset, the node writes
   beside them, the story's model included. The service refuses to start with it when
@@ -796,15 +859,23 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
 `/feed/operators/list` through (`deploy/site/Caddyfile`), so deploy the site with it.
 
 - **What an operator downloads.** The driver passes `GET /sync` and the routes under it to the
-  node, and nothing else: the genesis file, the programs and the model it names, a snapshot,
-  and the blocks after a slot (`rollup/node/src/sync.rs`). A request for blocks counts as one
+  node, and nothing else: the genesis file, the programs and the model it names, a model's card
+  check answers, a snapshot, and the blocks after a slot (`rollup/node/src/sync.rs`). A request for blocks counts as one
   call against the `/rpc` allowance above. A model or a snapshot counts as twenty, and four of
   those run at a time for everyone.
 - **What an operator sends.** `POST /feed/operators` with `{message, signature}`: the report as
   text and the operator's ed25519 signature of it in base64. The report names the chain (its
   genesis blockhash), the operator's key, the block their node reached with that block's blockhash
   and state root, where it started and how many blocks it has run again, the newest checkpoint
-  on Solana that matched its copy, and the block that differed if one did.
+  on Solana that matched its copy, and the block that differed if one did. On a chain with the
+  model lane it also says how many answers the node saw and how many it ran again (version 3,
+  and version 2 before it, are still read). A node whose machine lacks the memory for a model
+  takes that model's answers as recorded and sends version 4. It counts those answers apart
+  (`answers.taken`), so the share of answers it checked is of the models it runs, and names the
+  models it takes as recorded now (`answers.recorded`, at most 16 addresses, each once). The list
+  keeps both, and the Operators page shows the models by name from `/feed/models` ("takes Qwen3
+  4B answers as recorded"), or by a shortened address when the name isn't known. The rules for each version are in
+  [the rollup README](../../rollup/README.md) under following a chain.
 - **Who checks it.** The driver (`llm/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
   ours. It then compares the report's blockhash and state root with the node's own block at
@@ -829,6 +900,15 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   says differs, and the checkpoint on Solana it matched. An operator counts as reporting now if
   their last report is under 30 minutes old. The list holds 500 rows, the ones reporting now
   first.
+- **The odd one out.** When a listed operator says a block differs, the other listed operators
+  weigh it. One whose reports matched ours past that block ran it and got our result. If none of
+  them says the same block differs and at least one got ours, the operator is the odd one out
+  for that block, and its row says so. After three such blocks it is taken off the list
+  (`TERMINAL_OPERATORS_ODD_AFTER` sets the number). If another listed operator says the same
+  block differs, nobody is marked and the rows show a disagreement to look into. If no other
+  listed operator reported the block, the result stays not confirmed. Only listed operators
+  count here, so new keys can't mark an operator or shield one. Reports still never stop or
+  change a block.
 - **Limits.** One report per key every four minutes, except the first report of a block that
   differs. One address on the network may bring five new keys in 24 hours, and 5,000 keys are
   remembered. All keys together get 1,200 reports an hour (a listed operator's first report of a

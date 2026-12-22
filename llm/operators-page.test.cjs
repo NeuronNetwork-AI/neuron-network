@@ -81,16 +81,35 @@ test("one list holds the machines that write answers and the nodes that check th
   ]);
 });
 
-test("the counters add both jobs together and count every answer written and every card", () => {
+test("the counters add both jobs together and count every answer written", () => {
   const data = { count: 40, active: 3, reports: 1200, list: [checker("c", true)], writers: [writer("a", 10, false, 4), writer("b", 32, true, 1)] };
-  assert.deepEqual(L.counters(data), { operators: 42, cards: 5, answers: 42, reports: 1200 });
-  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, cards: 0, answers: 0, reports: 0 });
+  assert.deepEqual(L.counters(data), { operators: 42, joining: 0, answers: 42, reports: 1200 });
+  assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, joining: 0, answers: 0, reports: 0 });
+});
+
+test("a machine reconnecting after a restart stays with the working ones and still counts as an operator", () => {
+  const away = { ...checker("c-away", false), reconnecting: true };
+  const data = { count: 2, active: 0, reports: 9, list: [checker("c-quiet", false), away], writers: [{ ...writer("w-away", 5), reconnecting: true }, writer("w-on", 3)] };
+  assert.deepEqual(L.rows(data).map((r) => [r.key, r.working, r.reconnecting]), [
+    ["w-away", true, true],
+    ["w-on", true, false],
+    ["c-away", true, true],
+    ["c-quiet", false, false],
+  ]);
+  assert.equal(L.counters(data).operators, 4);
 });
 
 test("one machine with many cards is one operator, with its cards on its row", () => {
   const rows = L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [writer("rig", 900, false, 8)] });
   assert.deepEqual(rows.map((r) => [r.key, r.cards]), [["rig", 8]]);
   assert.equal(L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [{ key: "old", written: 1, late: 0, wrong: 0, out: false }] })[0].cards, 0);
+});
+
+test("machines joining come after the ones working, and are counted apart from the operators", () => {
+  const data = { count: 1, active: 1, reports: 3, list: [checker("c-on", true), checker("c-quiet", false)], writers: [], pending: [{ key: "j1", job: "writes", since: null, step: "asked" }, { key: "j2", job: "checks", since: "2026-12-22T00:00:00Z", matched: 1, needs: 3 }] };
+  assert.deepEqual(L.rows(data).map((r) => [r.key, Boolean(r.pending)]), [["c-on", false], ["j1", true], ["j2", true], ["c-quiet", false]]);
+  assert.equal(L.counters(data).operators, 1);
+  assert.equal(L.counters(data).joining, 2);
 });
 
 test("a server that lends no work gives a list of checking nodes only", () => {
@@ -106,4 +125,75 @@ test("the list is shown in pages of 25, and a page past either end shows the nea
   assert.equal(L.page(all, 9).at, 3);
   assert.equal(L.page(all, 0).at, 1);
   assert.deepEqual([L.page([], 1).rows, L.page([], 1).pages], [[], 1]);
+});
+
+const H = require("../site/operators/hosting.js");
+
+test("the write command hosts every model without --models, and only the ones picked with it", () => {
+  const base = "./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator";
+  assert.equal(H.command(base, ["A", "B"], ["A", "B"]), base);
+  assert.equal(H.command(base, ["B"], ["A", "B"]), `${base} --models B`);
+  assert.equal(H.command(base, ["A", "C"], ["A", "B", "C"]), `${base} --models A,C`);
+});
+
+test("a wallet's minimum is any NEURON, a dollar amount, or a dollar amount from a time to come", () => {
+  const from = "2026-12-22T14:00:00.000Z";
+  assert.equal(H.minimum({}, 0), "NEURON");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: null }, 0), "at least $50 of NEURON");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from) - 1), "NEURON (at least $50 of it from 22 Dec, 14:00 UTC)");
+  assert.equal(H.minimum({ minUsd: 50, minFrom: from }, Date.parse(from)), "at least $50 of NEURON");
+  assert.equal(H.minimum({ minUsd: 12.5, minFrom: null }, 0), "at least $12.50 of NEURON");
+});
+
+test("a download's size reads in megabytes, or gigabytes from one", () => {
+  assert.equal(H.size(365666711), "366 MB");
+  assert.equal(H.size(4035751933), "4.0 GB");
+  assert.equal(H.size(1000), "1 MB");
+});
+
+test("a checking node's result says when it is the odd one out, with the block and how many others got ours", () => {
+  const base = { agrees: true, disagrees: 4981, slot: 4990, verdict: null };
+  assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "odd", agree: 2 } }), { text: "Odd one out", kind: "differs", block: 4981, note: "2 other nodes got ours" });
+  assert.equal(L.result({ ...base, verdict: { slot: 4981, kind: "odd", agree: 1 } }).note, "1 other node got ours");
+  assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "shared" } }), { text: "Says it differs", kind: "differs", block: 4981, note: "other nodes say so too" });
+  assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "alone" } }), { text: "Says it differs", kind: "differs", block: 4981, note: "not confirmed" });
+  assert.deepEqual(L.result({ agrees: true, disagrees: null, slot: 4990, verdict: null }), { text: "Same as ours", kind: "same", block: 4990 });
+});
+
+test("the info box lists the blocks where a node was the odd one out, and when it comes off the list", () => {
+  assert.equal(L.oddText({ odd: { at: [], after: 3 } }), null);
+  assert.equal(L.oddText({}), null);
+  assert.equal(L.oddText({ odd: { at: [4981], after: 3 } }), "At block 4,981. A node is taken off the list at 3 blocks.");
+  assert.equal(L.oddText({ odd: { at: [4981, 5002], after: 1 } }), "At blocks 4,981, 5,002. A node is taken off the list at 1 block.");
+});
+
+test("a checker without room for a model shows which models' answers it takes as recorded, by name", () => {
+  const small = "8fZ3mJ4tJ9Q2mM6Lr3B1oNqgk7kU3vW5aD2sXyHcE1pT";
+  const large = "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM";
+  const unnamed = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const models = [
+    { address: small, name: "SmolLM2 360M" },
+    { address: large, name: "Qwen3 4B" },
+  ];
+  const answers = { mode: "picked", from: 1100, seen: 400, run: 20, recorded: [large] };
+  assert.equal(L.recordedText(answers, models), "takes Qwen3 4B answers as recorded");
+  assert.equal(L.modelsText(answers, models), "checks SmolLM2 360M answers, takes Qwen3 4B answers as recorded");
+
+  // A model the page has no name for shows by its shortened address, and without the chain's
+  // models the info box says only what it takes as recorded.
+  assert.equal(L.modelsText({ ...answers, recorded: [large, unnamed] }, models), "checks SmolLM2 360M answers, takes Qwen3 4B and 9xQe…VFin answers as recorded");
+  assert.equal(L.modelsText(answers, []), "takes 4uQe…iofM answers as recorded");
+  assert.equal(L.modelsText({ ...answers, recorded: [small, large] }, models), "takes SmolLM2 360M and Qwen3 4B answers as recorded");
+
+  // The answers it took as recorded are counted apart from the share it checked, and still said
+  // after a start where the model fits again.
+  assert.equal(L.modelsText({ ...answers, taken: 1250 }, models), "checks SmolLM2 360M answers, takes Qwen3 4B answers as recorded (1,250 answers so far)");
+  assert.equal(L.modelsText({ ...answers, recorded: [], taken: 1 }, models), "took 1 answer as recorded before, for want of memory");
+  assert.equal(L.recordedText({ ...answers, recorded: [], taken: 1 }, models), null);
+
+  // A checker that runs every model's answers, or an older report, says nothing of models.
+  for (const none of [{ ...answers, recorded: [] }, { ...answers, recorded: [], taken: 0 },{ mode: "all", from: 1100, seen: 7, run: 7 }, { checked: true, from: 1100 }, null]) {
+    assert.equal(L.recordedText(none, models), null, JSON.stringify(none));
+    assert.equal(L.modelsText(none, models), null, JSON.stringify(none));
+  }
 });

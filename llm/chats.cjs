@@ -450,9 +450,11 @@ class ChatRooms {
  * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
  * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
  * the model lane. `system`: the message every conversation starts from (the model family's
- * own, from SYSTEMS, unless given). Call `init()` before use.
+ * own, from SYSTEMS, unless given). `llm`: the Llm readers' sessions are made with, and owned
+ * by its payer (the chain's own unless given). Kept sessions another key owns are let go. Call
+ * `init()` before use.
  */
-function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = systemFor(info.name) }) {
+function chainBackend({ chain, llm = () => chain().llm, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = systemFor(info.name) }) {
   const vocab = info.vocab.map((b) => Buffer.from(b));
   // The model's chat format (`neuron-llm chat-info`): what follows BOS, and how a reply opens.
   const [first, replyOpen] = [info.chat_first ?? "system\n", info.chat_reply ?? ""];
@@ -473,13 +475,14 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
     if (!file) return;
     const sessions = [...handles.entries()].filter(([, h]) => h.genesis === genesis()).map(([i, h]) => [i, h.session.session.toBase58()]);
     const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ genesis: genesis(), maxSeq: info.max_seq, sessions }));
+    fs.writeFileSync(tmp, JSON.stringify({ genesis: genesis(), maxSeq: info.max_seq, owner: owner(), sessions }));
     fs.renameSync(tmp, file);
   };
   const handle = (slot) => {
     const h = handles.get(slot.i);
     return h && h.genesis === genesis() ? h : null;
   };
+  const owner = () => llm().payer.publicKey.toBase58();
   const seed = () => crypto.randomBytes(6).readUIntLE(0, 6);
   const b = {
     model: { name },
@@ -496,10 +499,12 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
       } catch (_) {
         return;
       }
-      if (kept.genesis !== genesis() || kept.maxSeq !== info.max_seq) return;
+      // A file from before owners were kept was always the chain's own payer's.
+      const keptOwner = kept.owner ?? chain().llm.payer.publicKey.toBase58();
+      if (kept.genesis !== genesis() || kept.maxSeq !== info.max_seq || keptOwner !== owner()) return;
       const m = await modelNow();
       for (const [i, address] of kept.sessions || []) {
-        const session = await Session.attach(chain().llm, m, new PublicKey(address));
+        const session = await Session.attach(llm(), m, new PublicKey(address));
         try {
           await session.read();
           handles.set(i, { genesis: genesis(), session });
@@ -522,7 +527,7 @@ function chainBackend({ chain, info, enc, file = null, sampling = { temp: 0.7, m
       let h = handle(slot);
       const s = { ...sampling, seed: seed() };
       if (!h) {
-        const session = await Session.create(chain().llm, m, { prompt, maxNew, sampling: s });
+        const session = await Session.create(llm(), m, { prompt, maxNew, sampling: s });
         h = { genesis: genesis(), session };
         handles.set(slot.i, h);
         save();

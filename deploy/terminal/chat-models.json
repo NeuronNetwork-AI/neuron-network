@@ -9,7 +9,7 @@
     "id": "qwen3-4b",
     "model": "qwen3-4b-instruct-2507",
     "name": "Qwen3 4B",
-    "line": "4 billion parameters, so its answers take longer.",
+    "line": "4 billion parameters.",
     "address": "E9T9gvDvWRymqB4uXVNVDW1sbqqL5KGesfA6UXLNEkHy",
     "holders": true
   }

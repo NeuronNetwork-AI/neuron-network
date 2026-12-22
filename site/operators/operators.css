@@ -69,6 +69,9 @@
 /* An operator that hasn't reported for half an hour steps back. */
 .rows__t tr.is-quiet td, .rows__t tr.is-quiet .key, .rows__t tr.is-quiet .res { color: var(--color-text-faint); }
 .rows__t tr.is-quiet .res i { opacity: 0.5; }
+.res.is-joining i { background: var(--color-primary); opacity: 0.6; }
+/* Working before the server restarted, and not back yet. */
+.res.is-reconnecting i { background: var(--color-text-secondary); opacity: 0.6; }
 
 /* Where the table doesn't fit (phones and tablets) each operator is a block of its own, each
    value under its label. */
@@ -187,7 +190,8 @@ button.key:hover { text-decoration-color: currentColor; }
 .mine__lede { max-width: 60ch; font-size: 15px; line-height: 1.55; color: var(--color-text-secondary); }
 .mine__grid { display: grid; gap: var(--space-6); }
 @media (min-width: 860px) { .mine__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-8); } }
-.mine__link, .mine__list { display: grid; align-content: start; gap: var(--space-4); }
+.mine__link, .mine__list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); min-width: 0; }
+.mine .cmd pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .steps { display: grid; gap: 10px; margin: 0; padding: 14px var(--space-4); list-style: none; border-radius: var(--radius-md); background: var(--color-background); font-size: 14px; line-height: 1.5; color: var(--color-text-secondary); }
 .steps li { display: flex; gap: var(--space-3); align-items: baseline; }
 .steps li > span:first-child { font: 500 12px var(--font-mono); color: var(--color-primary); }
@@ -234,6 +238,21 @@ button.key:hover { text-decoration-color: currentColor; }
 .manual__body h3 { margin-top: var(--space-4); font-size: 16px; font-weight: 700; }
 .manual__body p { max-width: 68ch; font-size: 15px; line-height: 1.55; color: var(--color-text-secondary); }
 .manual__body p a, .manual__body p code { color: var(--color-text-primary); }
+.pick { display: grid; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.pick[hidden] { display: none; }
+.pick legend { margin-bottom: var(--space-3); padding: 0; font-size: 16px; font-weight: 700; color: var(--color-text-primary); }
+.pick__list { display: grid; gap: var(--space-2); }
+@media (min-width: 720px) { .pick__list { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 640px; } }
+.pick__list label { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-height: 44px; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; color: var(--color-text-secondary); transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease), background-color var(--fast) var(--ease); }
+.pick__list input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.pick__list label:hover { border-color: var(--color-border-strong); color: var(--color-text-primary); }
+.pick__list label:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-text-primary); }
+.pick__list label:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.pick__name { font-weight: 500; }
+.pick__size { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-faint); white-space: nowrap; }
+.manual__body .pick__lede { margin: calc(-1 * var(--space-2)) 0 0; }
+.manual__body .pick__note { margin: 0; font-size: 14px; }
+.manual__body .pick__note:empty { display: none; }
 .os { display: none; gap: var(--space-3); }
 .manual:has(input[value="windows"]:checked) .os[data-os="windows"],
 .manual:has(input[value="mac"]:checked) .os[data-os="mac"],

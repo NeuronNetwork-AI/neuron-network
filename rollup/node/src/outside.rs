@@ -594,6 +594,7 @@ pub struct Outside {
     blocked: Mutex<BTreeSet<Pubkey>>,
     chances: u64,
     writes_here: bool,
+    keep_owners: BTreeSet<Pubkey>,
     job: Duration,
     word: Duration,
     follow: Duration,
@@ -799,6 +800,7 @@ impl Outside {
             invited_path,
             chances: config.chances as u64,
             writes_here: config.write_here,
+            keep_owners: config.keep_owners()?.into_iter().collect(),
             job: Duration::from_millis(config.job_ms),
             word: Duration::from_millis(config.word_ms),
             follow: Duration::from_millis(config.follow_ms),
@@ -1312,7 +1314,28 @@ impl Operators for Outside {
         }
     }
 
-    /// Puts what the keys have done on disk, if it has changed.
+    /// A conversation of one of `keep_owners`, such as the live story, which this node's own
+    /// cards write and never hand to a machine.
+    fn keeps(&self, question: &Conversation) -> bool {
+        self.writes_here && self.keep_owners.contains(&question.owner)
+    }
+
+    /// Every other conversation waits up to `follow` for a machine that hosts its model before
+    /// this node's own cards write it.
+    fn lends_first(&self, question: &Conversation) -> bool {
+        if self.keeps(question) {
+            return false;
+        }
+        let now = now_unix();
+        let asked = lock(&self.asked).clone();
+        asked.iter().any(|(key, (at, models))| {
+            now - at <= HOSTS_WITHIN_SECS
+                && models.contains(&question.model)
+                && self.lists(key)
+                && !self.is_out(key)
+        })
+    }
+
     fn has_checker(&self, besides: Option<&Pubkey>) -> bool {
         let now = now_unix();
         let checking = lock(&self.checking).clone();
@@ -1324,6 +1347,7 @@ impl Operators for Outside {
         })
     }
 
+    /// Puts what the keys have done on disk, if it has changed.
     fn save(&self) {
         let _one = lock(&self.saving);
         let text = {
