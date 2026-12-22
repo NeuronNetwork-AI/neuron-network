@@ -17,6 +17,10 @@ on:
       - "rollup/node/**"
       - "rollup/sequencer/**"
       - "rollup/programs/**"
+      - "deploy/terminal/gate-access.json"
+      - "site/brand/**"
+      - "site/fonts/**"
+      - "docs/brand/**"
       - "tests/fails-until-fixed.cjs"
       - "rust-toolchain.toml"
       - "scripts/install-solana.sh"
@@ -44,7 +48,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -89,7 +93,7 @@ jobs:
         run: npm run terminal:test:all | tee "$RUNNER_TEMP/terminal.tap"
       - name: The story replay's tests
         shell: bash
-        run: npm run llm:replay:test | tee "$RUNNER_TEMP/replay.tap"
+        run: node --test --test-reporter=tap llm/replay.test.cjs | tee "$RUNNER_TEMP/replay.tap"
       - name: No test was skipped
         run: |
           if grep -h '# SKIP' "$RUNNER_TEMP/terminal.tap" "$RUNNER_TEMP/replay.tap"; then
