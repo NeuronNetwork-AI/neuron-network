@@ -103,12 +103,16 @@ impl Queue {
         idle_cards: usize,
         now: Instant,
         follow: Duration,
+        lends: &dyn Fn(&Conversation) -> bool,
     ) -> Vec<Request> {
         let most = share(self.queued(), idle_cards);
         let waiting = self.waiting.iter_mut();
         let batch = waiting.filter_map(|(&(_, conversation), entry)| {
-            let model = entry.conversation_model()?;
-            let held = self.writers.holds_off(&conversation, &model, Writer::Cards);
+            let state = entry.queued()?;
+            let held = lends(state)
+                || self
+                    .writers
+                    .holds_off(&conversation, &state.model, Writer::Cards);
             if held && entry.is_held(now, follow) {
                 return None;
             }

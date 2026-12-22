@@ -198,12 +198,21 @@ pub struct OutsideConfig {
     /// answers again, and a request waits until an operator's machine takes it.
     #[serde(default = "default_outside_write_here")]
     pub write_here: bool,
+    /// Owners (base58) of the conversations this node's own cards keep: those are never handed
+    /// to an operator's machine, such as the site's live story. Every other conversation goes
+    /// to a machine that hosts its model first, and this node's cards write it only when none
+    /// takes it within `follow_ms`, or one runs late. Ignored with `write_here = false`.
+    #[serde(default)]
+    pub keep_owners: Vec<String>,
     /// The time a machine has for a request: `job_ms`, and `word_ms` more for every word the
     /// request may read or write. After that the request goes to another card.
     #[serde(default = "default_outside_job_ms")]
     pub job_ms: u64,
     #[serde(default = "default_outside_word_ms")]
     pub word_ms: u64,
+    /// How long a request waits for an operator's machine before another writer may take it: a
+    /// follow-up for the machine that wrote its conversation's last turn, and a request that
+    /// goes to a machine first (see `keep_owners`).
     #[serde(default = "default_outside_follow_ms")]
     pub follow_ms: u64,
     /// How much of its share a machine loses for each request it ran out of time with that it
@@ -226,6 +235,17 @@ impl OutsideConfig {
             .map(|k| {
                 k.parse()
                     .map_err(|_| anyhow::anyhow!("lane.outside.keys: {k:?} isn't a key"))
+            })
+            .collect()
+    }
+
+    /// The owners whose conversations stay on this node's cards, parsed.
+    pub fn keep_owners(&self) -> Result<Vec<solana_pubkey::Pubkey>> {
+        self.keep_owners
+            .iter()
+            .map(|k| {
+                k.parse()
+                    .map_err(|_| anyhow::anyhow!("lane.outside.keep_owners: {k:?} isn't a key"))
             })
             .collect()
     }

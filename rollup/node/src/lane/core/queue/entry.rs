@@ -409,7 +409,10 @@ impl Entry {
         was_reading
     }
 
-    pub fn give_to(&mut self, key: Pubkey, until: Instant) {
+    /// A request a machine took isn't held again when it comes back, late or wrong, so the
+    /// next writer can take it at once.
+    pub fn give_to(&mut self, key: Pubkey, now: Instant, until: Instant) {
+        self.held_until.get_or_insert(now);
         self.change(|status| match status {
             Status::Queued(state) => (Status::Out { state, key, until }, ()),
             _ => unreachable!("only a queued request is given out"),

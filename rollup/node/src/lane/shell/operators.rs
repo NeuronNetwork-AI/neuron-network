@@ -70,6 +70,7 @@ impl Lane {
             follow: operators.follow(),
             pct: operators.share_pct(key),
             time_for: &|question| operators.time_for(question),
+            keeps: &|question| operators.keeps(question),
         };
         let out = state.queue.hand_out(key, call, &sharing);
         if out.gave_back {

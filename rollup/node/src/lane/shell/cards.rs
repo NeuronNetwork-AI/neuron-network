@@ -12,7 +12,7 @@ use {
         second_look::can_check,
     },
     log::{info, warn},
-    neuron_sequencer::lane::Answer,
+    neuron_sequencer::lane::{Answer, Conversation},
     std::{
         sync::{Arc, MutexGuard, PoisonError},
         thread::{self, JoinHandle},
@@ -132,9 +132,14 @@ impl Lane {
         if !self.writes_here() {
             return None;
         }
-        let batch = state
-            .queue
-            .take_batch(state.idle_cards + 1, Instant::now(), self.follow());
+        let operators = self.operators.as_deref();
+        let lends = |question: &Conversation| {
+            operators.is_some_and(|operators| operators.lends_first(question))
+        };
+        let batch =
+            state
+                .queue
+                .take_batch(state.idle_cards + 1, Instant::now(), self.follow(), &lends);
         if state.queue.queued() > 0 {
             self.work.notify_one();
         }
