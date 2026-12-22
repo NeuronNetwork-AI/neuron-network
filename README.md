@@ -131,6 +131,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [apps/terminal/story](apps/terminal/story/README.md) |
 | Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [site/terminal](site/terminal), [apps/terminal/chat/chats.cjs](apps/terminal/chat/chats.cjs) |
 | A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The check is the driver's, not the chain's | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/terminal/access](apps/terminal/access/README.md), [deploy/terminal](deploy/terminal/README.md#readers-own-terminals) |
+| Private messages | A reader can turn on Private on their terminal. The message then isn't written on the chain: two operators' machines from a list the team keeps write the answer, it has to be the same on both, and only the reader gets it, with a receipt (a salted fingerprint) that lets them prove the answer later | Built. Off on the live chain. Tried only in the tests, with stand-ins for the machines | [apps/terminal/private](apps/terminal/private/README.md), [deploy/terminal](deploy/terminal/README.md#private-chats) |
 | A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block (test network only; not published to a registry) | **Built** | [lane-client](lane-client), [docs page](site/docs/ask-a-model.html) |
 
 ### Other programs
@@ -156,7 +157,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 - The 1.7-billion model can't move to the live chain. A chain gets room for big models when it is created.
 - Post-quantum keys are off. The Solana side (checkpoints, program upgrades) uses Solana's ordinary keys.
 - A character's name is checked against a list of words, and no list catches everything.
-- Everything written to the chain is public, including readers' questions and the characters' answers. There is no private mode.
+- Everything written to the chain is public, including readers' questions and the characters' answers. Private messages, which aren't written there, are built and off. What the two machines do with a private message is their operators' word: nothing checks yet that they run software that keeps nothing, and a private answer's receipt is kept by our server, not on the chain.
 
 ## Build and run
 
@@ -210,16 +211,16 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
-| The site's pages, in a small fake browser | `tests/site/` | 259 | `npm run site:test` | Yes |
+| The site's pages, in a small fake browser | `tests/site/` | 266 | `npm run site:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `rollup/sequencer/` | 189 (7 only run when asked for) | `npm run rollup:test` | Yes |
 | The rollup's node | `rollup/node/` | 616 (1 only run when asked for) | `npm run rollup:test` | Yes |
 | The model's math | `llm/core/` | 128 | `npm run llm:test` | Yes |
 | The model lane's engine | `llm/engine/` | 57 | `npm run llm:test` | Yes |
-| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `lane-client/` | 832 | `npm run terminal:test` | Yes |
+| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `lane-client/` | 886 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **2598** | | |
+| **All** | | **2659** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
