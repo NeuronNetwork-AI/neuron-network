@@ -46,7 +46,7 @@ To build it yourself instead of using the download, build it from the code and r
 ```powershell
 .\rustup-init.exe -y --default-host x86_64-pc-windows-gnu
 git clone https://github.com/NeuronNetwork-AI/neuron-network.git
-cd neuron-network\rollup
+cd neuron-network\apps\chain
 cargo build --release --locked -p neuron-node --features gpu
 .\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
 ```

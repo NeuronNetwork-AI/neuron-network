@@ -23,12 +23,16 @@ function loaded(file, seen = new Set()) {
   return seen;
 }
 
+const lines = fs.readFileSync(path.join(root, "deploy/terminal/Dockerfile"), "utf8").replaceAll("\\\n", "").split("\n");
+const copied = lines.filter((line) => line.startsWith("COPY ")).flatMap((line) => line.split(/\s+/).slice(1));
+const isCopied = (f) => copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`));
+
 test("the server's image holds every file the terminal loads", () => {
-  const copied = fs
-    .readFileSync(path.join(root, "deploy/terminal/Dockerfile"), "utf8")
-    .split("\n")
-    .filter((line) => line.startsWith("COPY "))
-    .flatMap((line) => line.split(/\s+/).slice(1));
-  const missing = [...loaded("apps/terminal/server.cjs")].filter((f) => !copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`)));
-  assert.deepStrictEqual(missing, []);
+  assert.deepStrictEqual([...loaded("apps/terminal/server.cjs")].filter((f) => !isCopied(f)), []);
+});
+
+test("every script the image links at its old path is one it holds", () => {
+  const linked = lines.filter((line) => line.includes("ln -s")).flatMap((line) => [...line.matchAll(/ \.\.\/(\S+\.cjs)/g)].map(([, file]) => file));
+  assert.ok(linked.includes("apps/terminal/server.cjs"));
+  assert.deepStrictEqual(linked.filter((f) => !fs.existsSync(path.join(root, f)) || !isCopied(f)), []);
 });

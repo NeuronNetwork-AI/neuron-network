@@ -50,8 +50,7 @@ COPY --from=build /src/packages/model/target/release/neuron-llm packages/model/t
 # and writes the converted model there, so they keep that path. The path goes through
 # packages/model/cli, which must exist for `..` to resolve.
 COPY --from=build /src/packages/model/weights /src/packages/model/weights
-RUN mkdir -p /src/packages/model/cli \
- && ln -s packages/model /src/llm && ln -s packages/model /app/llm && ln -s apps/chain /app/rollup
+RUN mkdir -p /src/packages/model/cli && ln -s packages/model /src/llm
 # Third-party notices travel with the weights: SmolLM2's Apache-2.0 license, and stories15M's
 # vocabulary, the Llama 2 tokenizer (its license asks for a copy of the agreement and a
 # "Notice" file).
@@ -63,8 +62,15 @@ COPY LICENSES LICENSES
 # see apps/terminal/deploy/README.md for its sha256 and how to refresh it.
 COPY apps/terminal/deploy/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
 COPY apps/terminal apps/terminal
-RUN mkdir deploy && ln -s ../apps/terminal/deploy deploy/terminal
 COPY packages/model-client packages/model-client
+COPY packages/model/scripts packages/model/scripts
+RUN mkdir deploy llm \
+ && ln -s ../apps/terminal/deploy deploy/terminal \
+ && ln -s apps/chain rollup \
+ && ln -s ../packages/model/target llm/target \
+ && ln -s ../apps/terminal/server.cjs llm/terminal.cjs \
+ && ln -s ../apps/terminal/scripts/asks-backup.cjs ../apps/terminal/scripts/picks-backup.cjs ../apps/terminal/scripts/profiles-backup.cjs ../apps/terminal/scripts/story-backup.cjs ../apps/terminal/scripts/pages-check.cjs llm/ \
+ && ln -s ../packages/model/scripts/close.cjs ../packages/model/scripts/live.cjs ../packages/model/scripts/replay.cjs ../packages/model/scripts/run-chain.cjs ../packages/model/scripts/story-check.cjs llm/
 COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/terminal/profile/card.cjs): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.

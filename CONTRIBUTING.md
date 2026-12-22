@@ -71,7 +71,7 @@ npm ci
 mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
 ```
 
-If your copy still has `llm/` or `rollup/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `packages/model/`, and `rollup/target` into `apps/chain/`. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
+If your copy still has `llm/` or `rollup/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `packages/model/`, and `rollup/target` into `apps/chain/`. If you trained a judge or read transfers for one, move `llm/judge/data/train.tsv`, `llm/judge/data/valid.tsv`, `llm/judge/model/*.nllm` and `llm/judge/transfers/data/` to the same places under `packages/model/judge/`. Git doesn't ignore them at the old path any more, so don't commit them from there. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
 
 Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main` or `staging`:
 

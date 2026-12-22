@@ -36,7 +36,19 @@ The node's RPC listens only inside the container. Only the story feed and the re
 
 **What it costs.** It's an always-on, CPU-bound Railway service, billed by usage. A line keeps about one vCPU busy for a few seconds (each block's state root briefly uses several), so with the pause between lines it uses most of one vCPU.
 
-**Old paths that still work in the image.** The repo's `llm/` is now `packages/model/`, and its `rollup/` is now `apps/chain/`. A setting on the service can still name an old path, so the image links the old folders to the new ones: `/app/llm`, `/app/rollup` and `/src/llm` (`/src/llm/weights/fonts` in `NEURON_FONTS`, for example). `/app/deploy/terminal` is a link too: these files are now in `/app/apps/terminal/deploy`. Remove the links once no setting on the service names an old path.
+**Old paths that still work in the image.** The repo's `llm/` is now `packages/model/`, `packages/model-client/` and parts of `apps/terminal/`, its `rollup/` is now `apps/chain/`, and this folder was `deploy/terminal/`. A setting or a start command on the service can still name an old path, so the image links these to where the files are now:
+
+| Old path | Leads to |
+|---|---|
+| `/app/llm/terminal.cjs` | `/app/apps/terminal/server.cjs` |
+| `/app/llm/asks-backup.cjs`, `picks-backup.cjs`, `profiles-backup.cjs`, `story-backup.cjs` and `pages-check.cjs` | The same names in `/app/apps/terminal/scripts/` |
+| `/app/llm/close.cjs`, `live.cjs`, `replay.cjs`, `run-chain.cjs` and `story-check.cjs` | The same names in `/app/packages/model/scripts/` |
+| `/app/llm/target/` | `/app/packages/model/target/` |
+| `/app/rollup/` | `/app/apps/chain/` |
+| `/app/deploy/terminal/` | `/app/apps/terminal/deploy/` |
+| `/src/llm/` | `/src/packages/model/`, which holds the weights and the fonts |
+
+No other old path works. Remove the links once no setting or start command on the service names one.
 
 ## The program binary
 
