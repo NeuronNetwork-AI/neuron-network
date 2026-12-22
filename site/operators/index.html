@@ -163,7 +163,7 @@
         <summary>What if a report is wrong?</summary>
         <div class="faq__a">
           <p>Nothing on the chain changes. A report can't stop or change a block. It only says what one node got when it ran the blocks again, signed with that node's key.</p>
-          <p>If a node says a block differs, the other listed nodes weigh it. When they ran that block and got ours, it is the <b>odd one out</b> for that block, and after three such blocks it comes off the list. When others say the same block differs, nobody is marked: that is a disagreement to look into. When no other node has reported that block yet, it stays <b>not confirmed</b>. Anyone can run the same block and see who is right.</p>
+          <p>If a node says a block differs, the list shows it as <b>not confirmed</b> until other nodes reach that block. If they all got ours, it is marked <b>odd one out</b>, and after three of those it comes off the list. Anyone can run the same block and see who is right.</p>
           <p>A signature ties a report to a key, not to a computer, so the list counts the keys that agree.</p>
         </div>
       </details>
