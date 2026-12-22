@@ -35,7 +35,7 @@ function ownCheckout() {
     for (const file of fs.readdirSync(path.join(REPO, dir))) if (/\.(cjs|json)$/.test(file)) fs.copyFileSync(path.join(REPO, dir, file), path.join(root, dir, file));
   }
   fs.cpSync(path.join(REPO, "apps/terminal"), path.join(root, "apps/terminal"), { recursive: true });
-  for (const dir of ["model", "apps/chain/target"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  for (const dir of ["packages/model", "apps/chain/target"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
   for (const link of LINKED) fs.symlinkSync(path.join(REPO, link), path.join(root, link));
   const remove = () => {
     for (const link of LINKED) fs.unlinkSync(path.join(root, link));

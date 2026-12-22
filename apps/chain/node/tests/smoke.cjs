@@ -20,7 +20,7 @@ const anchor = require("@coral-xyz/anchor");
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = web3;
 
 const CHAIN = path.resolve(__dirname, "../..");
-const REPO = path.resolve(CHAIN, "..");
+const REPO = path.resolve(CHAIN, "../..");
 const BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/debug/neuron-node");
 const WORK = path.join(CHAIN, "target/smoke");
 const ALLOWANCE_SO = path.join(REPO, "target/deploy/neuron_allowance.so");

@@ -265,7 +265,7 @@ test("a model account is read with its fingerprint, and anything wrong with it i
   assert.match(readModel(changed, PROGRAM).wrong.join(), /fingerprint stored/);
 
   assert.match(readModel(null, PROGRAM).wrong.join(), /doesn't exist/);
-  assert.match(readModel({ owner: PROGRAM, data: Buffer.alloc(200) }, PROGRAM).wrong.join(), /doesn't hold a packages/model/);
+  assert.match(readModel({ owner: PROGRAM, data: Buffer.alloc(200) }, PROGRAM).wrong.join(), /doesn't hold a model/);
   assert.strictEqual(readModel({ owner: PROGRAM, data: Buffer.alloc(10) }, PROGRAM).blob, undefined);
   assert.throws(() => readModel(modelAccount(blob, { parts: 3 }), PROGRAM), CantReplay);
 });
@@ -500,7 +500,7 @@ test("a changed word piece, a changed byte and a changed model are each found", 
   r = await c.go();
   assert.strictEqual(r.same, false);
   assert.match(r.wrong[0], /model's bytes hash to .* fingerprint stored with it/);
-  assert.match(c.said.join("\n"), /DIFFERENT {2}the packages/model/);
+  assert.match(c.said.join("\n"), /DIFFERENT {2}the model/);
 
   // The session account under another wallet's name.
   c = madeUp(t);

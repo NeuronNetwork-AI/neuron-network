@@ -198,7 +198,7 @@ python3 packages/model/judge/transfers/train.py --history 2x --no-scorecard   # 
 ```
 
 ```bash
-python3 packages/model/judge/transfers/train.py            # the scorecard (scorecard.json) and packages/model/
+python3 packages/model/judge/transfers/train.py            # the scorecard (scorecard.json) and model/
 cd packages/model && cargo run --release -p neuron-llm -- judge-verdicts --ckpt judge/transfers/model/judge.bin \
   --tok judge/transfers/model/judge-tok.bin --prompts judge/transfers/data/prompts.txt
 ```

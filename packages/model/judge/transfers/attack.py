@@ -26,7 +26,7 @@ import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 SOL = ["none", "<1", "1-10", "10-50", "50-90", "90+"]
 TOK = ["0", "1", "2", "3+"]
 EMP = ["0", "1", "2+"]
