@@ -85,13 +85,8 @@
 
   const cardsText = (n) => (n === 1 ? "1 graphics card" : `${fmt(n)} graphics cards`);
 
-  function joiningText(p) {
-    if (p.job === "checks") return `${fmt(p.matched)} of ${fmt(p.needs)} reports matched`;
-    return p.step === "linked" ? "Card check" : "Asked to join";
-  }
-
   function work(r) {
-    if (r.pending) return [text("span", "res__at", joiningText(r.pending))];
+    if (r.pending) return [];
     if (r.job === "writes") return [text("span", "", `${fmt(r.written)} answers`), ...(r.cards ? [text("span", "res__at", cardsText(r.cards))] : [])];
     const said = answersText(r.report.answers);
     return [text("span", "", `${fmt(r.report.checked)} blocks`), ...(said ? [text("span", "res__at", said)] : [])];
@@ -120,7 +115,7 @@
   }
 
   function facts(r) {
-    if (r.pending) return [["Status", "Joining"], ["Step", joiningText(r.pending)], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
+    if (r.pending) return [["Status", "Joining"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
     if (r.job === "writes") return [...(r.cards ? [["Graphics cards", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
