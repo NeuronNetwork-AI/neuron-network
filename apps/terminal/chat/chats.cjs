@@ -23,7 +23,7 @@
 // (lane.cjs LaneSession), driven the same way: a message is one transaction, and the node
 // writes the reply into a later block.
 //
-// The HTTP side is in terminal.cjs: POST /feed/chat ({ text, chat?, model?, pass? }) sends a
+// The HTTP side is in routes.cjs: POST /feed/chat ({ text, chat?, model?, pass? }) sends a
 // message and GET /feed/chat/events?chat=<id> streams the conversation (Server-Sent Events).
 "use strict";
 
@@ -31,8 +31,8 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { PublicKey } = require("@solana/web3.js");
-const { ChatModel, StorySession, DONE } = require("./story.cjs");
-const { blocked } = require("../apps/terminal/words/index.cjs");
+const { DONE } = require("../../../lane-client/lane.cjs");
+const { blocked } = require("../words/index.cjs");
 
 const LIMITS = {
   textMax: 500, // characters in one message
@@ -449,12 +449,13 @@ class ChatRooms {
  * one, which a restart replaces), for the chat model `info` (chat-info at readers' context
  * length). `enc` is the model's tokenizer (story.cjs Encoder). `file` keeps the sessions'
  * addresses (null: none kept). `Session`: StorySession, or lane.cjs LaneSession on a chain with
- * the model lane. `system`: the message every conversation starts from (the model family's
+ * the model lane. `modelAt(info, program, address)`: story.cjs ChatModel.at. `system`: the message every conversation starts from (the model family's
  * own, from SYSTEMS, unless given). `llm`: the Llm readers' sessions are made with, and owned
  * by its payer (the chain's own unless given). Kept sessions another key owns are let go. Call
  * `init()` before use.
  */
-function chainBackend({ chain, llm = () => chain().llm, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session = StorySession, address = () => chain().model.address, system = systemFor(info.name) }) {
+function chainBackend({ chain, llm = () => chain().llm, info, enc, file = null, sampling = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 }, name = info.name, Session, modelAt, address = () => chain().model.address, system = systemFor(info.name) }) {
+  if (!Session || !modelAt) throw new Error("chats: the chain's side needs Session and modelAt");
   const vocab = info.vocab.map((b) => Buffer.from(b));
   // The model's chat format (`neuron-llm chat-info`): what follows BOS, and how a reply opens.
   const [first, replyOpen] = [info.chat_first ?? "system\n", info.chat_reply ?? ""];
@@ -464,7 +465,7 @@ function chainBackend({ chain, llm = () => chain().llm, info, enc, file = null, 
   const modelNow = async () => {
     const g = genesis();
     if (modelOn !== g) {
-      model = await ChatModel.at(info, chain().model.program, address());
+      model = await modelAt(info, chain().model.program, address());
       modelOn = g;
     }
     return model;

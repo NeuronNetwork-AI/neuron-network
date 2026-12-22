@@ -43,7 +43,7 @@ const { Asks, AskError } = require("./asks.cjs");
 const { Transcript, each } = require("../apps/terminal/record/index.cjs");
 const { picksRoutes, openPicks } = require("../apps/terminal/picks/index.cjs");
 const { profileRoutes, openProfiles } = require("../apps/terminal/profile/index.cjs");
-const { Chats, ChatRooms, ChatError, chainBackend, LIMITS: CHAT_LIMITS } = require("./chats.cjs");
+const { chatRoutes, openRooms, readerModels } = require("../apps/terminal/chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("../apps/terminal/access/index.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
@@ -180,7 +180,7 @@ const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dir
 const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER_CHARACTERS === "1";
 // Readers' own terminals (READER_TERMINAL=1 on the server, chat models only; the page is
 // site/terminal/): each reader talks to the model in a conversation of their own, on this chain,
-// beside the story. A few sessions are kept for them and reused (chats.cjs); their addresses
+// beside the story. A few sessions are kept for them and reused (apps/terminal/chat); their addresses
 // are kept beside the saved story, so a restart uses the same accounts. The conversations
 // themselves last only until the terminal stops.
 const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
@@ -332,72 +332,6 @@ async function takeAsk(req, res, ask) {
 // entry of the story and of the picks names the hash of the entry before it.
 const serveLog = (req, res, file, name, none) => sendLog(req, res, { file, name, none, allowed: rpcAllowed });
 
-// A reader's own terminal (chats.cjs). GET /feed/chat says whether it's open and how busy it
-// is; POST /feed/chat ({ text, chat?, model?, pass? }) sends a message, in a new conversation when `chat` is
-// left out (with the model `model` names, one of the ids GET /feed/chat lists), and answers { chat, turn, ahead }.
-// A model kept for holders also needs `pass` with every message (apps/terminal/access).
-// GET /feed/chat/events?chat=<id> streams that
-// conversation (Server-Sent Events): a hello with everything so far, then each thing as it
-// happens. Limits are per conversation and per reader (told apart the way /rpc tells them
-// apart).
-const CHAT_CLOSED = { error: "closed", message: "The terminal isn't open right now." };
-async function takeChat(req, res, chats) {
-  if (!chats) return sendJson(res, 404, CHAT_CLOSED);
-  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 });
-  const { body, status } = await postedObject(req);
-  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: status === 413 ? "That message is too long to send." : "That isn't a message this page made. Send it again." });
-  try {
-    const str = (v) => (typeof v === "string" ? v : null);
-    sendJson(res, 200, await chats.send(body.chat ?? null, body.text, clientOf(req), str(body.model), str(body.pass)));
-  } catch (e) {
-    if (!(e instanceof ChatError) && !(e instanceof HolderError)) throw e;
-    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-  }
-}
-function serveChatEvents(req, res, chats) {
-  if (!chats) return sendJson(res, 404, CHAT_CLOSED);
-  if (!rpcAllowed(clientOf(req), 2)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-  const id = new URLSearchParams((req.url || "").split("?")[1] || "").get("chat") || "";
-  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-  res.write("retry: 3000\n\n");
-  const send = (ev) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
-  const stop = chats.watch(id, (ev) => {
-    send(ev);
-    if (ev.type === "closed") res.end();
-  });
-  // No such conversation (it ended, or the terminal restarted): the page starts a new one.
-  if (!stop) {
-    send({ type: "gone", message: "That conversation has ended." });
-    return res.end();
-  }
-  const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
-  req.on("close", () => {
-    stop();
-    clearInterval(ping);
-  });
-}
-
-/** The models readers may choose (TERMINAL_CHAT_MODELS: a file holding a list of { id, model,
- *  name, line, address?, system?, holders? }); with none, the chain's first model alone.
- *  `holders: true` keeps a model for wallets that hold NEURON (apps/terminal/access). */
-function readerModels(model, name) {
-  const file = process.env.TERMINAL_CHAT_MODELS;
-  if (!file) return [{ id: model, model, name, line: "", address: null }];
-  const list = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (!Array.isArray(list) || !list.length) throw new Error(`${file} must list at least one model`);
-  for (const e of list) {
-    if (!e || ![e.id, e.model, e.name, e.line].every((v) => typeof v === "string" && v)) throw new Error(`${file}: every model needs an id, a model, a name and a line`);
-    if (e.holders !== undefined && typeof e.holders !== "boolean") throw new Error(`${file}: "holders" is true or false (${e.id})`);
-  }
-  if (new Set(list.map((e) => e.id)).size !== list.length) throw new Error(`${file}: two models have the same id`);
-  return list.map((e) => ({ address: null, ...e }));
-}
-
-/** Where the sessions of the model at `index` of the list are kept: the first in `file`, the others beside it. */
-function readerSessionsFile(file, id, index) {
-  if (!file || index === 0) return file;
-  return file.replace(/(\.json)?$/, `-${id}$1`);
-}
 
 function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, chats = null, reports = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
@@ -413,6 +347,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
     reports,
     lending,
   });
+  const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
   const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks: pick });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles: profile });
@@ -438,14 +373,8 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         return readersProfiles.answer(req, res, url);
       } else if (url === "/feed/pages" && req.method === "GET") {
         serveLog(req, res, STORY_PAGES ? PAGES_LOG : null, "Pages", "No pages of the story have been posted to Solana from here.");
-      } else if (url === "/feed/chat" && req.method === "POST") {
-        takeChat(req, res, chats).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
-      } else if (url === "/feed/chat" && req.method === "GET") {
-        if (!chats) sendJson(res, 404, CHAT_CLOSED);
-        else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, { open: true, ...chats.info() });
-      } else if (url === "/feed/chat/events" && req.method === "GET") {
-        serveChatEvents(req, res, chats);
+      } else if (readersChat.takes(req.method, url)) {
+        return readersChat.answer(req, res, url);
       } else if (access.takes(req.method, url)) {
         return access.answer(req, res, url);
       } else if (modelsOffered.takes(req.method, url)) {
@@ -1237,79 +1166,29 @@ async function runChat() {
     turns: recentTurns,
   });
   // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
-  // shorter context than the story's (chats.cjs LIMITS.maxSeq), and follow it when it restarts.
+  // shorter context than the story's (apps/terminal/chat LIMITS.maxSeq), and follow it when it restarts.
   let chats = null;
   let modelsApi = null;
   let lendingApi = null;
   let gate = null;
   if (READER_TERMINAL) {
-    const list = readerModels(MODEL, info.name);
-    const liveIds = new Set();
-    const addressOf = (entry) => (entry.address ? new PublicKey(entry.address) : chain.model.address);
-    const log = (m) => console.error(m);
-    const encoders = new Map([[MODEL, enc]]);
-    const rooms = [];
-    const open = async (e, i, room, info, tokens) => {
-      const backend = chainBackend({ chain: () => chain, llm: () => chain.chatsLlm, info, enc: tokens, file: readerSessionsFile(READER_SESSIONS, e.id, i), Session, name: e.name, address: () => addressOf(e), ...(e.system ? { system: e.system } : {}) });
-      await backend.init();
-      room.chats = new Chats(backend, { log });
-    };
-    for (const [i, e] of list.entries()) {
-      const room = { id: e.id, name: e.name, line: e.line, holders: e.holders === true, chats: null };
-      rooms.push(room);
-      if (e.address) continue; // a model added to the lane: opened once it's live (openAdded, below)
-      if (!encoders.has(e.model)) encoders.set(e.model, new Encoder(e.model));
-      await open(e, i, room, chatInfo(e.model, { maxSeq: CHAT_LIMITS.maxSeq }), encoders.get(e.model));
-    }
-    // A model with an address is one added to the chain's lane after it began. Its file is the
-    // node's own copy (data/models/<address>.nllm), there once the model is live, so nothing but
-    // its tokenizer has to come with this driver. It is read in the background, since a model of
-    // 4 GB takes a while and the story goes on meanwhile, and the model is offered once it's open.
-    // A try that fails is made again after five minutes.
-    const nodeCopy = (e) => path.join(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${e.address}.nllm`);
-    const tried = new Map(); // id -> when opening it last started or failed
-    const opening = new Set(); // ids being opened now
-    const openAdded = async (e, i, room) => {
-      const info = await chatInfoLater(e.model, { maxSeq: CHAT_LIMITS.maxSeq, blob: nodeCopy(e) });
-      const tokens = encoders.get(e.model) || new Encoder(e.model);
-      // The tokenizer here has to be this model's: a line it splits up reads back the same
-      // through the model's own vocabulary.
-      const line = "Hello, world. 123";
-      const back = Buffer.concat((await tokens.encode(line)).map((t) => Buffer.from(info.vocab[t] || []))).toString();
-      if (back !== line) {
-        if (!encoders.has(e.model)) tokens.close();
-        throw new Error(`the tokenizer named ${e.model} isn't the one of the model at ${e.address}`);
-      }
-      encoders.set(e.model, tokens);
-      await open(e, i, room, info, tokens);
-      console.error(`${e.id} (${e.address}) is open on readers' terminals`);
-    };
-    const openLive = () => {
-      for (const [i, e] of list.entries()) {
-        const room = rooms[i];
-        if (!e.address || room.chats || opening.has(e.id) || !liveIds.has(e.id)) continue;
-        if (tried.has(e.id) && Date.now() - tried.get(e.id) < 5 * 60_000) continue;
-        tried.set(e.id, Date.now());
-        opening.add(e.id);
-        openAdded(e, i, room)
-          .catch((err) => {
-            tried.set(e.id, Date.now());
-            console.error(`${e.id} can't be opened on readers' terminals yet: ${err.message}`);
-          })
-          .finally(() => opening.delete(e.id));
-      }
-    };
-    const refreshLive = async () => {
-      try {
-        const addresses = LANE ? new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null;
-        liveIds.clear();
-        for (const e of list) if (!addresses || addresses.has(addressOf(e).toBase58())) liveIds.add(e.id);
-        if (LANE) openLive();
-      } catch (e) {
-        console.error(`couldn't ask which models are live: ${e.message}`);
-      }
-    };
-    if (!LANE) for (const e of list) if (e.address) console.error(`${e.id} has an address, which only a model added to the model lane has: it isn't offered on this chain`);
+    const list = readerModels({ file: process.env.TERMINAL_CHAT_MODELS, model: MODEL, name: info.name });
+    const readers = await openRooms({
+      list,
+      chain: () => chain,
+      llm: () => chain.chatsLlm,
+      Session,
+      modelAt: ChatModel.at,
+      chatInfo,
+      chatInfoLater,
+      encoderOf: (model) => new Encoder(model),
+      encoders: new Map([[MODEL, enc]]),
+      sessionsFile: READER_SESSIONS,
+      nodeCopy: (address) => path.join(path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${address}.nllm`),
+      liveAddresses: LANE ? async () => new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null,
+      log: (m) => console.error(m),
+    });
+    const { addressOf } = readers;
     // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
     // use; only where the list keeps a model for holders.
     gate = await openGate({
@@ -1332,13 +1211,9 @@ async function runChat() {
       tell();
       console.error(`lending: ${LANE_GATE_KEY.publicKey.toBase58()} tells the node every ${LANE_GATE_EVERY_MS / 1000} seconds which linked wallets pass the gate`);
     }
-    await refreshLive();
-    setInterval(refreshLive, 10_000).unref();
     const offered = LANE ? list : list.filter((e) => !e.address);
     modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir(), "models") });
-    chats = new ChatRooms(rooms, { live: () => liveIds, passes, gated });
-    setInterval(() => chats.sweep(), 60_000).unref();
-    console.error(`readers' terminals are open with ${rooms.length} model${rooms.length === 1 ? "" : "s"} (${list.map((e) => e.id).join(", ")}): ${CHAT_LIMITS.slots} sessions each of ${CHAT_LIMITS.maxSeq} positions, ${CHAT_LIMITS.running} replies at a time` + (READER_SESSIONS ? `; their addresses kept beside ${READER_SESSIONS}` : ""));
+    chats = await readers.start({ passes, gated });
   }
   const status = () => ({ status: "ok", run: feed.run, turn: turnNow, chain: chainNo, turnsOnChain, kept: KEEP_CHAIN, clients: feed.clients.size, asksWaiting: asks ? asks.waiting : null, guestsWaiting: guests ? guests.waiting() : null, readerTerminal: chats ? chats.info() : null, holders: gate ? gate.status() : null, uptimeSeconds: Math.round((Date.now() - feed.started) / 1000) });
   const rotate = async (reason) => {

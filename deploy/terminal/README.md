@@ -593,7 +593,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
     conversation in 1.4 s; the page in a browser with a test wallet signed in, asked, and was
     turned away for a wallet holding none. After a restart the story was back in about 25 s
     and the 4B open again in about 47 s. How fast it answers on the service hasn't been measured.
-- **Sessions are reused.** The driver (`llm/chats.cjs`) keeps three sessions on the chain for
+- **Sessions are reused.** The driver (`apps/terminal/chat`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so
   only the new words are computed. When another reader has taken it, or the conversation has
@@ -602,7 +602,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
 - **What the model is told.** Every conversation starts from the model family's own system
-  message and a request to keep answers short (`SYSTEM` and `SYSTEMS` in `llm/chats.cjs`, for
+  message and a request to keep answers short (`SYSTEM` and `SYSTEMS` in `apps/terminal/chat/chats.cjs`, for
   SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
   model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
   back wrong, so the page says what it is instead.
@@ -613,7 +613,7 @@ and `/feed/chat/events` through (`deploy/site/Caddyfile`), so deploy the site wi
   message can't contain `<|` or `|>` (which would let it pose as the system or the model), and
   the word list that readers' questions use applies here too. A conversation closes after 30
   minutes without a message, or three hours if a page still shows it. The limits are `LIMITS`
-  in `llm/chats.cjs`. Each request also counts against the `/rpc` allowance above.
+  in `apps/terminal/chat/chats.cjs`. Each request also counts against the `/rpc` allowance above.
 - **Across a restart.** Conversations live in memory, so a restart (a deploy) ends them. An
   open page notices, says the conversation has ended, and starts a new one with the reader's
   next message.

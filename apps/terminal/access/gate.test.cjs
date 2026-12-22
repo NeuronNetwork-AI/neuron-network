@@ -9,7 +9,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Holders } = require("./holders.cjs");
-const { ChatRooms } = require("../../../llm/chats.cjs");
+const { ChatRooms } = require("../chat/index.cjs");
 const { gateSettings, gatePlan, holdersFor, Access } = require("./gate.cjs");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";

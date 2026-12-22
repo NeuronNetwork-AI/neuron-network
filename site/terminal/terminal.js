@@ -1,5 +1,5 @@
 // A reader's own conversation with the language models on Neuron Network: they type, and the
-// model they chose answers on chain. The conversation is the reader's own (llm/chats.cjs on the
+// model they chose answers on chain. The conversation is the reader's own (apps/terminal/chat/chats.cjs on the
 // terminal service): POST /feed/chat sends a message, GET /feed/chat/events streams the
 // conversation. Each browser tab is its own conversation, and a reload picks it up again.
 // A model on the list can be kept for wallets that hold NEURON: the reader connects a wallet

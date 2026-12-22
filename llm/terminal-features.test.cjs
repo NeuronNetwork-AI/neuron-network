@@ -17,6 +17,8 @@ const HANDED_ON = [
   { at: "/feed/picks", error: "none" },
   { at: "/feed/profiles", error: "none" },
   { at: "/feed/profile", error: "closed" },
+  { at: "/feed/chat", error: "closed" },
+  { at: "/feed/chat/events", error: "closed" },
 ];
 const ANY_METHOD = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 

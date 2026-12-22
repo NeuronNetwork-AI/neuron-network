@@ -29,7 +29,7 @@ function setup(t) {
     },
   };
   const start = async () => {
-    const backend = chainBackend({ chain: () => chain, llm: () => readers, info, enc: { encode: async () => [7] }, file: path.join(dir, "readers.json"), Session });
+    const backend = chainBackend({ chain: () => chain, llm: () => readers, info, enc: { encode: async () => [7] }, file: path.join(dir, "readers.json"), Session, modelAt: async () => ({}) });
     await backend.init();
     return backend;
   };

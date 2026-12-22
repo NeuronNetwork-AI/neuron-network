@@ -1,8 +1,14 @@
-// node --test llm/chats.test.cjs
+// node --test apps/terminal/chat/chats.test.cjs
 const test = require("node:test");
 const assert = require("node:assert");
 const { Chats, ChatRooms, ChatError, chainBackend, cleanMessage, LIMITS, SYSTEM, systemFor } = require("./chats.cjs");
-const { HolderError } = require("../apps/terminal/access/index.cjs");
+
+class HolderError extends Error {
+  constructor(code, status, message) {
+    super(message);
+    Object.assign(this, { code, status });
+  }
+}
 
 // A stand-in for the chain: a token is a byte, each slot's session is a list of them, and a
 // reply is whatever `reply(prompt text)` says, one byte at a time. With `gated`, a reply
@@ -522,7 +528,7 @@ test("with no model open yet, the page is given the usual limits", () => {
 test("each model starts from its own family's system message, in the chat format its file gives", async () => {
   const said = [];
   const enc = { encode: async (s) => (said.push(s), [7]) };
-  const backend = (info, extra = {}) => chainBackend({ chain: () => null, info: { vocab: [], max_seq: 1024, ...info }, enc, ...extra });
+  const backend = (info, extra = {}) => chainBackend({ chain: () => null, info: { vocab: [], max_seq: 1024, ...info }, enc, Session: {}, modelAt: async () => ({}), ...extra });
   // Qwen3-4B-Instruct's file: no BOS of its own before the chat, so the format opens with <|im_start|>.
   const qwen = backend({ name: "qwen3-4b-instruct-2507", bos: 151643, chat_first: "<|im_start|>system\n", chat_reply: "" });
   await qwen.init();
@@ -545,6 +551,12 @@ test("each model starts from its own family's system message, in the chat format
   assert.strictEqual(said.pop(), "system\nBe brief.");
 });
 
+test("the chain's side can't be built without its kind of session and where a model is", () => {
+  const parts = { chain: () => null, info: { name: "m", vocab: [] }, enc: {}, Session: {}, modelAt: async () => ({}) };
+  assert.throws(() => chainBackend({ ...parts, Session: undefined }), /needs Session and modelAt/);
+  assert.throws(() => chainBackend({ ...parts, modelAt: undefined }), /needs Session and modelAt/);
+});
+
 test("kept readers' sessions are taken back only by the key that owns them", async () => {
   const fs = require("fs");
   const os = require("os");
@@ -562,7 +574,7 @@ test("kept readers' sessions are taken back only by the key that owns them", asy
     fs.writeFileSync(file, JSON.stringify({ genesis: "g", maxSeq: 1024, ...kept, sessions: [[0, key().toBase58()]] }));
     let attached = 0;
     const Session = { attach: async () => (attached++, { read: async () => {} }) };
-    await chainBackend({ chain: () => chain, llm: () => llm, info, enc, file, Session }).init();
+    await chainBackend({ chain: () => chain, llm: () => llm, info, enc, file, Session, modelAt: async () => ({}) }).init();
     return attached;
   };
   const chats = { payer: readers };

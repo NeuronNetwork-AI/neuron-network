@@ -26,7 +26,7 @@
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
 	# /feed/card/<wallet>/<n>.png the picture it shows (apps/terminal/profile/card.cjs).
-	# /feed/chat and /feed/chat/events are a reader's own terminal (site/terminal/, llm/chats.cjs),
+	# /feed/chat and /feed/chat/events are a reader's own terminal (site/terminal/, apps/terminal/chat),
 	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (apps/terminal/access).
 	# /sync is what an operator's node (`neuron-node follow`) starts from and the blocks it runs again;
 	# /feed/operators takes its signed reports, /feed/operators/link and /feed/operators/mine link a

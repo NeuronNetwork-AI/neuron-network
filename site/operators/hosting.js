@@ -1,7 +1,7 @@
 // What a machine hosts and what lets it in. The manual set-up's write commands follow the
 // models picked (/feed/models, apps/terminal/models/modellist.cjs): with every one picked they need no --models.
 // "Your machines" says how much NEURON a wallet needs to let its machines in, from the same rule
-// the holders' model has (/feed/chat, llm/chats.cjs offered()), since both go through one gate.
+// the holders' model has (/feed/chat, apps/terminal/chat/chats.cjs offered()), since both go through one gate.
 (() => {
   const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   const when = (iso) => `${new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
