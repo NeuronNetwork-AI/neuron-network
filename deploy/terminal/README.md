@@ -858,7 +858,14 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   text and the operator's ed25519 signature of it in base64. The report names the chain (its
   genesis blockhash), the operator's key, the block their node reached with that block's blockhash
   and state root, where it started and how many blocks it has run again, the newest checkpoint
-  on Solana that matched its copy, and the block that differed if one did.
+  on Solana that matched its copy, and the block that differed if one did. On a chain with the
+  model lane it also says how many answers the node saw and how many it ran again (version 3,
+  and version 2 before it, are still read). A node whose machine lacks the memory for a model
+  takes that model's answers as recorded and sends version 4, which also names those models
+  (`answers.recorded`, at most 16 addresses, each once). The list keeps them, and the Operators
+  page shows them by name from `/feed/models` ("takes Qwen3 4B answers as recorded"), or by a
+  shortened address when the name isn't known. The rules for each version are in
+  [the rollup README](../../rollup/README.md) under following a chain.
 - **Who checks it.** The driver (`llm/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
   ours. It then compares the report's blockhash and state root with the node's own block at
