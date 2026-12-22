@@ -6,7 +6,7 @@
     const label = target.textContent;
     button.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(typeof text === "function" ? text() : text);
         target.textContent = "Copied";
       } catch {
         target.textContent = "Select and copy";
@@ -51,5 +51,5 @@
     });
   }
 
-  document.querySelectorAll("[data-copy-card]").forEach((b) => copyOnClick(b, b.parentElement.querySelector("code").textContent));
+  document.querySelectorAll("[data-copy-card]").forEach((b) => copyOnClick(b, () => b.parentElement.querySelector("code").textContent));
 })();

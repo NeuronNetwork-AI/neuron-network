@@ -18,14 +18,14 @@
 
   const ui = {
     note: $("[data-note]"), counts: $("[data-counts]"), box: $("[data-table-box]"), rows: $("[data-rows]"),
-    more: $("[data-more]"), logLink: $("[data-log-link]"), cmd: $("[data-cmd]"), copy: $("[data-copy]"), empty: $("[data-empty]"), hint: $("[data-hint]"),
+    more: $("[data-more]"), logLink: $("[data-log-link]"), empty: $("[data-empty]"), hint: $("[data-hint]"),
     pager: $("[data-pager]"), pageAt: $("[data-page-at]"), prev: $("[data-prev]"), next: $("[data-next]"),
     info: $("[data-info]"), infoTitle: $("[data-info-title]"), infoJob: $("[data-info-job]"), infoKey: $("[data-info-key]"), infoFacts: $("[data-info-facts]"), infoClose: $("[data-info-close]"),
   };
   ui.logLink.href = `${BASE}/feed/operators`;
   // On your own computer the command follows the chain your terminal runs, which isn't chain 1
   // on Solana.
-  if (LOCAL) ui.cmd.textContent = ui.cmd.textContent.replace("https://neuronnetwork.dev", BASE).replace(" --chain-id 1", "");
+  if (LOCAL) document.querySelectorAll("[data-cmd]").forEach((c) => (c.textContent = c.textContent.replace("https://neuronnetwork.dev", BASE).replace(" --chain-id 1", "")));
 
   /** How long ago, in words. `ms` is measured on the server's clock, so a wrong clock here
    *  doesn't change it. */
@@ -226,13 +226,10 @@
     if (!document.hidden) load();
   });
 
-  ui.copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(ui.cmd.textContent);
-      ui.copy.textContent = "Copied";
-    } catch {
-      ui.copy.textContent = "Select and copy";
-    }
-    setTimeout(() => (ui.copy.textContent = "Copy"), 1500);
-  });
+  const manual = $("#manual");
+  const openManual = () => {
+    if (location.hash === "#manual") manual.open = true;
+  };
+  openManual();
+  window.addEventListener("hashchange", openManual);
 })();
