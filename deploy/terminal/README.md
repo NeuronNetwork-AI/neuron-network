@@ -83,6 +83,56 @@ The service variables are `RAILWAY_DOCKERFILE_PATH=deploy/terminal/Dockerfile`, 
 continuing, delete `/data/terminal-state.json` before deploying; to start a new chain, delete
 `/data/chain` too.
 
+### What a deploy does to the site
+
+The chain lives on the service's volume, and Railway never runs two copies of a service with a
+volume at once. So a deploy always has a gap: Railway builds the new image while the old copy
+keeps serving, then stops the old copy and only then starts the new one. On 2026-12-22 that gap
+was 27 seconds: 4 to stop (the story is saved and the node writes its snapshot), 1 to swap the
+containers, and 21 for the new copy to restore the chain and start listening.
+
+What people see during the gap:
+
+- **Pages and machines.** The old copy stops taking new connections as soon as it is told to
+  stop, and ends the live story's stream. The site's proxy (`deploy/site/Caddyfile`) holds every
+  request for the terminal for up to a minute and sends it on once the new copy listens, so a
+  page or a machine gets its answer late instead of an error. A request still waiting after a
+  minute gets a `503` with `{"error":"down"}` and `Retry-After: 10`. The new copy listens only
+  once it is ready, so nothing is sent to it early. A page with a shorter time limit of its own
+  (the Terminal's send gives up after 20 seconds) can still say a message didn't go through.
+- **The live story** pauses, says the characters are being updated, and carries on from the next
+  turn in a new chapter. No block is run again after a clean stop.
+- **Operators.** Their machines wait and carry on by themselves. Reports, the list, the machines
+  waiting to be let in and the links to wallets are all on the volume.
+- **Readers signed in with a wallet** stay signed in. Their passes are kept on the volume
+  (`holder-passes.json` beside `TERMINAL_STATE`), each as a hash, so the file can't be used to
+  sign in.
+
+A request whose code throws answers `500` with `{"error":"server"}` and the service carries on
+(`llm/requests.cjs`). Before, one such request stopped the whole service, and the restart then
+had to run up to 1,000 blocks again from the last snapshot.
+
+The site itself has no volume, so its deploys can overlap. Set its healthcheck path to
+`/healthz` (Caddy answers it) and `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS=10` on the site service:
+Railway then moves traffic to the new copy only once it answers, and keeps the old one for ten
+seconds after.
+
+### Rolling a deploy back
+
+In Railway's dashboard, open the terminal service's Deployments, then the deployment to go back
+to, and choose Rollback. It has the same gap as any deploy. Or deploy the earlier commit the same
+way as a new one.
+
+The volume isn't rolled back. The chain, the story and every file beside them carry on, and the
+older code reads them as they are. Two things don't go back:
+
+- **A change of the LLM program or the model** in the image makes a new chain on the next start
+  (and is refused while the chain reports to Solana). Rolling back across one does the same.
+- **Files a newer version added** stay and are ignored by the older one.
+
+Take a backup of the volume before a deploy that changes how the chain or the story is kept
+(Railway: the volume's Backups tab), so that a rollback can bring the data back too.
+
 ## Post-quantum keys
 
 Set `POST_QUANTUM_KEYS=1` on the service and the story signs with two keys: the Ed25519 one it

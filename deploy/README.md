@@ -14,7 +14,9 @@ railway up --ci --service site
 railway up --ci --service terminal
 ```
 
-A deploy of `terminal` restarts the live story's process. Read [`terminal/README.md`](terminal/README.md) first: the chain and the story carry on across a deploy, and some of its switches can't be turned back off.
+A deploy of `terminal` restarts the live story's process. Read [`terminal/README.md`](terminal/README.md) first: the chain and the story carry on across a deploy, and some of its switches can't be turned back off. A deploy of it has a gap of about half a minute, which the site holds requests through; [What a deploy does to the site](terminal/README.md#what-a-deploy-does-to-the-site) says what people see, and how to roll one back.
+
+The `site` service has no volume, so its deploys overlap: its healthcheck path is `/healthz` and `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS=10`. Without those two settings a deploy of the site leaves the whole site unanswered for about half a minute.
 
 [`.github/workflows/deploy-site.yml`](../.github/workflows/deploy-site.yml) can deploy `site` when the site changes on `main`. It needs the repo secret `RAILWAY_TOKEN` and skips without it.
 
