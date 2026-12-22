@@ -116,7 +116,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Answers written on other machines | `neuron-node write` lets another machine write answers for a node on its own cards. It checks every card when it starts and offers only those that pass. The node lists the operators' keys that may, reads every answer again on its own cards before a block holds it, never records a wrong one, and gives a key no more work after three. With the small test model, two machines wrote for a local chain, one on the processor and one on the laptop's card. The story's driver passes such a machine's calls on to its node, and with the story's model a second process wrote every answer of a local story | Built. Local chains only, on one laptop. Step 1 of [outside graphics cards](docs/outside-cards.md) | [rollup/](rollup/README.md#answers-written-on-other-machines) |
 | Changing a running chain | A chain that is already running takes the model lane on from a set block, and new models after that, with its history kept. A model is announced with its hash, and every node checks the file before the block that puts it in the chain's state. Rehearsed on a local chain made by the older node: the story went on, and Qwen3-4B joined it and answered | Built. Local chain only | [rollup/](rollup/README.md#adding-a-model) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [rollup/sequencer](rollup/sequencer), [llm/pq.cjs](llm/pq.cjs) |
-| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched our blocks | **Live** on our servers since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. One node followed it from one computer and matched every block and Solana's checkpoint | [rollup/](rollup/README.md#following-a-chain), [llm/operators.cjs](llm/operators.cjs), [site/operators](site/operators) |
+| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched our blocks | **Live** on our servers since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. One node followed it from one computer and matched every block and Solana's checkpoint | [rollup/](rollup/README.md#following-a-chain), [apps/terminal/operators/operators.cjs](apps/terminal/operators/operators.cjs), [site/operators](site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [sdk/src/bridge.ts](sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [llm/scorecard](llm/scorecard/README.md) |
 
@@ -189,6 +189,8 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 
 | Folder | What's in it |
 |---|---|
+| [apps/terminal/](apps/terminal/README.md) | The server behind the live site, one folder for each feature. The features are moving here from `llm/` one at a time |
+| [checkup/](checkup/README.md) | The wallet check-up's server |
 | [lane-client/](lane-client/README.md) | The code package an app uses to ask the chain's models a question from its own wallet (test network only) |
 | [llm/](llm/README.md) | The model: the whole-number math shared by the program and the tools (`core/`), the engine that writes whole replies on every core (`engine/`), the tool that converts and scores models (`cli/`), and the scripts that run the live story |
 | [rollup/](rollup/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`), and the programs in its first block, including `neuron_llm` |
@@ -214,10 +216,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `s
 | The rollup's node | `rollup/node/` | 616 (1 only run when asked for) | `npm run rollup:test` | Yes |
 | The model's math | `llm/core/` | 128 | `npm run llm:test` | Yes |
 | The model lane's engine | `llm/engine/` | 57 | `npm run llm:test` | Yes |
-| The terminal's driver | `llm/*.test.cjs`, `lane-client/` | 553 | `npm run terminal:test` | Yes |
+| The terminal's driver | `apps/terminal/`, `llm/*.test.cjs`, `lane-client/` | 566 | `npm run terminal:test` | Yes |
 | The story replay | `llm/replay.test.cjs` | 21 | `npm run llm:replay:test` | Yes |
 | The wallet check-up | `checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **2319** | | |
+| **All** | | **2332** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

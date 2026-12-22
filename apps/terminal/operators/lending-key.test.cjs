@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { gateKey } = require("./lending.cjs");
-const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 
 const KEY = Keypair.fromSeed(new Uint8Array(32).fill(7));
 const NUMBERS = Array.from(KEY.secretKey);

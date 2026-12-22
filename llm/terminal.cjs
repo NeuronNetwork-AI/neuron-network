@@ -49,15 +49,11 @@ const { HolderError, NEURON_MINT, tokenPrice } = require("./holders.cjs");
 const { gatePlan, holdersFor, Access } = require("./gate.cjs");
 const { BalanceFeed, wsProvider } = require("./watch.cjs");
 const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./pages.cjs");
-const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
-const { writers, joinStatus } = require("./writers.cjs");
-const { withReconnecting, LastAsked } = require("./reconnecting.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
-const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
-const { Lending, lendingRoute, gateKey, joining } = require("./lending.cjs");
+const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("../apps/terminal/operators/index.cjs");
 const { guarded, stopTaking } = require("./requests.cjs");
 
 function arg(name, fallback) {
@@ -472,65 +468,6 @@ async function takeProfile(req, res, profile) {
   }
 }
 
-// An operator's signed report (see operators.cjs): { message, signature }. A signature is checked
-// and the chain is asked for a block for each one, so every post counts against the sender's
-// and everyone's allowance of calls, five calls each.
-async function takeReport(req, res, follow) {
-  if (!follow) return sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
-  if (!rpcAllowed(clientOf(req), 5)) return sendJson(res, 429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." });
-  const { body, status } = await postedObject(req, 8192);
-  if (!body) return sendJson(res, status, { error: status === 413 ? "size" : "body", message: "That isn't an operator's report." });
-  try {
-    sendJson(res, 200, await follow.take(body, clientOf(req)));
-  } catch (e) {
-    if (!(e instanceof OperatorError)) throw e;
-    sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-  }
-}
-
-// What an operator downloads: /sync and the routes under it are passed on to the node as they
-// are asked (rollup/node/src/sync.rs has what each one gives), and nothing else is: the chain's
-// files, a model's card check answers (/sync/check/<model>), snapshots and blocks. A request
-// for blocks counts as one call against the same allowance as /rpc. The big ones (a model, a
-// snapshot) count as twenty, and only SYNC_BIG_AT_ONCE of them run at a time.
-const SYNC_PATH = /^\/sync(?:\/genesis\.json|\/file\/(?:programs|models)\/[A-Za-z0-9._-]{1,128}|\/check\/[1-9A-HJ-NP-Za-km-z]{32,44}|\/snapshot\/\d{1,20}|\/blocks)?$/;
-const SYNC_BIG = /^\/sync\/(?:file|snapshot)\//;
-const SYNC_BIG_AT_ONCE = 4;
-let syncBig = 0;
-function proxySync(req, res, nodeUrl) {
-  const [url, query = ""] = (req.url || "").split("?");
-  if (!SYNC_PATH.test(url)) return sendJson(res, 404, { error: "none", message: "There is nothing here to follow." });
-  const big = SYNC_BIG.test(url);
-  if (!rpcAllowed(clientOf(req), big ? 20 : 1)) return sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-  if (big && syncBig >= SYNC_BIG_AT_ONCE) return sendJson(res, 429, { error: "busy", message: "Others are downloading right now; try again in a minute" });
-  // Only the three numbers a request for blocks takes are passed on.
-  const asked = new URLSearchParams(query);
-  const passed = new URLSearchParams();
-  if (url === "/sync/blocks") for (const k of ["after", "limit", "wait"]) if (/^\d{1,20}$/.test(asked.get(k) || "")) passed.set(k, asked.get(k));
-  const target = new URL(url + (passed.size ? `?${passed}` : ""), nodeUrl());
-  if (big) syncBig += 1;
-  let open = true;
-  const done = () => {
-    if (open && big) syncBig -= 1;
-    open = false;
-  };
-  const up = http.request(target, { method: "GET", headers: { "Accept-Encoding": req.headers["accept-encoding"] || "identity" } }, (r) => {
-    const headers = { "Cache-Control": "no-store" };
-    for (const h of ["content-type", "content-length", "content-encoding", "x-neuron-tip"]) if (r.headers[h]) headers[h] = r.headers[h];
-    res.writeHead(r.statusCode, headers);
-    r.pipe(res);
-  });
-  up.on("error", () => {
-    if (!res.headersSent) sendJson(res, 502, { error: "down", message: "The chain isn't answering right now" });
-    else res.destroy();
-  });
-  res.on("close", () => {
-    up.destroy();
-    done();
-  });
-  up.end();
-}
-
 // The terminal's logs, for anyone to read and check: readers' questions (GET /feed/ask), the
 // story (GET /feed/story), readers' picks (GET /feed/picks), readers' profiles (GET
 // /feed/profiles) and operators' reports (GET /feed/operators). `?from=<byte>` gives whole
@@ -669,9 +606,19 @@ async function hostsAt(url) {
   return error ? null : result;
 }
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, follow = null, models = null, lending = null) {
+function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, share = null, chats = null, reports = null, models = null, lending = null) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const reads = readsOf(rpc);
+  const operators = operatorsRoutes({
+    allowed: rpcAllowed,
+    nodeUrl: rpc.url,
+    lane: LANE,
+    lists: LANE && LANE_OUTSIDE ? { dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES } : null,
+    startedAt: feed.started,
+    lastAsked: laneAsked,
+    reports,
+    lending,
+  });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -722,46 +669,17 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         serveShared(req, res, share, SHARED.exec(url));
       } else if (req.method === "GET" && CARD.test(url)) {
         serveCard(req, res, share, CARD.exec(url)).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
-      } else if (url === "/feed/operators" && req.method === "GET") {
-        serveLog(req, res, follow ? OPERATORS_LOG : null, "Operators", "No operator has reported here.");
-      } else if (url === "/feed/operators" && req.method === "POST") {
-        takeReport(req, res, follow).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
       } else if (url === "/feed/models" && req.method === "GET") {
         if (!models) sendJson(res, 404, CHAT_CLOSED);
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else models().then((list) => sendJson(res, 200, list), () => sendJson(res, 502, { error: "node", message: "The node didn't answer; try again in a moment." }));
-      } else if (url === "/feed/operators/list" && req.method === "GET") {
-        if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
-        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, withReconnecting({ checked: follow.list(), writers: laneWriters(), pending: [...laneJoining(), ...follow.pending()] }, { startedAt: feed.started, now: Date.now(), lastAsked: (key) => (laneAsked ? laneAsked.last(key) : null) }));
-      } else if (url === "/feed/operators/status" && req.method === "GET") {
-        const key = new URL(req.url, "http://x").searchParams.get("key") || "";
-        if (!LANE || !LANE_OUTSIDE) sendJson(res, 404, { error: "lane", message: "This chain doesn't take requests to join." });
-        else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else if (!isAddress(key)) sendJson(res, 400, { error: "key", message: "That isn't a machine's address." });
-        else sendJson(res, 200, { state: joinStatus(laneDataDir(), LANE_OPERATORS, key) });
-      } else if ((url === "/feed/operators/link" || url === "/feed/operators/mine") && req.method === "GET") {
-        return lendingRoute({ lending, path: url, query: new URL(req.url, "http://x").searchParams, allowed: () => rpcAllowed(clientOf(req), 2) }).then((r) => sendJson(res, r.status, r.body));
       } else if (UPLOAD.test(url) && (req.method === "GET" || req.method === "POST")) {
         // A model's file, from the key that adds models. A piece is checked against a signature.
         if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
         else if (!rpcAllowed(clientOf(req), 5)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
         else passUpload(req, res, rpc.url());
-      } else if (WORK.test(url) && req.method === "POST") {
-        // A machine that writes answers. The node takes a call only from a key it lists.
-        if (!LANE) sendJson(res, 404, { error: "lane", message: "This chain doesn't have the model lane." });
-        else if (!rpcAllowed(clientOf(req), 1)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else if (url === "/sync/work/join" && !joinLimited.open(clientOf(req))) sendJson(res, 429, { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." });
-        else if (url === "/sync/work/join") {
-          const client = clientOf(req);
-          passWork(req, res, rpc.url(), (status) => status === 200 && joinLimited.count(client));
-        } else if (url === "/sync/work/take" && laneAsked) {
-          const key = req.headers["x-neuron-key"];
-          passWork(req, res, rpc.url(), (status) => status === 200 && isAddress(key) && laneAsked.note(key, Date.now()));
-        } else passWork(req, res, rpc.url());
-      } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
-        if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
-        else proxySync(req, res, rpc.url);
+      } else if (operators.takes(req.method, url)) {
+        return operators.answer(req, res, url);
       } else if (url === "/rpc/info") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify(rpc.info()));
@@ -1135,20 +1053,9 @@ const fileSize = (file) => {
   }
 };
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
-const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
 // When each writer last asked for work, so the Operators list can tell which were working
 // before a restart (reconnecting.cjs).
 const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
-const laneJoining = () => {
-  if (!(LANE && LANE_OUTSIDE)) return [];
-  try {
-    return joining(laneDataDir(), LANE_OPERATORS);
-  } catch (e) {
-    console.error(`operators: the machines joining can't be read (${e.message})`);
-    return [];
-  }
-};
-const joinLimited = joinLimit();
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
@@ -1553,51 +1460,23 @@ async function runChat() {
   };
   // Operators, where they're switched on and the chain carries on (a chain that starts fresh
   // every so often has nothing to follow for long). Their reports go in a log like the others.
-  let operators = null;
-  let operatorsLog = null;
+  let reports = null;
   if (OPERATORS && !(KEEP_CHAIN && OPERATORS_LOG)) console.error("operators' reports aren't taken: that needs --keep-chain, a chain that carries on");
   else if (OPERATORS) {
     try {
-      operatorsLog = new Transcript(OPERATORS_LOG);
-      // What our own node has at a slot, asked the way the explorer asks.
-      const nodeCall = async (method, params) => {
-        const r = await fetch(chain.node.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(5_000) });
-        return (await r.json()).result;
-      };
-      operators = new Operators({
+      reports = openReports({
+        log: new Transcript(OPERATORS_LOG),
+        logged: (add) => fs.existsSync(OPERATORS_LOG) && each(OPERATORS_LOG, add),
+        file: OPERATORS_LOG,
+        maxBytes: OPERATORS_LOG_MAX,
+        oddAfter: OPERATORS_ODD_AFTER,
         chain: chain.node.genesis.genesis_blockhash,
-        tip: () => nodeCall("getSlot", []),
-        block: async (slot) => {
-          const b = await nodeCall("getBlock", [slot, { transactionDetails: "none", rewards: false }]);
-          return b && b.neuron ? { blockhash: b.blockhash, stateRoot: b.neuron.stateRoot } : null;
-        },
-        limits: { oddAfter: OPERATORS_ODD_AFTER },
+        nodeUrl: () => chain.node.url,
       });
-      if (fs.existsSync(OPERATORS_LOG)) each(OPERATORS_LOG, (e) => operators.addLogged(e));
     } catch (e) {
-      operators = null;
       console.error(`operators' reports aren't taken: ${OPERATORS_LOG}: ${e.message}`);
     }
   }
-  const followApi = operators && {
-    take: async (body, client) => {
-      if (operatorsLog.bytes >= OPERATORS_LOG_MAX) throw new OperatorError("log", "This server's log of reports is full. Reports aren't taken for now.", { status: 503 });
-      let entry;
-      try {
-        entry = await operators.take(body, client);
-      } catch (e) {
-        if (e instanceof OperatorError) throw e;
-        // The node didn't answer (it is restarting, say): the operator's node sends its next report anyway.
-        throw new OperatorError("down", "The chain isn't answering right now. The next report will do.", { status: 503 });
-      }
-      // Counted only once it's in the log: the log is what the reports are.
-      if (!operatorsLog.add(entry)) throw new OperatorError("down", "The report couldn't be saved just now. The next one will do.", { status: 503 });
-      operators.taken(entry);
-      return { ok: true, id: entry.id, agrees: entry.agrees, ...operators.info() };
-    },
-    list: () => operators.list(),
-    pending: () => operators.pending(),
-  };
   const keep = (entry) => {
     if (!transcript) return false;
     const whole = { chain: chainNo, ...entry };
@@ -1698,7 +1577,7 @@ async function runChat() {
     guests: guests ? { profiles: profiles.count, waiting: guests.waiting, staying: guests.present.length, sent: guests.sent, pictures: cards.ready, record: profilesLog ? profilesLog.info() : null } : null,
     // Operators at /feed/operators: how many copies of this chain have reported, how many
     // are running, the reports taken, and the log's length and the hash of its last entry.
-    operators: operators ? { ...operators.info(), record: operatorsLog.info() } : null,
+    operators: reports ? reports.info() : null,
     turns: recentTurns,
   });
   // Readers' own terminals, where they're switched on: their sessions are on this chain, at a
@@ -1857,7 +1736,7 @@ async function runChat() {
     if (asks) asks.chain = chain.node.genesis.genesis_blockhash;
     if (picks) picks.reset(chain.node.genesis.genesis_blockhash);
     if (profiles) profiles.chain = chain.node.genesis.genesis_blockhash;
-    if (operators) operators.reset(chain.node.genesis.genesis_blockhash);
+    if (reports) reports.reset(chain.node.genesis.genesis_blockhash);
     for (const v of voices) v.chainLines = 0;
     recentTurns.length = 0;
     keepStart(turnNow);
@@ -1866,7 +1745,7 @@ async function runChat() {
   };
 
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, followApi, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, askApi, pickApi, profileApi, shareApi, chats, reports, modelsApi, lendingApi);
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   const lines = [];

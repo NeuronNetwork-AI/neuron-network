@@ -6,7 +6,10 @@ const fs = require("fs");
 const path = require("path");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-const SERVED = /url(?: === |\.startsWith\()"(\/(?:feed|rpc|sync)[^"]*)"/g;
+const FEATURES = "apps/terminal";
+const SERVED = /(?:url(?: === |\.startsWith\()|\b(?:path|under): )"(\/(?:feed|rpc|sync)[^"]*)"/g;
+
+const routeFiles = () => fs.readdirSync(path.join(__dirname, "..", FEATURES)).map((f) => `${FEATURES}/${f}/routes.cjs`).filter((f) => fs.existsSync(path.join(__dirname, "..", f)));
 
 function passedOn(caddyfile) {
   const paths = caddyfile.match(/^\s*@feed path (.+)$/m)[1].split(/\s+/);
@@ -15,7 +18,7 @@ function passedOn(caddyfile) {
 
 test("the site passes on every address the terminal answers for readers and operators", () => {
   const isPassedOn = passedOn(read("deploy/site/Caddyfile"));
-  const served = [...read("llm/terminal.cjs").matchAll(SERVED)].map(([, url]) => url);
+  const served = ["llm/terminal.cjs", ...routeFiles()].flatMap((file) => [...read(file).matchAll(SERVED)].map(([, url]) => url));
 
   assert.ok(served.includes("/feed/operators/mine"), served.join(" "));
   assert.deepEqual(served.filter((url) => !isPassedOn(url)), []);

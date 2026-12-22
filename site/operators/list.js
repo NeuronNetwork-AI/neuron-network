@@ -2,7 +2,7 @@
   const PAGE = 25;
 
   // A machine that was working before the server restarted and hasn't come back yet is
-  // `reconnecting` (llm/reconnecting.cjs): it stays with the working ones.
+  // `reconnecting` (apps/terminal/operators/reconnecting.cjs): it stays with the working ones.
   const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0, cardBytes: w.cardBytes ?? 0, shared: w.shared === true, reconnecting: Boolean(w.reconnecting) });
   const checker = (f) => ({ job: "checks", key: f.key, working: f.active || Boolean(f.reconnecting), report: f, reconnecting: Boolean(f.reconnecting) });
   const joiner = (p) => ({ job: p.job, key: p.key, working: false, pending: p });
@@ -10,7 +10,7 @@
   const count = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
 
   /** What a checking node's last report came to: the words, which way it went, the block, and
-   *  what the other listed nodes make of a block it says differs (`verdict`, llm/operators.cjs).
+   *  what the other listed nodes make of a block it says differs (`verdict`, apps/terminal/operators/operators.cjs).
    *  Nothing checks a result that differs by itself (a key can send one on purpose): alone it is
    *  the node's word, and says so. */
   function result(f) {

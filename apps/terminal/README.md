@@ -1,0 +1,17 @@
+# Terminal
+
+The server behind the live site, one folder for each feature. A ticket about one feature changes that feature's folder.
+
+[llm/terminal.cjs](../../llm/terminal.cjs) still starts the server and holds the features that haven't moved yet ([#50](https://github.com/NeuronNetwork-AI/neuron-network/issues/50)).
+
+| Folder | What's in it |
+|---|---|
+| [operators/](operators/README.md) | People who check the chain or lend a graphics card |
+| [http/](http/README.md) | Reading a request and answering it |
+| [signatures/](signatures/README.md) | Whether a wallet signed a message |
+
+## Add or change a feature
+
+1. Work in the feature's folder. Its page is in `site/`, under the same name.
+2. Let others use it only through its `index.cjs`. `doors.test.cjs` fails when a file reaches further in.
+3. Keep its tests beside its code. `npm run terminal:test` finds them by itself, and the server's image copies the whole folder.

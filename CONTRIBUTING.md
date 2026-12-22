@@ -102,7 +102,7 @@ Then run the suites your change touches:
 | The bridge | `npm run rollup:bridge-e2e` |
 | Settlement on Solana | `npm run rollup:settlement-e2e` |
 
-A new file that `llm/terminal.cjs` needs must also be added to the `COPY llm/...` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile), or the live service starts without it.
+Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. Features that haven't moved there yet are in `llm/`: a new file there that `llm/terminal.cjs` needs must also be added to the `COPY llm/...` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile), or the live service starts without it.
 
 ## Keep the README true
 

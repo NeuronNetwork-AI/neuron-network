@@ -54,8 +54,9 @@ function rust(dir) {
 /** The terminal's tests are the files `npm run terminal:test` names. */
 function terminalTests() {
   const script = require(path.join(root, "package.json")).scripts["terminal:test"];
-  const list = script.split(/\s+/).filter((w) => w.endsWith(".test.cjs"));
-  return { tests: count(list.map((f) => path.join(root, f)), NODE_TEST), ignored: 0 };
+  const named = script.split(/\s+/).map((w) => w.replace(/'/g, "")).filter((w) => w.endsWith(".test.cjs"));
+  const list = named.flatMap((w) => (w.includes("/**/") ? files(w.split("/**/")[0], ".test.cjs") : [path.join(root, w)]));
+  return { tests: count(list, NODE_TEST), ignored: 0 };
 }
 
 const suites = [
@@ -91,7 +92,7 @@ const suites = [
   { name: "The rollup's node", where: "`rollup/node/`", ...rust("rollup/node"), run: "`npm run rollup:test`", push: true },
   { name: "The model's math", where: "`llm/core/`", ...rust("llm/core"), run: "`npm run llm:test`", push: true },
   { name: "The model lane's engine", where: "`llm/engine/`", ...rust("llm/engine"), run: "`npm run llm:test`", push: true },
-  { name: "The terminal's driver", where: "`llm/*.test.cjs`, `lane-client/`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
+  { name: "The terminal's driver", where: "`apps/terminal/`, `llm/*.test.cjs`, `lane-client/`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
   {
     name: "The story replay",
     where: "`llm/replay.test.cjs`",

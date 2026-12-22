@@ -37,4 +37,4 @@ The page scripts run in a small fake browser under [`tests/site/`](../tests/site
 
 `lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
 
-In `llm/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.
+In `apps/terminal/operators/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.

@@ -1819,7 +1819,7 @@ mod tests {
             at: 1_797_000_600,
         };
         let signed = report.sign(&key);
-        // The exact text and signature: llm/operators.test.cjs checks the same pair, so what
+        // The exact text and signature: apps/terminal/operators/operators.test.cjs checks the same pair, so what
         // this side signs is what the side that collects reports reads.
         assert_eq!(
             signed.message,
@@ -1857,7 +1857,7 @@ mod tests {
         assert!(bare.verify().is_err());
 
         // On a chain with the model lane: version 3, which says how many answers were seen and
-        // how many were run again. llm/operators.test.cjs checks this pair too.
+        // how many were run again. apps/terminal/operators/operators.test.cjs checks this pair too.
         let lane = Report {
             v: 3,
             solana: None,

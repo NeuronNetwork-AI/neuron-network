@@ -1,7 +1,7 @@
 // Operators: who runs a copy of the chain, and what each one last reported. An operator's node
 // (`neuron-node follow`, rollup/node/src/follow.rs) runs every block again on their own computer,
 // the model's answers as far as it can, and signs a report of the block it has reached. The terminal (llm/terminal.cjs,
-// llm/operators.cjs) checks each signature, compares the report with its own block and keeps
+// apps/terminal/operators/operators.cjs) checks each signature, compares the report with its own block and keeps
 // the public log; this page reads the list made from that log. On neuronnetwork.dev it's
 // proxied at /feed/operators/list, on your own computer it's
 // `npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators` (127.0.0.1:4174).

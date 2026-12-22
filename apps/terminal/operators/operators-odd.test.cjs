@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Operators, HEADING } = require("./operators.cjs");
-const { failsUntilFixed } = require("../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const MINUTE = 60_000;
