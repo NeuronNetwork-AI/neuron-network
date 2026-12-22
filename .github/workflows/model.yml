@@ -16,6 +16,7 @@ on:
       - "rollup/Cargo.toml"
       - "rollup/Cargo.lock"
       - "rollup/rust-toolchain.toml"
+      - "rollup/node/Cargo.toml"
       - "rollup/sequencer/**"
       - "rollup/programs/**"
       - "rollup/fixtures/**"
