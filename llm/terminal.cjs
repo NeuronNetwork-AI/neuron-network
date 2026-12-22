@@ -239,7 +239,7 @@ if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw
 
 const rpcAllowed = allowance();
 
-function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, chats = null, reports = null, models = null, lending = null) {
+function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null } = {}) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
   const explorer = explorerRoutes({ allowed: rpcAllowed, chain: rpc, notices: LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null });
   const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
@@ -253,11 +253,11 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
     reports,
     lending,
   });
-  const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks: ask, feed, hello });
+  const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks: pick });
+  const readersPicks = picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
-  const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles: profile });
+  const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -980,7 +980,7 @@ async function runChat() {
 
   const hello = () => story.hello();
   if (RECORD) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, story.asks, picks, profiles, chats, reports, modelsApi, lendingApi);
+  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, { asks: story.asks, picks, profiles, chats, reports, models: modelsApi, lending: lendingApi });
   console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
 
   await story.run();

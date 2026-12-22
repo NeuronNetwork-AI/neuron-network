@@ -184,6 +184,17 @@ test("five failures in a row end the story with the error", LIMIT, async (t) => 
   assert.deepEqual([w.restarts, events("skip").length], [4, 5]);
 });
 
+test("failures with a told turn between them don't add up, however many there are", LIMIT, async (t) => {
+  const w = world();
+  const { story, events, said } = await told(place(t), w, { turns: 7 });
+  w.reply = () => { w.breaks = 1; return null; };
+  await story.run();
+  assert.deepEqual(events("end").map((e) => e.n), [1, 2, 3, 4, 5, 6, 7]);
+  const failed = said.filter((line) => line.includes(" failed ("));
+  assert.equal(failed.length, 6);
+  assert.ok(failed.every((line) => line.includes("(1/5)")), failed.join("\n"));
+});
+
 test("a turn that fails because the server is stopping waits, and restarts nothing", LIMIT, async (t) => {
   const w = world();
   w.breaks = 1;
@@ -201,6 +212,8 @@ test("a story that moves to a new chain tells the others, and its questions are 
   await story.run();
   assert.deepEqual([moved, story.chainNo, story.info().turnsOnChain], [[w.genesis[1]], 2, 1]);
   assert.deepEqual(events("chain").map((e) => [e.chain, e.reason]), [[2, "scheduled fresh chain"]]);
+  const [, before, after] = events("end").map((e) => e.session);
+  assert.notEqual(after, before);
   assert.deepEqual(entriesOf(dir).filter((e) => e.type === "start").map((e) => [e.chain, e.genesis]), [[1, w.genesis[0]], [2, w.genesis[1]]]);
   assert.match(story.asks.prepare({ wallet: address().toBase58(), to: "ben", text: "What is it?" }).sign, new RegExp(`Chain: ${w.genesis[1]}`));
 });
@@ -222,6 +235,7 @@ test("after a restart on the same chain the story goes on: same session, next tu
   assert.deepEqual(events("end").map((e) => e.n), [6, 7, 8]);
   assert.equal(events("end").find((e) => e.ask).ask.id, id);
   assert.deepEqual(events("chain").map((e) => [e.chain, e.reason, e.kept]), [[1, "update", true]]);
+  assert.deepEqual(events("chapter").map((e) => e.chapter), [2]);
   assert.deepEqual([w.sessions.size, w.restarts], [1, 0]);
 });
 
@@ -266,6 +280,8 @@ test("a chapter ends after 16 turns, and the next one begins from its last narra
     const { story, events } = await told(place(t), w, { turns: 17, soFar });
     await story.run();
     assert.equal(events("chapter").length, 1);
+    const [{ tokens }] = w.sessions.values();
+    assert.equal(Buffer.from(tokens).toString().split("user\n").length - 1, 1);
     const narration = events("end").filter((e) => e.who === "narrator" && e.n < 17).at(-1).line;
     const question = w.questions().at(-1);
     assert.equal(question.startsWith(soFar ? `The story so far: ${narration} The story goes on: ` : "The story begins: "), true, question);
