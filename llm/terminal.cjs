@@ -51,6 +51,7 @@ const { Pages, loadKey, hostOf, PROGRAM_ID: PAGES_PROGRAM_ID } = require("./page
 const { Operators, OperatorError } = require("./operators.cjs");
 const { listModels } = require("./modellist.cjs");
 const { writers, joinStatus } = require("./writers.cjs");
+const { withReconnecting, LastAsked } = require("./reconnecting.cjs");
 const { Reads } = require("./reads.cjs");
 const { LaneSession } = require("../lane-client/lane.cjs");
 const { readRules, sendNotice, fundAuthority, passUpload, NOTICE_METHODS, UPLOAD } = require("./models.cjs");
@@ -774,7 +775,7 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
       } else if (url === "/feed/operators/list" && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "Nobody collects operators' reports here." });
         else if (!rpcAllowed(clientOf(req), 2)) sendJson(res, 429, { error: "rate", message: "Too many requests; try again in a few seconds" });
-        else sendJson(res, 200, { ...follow.list(), writers: laneWriters(), pending: [...laneJoining(), ...follow.pending()] });
+        else sendJson(res, 200, withReconnecting({ checked: follow.list(), writers: laneWriters(), pending: [...laneJoining(), ...follow.pending()] }, { startedAt: feed.started, now: Date.now(), lastAsked: (key) => (laneAsked ? laneAsked.last(key) : null) }));
       } else if (url === "/feed/operators/status" && req.method === "GET") {
         const key = new URL(req.url, "http://x").searchParams.get("key") || "";
         if (!LANE || !LANE_OUTSIDE) sendJson(res, 404, { error: "lane", message: "This chain doesn't take requests to join." });
@@ -796,6 +797,9 @@ function serveFeed(hello, status, rpc, ask = null, pick = null, profile = null, 
         else if (url === "/sync/work/join") {
           const client = clientOf(req);
           passWork(req, res, rpc.url(), (status) => status === 200 && joinLimited.count(client));
+        } else if (url === "/sync/work/take" && laneAsked) {
+          const key = req.headers["x-neuron-key"];
+          passWork(req, res, rpc.url(), (status) => status === 200 && isAddress(key) && laneAsked.note(key, Date.now()));
         } else passWork(req, res, rpc.url());
       } else if ((url === "/sync" || url.startsWith("/sync/")) && req.method === "GET") {
         if (!follow) sendJson(res, 404, { error: "closed", message: "This chain isn't open to operators." });
@@ -1174,6 +1178,9 @@ const fileSize = (file) => {
 };
 const laneDataDir = () => path.resolve(ROLLUP, process.env.TERMINAL_WORK || "target/terminal", "data");
 const laneWriters = () => (LANE && LANE_OUTSIDE ? writers(laneDataDir(), LANE_OPERATORS, LANE_CHANCES) : null);
+// When each writer last asked for work, so the Operators list can tell which were working
+// before a restart (reconnecting.cjs).
+const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
 const laneJoining = () => {
   if (!(LANE && LANE_OUTSIDE)) return [];
   try {
@@ -1384,6 +1391,7 @@ async function runChat() {
     emit({ type: "pause", reason: "update" });
     if (feedServer) stopTaking(feedServer, feed.clients);
     if (snapshot) saveState(snapshot(now ? now.n : null));
+    if (laneAsked) laneAsked.save();
     console.error("stopping: the story is saved");
     // The node saves a snapshot of the chain as it stops: wait for it (but not forever).
     if (chain && chain.node.isRunning()) {

@@ -70,6 +70,8 @@
 .rows__t tr.is-quiet td, .rows__t tr.is-quiet .key, .rows__t tr.is-quiet .res { color: var(--color-text-faint); }
 .rows__t tr.is-quiet .res i { opacity: 0.5; }
 .res.is-joining i { background: var(--color-primary); opacity: 0.6; }
+/* Working before the server restarted, and not back yet. */
+.res.is-reconnecting i { background: var(--color-text-secondary); opacity: 0.6; }
 
 /* Where the table doesn't fit (phones and tablets) each operator is a block of its own, each
    value under its label. */

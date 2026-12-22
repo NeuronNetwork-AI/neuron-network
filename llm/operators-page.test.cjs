@@ -87,6 +87,18 @@ test("the counters add both jobs together and count every answer written", () =>
   assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, joining: 0, answers: 0, reports: 0 });
 });
 
+test("a machine reconnecting after a restart stays with the working ones and still counts as an operator", () => {
+  const away = { ...checker("c-away", false), reconnecting: true };
+  const data = { count: 2, active: 0, reports: 9, list: [checker("c-quiet", false), away], writers: [{ ...writer("w-away", 5), reconnecting: true }, writer("w-on", 3)] };
+  assert.deepEqual(L.rows(data).map((r) => [r.key, r.working, r.reconnecting]), [
+    ["w-away", true, true],
+    ["w-on", true, false],
+    ["c-away", true, true],
+    ["c-quiet", false, false],
+  ]);
+  assert.equal(L.counters(data).operators, 4);
+});
+
 test("one machine with many cards is one operator, with its cards on its row", () => {
   const rows = L.rows({ count: 0, active: 0, reports: 0, list: [], writers: [writer("rig", 900, false, 8)] });
   assert.deepEqual(rows.map((r) => [r.key, r.cards]), [["rig", 8]]);

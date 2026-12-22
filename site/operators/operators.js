@@ -48,7 +48,7 @@
   /** A result: a dot and the words, with the block it is about and a note on lines of their own. */
   function mark(text, kind, block, note = null) {
     const span = document.createElement("span");
-    span.className = kind === "same" || kind === "differs" || kind === "joining" ? `res is-${kind}` : "res";
+    span.className = ["same", "differs", "joining", "reconnecting"].includes(kind) ? `res is-${kind}` : "res";
     const dot = document.createElement("i");
     dot.setAttribute("aria-hidden", "true");
     span.append(dot, text);
@@ -70,6 +70,7 @@
   const { result, oddText, recordedText, modelsText } = L;
   let models = []; // the chain's models by name (/feed/models), for the ones a checker takes as recorded
   const JOB = { writes: "Writes answers", checks: "Checks the chain" };
+  const RECONNECTING = "Reconnecting after an update";
 
   function text(tag, className, content) {
     return Object.assign(document.createElement(tag), { className, textContent: content });
@@ -86,6 +87,7 @@
 
   function state(r) {
     if (r.pending) return mark("Pending", "joining");
+    if (r.reconnecting) return mark("Reconnecting", "reconnecting");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
     // Where the others have weighed in, the row says on which block and what they found.
@@ -109,10 +111,11 @@
 
   function facts(r) {
     if (r.pending) return [["Status", "Pending"], ...(r.pending.since ? [["Since", day(r.pending.since)]] : [])];
-    if (r.job === "writes") return [...(r.cards ? [["GPUs", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.out ? "Out after three wrong answers" : "Taking work"]];
+    if (r.job === "writes") return [...(r.cards ? [["GPUs", `${fmt(r.cards)}, as the machine says`]] : []), ["Answers written", fmt(r.written)], ["Late", fmt(r.late)], ["Wrong", fmt(r.wrong)], ["Status", r.reconnecting ? RECONNECTING : r.out ? "Out after three wrong answers" : "Taking work"]];
     const f = r.report;
     const res = result(f);
     return [
+      ...(r.reconnecting ? [["Status", RECONNECTING]] : []),
       ["Reporting since", day(f.first)],
       ["Last report", ago(shownAt - Date.parse(f.last))],
       ["Blocks run again", fmt(f.checked)],

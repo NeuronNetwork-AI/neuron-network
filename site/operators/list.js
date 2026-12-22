@@ -1,8 +1,10 @@
 (() => {
   const PAGE = 25;
 
-  const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0 });
-  const checker = (f) => ({ job: "checks", key: f.key, working: f.active, report: f });
+  // A machine that was working before the server restarted and hasn't come back yet is
+  // `reconnecting` (llm/reconnecting.cjs): it stays with the working ones.
+  const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0, reconnecting: Boolean(w.reconnecting) });
+  const checker = (f) => ({ job: "checks", key: f.key, working: f.active || Boolean(f.reconnecting), report: f, reconnecting: Boolean(f.reconnecting) });
   const joiner = (p) => ({ job: p.job, key: p.key, working: false, pending: p });
   const fmt = (n) => Number(n).toLocaleString("en-US");
   const count = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
