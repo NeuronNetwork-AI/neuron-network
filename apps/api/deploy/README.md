@@ -310,7 +310,7 @@ story, marks each one good, not good or not sure, and their wallet signs all ten
 The story page links to it while it's on. It needs the record of the story (above), and the
 site has to pass `/feed/picks` through (`apps/site/deploy/Caddyfile`), so deploy the site with it.
 
-- **The reader doesn't choose the lines.** The driver (`apps/api/picks/picks.ts`) deals them. Lines that
+- **The reader doesn't choose the lines.** The driver (`apps/api/picks`) deals them. Lines that
   other readers have begun on come first, oldest first, and the rest are drawn at random from
   the newest 3,000 lines of the record (about nine hours of story). A line stops being dealt
   once three readers have marked it good or not good; "not sure" doesn't count towards the
@@ -334,7 +334,7 @@ site has to pass `/feed/picks` through (`apps/site/deploy/Caddyfile`), so deploy
 - **Limits.** A set of ten needs at least one line marked good or not good. A reader has 30
   minutes to send the ten they were given, and asking again in that time gives the same ten. A
   wallet may send 20 sets in 24 hours; one address on the network gets 12 new sets every ten
-  minutes; 500 sets can be out at once for everyone. The limits are in `apps/api/picks/picks.ts`. Each
+  minutes; 500 sets can be out at once for everyone. The limits are in `apps/api/picks`. Each
   post to `/feed/picks` also counts as five calls against the `/rpc` allowance above.
 - **Across a restart.** The driver rebuilds what can be dealt from the end of the record, who
   has read what from the log, and the sets readers were in the middle of from `TERMINAL_STATE`.

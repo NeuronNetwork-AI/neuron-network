@@ -1,6 +1,8 @@
 # Picks
 
-Readers say which of the story's lines are good. A reader is dealt ten lines, marks each one "good", "not good" or "not sure", and signs all ten with their wallet.
+Collects what readers think of the story's lines, signed by their wallets.
+
+It decides which lines a reader is dealt and what counts as a signed set of picks. A reader is dealt ten lines, marks each one "good", "not good" or "not sure", and signs all ten with their wallet.
 
 The page they see is [apps/site/picks](../../site/picks). How to switch it on is in the [terminal's deploy guide](../deploy/README.md#readers-picks).
 
@@ -37,6 +39,7 @@ Every post costs 5 calls. `OPTIONS /feed/picks` is answered in `apps/api/server.
 - Lines other readers have begun on are dealt first, so several people read each line. The oldest 300 are held back, because they could leave the window before the reader is done.
 - Everything is checked before the reader is asked to sign, and again after. Only the dealt sheet is remembered in between.
 - A sheet counts only once the log has it, because the log is what the picks are.
+- A wallet or an address on the network is remembered only once it has sent or been dealt a sheet, so made-up wallets don't fill the memory.
 - The model's exact words are shown beside a line only where they say more than the line does.
 - The saved sheets and the log hold entries from earlier versions. Changing a field, the message or the way a sheet is named makes those unreadable.
 
@@ -45,6 +48,7 @@ Every post costs 5 calls. `OPTIONS /feed/picks` is answered in `apps/api/server.
 - Load the story's record or another feature's files. The lines and the log are passed in.
 - Count a sheet that isn't in the log.
 - Let a reader choose their lines.
+- Read the clock or draw at random inside the rules. `picks-log.ts` passes both in.
 - Read `process.env`. What it needs is passed in.
 
 Run its tests with `node --test 'apps/api/picks/*.test.cjs'`.

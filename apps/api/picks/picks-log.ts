@@ -1,7 +1,8 @@
-import { PickError, Picks } from "./picks.ts";
-import type { CastMember, DealInput, DealtSheet, LoggedSheet, OpenSheet, PicksInfo, PrepareInput, SavedPicks, SignedLine, SignedSheet, StoryEntry, SubmitInput } from "./picks.ts";
-
-const STORY_LINE_BYTES = 2048;
+import { Picks } from "./picks.ts";
+import type { DealInput, DealtSheet, LoggedSheet, OpenSheet, PicksInfo, PrepareInput, SavedPicks, SignedLine, SignedSheet, SubmitInput } from "./picks.ts";
+import { PickError } from "./refusals.ts";
+import { HELD_BYTES } from "./story-lines.ts";
+import type { CastMember, StoryEntry } from "./story-lines.ts";
 
 export type LogInfo = { bytes: number; head: string | null };
 export type PicksLog = { add: (entry: { type: "picks" } & SignedSheet) => boolean; info: () => LogInfo };
@@ -29,8 +30,8 @@ export type OpenPicks = {
 };
 
 export function openPicks({ log, logged, story, cast, chain, saved, onTaken }: PicksSources): OpenPicks {
-  const picks = new Picks({ cast, chain });
-  story((entry, hash) => picks.addLine(entry, hash), picks.limits.window * STORY_LINE_BYTES);
+  const picks = new Picks({ cast, chain, now: Date.now, random: Math.random });
+  story((entry, hash) => picks.addLine(entry, hash), HELD_BYTES);
   logged((entry) => picks.addLogged(entry));
   picks.restore(saved);
   return {
@@ -38,7 +39,7 @@ export function openPicks({ log, logged, story, cast, chain, saved, onTaken }: P
     prepare: (body) => ({ sign: picks.prepare(body) }),
     submit: (body) => {
       const sheet = picks.submit(body);
-      if (!log.add({ type: "picks", ...sheet })) throw new PickError("down", "Your picks couldn't be saved just now. Send them again in a minute.", { status: 503 });
+      if (!log.add({ type: "picks", ...sheet })) throw new PickError("down");
       picks.taken(sheet);
       onTaken(sheet.wallet, sheet.lines);
       return { ok: true, id: sheet.id, ...picks.info() };
