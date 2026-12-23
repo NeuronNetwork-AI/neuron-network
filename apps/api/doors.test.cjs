@@ -7,9 +7,9 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "../..");
 const HOME = "apps/api";
-const SOURCE = /\.(cjs|mjs|js|ts|tsx)$/;
+const SOURCE = /\.(cjs|mjs|js|cts|mts|ts|tsx)$/;
 const AROUND = new Set(["tests", "scripts", "deploy"]);
-const SHARED = new Set(["contract", "http", "signatures", "words", "append-log"]);
+const SHARED = new Set(["contract", "http", "signatures", "moderation", "append-log"]);
 const PACKAGES = ["packages/lane-client/"];
 const SKIPPED = new Set(["node_modules", "target", ".git", "dist", "weights"]);
 const GAP = String.raw`(?:\s|\/\*[^*]*\*\/)*`;
@@ -21,7 +21,7 @@ const RENAMED = /\bcreateRequire\b|=\s*require\s*(?:[;,\n]|$)/;
 const folderOf = (file) => (file.startsWith(`${HOME}/`) && file.split("/").length > 3 ? file.split("/")[2] : null);
 const featureOf = (file) => (AROUND.has(folderOf(file)) ? null : folderOf(file));
 const loadedFeature = (target) => featureOf(target) || (/^apps\/api\/[^/.]+\/?$/.test(target) ? target.split("/")[2] : null);
-const isTest = (file) => /\.test\.(cjs|ts)$/.test(file);
+const isTest = (file) => /\.test\.(cjs|cts|mts|ts)$/.test(file);
 const isDoor = (target, feature) => target === `${HOME}/${feature}/index.cjs` || target === `${HOME}/${feature}/index.ts`;
 
 function brokenLoads(file, source) {
@@ -96,6 +96,10 @@ test("TypeScript files keep to the doors too", () => {
   assert.equal(brokenLoads("apps/api/http/index.ts", 'export { x } from "../operators/index.ts";').length, 1);
   assert.deepEqual(brokenLoads("apps/api/chat/routes.ts", 'import { sendJson } from "../http/index.ts"; import { Chats } from "./chats.ts";'), []);
   assert.deepEqual(brokenLoads("apps/api/chat/routes.test.ts", 'import { x } from "../../../tests/fails-until-fixed.cjs";'), []);
+  for (const ending of ["mts", "cts"]) {
+    assert.match(`routes.${ending}`, SOURCE);
+    assert.deepEqual(brokenLoads(`apps/api/chat/routes.test.${ending}`, 'import { x } from "../../../tests/fails-until-fixed.cjs";'), [], ending);
+  }
 });
 
 test("a door, a feature's own files and a package may be loaded", () => {

@@ -32,7 +32,7 @@ const fs = require("fs");
 const path = require("path");
 const { PublicKey } = require("@solana/web3.js");
 const { DONE } = require("../../../packages/lane-client/lane.cjs");
-const { blocked } = require("../words/index.cjs");
+const { blocked } = require("../moderation/index.ts");
 
 const LIMITS = {
   textMax: 500, // characters in one message
