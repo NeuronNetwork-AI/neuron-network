@@ -1,22 +1,24 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { pass } from "../pass.ts";
+import { failsUntilFixed } from "../../../../tests/shared/fails-until-fixed.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const { pass } = require("../pass.ts");
-const { failsUntilFixed } = require("../../../../tests/shared/fails-until-fixed.ts");
+type Held = { closed: Promise<void> };
 
-async function listen(t, handler) {
+async function listen(t: TestContext, handler: http.RequestListener): Promise<string> {
   const server = http.createServer(handler);
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  return `http://127.0.0.1:${server.address().port}`;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-async function driverBefore(t, node, answered) {
+async function driverBefore(t: TestContext, node: string | http.RequestListener, answered?: (status: number) => void): Promise<string> {
   const nodeUrl = typeof node === "string" ? node : await listen(t, node);
   return listen(t, (req, res) => pass(req, res, new URL("/sync/work/take", nodeUrl), { "x-neuron-key": "k" }, answered));
 }
@@ -27,7 +29,7 @@ test("a node that is down is answered 502 down", async (t) => {
   const r = await fetch(url, { method: "POST", body: "{}" });
 
   assert.equal(r.status, 502);
-  assert.equal((await r.json()).error, "down");
+  assert.equal(((await r.json()) as { error: string }).error, "down");
 });
 
 test("the node's status, type and body come back as the node sent them, never cached", async (t) => {
@@ -39,9 +41,9 @@ test("the node's status, type and body come back as the node sent them, never ca
 });
 
 test("a posted body reaches the node with the headers the caller chose", async (t) => {
-  let got;
+  let got: unknown;
   const url = await driverBefore(t, async (req, res) => {
-    const chunks = [];
+    const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
     got = [req.method, req.headers["x-neuron-key"], req.headers["x-other"], Buffer.concat(chunks).toString()];
     res.end();
@@ -53,8 +55,8 @@ test("a posted body reaches the node with the headers the caller chose", async (
 });
 
 test("an answer the node holds back is waited for", async (t) => {
-  let release;
-  const asked = new Promise((arrived) => {
+  let release = (_answer: () => void): void => {};
+  const asked = new Promise<() => void>((arrived) => {
     release = arrived;
   });
   const url = await driverBefore(t, (req, res) => release(() => res.end("work at last")));
@@ -66,9 +68,9 @@ test("an answer the node holds back is waited for", async (t) => {
 });
 
 test("a caller that leaves ends the request to the node", { timeout: 5000 }, async (t) => {
-  let arrived;
-  const asked = new Promise((r) => (arrived = r));
-  const url = await driverBefore(t, (req, res) => arrived({ closed: new Promise((r) => res.on("close", r)) }));
+  let arrived = (_held: Held): void => {};
+  const asked = new Promise<Held>((r) => (arrived = r));
+  const url = await driverBefore(t, (req, res) => arrived({ closed: new Promise<void>((r) => res.on("close", r)) }));
   const leave = new AbortController();
 
   const answer = fetch(url, { signal: leave.signal });
@@ -79,7 +81,7 @@ test("a caller that leaves ends the request to the node", { timeout: 5000 }, asy
   await held.closed;
 });
 
-test("an answer the node cuts off ends the caller's request too", { timeout: 5000 }, failsUntilFixed("pass.cjs leaves the caller waiting when the node drops the connection part way through its answer", async (t) => {
+test("an answer the node cuts off ends the caller's request too", { timeout: 5000 }, failsUntilFixed("pass.cjs leaves the caller waiting when the node drops the connection part way through its answer", async (t: TestContext) => {
   const url = await driverBefore(t, (req, res) => {
     res.writeHead(200, { "Content-Length": "100" });
     res.write("half", () => res.destroy());
@@ -91,7 +93,7 @@ test("an answer the node cuts off ends the caller's request too", { timeout: 500
 }));
 
 test("the node's status is told once it answers", async (t) => {
-  const told = [];
+  const told: number[] = [];
   const url = await driverBefore(t, (req, res) => res.writeHead(403).end(), (status) => told.push(status));
 
   await (await fetch(url)).text();

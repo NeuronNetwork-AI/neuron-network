@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { allowance } = require("../index.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { allowance } from "../index.ts";
 
 const WINDOW_START = 1_800_000_000_000;
 
