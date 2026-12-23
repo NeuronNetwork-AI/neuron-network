@@ -1,50 +1,29 @@
 # neuron_receipts
 
-The "Verified" checkmark. Every model call and tool call an assistant makes becomes a receipt. Receipts are batched into a Merkle tree, and only the root goes on chain. Anyone can later prove a single receipt was in a posted batch, and prove that no batch was dropped or edited.
+Keeps proof on chain of what an assistant did, so anyone can check later that a receipt is real and that none was dropped or changed.
 
-Covers the Phase 1 receipt hook from [docs/planning/04-agent-runtime.md](../../docs/planning/04-agent-runtime.md) and the receipts part of layer 7 in [docs/planning/02-architecture.md](../../docs/planning/02-architecture.md).
+Every model call and tool call becomes a receipt. Receipts are posted in batches, and only the batch's root (one hash) goes on chain. Each assistant has one log of a fixed size, so a batch costs a transaction fee and no new account.
 
-## Why one account per assistant
+The client side, with the receipts' format and hashes, is [packages/sdk/src/receipts.ts](../../packages/sdk/src/receipts.ts). It isn't on devnet or mainnet.
 
-A rent-paying account per batch costs about $0.25 each. At one batch a minute that's $360 a day per assistant. Instead each assistant has one constant-size `ReceiptLog`:
+## What it proves, and what it doesn't
 
-- **Genesis per log.** Each log's chain starts from `sha256(domain ‖ log ‖ owner ‖ agent_id ‖ creation slot)`, emitted in `LogCreated`, so a closed and re-created log starts a visibly different history (`sdk: receiptsGenesisChain`).
-- **Hash chain.** Every `post_batch` folds the batch into `chain = sha256(domain ‖ prev ‖ index ‖ root ‖ count ‖ first_at ‖ last_at ‖ data_hash)`. Replaying the `BatchPosted` events from genesis must reproduce the on-chain value, so a complete, untampered batch history is provable from one 32-byte field.
-- **Recent roots.** The last 8 roots stay in the account, so `verify_receipt` can check a recent receipt directly on chain, for example an escrow releasing payment for a verified task.
-- **Cost.** Posting is a normal transaction fee (fractions of a cent). No accounts are created per batch.
+- A receipt says what the assistant's runtime *says* happened, and that this hasn't changed since it was posted. It doesn't prove that the model really gave that answer.
+- Every batch is folded into one hash in the log. Replaying the `BatchPosted` events must end on it, so a missing or changed batch shows.
+- A log that is closed and made again starts from a different hash, so it can't pass for the old one. Its old batches can still be proven from their events.
+- A payment from [neuron_allowance](../neuron_allowance/README.md) carries its receipt's hash as `memo`, which ties the payment to the receipt.
 
-## Receipts and hashing
+## What may surprise you
 
-Receipts are JSON (see `packages/sdk/src/receipts.ts`), hashed with deterministic JSON (sorted keys, no whitespace):
+- `verify_receipt` reaches only the last 8 batches. Older ones are proven from the events.
+- A program that calls `verify_receipt` must name the log address it trusts, because anyone can create a log.
+- `post_batch` names the batch number it expects, so sending it again can't post a batch twice.
+- Publish each batch's file. Without it the receipts can't be checked once the runtime is gone. `publishableBatch` in the SDK gives the exact bytes.
 
-| | Hash |
-|---|---|
-| Leaf | `sha256(0x00 ‖ canonical_json(receipt))` |
-| Node | `sha256(0x01 ‖ left ‖ right)`; an odd last node is promoted unchanged |
-| Batch file | `data_hash = sha256(canonical_json(receipts[]))`, the exact bytes to publish (`sdk: publishableBatch`) |
-| Private contents | Runtimes commit prompts, outputs, args and results with `HMAC-SHA256(salt, canonical_json(value))` and a random per-receipt salt (`sdk: saltedHashJson`), so short or guessable values can't be brute-forced from a published receipt. Revealing one salt opens one receipt. |
+## Must not
 
-A **model receipt** records provider, model, `requestHash` (exactly what was sent), `outputHash`, usage and timing. A **tool receipt** records tool, `argsHash`, `resultHash`, ok, timing and an optional `payment`. Prompts and outputs never go on chain, only their hashes.
-
-**Payments link to receipts.** When an assistant pays from `neuron_allowance`, the payment's 32-byte `memo` is the receipt leaf. The activity feed reads the `Spent` event, finds that leaf in a batch and checks it. That's the tap-for-proof flow, tested end to end.
-
-## Accounts and instructions
-
-`ReceiptLog` PDA: `["receipts", owner, agent_id]`, using the same `agent_id` as the assistant's allowance.
-
-| Instruction | Signer | Notes |
-|---|---|---|
-| `create_log(agent_id, authority)` | owner | `authority` posts batches (the assistant's session key or its runtime) |
-| `post_batch(expected_batch_index, root, leaf_count, first_at, last_at, data_hash)` | authority | Must name the log's next index (`UnexpectedBatchIndex` otherwise), so a retried post can never create a duplicate batch or be saved under the wrong index. `leaf_count > 0`, `first_at <= last_at` (unix seconds). A relayer can pay the fee. |
-| `verify_receipt(batch_index, leaf, leaf_index, proof)` | none | Errors unless the leaf is in that recent batch. Free to call via simulation; other programs can CPI into it, but must pin the log address they trust (anyone can create a log). |
-| `set_authority(key)` | owner | Rotation revokes the old key immediately |
-| `close_log` | owner | Old batches stay provable from their events |
-
-## Trust model (Phase 1)
-
-A receipt proves what the runtime *says* happened, and that the record hasn't changed since it was posted. It doesn't yet prove the model really produced that output. That's the job of the later verification layer (staked operators, re-execution, slashing) in [docs/planning/03-llm-on-solana.md](../../docs/planning/03-llm-on-solana.md). The batch file should be published (via `data_hash`) so receipts stay checkable if the runtime disappears.
+Put a prompt, an answer, a tool's input or its result on chain. A receipt holds only their hashes, each mixed with a random salt, so a short or guessable text can't be worked out from it. Giving out one salt opens one receipt.
 
 ## Tests
 
-- `cargo test -p neuron_receipts --lib`: Merkle proofs for tree sizes 1–33, tampering cases, and chain sensitivity to every field.
-- `tests/neuron_receipts.ts` (7 tests): on-chain verification of SDK-built proofs, tampering, authority rotation, ring rollover with hash-chain replay, and the payment ↔ receipt checkmark.
+`cargo test -p neuron_receipts --lib`, and `tests/neuron_receipts.ts` in `anchor test`.
