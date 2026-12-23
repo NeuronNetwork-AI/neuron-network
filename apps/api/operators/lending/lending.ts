@@ -1,88 +1,16 @@
-import { ed25519 } from "@noble/curves/ed25519";
-import { Keypair, PublicKey } from "@solana/web3.js";
-import fs from "node:fs";
-import path from "node:path";
-import { isMissing, readInvited, readRequests, readStanding, wordsOf } from "./writers.ts";
-import type { Standing } from "./writers.ts";
+import type { Keypair } from "@solana/web3.js";
+import { isAddress } from "./address.ts";
+import { signedGate } from "./gate.ts";
+import { machineRows } from "./machines.ts";
+import type { Machine } from "./machines.ts";
+import { readInvited, readLinks, readRequests, readStanding, wordsOf } from "./node-files.ts";
 
-export const LINKS_FILE = "lane-links.json";
-export const GATE_HEADING = "Neuron Network: the gate says which wallets may lend";
-export const TRIAL_ANSWERS = 100;
-export const STATUSES = ["waiting for its card check", "waiting for the gate", "trial", "working", "paused by the gate", "out", "removed", "blocked"] as const;
 const WALLET_MAX_AGE_MS = 60_000;
-const VERSION = 1;
-const BLOCK_AFTER = 3;
 
-export type MachineStatus = (typeof STATUSES)[number];
-export type Link = { wallet: string; at: number; letIn: boolean };
-export type Machine = { key: string; status: MachineStatus; written: number; wrong: number };
-export type JoiningMachine = { key: string; job: "writes"; since: string | null; step: "linked" | "asked" };
 export type LinkToSign = { message: string; at: number };
-type Seen = { written?: number; wrong: number };
-
-export const isAddress = (s: unknown): s is string => {
-  try {
-    return typeof s === "string" && new PublicKey(s).toBase58() === s;
-  } catch {
-    return false;
-  }
-};
 
 export function linkMessage({ wallet, machine, chain, at }: { wallet: string; machine: string; chain: string; at: number }): string {
   return `Neuron Network: link a machine to my wallet\n\nWallet: ${wallet}\nMachine: ${machine}\nChain: ${chain}\nTime: ${at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine.`;
-}
-
-export function readLinks(dataDir: string): Map<string, Link> {
-  let kept: unknown;
-  try {
-    kept = JSON.parse(fs.readFileSync(path.join(dataDir, LINKS_FILE), "utf8"));
-  } catch (e) {
-    if (isMissing(e)) return new Map();
-    throw e;
-  }
-  if (!kept || typeof kept !== "object" || Array.isArray(kept)) throw new Error(`${LINKS_FILE} isn't a list of links`);
-  return new Map(Object.entries(kept as Record<string, Link>).map(([machine, l]) => [machine, { wallet: l.wallet, at: l.at, letIn: l.letIn === true }]));
-}
-
-export function joining(dataDir: string, first: string[], now = Date.now() / 1000): JoiningMachine[] {
-  const listed = new Set(readInvited(dataDir, first));
-  const rows = new Map<string, JoiningMachine>();
-  for (const [key, link] of readLinks(dataDir)) {
-    if (!link.letIn && !listed.has(key)) rows.set(key, { key, job: "writes", since: new Date(link.at * 1000).toISOString(), step: "linked" });
-  }
-  for (const key of readRequests(dataDir, now)) {
-    if (!listed.has(key) && !rows.has(key)) rows.set(key, { key, job: "writes", since: null, step: "asked" });
-  }
-  return [...rows.values()];
-}
-
-export function signedGate({ key, chain, passing, at }: { key: Keypair; chain: string; passing: string[]; at: number }) {
-  const body = `${GATE_HEADING}\n${JSON.stringify({ v: VERSION, genesis: chain, at, call: { passing } })}`;
-  const signature = Buffer.from(ed25519.sign(Buffer.from(body), key.secretKey.slice(0, 32))).toString("base64");
-  return { body, signature, key: key.publicKey.toBase58() };
-}
-
-type MachineFacts = { link: Pick<Link, "letIn">; invited: boolean; requested: boolean; standing: Seen; chances: number; passes: boolean; blocked: boolean };
-
-function machineStatus({ link, invited, requested, standing, chances, passes, blocked }: MachineFacts): MachineStatus {
-  if (standing.wrong >= chances) return "out";
-  if (blocked) return "blocked";
-  if (link.letIn && !invited) return "removed";
-  if (!invited) return requested ? "waiting for the gate" : "waiting for its card check";
-  if (!passes) return "paused by the gate";
-  return (standing.written ?? 0) >= TRIAL_ANSWERS ? "working" : "trial";
-}
-
-type WalletFacts = { links: Map<string, Pick<Link, "wallet" | "letIn">>; invited: string[]; requests: string[]; standing: Record<string, Seen>; chances: number; passing: Set<string>; wallet: string };
-
-export function machineRows({ links, invited, requests, standing, chances, passing, wallet }: WalletFacts): Machine[] {
-  const mine = [...links].filter(([, link]) => link.wallet === wallet);
-  const out = mine.filter(([key]) => (standing[key]?.wrong ?? 0) >= chances).length;
-  return mine.map(([key, link]) => {
-    const seen = standing[key] || { written: 0, wrong: 0 };
-    const status = machineStatus({ link, invited: invited.includes(key), requested: requests.includes(key), standing: seen, chances, passes: passing.has(wallet), blocked: out >= BLOCK_AFTER });
-    return { key, status, written: seen.written || 0, wrong: seen.wrong || 0 };
-  });
 }
 
 export type LendingParts = {
@@ -155,31 +83,10 @@ export class Lending {
   }
 
   async mine(wallet: string): Promise<Machine[]> {
-    const { dataDir, first, chances, now } = this.#parts;
+    const { dataDir, first, chances, now, log } = this.#parts;
     const passing = await this.passing([wallet]);
-    const standing: Record<string, Standing> = readStanding(dataDir);
-    return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first), requests: readRequests(dataDir, now() / 1000), standing, chances, passing, wallet });
+    return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first, log), requests: readRequests(dataDir, now() / 1000, log), standing: readStanding(dataDir), chances, passing, wallet });
   }
 }
 
 export type OpenLending = Pick<Lending, "prepareLink" | "mine">;
-
-type GateSettings = { LANE_GATE_KEY_FILE?: string | undefined; LANE_GATE_KEY?: string | undefined };
-const NOT_A_KEYPAIR = "The gate key isn't a keypair's JSON, a list of 64 numbers";
-
-function keypairNumbers(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(NOT_A_KEYPAIR);
-  }
-}
-
-export function gateKey(env: GateSettings, readFile = (file: string) => fs.readFileSync(file, "utf8")): Keypair | null {
-  if (env.LANE_GATE_KEY_FILE && env.LANE_GATE_KEY) throw new Error("Set LANE_GATE_KEY_FILE or LANE_GATE_KEY, not both");
-  const text = env.LANE_GATE_KEY_FILE ? readFile(env.LANE_GATE_KEY_FILE) : env.LANE_GATE_KEY;
-  if (!text) return null;
-  const numbers = keypairNumbers(text);
-  if (!Array.isArray(numbers) || numbers.length !== 64) throw new Error(NOT_A_KEYPAIR);
-  return Keypair.fromSecretKey(Uint8Array.from(numbers as number[]));
-}

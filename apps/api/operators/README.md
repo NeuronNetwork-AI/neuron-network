@@ -12,6 +12,8 @@ The page they see is [apps/site/operators](../../site/operators). How to set it 
 | `lending/` | Machines that write answers: a wallet's link, the trial, and the gate's word to the node |
 | `sync/` | Downloads and calls for work, which are passed on to the chain's node |
 
+Each part has its own `routes.ts`. [routes.ts](routes.ts) here joins them, and adds the list, which is made from two parts. The files that the node keeps about machines are read only in [node-files.ts](lending/node-files.ts).
+
 ## Use it
 
 The [contract](../contract/README.md) answers its routes. `apps/api/server.cjs` and the list of features in [apps/api/web](../web/README.md) load only [index.ts](index.ts):
@@ -50,7 +52,7 @@ The limits of each call are the node's own, from [outside.rs](../../chain/node/s
 - A restart drops every machine at once. Those that were working just before it show as reconnecting for a while, so the list doesn't call them stopped.
 
 - An address under `/sync` that nobody has says there is nothing to follow, where any other gets an empty 404. Operators' programs were written when it did.
-- An error nobody expected while a report is taken answers an empty 500, as it always has.
+- An error nobody expected while a report is taken answers an empty 500, as it always has, and is said in the server's log.
 - A refused report leaves the connection open, because Fastify would close it and the machine reports again soon.
 - A call for work is passed on as it arrives. This server never reads it, because it can be 4 MB.
 

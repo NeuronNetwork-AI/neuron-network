@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
-import { STATUSES } from "./lending/lending.ts";
+import { STATUSES } from "./lending/machines.ts";
 
 const Key = z.string().meta({ description: "The machine's address" });
 const Slot = z.number().meta({ description: "A block's number" });
