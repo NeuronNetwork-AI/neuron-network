@@ -6,7 +6,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { ChatModel, StorySession } = require("./session.cjs");
+const { ChatModel, StorySession } = require("../session.cjs");
 
 const STEP_CU = 3_000_000;
 // The program's own work, from the dearest measured on a local chain (2026-12-15): about 3,000

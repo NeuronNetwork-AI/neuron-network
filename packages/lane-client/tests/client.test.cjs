@@ -9,7 +9,7 @@ const path = require("path");
 const bs58 = require("bs58");
 const WebSocketServer = require("ws").Server;
 const { Keypair, Transaction } = require("@solana/web3.js");
-const { NeuronLane, Tokenizer, LaneError } = require("./index.cjs");
+const { NeuronLane, Tokenizer, LaneError } = require("../index.cjs");
 
 const MODEL = Keypair.generate().publicKey.toBase58();
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{60,100}$/;
@@ -219,7 +219,7 @@ test("a chain that does not answer is named in words", async () => {
 });
 
 test("an app's level goes on every conversation it opens, with the chain's levels account", async () => {
-  const { levelsAddress } = require("./lane.cjs");
+  const { levelsAddress } = require("../lane.cjs");
   for (const level of [0, 1]) {
     const c = await standIn({ level });
     try {

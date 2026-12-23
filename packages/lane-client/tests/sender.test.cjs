@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const bs58 = require("bs58");
 const { Keypair, Transaction, SystemProgram } = require("@solana/web3.js");
-const { Sender } = require("./sender.cjs");
+const { Sender } = require("../sender.cjs");
 
 const payer = Keypair.generate();
 const CONFIRMED = { confirmationStatus: "confirmed", err: null };

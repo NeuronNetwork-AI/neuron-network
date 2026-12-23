@@ -6,8 +6,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { startLocalNode, CHAIN, REPO } = require("../model-client/index.cjs");
-const { NeuronLane, Tokenizer } = require("./index.cjs");
+const { startLocalNode, CHAIN, REPO } = require("../../model-client/index.cjs");
+const { NeuronLane, Tokenizer } = require("../index.cjs");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
@@ -58,8 +58,8 @@ test("the docs page's example runs as written", { skip: missing.length ? `missin
   try {
     const modules = path.join(work, "modules", "@neuron-network");
     fs.mkdirSync(modules, { recursive: true });
-    fs.symlinkSync(__dirname, path.join(modules, "lane"));
-    const out = execFileSync(process.execPath, [path.join(__dirname, "examples/first-question.cjs")], {
+    fs.symlinkSync(path.join(__dirname, ".."), path.join(modules, "lane"));
+    const out = execFileSync(process.execPath, [path.join(__dirname, "../examples/first-question.cjs")], {
       env: { ...process.env, NODE_PATH: [path.join(work, "modules"), path.join(REPO, "node_modules")].join(path.delimiter), NEURON_RPC: node.url, NEURON_TOKENIZER: TOKENIZER },
       timeout: 120_000,
     }).toString();

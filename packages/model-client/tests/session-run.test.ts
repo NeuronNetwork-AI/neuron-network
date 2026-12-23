@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair } from "@solana/web3.js";
-import { DONE } from "./session.cjs";
+import { DONE } from "../session.cjs";
 import { turnOn } from "./step-chain.ts";
 import type { Story } from "./step-chain.ts";
 

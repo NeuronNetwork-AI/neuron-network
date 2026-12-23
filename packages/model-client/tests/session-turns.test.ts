@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, SystemInstruction, Transaction } from "@solana/web3.js";
 import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
-import { found } from "../../tests/shared/found.ts";
-import pq from "./pq.cjs";
-import { Llm } from "./chain.cjs";
-import { ChatModel, StorySession } from "./session.cjs";
+import { found } from "../../../tests/shared/found.ts";
+import pq from "../pq.cjs";
+import { Llm } from "../chain.cjs";
+import { ChatModel, StorySession } from "../session.cjs";
 
 type Setup = { info?: object; keys?: Map<string, object>; statusOf?: (signature: string) => object };
 type Turn = { prompt?: number[]; sampling?: object; cosigners?: Keypair[] };

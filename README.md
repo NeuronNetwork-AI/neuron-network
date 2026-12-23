@@ -225,8 +225,8 @@ Checked by scripts of their own:
 
 | What | Run it with |
 |---|---|
-| Post-quantum key formats, without a chain | `node packages/model-client/pq.test.cjs` (on GitHub) |
-| Post-quantum keys against a real node | `node packages/model-client/pq.chain.test.cjs` |
+| Post-quantum key formats, without a chain | `node packages/model-client/tests/pq.test.cjs` (on GitHub) |
+| Post-quantum keys against a real node | `node packages/model-client/tests/pq.chain.test.cjs` |
 | A whole story on a local node, compared with the same story on an ordinary computer | `node packages/model/scripts/story-check.cjs` |
 | Real Solana clients (web3.js, spl-token, Anchor) against the node | `npm run chain:smoke` |
 | Checkpoints on a local validator | `npm run chain:settlement-e2e` |

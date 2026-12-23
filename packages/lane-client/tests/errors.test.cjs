@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { LaneError, explain } = require("./errors.cjs");
+const { LaneError, explain } = require("../errors.cjs");
 
 const WHERE = { rpc: "http://chain.example:8899", wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU" };
 const explained = (message, cause) => explain(new Error(message, cause ? { cause } : undefined), WHERE);

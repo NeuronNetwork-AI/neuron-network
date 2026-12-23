@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, SystemProgram, Transaction } from "@solana/web3.js";
-import { found } from "../../tests/shared/found.ts";
-import { Llm } from "./chain.cjs";
+import { found } from "../../../tests/shared/found.ts";
+import { Llm } from "../chain.cjs";
 
 type Status = { confirmationStatus: string; err: object | null } | null | undefined;
 type Sending = { statusOf?: (signature: string) => Status; onSend?: (sends: number) => void; settings?: { concurrency?: number; sendsPerSecond?: number } };

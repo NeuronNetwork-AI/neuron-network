@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, Transaction } from "@solana/web3.js";
 import type { PublicKey } from "@solana/web3.js";
-import { found } from "../../tests/shared/found.ts";
-import { Llm } from "./chain.cjs";
+import { found } from "../../../tests/shared/found.ts";
+import { Llm } from "../chain.cjs";
 
 type ModelAccount = { owner: PublicKey; lamports: number; data: Buffer };
 type Made = { held?: Buffer; locked?: boolean; authority?: PublicKey; magic?: string; length?: number; owner?: PublicKey };

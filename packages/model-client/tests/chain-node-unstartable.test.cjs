@@ -11,7 +11,7 @@ const node = path.join(dir, "neuron-node");
 const program = path.join(dir, "program.so");
 fs.writeFileSync(program, "");
 process.env.NEURON_NODE_BIN = node;
-const { startLocalNode } = require("./chain.cjs");
+const { startLocalNode } = require("../chain.cjs");
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const start = () => startLocalNode({ work: fs.mkdtempSync(path.join(dir, "work-")), programSo: program });

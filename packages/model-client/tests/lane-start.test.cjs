@@ -1,4 +1,4 @@
-// node --test packages/model-client/lane-start.test.cjs
+// node --test packages/model-client/tests/lane-start.test.cjs
 //
 // The settings the driver gives the node to start the model lane on a chain that runs without it.
 "use strict";
@@ -16,7 +16,7 @@ fs.writeFileSync(fakeNode, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 const fakeProgram = path.join(dir, "program.so");
 fs.writeFileSync(fakeProgram, "");
 process.env.NEURON_NODE_BIN = fakeNode;
-const { laneUpgrade, laneSlot, startLocalNode } = require("./chain.cjs");
+const { laneUpgrade, laneSlot, startLocalNode } = require("../chain.cjs");
 
 async function configFor(lane) {
   const work = fs.mkdtempSync(path.join(dir, "work-"));

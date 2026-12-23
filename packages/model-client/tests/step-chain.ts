@@ -3,7 +3,7 @@ import { Keypair } from "@solana/web3.js";
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import type { PublicKey } from "@solana/web3.js";
-import { ChatModel, StorySession } from "./session.cjs";
+import { ChatModel, StorySession } from "../session.cjs";
 
 type Turn = { prompt: number[]; reply: Iterable<number>; maxNew?: number; unitsOf?: (step: number) => number | null; landsAt?: (read: number) => number };
 type Call = { id: number; params: [transaction: string, ...unknown[]] };

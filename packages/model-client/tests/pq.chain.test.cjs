@@ -1,4 +1,4 @@
-// node packages/model-client/pq.chain.test.cjs: the post-quantum client against a real neuron-node, without a
+// node packages/model-client/tests/pq.chain.test.cjs: the post-quantum client against a real neuron-node, without a
 // model (a few seconds). A chain starts without the keys, takes them on at a restart, and
 // then every way this client signs, and every refusal it must report, is tried on it.
 // (pq.test.cjs checks the formats without a chain; story-check --pq runs a whole story.)
@@ -10,8 +10,8 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const { Keypair, SystemProgram, Transaction } = require("@solana/web3.js");
-const { startLocalNode, Llm, sleep, CHAIN } = require("./chain.cjs");
-const pq = require("./pq.cjs");
+const { startLocalNode, Llm, sleep, CHAIN } = require("../chain.cjs");
+const pq = require("../pq.cjs");
 
 const work = path.join(CHAIN, "target/pq-chain-test");
 const start = (postQuantumKeys) => startLocalNode({ work, programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"), blockTimeMs: 50, models: [], keep: true, postQuantumKeys });

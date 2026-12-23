@@ -1,11 +1,11 @@
-// node packages/model-client/pq.test.cjs: the client side of post-quantum keys, checked without a chain.
+// node packages/model-client/tests/pq.test.cjs: the client side of post-quantum keys, checked without a chain.
 // (apps/chain/sequencer checks the same formats from the other side; story-check --pq checks
 // both ends together on a local node.)
 
 const assert = require("assert");
 const crypto = require("crypto");
 const { ComputeBudgetProgram, Keypair, Message, PublicKey, SystemProgram, Transaction, TransactionInstruction } = require("@solana/web3.js");
-const pq = require("./pq.cjs");
+const pq = require("../pq.cjs");
 
 const CONTEXT = Buffer.from("neuron-network/tx/v1");
 const sha256 = (...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash("sha256")).digest();
