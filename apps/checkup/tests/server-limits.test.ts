@@ -1,11 +1,12 @@
-"use strict";
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const { made, WALLET, checkup } = require("./fake-mainnet.cjs");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
+import type { Checkup } from "./fake-mainnet.ts";
+import { made, WALLET, checkup } from "./fake-mainnet.ts";
 
 const NOON = Date.UTC(2030, 0, 15, 12, 0, 0);
-const clockAt = (t, now) => t.mock.timers.enable({ apis: ["Date"], now });
-const reads = (app, method) => app.calls.filter((m) => m === method).length;
+const clockAt = (t: TestContext, now: number) => t.mock.timers.enable({ apis: ["Date"], now });
+const reads = (app: Checkup, method: string) => app.calls.filter((m) => m === method).length;
 
 test("two checks of one address at the same moment share one read of the chain", async (t) => {
   const app = await checkup(t);
@@ -49,7 +50,7 @@ for (const route of ["permissions", "blockhash"]) {
     clockAt(t, NOON);
     const app = await checkup(t);
     const ask = async () => (await (route === "blockhash" ? app.send(route) : app.post(route, { address: WALLET }))).status;
-    const first = [];
+    const first: number[] = [];
     for (let i = 0; i < 40; i++) first.push(await ask());
 
     const over = await ask();
@@ -87,12 +88,13 @@ test("a server with no RPC set says it isn't set up and reads nothing", async (t
   assert.deepEqual(app.calls, []);
 });
 
-for (const [what, body] of [
+const REFUSED_BODIES: [what: string, body: string][] = [
   ["is JSON null", "null"],
   ["is empty", ""],
   ["holds a number as the address", '{"address":5}'],
   ["is cut off", '{"address":"7xKp'],
-]) {
+];
+for (const [what, body] of REFUSED_BODIES) {
   test(`a request whose body ${what} is refused without reading the chain`, async (t) => {
     const app = await checkup(t);
 

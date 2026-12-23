@@ -10,9 +10,10 @@ to install, and no wallet needed just to look.
 | [apps/site/checkup/index.html](../site/checkup/index.html), [checkup.js](../site/checkup/checkup.js) | The page at `/checkup/` |
 | [apps/site/checkup/detect.js](../site/checkup/detect.js) | What counts: transfers, dust, lookalikes, poisoning attempts and losses, open approvals and close rights, handovers in the history. Shared by the page, the server, the tests and the measurements ([packages/model/judge/transfers/poisoning.cjs](../../packages/model/judge/transfers/poisoning.cjs)) |
 | [apps/site/checkup/fix.js](../site/checkup/fix.js) | The one transaction the page asks a wallet to sign: the token program's Revoke on the wallet's own token accounts, written out byte by byte, and a reader that refuses anything else |
-| [server.cjs](server.cjs) | Reads an address on mainnet through Helius and answers the page. Only reads; never sees a key or a signature |
-| [checkup.test.cjs](checkup.test.cjs) | The tests (`npm run checkup:test`) |
-| [make-fixtures.cjs](make-fixtures.cjs), [fixtures/](fixtures) | Real wallets from mainnet with every address, signature and time swapped for made-up ones, the lookalikes kept |
+| [server.ts](server.ts) | Reads an address on mainnet through Helius and answers the page. Only reads; never sees a key or a signature |
+| [site-scripts.d.ts](site-scripts.d.ts) | The types of `detect.js` and `fix.js`, which the page's side keeps as JavaScript |
+| [tests/](tests) | The tests (`npm run checkup:test`) |
+| [make-fixtures.ts](make-fixtures.ts), [tests/fixtures/](tests/fixtures) | Real wallets from mainnet with every address, signature and time swapped for made-up ones, the lookalikes kept |
 
 ## What it finds
 
@@ -38,7 +39,7 @@ ends), so the matches aren't chance.
 
 ## The server
 
-    HELIUS_API_KEY=... node apps/checkup/server.cjs        # port 8080, or PORT
+    HELIUS_API_KEY=... node apps/checkup/server.ts         # port 8080, or PORT
 
 | Request | Answer |
 |---|---|
