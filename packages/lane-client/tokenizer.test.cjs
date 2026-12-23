@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Tokenizer } = require("./tokenizer.cjs");
-const { failsUntilFixed } = require("../../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../tests/shared/fails-until-fixed.ts");
 
 const BYTES = Array.from({ length: 256 }, (_, i) => `<0x${i.toString(16).toUpperCase().padStart(2, "0")}>`);
 const WORDS = [" ", "h", "i", "hi", " h"];

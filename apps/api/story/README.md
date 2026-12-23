@@ -64,7 +64,7 @@ Four scripts load the door too: [apps/api/scripts/asks-backup.ts](../scripts/ask
 - Pages are sent without a websocket. A node's websocket can go quiet, and the wait has to end.
 - The live feed opens for every method, but the contract names only `GET`.
 
-The cast is [cast.json](cast.json). Run the tests with `node --test 'apps/api/story/**/*.test.{cjs,ts}'`.
+The cast is [cast.json](cast.json). Run the tests with `node --test 'apps/api/story/**/*.test.ts'`.
 
 ## Must not
 

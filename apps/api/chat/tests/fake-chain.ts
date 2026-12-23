@@ -1,3 +1,8 @@
+import { Keypair } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
+import assert from "node:assert/strict";
+import type { ModelOnChain } from "../../../../packages/model-client/index.cjs";
+import type { Llm, ModelInfo } from "../chain-sessions.ts";
 import { Chats } from "../chats.ts";
 import type { ChatEvent } from "../schemas.ts";
 import type { Backend } from "../sessions.ts";
@@ -8,9 +13,9 @@ const textOf = (tokens: number[]): string => Buffer.from(tokens).toString();
 
 type Session = { tokens: number[]; genesis: string; maxNew: number };
 type Hear = Parameters<Backend["run"]>[1];
-type Written = Omit<Awaited<ReturnType<Backend["run"]>>, "nTokens">;
-type FakeOptions = { reply?: (asked: string) => string; maxSeq?: number; gated?: boolean; run?: ((session: Session, hear: Hear) => Promise<Written>) | null };
-type Limits = NonNullable<NonNullable<ConstructorParameters<typeof Chats>[1]>["limits"]>;
+export type Written = Omit<Awaited<ReturnType<Backend["run"]>>, "nTokens">;
+export type FakeOptions = { reply?: (asked: string) => string; maxSeq?: number; gated?: boolean; run?: ((session: Session, hear: Hear) => Promise<Written>) | null };
+export type Limits = NonNullable<NonNullable<ConstructorParameters<typeof Chats>[1]>["limits"]>;
 
 export function fakeChain({ reply = () => "Hello there.", maxSeq = 400, gated = false, run = null }: FakeOptions = {}) {
   const sessions = new Map<number, Session>();
@@ -96,11 +101,31 @@ export async function settle(): Promise<void> {
   for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-export function refusalOf(send: () => unknown): object | null {
+type EventOf<Type extends ChatEvent["type"]> = Extract<ChatEvent, { type: Type }>;
+
+export function eventsOf<Type extends ChatEvent["type"]>(type: Type, heard: ChatEvent[]): EventOf<Type>[] {
+  return heard.filter((event): event is EventOf<Type> => event.type === type);
+}
+
+export function eventOf<Type extends ChatEvent["type"]>(type: Type, event: ChatEvent | undefined): EventOf<Type> {
+  const [found] = eventsOf(type, event ? [event] : []);
+  assert.ok(found, `${event?.type} came where ${type} should`);
+  return found;
+}
+
+export const newPayer = (): Llm => ({ payer: Keypair.generate(), fundStepPayer: async () => {} });
+
+export const modelAtAddress = (found: { program?: PublicKey; address: PublicKey }): ModelOnChain => found as ModelOnChain;
+
+export const modelInfo = (part: Pick<ModelInfo, "name" | "vocab" | "max_seq" | "bos"> & Partial<ModelInfo>): ModelInfo => part as ModelInfo;
+
+type Refusal = { code: string; status: number; message: string; retryIn?: number };
+
+export function refusalOf(send: () => unknown): Refusal | null {
   try {
     send();
   } catch (error) {
-    const { code, status, message, retryIn } = error as { code: string; status: number; message: string; retryIn?: number };
+    const { code, status, message, retryIn } = error as Refusal;
     return { code, status, message, ...(retryIn === undefined ? {} : { retryIn }) };
   }
   return null;

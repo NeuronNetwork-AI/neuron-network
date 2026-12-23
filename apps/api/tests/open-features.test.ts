@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 import { Keypair } from "@solana/web3.js";
 import { freePort, place, runServer } from "./server-run.ts";
 import type { Run } from "./server-run.ts";
-import { failsUntilFixed } from "../../../tests/fails-until-fixed.cjs";
+import { failsUntilFixed } from "../../../tests/shared/fails-until-fixed.ts";
 
 const LIMIT = { timeout: 90_000 };
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";

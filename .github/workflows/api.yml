@@ -21,7 +21,7 @@ on:
       - "apps/site/brand/**"
       - "apps/site/fonts/**"
       - "docs/brand/**"
-      - "tests/fails-until-fixed.cjs"
+      - "tests/shared/**"
       - "rust-toolchain.toml"
       - "scripts/install-solana.sh"
       - "package.json"

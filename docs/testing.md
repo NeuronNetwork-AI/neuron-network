@@ -6,7 +6,7 @@ Every suite and the command that runs it is in the [root README](../README.md#te
 
 A test always says what the code should do. When the code does something else, the test is marked instead of being changed to match, and the mark turns the test red the day the bug is fixed.
 
-- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/fails-until-fixed.cjs`](../tests/fails-until-fixed.cjs). It passes only while one of the test's own checks fails. A crash in the setup still fails the test.
+- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/shared/fails-until-fixed.ts`](../tests/shared/fails-until-fixed.ts). It passes only while one of the test's own checks fails. A crash in the setup still fails the test.
 - In Rust, where the bug is a panic, the test has `#[should_panic(expected = "...")]` with the panic's words.
 
 When a marked test goes red with "fixed", take the mark off and keep the test. To list them: `grep -rn "failsUntilFixed(\|should_panic" --include="*.test.cjs" --include="*.ts" --include="*.rs" --exclude-dir=node_modules --exclude-dir=target .`
@@ -15,7 +15,7 @@ When a marked test goes red with "fixed", take the mark off and keep the test. T
 
 The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what is missing. On GitHub the Checks workflow skips them, and the Terminal workflow builds everything, runs them and fails if one is skipped.
 
-The test that the server picks the build for newer processors (`apps/api/tests/start-script.test.cjs`) runs only on Linux with AVX2, because `start.sh` reads `/proc/cpuinfo`.
+The test that the server picks the build for newer processors (`apps/api/tests/start-script.test.ts`) runs only on Linux with AVX2, because `start.sh` reads `/proc/cpuinfo`.
 
 ## The site's pages
 
@@ -25,7 +25,7 @@ The page scripts run in a small fake browser under [`tests/site/`](../tests/site
 
 ## The images
 
-No test builds a Docker image. [`tests/image-layout.cjs`](../tests/image-layout.cjs) copies the files a Dockerfile's last stage names into a temporary folder. The tests then run the Dockerfile's own link step there, and start the programs from it, with stand-ins for what has to be compiled.
+No test builds a Docker image. [`apps/api/tests/image-layout.ts`](../apps/api/tests/image-layout.ts) copies the files a Dockerfile's last stage names into a temporary folder. The tests then run the Dockerfile's own link step there, and start the programs from it, with stand-ins for what has to be compiled.
 
 ## Settlement end to end
 
@@ -45,4 +45,4 @@ No test builds a Docker image. [`tests/image-layout.cjs`](../tests/image-layout.
 
 `packages/lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
 
-In `apps/api/operators/sync/tests/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.
+In `apps/api/operators/sync/tests/work.test.ts`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.

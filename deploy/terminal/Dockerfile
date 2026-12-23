@@ -69,7 +69,8 @@ RUN mkdir deploy llm \
  && ln -s ../apps/api/deploy deploy/terminal \
  && ln -s apps/chain rollup \
  && ln -s ../packages/model/target llm/target \
- && ln -s ../apps/api/server.cjs llm/terminal.cjs \
+ && ln -s server.ts apps/api/server.cjs \
+ && ln -s ../apps/api/server.ts llm/terminal.cjs \
  && for script in asks-backup picks-backup profiles-backup story-backup pages-check; do \
       ln -s "$script.ts" "apps/api/scripts/$script.cjs" && ln -s "../apps/api/scripts/$script.ts" "llm/$script.cjs" || exit 1; \
     done \

@@ -7,7 +7,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
-const { lastStage, argumentsOf, copyRepoFiles } = require("../../tests/image-layout.cjs");
+const { lastStage, argumentsOf, copyRepoFiles } = require("../api/tests/image-layout.ts");
 
 const listening = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 

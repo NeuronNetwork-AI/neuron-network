@@ -60,7 +60,7 @@ function stepsIn(file: string): Step[] {
   return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line): Step => JSON.parse(line));
 }
 
-export function runServer(t: Pick<TestContext, "after">, dir: string, { args = [], settings = {}, server = path.join(HOME, "server.cjs") }: Given = {}): Run {
+export function runServer(t: Pick<TestContext, "after">, dir: string, { args = [], settings = {}, server = path.join(HOME, "server.ts") }: Given = {}): Run {
   const traced = path.join(fs.mkdtempSync(path.join(dir, "run-")), "steps.jsonl");
   const env = { PATH: process.env["PATH"], HOME: dir, TMPDIR: dir, TERMINAL_WORK: path.join(dir, "chain"), STAND_INS_TRACE: traced, ...settings };
   const child = spawn(process.execPath, ["-r", STAND_INS, server, ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
