@@ -2,10 +2,11 @@
 // and the visits a profile keeps for them (profiles.cjs). Run with `npm run api:test`.
 const test = require("node:test");
 const assert = require("node:assert");
+const fs = require("fs");
 const path = require("path");
-const { Guests } = require("./guests.cjs");
-const { Profiles } = require("./profiles.cjs");
-const { Cards, momentOf, wordsFor, sharePage, wrap, balanced, W, H } = require("./card.cjs");
+const { Guests } = require("./guests.ts");
+const { Profiles } = require("./profiles.ts");
+const { Cards, momentOf, wordsFor, sharePage, wrap, balanced, W, H } = require("./card.ts");
 const { topics } = require("../story/index.ts").loadCast();
 
 const FONTS = process.env.NEURON_FONTS || path.join(__dirname, "../../../packages/model/weights/fonts");
@@ -55,6 +56,15 @@ test("the page a shared link opens names the picture and sends a person on", () 
   // The model's words are text, never markup.
   const sly = sharePage({ site, to: "/profile/", url: site, image: null, moment: momentOf({ ...MIA, lines: [{ n: 41, who: "Mia", line: `"><script>alert(1)</script>` }] }) });
   assert.ok(!sly.includes("<script>alert") && sly.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+});
+
+test("the page is written byte for byte as it always was, with a reader's words as text", () => {
+  const site = "https://site.test";
+  const to = `/profile/?wallet=${WALLET}`;
+  const saved = (name) => fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8");
+  const moment = momentOf({ ...MIA, lines: [{ n: 41, who: "Mia", line: `"Tom & I" <b>won't</b> stop` }] });
+  assert.equal(sharePage({ site, to, url: `${site}/feed/share/${WALLET}/40`, image: `${site}/feed/card/${WALLET}/40.png`, moment }), saved("shared-visit.html"));
+  assert.equal(sharePage({ site, to, url: `${site}/feed/share/${WALLET}`, image: null, moment: null }), saved("no-visit.html"));
 });
 
 test("a profile keeps its character's latest visits whole", () => {

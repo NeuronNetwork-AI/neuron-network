@@ -6,8 +6,8 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { profileRoutes } = require("./index.cjs");
-const { ProfileError } = require("./profiles.cjs");
+const { profileRoutes } = require("./index.ts");
+const { ProfileError } = require("./profiles.ts");
 
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const STRANGER = "8fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
@@ -46,7 +46,13 @@ async function served(t, deps = {}) {
     const r = await call(...request);
     return [r.status, r.body];
   };
-  return { call, said, post: (body) => said("POST", "/feed/profile", body), costs };
+  const typed = (at) => new Promise((resolve, reject) => {
+    http.get({ port: server.address().port, path: at, agent: false }, (r) => {
+      r.resume();
+      r.on("end", () => resolve(r.statusCode));
+    }).on("error", reject);
+  });
+  return { call, said, typed, post: (body) => said("POST", "/feed/profile", body), costs };
 }
 
 function logFile(t, text) {
@@ -143,6 +149,35 @@ test("an address that names no visit is an empty 404, for free", async (t) => {
   const wrong = ["/feed/share/", "/feed/share/short", `/feed/share/${WALLET}/`, `/feed/share/${WALLET}/x`, `/feed/share/${WALLET}/${"1".repeat(13)}`, "/feed/card/", `/feed/card/${WALLET}.png`, `/feed/card/${WALLET}/40`, `/feed/card/${WALLET}/40.png/`, `/feed/card/${WALLET}/${"1".repeat(13)}.png`];
   for (const at of wrong) assert.deepEqual(await said("GET", at), [404, ""], at);
   assert.deepEqual([seen, costs], [[], []]);
+});
+
+test("an address spelled with codes, or one that tries to leave its folder, names no visit", async (t) => {
+  const seen = [];
+  const { typed, costs } = await served(t, { profiles: answering(seen) });
+  const coded = `%37${WALLET.slice(1)}`;
+  const wrong = [
+    `/feed/share/${coded}`, `/feed/share/${coded}/40`, `/feed/share/${WALLET}/%340`, `/feed/share/${WALLET}%2F40`, `/feed/card/${coded}/40.png`, `/feed/card/${WALLET}/%340.png`, `/feed/card/${WALLET}/40%2Epng`, `/feed/card/${WALLET}/40.PNG`,
+    `/feed/share/../profiles`, `/feed/share/%2e%2e/profiles`, `/feed/share/..%2f..%2fetc%2fpasswd`, `/feed/card/${WALLET}/../../profiles`, `/feed/card/${WALLET}/..%2f40.png`, `/feed/card/${WALLET}/40.png%00`,
+    `/feed/share/${WALLET}/-1`, `/feed/share/${WALLET}/4.0`, `/feed/share/${WALLET}/1e3`, `/feed/share/${WALLET}/ 40`.replace(" ", "+"), `/feed/share/${WALLET}/40/`, `/feed/share/${WALLET}//40`, `/feed/share//${WALLET}`, `/feed/share/${WALLET};x`, `/feed/share/${WALLET}/40#x`, `/feed/share/${WALLET}/%`, `/feed/share/${"1".repeat(2000)}`,
+  ];
+  for (const at of wrong) assert.equal(await typed(at), 404, at);
+  assert.deepEqual([seen, costs], [[], []]);
+});
+
+test("a shared visit's address may carry a query, as links do once they are passed on", async (t) => {
+  const seen = [];
+  const { said, typed } = await served(t, { profiles: answering(seen) });
+  for (const at of [`/feed/share/${WALLET}/40?utm_source=x`, `/feed/share/${WALLET}?n=2`, `/feed/card/${WALLET}/40.png?v=2&v=3`]) assert.equal(await typed(at), 200, at);
+  assert.deepEqual(seen, [["page", WALLET, 40], ["page", WALLET, null], ["card", WALLET, 40]]);
+  for (const query of [`wallet=${WALLET}&wallet=${STRANGER}`, `x=1&wallet=${WALLET}`, `wallet=${WALLET}?x=1`, `wallet=%37${WALLET.slice(1)}`]) assert.deepEqual(await said("GET", `/feed/profile?${query}`), [200, { wallet: WALLET }], query);
+});
+
+test("a visit's number is read as a number, up to twelve digits", async (t) => {
+  const seen = [];
+  const { typed } = await served(t, { profiles: answering(seen) });
+  await typed(`/feed/share/${WALLET}/0040`);
+  await typed(`/feed/share/${WALLET}/999999999999`);
+  assert.deepEqual(seen, [["page", WALLET, 40], ["page", WALLET, 999999999999]]);
 });
 
 test("a caller past the allowance gets no profile, page, picture or log", async (t) => {

@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { openProfiles } = require("./index.cjs");
+const { openProfiles } = require("./index.ts");
 
 const MINUTE = 60_000;
 const START = Date.parse("2026-12-12T12:00:00.000Z");
@@ -24,8 +24,8 @@ const refused = (code, more = {}) => (e) => {
   assert.deepEqual({ code: e.code, ...Object.fromEntries(Object.keys(more).map((k) => [k, e[k]])) }, { code, ...more });
   return true;
 };
-const reader = () => {
-  const key = Keypair.generate();
+const reader = (seed) => {
+  const key = seed ? Keypair.fromSeed(new Uint8Array(32).fill(seed)) : Keypair.generate();
   return { wallet: key.publicKey.toBase58(), sign: (text) => Buffer.from(ed25519.sign(Buffer.from(text), key.secretKey.slice(0, 32))).toString("base64") };
 };
 
@@ -172,6 +172,44 @@ test("the line and the characters in the story come back after a restart", (t) =
   assert.deepEqual([guests.listing().map((r) => r.name), guests.waiting()], [["Mia"], 1]);
 });
 
+const FIXTURES = path.join(__dirname, "fixtures");
+const SAVED = JSON.parse(fs.readFileSync(path.join(FIXTURES, "guests.json"), "utf8"));
+
+test("the log and the saved state are written byte for byte as they always were", (t) => {
+  const { profiles, file } = opened(t);
+  const { guests } = profiles;
+  const [mia, tom, kit] = [1, 2, 3].map(reader);
+  save(profiles, mia, { name: "Zed 9", character: sheet("mia") });
+  for (const line of [{ n: 40, who: null, line: "Mia came to play." }, { n: 41, who: "Mia", line: "I love the moon!" }, { n: 42, who: "Lily", line: "Welcome, Mia!" }]) {
+    guests.turn(1);
+    guests.wrote(line);
+  }
+  guests.playing(2);
+  guests.noteLine(mia.wallet, { n: 50, who: "Mia", line: "The moon is out!" });
+  guests.noteLine(mia.wallet, { n: 51, who: "Ben", line: "So it is." });
+  t.mock.timers.tick(MINUTE);
+  save(profiles, mia, { character: sheet("Rex", { type: "dog", love: "stars" }), visit: false });
+  save(profiles, tom, { character: sheet("Tom", { trait: "bold", type: "robot" }) });
+  save(profiles, kit, { name: "Kit-fan", character: sheet("Kit", { type: "dragon" }) });
+  guests.turn(3);
+  guests.wrote({ n: 60, who: null, line: "Tom came to play." });
+  assert.equal(fs.readFileSync(file, "utf8"), fs.readFileSync(path.join(FIXTURES, "profiles.jsonl"), "utf8"));
+  assert.equal(`${JSON.stringify(guests)}\n`, fs.readFileSync(path.join(FIXTURES, "guests.json"), "utf8"));
+});
+
+test("a log and a state saved by an earlier version are read back", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-profiles-"));
+  fs.copyFileSync(path.join(FIXTURES, "profiles.jsonl"), path.join(dir, "profiles.jsonl"));
+  const { profiles, entries, said } = opened(t, { dir, saved: SAVED });
+  const [mia, tom, kit] = [1, 2, 3].map((seed) => profiles.get(reader(seed).wallet));
+  assert.deepEqual([mia.name, mia.character.about, mia.visits, mia.said, mia.lines.map((l) => l.n)], [null, "a shy dog who loves stars", 1, 2, [40, 41, 42, 50]]);
+  assert.deepEqual([mia.visit.state, mia.visit.was, tom.visit.state, tom.visit.ahead, kit.name, kit.visit.ahead], ["idle", "Mia", "waiting", 0, "Kit-fan", 1]);
+  assert.equal(profiles.status().sent, 3);
+  const [{ message, signature }] = entries();
+  assert.throws(() => profiles.submit({ message, signature }), refused("again"));
+  assert.ok(!said.some((m) => m.includes("couldn't be read")));
+});
+
 test("a reader is told how long the wait is, once a turn has been timed", (t) => {
   const { profiles, turn } = opened(t);
   const [first, second] = [reader(), reader()];
@@ -278,7 +316,7 @@ test("three hundred characters wait at most, and with ten waiting a welcome is t
 
 test("the story holds twenty-four readers' characters, three to a chapter, and the one let go can come back in ten minutes", (t) => {
   const { profiles, entries } = opened(t);
-  const everyone = Array.from({ length: 25 }, reader);
+  const everyone = Array.from({ length: 25 }, () => reader());
   everyone.forEach((who, i) => {
     save(profiles, who, { character: sheet(nameOf(i)) });
     welcome(profiles);

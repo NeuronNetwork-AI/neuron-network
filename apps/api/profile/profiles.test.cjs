@@ -4,8 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Guests, sameSheet } = require("./guests.cjs");
-const { Profiles, ProfileError, cleanDisplay, buildMessage, parseMessage } = require("./profiles.cjs");
+const { Guests, sameSheet } = require("./guests.ts");
+const { Profiles, ProfileError, cleanDisplay, buildMessage, parseMessage } = require("./profiles.ts");
 const { topics } = require("../story/index.ts").loadCast();
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];

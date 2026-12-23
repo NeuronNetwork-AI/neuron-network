@@ -3,7 +3,7 @@
 // Run with `npm run api:test`.
 const test = require("node:test");
 const assert = require("node:assert");
-const { Guests, GuestError, cleanName, aboutOf, TRAITS, TYPES } = require("./guests.cjs");
+const { Guests, GuestError, cleanName, aboutOf, TRAITS, TYPES } = require("./guests.ts");
 const { topics } = require("../story/index.ts").loadCast();
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
