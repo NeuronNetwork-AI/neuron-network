@@ -201,7 +201,7 @@ const REFUSED = [
   [{ ...SOLANA, SETTLEMENT_SEQUENCER_KEYPAIR: "k", SETTLEMENT_CHAIN_ID: "1.5" }, [], /SETTLEMENT_CHAIN_ID is a whole number of 0 or more, not 1\.5/],
   [{ ...SOLANA, SETTLEMENT_SEQUENCER_KEYPAIR: "k", SETTLEMENT_EVERY_BLOCKS: "0" }, [], /SETTLEMENT_EVERY_BLOCKS is a whole number of 1 or more, not 0/],
   [{ TERMINAL_OPERATORS_ODD_AFTER: "0" }, [], /TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not 0/],
-  [{ LANE_OPERATORS: "someone" }, [], /LANE_OPERATORS lists operators' keys, and "someone" isn't a key/],
+  [{ LANE_OPERATORS: "someone" }, [], /LANE_OPERATORS lists operators' keys, and number 1 in the list isn't a key/],
   [{ LANE_INVITE_KEY: "someone" }, [], /LANE_INVITE_KEY is a key's address, and what it holds isn't one/],
   [{ LANE_AUTHORITY: "someone" }, ["--lane"], /LANE_AUTHORITY is a key's address, and what it holds isn't one/],
   [{ LANE_FROM_SLOT: "0" }, [], /LANE_FROM_SLOT is the block the lane starts at/],

@@ -30,8 +30,8 @@ test("LANE_OPERATORS is a list of keys", () => {
   assert.deepStrictEqual(operatorKeys(" \n"), []);
   assert.deepStrictEqual(operatorKeys(`${a},${b}`), [a, b]);
   assert.deepStrictEqual(operatorKeys(` ${a}\n${b}, ${a} `), [a, b], "each key once");
-  assert.throws(() => operatorKeys(`${a} someone`), /"someone" isn't a key/);
-  assert.throws(() => operatorKeys(`${a}${b}`), /isn't a key/);
+  assert.throws(() => operatorKeys(`${a} someone`), { message: "LANE_OPERATORS lists operators' keys, and number 2 in the list isn't a key" });
+  assert.throws(() => operatorKeys(`${a}${b}`), { message: "LANE_OPERATORS lists operators' keys, and number 1 in the list isn't a key" });
 });
 
 test("only the calls under /sync/work are passed on", () => {

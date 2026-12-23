@@ -56,7 +56,7 @@ for (const [what, text] of [
 test("a key whose public half belongs to another key is refused", () => {
   const mixed = [...NUMBERS.slice(0, 32), ...Keypair.fromSeed(new Uint8Array(32).fill(8)).publicKey.toBytes()];
 
-  assert.throws(() => gateKey({ LANE_GATE_KEY: JSON.stringify(mixed) }));
+  assert.equal(refusalOf({ LANE_GATE_KEY: JSON.stringify(mixed) }), NOT_A_KEYPAIR);
 });
 
 test("a key cut short in the pasting is refused without printing any of it", () => {
@@ -65,8 +65,11 @@ test("a key cut short in the pasting is refused without printing any of it", () 
   assert.deepEqual(said.match(/\d+/g), ["64"]);
 });
 
-test("a key file that isn't there is named", () => {
-  assert.throws(() => gateKey({ LANE_GATE_KEY_FILE: "/no/such/gate.json" }), /ENOENT.*\/no\/such\/gate\.json/);
+test("a key file that can't be read is refused by its setting's name, with the system's code", (t) => {
+  const folder = path.dirname(keyFile(t, ""));
+
+  assert.equal(refusalOf({ LANE_GATE_KEY_FILE: "/no/such/gate.json" }), "LANE_GATE_KEY_FILE names a file that can't be read (ENOENT)");
+  assert.equal(refusalOf({ LANE_GATE_KEY_FILE: folder }), "LANE_GATE_KEY_FILE names a file that can't be read (EISDIR)");
 });
 
 test("an empty key file is refused", failsUntilFixed("an empty gate key file starts the service with no gate key, so every linked machine is paused", async (t) => {

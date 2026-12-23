@@ -23,7 +23,7 @@ const REFUSED = [
   ["a longest answer of zero words", { LANE_MAX_POSITIONS: "0" }, /LANE_MAX_POSITIONS is how many words/],
   ["a longest answer one past 1,048,576", { LANE_MAX_POSITIONS: "1048577" }, /LANE_MAX_POSITIONS is how many words/],
   ["a longest answer that isn't a whole number", { LANE_MAX_POSITIONS: "4096.5" }, /LANE_MAX_POSITIONS is how many words/],
-  ["an operator's key that isn't a key", { LANE_OPERATORS: "someone" }, /LANE_OPERATORS lists operators' keys, and "someone" isn't a key/],
+  ["an operator's key that isn't a key", { LANE_OPERATORS: "someone" }, /LANE_OPERATORS lists operators' keys, and number 1 in the list isn't a key/],
   ["leaving every answer to machines with none let in", { LANE_WRITE_HERE: "0" }, /LANE_WRITE_HERE=0 .*neither LANE_OPERATORS nor LANE_INVITE_KEY/],
   ["less than a second between the gate's words", { LANE_GATE_SECONDS: "0.9" }, /LANE_GATE_SECONDS is how often .*from 1 to 120, not 0\.9/],
   ["more than 120 seconds between the gate's words", { LANE_GATE_SECONDS: "121" }, /LANE_GATE_SECONDS is how often .*from 1 to 120, not 121/],
