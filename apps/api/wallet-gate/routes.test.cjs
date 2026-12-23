@@ -5,18 +5,20 @@ const assert = require("node:assert/strict");
 const http = require("http");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { accessRoutes, Holders, HolderError } = require("./index.ts");
+const { createApi } = require("../contract/index.ts");
+const { Holders, HolderError, walletGateRoutes } = require("./index.ts");
+const { SignInAnswers } = require("./schemas.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const NOT_A_SIGN_IN = "That isn't a sign-in this page made. Try again.";
 
 async function served(t, { holders, allowed = () => true }) {
   const costs = [];
-  const access = accessRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0 && allowed(), holders });
+  const said = [];
+  const api = createApi({ features: [walletGateRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0 && allowed(), holders })], log: (line) => said.push(line) });
+  await api.ready();
   const server = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
-    if (access.takes(req.method, url)) return access.answer(req, res, url);
-    return res.writeHead(404).end();
+    api.answer(req, res);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -26,9 +28,10 @@ async function served(t, { holders, allowed = () => true }) {
   const call = async (body, { method = "POST", at = "/feed/holder" } = {}) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body: typeof body === "object" ? JSON.stringify(body) : body, headers: { "x-real-ip": "10.0.0.1" } });
     const text = await r.text();
+    if (r.status !== 200 && text) SignInAnswers[r.status].parse(JSON.parse(text));
     return { status: r.status, type: r.headers.get("content-type"), cache: r.headers.get("cache-control"), body: text.startsWith("{") ? JSON.parse(text) : text };
   };
-  return { call, costs };
+  return { call, costs, said };
 }
 
 const holdersOf = (balance) => new Holders({ chain: () => CHAIN, balance });
@@ -137,12 +140,15 @@ for (const [what, body, status, error, message] of [
   });
 }
 
-test("an error nobody expected is answered 500 with nothing in it", async (t) => {
-  const { call } = await served(t, { holders: { prepare: () => { throw new Error("secret"); } } });
+test("an error nobody expected, in either step, says only that something went wrong, and is logged", async (t) => {
+  const fault = () => new Error("the detail");
+  const { call, said } = await served(t, { holders: { prepare: () => { throw fault(); }, signIn: async () => { throw fault(); } } });
 
-  const answer = await call({});
-
-  assert.deepEqual([answer.status, answer.body], [500, ""]);
+  for (const body of [{}, { signature: "" }]) {
+    const answer = await call(body);
+    assert.deepEqual([answer.status, answer.body], [500, { error: "server", message: "Something went wrong here. Try again in a moment." }]);
+  }
+  assert.deepEqual(said.map((line) => line.split("\n")[0]), Array(2).fill("POST /feed/holder failed: Error: the detail"));
 });
 
 test("a refusal carries its own status, code and wait", async (t) => {
