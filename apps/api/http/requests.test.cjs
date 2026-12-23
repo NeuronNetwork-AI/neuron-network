@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const http = require("http");
-const { guarded, stopTaking, FAILED } = require("./requests.cjs");
+const { guarded, stopTaking, FAILED } = require("./requests.ts");
 
 async function serving(handle) {
   const said = [];

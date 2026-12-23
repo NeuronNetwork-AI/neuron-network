@@ -6,7 +6,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { sendLog, postedObject, sendJson, clientOf } = require("./index.cjs");
+const { sendLog, postedObject, sendJson, clientOf } = require("./index.ts");
 
 const CHUNK_BYTES = 256 * 1024;
 

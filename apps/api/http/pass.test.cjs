@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
-const { pass } = require("./pass.cjs");
+const { pass } = require("./pass.ts");
 const { failsUntilFixed } = require("../../../tests/fails-until-fixed.cjs");
 
 async function listen(t, handler) {

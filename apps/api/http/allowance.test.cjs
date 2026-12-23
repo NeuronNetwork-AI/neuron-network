@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { allowance } = require("./index.cjs");
+const { allowance } = require("./index.ts");
 
 const WINDOW_START = 1_800_000_000_000;
 
