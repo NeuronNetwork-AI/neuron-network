@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { counted } from "../models/hosting.ts";
+import { counted } from "../words/counted.ts";
 import { useServices } from "../page/services.ts";
 import type { Opening } from "./answers.ts";
 import { logAddressOn } from "./logAddress.ts";

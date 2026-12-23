@@ -3,7 +3,7 @@ import type { JsonRecord } from "../server/records.ts";
 import type { Server } from "../server/Server.ts";
 import { toBase64 } from "../wallet/base64.ts";
 import type { ConnectedWallet } from "../wallet/wallet.ts";
-import { isText } from "./parseFields.ts";
+import { isText } from "../server/parseFields.ts";
 import { parseProfile } from "./parseProfile.ts";
 import type { Character, Profile } from "./profile.ts";
 

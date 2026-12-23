@@ -1,6 +1,6 @@
 import { isRecord } from "../server/records.ts";
 import type { JsonRecord } from "../server/records.ts";
-import { isCount, isText, isTextOrNothing, parseEach } from "./parseFields.ts";
+import { isCount, isText, isTextOrNothing, parseEach } from "../server/parseFields.ts";
 import {
   parseCharacter,
   parseQuestion,

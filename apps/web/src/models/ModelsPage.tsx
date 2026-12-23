@@ -1,6 +1,6 @@
 import { useServices } from "../page/services.ts";
 import { SiteFrame } from "../page/SiteFrame.tsx";
-import { counted } from "./hosting.ts";
+import { counted } from "../words/counted.ts";
 import { ModelCard } from "./ModelCard.tsx";
 import { useModelList } from "./useModelList.ts";
 import type { ModelListState } from "./useModelList.ts";

@@ -1,6 +1,6 @@
 import { isRecord } from "../server/records.ts";
 import type { CharacterShare } from "../wallet/shareLinks.ts";
-import { isCount, isText, isTextOrNothing } from "./parseFields.ts";
+import { isCount, isText, isTextOrNothing } from "../server/parseFields.ts";
 import type { Character, Question, StoryLine, Visit } from "./profile.ts";
 
 const NOT_IN_THE_STORY: Visit = { kind: "idle", secondsUntilAgain: 0 };

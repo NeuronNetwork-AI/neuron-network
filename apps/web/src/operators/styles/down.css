@@ -1,0 +1,61 @@
+.ops__head {
+  position: relative;
+}
+.ops__down {
+  display: none;
+}
+@media (min-width: 1000px) and (min-height: 640px) {
+  .ops__down {
+    position: absolute;
+    right: calc((100% - 100vw) / 2 + var(--space-8));
+    bottom: var(--space-8);
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 64px;
+    border-radius: var(--radius-md);
+    color: var(--color-text-secondary);
+    transition: color var(--fast) var(--ease);
+  }
+  .ops__down svg {
+    width: 28px;
+    height: 40px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    animation: ops-bounce 10s var(--ease) 2s infinite;
+  }
+  .ops__down:hover {
+    color: var(--color-text-primary);
+  }
+  .ops__down:active svg {
+    transform: translateY(2px);
+  }
+  .ops__down:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+@keyframes ops-bounce {
+  0%,
+  8%,
+  100% {
+    transform: translateY(0);
+  }
+  2% {
+    transform: translateY(10px);
+  }
+  4% {
+    transform: translateY(0);
+  }
+  6% {
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops__down svg {
+    animation: none;
+  }
+}

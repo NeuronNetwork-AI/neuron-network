@@ -1,0 +1,28 @@
+export function ManualFacts() {
+  return (
+    <ul className="facts">
+      <li>
+        <b>Your models.</b> A machine that writes answers hosts the models picked above. With all of
+        them picked, the command needs no <code>--models</code>. <code>--list-models</code> shows
+        the chain&apos;s models with the size of each download.
+      </li>
+      <li>
+        <b>Checking the chain.</b> The first start downloads the chain&apos;s programs, the model
+        and the newest snapshot, a few hundred megabytes, each checked against the chain&apos;s
+        genesis file. It then runs every new block again and keeps its copy in its{" "}
+        <code>--data-dir</code>, about 2 GB at most. <code>--chain-id 1</code> is the chain&apos;s
+        number on Solana: the node compares its copy with our checkpoints there, read from Solana
+        itself, and stops if they don&apos;t match.
+      </li>
+      <li>
+        <b>Rule changes.</b> The chain has had the model lane since 2026-12-18.{" "}
+        <code>--accept-upgrades</code> takes on the rule changes the chain schedules. Without it,
+        the node stops at the first one and says that it differs.
+      </li>
+      <li>
+        <b>Stopping and updating.</b> Ctrl-C stops either one. To update, get the new version and
+        start it again with the same command: it carries on with the same copy and key.
+      </li>
+    </ul>
+  );
+}

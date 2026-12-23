@@ -1,0 +1,105 @@
+.rows[hidden] {
+  display: none;
+}
+.rows {
+  overflow-x: auto;
+}
+.rows__t {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.rows__t th,
+.rows__t td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: baseline;
+}
+.rows__t th:first-child,
+.rows__t td:first-child {
+  padding-left: 0;
+}
+.rows__t th:last-child,
+.rows__t td:last-child {
+  padding-right: 0;
+}
+.rows__t th {
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+.rows__t tbody tr:last-child td {
+  border-bottom: 0;
+}
+.rows__t td {
+  color: var(--color-text-secondary);
+}
+.rows__t .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.key {
+  font: 500 14px/1.4 var(--font-mono);
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+.when {
+  white-space: nowrap;
+}
+.res {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+.res i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-text-faint);
+  transform: translateY(-1px);
+}
+.res {
+  white-space: nowrap;
+}
+.res__at {
+  display: block;
+  padding-left: calc(8px + var(--space-2));
+  font-size: 13px;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.res.is-same {
+  color: var(--color-text-primary);
+}
+.res.is-same i {
+  background: var(--color-accent);
+}
+.res.is-differs {
+  color: var(--color-action);
+}
+.res.is-differs i {
+  background: var(--color-action);
+}
+.rows__t tr.is-quiet td,
+.rows__t tr.is-quiet .key,
+.rows__t tr.is-quiet .res {
+  color: var(--color-text-faint);
+}
+.rows__t tr.is-quiet .res i {
+  opacity: 0.5;
+}
+.res.is-joining i {
+  background: var(--color-primary);
+  opacity: 0.6;
+}
+.res.is-reconnecting i {
+  background: var(--color-text-secondary);
+  opacity: 0.6;
+}
