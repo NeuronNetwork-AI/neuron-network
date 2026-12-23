@@ -39,7 +39,7 @@ test("typecheck, the command GitHub runs, reads the server's own config", () => 
   const checks = fs.readFileSync(path.join(ROOT, ".github/workflows/checks.yml"), "utf8");
 
   assert.match(scripts.typecheck, /tsc --noEmit -p apps\/api\b/);
-  assert.match(checks, /run: npm run typecheck$/m);
+  assert.match(checks, /^\s+(?:run: )?npm run typecheck$/m);
 });
 
 test("api:test runs the server's TypeScript tests too", () => {
