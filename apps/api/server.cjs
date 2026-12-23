@@ -581,7 +581,7 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // afterwards: without a key no model can be added, and one with a longer context never can.
 // LANE_FROM_SLOT is the block a kept chain takes the lane on from (its next one when unset),
 // which has to be after the chain's tip, and is read once too.
-// The key's owner announces a model and sends its file through this server (models.cjs).
+// The key's owner announces a model and sends its file through this server (apps/api/models).
 // LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
 // (`neuron-node write`), with commas or spaces between them. The node gives them
 // requests and reads each answer again before a block holds it. It writes beside them unless
