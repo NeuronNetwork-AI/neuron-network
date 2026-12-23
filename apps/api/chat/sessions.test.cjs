@@ -116,6 +116,21 @@ test("a session that fails three times running is replaced, and an answer in bet
   assert.deepEqual(usedBy(chain).at(-1), ["start", 1]);
 });
 
+test("a session that can't be let go ends no more than its reply", async () => {
+  const { chats, chain, logged, say, watch } = terminal({}, { slots: 2, running: 1 });
+  chain.b.forget = () => { throw new Error("not written"); };
+  chain.state.fail = 3;
+  const { chat } = await say(null, "Hi!");
+  const heard = watch(chat);
+  for (let i = 0; i < 2; i++) await say(chat, "again");
+
+  assert.equal(heard.at(-1).type, "error");
+  assert.deepEqual(logged.slice(-2), ["chats: a reply failed: the node went away", "chats: a session that fails couldn't be let go: not written"]);
+  assert.equal(chats.info().writing, 0);
+  await say(chat, "fine");
+  assert.equal(heard.at(-1).type, "end");
+});
+
 test("replies written at once each have a session of their own", async () => {
   const { chats, chain } = terminal({ gated: true });
   for (const who of ["A", "B", "C"]) chats.send(null, who, who);

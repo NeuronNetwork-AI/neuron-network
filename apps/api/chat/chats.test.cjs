@@ -135,6 +135,21 @@ test("a reader's fourth conversation ends the one they left alone longest", asyn
   assert.deepEqual([first.length, chats.info().open], [1, 4]);
 });
 
+test("a reader who took up others' conversations loses the ones left alone longest, and none is skipped", async () => {
+  const { clock, say, watch } = terminal();
+  const theirs = [];
+  for (const who of ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]) {
+    clock.t += 1;
+    theirs.push(await say(null, "Hi", who));
+  }
+  await say(theirs[3].chat, "More", "1.1.1.1");
+  const heard = theirs.map(({ chat }) => watch(chat));
+
+  await say(null, "Hi", "1.1.1.1");
+
+  assert.deepEqual(heard.map((events) => typesOf(events).includes("closed")), [true, true, false, false]);
+});
+
 test("a conversation that waits for its answer is never the one that ends", async () => {
   const { chats, chain, clock, watch } = terminal({ gated: true }, { perClientChats: 2 });
   const waiting = chats.send(null, "a", "1.1.1.1");

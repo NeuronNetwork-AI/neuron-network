@@ -204,6 +204,13 @@ test("a gated model takes no message without a good pass, in a new conversation 
   assert.deepEqual(sent, [["kept", null, "Hi", "9.9.9.9"], ["kept", "chat-kept", "More", "9.9.9.9"]]);
 });
 
+test("a conversation id that isn't text is gone, and never opens a new conversation", async (t) => {
+  const sent = [];
+  const { post } = await served(t, { chats: gatedRooms(sent) });
+  for (const chat of [5, 0, false, "", ["chat-free"], { id: "chat-free" }]) assert.deepEqual(await post({ text: "Hi", chat, model: "free" }), [404, { error: "gone", message: "That conversation has ended." }], JSON.stringify(chat));
+  assert.deepEqual(sent, []);
+});
+
 test("a free model needs no pass, and the page is told which model is gated", async (t) => {
   const { call, post } = await served(t, { chats: gatedRooms() });
   assert.deepEqual(await post({ text: "Hi", model: "free" }), [200, { chat: "chat-free", turn: 1, ahead: 0 }]);
