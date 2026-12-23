@@ -14,7 +14,7 @@ A stop in the middle of a write leaves part of an entry, which is dropped at the
 
 Only one process may write a log at a time, and only one may bring a copy of it up to date.
 
-`fixtures/` holds a log written before this module was TypeScript. The live server's logs were written by the same code and can't be made again, so the tests hold every version to those bytes.
+`tests/fixtures/` holds a log written before this module was TypeScript. The live server's logs were written by the same code and can't be made again, so the tests hold every version to those bytes.
 
 ## Must not
 

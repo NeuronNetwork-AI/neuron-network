@@ -55,4 +55,4 @@ await chain.stopped();  // waits for the node
 - Know the story, its turns or its feed.
 - Read the environment.
 
-Run its tests with `node --test 'apps/api/chain/*.test.ts'`. The whole start is also run by `apps/api/tests/start-up.test.ts`.
+Run its tests with `node --test 'apps/api/chain/tests/*.test.ts'`. The whole start is also run by `apps/api/tests/start-up.test.ts`.

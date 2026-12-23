@@ -14,7 +14,7 @@ Tests for the Solana programs and the agent plugin. `anchor test` builds the pro
 | `plugin_unit.ts` | The plugin's parts without a chain: the guard, the allowance rail, the batcher, the private RPC config |
 | `unit/` | The SDK's and the plugin's parts that need no validator: byte layouts, proofs, money, saved files. `npm run sdk:test` runs them alone |
 | `site/` | The website's page scripts, run in a small fake browser: `npm run site:test`. They live here because everything under `apps/site/` is published |
-| `fails-until-fixed.cjs` | Marks a test for a bug that isn't fixed yet, for every suite here and beside the code ([how](../docs/testing.md#a-test-for-a-bug-that-isnt-fixed-yet)). No tests of its own |
+| `fails-until-fixed.cjs` | Marks a test for a bug that isn't fixed yet, for every suite in the repo ([how](../docs/testing.md#a-test-for-a-bug-that-isnt-fixed-yet)). No tests of its own |
 | `helpers.ts` | Shared setup. No tests of its own |
 
 `neuron_guard.ts` needs the model program and the model's tools built first (`npm run model:build-programs` and `cargo build --release --manifest-path packages/model/Cargo.toml`): the validator loads `apps/chain/target/deploy/neuron_llm.so` when it starts, so without it no test here runs.

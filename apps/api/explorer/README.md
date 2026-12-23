@@ -35,7 +35,7 @@ When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in 
 - An answer from memory costs the chain nothing, so it uses less of the allowance.
 - `getConversation` and `getLaneModels` answer only on a chain that readers can add models to. `neuron-node write` asks for the models, and `neuron-node check-answer` reads `getAnswerProof` and `getBlockHeaders`.
 
-Run its tests with `node --test 'apps/api/explorer/*.test.*'`.
+Run its tests with `node --test 'apps/api/explorer/tests/*.test.*'`.
 
 ## Must not
 

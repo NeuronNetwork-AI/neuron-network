@@ -51,4 +51,4 @@ Every post costs 5 calls, or nothing while picks are closed. `OPTIONS /feed/pick
 - Read the clock or draw at random inside the rules. `picks-log.ts` passes both in.
 - Read `process.env`. What it needs is passed in.
 
-Run its tests with `node --test 'apps/api/picks/*.test.cjs'`.
+Run its tests with `node --test 'apps/api/picks/tests/*.test.*'`.
