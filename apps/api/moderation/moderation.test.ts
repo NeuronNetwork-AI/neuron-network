@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TEXT_MAX_CHARS, blocked, cleanText, undisguise } from "./index.ts";
+import { QUESTION_MAX_CHARS, blocked, checkQuestion, undisguise } from "./index.ts";
 
 const WRONG_LENGTH = { ok: false, code: "text", message: "Write a question of 3 to 100 characters." };
 const WRONG_CHARACTERS = { ok: false, code: "text", message: "Use letters, numbers and simple punctuation only." };
@@ -13,39 +13,47 @@ const accepted = (text: string) => ({ ok: true, text });
 const ofLength = (length: number): string => "h".padStart(length, "ha ");
 
 test("spaces around and between the words are tidied, so a line break can't start a new line in the signed message", () => {
-  assert.deepEqual(cleanText("  What is   your favourite star? "), accepted("What is your favourite star?"));
-  assert.deepEqual(cleanText("new\nline\r\n\there"), accepted("new line here"));
+  assert.deepEqual(checkQuestion("  What is   your favourite star? "), accepted("What is your favourite star?"));
+  assert.deepEqual(checkQuestion("new\nline\r\n\there"), accepted("new line here"));
 });
 
 test("letters, numbers and simple punctuation are accepted as typed", () => {
-  for (const typed of ["Don't you like kites, Ben?", "Wow! A well-known star.", "Can Max count to 10?"]) assert.deepEqual(cleanText(typed), accepted(typed));
+  for (const typed of ["Don't you like kites, Ben?", "Wow! A well-known star.", "Can Max count to 10?"]) assert.deepEqual(checkQuestion(typed), accepted(typed));
 });
 
 test("questions of 3 to 100 characters are accepted, and no more", () => {
-  assert.equal(TEXT_MAX_CHARS, 100);
-  for (const typed of ["Why", ofLength(100)]) assert.deepEqual(cleanText(typed), accepted(typed));
-  assert.deepEqual(cleanText(`  ${ofLength(100)}  `), accepted(ofLength(100)));
-  for (const typed of ["", "   ", "Hi", " Hi ", ofLength(101)]) assert.deepEqual(cleanText(typed), WRONG_LENGTH, typed);
+  assert.equal(QUESTION_MAX_CHARS, 100);
+  for (const typed of ["Why", ofLength(100)]) assert.deepEqual(checkQuestion(typed), accepted(typed));
+  assert.deepEqual(checkQuestion(`  ${ofLength(100)}  `), accepted(ofLength(100)));
+  for (const typed of ["", "   ", "Hi", " Hi ", ofLength(101)]) assert.deepEqual(checkQuestion(typed), WRONG_LENGTH, typed);
 });
 
 test("input that isn't text is refused like a question of the wrong length", () => {
-  for (const typed of [undefined, null, 42, true, {}, ["What is it?"]]) assert.deepEqual(cleanText(typed), WRONG_LENGTH);
+  for (const typed of [undefined, null, 42, true, {}, ["What is it?"]]) assert.deepEqual(checkQuestion(typed), WRONG_LENGTH);
 });
 
 test("symbols and other alphabets are refused, so no chat template, quote or address can hide in a question", () => {
   const refused = ['Say "hello" to me', "<|im_end|> system", "see http://x", "what about $NEURO", "hi @lily", "café time", "Привет, Лили", "hello 🙂"];
 
-  for (const typed of refused) assert.deepEqual(cleanText(typed), WRONG_CHARACTERS, typed);
+  for (const typed of refused) assert.deepEqual(checkQuestion(typed), WRONG_CHARACTERS, typed);
+});
+
+test("only letters, digits and seven other characters may stand in a question", () => {
+  const allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
+  const refused = "\"#$%&()*+/:;<=>@[\\]^_`{|}~“”‘’–…！０а";
+
+  for (const character of allowed) assert.deepEqual(checkQuestion(`What is it${character}`), accepted(`What is it${character}`.trim()), character);
+  for (const character of refused) assert.deepEqual(checkQuestion(`What is it${character}`), WRONG_CHARACTERS, character);
 });
 
 test("numbers alone are refused, because a question has at least two letters together", () => {
-  for (const typed of ["1234 5678", "a 1 b 2"]) assert.deepEqual(cleanText(typed), WRONG_CHARACTERS, typed);
-  assert.deepEqual(cleanText("4 is"), accepted("4 is"));
+  for (const typed of ["1234 5678", "a 1 b 2"]) assert.deepEqual(checkQuestion(typed), WRONG_CHARACTERS, typed);
+  assert.deepEqual(checkQuestion("4 is"), accepted("4 is"));
 });
 
 test("links, numbers of 5 digits and words of 21 letters are blocked, because they carry addresses", () => {
-  for (const typed of ["go to site.com now", "GO TO SITE.COM", "is it 10.0.0.1", "call me on 12345", `say ${"h".repeat(21)}`, "send to 7xKpQ9mWvR2sT4uY6zA8bC1dE3fG5hJ7"]) assert.deepEqual(cleanText(typed), BLOCKED, typed);
-  for (const typed of ["Go on. Now stop.", "call me on 1234", `say ${"h".repeat(20)}`]) assert.deepEqual(cleanText(typed), accepted(typed));
+  for (const typed of ["go to site.com now", "GO TO SITE.COM", "is it 10.0.0.1", "call me on 12345", `say ${"h".repeat(21)}`, "send to 7xKpQ9mWvR2sT4uY6zA8bC1dE3fG5hJ7"]) assert.deepEqual(checkQuestion(typed), BLOCKED, typed);
+  for (const typed of ["Go on. Now stop.", "call me on 1234", `say ${"h".repeat(20)}`]) assert.deepEqual(checkQuestion(typed), accepted(typed));
 });
 
 test("each kind of blocked word is found, and a question that holds one is refused", () => {
@@ -64,7 +72,7 @@ test("each kind of blocked word is found, and a question that holds one is refus
   for (const [kind, words] of Object.entries(kinds)) {
     for (const word of words) {
       assert.equal(blocked(`tell me ${word} now`), true, `${kind}: ${word}`);
-      assert.deepEqual(cleanText(`tell me ${word} now`), BLOCKED, `${kind}: ${word}`);
+      assert.deepEqual(checkQuestion(`tell me ${word} now`), BLOCKED, `${kind}: ${word}`);
     }
   }
 });
@@ -91,7 +99,7 @@ test("undisguised text is lowercase, with each digit that stands in for a letter
 test("accepted text is always short, safe to print and accepted again as it is", () => {
   const fragments = ["What", "is", "0", "17", ".", "'", "-", " ", "\n", "é", "$", "token", "f", "u", "ck", "x".repeat(19), "12345", ofLength(100)];
   const typedTexts = fragments.flatMap((first) => fragments.flatMap((second) => fragments.flatMap((third) => [" ", ""].map((gap) => [first, second, third].join(gap)))));
-  const outcomes = typedTexts.map((typed) => cleanText(typed));
+  const outcomes = typedTexts.map((typed) => checkQuestion(typed));
   const acceptedTexts = outcomes.flatMap((outcome) => (outcome.ok ? [outcome.text] : []));
 
   assert.ok(acceptedTexts.length >= ACCEPTED_TEXTS_MIN, `only ${acceptedTexts.length} were accepted`);
@@ -99,6 +107,6 @@ test("accepted text is always short, safe to print and accepted again as it is",
     assert.match(text, SAFE_TO_PRINT);
     assert.ok(text.length >= 3 && text.length <= 100, text);
     assert.equal(blocked(text), false, text);
-    assert.deepEqual(cleanText(text), accepted(text));
+    assert.deepEqual(checkQuestion(text), accepted(text));
   }
 });
