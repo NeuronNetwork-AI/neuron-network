@@ -13,7 +13,7 @@
 
 const crypto = require("crypto");
 const { walletBytes, verifySignature } = require("../signatures/index.ts");
-const { TextError, TEXT_MAX, cleanText } = require("../moderation/index.ts");
+const { TEXT_MAX, cleanText } = require("../moderation/index.ts");
 
 const HEADER = "Neuron Network: a question for the live story";
 const FOOTER = "Signing this costs nothing and moves no funds. The question is public.";
@@ -29,12 +29,9 @@ class AskError extends Error {
 }
 
 function cleanQuestion(raw) {
-  try {
-    return cleanText(raw);
-  } catch (e) {
-    if (e instanceof TextError) throw new AskError(e.code, e.message);
-    throw e;
-  }
+  const cleaned = cleanText(raw);
+  if (!cleaned.ok) throw new AskError(cleaned.code, cleaned.message);
+  return cleaned.text;
 }
 
 // ---- the message a wallet signs --------------------------------------------------------------

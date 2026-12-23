@@ -1,14 +1,12 @@
 export const TEXT_MIN = 3;
 export const TEXT_MAX = 100;
 
-export class TextError extends Error {
-  readonly code: "text" | "blocked";
+type Refusal = Readonly<{ ok: false; code: "text" | "blocked"; message: string }>;
+export type CleanText = Readonly<{ ok: true; text: string }> | Refusal;
 
-  constructor(code: "text" | "blocked", message: string) {
-    super(message);
-    this.code = code;
-  }
-}
+const WRONG_LENGTH: Refusal = { ok: false, code: "text", message: `Write a question of ${TEXT_MIN} to ${TEXT_MAX} characters.` };
+const WRONG_CHARACTERS: Refusal = { ok: false, code: "text", message: "Use letters, numbers and simple punctuation only." };
+const BLOCKED: Refusal = { ok: false, code: "blocked", message: "That question can't go into the story. Try another one." };
 
 const BLOCKED_WORDS = new Set(
   (
@@ -44,12 +42,12 @@ export function blocked(text: string): boolean {
   return spelled.some((w) => BLOCKED_WORDS.has(w) || BLOCKED_STEMS.some((s) => w.includes(s)));
 }
 
-export function cleanText(raw: unknown): string {
-  if (typeof raw !== "string") throw new TextError("text", `Write a question of ${TEXT_MIN} to ${TEXT_MAX} characters.`);
+export function cleanText(raw: unknown): CleanText {
+  if (typeof raw !== "string") return WRONG_LENGTH;
   const text = raw.replace(/\s+/g, " ").trim();
-  if (text.length < TEXT_MIN || text.length > TEXT_MAX) throw new TextError("text", `Write a question of ${TEXT_MIN} to ${TEXT_MAX} characters.`);
-  if (!/^[A-Za-z0-9 .,!?'-]+$/.test(text) || !/[A-Za-z]{2}/.test(text)) throw new TextError("text", "Use letters, numbers and simple punctuation only.");
-  if (/[A-Za-z0-9]\.[A-Za-z0-9]/.test(text) || /\d{5,}/.test(text) || text.split(" ").some((w) => w.length > 20)) throw new TextError("blocked", "That question can't go into the story. Try another one.");
-  if (blocked(text)) throw new TextError("blocked", "That question can't go into the story. Try another one.");
-  return text;
+  if (text.length < TEXT_MIN || text.length > TEXT_MAX) return WRONG_LENGTH;
+  if (!/^[A-Za-z0-9 .,!?'-]+$/.test(text) || !/[A-Za-z]{2}/.test(text)) return WRONG_CHARACTERS;
+  if (/[A-Za-z0-9]\.[A-Za-z0-9]/.test(text) || /\d{5,}/.test(text) || text.split(" ").some((w) => w.length > 20)) return BLOCKED;
+  if (blocked(text)) return BLOCKED;
+  return { ok: true, text };
 }
