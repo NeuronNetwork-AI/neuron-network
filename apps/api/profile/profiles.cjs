@@ -18,7 +18,7 @@
 
 const crypto = require("crypto");
 const { plain, blocked } = require("../words/index.cjs");
-const { walletBytes, verifySignature } = require("../signatures/index.cjs");
+const { walletBytes, verifySignature } = require("../signatures/index.ts");
 const { GuestError, NAME_MIN, NAME_MAX, NAME_STEMS, TRAITS, TYPES, aboutOf } = require("./guests.cjs");
 
 const DISPLAY_MIN = 2;

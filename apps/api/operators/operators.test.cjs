@@ -57,7 +57,7 @@ test("a report signed by neuron-node reads here as the same report", () => {
   const signature = "3vC4pHkNnjjdbZe3qMpxeoarG24kkTOwD+XSl8asdLAc40MBoyjEpEECHPBETLlrVmvCWdi72Cf7I/ilPqa9DA==";
   const r = parseReport(message);
   assert.deepStrictEqual([r.key, r.slot, r.from, r.checked, r.solana], ["GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB", 1200, 1000, 200, 1050]);
-  const { verifySignature } = require("../signatures/index.cjs");
+  const { verifySignature } = require("../signatures/index.ts");
   assert.ok(verifySignature(message, signature, r.key));
   assert.ok(!verifySignature(message.replace('"slot":1200', '"slot":1201'), signature, r.key));
 });
@@ -69,7 +69,7 @@ test("a report from a chain with the model lane says what was done with the answ
   const signature = "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==";
   const r = parseReport(message);
   assert.deepStrictEqual([r.v, r.answers], [2, { checked: true, from: 1100 }]);
-  const { verifySignature } = require("../signatures/index.cjs");
+  const { verifySignature } = require("../signatures/index.ts");
   assert.ok(verifySignature(message, signature, r.key));
 
   // What a report can't say of the answers.
@@ -111,7 +111,7 @@ test("a version 3 report says how many answers were seen and how many were run a
   const signature = "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==";
   const r = parseReport(message);
   assert.deepStrictEqual([r.v, r.answers], [3, { mode: "picked", from: 1100, seen: 81200, run: 4060 }]);
-  const { verifySignature } = require("../signatures/index.cjs");
+  const { verifySignature } = require("../signatures/index.ts");
   assert.ok(verifySignature(message, signature, r.key));
 
   const body = JSON.parse(message.slice(HEADING.length + 1));
@@ -390,7 +390,7 @@ test("the log is enough to bring the list back, and each line checks by itself",
   assert.deepStrictEqual(again.list().list, operators.list().list);
   await assert.rejects(again.take(report(keys[0], { t: clock.t }, 5000)), code("again"));
   // A line by itself: the message, the signature and the key in the message.
-  const { verifySignature } = require("../signatures/index.cjs");
+  const { verifySignature } = require("../signatures/index.ts");
   each(file, (e) => assert.ok(verifySignature(e.message, e.signature, parseReport(e.message).key)));
 
   // On a new chain the old chain's operators are off the list; their reports stay in the log.

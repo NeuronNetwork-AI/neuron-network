@@ -22,7 +22,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { verifySignature } = require("../signatures/index.cjs");
+const { verifySignature } = require("../signatures/index.ts");
 const { parseMessage } = require("../profile/index.cjs");
 const { check: checkChain, each, arg, outFile, copyLog } = require("../record/index.cjs");
 

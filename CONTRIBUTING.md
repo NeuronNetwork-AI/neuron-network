@@ -64,7 +64,7 @@ Say what someone using the site or the chain would notice, not which files moved
 
 ## Before pushing
 
-Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`:
+Set up once, with Node 22.18 or later, which runs the API server's TypeScript as it is (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`:
 
 ```bash
 npm ci

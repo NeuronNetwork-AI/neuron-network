@@ -33,7 +33,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 
 const passKey = (pass) => crypto.createHash("sha256").update(pass).digest("base64url");
-const { walletBytes, verifySignature } = require("../signatures/index.cjs");
+const { walletBytes, verifySignature } = require("../signatures/index.ts");
 
 /** NEURON's mint on Solana's main network. */
 const NEURON_MINT = "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump";

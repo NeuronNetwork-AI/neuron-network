@@ -12,7 +12,7 @@
 // the address are all anyone needs to check it.
 
 const crypto = require("crypto");
-const { walletBytes, verifySignature } = require("../signatures/index.cjs");
+const { walletBytes, verifySignature } = require("../signatures/index.ts");
 const { TextError, TEXT_MAX, cleanText } = require("../words/index.cjs");
 
 const HEADER = "Neuron Network: a question for the live story";

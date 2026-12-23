@@ -54,7 +54,7 @@ function rust(dir) {
 /** The API server's tests are the files `npm run api:test` names. */
 function apiTests() {
   const script = require(path.join(root, "package.json")).scripts["api:test"];
-  const patterns = [...script.matchAll(/'([^']+\.test\.cjs)'/g)].map((m) => m[1]);
+  const patterns = [...script.matchAll(/'([^']+\.test\.[^']+)'/g)].map((m) => m[1]);
   const list = patterns.flatMap((p) => fs.globSync(p, { cwd: root })).map((f) => path.join(root, f));
   return { tests: count(list, NODE_TEST), ignored: 0 };
 }
