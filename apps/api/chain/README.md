@@ -15,6 +15,8 @@ await chain.stopped();  // waits for the node
 
 | File | What it does |
 |---|---|
+| `index.ts` | The door |
+| `ports.ts` | What it needs of the program that starts a node, so a test can stand in for it |
 | `running.ts` | Starts, restarts and stops the chain, in the order below |
 | `model.ts` | Reads the story's model, or says how to get it |
 | `node-options.ts` | What the node is started with |

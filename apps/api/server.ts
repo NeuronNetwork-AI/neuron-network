@@ -41,6 +41,7 @@ type Profiles = ReturnType<typeof openProfiles>;
 type Reports = ReturnType<typeof openReports>;
 type Readers = { chats: ChatRooms; gate: WalletGate; lending: Lending | null; models: ModelsParts["list"] };
 type Running = { settings: Settings; feed: Feed; chain: RunningChain; story: Story; model: ModelFile };
+type Up = { chain: RunningChain | null; story: Story | null; web: Server | null };
 type Opened = Running & { picks: OpenPicks | null; profiles: Profiles | null; reports: Reports | null; readers: Readers | null };
 
 function picksOf({ settings, chain, story, saved, onTaken }: Omit<Running, "feed" | "model"> & { saved: Saved; onTaken: (...taken: Parameters<Profiles["notePicks"]>) => void }): OpenPicks | null {
@@ -108,10 +109,7 @@ function lendingOf({ settings, chain }: Pick<Running, "settings" | "chain">, { a
   if (!holders) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
   const { key, everyMs, first } = settings.lending;
   const lending = new Lending({ dataDir: dataDirOf(settings.chain), first, chances: LANE_CHANCES, holders, access, chain: () => chain.genesis, key, log: say });
-  const tell = (): unknown => lending.push(chain.url).catch((error: Error) => say(`lending: ${error.message}`));
-  setInterval(tell, everyMs).unref();
-  tell();
-  say(`lending: ${key.publicKey.toBase58()} tells the node every ${everyMs / 1000} seconds which linked wallets pass the gate`);
+  lending.keepTelling({ nodeUrl: () => chain.url, everyMs });
   return lending;
 }
 
@@ -232,6 +230,30 @@ function sayWhatRuns({ settings, chain, model }: Running): void {
   say(`${model.name} (${model.fingerprint.slice(0, 16)}…) at genesis on ${chain.url}; feed ${where}${pace}${keeping}`);
 }
 
+function stopOnSignal(feed: Feed, lastAsked: LastAsked | null): { up: Up; stopping: () => boolean } {
+  const up: Up = { chain: null, story: null, web: null };
+  let stopping = false;
+  const stop = async (): Promise<void> => {
+    stopping = true;
+    up.story?.leaveTurn();
+    feed.emit({ type: "pause", reason: "update" });
+    if (up.web) stopTaking(up.web, feed.clients);
+    up.story?.save();
+    lastAsked?.save();
+    say("stopping: the story is saved");
+    await up.chain?.stopped();
+    setTimeout(() => process.exit(STOPPED), LAST_WORDS_MS);
+  };
+  process.once("SIGTERM", () => void stop());
+  return { up, stopping: () => stopping };
+}
+
+function saveRecording(feed: Feed, file: string): void {
+  const out = path.resolve(REPO, file);
+  fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));
+  say(`recorded ${feed.recorded.length} events to ${out}`);
+}
+
 async function run(settings: Settings): Promise<void> {
   const { files, features, story: told } = settings;
   const lane = settings.chain.lane;
@@ -241,28 +263,13 @@ async function run(settings: Settings): Promise<void> {
   const saved = state.load();
   if (saved) feed.restore(saved);
 
-  let stopping = false;
-  let chain: RunningChain | null = null;
-  let story: Story | null = null;
-  let web: Server | null = null;
-  const stop = async (): Promise<void> => {
-    stopping = true;
-    story?.leaveTurn();
-    feed.emit({ type: "pause", reason: "update" });
-    if (web) stopTaking(web, feed.clients);
-    story?.save();
-    lastAsked?.save();
-    say("stopping: the story is saved");
-    await chain?.stopped();
-    setTimeout(() => process.exit(STOPPED), LAST_WORDS_MS);
-  };
-  process.once("SIGTERM", () => void stop());
+  const { up, stopping } = stopOnSignal(feed, lastAsked);
 
   const model = readModel(settings.model);
   const encoder = new Encoder(settings.model);
   const voices = [...cast.characters, cast.narrator].map(({ id }) => id);
   const running = await openChain({ settings: settings.chain, model, voices, hasReaders: features.readerTerminal });
-  chain = running;
+  up.chain = running;
   if (running.now.node.fresh) say(`a new chain: ${running.now.node.reason}`);
 
   let picks: OpenPicks | null = null;
@@ -284,10 +291,10 @@ async function run(settings: Settings): Promise<void> {
     sleep,
     asks: features.asks ? { file: files.asks } : null,
     recordFile: files.story,
-    stopping: () => stopping,
+    stopping,
     ...told,
   });
-  story = teller;
+  up.story = teller;
   const now = { settings, feed, chain: running, story: teller, model };
   picks = picksOf({ ...now, saved, onTaken: (wallet, lines) => profiles?.notePicks(wallet, lines) });
   profiles = profilesOf({ ...now, saved });
@@ -295,15 +302,11 @@ async function run(settings: Settings): Promise<void> {
   await teller.carryOn({ picks, profiles });
   const readers = features.readerTerminal ? await readersOf(now, encoder) : null;
   if (told.record) feed.emit(teller.hello());
-  else web = webOf({ ...now, picks, profiles, reports, readers }, lastAsked);
+  else up.web = webOf({ ...now, picks, profiles, reports, readers }, lastAsked);
   sayWhatRuns(now);
 
   await teller.run();
-  if (told.record) {
-    const out = path.resolve(REPO, told.record);
-    fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));
-    say(`recorded ${feed.recorded.length} events to ${out}`);
-  }
+  if (told.record) saveRecording(feed, told.record);
   encoder.close();
   running.stop();
   process.exit(0);

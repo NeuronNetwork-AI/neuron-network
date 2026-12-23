@@ -75,6 +75,14 @@ export class Lending {
     }
   }
 
+  keepTelling({ nodeUrl, everyMs }: { nodeUrl: () => string; everyMs: number }): void {
+    const { key, log } = this.#parts;
+    const tell = (): unknown => this.push(nodeUrl()).catch((error: unknown) => log(`lending: ${wordsOf(error)}`));
+    setInterval(tell, everyMs).unref();
+    tell();
+    log(`lending: ${key.publicKey.toBase58()} tells the node every ${everyMs / 1000} seconds which linked wallets pass the gate`);
+  }
+
   prepareLink({ wallet, machine }: { wallet: string; machine: string }): LinkToSign {
     if (!isAddress(wallet)) throw new Error("That isn't a Solana wallet address.");
     if (!isAddress(machine)) throw new Error("That isn't a machine's address.");

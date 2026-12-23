@@ -25,7 +25,9 @@ async function refuseLostStoryKey({ connection, payer }: Node, file: string, pq:
   );
 }
 
-function setAside(id: string, signer: Keypair, files: { pair: string; key: string }, log: Log): void {
+type Voice = { id: string; signer: Keypair; files: { pair: string; key: string } };
+
+function setAside({ id, signer, files }: Voice, log: Log): void {
   const aside = `.lost-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   for (const file of Object.values(files)) fs.renameSync(file, file + aside);
   log(`post-quantum keys: ${id}'s key ${signer.publicKey.toBase58()} is registered with a post-quantum key that ${files.key} doesn't hold. ${id} gets a new pair; the old files are kept as *${aside}`);
@@ -33,18 +35,20 @@ function setAside(id: string, signer: Keypair, files: { pair: string; key: strin
 
 async function voiceKey(id: string, dir: string, { node, llm, pq, log }: KeysGiven): Promise<Keypair> {
   const files = { pair: path.join(dir, `voice-${id}.json`), key: path.join(dir, `voice-${id}.pq.json`) };
-  for (const isLast of [false, true]) {
+  const read = async () => {
     const signer = keypairIn(files.pair);
     const key = pq.PqKey.readOrCreate(files.key);
     const registered = await pq.readRecord(node.connection, signer.publicKey);
-    if (!registered || registered.keyHash.equals(key.keyHash)) {
-      await llm.requirePq(signer, key);
-      return signer;
-    }
-    if (isLast) throw new Error(`${id}'s new key ${signer.publicKey.toBase58()} already has another post-quantum key registered`);
-    setAside(id, signer, files, log);
+    return { signer, key, fits: !registered || registered.keyHash.equals(key.keyHash) };
+  };
+  let kept = await read();
+  if (!kept.fits) {
+    setAside({ id, signer: kept.signer, files }, log);
+    kept = await read();
   }
-  throw new Error(`${id} has no key`);
+  if (!kept.fits) throw new Error(`${id}'s new key ${kept.signer.publicKey.toBase58()} already has another post-quantum key registered`);
+  await llm.requirePq(kept.signer, kept.key);
+  return kept.signer;
 }
 
 export async function openStoryKeys(given: KeysGiven): Promise<StoryKeys | null> {

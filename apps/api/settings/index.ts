@@ -3,7 +3,6 @@ import { settingsFrom } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
 export type { ChainSettings, SequencerKey, Settlement } from "./chain.ts";
-export type { Files } from "./files.ts";
 export type { LaneSettings } from "./lane.ts";
 export type { Settings } from "./settings.ts";
 

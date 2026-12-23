@@ -14,6 +14,7 @@ Every other module is given its part of `settings`. A setting that can't be used
 
 | File | What it reads |
 |---|---|
+| `index.ts` | The door |
 | `options.ts` | How an option or a variable is written, and which one wins |
 | `story.ts` | The model, the story's turns, and its pages on Solana |
 | `web.ts` | The address the server listens on, and the pages of other sites that may call |
@@ -26,7 +27,7 @@ Every other module is given its part of `settings`. A setting that can't be used
 
 - An option wins over its variable.
 - A switch is on when its option is there, whatever follows it, or when its variable is `1`. Any other spelling is off.
-- `LANE_WRITE_HERE` is the other way round: it is on unless it is `0`.
+- Two are written another way. `LANE_WRITE_HERE` is on unless it is `0`. `STORY_DEBUG` is on with any value, `0` included.
 - An empty variable is one that isn't set.
 - An option with no value after it, or with another option after it, counts as 1 where a number is wanted. `--host` then means every address.
 
