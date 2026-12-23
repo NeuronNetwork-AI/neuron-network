@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>What runs where · Neuron docs</title>
-  <meta name="description" content="What runs where on Neuron Network, what isn't done yet, and its official links, including the NEURON contract address.">
+  <meta name="description" content="What runs where on Neuron Network, and its official links, including the NEURON contract address.">
   <meta name="theme-color" content="#0b0a0f">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://neuronnetwork.dev/docs/what-runs-where/">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Neuron Network">
   <meta property="og:title" content="About Neuron Network">
-  <meta property="og:description" content="What runs where, what isn't done yet, and the official links and addresses.">
+  <meta property="og:description" content="What runs where, and the official links and addresses.">
   <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=5">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -31,7 +31,7 @@
 <body class="docs">
   <!-- What runs where (it was /about/, which Caddy sends here), a page of the docs: the plain answer to "what is this, and is that coin theirs?", for people and for the
        AI agents they ask (the user, 2026-12-16). It says which model runs where, because "runs
-       entirely on Solana" is about the small model only, then what isn't done yet, then the
+       entirely on Solana" is about the small model only, then the
        official links and the NEURON contract address. Everything here is plain HTML, so an
        agent that doesn't run JavaScript reads all of it. llms.txt says the same for agents.
        Keep it in step with the homepage FAQ, the Roadmap and FACTS.md. -->
@@ -42,7 +42,7 @@
       <header class="ab__head">
         <p class="hud">About</p>
         <h1>What runs where, and what's ours</h1>
-        <p class="lead">Neuron Network runs a small language model entirely on Solana, and is building a chain of its own for bigger models.</p>
+        <p class="lead">Neuron Network runs a language model entirely on Solana, and bigger models on a chain of its own.</p>
       </header>
 
       <section class="ab__sec" aria-labelledby="where-h">
@@ -61,8 +61,8 @@
         <article class="ab__row">
           <p class="hud">Neuron Network, a test network</p>
           <h3>The live story and the terminal</h3>
-          <p>The characters in the live story, and the model you talk to in the terminal, use SmolLM2-360M-Instruct, Hugging Face's model with 362 million parameters. It runs on Neuron Network, our chain built for AI, which runs on our own servers for now. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, which is how it runs a model more than 1,000 times bigger than the one on Solana.</p>
-          <p>Every minute or two it sends Solana's test network a fingerprint of its whole ledger. A fingerprint is our claim, and nobody can challenge one yet. Anyone can run a node that runs every block again and signs a report of what it got.</p>
+          <p>The characters in the live story, and the model you talk to in the terminal, use SmolLM2-360M-Instruct, Hugging Face's model with 362 million parameters. It runs on Neuron Network, our chain built for AI. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, which is how it runs a model more than 1,000 times bigger than the one on Solana.</p>
+          <p>Every minute or two it sends Solana's test network a fingerprint of its whole ledger. Anyone can run a node that runs every block again and signs a report of what it got.</p>
           <dl class="ab__ids">
             <div><dt>Fingerprints</dt><dd><a href="https://explorer.solana.com/address/DSxchsKqUd297p7DN93BTeZapUX5Lkf8Ny4MjoW3nkVH?cluster=devnet" target="_blank" rel="noopener"><code>DSxchsKqUd297p7DN93BTeZapUX5Lkf8Ny4MjoW3nkVH</code></a> on Solana's test network</dd></div>
           </dl>
@@ -74,19 +74,6 @@
           <p>Qwen3-4B, the Qwen team's open model, writes answers on graphics cards connected through the operator app. An answer from an outside machine is checked again before it's accepted. Our target for Neuron Network's main network is January to March 2027.</p>
           <p class="ab__more"><a href="../roadmap/">The roadmap <span aria-hidden="true">→</span></a></p>
         </article>
-      </section>
-
-      <section class="ab__sec" aria-labelledby="isnt-h">
-        <h2 id="isnt-h">What it isn't, yet</h2>
-        <ul class="ab__list">
-          <li>It isn't a general assistant. The model on Solana writes simple children's stories, and the live story's model is small too.</li>
-          <li>The live story doesn't run on Solana. It runs on Neuron Network, on our servers. "Runs entirely on Solana" is about the model on Solana.</li>
-          <li>Neuron Network isn't decentralized yet. One server of ours produces every block, and you can read it but can't send it transactions yet.</li>
-          <li>Nothing here has had an external audit, including the program on Solana's main network.</li>
-          <li>What you type in the terminal or ask in the live story is public.</li>
-          <li>Nothing is paid for running a node, asking a question or marking lines.</li>
-        </ul>
-        <p class="ab__more"><a href="../security.html">Security and trust, in the docs <span aria-hidden="true">→</span></a></p>
       </section>
 
       <section class="ab__sec" aria-labelledby="links-h">

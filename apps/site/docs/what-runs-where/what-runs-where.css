@@ -11,7 +11,7 @@
 .ab__head h1 { font-size: clamp(34px, 5.4vw, 56px); }
 .ab__head .lead { max-width: 36em; }
 
-/* ----- A section: What runs where, What it isn't, Official links ----- */
+/* ----- A section: What runs where, Official links ----- */
 .ab__sec { margin-top: var(--space-12); }
 @media (min-width: 720px) { .ab__sec { margin-top: var(--space-16); } }
 .ab__sec > h2 { padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); font-size: 28px; letter-spacing: -0.015em; }
@@ -42,8 +42,3 @@
 .ab__ca code { font-size: 15px; color: var(--color-text-primary); }
 /* On a phone every address fits on one line at 13px (44 characters). */
 @media (max-width: 420px) { .ab__ids code, .ab__note code, .ab__ca code { font-size: 13px; } }
-
-/* ----- What it isn't ----- */
-.ab__list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.ab__list li { position: relative; max-width: 40em; padding: var(--space-4) 0 var(--space-4) var(--space-6); border-bottom: 1px solid var(--color-border); font-size: 16px; line-height: 1.55; color: var(--color-text-secondary); }
-.ab__list li::before { content: ""; position: absolute; left: 2px; top: calc(var(--space-4) + 0.62em); width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--color-border-strong); }

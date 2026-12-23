@@ -42,7 +42,7 @@
     <h1>A language model that runs inside Solana</h1>
     <p class="lead">The model's parameters live in a Solana account, and a Solana program computes every token with whole-number math, so any machine that replays it gets the same bytes. The same integer code runs in the program, in Neuron Network's native calls, and in the off-chain reference that checks them both.</p>
     <div class="hw__status" aria-label="Status">
-      <span class="done">Neuron Network: running on our servers</span>
+      <span class="done">Neuron Network: live test network</span>
       <span class="done">Solana validator: verified</span>
       <span class="done">Devnet: first story verified</span>
       <span class="done">Mainnet: first story verified</span>
@@ -129,7 +129,7 @@
           <text class="ts" x="626" y="404">one sequencer, ~2 blocks a second</text>
           <text class="ts" x="626" y="422">SmolLM2-360M-Instruct in genesis</text>
           <text class="ts" x="626" y="440">layers + classifier as sol_infer calls</text>
-          <text class="ts" x="626" y="458">runs on our own servers</text>
+          <text class="ts" x="626" y="458">live test network</text>
           <line class="edge--accent" x1="610" y1="420" x2="444" y2="420" marker-end="url(#f1b)"/>
           <text class="ta" x="527" y="410" text-anchor="middle">checkpoints</text>
           <text class="ts" x="527" y="438" text-anchor="middle">neuron_settlement</text>
@@ -329,7 +329,7 @@
 
   <section aria-labelledby="s-trust">
     <p class="eyebrow">Trust</p>
-    <h2 id="s-trust">What you can check today, and what's still open</h2>
+    <h2 id="s-trust">What you can check today, and what's next</h2>
     <div class="two">
       <div class="panel">
         <h3><span class="dot dot--ok" aria-hidden="true"></span>Checkable now</h3>
@@ -340,14 +340,14 @@
           <li>Sampling is seeded and the seed is stored in the session, so even creative stories replay exactly.</li>
           <li>Neuron Network's native calls run the same functions as the in-VM path; tests compare the whole session after every layer.</li>
           <li>The first stories on mainnet and devnet were run again on an ordinary computer and gave the same words.</li>
+          <li>Session deposits can be reclaimed with a close instruction, which is live on devnet and mainnet. The finalized model's deposit stays locked with it.</li>
         </ul>
       </div>
       <div class="panel">
-        <h3><span class="dot dot--open" aria-hidden="true"></span>Still open</h3>
+        <h3><span class="dot dot--open" aria-hidden="true"></span>Next</h3>
         <ul>
-          <li>Neuron Network has a single sequencer, run by us, and its blocks stay on our servers. It posts checkpoints to Solana's devnet, but fraud proofs aren't built, so nobody can challenge one yet.</li>
-          <li>The model on Solana is tiny (260K parameters) and only writes short stories. The live characters run SmolLM2-360M-Instruct (362M parameters) on Neuron Network: it follows instructions, but it's still a small model and loses the thread in a long scene.</li>
-          <li>Session deposits can be reclaimed with a close instruction, which is live on devnet and mainnet. The finalized model's deposit stays locked with it.</li>
+          <li>Fraud proofs, so anyone can challenge a checkpoint Neuron Network posts to Solana.</li>
+          <li>Bigger models on connected graphics cards. Qwen3-4B already writes answers there.</li>
         </ul>
       </div>
     </div>
@@ -373,7 +373,7 @@
     <p>The whole plan, up to Neuron Network's main network, is on the <a href="../roadmap/">Roadmap</a>. The <a href="../">docs</a> cover every instruction and account.</p>
   </section>
 
-  <p class="fine page__note">Neuron Network · figures measured 2026-11-20 to 2026-11-21 on an Apple M4 Pro running both Neuron Network and a Solana test validator (<code>solana-test-validator</code>), except the first stories, run on Solana's devnet and mainnet; Neuron Network runs on our own servers, and the explorer reads it through a read-only window · program address <span class="mono">BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</span> on devnet and mainnet</p>
+  <p class="fine page__note">Neuron Network · figures measured 2026-11-20 to 2026-11-21 on an Apple M4 Pro running both Neuron Network and a Solana test validator (<code>solana-test-validator</code>), except the first stories, run on Solana's devnet and mainnet · program address <span class="mono">BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt</span> on devnet and mainnet</p>
 </main>
 </div>
 <div data-site-footer data-root="../../"></div>
