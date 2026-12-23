@@ -23,6 +23,7 @@
 const fs = require("fs");
 const { PublicKey, Connection, Transaction } = require("@solana/web3.js");
 const { pages } = require("../story/index.cjs");
+const { option } = require("./options.cjs");
 
 const { ZERO } = pages;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
