@@ -45,7 +45,7 @@ test("24 MB is kept whole, and past it the least used goes first", () => {
   const { kept } = keeping();
   const keys = Array.from({ length: 12 }, (_, i) => `answer ${i}`);
   for (const key of keys) kept.keep(key, sized(key, 2 * MB), FOREVER);
-  assert.deepEqual([kept.size, kept.bytes], [12, 24 * MB]);
+  assert.deepEqual([kept.size, kept.characters], [12, 24 * MB]);
 
   kept.get("answer 0");
   kept.keep("new", "1", FOREVER);
@@ -59,5 +59,5 @@ test("an answer kept again under the same key is counted once", () => {
   kept.keep("key", "12345", FOREVER);
   kept.keep("key", "123", FOREVER);
 
-  assert.deepEqual([kept.size, kept.bytes, kept.get("key")], [1, 6, "123"]);
+  assert.deepEqual([kept.size, kept.characters, kept.get("key")], [1, 6, "123"]);
 });

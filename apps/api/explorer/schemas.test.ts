@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
-import type { AddressInfo, Server } from "node:net";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { createApi } from "../contract/index.ts";
@@ -40,9 +40,12 @@ const LIVE_STORY: ChainInfo = {
   turns: [{ n: 1, who: "mia", name: "Mia", line: "Hello.", tokens: 3, stepTxs: 1, slots: [5, 6], answerSlot: 6, session: "story", promptTx: "tx", ask: { id: "ask", by: "wallet", text: "Why?", again: false } }],
 };
 
-async function listening(t: TestContext, server: Server): Promise<string> {
+async function listening(t: TestContext, server: http.Server): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
