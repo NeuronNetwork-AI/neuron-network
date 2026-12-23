@@ -37,7 +37,7 @@ const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAI
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { Transcript, each } = require("./record/index.cjs");
 const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.cjs");
-const { picksRoutes, openPicks } = require("./picks/index.cjs");
+const { picksRoutes, openPicks } = require("./picks/index.ts");
 const { profileRoutes, openProfiles } = require("./profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./access/index.cjs");

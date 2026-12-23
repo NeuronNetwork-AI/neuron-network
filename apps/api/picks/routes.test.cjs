@@ -6,8 +6,8 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { picksRoutes } = require("./index.cjs");
-const { PickError } = require("./picks.cjs");
+const { picksRoutes } = require("./index.ts");
+const { PickError } = require("./refusals.ts");
 
 const NOT_PICKS = "That isn't a set of picks this page made. Send it again.";
 const answering = (seen = []) => ({
@@ -83,7 +83,7 @@ test("a post holds one JSON object of at most 4,096 bytes", async (t) => {
 });
 
 test("a reader is told why their picks were turned down, and when to come back", async (t) => {
-  const { post } = await served(t, { picks: failing(new PickError("day", "Tomorrow.", { status: 429, retryIn: 60 })) });
+  const { post } = await served(t, { picks: failing(new PickError("day", { message: "Tomorrow.", retryIn: 60 })) });
   assert.deepEqual(await post("{}"), [429, { error: "day", message: "Tomorrow.", retryIn: 60 }]);
 });
 

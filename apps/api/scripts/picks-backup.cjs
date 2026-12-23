@@ -19,7 +19,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { verifySignature } = require("../signatures/index.ts");
-const { parseMessage, sheetId } = require("../picks/index.cjs");
+const { parseMessage, sheetId } = require("../picks/index.ts");
 const { check: checkChain, each, arg, outFile, copyLog } = require("../record/index.cjs");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");

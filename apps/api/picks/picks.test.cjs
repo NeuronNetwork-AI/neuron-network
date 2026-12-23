@@ -1,335 +1,289 @@
-// node --test apps/api/picks/picks.test.cjs
+"use strict";
+
 const test = require("node:test");
-const assert = require("node:assert");
+const assert = require("node:assert/strict");
 const crypto = require("crypto");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Picks, PickError, SHEET, sheetId, buildMessage, parseMessage } = require("./picks.cjs");
-const { Transcript, each } = require("../record/index.cjs");
+const { PublicKey } = require("@solana/web3.js");
+const { openPicks, sheetId } = require("./index.ts");
 
+const NOON = Date.parse("2026-12-06T12:00:00.000Z");
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
-const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
-const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-const address = (kp) => kp.publicKey.toBase58();
+const OTHER_CHAIN = "2KW2XRd9kwqet15Aha2oK3tYvd3nWbTFH1MBiRAv1BE1";
+const FIRST_SHEET = "a6e5d7e8574c14b6ba1a04ffed75b385b4bd58e603cd8e30157ebaac4f307eb4";
+const TEXT = `Neuron Network: my picks on the live story
 
-/** A clock the test moves, and a draw that always takes the first line left. */
-function setup(limits = {}, lines = 40) {
-  const clock = { t: Date.parse("2026-12-06T12:00:00.000Z") };
-  const picks = new Picks({ cast: CAST, chain: CHAIN, limits, now: () => clock.t, random: () => 0 });
-  for (let n = 1; n <= lines; n++) picks.addLine(lineEntry(n), sha256(`entry ${n}`));
-  return { picks, clock };
-}
-/** Turn `n` as the record holds it: eight turns to a chapter, Max speaking in every third. */
-function lineEntry(n) {
-  const who = ["lily", "ben", "max"][n % 3];
-  return { type: "line", n, chapter: Math.ceil(n / 8), who, kind: "speech", question: `What does ${who} say?`, line: `Line number ${n}.`, raw: n % 3 === 2 ? `"Line number ${n}," says Max, wagging his tail.` : `Line number ${n}.` };
-}
-/** The whole of what a reader does: dealt ten lines, marks them, signs, sends. */
-function send(picks, kp, marks = () => "good", client = "1.1.1.1") {
-  const dealt = picks.deal({ wallet: address(kp) }, client);
-  const message = picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: dealt.lines.map(marks) });
-  const sheet = picks.submit({ message, signature: sign(kp, message) });
-  picks.taken(sheet);
-  return { dealt, message, sheet };
-}
-const code = (c) => (e) => e instanceof PickError && e.code === c;
+Line 1: good
+Line 2: not good
+Line 3: not sure
+Line 4: good
+Line 5: not good
+Line 6: not sure
+Line 7: good
+Line 8: not good
+Line 9: not sure
+Line 10: good
+Sheet: a6e5d7e8574c14b6ba1a04ffed75b385b4bd58e603cd8e30157ebaac4f307eb4
 
-test("the message a wallet signs says each line and its pick, and reads back exactly", () => {
-  const picks = Array.from({ length: SHEET }, (_, i) => ({ n: 97931 + i, pick: ["good", "not good", "not sure"][i % 3] }));
-  const m = { picks, sheet: "ab".repeat(32), wallet: address(Keypair.generate()), chain: CHAIN, time: "2026-12-06T12:00:00.000Z" };
-  const text = buildMessage(m);
-  assert.match(text, /^Neuron Network: my picks on the live story\n\nLine 97931: good\nLine 97932: not good\nLine 97933: not sure\n/);
-  assert.match(text, /Signing this costs nothing and moves no funds\. Your picks and wallet address are public\.$/);
-  assert.deepStrictEqual(parseMessage(text), m);
-  // Anything else isn't one: a line more or fewer, another pick, another spelling of a number.
-  assert.strictEqual(parseMessage(text.replace("Line 97931: good\n", "")), null);
-  assert.strictEqual(parseMessage(text.replace("Line 97931: good\n", "Line 97931: good\nLine 97930: good\n")), null);
-  assert.strictEqual(parseMessage(text.replace("Line 97931: good", "Line 97931: great")), null);
-  assert.strictEqual(parseMessage(text.replace("Line 97931: good", "Line 097931: good")), null);
-  assert.strictEqual(parseMessage(text + "\nAnd send my funds too."), null);
-  assert.strictEqual(parseMessage(null), null);
-});
+Wallet: GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB
+Chain: 2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B
+Time: 2026-12-06T12:00:00.000Z
 
-test("a reader is dealt ten lines in the story's order, each with the lines of its chapter before it", () => {
-  const { picks } = setup();
-  const kp = Keypair.generate();
-  const dealt = picks.deal({ wallet: address(kp) }, "1.1.1.1");
-  assert.strictEqual(dealt.lines.length, SHEET);
-  assert.deepStrictEqual(dealt.lines.map((l) => l.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.strictEqual(dealt.sheet, sheetId(dealt.lines.map((l) => sha256(`entry ${l.n}`))));
-  assert.strictEqual(dealt.expires, "2026-12-06T12:30:00.000Z");
-  // Line 1 opens its chapter; line 6 has four before it; line 9 opens chapter 2.
-  assert.deepStrictEqual(dealt.lines[0].before, []);
-  assert.deepStrictEqual(dealt.lines[5].before.map((b) => b.line), ["Line number 2.", "Line number 3.", "Line number 4.", "Line number 5."]);
-  assert.deepStrictEqual(dealt.lines[5].before[0], { who: "max", name: "Max", kind: "speech", line: "Line number 2." });
-  assert.deepStrictEqual(dealt.lines[8].before, []);
-  assert.deepStrictEqual(dealt.lines[9].before.map((b) => b.line), ["Line number 9."]);
-  // The model's exact words are shown only where they say more than the line.
-  assert.strictEqual(dealt.lines[0].exact, undefined);
-  assert.strictEqual(dealt.lines[1].exact, '"Line number 2," says Max, wagging his tail.');
-  assert.deepStrictEqual([dealt.lines[1].name, dealt.lines[1].question, dealt.lines[1].line], ["Max", "What does max say?", "Line number 2."]);
-  // Asking again before sending gives the same ten, and isn't a new deal.
-  assert.deepStrictEqual(picks.deal({ wallet: address(kp) }, "1.1.1.1"), dealt);
-  assert.strictEqual(picks.byClient.get("1.1.1.1").length, 1);
-  assert.throws(() => picks.deal({ wallet: "not a wallet" }), code("wallet"));
-});
+Signing this costs nothing and moves no funds. Your picks and wallet address are public.`;
+const MIXED = ["good", "not good", "not sure", "good", "not good", "not sure", "good", "not good", "not sure", "good"];
+const UNSURE = Array(10).fill("not sure");
 
-test("signed picks are taken once, for the sheet that was dealt, and say what the log keeps", () => {
-  const { picks, clock } = setup();
-  const kp = Keypair.generate();
-  const dealt = picks.deal({ wallet: address(kp) }, "1.1.1.1");
-  const marks = dealt.lines.map((_, i) => ["good", "not good", "not sure"][i % 3]);
-  clock.t += 90_000;
-  const message = picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: marks });
-  const m = parseMessage(message);
-  assert.deepStrictEqual([m.wallet, m.chain, m.sheet, m.time], [address(kp), CHAIN, dealt.sheet, "2026-12-06T12:01:30.000Z"]);
-  assert.deepStrictEqual(m.picks, dealt.lines.map((l, i) => ({ n: l.n, pick: marks[i] })));
-  const signature = sign(kp, message);
-  const sheet = picks.submit({ message, signature });
-  assert.deepStrictEqual(Object.keys(sheet), ["id", "wallet", "chain", "sheet", "dealt", "lines", "message", "signature"]);
-  assert.deepStrictEqual([sheet.wallet, sheet.chain, sheet.sheet, sheet.dealt], [address(kp), CHAIN, dealt.sheet, "2026-12-06T12:00:00.000Z"]);
-  assert.deepStrictEqual(sheet.lines[1], { n: 2, entry: sha256("entry 2"), pick: "not good" });
-  // Nothing counts until the log has it.
-  assert.deepStrictEqual(picks.info(), { size: 10, sheets: 0, picks: 0, wallets: 0 });
-  picks.taken(sheet);
-  assert.deepStrictEqual(picks.info(), { size: 10, sheets: 1, picks: 7, wallets: 1 });
-  assert.throws(() => picks.submit({ message, signature }), code("again"));
-  // The next deal is ten other lines.
-  assert.deepStrictEqual(picks.deal({ wallet: address(kp) }, "1.1.1.1").lines.map((l) => l.n), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-});
+const WALLET = { code: "wallet", status: 400, message: "That isn't a Solana wallet address.", retryIn: undefined };
+const RATE = { code: "rate", status: 429, message: "That's a lot of new lines from one place. Try again in a few minutes.", retryIn: undefined };
+const FULL = { code: "full", status: 429, message: "A lot of people are reading lines right now. Try again in a few minutes.", retryIn: undefined };
+const NONE = { code: "none", status: 409, message: "There aren't ten new lines for you yet. Try again in a little while.", retryIn: undefined };
+const SHEET = { code: "sheet", status: 409, message: "Those lines have timed out. Start again with ten new ones.", retryIn: undefined };
+const PICKS = { code: "picks", status: 400, message: "That isn't a set of picks this page made. Send it again.", retryIn: undefined };
+const EMPTY = { code: "empty", status: 400, message: "Mark at least one line good or not good before you send.", retryIn: undefined };
+const MESSAGE = { code: "message", status: 400, message: "That isn't a set of picks this page made. Send it again.", retryIn: undefined };
+const OTHER = { code: "chain", status: 400, message: "Those picks were signed for another chain. Start again.", retryIn: undefined };
+const STALE = { code: "stale", status: 400, message: "That took too long to sign. Send it again.", retryIn: undefined };
+const SIGNATURE = { code: "signature", status: 400, message: "The signature doesn't match the wallet.", retryIn: undefined };
+const AGAIN = { code: "again", status: 400, message: "Those picks were already sent.", retryIn: undefined };
+const DOWN = { code: "down", status: 503, message: "Your picks couldn't be saved just now. Send them again in a minute.", retryIn: undefined };
+const day = (when, retryIn) => ({ code: "day", status: 429, message: `You've read a lot of lines today. You can read more in ${when}.`, retryIn });
 
-test("picks that aren't the reader's own, or aren't for their sheet, are turned down", () => {
-  const { picks, clock } = setup();
-  const kp = Keypair.generate();
-  const other = Keypair.generate();
-  const dealt = picks.deal({ wallet: address(kp) }, "1.1.1.1");
-  const good = dealt.lines.map(() => "good");
-  assert.throws(() => picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: good.slice(1) }), code("picks"));
-  assert.throws(() => picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: good.map(() => "great") }), code("picks"));
-  assert.throws(() => picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: good.map(() => "not sure") }), code("empty"));
-  assert.throws(() => picks.prepare({ wallet: address(kp), sheet: "0".repeat(64), picks: good }), code("sheet"));
-  assert.throws(() => picks.prepare({ wallet: address(other), sheet: dealt.sheet, picks: good }), code("sheet"));
-  const message = picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: good });
-  // Signed by someone else; a changed pick; lines the reader chose; another chain.
-  assert.throws(() => picks.submit({ message, signature: sign(other, message) }), code("signature"));
-  const flipped = message.replace("Line 1: good", "Line 1: not good");
-  assert.throws(() => picks.submit({ message: flipped, signature: sign(kp, message) }), code("signature"));
-  const chosen = message.replace("Line 1: good", "Line 31: good");
-  assert.throws(() => picks.submit({ message: chosen, signature: sign(kp, chosen) }), code("sheet"));
-  const elsewhere = buildMessage({ ...parseMessage(message), chain: address(other) });
-  assert.throws(() => picks.submit({ message: elsewhere, signature: sign(kp, elsewhere) }), code("chain"));
-  assert.throws(() => picks.submit({ message: "hello", signature: sign(kp, "hello") }), code("message"));
-  // Signed too late; then the sheet itself times out, and the next deal is a new one.
-  clock.t += 6 * 60_000;
-  assert.throws(() => picks.submit({ message, signature: sign(kp, message) }), code("stale"));
-  clock.t += 25 * 60_000;
-  const late = buildMessage({ ...parseMessage(message), time: new Date(clock.t).toISOString() });
-  assert.throws(() => picks.submit({ message: late, signature: sign(kp, late) }), code("sheet"));
-  assert.throws(() => picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: good }), code("sheet"));
-  assert.deepStrictEqual(picks.info(), { size: 10, sheets: 0, picks: 0, wallets: 0 });
-  assert.notStrictEqual(picks.deal({ wallet: address(kp) }, "1.1.1.1").expires, dealt.expires);
-});
-
-test("lines other readers began on come first, and a line stops being dealt after three readers", () => {
-  const { picks } = setup({}, 60);
-  const [a, b, c, d] = [Keypair.generate(), Keypair.generate(), Keypair.generate(), Keypair.generate()];
-  // Every third line "not sure": those don't count toward the three.
-  const marks = (l) => (l.n % 3 === 0 ? "not sure" : "good");
-  assert.deepStrictEqual(send(picks, a, marks).dealt.lines.map((l) => l.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.deepStrictEqual(send(picks, b, marks).dealt.lines.map((l) => l.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.deepStrictEqual(send(picks, c, marks).dealt.lines.map((l) => l.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  // Three readers marked 1, 2, 4, 5, 7, 8 and 10: done. 3, 6 and 9 are still open, then new lines.
-  assert.deepStrictEqual(send(picks, d).dealt.lines.map((l) => l.n), [3, 6, 9, 11, 12, 13, 14, 15, 16, 17]);
-  // A wallet is never dealt a line again, whatever it said about it.
-  assert.deepStrictEqual(send(picks, a).dealt.lines.map((l) => l.n), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-  assert.deepStrictEqual(picks.info(), { size: 10, sheets: 5, picks: 41, wallets: 4 });
-});
-
-test("the limits: a day's sheets per wallet, new sheets per place, sheets open at once, lines to deal", () => {
-  const one = setup({ walletPerDay: 2 }, 60);
-  const kp = Keypair.generate();
-  send(one.picks, kp);
-  one.clock.t += 3600_000;
-  send(one.picks, kp);
-  assert.throws(() => one.picks.deal({ wallet: address(kp) }, "1.1.1.1"), (e) => code("day")(e) && e.status === 429 && e.retryIn === 23 * 3600 && /in 23 hours/.test(e.message));
-  one.clock.t += 23 * 3600_000 + 1;
-  assert.strictEqual(one.picks.deal({ wallet: address(kp) }, "1.1.1.1").lines.length, SHEET);
-
-  const two = setup({ clientPer10Min: 2 }, 60);
-  two.picks.deal({ wallet: address(Keypair.generate()) }, "2.2.2.2");
-  two.picks.deal({ wallet: address(Keypair.generate()) }, "2.2.2.2");
-  assert.throws(() => two.picks.deal({ wallet: address(Keypair.generate()) }, "2.2.2.2"), code("rate"));
-  assert.strictEqual(two.picks.deal({ wallet: address(Keypair.generate()) }, "3.3.3.3").lines.length, SHEET);
-  two.clock.t += 600_001;
-  assert.strictEqual(two.picks.deal({ wallet: address(Keypair.generate()) }, "2.2.2.2").lines.length, SHEET);
-
-  const three = setup({ openMax: 2 }, 60);
-  three.picks.deal({ wallet: address(Keypair.generate()) }, "a");
-  three.picks.deal({ wallet: address(Keypair.generate()) }, "b");
-  assert.throws(() => three.picks.deal({ wallet: address(Keypair.generate()) }, "c"), code("full"));
-  three.clock.t += 30 * 60_000;
-  assert.strictEqual(three.picks.deal({ wallet: address(Keypair.generate()) }, "c").lines.length, SHEET);
-
-  const four = setup({}, 9);
-  assert.throws(() => four.picks.deal({ wallet: address(Keypair.generate()) }, "a"), (e) => code("none")(e) && e.status === 409);
-  four.picks.addLine(lineEntry(10), sha256("entry 10"));
-  assert.strictEqual(four.picks.deal({ wallet: address(Keypair.generate()) }, "a").lines.length, SHEET);
-});
-
-test("only the newest lines are dealt, and not the ones about to leave", () => {
-  const { picks } = setup({ window: 50, margin: 5 }, 70);
-  // Lines 1 to 20 have left; of 21 to 70, the oldest five are held back.
-  assert.strictEqual(picks.lines.length, 50);
-  assert.strictEqual(picks.lines[0].n, 21);
-  const kp = Keypair.generate();
-  const dealt = picks.deal({ wallet: address(kp) }, "a");
-  assert.deepStrictEqual(dealt.lines.map((l) => l.n), [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
-  // Context still reads back into the held lines of the same chapter.
-  assert.deepStrictEqual(dealt.lines[0].before.map((b) => b.line), ["Line number 25."]);
-  // The story moves on far enough that a dealt line is gone: the sheet can't be sent.
-  for (let n = 71; n <= 80; n++) picks.addLine(lineEntry(n), sha256(`entry ${n}`));
-  assert.throws(() => picks.prepare({ wallet: address(kp), sheet: dealt.sheet, picks: dealt.lines.map(() => "good") }), code("sheet"));
-  // The same line can't be added twice, and only lines are.
-  const before = picks.lines.length;
-  picks.addLine(lineEntry(80), sha256("entry 80"));
-  picks.addLine({ type: "pass", n: 81 }, sha256("entry 81"));
-  assert.strictEqual(picks.lines.length, before);
-});
-
-test("a restart: the record gives the lines back, the log who read what, the saved state the open sheets", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "picks-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const clock = { t: Date.parse("2026-12-06T12:00:00.000Z") };
-  const story = new Transcript(path.join(dir, "story.jsonl"), () => clock.t);
-  const log = new Transcript(path.join(dir, "picks.jsonl"), () => clock.t);
-  const fresh = () => {
-    const p = new Picks({ cast: CAST, chain: CHAIN, now: () => clock.t, random: () => 0 });
-    each(story.file, (e, hash) => { if (e.chain === 2) p.addLine(e, hash); });
-    if (fs.existsSync(log.file)) each(log.file, (e) => p.addLogged(e));
-    return p;
-  };
-  // The story so far: a start, an older chain's line, a passed turn, then 30 lines.
-  story.add({ type: "start", chain: 2, next: 1 });
-  story.add({ chain: 1, ...lineEntry(99) });
-  story.add({ type: "pass", chain: 2, n: 0 });
-  const first = new Picks({ cast: CAST, chain: CHAIN, now: () => clock.t, random: () => 0 });
-  for (let n = 1; n <= 30; n++) {
-    const whole = { chain: 2, ...lineEntry(n) };
-    story.add(whole);
-    first.addLine(whole, story.head);
+const hashOf = (n) => crypto.createHash("sha256").update(`entry ${n}`).digest("hex");
+const lineOf = (n) => ({ type: "line", n, chapter: 1, who: "lily", kind: "speech", question: "What now?", line: `Line ${n}.`, raw: `Line ${n}.` });
+const refusal = (step) => {
+  try {
+    step();
+  } catch ({ code, status, message, retryIn }) {
+    return { code, status, message, retryIn };
   }
-  const [a, b] = [Keypair.generate(), Keypair.generate()];
-  const { sheet } = send(first, a, (l) => (l.n === 1 ? "not sure" : "not good"));
-  log.add({ type: "picks", ...sheet });
-  // A sheet from another chain is in the log too: it counts, but marks no line here.
-  log.add({ type: "picks", ...sheet, wallet: address(b), chain: address(b), signature: "other" });
-  const open = first.deal({ wallet: address(b) }, "b");
-  const saved = JSON.parse(JSON.stringify(first.toJSON()));
-  assert.strictEqual(saved.open.length, 1);
+  return null;
+};
 
-  clock.t += 60_000;
-  const again = fresh();
-  again.restore(saved);
-  assert.deepStrictEqual(again.lines.map((l) => l.n), first.lines.map((l) => l.n));
-  assert.deepStrictEqual(again.lines.map((l) => l.id), first.lines.map((l) => l.id));
-  assert.deepStrictEqual(again.info(), { size: 10, sheets: 2, picks: 18, wallets: 2 });
-  // The reader who was halfway gets the same ten lines and can send them.
-  assert.deepStrictEqual(again.deal({ wallet: address(b) }, "b"), open);
-  const message = again.prepare({ wallet: address(b), sheet: open.sheet, picks: open.lines.map(() => "good") });
-  again.taken(again.submit({ message, signature: sign(b, message) }));
-  // The first reader isn't dealt their lines again, and their signature can't be sent again.
-  assert.deepStrictEqual(again.deal({ wallet: address(a) }, "a").lines.map((l) => l.n), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-  assert.throws(() => again.submit({ message: sheet.message, signature: sheet.signature }), code("again"));
-  // Their sheet of the last day still counts toward the day's limit.
-  assert.strictEqual(again.sent.get(address(a)).length, 1);
-  // A saved sheet whose lines are gone, or that isn't what it says, is dropped.
-  const none = fresh();
-  none.restore({ open: [{ ...saved.open[0], lines: saved.open[0].lines.map(() => "x") }, { ...saved.open[0], id: "0".repeat(64) }, null] });
-  assert.strictEqual(none.open.size, 0);
-  // A new chain starts over: no lines, nothing open, the counts stay.
-  again.reset(address(a));
-  assert.strictEqual(again.lines.length, 0);
-  assert.strictEqual(again.open.size, 0);
-  assert.strictEqual(again.info().sheets, 3);
-  assert.throws(() => again.deal({ wallet: address(b) }, "b"), code("none"));
+function reader(seed) {
+  const key = crypto.createHash("sha256").update(`reader ${seed}`).digest();
+  return holder(new Uint8Array(key));
+}
+function holder(key) {
+  const wallet = new PublicKey(ed25519.getPublicKey(key)).toBase58();
+  return { wallet, sign: (text) => Buffer.from(ed25519.sign(Buffer.from(text), key)).toString("base64") };
+}
+const LILY = holder(new Uint8Array(32).fill(7));
+const BEN = holder(new Uint8Array(32).fill(8));
+
+function opened(t, { lines = 40, saved = null, entries = [], full = false } = {}) {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["Date"], now: NOON });
+  t.mock.method(Math, "random", () => 0);
+  const disk = { full };
+  const picks = openPicks({
+    log: { add: (entry) => !disk.full && entries.push(entry) > 0, info: () => ({ bytes: 0, head: null }) },
+    logged: (add) => [...entries].forEach(add),
+    story: (add) => {
+      for (let n = 1; n <= lines; n++) add(lineOf(n), hashOf(n));
+    },
+    cast: [{ id: "lily", name: "Lily" }],
+    chain: CHAIN,
+    saved,
+    onTaken: () => {},
+  });
+  return { picks, entries, disk, at: (ms) => t.mock.timers.setTime(NOON + ms) };
+}
+
+function asked(picks, who, marks = MIXED, client = "a") {
+  const { sheet } = picks.deal({ wallet: who.wallet }, client);
+  return picks.prepare({ wallet: who.wallet, sheet, picks: marks }).sign;
+}
+function signed(picks, who, marks = MIXED, client = "a") {
+  const message = asked(picks, who, marks, client);
+  return { message, signature: who.sign(message) };
+}
+const resigned = (who, message) => ({ message, signature: who.sign(message) });
+
+test("the wallet is asked to sign exactly this text", (t) => {
+  const { picks } = opened(t);
+  assert.equal(asked(picks, LILY), TEXT);
 });
 
-test("each: every entry of a record with its hash, or only the newest", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "each-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, "story.jsonl");
-  const rec = new Transcript(file);
-  for (let n = 1; n <= 3000; n++) rec.add({ type: "line", n, line: "x".repeat(600 + (n % 89)) });
-  const all = [];
-  each(file, (e, hash) => all.push([e.n, hash]));
-  assert.strictEqual(all.length, 3000);
-  assert.strictEqual(all[2999][1], rec.info().head);
-  const raw = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-  assert.strictEqual(all[0][1], sha256(raw[0]));
-  assert.strictEqual(JSON.parse(raw[1]).prev, all[0][1]);
-  // The last 100,000 bytes: whole entries only, ending with the last one.
-  const tail = [];
-  each(file, (e, hash) => tail.push([e.n, hash]), 100_000);
-  assert.ok(tail.length > 100 && tail.length < 160);
-  assert.deepStrictEqual(tail, all.slice(-tail.length));
-  // A line that isn't an entry is passed over; part of an entry at the end is left out.
-  fs.appendFileSync(file, 'not json\n{"type":"line","n":3001');
-  const more = [];
-  each(file, (e) => more.push(e.n));
-  assert.strictEqual(more.length, 3000);
+test("a signed sheet is one entry of the log, with these fields in this order", (t) => {
+  const { picks, entries, at } = opened(t);
+  picks.deal({ wallet: LILY.wallet }, "a");
+  at(MINUTE);
+  const body = signed(picks, LILY);
+  const answer = picks.submit(body);
+  const id = crypto.createHash("sha256").update(body.signature).digest("base64url").slice(0, 12);
+  assert.equal(JSON.stringify(answer), `{"ok":true,"id":"${id}","size":10,"sheets":1,"picks":7,"wallets":1}`);
+  assert.equal(entries.length, 1);
+  const lines = MIXED.map((pick, i) => `{"n":${i + 1},"entry":"${hashOf(i + 1)}","pick":"${pick}"}`).join(",");
+  const message = JSON.stringify(TEXT.replace("T12:00:00.000Z", "T12:01:00.000Z"));
+  assert.equal(
+    JSON.stringify(entries[0]),
+    `{"type":"picks","id":"${id}","wallet":"${LILY.wallet}","chain":"${CHAIN}","sheet":"${FIRST_SHEET}","dealt":"2026-12-06T12:00:00.000Z","lines":[${lines}],"message":${message},"signature":"${body.signature}"}`,
+  );
 });
 
-test("a copy of the log checks out, or says what's wrong with it", (t) => {
-  const { check } = require("../scripts/picks-backup.cjs");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "picks-copy-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const story = new Transcript(path.join(dir, "story.jsonl"));
-  const log = new Transcript(path.join(dir, "picks.jsonl"));
-  const picks = new Picks({ cast: CAST, chain: CHAIN, random: () => 0 });
-  story.add({ type: "start", chain: 2, next: 1 });
-  for (let n = 1; n <= 30; n++) {
-    const whole = { chain: 2, ...lineEntry(n) };
-    story.add(whole);
-    picks.addLine(whole, story.head);
+const savedSheet = { id: FIRST_SHEET, wallet: LILY.wallet, lines: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(hashOf), ns: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], dealt: NOON };
+
+test("the sheets still out are saved with these fields in this order, and a timed-out one isn't", (t) => {
+  const { picks, at } = opened(t);
+  picks.deal({ wallet: LILY.wallet }, "a");
+  assert.equal(JSON.stringify(picks), JSON.stringify({ open: [savedSheet] }));
+  at(30 * MINUTE - 1);
+  assert.equal(picks.toJSON().open.length, 1);
+  at(30 * MINUTE);
+  assert.equal(JSON.stringify(picks), '{"open":[]}');
+});
+
+test("a sheet saved by an earlier run can still be signed and sent", (t) => {
+  const { picks } = opened(t, { saved: JSON.parse(JSON.stringify({ open: [savedSheet] })) });
+  assert.equal(JSON.stringify(picks), JSON.stringify({ open: [savedSheet] }));
+  const { sign } = picks.prepare({ wallet: LILY.wallet, sheet: FIRST_SHEET, picks: MIXED });
+  assert.equal(sign, TEXT);
+  assert.equal(picks.submit(resigned(LILY, sign)).ok, true);
+});
+
+test("a saved sheet is dropped when a line of it is gone or it isn't the sheet it says", (t) => {
+  const dropped = [
+    ["nothing saved", undefined],
+    ["a run that saved no sheets", {}],
+    ["no sheet", { open: [null] }],
+    ["a sheet with no lines", { open: [{ ...savedSheet, lines: undefined }] }],
+    ["nine lines", { open: [{ ...savedSheet, lines: savedSheet.lines.slice(1) }] }],
+    ["a line the story doesn't hold", { open: [{ ...savedSheet, id: sheetId([hashOf(99), ...savedSheet.lines.slice(1)]), lines: [hashOf(99), ...savedSheet.lines.slice(1)] }] }],
+    ["another sheet's name", { open: [{ ...savedSheet, id: "0".repeat(64) }] }],
+  ];
+  for (const [name, saved] of dropped) assert.equal(JSON.stringify(opened(t, { saved }).picks), '{"open":[]}', name);
+});
+
+test("a wallet that isn't one is refused before anything else", (t) => {
+  const { picks } = opened(t, { lines: 0 });
+  for (const wallet of [undefined, null, 5, {}, "", "not a wallet", `${LILY.wallet}1`]) {
+    assert.deepEqual(refusal(() => picks.deal({ wallet }, "a")), WALLET);
+    assert.deepEqual(refusal(() => picks.prepare({ wallet, sheet: "x", picks: "x" })), WALLET);
   }
-  const [a, b] = [Keypair.generate(), Keypair.generate()];
-  log.add({ type: "picks", ...send(picks, a, (l) => (l.n % 2 ? "good" : "not good")).sheet });
-  log.add({ type: "picks", ...send(picks, b, (l) => (l.n === 1 ? "not sure" : "good")).sheet });
-  const c = check(log.file, story.file);
-  assert.deepStrictEqual(c.problems, []);
-  assert.deepStrictEqual([c.sheets, c.wallets, c.good, c.notGood, c.notSure, c.lines, c.inStory], [2, 2, 14, 5, 1, 10, 10]);
-  assert.deepStrictEqual([c.bytes, c.head], [log.info().bytes, log.info().head]);
-  // Without a copy of the story, or with one that stops early, the lines just aren't all found.
-  assert.strictEqual(check(log.file).inStory, null);
-  const short = path.join(dir, "short.jsonl");
-  fs.writeFileSync(short, fs.readFileSync(story.file, "utf8").split("\n").slice(0, 6).join("\n") + "\n");
-  assert.deepStrictEqual([check(log.file, short).problems, check(log.file, short).inStory], [[], 5]);
+});
 
-  // The last entry changed in a copy (nothing follows it, so only its own checks can tell).
-  const raw = fs.readFileSync(log.file, "utf8").split("\n").filter(Boolean);
-  const last = JSON.parse(raw[1]);
-  const copy = path.join(dir, "copy.jsonl");
-  const problems = (entry, storyFile = story.file) => {
-    fs.writeFileSync(copy, `${raw[0]}\n${JSON.stringify(entry)}\n`);
-    return check(copy, storyFile).problems;
-  };
-  assert.deepStrictEqual(problems(last), []);
-  const flipped = { ...last, lines: last.lines.map((l, i) => (i === 3 ? { ...l, pick: "not good" } : l)) };
-  assert.deepStrictEqual(problems(flipped), ["entry 2: the message doesn't say what the entry says"]);
-  assert.deepStrictEqual(problems({ ...last, wallet: address(a) }), ["entry 2: the message doesn't say what the entry says"]);
-  const moved = { ...last, lines: last.lines.map((l, i) => (i === 3 ? { ...l, entry: sha256("another line") } : l)) };
-  assert.deepStrictEqual(problems(moved), ["entry 2: the lines aren't the sheet the wallet signed"]);
-  assert.deepStrictEqual(problems({ ...last, signature: JSON.parse(raw[0]).signature }), [`entry 2: the signature isn't ${address(b)}'s`]);
-  // An entry changed in the middle shows in the chain of entries as well.
-  fs.writeFileSync(copy, `${JSON.stringify({ ...JSON.parse(raw[0]), dealt: "2020-01-01T00:00:00.000Z" })}\n${raw[1]}\n`);
-  assert.deepStrictEqual(check(copy, story.file).problems, ["entry 2 doesn't follow the entry before it"]);
-  // A story that holds something else under a picked line's hash.
-  const other = new Transcript(path.join(dir, "other.jsonl"));
-  other.add({ type: "start", chain: 2, next: 1 });
-  each(story.file, (e) => { if (e.type === "line") other.add({ type: e.type, chain: e.chain, n: e.n, chapter: e.chapter, who: e.who, kind: e.kind, question: e.question, line: e.line, raw: e.raw }); });
-  assert.strictEqual(check(log.file, other.file).inStory, 0);
+test("a deal is refused for the day first, then the place, then the crowd, then the story", (t) => {
+  const { picks, at } = opened(t, { lines: 200 });
+  for (let i = 0; i < 20; i++) picks.submit(signed(picks, LILY, MIXED, `place ${i}`));
+  for (let i = 0; i < 12; i++) picks.deal({ wallet: reader(i).wallet }, "busy");
+  for (let i = 12; i < 500; i++) picks.deal({ wallet: reader(i).wallet }, `place ${i}`);
+
+  assert.deepEqual(refusal(() => picks.deal({ wallet: LILY.wallet }, "busy")), day("24 hours", 86_400));
+  assert.deepEqual(refusal(() => picks.deal({ wallet: BEN.wallet }, "busy")), RATE);
+  picks.reset(CHAIN);
+  assert.deepEqual(refusal(() => picks.deal({ wallet: BEN.wallet }, "busy")), RATE);
+  assert.deepEqual(refusal(() => picks.deal({ wallet: BEN.wallet }, "quiet")), NONE);
+  at(23 * HOUR);
+  assert.deepEqual(refusal(() => picks.deal({ wallet: LILY.wallet }, "a")), day("an hour", 3600));
+  at(23 * HOUR - SECOND);
+  assert.deepEqual(refusal(() => picks.deal({ wallet: LILY.wallet }, "a")), day("2 hours", 3601));
+});
+
+test("a crowded server says so even when the story has too few lines left", (t) => {
+  const { picks } = opened(t, { lines: 10 });
+  for (let i = 0; i < 500; i++) picks.deal({ wallet: reader(i).wallet }, `place ${i}`);
+  picks.submit(signed(picks, reader(0), Array(10).fill("good"), "x"));
+  picks.deal({ wallet: BEN.wallet }, "x");
+  assert.deepEqual(refusal(() => picks.deal({ wallet: reader(0).wallet }, "y")), FULL);
+});
+
+test("a reader with a sheet out gets the same ten at no cost, whatever the limits say", (t) => {
+  const { picks } = opened(t);
+  const first = picks.deal({ wallet: LILY.wallet }, "busy");
+  for (let i = 0; i < 11; i++) picks.deal({ wallet: reader(i).wallet }, "busy");
+  assert.deepEqual(refusal(() => picks.deal({ wallet: BEN.wallet }, "busy")), RATE);
+  assert.deepEqual(picks.deal({ wallet: LILY.wallet }, "busy"), first);
+});
+
+test("asking again for an open sheet uses up none of the place's twelve", (t) => {
+  const { picks } = opened(t);
+  for (let i = 0; i < 5; i++) picks.deal({ wallet: LILY.wallet }, "busy");
+  for (let i = 0; i < 11; i++) assert.equal(picks.deal({ wallet: reader(i).wallet }, "busy").lines.length, 10);
+});
+
+test("a sheet can be signed and sent until thirty minutes after it was dealt, as its expiry says", (t) => {
+  const { picks, at } = opened(t);
+  const { sheet, expires } = picks.deal({ wallet: LILY.wallet }, "a");
+  const prepared = () => picks.prepare({ wallet: LILY.wallet, sheet, picks: MIXED });
+  assert.equal(expires, "2026-12-06T12:30:00.000Z");
+  at(30 * MINUTE - 1);
+  const last = resigned(LILY, prepared().sign);
+  at(30 * MINUTE);
+  assert.deepEqual(refusal(() => picks.submit(last)), SHEET);
+  assert.deepEqual(refusal(prepared), SHEET);
+  assert.equal(picks.deal({ wallet: LILY.wallet }, "a").expires, "2026-12-06T13:00:00.000Z");
+});
+
+test("a sheet can't be signed or sent once the story has moved past one of its lines", (t) => {
+  const { picks } = opened(t);
+  const { sheet } = picks.deal({ wallet: LILY.wallet }, "a");
+  const prepared = () => picks.prepare({ wallet: LILY.wallet, sheet, picks: MIXED });
+  for (let n = 41; n <= 3000; n++) picks.addLine(lineOf(n), hashOf(n));
+  const body = resigned(LILY, prepared().sign);
+  picks.addLine(lineOf(3001), hashOf(3001));
+  assert.deepEqual(refusal(() => picks.submit(body)), SHEET);
+  assert.deepEqual(refusal(prepared), SHEET);
+});
+
+test("picks sent just before a restart can't be sent again, however long the log is", (t) => {
+  const before = opened(t);
+  const body = signed(before.picks, LILY);
+  before.picks.submit(body);
+  const [newest] = before.entries;
+  const older = Array.from({ length: 20_000 }, (_, i) => ({ ...newest, at: "2026-12-01T00:00:00.000Z", signature: `older ${i}` }));
+  const { picks } = opened(t, { entries: [...older, { ...newest, at: "2026-12-06T12:00:00.000Z" }] });
+  assert.deepEqual(refusal(() => picks.submit(body)), AGAIN);
+});
+
+test("picks are refused for the sheet first, then for what they are, then for marking nothing", (t) => {
+  const { picks } = opened(t);
+  const { sheet } = picks.deal({ wallet: LILY.wallet }, "a");
+  const prepared = (marks, of = sheet) => refusal(() => picks.prepare({ wallet: LILY.wallet, sheet: of, picks: marks }));
+  assert.deepEqual(prepared("great", "another"), SHEET);
+  assert.deepEqual(prepared(UNSURE, null), SHEET);
+  for (const marks of [null, "good", {}, [], MIXED.slice(1), [...MIXED, "good"], [...MIXED.slice(1), "great"], [...UNSURE.slice(1), null], [...UNSURE.slice(1), ["good"]]]) assert.deepEqual(prepared(marks), PICKS);
+  assert.deepEqual(prepared(UNSURE), EMPTY);
+  assert.equal(prepared([...UNSURE.slice(1), "not good"]), null);
+});
+
+test("signed picks are refused for the text, the chain, the time, the signature, a repeat, the sheet, then for marking nothing", (t) => {
+  const { picks, at } = opened(t);
+  const sent = signed(picks, LILY);
+  const old = "T11:54:59.999Z";
+  const onChain = sent.message.replace(CHAIN, OTHER_CHAIN);
+  const sending = (body) => refusal(() => picks.submit(body));
+
+  assert.deepEqual(sending({ message: `${onChain} `, signature: "x" }), MESSAGE);
+  assert.deepEqual(sending({ message: undefined, signature: sent.signature }), MESSAGE);
+  assert.deepEqual(sending({ message: onChain.replace("T12:00:00.000Z", old), signature: "x" }), OTHER);
+  assert.deepEqual(sending({ message: sent.message.replace("T12:00:00.000Z", old), signature: "x" }), STALE);
+  assert.deepEqual(sending({ message: sent.message.replace("2026-12-06", "2026-13-06"), signature: "x" }), STALE);
+  for (const signature of [undefined, null, 5, "", "x", BEN.sign(sent.message)]) assert.deepEqual(sending({ ...sent, signature }), SIGNATURE);
+
+  assert.equal(picks.submit(sent).ok, true);
+  assert.deepEqual(sending({ ...sent, signature: BEN.sign(sent.message) }), SIGNATURE);
+  assert.deepEqual(sending(sent), AGAIN);
+  at(1);
+  const never = sent.message.replace(/: (?:not )?good/g, ": not sure");
+  assert.deepEqual(sending(resigned(LILY, never)), SHEET);
+
+  const next = asked(picks, LILY);
+  assert.deepEqual(sending(resigned(LILY, next.replace("Line 11:", "Line 12:"))), SHEET);
+  assert.deepEqual(sending(resigned(LILY, next.replace(/Sheet: .*/, `Sheet: ${FIRST_SHEET}`))), SHEET);
+  assert.deepEqual(sending(resigned(LILY, next.replace(/: (?:not )?good/g, ": not sure"))), EMPTY);
+  assert.equal(sending(resigned(LILY, next)), null);
+});
+
+test("a log that can't be written to is the last thing that stops picks", (t) => {
+  const { picks, disk } = opened(t);
+  const body = signed(picks, LILY);
+  disk.full = true;
+  assert.deepEqual(refusal(() => picks.submit({ ...body, signature: "x" })), SIGNATURE);
+  assert.deepEqual(refusal(() => picks.submit(body)), DOWN);
+  assert.deepEqual(refusal(() => picks.submit(body)), DOWN);
+  disk.full = false;
+  assert.equal(picks.submit(body).ok, true);
 });
