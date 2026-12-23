@@ -261,7 +261,7 @@ pub struct Node {
     /// The newest snapshot's slot (0: none).
     last_snapshot: Mutex<Slot>,
     /// Archives are being compressed or old files pruned (one pass at a time).
-    maintaining: Arc<AtomicBool>,
+    upkeep: Arc<Mutex<Upkeep>>,
     disagreed: AtomicBool,
     /// The model lane's requests and engine, on a chain with the lane that this node makes
     /// blocks for.
@@ -275,6 +275,34 @@ pub struct Node {
     /// Held while a piece of a model's file that was sent here is written (`crate::upload`).
     pub(crate) uploads: tokio::sync::Mutex<()>,
     pub options: NodeOptions,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Upkeep {
+    Idle,
+    Running,
+    RunningWithAnotherPassAsked,
+}
+
+impl Upkeep {
+    fn ask(&mut self) -> Upkeep {
+        let before = *self;
+        *self = match before {
+            Upkeep::Idle => Upkeep::Running,
+            Upkeep::Running | Upkeep::RunningWithAnotherPassAsked => {
+                Upkeep::RunningWithAnotherPassAsked
+            }
+        };
+        before
+    }
+
+    fn finish_pass(&mut self) -> Upkeep {
+        *self = match *self {
+            Upkeep::RunningWithAnotherPassAsked => Upkeep::Running,
+            Upkeep::Running | Upkeep::Idle => Upkeep::Idle,
+        };
+        *self
+    }
 }
 
 const LANE_STOPS_WITHIN: Duration = Duration::from_secs(10);
@@ -555,7 +583,7 @@ impl Node {
             heavy: Limiter::new(options.rpc.max_concurrent_heavy),
             ws_connections: AtomicUsize::new(0),
             last_snapshot: Mutex::new(last_snapshot),
-            maintaining: Arc::new(AtomicBool::new(false)),
+            upkeep: Arc::new(Mutex::new(Upkeep::Idle)),
             disagreed: AtomicBool::new(false),
             lane,
             outside,
@@ -615,36 +643,39 @@ impl Node {
         self.disagreed.load(Ordering::Acquire)
     }
 
-    /// Wait for a background storage pass (compressing, pruning) to finish.
+    /// Wait for the background storage passes (compressing, pruning) asked for so far to finish.
     pub fn wait_for_upkeep(&self) {
-        while self.maintaining.load(Ordering::Acquire) {
+        while *self.upkeep.lock().unwrap() != Upkeep::Idle {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
 
     /// In the background, one pass at a time: gzip archives not compressed yet, keep the
     /// newest snapshots, and delete the oldest archives past `archive_max_bytes` (never one
-    /// the oldest kept snapshot doesn't cover).
+    /// the oldest kept snapshot doesn't cover). A pass asked for while one runs starts after it,
+    /// because the running one may have listed the archives before the newest was made.
     fn spawn_maintenance(&self) {
         let Some(storage) = self.options.storage.clone() else {
             return;
         };
-        if self.maintaining.swap(true, Ordering::AcqRel) {
+        if self.upkeep.lock().unwrap().ask() != Upkeep::Idle {
             return;
         }
         let data_dir = self.data_dir().to_path_buf();
-        let busy = self.maintaining.clone();
+        let upkeep = self.upkeep.clone();
         let spawned = std::thread::Builder::new()
             .name("storage".into())
-            .spawn(move || {
+            .spawn(move || loop {
                 if let Err(e) = maintain(&data_dir, &storage) {
                     warn!("storage upkeep: {e:#}");
                 }
-                busy.store(false, Ordering::Release);
+                if upkeep.lock().unwrap().finish_pass() == Upkeep::Idle {
+                    break;
+                }
             });
         if let Err(e) = spawned {
             warn!("storage upkeep: can't start a thread: {e}");
-            self.maintaining.store(false, Ordering::Release);
+            *self.upkeep.lock().unwrap() = Upkeep::Idle;
         }
     }
 
