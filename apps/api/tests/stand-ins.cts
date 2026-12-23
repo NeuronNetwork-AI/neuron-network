@@ -17,6 +17,7 @@ const bytesOf = (text: string): number[] => [...Buffer.from(text, "utf8")];
 const address = (): string => Keypair.generate().publicKey.toBase58();
 
 let kept: Kept;
+let asked = 0;
 let saveKept = (): void => {};
 
 client.chatInfo = (name: string, options?: object) => {
@@ -160,6 +161,12 @@ class StandInSession {
   }
   async append(tokens: number[], _maxNew: number, cosigners: Key[] = []): Promise<string> {
     breakAt("a turn");
+    asked += 1;
+    if (STAND_INS_BREAK === "the whole chain" && asked === 2) {
+      fs.rmSync(path.join(process.env["TERMINAL_WORK"] ?? "", "stand-in.json"));
+      saveKept = () => {};
+      breakAt("the whole chain");
+    }
     this.at.tokens.push(...tokens);
     this.at.nPrompt = this.at.tokens.length;
     this.at.done = 0;
