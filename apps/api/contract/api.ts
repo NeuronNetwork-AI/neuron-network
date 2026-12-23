@@ -1,10 +1,13 @@
 import Fastify from "fastify";
-import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyPluginAsync, FastifyRequest, RouteOptions } from "fastify";
 import { validatorCompiler } from "fastify-type-provider-zod";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { inspect } from "node:util";
 
 const POST_MAX_BYTES = 4096;
+const THROWN_MAX_CHARS = 200;
+const THROWN_MAX_KEYS = 10;
 const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 
 export type Feature = FastifyPluginAsync;
@@ -13,6 +16,8 @@ export type Api = {
   ready: () => Promise<void>;
   answer: (req: IncomingMessage, res: ServerResponse) => void;
 };
+
+type ErrorHandler = NonNullable<RouteOptions["errorHandler"]>;
 
 class UnreadableBody extends Error {}
 
@@ -59,6 +64,35 @@ function readAnyBodyAsJson(app: FastifyInstance): void {
   app.addContentTypeParser("*", { parseAs: "buffer" }, async (_request: FastifyRequest, body: Buffer) => parsed(body));
 }
 
+function shown(thrown: unknown): string {
+  if (typeof thrown === "function") return "a function";
+  if (typeof thrown !== "object" || thrown === null) return inspect(thrown);
+  return `an object with ${JSON.stringify(Object.keys(thrown).slice(0, THROWN_MAX_KEYS))}`;
+}
+
+const errorFrom = (thrown: unknown) => Object.assign(new Error(`threw ${shown(thrown).slice(0, THROWN_MAX_CHARS)}`), { code: "NOT_AN_ERROR" });
+
+function throwAsError(thrown: unknown): never {
+  throw thrown instanceof Error ? thrown : errorFrom(thrown);
+}
+
+function seeingOnlyErrors(handle: ErrorHandler): ErrorHandler {
+  return function handleError(error, request, reply) {
+    try {
+      const answer: unknown = handle.call(this, error instanceof Error ? error : errorFrom(error), request, reply);
+      return answer instanceof Promise ? answer.catch(throwAsError) : answer;
+    } catch (thrown) {
+      return throwAsError(thrown);
+    }
+  };
+}
+
+function neverSendWhatWasThrown(app: FastifyInstance): void {
+  app.addHook("onRoute", (route) => {
+    if (route.errorHandler) route.errorHandler = seeingOnlyErrors(route.errorHandler);
+  });
+}
+
 function answerPlainJson(app: FastifyInstance): void {
   app.setSerializerCompiler(() => (data) => JSON.stringify(data));
   app.addHook("onSend", async (_request, reply) => {
@@ -78,9 +112,11 @@ export function createApi({ features, log }: { features: Feature[]; log: (line: 
   onlyKnownAddresses(app);
   readAnyBodyAsJson(app);
   answerPlainJson(app);
-  app.setErrorHandler((error, request, reply) => {
+  neverSendWhatWasThrown(app);
+  app.setErrorHandler((thrown, request, reply) => {
     if (hungUp(request.raw)) return reply.hijack();
-    log(`${request.method} ${pathOf(request.raw)} failed: ${error instanceof Error && error.stack ? error.stack : error}`);
+    const error = thrown instanceof Error ? thrown : errorFrom(thrown);
+    log(`${request.method} ${pathOf(request.raw)} failed: ${error.stack || error}`);
     return reply.code(500).send(FAILED);
   });
   for (const feature of features) app.register(feature);
