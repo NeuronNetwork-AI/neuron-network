@@ -4,9 +4,22 @@ Thanks for helping with Neuron Network.
 
 - **Found a bug or have an idea?** Open an [issue](https://github.com/NeuronNetwork-AI/neuron-network/issues/new/choose).
 - **Found a security problem?** Report it privately, as [SECURITY.md](SECURITY.md) describes. Please don't open a public issue.
-- **Want to send a change?** For anything bigger than a small fix, open an issue first so we can agree on the approach. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you still work in a fork or on your own machine, and follow all the steps below.
+- **Want to send a change?** Start with a ticket, as [Every change has a ticket](#every-change-has-a-ticket) says. For anything bigger than a small fix, agree on the approach there first. Then fork the repo with all its branches (untick "Copy the `main` branch only"), branch from `staging`, make your change, run the checks below and open a pull request into `staging`. If you can push to this repo, you still work in a fork or on your own machine, and follow all the steps below.
 
 The rest of this page is how we work in the repo, and it applies to pull requests too.
+
+## Every change has a ticket
+
+A ticket is a GitHub issue. Every change has one, small fixes too, so there is a record of what was done and why.
+
+1. Look for an [open issue](https://github.com/NeuronNetwork-AI/neuron-network/issues) that covers the change. If there is none, open one.
+2. Assign it to yourself. If you can't assign issues here, say in a comment that you're taking it. If someone else has it, pick another or offer to help there.
+3. Start. The ticket is the only claim on work: nobody owns a folder or a file, and you don't need to ask who else is in the code.
+4. Name the ticket in the commit message or the pull request (`#50`), and close it once the change is on `main` and works.
+
+If two tickets touch the same code, the second one to merge rebases on `staging` and fixes the conflict. If you stop working on a ticket, unassign yourself so someone else can take it.
+
+A ticket for a security problem would make it public, so report those as [SECURITY.md](SECURITY.md) describes instead.
 
 ## How a change gets in
 
@@ -33,7 +46,7 @@ This repo holds only two branches, `main` and `staging`. Keep your own branches 
    ```
 
 4. Look at it on the staging site. Pushing `staging` deploys the site, the terminal and the wallet check-up there by itself, with a chain of their own ([deploy/README.md](deploy/README.md#staging)). If you don't have the address, ask in the issue.
-5. `main` gets the change once it works on staging, merged fast-forward with no new merge commit. That brings in everything on `staging`, so all of it has to work first.
+5. `main` gets the change once it works on staging, through a pull request from `staging` into `main`, which GitHub requires. Merge it with "Create a merge commit". Squash and rebase write new commits, and the two branches then no longer share a history. That brings in everything on `staging`, so all of it has to work first.
 
 Anything that changes what is live (a deploy, a switch on the terminal, a program on devnet) is its own step after the change is on `main`.
 
@@ -42,9 +55,9 @@ Anything that changes what is live (a deploy, a switch on the terminal, a progra
 Write the area first, then what changed, as one plain sentence.
 
 ```
-Terminal: readers can ask the cast a question, signed by their wallet
-Explorer: decode post-quantum key instructions and show who signed with which keys
-Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library
+Terminal: readers can ask the cast a question, signed by their wallet (#50)
+Explorer: decode post-quantum key instructions and show who signed with which keys (#51)
+Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library (#52)
 ```
 
 Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
@@ -55,39 +68,44 @@ Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives
 
 ```bash
 npm ci
-mkdir -p target/types && cp sdk/idl/*.ts target/types/
+mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
 ```
 
-Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main`, but not on a push to `staging`:
+If your copy still has `llm/` or `rollup/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `packages/model/`, and `rollup/target` into `apps/chain/`. If you trained a judge or read transfers for one, move `llm/judge/data/train.tsv`, `llm/judge/data/valid.tsv`, `llm/judge/model/*.nllm` and `llm/judge/transfers/data/` to the same places under `packages/model/judge/`. Git doesn't ignore them at the old path any more, so don't commit them from there. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
+
+Then run these before every push. They take a few seconds. GitHub runs them too, on every pull request and every push to `main` or `staging`:
 
 ```bash
 npm run typecheck
 npm run terminal:test
-npm run llm:replay:test
+npm run sdk:test
+npm run site:test
+npm run model:replay:test
 npm run checkup:test
-node llm/pq.test.cjs
+node packages/model-client/pq.test.cjs
 npm run readme:check
 npm run fmt:check
 ```
 
 Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-The longer suites aren't run on GitHub yet. They need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run terminal:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
-- They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run rollup:build-programs` and `npm run llm:build-programs`. An old build fails tests the code would pass.
-- Fetch the small models once with `npm run llm:fetch`. Without them, some tests fail and others pass without testing anything.
+- They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run chain:build-programs` and `npm run model:build-programs`. An old build fails tests the code would pass.
+- The terminal's tests that start a real server are skipped until the node, the model tool and the chat model are built. [terminal.yml](.github/workflows/terminal.yml) has the commands. Then run `npm run terminal:test:all`, which starts one server at a time.
+- Fetch the small models once with `npm run model:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:
 
 | You changed | Run |
 |---|---|
-| `rollup/`, `llm/core/`, `llm/engine/` or `llm/cli/` | `npm run rollup:test` and `npm run llm:test` |
-| `programs/`, `sdk/` or `plugins/` | `cargo test` and `anchor test` |
-| `llm/pq.cjs` or the keys code in `rollup/sequencer` | `(cd rollup && cargo build --release -p neuron-node)`, then `node llm/pq.chain.test.cjs`, which runs that build |
-| The bridge | `npm run rollup:bridge-e2e` |
-| Settlement on Solana | `npm run rollup:settlement-e2e` |
+| `apps/chain/`, `packages/model/core/`, `packages/model/engine/` or `packages/model/cli/` | `npm run chain:test` and `npm run model:test` |
+| `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
+| `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
+| The bridge | `npm run chain:bridge-e2e` |
+| Settlement on Solana | `npm run chain:settlement-e2e` |
 
-A new file that `llm/terminal.cjs` needs must also be added to the `COPY llm/...` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile), or the live service starts without it.
+Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `apps/terminal/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/terminal` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 
 ## Keep the README true
 

@@ -1,0 +1,19 @@
+# The Neuron rollup: an SVM sequencer built on Anza's solana-svm (Agave v4.4.2, with v3.0.13's
+# runtime features; see sequencer/src/features.rs).
+# Separate from the root (Anchor) workspace, whose lockfile is pinned for the
+# Rust 1.84 SBF toolchain; this is a normal host build.
+[workspace]
+members = ["sequencer", "node"]
+# SBF demo program: its own workspace, resolved for the Rust 1.84 SBF toolchain.
+exclude = ["programs/infer_demo"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+
+# The tests run models and programs, which takes minutes unoptimized. The overflow and debug
+# checks stay on, which a release build would drop.
+[profile.test]
+opt-level = 3
+debug = false

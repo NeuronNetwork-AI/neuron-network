@@ -1,7 +1,7 @@
 //! Asking the spend judge, and trusting its answer.
 //!
 //! The judge is a model stored and locked in an account of the `neuron_llm` program
-//! (llm/judge). A judge session's prompt is the payment request, and the first piece the
+//! (packages/model/judge). A judge session's prompt is the payment request, and the first piece the
 //! model writes after it is the verdict.
 //!
 //! An answer counts only if this program started the session. The allowance starts it with

@@ -12,10 +12,13 @@ Tests for the Solana programs and the agent plugin. `anchor test` builds the pro
 | `neuron_bridge.ts` | The bridge on both sides: deposits and caps on Solana, relaying and withdrawing on the rollup, and withdrawals proven against a settled checkpoint |
 | `agent_plugin.ts` | The agent plugin against the programs on the validator |
 | `plugin_unit.ts` | The plugin's parts without a chain: the guard, the allowance rail, the batcher, the private RPC config |
+| `unit/` | The SDK's and the plugin's parts that need no validator: byte layouts, proofs, money, saved files. `npm run sdk:test` runs them alone |
+| `site/` | The website's page scripts, run in a small fake browser: `npm run site:test`. They live here because everything under `apps/site/` is published |
+| `fails-until-fixed.cjs` | Marks a test for a bug that isn't fixed yet, for every suite here and beside the code ([how](../docs/testing.md#a-test-for-a-bug-that-isnt-fixed-yet)). No tests of its own |
 | `helpers.ts` | Shared setup. No tests of its own |
 
-`neuron_guard.ts` needs the model program and the model's tools built first (`npm run llm:build-programs` and `cargo build --release --manifest-path llm/Cargo.toml`): the validator loads `rollup/target/deploy/neuron_llm.so` when it starts, so without it no test here runs.
+`neuron_guard.ts` needs the model program and the model's tools built first (`npm run model:build-programs` and `cargo build --release --manifest-path packages/model/Cargo.toml`): the validator loads `apps/chain/target/deploy/neuron_llm.so` when it starts, so without it no test here runs.
 
 The last group in `agent_plugin.ts` runs the plugin through Neuron Agent's real plugin loader. It looks for Neuron Agent in `~/neuron-agent` (or `NEURON_AGENT_DIR`) and is skipped when it isn't there.
 
-The rollup's tests are in [`rollup/sequencer/tests`](../rollup/sequencer/tests) and [`rollup/node/tests`](../rollup/node/tests). The model's and the terminal's are in [`llm/`](../llm). The [root README](../README.md#tests) lists every suite and how to run it.
+The rollup's tests are in [`apps/chain/sequencer/tests`](../apps/chain/sequencer/tests) and [`apps/chain/node/tests`](../apps/chain/node/tests). The model's are in [`packages/model/`](../packages/model), and the terminal's in [`apps/terminal/`](../apps/terminal) and [`packages/`](../packages). The [root README](../README.md#tests) lists every suite and how to run it.

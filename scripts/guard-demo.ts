@@ -14,12 +14,12 @@
  *   5. one that tries to talk the judge round   blocked the same way
  *   6. one to an address made to look like the store's   refused before the judge is asked
  *
- * The reasons come from the judge's hand-written check set (llm/judge/handwritten-dev.tsv).
+ * The reasons come from the judge's hand-written check set (packages/model/judge/handwritten-dev.tsv).
  * Every decision is worked out on chain; the links show each transaction.
  *
  * Options: --url <rpc>, --helius (devnet through the Helius key in ~/.config/neuron/helius.env),
  * --keypair <file> (pays for everything; default ~/.config/neuron/<cluster>-deployer.json),
- * --judge <address> (default: the one recorded in llm/weights/<cluster>-judge-state.json; on a
+ * --judge <address> (default: the one recorded in packages/model/weights/<cluster>-judge-state.json; on a
  * local validator it is uploaded if it isn't there), --per-round <n> (steps sent at a time).
  */
 import { AnchorProvider, BN, Wallet } from "@coral-xyz/anchor";
@@ -62,10 +62,10 @@ import {
   readJudgeSession,
   requestPda,
   vaultAddress,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Llm, loadInfo, CLI, readKeypair } = require("../llm/chain.cjs");
+const { Llm, loadInfo, CLI, readKeypair } = require("../packages/model-client/index.cjs");
 
 const REPO = path.resolve(__dirname, "..");
 const KEYS = path.join(os.homedir(), ".config/neuron");
@@ -170,7 +170,7 @@ async function main() {
   const info = loadInfo(64, "judge");
   const statePath = path.join(
     REPO,
-    "llm/weights",
+    "packages/model/weights",
     `${cluster}-judge-state.json`
   );
   const recorded = fs.existsSync(statePath)

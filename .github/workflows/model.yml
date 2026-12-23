@@ -1,0 +1,61 @@
+# The tests of the model's math, its engine and its program. A pull request runs them when it
+# changes files they read, and a push to main or staging always does.
+name: Model
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    paths:
+      - "packages/model/cli/**"
+      - "packages/model/core/**"
+      - "packages/model/engine/**"
+      - "packages/model/Cargo.toml"
+      - "packages/model/Cargo.lock"
+      - "packages/model/scripts/fetch.sh"
+      - "apps/chain/Cargo.toml"
+      - "apps/chain/Cargo.lock"
+      - "apps/chain/rust-toolchain.toml"
+      - "apps/chain/node/Cargo.toml"
+      - "apps/chain/sequencer/**"
+      - "apps/chain/programs/**"
+      - "apps/chain/fixtures/**"
+      - "rust-toolchain.toml"
+      - "scripts/install-solana.sh"
+      - "package.json"
+      - ".github/actions/test-files/**"
+      - ".github/workflows/model.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: model-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    name: The model's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+      - name: Rust toolchains, the repo's and the rollup's
+        run: |
+          for file in rust-toolchain.toml apps/chain/rust-toolchain.toml; do
+            rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$file")" --profile minimal
+          done
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            packages/model
+            apps/chain
+          cache-on-failure: true
+      - uses: ./.github/actions/test-files
+      - name: The model's tests
+        run: npm run model:test

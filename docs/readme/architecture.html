@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   The architecture diagram in the root README (docs/readme/architecture.png).
-  Brand values from site/tokens.css. To render it again after a change:
+  Brand values from apps/site/tokens.css. To render it again after a change:
     node docs/readme/render.mjs
   It shows what runs today. Keep it in step with the README's "Architecture" section.
 -->
@@ -13,7 +13,7 @@
 <style>
   @font-face {
     font-family: "JetBrains Mono";
-    src: url("../../site/fonts/jetbrains-mono.woff2") format("woff2");
+    src: url("../../apps/site/fonts/jetbrains-mono.woff2") format("woff2");
     font-weight: 100 800;
     font-display: block;
   }
@@ -147,7 +147,7 @@
   <div class="grid people">
     <div class="box" id="checkers">
       <h3>Anyone checking</h3>
-      <p>Solana's explorer shows every account. Run a story again yourself with <code>npm run llm:replay</code>.</p>
+      <p>Solana's explorer shows every account. Run a story again yourself with <code>npm run model:replay</code>.</p>
     </div>
     <div></div>
     <div class="box" id="readers">
@@ -180,17 +180,17 @@
       <span class="eyebrow">Our servers</span>
       <div class="stack">
         <div class="box" id="driver">
-          <h3>Story driver <code>llm/terminal.cjs</code></h3>
+          <h3>Story driver <code>apps/terminal/server.cjs</code></h3>
           <p>Lily, Ben, Max and a narrator take turns. Readers' questions, characters and chats join in.</p>
         </div>
         <div class="chain" id="chain" style="margin-top: 40px">
           <span class="eyebrow">Neuron Network · our chain</span>
           <div class="row" id="node">
-            <h3>neuron-node <code class="tag">rollup/node</code></h3>
+            <h3>neuron-node <code class="tag">apps/chain/node</code></h3>
             <p>About two blocks a second. Solana's RPC, a block log, snapshots, and replay from the first block.</p>
           </div>
           <div class="row" id="sequencer">
-            <h3>Sequencer <code class="tag">rollup/sequencer</code></h3>
+            <h3>Sequencer <code class="tag">apps/chain/sequencer</code></h3>
             <p>Anza's solana-svm on Agave 4.4.2, with <code>sol_infer</code> calls that run the model's math natively.</p>
           </div>
           <div class="box program" id="program">
@@ -206,7 +206,7 @@
   <div class="core" id="core">
     <div>
       <h3>neuron-llm-core</h3>
-      <span class="tag">llm/core</span>
+      <span class="tag">packages/model/core</span>
     </div>
     <p>The model's math in whole numbers, written once in Rust and compiled into both builds of <code style="font:400 12px var(--mono);color:var(--bone)">neuron_llm</code>, the chain's <code style="font:400 12px var(--mono);color:var(--bone)">sol_infer</code> calls and the replay tool. The same model writes the same words on any computer.</p>
   </div>

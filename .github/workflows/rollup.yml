@@ -1,0 +1,56 @@
+# The sequencer's and the node's tests. A pull request runs them when it changes files they
+# read, and a push to main or staging always does.
+name: Rollup
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    paths:
+      - "apps/chain/**"
+      - "packages/model/core/**"
+      - "packages/model/engine/**"
+      - "packages/model/Cargo.toml"
+      - "packages/model/scripts/fetch.sh"
+      - "programs/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "packages/sdk/idl/neuron_bridge.json"
+      - "scripts/install-solana.sh"
+      - "package.json"
+      - ".github/actions/test-files/**"
+      - ".github/workflows/rollup.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: rollup-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollup:
+    name: The rollup's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+      - name: The rollup's Rust toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' apps/chain/rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: apps/chain
+          # The action's own key leaves out the build settings in Cargo.toml.
+          key: ${{ hashFiles('apps/chain/Cargo.toml') }}
+          cache-on-failure: true
+      - uses: ./.github/actions/test-files
+      - name: The rollup's tests
+        run: npm run chain:test

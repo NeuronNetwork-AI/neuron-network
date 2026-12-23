@@ -15,7 +15,7 @@ A rent-paying account per batch costs about $0.25 each. At one batch a minute th
 
 ## Receipts and hashing
 
-Receipts are JSON (see `sdk/src/receipts.ts`), hashed with deterministic JSON (sorted keys, no whitespace):
+Receipts are JSON (see `packages/sdk/src/receipts.ts`), hashed with deterministic JSON (sorted keys, no whitespace):
 
 | | Hash |
 |---|---|

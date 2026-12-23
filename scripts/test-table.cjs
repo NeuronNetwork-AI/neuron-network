@@ -5,7 +5,7 @@
 //   node scripts/test-table.cjs --check    exit 1 if the table is out of date (npm run readme:check)
 //
 // It counts the tests each suite holds by reading the source. It doesn't run them: the
-// "Run it with" column says how, and .github/workflows/checks.yml runs the ones marked there.
+// "Run it with" column says how, and the workflows in .github/workflows run the ones marked there.
 "use strict";
 
 const fs = require("fs");
@@ -44,6 +44,8 @@ const NODE_TEST = /^\s*test\(/gm;
 const RUST = /^\s*#\[(tokio::)?test\b/gm;
 const RUST_IGNORED = /^\s*#\[ignore\b/gm;
 
+const isUnit = (file) => path.dirname(file) === path.join(root, "tests", "unit");
+
 function rust(dir) {
   const list = files(dir, ".rs");
   return { tests: count(list, RUST), ignored: count(list, RUST_IGNORED) };
@@ -52,41 +54,56 @@ function rust(dir) {
 /** The terminal's tests are the files `npm run terminal:test` names. */
 function terminalTests() {
   const script = require(path.join(root, "package.json")).scripts["terminal:test"];
-  const list = script.split(/\s+/).filter((w) => w.endsWith(".test.cjs"));
-  return { tests: count(list.map((f) => path.join(root, f)), NODE_TEST), ignored: 0 };
+  const patterns = [...script.matchAll(/'([^']+\.test\.cjs)'/g)].map((m) => m[1]);
+  const list = patterns.flatMap((p) => fs.globSync(p, { cwd: root })).map((f) => path.join(root, f));
+  return { tests: count(list, NODE_TEST), ignored: 0 };
 }
 
 const suites = [
   {
     name: "Solana programs and the agent plugin, on a local validator",
     where: "`tests/`",
-    ...{ tests: count(files("tests", ".ts"), MOCHA), ignored: 0 },
+    ...{ tests: count(files("tests", ".ts").filter((f) => !isUnit(f)), MOCHA), ignored: 0 },
     run: "`anchor test`",
     push: false,
   },
-  { name: "Solana programs, unit tests", where: "`programs/`", ...rust("programs"), run: "`cargo test`", push: false },
+  {
+    name: "The SDK and the agent plugin, without a validator",
+    where: "`tests/unit/`",
+    ...{ tests: count(files("tests/unit", ".ts"), MOCHA), ignored: 0 },
+    run: "`npm run sdk:test`",
+    push: true,
+  },
+  {
+    name: "The site's pages, in a small fake browser",
+    where: "`tests/site/`",
+    ...{ tests: count(files("tests/site", ".test.cjs"), NODE_TEST), ignored: 0 },
+    run: "`npm run site:test`",
+    push: true,
+  },
+  { name: "Solana programs, unit tests", where: "`programs/`", ...rust("programs"), run: "`cargo test`", push: true },
   {
     name: "The rollup's sequencer",
-    where: "`rollup/sequencer/`",
-    ...rust("rollup/sequencer"),
-    run: "`npm run rollup:test`",
-    push: false,
+    where: "`apps/chain/sequencer/`",
+    ...rust("apps/chain/sequencer"),
+    run: "`npm run chain:test`",
+    push: true,
   },
-  { name: "The rollup's node", where: "`rollup/node/`", ...rust("rollup/node"), run: "`npm run rollup:test`", push: false },
-  { name: "The model's math", where: "`llm/core/`", ...rust("llm/core"), run: "`npm run llm:test`", push: false },
-  { name: "The model lane's engine", where: "`llm/engine/`", ...rust("llm/engine"), run: "`npm run llm:test`", push: false },
-  { name: "The terminal's driver", where: "`llm/*.test.cjs`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
+  { name: "The rollup's node", where: "`apps/chain/node/`", ...rust("apps/chain/node"), run: "`npm run chain:test`", push: true },
+  { name: "The model's math", where: "`packages/model/core/`", ...rust("packages/model/core"), run: "`npm run model:test`", push: true },
+  { name: "The model lane's engine", where: "`packages/model/engine/`", ...rust("packages/model/engine"), run: "`npm run model:test`", push: true },
+  { name: "The terminal's driver", where: "`apps/terminal/`, `packages/`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
   {
     name: "The story replay",
-    where: "`llm/replay.test.cjs`",
-    ...{ tests: count([path.join(root, "llm/replay.test.cjs")], NODE_TEST), ignored: 0 },
-    run: "`npm run llm:replay:test`",
+    where: "`packages/model/scripts/replay.test.cjs`",
+    ...{ tests: count([path.join(root, "packages/model/scripts/replay.test.cjs")], NODE_TEST), ignored: 0 },
+    run: "`npm run model:replay:test`",
     push: true,
   },
   {
     name: "The wallet check-up",
-    where: "`checkup/checkup.test.cjs`",
-    ...{ tests: count([path.join(root, "checkup/checkup.test.cjs")], NODE_TEST), ignored: count([path.join(root, "checkup/checkup.test.cjs")], /^\s*test\([^\n]*skip:/gm) },
+    where: "`apps/checkup/`",
+    ...{ tests: count(files("apps/checkup", ".test.cjs"), NODE_TEST), ignored: count(files("apps/checkup", ".test.cjs"), /^\s*test\([^\n]*skip:/gm) },
     run: "`npm run checkup:test`",
     push: true,
   },
@@ -100,7 +117,7 @@ function table() {
   const total = suites.reduce((a, s) => a + s.tests, 0);
   return [
     START,
-    "| Suite | Where | Tests | Run it with | In the push checks |",
+    "| Suite | Where | Tests | Run it with | On GitHub |",
     "|---|---|---|---|---|",
     ...rows,
     `| **All** | | **${total}** | | |`,
