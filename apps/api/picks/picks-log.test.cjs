@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const crypto = require("crypto");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { openPicks, sheetId } = require("./index.cjs");
+const { openPicks, sheetId } = require("./index.ts");
 
 const MINUTE = 60_000;
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";

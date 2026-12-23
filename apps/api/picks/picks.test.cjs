@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Picks, PickError, SHEET, sheetId, buildMessage, parseMessage } = require("./picks.cjs");
+const { Picks, PickError, SHEET, sheetId, buildMessage, parseMessage } = require("./picks.ts");
 const { Transcript, each } = require("../record/index.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";

@@ -6,8 +6,8 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { picksRoutes } = require("./index.cjs");
-const { PickError } = require("./picks.cjs");
+const { picksRoutes } = require("./index.ts");
+const { PickError } = require("./picks.ts");
 
 const NOT_PICKS = "That isn't a set of picks this page made. Send it again.";
 const answering = (seen = []) => ({
