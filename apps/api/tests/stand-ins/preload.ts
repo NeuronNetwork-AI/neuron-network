@@ -1,12 +1,10 @@
 import { registerHooks } from "node:module";
+import { REPLACED } from "./replaced.ts";
 
 const fileUrl = (file: string): string => new URL(file, import.meta.url).href;
 const HERE = fileUrl("./");
 const SERVER = fileUrl("../../");
-const STAND_INS = new Map([
-  [fileUrl("../../../../packages/model-client/index.ts"), fileUrl("./model-client.ts")],
-  [fileUrl("../../../../packages/lane-client/lane.ts"), fileUrl("./lane-client.ts")],
-]);
+const STAND_INS = new Map(Object.entries(REPLACED).map(([file, standIn]) => [fileUrl(`../../../../${file}`), fileUrl(`./${standIn}`)]));
 
 const isTheServers = (file = ""): boolean => file.startsWith(SERVER) && !file.startsWith(HERE);
 
