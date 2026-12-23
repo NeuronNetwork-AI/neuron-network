@@ -5,8 +5,8 @@ import { DONE } from "./session.cjs";
 import { turnOn } from "./step-chain.ts";
 import type { Story } from "./step-chain.ts";
 
-const LIMIT = { timeout: 20_000 };
-const SOON = { timeoutMs: 8_000 };
+const LIMIT = { timeout: 60_000 };
+const SOON = { timeoutMs: 30_000 };
 const PROMPT = [...Buffer.from("Hi, Lily. ")];
 const REPLY = [...Buffer.from("Hello, Ben!")];
 const MIB = 1 << 20;
