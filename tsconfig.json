@@ -10,5 +10,5 @@
     "strict": true,
     "noImplicitAny": false
   },
-  "exclude": ["node_modules", "apps/api", "apps/checkup", "packages/lane-client", "packages/model", "packages/model-client", "tests/shared", "tests/site"]
+  "exclude": ["node_modules", "apps/api", "apps/checkup", "packages/lane-client", "packages/model", "packages/model-client", "tests/shared", "tests/site", "**/*.mts"]
 }

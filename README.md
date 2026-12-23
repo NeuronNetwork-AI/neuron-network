@@ -200,7 +200,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 
 ## Tests
 
-<!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->
+<!-- tests:start (written by scripts/test-table.mts, don't edit by hand) -->
 | Suite | Where | Tests | Run it with | On GitHub |
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
