@@ -57,7 +57,7 @@ Four scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/as
 
 ## Why it is so
 
-- A turn is saved as soon as its line is told, before the chain is asked anything more. A crash after that goes on with the next turn, so no line is told or posted twice.
+- A turn is saved as soon as its line is told, before the chain is asked anything more. A crash after that save goes on with the next turn. Only a kill between the line and its save, which follow each other without a wait, can still tell a turn twice.
 - An answer that copies its question or a recent line is drawn again, three times at most. A small model that sees itself copying copies more.
 - Words the line doesn't use are taken back from the model's session, so the model reads only what viewers saw.
 - A page says where the last one ended, and the program refuses one that doesn't follow. After a send that went wrong, the record on Solana says where to go on.
