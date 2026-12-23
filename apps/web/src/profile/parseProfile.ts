@@ -1,13 +1,9 @@
+import { parseCharacter } from "../character/character.ts";
+import { isCount, isText, isTextOrNothing, parseEach } from "../server/parseFields.ts";
 import { isRecord } from "../server/records.ts";
 import type { JsonRecord } from "../server/records.ts";
-import { isCount, isText, isTextOrNothing, parseEach } from "../server/parseFields.ts";
-import {
-  parseCharacter,
-  parseQuestion,
-  parseShare,
-  parseStoryLine,
-  parseVisit,
-} from "./parseStory.ts";
+import { parseShare } from "../wallet/shareLinks.ts";
+import { parseQuestion, parseStoryLine, parseVisit } from "./parseStory.ts";
 import type { Counts, Profile } from "./profile.ts";
 
 function parseIdentity({ wallet, name, since }: JsonRecord) {

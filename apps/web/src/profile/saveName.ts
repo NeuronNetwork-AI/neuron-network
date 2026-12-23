@@ -1,11 +1,12 @@
+import type { Character } from "../character/character.ts";
+import { isText } from "../server/parseFields.ts";
 import { isRecord } from "../server/records.ts";
 import type { JsonRecord } from "../server/records.ts";
 import type { Server } from "../server/Server.ts";
 import { toBase64 } from "../wallet/base64.ts";
 import type { ConnectedWallet } from "../wallet/wallet.ts";
-import { isText } from "../server/parseFields.ts";
 import { parseProfile } from "./parseProfile.ts";
-import type { Character, Profile } from "./profile.ts";
+import type { Profile } from "./profile.ts";
 
 const CALL = { path: "/feed/profile", timeoutMs: 20_000 };
 const CANNOT_CHANGE = "Profiles can't be changed right now. Try again in a minute.";

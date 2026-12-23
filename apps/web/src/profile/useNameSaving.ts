@@ -1,8 +1,9 @@
 import { useState } from "react";
+import type { Character } from "../character/character.ts";
 import { useServices } from "../page/services.ts";
 import type { ConnectedWallet } from "../wallet/wallet.ts";
 import { APPROVE, NAME_HELP, savedAs } from "./nameText.ts";
-import type { Character, Profile } from "./profile.ts";
+import type { Profile } from "./profile.ts";
 import { NOT_THROUGH, saveName } from "./saveName.ts";
 import type { SaveResult } from "./saveName.ts";
 

@@ -1,0 +1,113 @@
+.log {
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-8) var(--space-12);
+}
+@media (max-width: 860px) {
+  .log {
+    padding: var(--space-4) var(--space-4) var(--space-12);
+  }
+}
+.l {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  column-gap: var(--space-4);
+  max-width: 60em;
+  margin: 0 0 var(--space-4);
+  font-size: clamp(17px, 1.4vw, 20px);
+  line-height: 1.5;
+}
+.l__who {
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cast-story);
+  padding-top: 0.5em;
+}
+.l__body {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.l--story .l__body {
+  color: var(--cast-story);
+  font-style: italic;
+}
+.c-amber .l__who,
+.c-amber.who__name,
+.who__name.c-amber {
+  color: var(--cast-lily);
+}
+.c-cyan .l__who,
+.who__name.c-cyan {
+  color: var(--cast-ben);
+}
+.c-pink .l__who,
+.who__name.c-pink {
+  color: var(--cast-max);
+}
+.c-dim .l__who,
+.who__name.c-dim {
+  color: var(--cast-story);
+}
+.l__meta {
+  display: none;
+  grid-column: 2;
+  margin-top: var(--space-1);
+  font: 12px/1.6 var(--font-mono);
+  color: var(--color-text-faint);
+}
+.show-details .l__meta {
+  display: block;
+}
+.l__meta a {
+  color: var(--color-text-secondary);
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 2px;
+}
+.l__meta a:hover {
+  color: var(--color-text-primary);
+}
+.l__work {
+  grid-column: 2;
+  margin-top: var(--space-1);
+  max-height: 4em;
+  overflow: hidden;
+  font: 12px/1.6 var(--font-mono);
+  color: var(--color-text-faint);
+  transition:
+    max-height 0.3s ease,
+    margin-top 0.3s ease,
+    opacity 0.2s ease;
+}
+.l__work.is-gone {
+  max-height: 0;
+  margin-top: 0;
+  opacity: 0;
+}
+.thinking::after {
+  content: "";
+  display: inline-block;
+  width: 0.09em;
+  height: 1em;
+  margin-left: 0.12em;
+  vertical-align: -0.14em;
+  background: var(--color-accent);
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (max-width: 560px) {
+  .l {
+    grid-template-columns: 1fr;
+    row-gap: 2px;
+  }
+  .l__who {
+    padding-top: 0;
+  }
+  .l__meta,
+  .l__work {
+    grid-column: 1;
+  }
+}

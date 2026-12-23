@@ -1,0 +1,110 @@
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.switch__track {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-background);
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+.switch__track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-text-secondary);
+  transition:
+    transform var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
+}
+.switch input:checked + .switch__track {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+.switch input:checked + .switch__track::after {
+  transform: translateX(14px);
+  background: var(--color-primary);
+}
+.switch input:focus-visible + .switch__track {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.switch:hover {
+  color: var(--color-text-primary);
+}
+@media (pointer: coarse) {
+  .switch {
+    min-height: var(--target);
+  }
+}
+@media (max-width: 560px) {
+  .story__tools .btn {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .story__bar {
+    flex-wrap: wrap;
+    gap: 2px var(--space-3);
+  }
+  .story__intro {
+    display: contents;
+  }
+  .story__intro > .pill {
+    order: 1;
+    flex: none;
+  }
+  .story__tools {
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+  .story__intro > span:last-child {
+    order: 3;
+    flex: 1 1 100%;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .switch {
+    font-size: 13px;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  .status {
+    flex-wrap: nowrap;
+    gap: var(--space-3);
+    padding: 0 var(--space-4);
+  }
+  [data-foot-stats] {
+    display: block;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

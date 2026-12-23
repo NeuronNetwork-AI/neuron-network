@@ -1,12 +1,5 @@
+import type { Character } from "../character/character.ts";
 import type { CharacterShare } from "../wallet/shareLinks.ts";
-
-export type Character = {
-  readonly name: string;
-  readonly about: string;
-  readonly trait: string;
-  readonly type: string;
-  readonly love: string;
-};
 
 export type Visit =
   | { readonly kind: "now"; readonly isStaying: boolean }

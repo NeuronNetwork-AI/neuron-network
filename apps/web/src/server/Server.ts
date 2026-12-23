@@ -39,6 +39,11 @@ export class Server {
     return this.#call(path, request, "may-take-long");
   }
 
+  listen(path: string): EventSource | null {
+    if (typeof EventSource === "undefined") return null;
+    return new EventSource(`${this.address}${path}`);
+  }
+
   #call(path: string, request: RequestInit, patience: Patience): Promise<Response> {
     if (!TERMINAL_PATHS.test(path)) return fetch(path, request);
     return this.#restarts.follow(fetch(`${this.address}${path}`, request), patience);

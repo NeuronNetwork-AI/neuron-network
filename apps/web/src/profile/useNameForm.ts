@@ -1,7 +1,8 @@
 import type { FormEvent } from "react";
+import type { Character } from "../character/character.ts";
 import type { ConnectedWallet } from "../wallet/wallet.ts";
 import { alreadyNamed } from "./nameText.ts";
-import type { Character, Profile } from "./profile.ts";
+import type { Profile } from "./profile.ts";
 import { useNameBox } from "./useNameBox.ts";
 import type { NameBox } from "./useNameBox.ts";
 import { useNameSaving } from "./useNameSaving.ts";

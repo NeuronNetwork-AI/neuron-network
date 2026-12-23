@@ -41,7 +41,7 @@ function count(list, re) {
 
 const MOCHA = /^\s*it\(/gm;
 const NODE_TEST = /^\s*test\(/gm;
-const WEB_TEST = /^\s*test(\.for)?\(/gm;
+const WEB_TEST = /^\s*test(\.(for|each|fails))?[(<]/gm;
 const RUST = /^\s*#\[(tokio::)?test\b/gm;
 const RUST_IGNORED = /^\s*#\[ignore\b/gm;
 
