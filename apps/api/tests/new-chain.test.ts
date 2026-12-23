@@ -12,7 +12,7 @@ const picksFor = (chain: string): string =>
   `Neuron Network: my picks on the live story\n\n${TEN_PICKS}Sheet: ${"ab".repeat(32)}\n\nWallet: ${WALLET}\nChain: ${chain}\nTime: ${new Date().toISOString()}\n\nSigning this costs nothing and moves no funds. Your picks and wallet address are public.`;
 const reportFor = (genesis: string): string => `Neuron Network: an operator's report\n${JSON.stringify({ v: 1, genesis, key: WALLET, slot: 9, blockhash: WALLET, stateRoot: "ab".repeat(32), since: 1, from: 1, checked: 8, software: "told in a test", at: 1 })}`;
 
-test("when the chain is lost while the server runs, picks, profiles and operators' reports are all for the new one", { timeout: 60_000 }, async (t) => {
+test("when the chain is lost while the server runs, picks, profiles and operators' reports are all for the new one", { timeout: 90_000 }, async (t) => {
   const dir = place(t);
   fs.writeFileSync(path.join(dir, "story.jsonl"), "");
   const run = runServer(t, dir, { args: ["--model", "smollm2-360m-instruct", "--port", String(await freePort()), "--pause-ms", "1500", ...FEATURES], settings: { TERMINAL_STATE: path.join(dir, "state.json"), STAND_INS_BREAK: "the whole chain" } });

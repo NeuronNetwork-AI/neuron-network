@@ -92,7 +92,7 @@ Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file
 GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run api:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
 - They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run chain:build-programs` and `npm run model:build-programs`. An old build fails tests the code would pass.
-- The API server's tests that start a real server are skipped until the node, the model tool and the chat model are built. [api.yml](.github/workflows/api.yml) has the commands. Then run `npm run api:test:all`, which starts one server at a time.
+- The API server's tests that start a real server are skipped until the node, the model tool and the chat model are built. [api.yml](.github/workflows/api.yml) has the commands. Then run `npm run api:test:all`, which runs four test files at a time.
 - Fetch the small models once with `npm run model:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:

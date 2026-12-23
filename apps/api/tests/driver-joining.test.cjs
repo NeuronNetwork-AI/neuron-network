@@ -15,7 +15,7 @@ let driver;
 test.before(async () => {
   if (skip) return;
   driver = await startDriver({ args: ["--lane", "--reader-terminal", "--keep-chain"], settings: { OPERATORS: "1", LANE_OPERATORS: listed, LANE_INVITE_KEY: address() } });
-}, { timeout: 60_000 });
+}, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
 const keepLinks = (text) => fs.writeFileSync(path.join(driver.work, "data", "lane-links.json"), text);

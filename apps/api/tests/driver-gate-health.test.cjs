@@ -6,7 +6,7 @@ const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 
-test("a driver with readers' terminals on answers its health check with the wallet gate's counts and keeps running", { skip, timeout: 60_000 }, async (t) => {
+test("a driver with readers' terminals on answers its health check with the wallet gate's counts and keeps running", { skip, timeout: 90_000 }, async (t) => {
   const driver = await startDriver({ args: ["--reader-terminal"] });
   t.after(() => driver.stop());
 
