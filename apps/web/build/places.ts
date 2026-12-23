@@ -12,12 +12,8 @@ export function pageFiles(): string[] {
   return globSync("**/*.html", { cwd: SOURCE }).map((file) => path.join(SOURCE, file));
 }
 
-export function movedFileAt(pathname: string): string | null {
+export function pageFileAt(pathname: string): string | null {
   const asked = pathname.endsWith("/") ? `${pathname}index.html` : pathname;
   const file = path.posix.normalize(asked).slice(1);
   return file.endsWith(".html") && existsSync(path.join(SOURCE, file)) ? file : null;
-}
-
-export function isMoved(folder: string): boolean {
-  return movedFileAt(folder) !== null;
 }

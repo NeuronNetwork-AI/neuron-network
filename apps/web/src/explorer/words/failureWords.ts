@@ -1,7 +1,7 @@
 import { Missing, RpcError, Unreachable } from "../rpc/errors.ts";
 import { num } from "../format/numbers.ts";
 import { DEVNET, isLocalUrl, labelFor, LOCAL_ROLLUP, networkName } from "../network/endpoint.ts";
-import { code, plain } from "./parts.ts";
+import { code, mono, plain } from "./parts.ts";
 import type { Sentence } from "./parts.ts";
 
 export type Offer =
@@ -49,7 +49,7 @@ function nodeHelp({ origin }: FailurePlace): Sentence {
     plain(": "),
     code("npm run chain:node"),
     plain(". If one is running, check that this page's origin, "),
-    code(origin),
+    mono(origin),
     plain(", is listed in its "),
     code("rpc_cors_origins"),
     plain("."),
@@ -78,7 +78,7 @@ function unreachableWords(place: FailurePlace): FailureWords {
     const rest = " It may be busy. Try again in a few seconds.";
     return words("Can't reach Solana's devnet right now.", rest, [retry(true)]);
   }
-  const headline = [plain("Can't reach "), code(labelFor(endpoint, liveEndpoint)), plain(".")];
+  const headline = [plain("Can't reach "), mono(labelFor(endpoint, liveEndpoint)), plain(".")];
   const tech = isLocalUrl(endpoint) ? nodeHelp(place) : [];
   return { headline, rest: "", offers: [retry(true), ...toDevnet(place)], tech };
 }
@@ -88,7 +88,7 @@ function busyWords(place: FailurePlace, status: number): FailureWords {
   const headline =
     endpoint === DEVNET
       ? [plain("Solana's devnet is busy.")]
-      : [code(labelFor(endpoint, liveEndpoint)), plain(" is busy.")];
+      : [mono(labelFor(endpoint, liveEndpoint)), plain(" is busy.")];
   const rest = " Try again in a few seconds.";
   const tech = [plain(`The server answered HTTP ${status}.`)];
   return { headline, rest, offers: [retry(true), ...toDevnet(place)], tech };

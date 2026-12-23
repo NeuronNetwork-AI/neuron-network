@@ -1,0 +1,10 @@
+.explorer {
+  font-size: 16px;
+}
+.muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+.ex-note {
+  margin-top: var(--space-6);
+}

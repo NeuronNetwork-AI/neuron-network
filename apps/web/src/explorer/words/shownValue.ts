@@ -11,7 +11,7 @@ export type Shown =
   | { readonly kind: "dash" }
   | { readonly kind: "address"; readonly address: string; readonly text: string }
   | { readonly kind: "empty" }
-  | { readonly kind: "hex"; readonly text: string; readonly full: string }
+  | { readonly kind: "hex"; readonly text: string; readonly full?: string }
   | { readonly kind: "inUse"; readonly text: string }
   | { readonly kind: "entries"; readonly entries: readonly Entry[] };
 
@@ -83,7 +83,7 @@ export function shownFields(fields: readonly Field[], context: ShowContext): Ent
   return fields.map(({ name, value }) => {
     const isHash = value.kind === "text" && /^[0-9a-f]{64}$/.test(value.text);
     const shown: Shown = isHash
-      ? { kind: "hex", text: value.text, full: value.text }
+      ? { kind: "hex", text: value.text }
       : shownValue(value, name, context);
     return { label: fieldName(name), shown };
   });

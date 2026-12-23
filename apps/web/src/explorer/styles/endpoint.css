@@ -1,0 +1,41 @@
+.endpoint-panel {
+  padding-top: var(--space-3);
+}
+.endpoint-form {
+  display: grid;
+  gap: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+}
+@media (min-width: 820px) {
+  .endpoint-form {
+    grid-template-columns: 1.3fr 1fr 1fr auto;
+    align-items: end;
+  }
+}
+.endpoint-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.endpoint-form input,
+.endpoint-form select,
+.search input {
+  font: inherit;
+  min-height: var(--target);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  min-width: 0;
+}
+.endpoint-form input:focus-visible,
+.endpoint-form select:focus-visible,
+.search input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}

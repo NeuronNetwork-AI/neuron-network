@@ -3,7 +3,7 @@ import type { Directory } from "../programs/labels.ts";
 
 export type Part =
   | { readonly kind: "text" | "said"; readonly text: string; readonly muted: boolean }
-  | { readonly kind: "code"; readonly text: string }
+  | { readonly kind: "code" | "mono"; readonly text: string }
   | { readonly kind: "address"; readonly address: string; readonly text: string }
   | { readonly kind: "block"; readonly slot: number; readonly text: string }
   | { readonly kind: "transaction"; readonly signature: string; readonly text: string };
@@ -18,6 +18,7 @@ export const said = (text: string, isMuted = false): Part => ({
   muted: isMuted,
 });
 export const code = (text: string): Part => ({ kind: "code", text });
+export const mono = (text: string): Part => ({ kind: "mono", text });
 
 export function quote(words: string, max = 90): Part[] {
   const line = words.replace(/\s+/g, " ").trim();

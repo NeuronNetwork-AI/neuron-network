@@ -1,0 +1,39 @@
+.summary {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  margin-bottom: var(--space-8);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.summary.is-solana {
+  border-left-color: var(--brand);
+}
+.summary.is-bad {
+  border-left-color: var(--danger);
+}
+.summary__text {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.55;
+}
+.summary__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+  font-size: 14px;
+}
+.summary__facts div {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.summary__facts dt {
+  color: var(--muted);
+}
+.summary__facts dd {
+  margin: 0;
+}

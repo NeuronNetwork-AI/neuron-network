@@ -62,6 +62,12 @@ export async function settled(page: Page): Promise<void> {
   await stoppedChanging(page);
 }
 
+export async function leaveOutClosedForm(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-follow="open"]').forEach((part) => part.remove());
+  });
+}
+
 export function reads(selector: string, text: string) {
   return async (page: Page): Promise<void> => {
     await page.locator(selector).filter({ hasText: text }).waitFor({ state: "attached" });

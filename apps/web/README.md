@@ -1,8 +1,8 @@
 # Neuron Network site, in React
 
-The pages of [apps/site](../site/README.md), moving one at a time to TypeScript, React and [Vite Plus](https://viteplus.dev). A moved page looks and works as it did before. neuronnetwork.dev still runs `apps/site`: nothing here is live.
+The pages of [apps/site](../site/README.md) in TypeScript, React and [Vite Plus](https://viteplus.dev). They look and work as they did before. neuronnetwork.dev still runs `apps/site`: nothing here is live.
 
-A build is always a whole site. Pages that have moved come from `src/`, and everything else, pictures and fonts included, is taken from `apps/site` as it is.
+A build is the whole site. The pages come from `src/`. Everything that isn't a page, such as pictures and the model's data, is taken from `apps/site` as it is.
 
 ## Commands
 
@@ -14,7 +14,7 @@ Run them in this folder, with Node 22.18 or later.
 | `npm run dev` | Serves the site at `http://127.0.0.1:4173`. The server behind it is looked for at `127.0.0.1:4174`, which only answers pages on port 4173 |
 | `npm run check` | Formatting, types and the code rules below |
 | `npm test` | The tests |
-| `npm run compare` | Builds, then holds every moved page against the old one. `npm run compare models` does one page. Needs Chrome |
+| `npm run compare` | Builds, then holds every page against the old one. `npm run compare models` does one page. Needs Chrome |
 
 ## Where things are
 
@@ -29,9 +29,9 @@ Run them in this folder, with Node 22.18 or later.
 | `src/state/`, `src/timers/` | A value many components follow, each redrawn only when its own part changes, and timers that stop together when a page closes |
 | `src/styles/` | The brand's values and the styles every page shares, in the order `index.css` lists them |
 | `src/testing/` | Fakes the tests share |
-| `build/` | Writing each page's content into its HTML, and serving pages that haven't moved |
+| `build/` | Writing each page's content into its HTML, and serving the pages while you work |
 | `rules/` | The checks for comments and for the length of pages and styles |
-| `compare/` | The comparison with the old pages. `scenarios/` has one file for each moved page |
+| `compare/` | The comparison with the old pages. `scenarios/` has one file for each page |
 
 ## How a page works
 
@@ -89,7 +89,7 @@ Its moving drawings (the backdrop, the neuron, the zoom and the bands) run outsi
 
 ## Not yet
 
-- The homepage, Models, the live story, the chat, Reader picks, Operators, the wallet check-up, a reader's profile, the 404 page and all the docs pages have moved. The explorer is the old one. Its reading and decoding is written (`src/explorer/`) and waits for its screens.
+- Every page has moved, but `apps/site` is still the live site and still supplies the pictures, fonts and data. Its old pages can go once this folder is live.
 - `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.cjs` for the old page. Change both until the old page goes.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go. `src/checkup/sameAsOld.test.ts` also reads them, to hold the new transaction code to the old one.

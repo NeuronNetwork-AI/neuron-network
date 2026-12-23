@@ -36,6 +36,7 @@ export type FoundAccount = Common &
     readonly account: Account;
     readonly latest: LatestLine | null;
     readonly speaker: string | undefined;
+    readonly isRelated: boolean;
   };
 
 type Fetched = {
@@ -72,5 +73,5 @@ export async function accountReport(
   reading.check();
   const who = llm?.kind === "session" ? speaker(liveNow(reading), address)?.name : undefined;
   const found = { kind: "account" as const, address, account, key, history: shown };
-  return { ...found, latest, speaker: who, ...words, ...body };
+  return { ...found, latest, speaker: who, isRelated, ...words, ...body };
 }

@@ -1,8 +1,8 @@
 import type { Patience, RestartWatch } from "./RestartWatch.ts";
 
 const LOCAL_SERVER = "http://127.0.0.1:4174";
-const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
-const TERMINAL_PATHS = /^\/(feed|rpc|sync)(\/|$)/;
+export const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
+export const TERMINAL_PATHS = /^\/(feed|rpc|sync)(\/|$)/;
 
 export type ServerCall = {
   readonly path: string;

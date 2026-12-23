@@ -1,0 +1,38 @@
+.explorer__main {
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-16);
+  min-height: 60vh;
+}
+
+[data-view] {
+  min-height: 100vh;
+}
+.explorer__main:focus {
+  outline: none;
+}
+.search {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-bottom: var(--space-6);
+}
+.search input {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.ex-fallback {
+  margin: calc(-1 * var(--space-3)) 0 var(--space-5);
+}
+.linklike {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.linklike:hover {
+  color: var(--text);
+}

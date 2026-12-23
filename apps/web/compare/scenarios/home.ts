@@ -2,6 +2,7 @@ import { after, moving, scrolledThrough, steady } from "../home/motion.ts";
 import { hearStory, silentStory } from "../home/story.ts";
 import {
   enter,
+  leaveOutClosedForm,
   settled,
   missing,
   openMenu,
@@ -26,7 +27,7 @@ const home = (name: string, { prepare, act, ...visit }: Visit): Scenario => ({
   drawsWithoutGpu: true,
   answers: {},
   prepare: prepare ? both(steady, prepare) : steady,
-  act: act ? both(act, settled) : settled,
+  act: both(...(act ? [act] : []), settled, leaveOutClosedForm),
   ...visit,
 });
 
