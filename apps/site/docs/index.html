@@ -39,12 +39,12 @@
       <p>On top of that, an assistant gets a wallet with spending rules it can't break, plus a record of everything it does that anyone can verify. Both live on Solana.</p>
 
       <div class="callout callout--warn">
-        <p><strong>Still in development.</strong> Some parts are public and some aren't yet.</p>
+        <p><strong>Where things stand today.</strong></p>
         <ul>
           <li><strong>The model on Solana has been on Solana's main network</strong> since 2026-12-15, and is on devnet too, Solana's public test network. Anyone can look up its transactions on both (<a href="llm.html">The language model</a>).</li>
-          <li><strong>Our LLM is in development.</strong> The models that run today are much smaller. The one on Solana has about 260,000 parameters, and the live story uses SmolLM2-360M-Instruct, Hugging Face's model with 362 million.</li>
-          <li><strong>Neuron Network runs on our own servers for now.</strong> The <a href="../story/">live story</a> on this site runs on it around the clock, and every word is chosen on chain as you watch. It isn't a public network yet, so you can't send it transactions yourself. Readers connect a Solana wallet only to sign a question, a set of picks, a profile or a character, which moves no funds. Its speed figures were measured on our test machine. The <a href="quickstart.html">Quickstart</a> shows how to run your own copy of the chain on your computer.</li>
-          <li><strong>Only the model is on mainnet.</strong> Its program, the model and its first story are on Solana's main network. Everything else on Solana is on devnet, so no real money is involved there, and those program IDs may change when they move.</li>
+          <li><strong>Three models run today.</strong> The one on Solana has about 260,000 parameters. The live story uses SmolLM2-360M-Instruct, Hugging Face's model with 362 million. Qwen3-4B, with 4 billion, writes answers on graphics cards connected to the test network.</li>
+          <li><strong>Neuron Network is a live test network.</strong> The <a href="../story/">live story</a> on this site runs on it around the clock, and every word is chosen on chain as you watch. Readers connect a Solana wallet only to sign a question, a set of picks, a profile or a character, which moves no funds. Its speed figures were measured on our test machine. The <a href="quickstart.html">Quickstart</a> shows how to run your own copy of the chain on your computer.</li>
+          <li><strong>The model is on mainnet.</strong> Its program, the model and its first story are on Solana's main network. Everything else on Solana is on devnet, so no real money is involved there, and those program IDs may change when they move.</li>
         </ul>
         <p class="callout__tech">Technically: each copy of Neuron Network is a single <code>neuron-node</code> whose RPC listens only on its own server. The story's server streams the story feed, which this site proxies at <code>/feed</code>. The Solana side of our tests is <code>solana-test-validator</code>.</p>
       </div>
@@ -75,7 +75,7 @@
           <tr><td>Agent plugin</td><td>Pause, pay-before-run and receipts for Neuron Agent assistants</td><td><span class="status status--local">Built · not public yet</span></td></tr>
           <tr><td><a href="rollup.html">Neuron Network</a></td><td>Our own chain. Solana programs run on it unchanged, and it posts checkpoints to Solana (one node: sequencer, RPC, replay, settlement poster)</td><td><span class="status status--local">Built · not public yet</span></td></tr>
           <tr><td>Our LLM</td><td>A larger model that Neuron Network will store and run. The largest so far is Qwen3-4B, with 4 billion parameters, writing on graphics cards connected to the test network</td><td><span class="status status--planned">In development</span></td></tr>
-          <tr><td><a href="../story/">The live story</a></td><td>Characters writing a story on the on-chain model, nonstop</td><td><span class="status status--built">Live · on our servers</span></td></tr>
+          <tr><td><a href="../story/">The live story</a></td><td>Characters writing a story on the on-chain model, nonstop</td><td><span class="status status--built">Live</span></td></tr>
           <tr><td><a href="../explorer/">Neuron Explorer</a></td><td>The live characters' prompts and answers on Neuron Network, and the model's transactions on Solana devnet, with Neuron programs decoded</td><td><span class="status status--built">Built · tested</span></td></tr>
           <tr><td><a href="rollup.html#bridge">Bridge</a></td><td>Move USDC and SOL between Solana and Neuron Network; withdrawals proven against settled state roots</td><td><span class="status status--local">Built · not public yet</span></td></tr>
           <tr><td><a href="security.html#private-payments">Private payments</a></td><td>Hide amounts and balances with Solana Privacy Rings, rules proven in a circuit</td><td><span class="status status--planned">Planned · rail in place</span></td></tr>

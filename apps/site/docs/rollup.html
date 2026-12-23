@@ -38,7 +38,7 @@
 
       <h2 id="kind">What kind of rollup it is</h2>
       <p>It isn't a ZK rollup. A ZK rollup attaches a mathematical proof to every checkpoint, and proving every step of a language model that way would cost far more than running it. Neuron Network works more like an optimistic rollup. Each checkpoint carries a slot, blockhash and state root, it's accepted once its challenge window passes, and a bad one can be thrown out before then.</p>
-      <p>Two pieces are still missing. Today only the admin can invalidate a checkpoint, and block data stays on our servers instead of being posted to Solana. Fraud proofs, which let anyone challenge a checkpoint, come next, along with publishing the block data.</p>
+      <p>Next come fraud proofs, which let anyone challenge a checkpoint, and posting the block data to Solana.</p>
 
       <h2 id="sol-infer">sol_infer</h2>
 <pre><code>sol_infer_matmul_i8(a, b, out, dims, flags) -&gt; 0
