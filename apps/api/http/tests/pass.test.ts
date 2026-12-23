@@ -81,7 +81,7 @@ test("a caller that leaves ends the request to the node", { timeout: 5000 }, asy
   await held.closed;
 });
 
-test("an answer the node cuts off ends the caller's request too", { timeout: 5000 }, failsUntilFixed("pass.cjs leaves the caller waiting when the node drops the connection part way through its answer", async (t: TestContext) => {
+test("an answer the node cuts off ends the caller's request too", { timeout: 5000 }, failsUntilFixed("pass.ts leaves the caller waiting when the node drops the connection part way through its answer", async (t: TestContext) => {
   const url = await driverBefore(t, (req, res) => {
     res.writeHead(200, { "Content-Length": "100" });
     res.write("half", () => res.destroy());
