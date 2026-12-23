@@ -69,7 +69,7 @@ A test uses the page as a reader does, and finds things by their role, label or 
 5. Move each old test, or write down why one no longer applies. Add tests for what had none.
 6. `npm run check`, `npm test` and `npm run compare <page>` all pass.
 
-The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. `compare/pictures/` keeps both pictures.
+The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. `compare/pictures/` keeps both pictures. A page over 8,000 pixels tall is photographed in parts, because Chrome can't be relied on for one taller picture. A page that differs is looked at once more, and the output says so when only the second look matched.
 
 The old page stays in `apps/site` until this folder is what goes live, so a change made there in the meantime also has to be made here.
 
