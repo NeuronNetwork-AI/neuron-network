@@ -25,6 +25,12 @@ export const scenarios: readonly Scenario[] = [
   { name: "docs overview", path: "/docs/", answers: {} },
   { name: "docs quickstart", path: "/docs/quickstart.html", answers: {} },
   { name: "docs concepts", path: "/docs/concepts.html", answers: {} },
+  { name: "docs agent plugin", path: "/docs/agent.html", answers: {} },
+  { name: "docs sdk", path: "/docs/sdk.html", answers: {} },
+  { name: "docs ask a model", path: "/docs/ask-a-model.html", answers: {} },
+  { name: "docs rollup", path: "/docs/rollup.html", answers: {} },
+  { name: "docs security", path: "/docs/security.html", answers: {} },
+  { name: "docs language model", path: "/docs/llm.html", answers: {} },
   { name: "docs menu open", path: "/docs/concepts.html", answers: {}, act: openDocsMenu },
   {
     name: "docs code copied",
