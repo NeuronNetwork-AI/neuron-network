@@ -3,8 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair, PublicKey } = require("@solana/web3.js");
-const { openPages } = require("./posting.cjs");
-const { recordPda, PROGRAM_ID } = require("./pages.cjs");
+const { openPages } = require("./posting.ts");
+const { recordPda, PROGRAM_ID } = require("./pages.ts");
 
 const NOWHERE = "http://127.0.0.1:9/?key=secret";
 const kp = Keypair.generate();

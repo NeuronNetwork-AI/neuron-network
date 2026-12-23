@@ -2,7 +2,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { loadCast, topicsIn, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
+const { loadCast, topicsIn, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.ts");
 
 const cf = loadCast();
 const sheet = (id, lines = [], likes = []) => ({ ...cf.characters.find((c) => c.id === id), lines, likes });
@@ -159,7 +159,7 @@ test("narration is the reply's first two sentences", () => {
 });
 
 test("a reader's question becomes the turn's prompt, to a character or to the narrator", () => {
-  const { readerAsk } = require("./characters.cjs");
+  const { readerAsk } = require("./characters.ts");
   assert.strictEqual(readerAsk("speech", { name: "Lily" }, "What is your favourite star?"), 'A reader of the story asks Lily: "What is your favourite star?" What does Lily say?');
   assert.strictEqual(readerAsk("narration", { name: "Narrator" }, "Then it starts to snow"), 'A reader of the story says: "Then it starts to snow." What happens next? Describe what they do, not what they say.');
 });

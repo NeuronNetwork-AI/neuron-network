@@ -1,0 +1,2589 @@
+{
+ "events": [
+  {
+   "type": "ask",
+   "id": "o2qvzGcCx7Be",
+   "to": "max",
+   "by": "5oQsFG1irxA2e6YzdK5dSAy1HokdhZi59pK8XYn6rxRY",
+   "text": "What is it?",
+   "waiting": 1,
+   "t": 0,
+   "seq": 1
+  },
+  {
+   "type": "ask",
+   "id": "sA-FGns00F2A",
+   "to": "narrator",
+   "by": "9sd9oHRoQdL9J8pXSFzifZTUTVGeacS7hbJkjcR4kkNC",
+   "text": "What is it?",
+   "waiting": 2,
+   "t": 0,
+   "seq": 2
+  },
+  {
+   "type": "turn",
+   "n": 1,
+   "chapter": 1,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6007937,
+   "promptTokens": 152,
+   "question": "The story begins: Once upon a time, the three friends went out to play. What happens first?",
+   "t": 0,
+   "seq": 3
+  },
+  {
+   "type": "work",
+   "n": 1,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 0
+  },
+  {
+   "type": "text",
+   "n": 1,
+   "text": "Woc itc thoc plac.",
+   "t": 0,
+   "seq": 4
+  },
+  {
+   "type": "end",
+   "n": 1,
+   "who": "narrator",
+   "line": "Woc itc thoc plac.",
+   "tokens": 18,
+   "stepTxs": 2,
+   "slots": [
+    12,
+    12
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "The story begins: Once upon a time, the three friends went out to play. What happens first?",
+   "promptTx": "tx1",
+   "t": 0,
+   "seq": 5
+  },
+  {
+   "type": "turn",
+   "n": 2,
+   "chapter": 1,
+   "who": "max",
+   "kind": "speech",
+   "seed": 6015856,
+   "promptTokens": 125,
+   "question": "A reader of the story asks Max: \"What is it?\" What does Max say?",
+   "ask": {
+    "id": "o2qvzGcCx7Be",
+    "by": "5oQsFG1irxA2e6YzdK5dSAy1HokdhZi59pK8XYn6rxRY",
+    "text": "What is it?"
+   },
+   "t": 660000,
+   "seq": 6
+  },
+  {
+   "type": "work",
+   "n": 2,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 660000
+  },
+  {
+   "type": "text",
+   "n": 2,
+   "text": "What is it? What does Max say?",
+   "t": 660000,
+   "seq": 7
+  },
+  {
+   "type": "retry",
+   "n": 2,
+   "seed": 6015856,
+   "t": 660000,
+   "seq": 8
+  },
+  {
+   "type": "work",
+   "n": 2,
+   "phase": "writing",
+   "txs": 3,
+   "again": true,
+   "t": 660000
+  },
+  {
+   "type": "text",
+   "n": 2,
+   "text": "Wof itf thof plaf!",
+   "t": 660000,
+   "seq": 9
+  },
+  {
+   "type": "end",
+   "n": 2,
+   "who": "max",
+   "line": "Wof itf thof plaf!",
+   "tokens": 20,
+   "stepTxs": 4,
+   "slots": [
+    14,
+    14
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "A reader of the story asks Max: \"What is it?\" What does Max say?",
+   "promptTx": "tx2",
+   "ask": {
+    "id": "o2qvzGcCx7Be",
+    "by": "5oQsFG1irxA2e6YzdK5dSAy1HokdhZi59pK8XYn6rxRY",
+    "text": "What is it?"
+   },
+   "t": 660000,
+   "seq": 10
+  },
+  {
+   "type": "turn",
+   "n": 3,
+   "chapter": 1,
+   "who": "lily",
+   "kind": "speech",
+   "seed": 6023775,
+   "promptTokens": 87,
+   "question": "What does Lily say to Max?",
+   "t": 1320000,
+   "seq": 11
+  },
+  {
+   "type": "work",
+   "n": 3,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 1320000
+  },
+  {
+   "type": "text",
+   "n": 3,
+   "text": "You are a great picker-up! Let us find a cozy place.",
+   "t": 1320000,
+   "seq": 12
+  },
+  {
+   "type": "end",
+   "n": 3,
+   "who": "lily",
+   "line": "You are a great picker-up! Let us find a cozy place.",
+   "tokens": 63,
+   "stepTxs": 2,
+   "slots": [
+    16,
+    16
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Lily say to Max?",
+   "promptTx": "tx4",
+   "t": 1320000,
+   "seq": 13
+  },
+  {
+   "type": "turn",
+   "n": 4,
+   "chapter": 1,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6031694,
+   "promptTokens": 163,
+   "question": "A reader of the story says: \"What is it?\" What happens next? Describe what they do, not what they say.",
+   "ask": {
+    "id": "sA-FGns00F2A",
+    "by": "9sd9oHRoQdL9J8pXSFzifZTUTVGeacS7hbJkjcR4kkNC",
+    "text": "What is it?"
+   },
+   "t": 1980000,
+   "seq": 14
+  },
+  {
+   "type": "work",
+   "n": 4,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 1980000
+  },
+  {
+   "type": "text",
+   "n": 4,
+   "text": "Woh ith thoh plah.",
+   "t": 1980000,
+   "seq": 15
+  },
+  {
+   "type": "end",
+   "n": 4,
+   "who": "narrator",
+   "line": "Woh ith thoh plah.",
+   "tokens": 18,
+   "stepTxs": 2,
+   "slots": [
+    18,
+    18
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "A reader of the story says: \"What is it?\" What happens next? Describe what they do, not what they say.",
+   "promptTx": "tx5",
+   "ask": {
+    "id": "sA-FGns00F2A",
+    "by": "9sd9oHRoQdL9J8pXSFzifZTUTVGeacS7hbJkjcR4kkNC",
+    "text": "What is it?"
+   },
+   "t": 1980000,
+   "seq": 16
+  },
+  {
+   "type": "turn",
+   "n": 5,
+   "chapter": 1,
+   "who": "ben",
+   "kind": "speech",
+   "seed": 6039613,
+   "promptTokens": 87,
+   "question": "What does Ben say to Lily?",
+   "t": 2640000,
+   "seq": 17
+  },
+  {
+   "type": "work",
+   "n": 5,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 2640000
+  },
+  {
+   "type": "text",
+   "n": 5,
+   "text": "Woj itj thoj plaj!",
+   "t": 2640000,
+   "seq": 18
+  },
+  {
+   "type": "end",
+   "n": 5,
+   "who": "ben",
+   "line": "Woj itj thoj plaj!",
+   "tokens": 20,
+   "stepTxs": 2,
+   "slots": [
+    20,
+    20
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Ben say to Lily?",
+   "promptTx": "tx6",
+   "t": 2640000,
+   "seq": 19
+  },
+  {
+   "type": "turn",
+   "n": 6,
+   "chapter": 1,
+   "who": "max",
+   "kind": "speech",
+   "seed": 6047532,
+   "promptTokens": 86,
+   "question": "What does Max say to Ben?",
+   "t": 3300000,
+   "seq": 20
+  },
+  {
+   "type": "skip",
+   "n": 6,
+   "who": "max",
+   "t": 3300000,
+   "seq": 21
+  },
+  {
+   "type": "chapter",
+   "chapter": 2,
+   "opening": "In the park,",
+   "t": 3300000,
+   "seq": 22
+  },
+  {
+   "type": "turn",
+   "n": 6,
+   "chapter": 2,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6047532,
+   "promptTokens": 190,
+   "question": "The story so far: Woh ith thoh plah. The story goes on: In the park, the three friends went out to play again. What happens next?",
+   "t": 3300000,
+   "seq": 23
+  },
+  {
+   "type": "work",
+   "n": 6,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 3300000
+  },
+  {
+   "type": "text",
+   "n": 6,
+   "text": "Wok itk thok plak.",
+   "t": 3300000,
+   "seq": 24
+  },
+  {
+   "type": "end",
+   "n": 6,
+   "who": "narrator",
+   "line": "Wok itk thok plak.",
+   "tokens": 18,
+   "stepTxs": 2,
+   "slots": [
+    23,
+    23
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "The story so far: Woh ith thoh plah. The story goes on: In the park, the three friends went out to play again. What happens next?",
+   "promptTx": "tx7",
+   "t": 3300000,
+   "seq": 25
+  },
+  {
+   "type": "turn",
+   "n": 7,
+   "chapter": 2,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6055451,
+   "promptTokens": 191,
+   "question": "A new friend comes to play: Mia, a shy cat who loves the moon. What does Mia the cat do? Describe what they do, not what they say.",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "arrives",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann"
+   },
+   "t": 3960000,
+   "seq": 26
+  },
+  {
+   "type": "work",
+   "n": 7,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 3960000
+  },
+  {
+   "type": "text",
+   "n": 7,
+   "text": "Wol itl thol plal.",
+   "t": 3960000,
+   "seq": 27
+  },
+  {
+   "type": "end",
+   "n": 7,
+   "who": "narrator",
+   "line": "Wol itl thol plal.",
+   "tokens": 18,
+   "stepTxs": 2,
+   "slots": [
+    25,
+    25
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "A new friend comes to play: Mia, a shy cat who loves the moon. What does Mia the cat do? Describe what they do, not what they say.",
+   "promptTx": "tx8",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "arrives",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann",
+    "said": 0
+   },
+   "t": 3960000,
+   "seq": 28
+  },
+  {
+   "type": "turn",
+   "n": 8,
+   "chapter": 2,
+   "who": "guest",
+   "name": "Mia",
+   "kind": "speech",
+   "seed": 6063370,
+   "promptTokens": 117,
+   "question": "Mia says hello to Ben. What does Mia say about the moon?",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "speaks",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann"
+   },
+   "t": 4620000,
+   "seq": 29
+  },
+  {
+   "type": "work",
+   "n": 8,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 4620000
+  },
+  {
+   "type": "text",
+   "n": 8,
+   "text": "Wom itm thom plam!",
+   "t": 4620000,
+   "seq": 30
+  },
+  {
+   "type": "end",
+   "n": 8,
+   "who": "guest",
+   "name": "Mia",
+   "line": "Wom itm thom plam!",
+   "tokens": 20,
+   "stepTxs": 2,
+   "slots": [
+    27,
+    27
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "Mia says hello to Ben. What does Mia say about the moon?",
+   "promptTx": "tx9",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "speaks",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann",
+    "said": 1
+   },
+   "t": 4620000,
+   "seq": 31
+  },
+  {
+   "type": "turn",
+   "n": 9,
+   "chapter": 2,
+   "who": "max",
+   "kind": "speech",
+   "seed": 6071289,
+   "promptTokens": 94,
+   "question": "What does Max say to welcome Mia?",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "answered",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann"
+   },
+   "t": 5280000,
+   "seq": 32
+  },
+  {
+   "type": "work",
+   "n": 9,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 5280000
+  },
+  {
+   "type": "text",
+   "n": 9,
+   "text": "Wocab itcab thocab placab!",
+   "t": 5280000,
+   "seq": 33
+  },
+  {
+   "type": "end",
+   "n": 9,
+   "who": "max",
+   "line": "Wocab itcab thocab placab!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    29,
+    29
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Max say to welcome Mia?",
+   "promptTx": "tx10",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "answered",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann",
+    "said": 1
+   },
+   "t": 5280000,
+   "seq": 34
+  },
+  {
+   "type": "turn",
+   "n": 10,
+   "chapter": 2,
+   "who": "lily",
+   "kind": "speech",
+   "seed": 6079208,
+   "promptTokens": 87,
+   "question": "What does Lily say to Max?",
+   "t": 5940000,
+   "seq": 35
+  },
+  {
+   "type": "work",
+   "n": 10,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 5940000
+  },
+  {
+   "type": "text",
+   "n": 10,
+   "text": "Wocac itcac thocac placac!",
+   "t": 5940000,
+   "seq": 36
+  },
+  {
+   "type": "end",
+   "n": 10,
+   "who": "lily",
+   "line": "Wocac itcac thocac placac!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    31,
+    31
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Lily say to Max?",
+   "promptTx": "tx11",
+   "t": 5940000,
+   "seq": 37
+  },
+  {
+   "type": "turn",
+   "n": 11,
+   "chapter": 2,
+   "who": "ben",
+   "kind": "speech",
+   "seed": 6087127,
+   "promptTokens": 87,
+   "question": "What does Ben say to Lily?",
+   "t": 6600000,
+   "seq": 38
+  },
+  {
+   "type": "work",
+   "n": 11,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 6600000
+  },
+  {
+   "type": "retry",
+   "n": 11,
+   "seed": 6087127,
+   "t": 6600000,
+   "seq": 39
+  },
+  {
+   "type": "work",
+   "n": 11,
+   "phase": "writing",
+   "txs": 3,
+   "again": true,
+   "t": 6600000
+  },
+  {
+   "type": "retry",
+   "n": 11,
+   "seed": 6087127,
+   "t": 6600000,
+   "seq": 40
+  },
+  {
+   "type": "work",
+   "n": 11,
+   "phase": "writing",
+   "txs": 5,
+   "again": true,
+   "t": 6600000
+  },
+  {
+   "type": "pass",
+   "n": 11,
+   "who": "ben",
+   "stepTxs": 6,
+   "slots": [
+    33,
+    33
+   ],
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "promptTx": "tx12",
+   "t": 6600000,
+   "seq": 41
+  },
+  {
+   "type": "turn",
+   "n": 12,
+   "chapter": 2,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6095046,
+   "promptTokens": 120,
+   "question": "Then what happens? One or two sentences about what they do.",
+   "t": 7260000,
+   "seq": 42
+  },
+  {
+   "type": "work",
+   "n": 12,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 7260000
+  },
+  {
+   "type": "text",
+   "n": 12,
+   "text": "Wocah itcah thocah placah.",
+   "t": 7260000,
+   "seq": 43
+  },
+  {
+   "type": "end",
+   "n": 12,
+   "who": "narrator",
+   "line": "Wocah itcah thocah placah.",
+   "tokens": 26,
+   "stepTxs": 2,
+   "slots": [
+    35,
+    35
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "Then what happens? One or two sentences about what they do.",
+   "promptTx": "tx15",
+   "t": 7260000,
+   "seq": 44
+  },
+  {
+   "type": "turn",
+   "n": 13,
+   "chapter": 2,
+   "who": "guest",
+   "name": "Mia",
+   "kind": "speech",
+   "seed": 6102965,
+   "promptTokens": 94,
+   "question": "What does Mia the cat say to Ben?",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "in",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann"
+   },
+   "t": 7920000,
+   "seq": 45
+  },
+  {
+   "type": "work",
+   "n": 13,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 7920000
+  },
+  {
+   "type": "text",
+   "n": 13,
+   "text": "Wocaj itcaj thocaj placaj!",
+   "t": 7920000,
+   "seq": 46
+  },
+  {
+   "type": "end",
+   "n": 13,
+   "who": "guest",
+   "name": "Mia",
+   "line": "Wocaj itcaj thocaj placaj!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    37,
+    37
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Mia the cat say to Ben?",
+   "promptTx": "tx16",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "in",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann",
+    "said": 2
+   },
+   "t": 7920000,
+   "seq": 47
+  },
+  {
+   "type": "turn",
+   "n": 14,
+   "chapter": 2,
+   "who": "max",
+   "kind": "speech",
+   "seed": 6110884,
+   "promptTokens": 86,
+   "question": "What does Max say to Mia?",
+   "t": 8580000,
+   "seq": 48
+  },
+  {
+   "type": "work",
+   "n": 14,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 8580000
+  },
+  {
+   "type": "text",
+   "n": 14,
+   "text": "Wocak itcak thocak placak!",
+   "t": 8580000,
+   "seq": 49
+  },
+  {
+   "type": "end",
+   "n": 14,
+   "who": "max",
+   "line": "Wocak itcak thocak placak!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    39,
+    39
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Max say to Mia?",
+   "promptTx": "tx17",
+   "t": 8580000,
+   "seq": 50
+  },
+  {
+   "type": "turn",
+   "n": 15,
+   "chapter": 2,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6118803,
+   "promptTokens": 121,
+   "question": "What do the friends do now? Tell it without anyone speaking.",
+   "t": 9240000,
+   "seq": 51
+  },
+  {
+   "type": "ask",
+   "id": "rrHBCWHAlF62",
+   "to": "lily",
+   "by": "5NNXbVvj1DSWoyetXqkTvgifamNU16mNaMqkfbnsukfN",
+   "text": "What is it?",
+   "waiting": 1,
+   "t": 9240000,
+   "seq": 52
+  },
+  {
+   "type": "skip",
+   "n": 15,
+   "who": "narrator",
+   "t": 9240000,
+   "seq": 53
+  },
+  {
+   "type": "work",
+   "n": 15,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 9240000
+  },
+  {
+   "type": "retry",
+   "n": 15,
+   "seed": 6118803,
+   "t": 9240000,
+   "seq": 54
+  },
+  {
+   "type": "chain",
+   "chain": 1,
+   "reason": "update",
+   "kept": true,
+   "model": {
+    "name": "a-model",
+    "sha256": "ab",
+    "bytes": 9,
+    "parts": [],
+    "program": "B45Nv3rdXyhWhaVHLoheGmcaFDoSATDPgRxfrdKSaQNh",
+    "modelAccount": "GzPhL8nybhKzZRvYmWxeU2eug5UJxj9EsuezPQvo41j6",
+    "rpc": "http://node.test",
+    "genesis": true,
+    "shared": true,
+    "kept": true
+   },
+   "cast": [
+    {
+     "id": "lily",
+     "name": "Lily",
+     "handle": "lily",
+     "color": "amber",
+     "persona": "Lily was a curious girl who loved the stars.",
+     "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+     "signer": null,
+     "lines": 2,
+     "tokens": 91,
+     "traits": []
+    },
+    {
+     "id": "ben",
+     "name": "Ben",
+     "handle": "ben",
+     "color": "cyan",
+     "persona": "Ben was a brave boy who liked to build things.",
+     "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+     "signer": null,
+     "lines": 1,
+     "tokens": 20,
+     "traits": []
+    },
+    {
+     "id": "max",
+     "name": "Max",
+     "handle": "max",
+     "color": "pink",
+     "persona": "Max was a funny dog who loved to play.",
+     "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+     "signer": null,
+     "lines": 3,
+     "tokens": 76,
+     "traits": []
+    },
+    {
+     "id": "narrator",
+     "name": "Narrator",
+     "handle": "story",
+     "color": "dim",
+     "persona": null,
+     "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+     "signer": null,
+     "lines": 5,
+     "tokens": 98,
+     "traits": []
+    }
+   ],
+   "t": 9240000,
+   "seq": 54
+  },
+  {
+   "type": "chapter",
+   "chapter": 3,
+   "opening": "On a hot summer day,",
+   "t": 9240000,
+   "seq": 55
+  },
+  {
+   "type": "turn",
+   "n": 15,
+   "chapter": 3,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6118803,
+   "promptTokens": 263,
+   "question": "The story so far: Wocah itcah thocah placah. The story goes on: On a hot summer day, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?",
+   "t": 9240000,
+   "seq": 56
+  },
+  {
+   "type": "work",
+   "n": 15,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 9240000
+  },
+  {
+   "type": "text",
+   "n": 15,
+   "text": "Wocam itcam thocam placam.",
+   "t": 9240000,
+   "seq": 57
+  },
+  {
+   "type": "end",
+   "n": 15,
+   "who": "narrator",
+   "line": "Wocam itcam thocam placam.",
+   "tokens": 26,
+   "stepTxs": 2,
+   "slots": [
+    42,
+    42
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "The story so far: Wocah itcah thocah placah. The story goes on: On a hot summer day, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?",
+   "promptTx": "tx19",
+   "t": 9240000,
+   "seq": 58
+  },
+  {
+   "type": "turn",
+   "n": 16,
+   "chapter": 3,
+   "who": "lily",
+   "kind": "speech",
+   "seed": 6126722,
+   "promptTokens": 127,
+   "question": "A reader of the story asks Lily: \"What is it?\" What does Lily say?",
+   "ask": {
+    "id": "rrHBCWHAlF62",
+    "by": "5NNXbVvj1DSWoyetXqkTvgifamNU16mNaMqkfbnsukfN",
+    "text": "What is it?"
+   },
+   "t": 9900000,
+   "seq": 59
+  },
+  {
+   "type": "work",
+   "n": 16,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 9900000
+  },
+  {
+   "type": "text",
+   "n": 16,
+   "text": "Wodab itdab thodab pladab!",
+   "t": 9900000,
+   "seq": 60
+  },
+  {
+   "type": "end",
+   "n": 16,
+   "who": "lily",
+   "line": "Wodab itdab thodab pladab!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    44,
+    44
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "A reader of the story asks Lily: \"What is it?\" What does Lily say?",
+   "promptTx": "tx20",
+   "ask": {
+    "id": "rrHBCWHAlF62",
+    "by": "5NNXbVvj1DSWoyetXqkTvgifamNU16mNaMqkfbnsukfN",
+    "text": "What is it?"
+   },
+   "t": 9900000,
+   "seq": 61
+  },
+  {
+   "type": "turn",
+   "n": 17,
+   "chapter": 3,
+   "who": "guest",
+   "name": "Mia",
+   "kind": "speech",
+   "seed": 6134641,
+   "promptTokens": 95,
+   "question": "What does Mia the cat say to Lily?",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "in",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann"
+   },
+   "t": 10560000,
+   "seq": 62
+  },
+  {
+   "type": "work",
+   "n": 17,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 10560000
+  },
+  {
+   "type": "text",
+   "n": 17,
+   "text": "Wodac itdac thodac pladac!",
+   "t": 10560000,
+   "seq": 63
+  },
+  {
+   "type": "end",
+   "n": 17,
+   "who": "guest",
+   "name": "Mia",
+   "line": "Wodac itdac thodac pladac!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    46,
+    46
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "What does Mia the cat say to Lily?",
+   "promptTx": "tx21",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "in",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann",
+    "said": 3
+   },
+   "t": 10560000,
+   "seq": 64
+  },
+  {
+   "type": "turn",
+   "n": 18,
+   "chapter": 3,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6142560,
+   "promptTokens": 125,
+   "question": "Something new happens. What is it? Describe it, with no talking.",
+   "t": 11220000,
+   "seq": 65
+  },
+  {
+   "type": "work",
+   "n": 18,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 11220000
+  },
+  {
+   "type": "text",
+   "n": 18,
+   "text": "They lived happily ever after.",
+   "t": 11220000,
+   "seq": 66
+  },
+  {
+   "type": "end",
+   "n": 18,
+   "who": "narrator",
+   "line": "They lived happily ever after.",
+   "tokens": 30,
+   "stepTxs": 2,
+   "slots": [
+    48,
+    48
+   ],
+   "ms": 5,
+   "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+   "prompt": "Something new happens. What is it? Describe it, with no talking.",
+   "promptTx": "tx22",
+   "t": 11220000,
+   "seq": 67
+  },
+  {
+   "type": "chapter",
+   "chapter": 4,
+   "opening": "At the beach,",
+   "t": 11220000,
+   "seq": 68
+  },
+  {
+   "type": "chain",
+   "chain": 2,
+   "reason": "update",
+   "kept": false,
+   "model": {
+    "name": "a-model",
+    "sha256": "ab",
+    "bytes": 9,
+    "parts": [],
+    "program": "B45Nv3rdXyhWhaVHLoheGmcaFDoSATDPgRxfrdKSaQNh",
+    "modelAccount": "GzPhL8nybhKzZRvYmWxeU2eug5UJxj9EsuezPQvo41j6",
+    "rpc": "http://node.test",
+    "genesis": true,
+    "shared": true,
+    "kept": false
+   },
+   "cast": [
+    {
+     "id": "lily",
+     "name": "Lily",
+     "handle": "lily",
+     "color": "amber",
+     "persona": "Lily was a curious girl who loved the stars.",
+     "session": null,
+     "signer": null,
+     "lines": 3,
+     "tokens": 119,
+     "traits": []
+    },
+    {
+     "id": "ben",
+     "name": "Ben",
+     "handle": "ben",
+     "color": "cyan",
+     "persona": "Ben was a brave boy who liked to build things.",
+     "session": null,
+     "signer": null,
+     "lines": 1,
+     "tokens": 20,
+     "traits": []
+    },
+    {
+     "id": "max",
+     "name": "Max",
+     "handle": "max",
+     "color": "pink",
+     "persona": "Max was a funny dog who loved to play.",
+     "session": null,
+     "signer": null,
+     "lines": 3,
+     "tokens": 76,
+     "traits": []
+    },
+    {
+     "id": "narrator",
+     "name": "Narrator",
+     "handle": "story",
+     "color": "dim",
+     "persona": null,
+     "session": null,
+     "signer": null,
+     "lines": 7,
+     "tokens": 154,
+     "traits": []
+    }
+   ],
+   "t": 11880000,
+   "seq": 69
+  },
+  {
+   "type": "chapter",
+   "chapter": 5,
+   "opening": "After lunch,",
+   "t": 11880000,
+   "seq": 70
+  },
+  {
+   "type": "turn",
+   "n": 19,
+   "chapter": 5,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6150479,
+   "promptTokens": 259,
+   "question": "The story so far: They lived happily ever after. The story goes on: After lunch, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?",
+   "t": 11880000,
+   "seq": 71
+  },
+  {
+   "type": "work",
+   "n": 19,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 11880000
+  },
+  {
+   "type": "text",
+   "n": 19,
+   "text": "Wodaf itdaf thodaf pladaf.",
+   "t": 11880000,
+   "seq": 72
+  },
+  {
+   "type": "end",
+   "n": 19,
+   "who": "narrator",
+   "line": "Wodaf itdaf thodaf pladaf.",
+   "tokens": 26,
+   "stepTxs": 2,
+   "slots": [
+    50,
+    50
+   ],
+   "ms": 5,
+   "session": "BhRxhttNTDzN8bidC6X93SDWHXBjD76APq9cYo5Wv4rL",
+   "prompt": "The story so far: They lived happily ever after. The story goes on: After lunch, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?",
+   "promptTx": "tx23",
+   "t": 11880000,
+   "seq": 73
+  },
+  {
+   "type": "turn",
+   "n": 20,
+   "chapter": 5,
+   "who": "guest",
+   "name": "Mia",
+   "kind": "speech",
+   "seed": 6158398,
+   "promptTokens": 95,
+   "question": "What does Mia the cat say to Lily?",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "in",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann"
+   },
+   "t": 12540000,
+   "seq": 74
+  },
+  {
+   "type": "work",
+   "n": 20,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 12540000
+  },
+  {
+   "type": "text",
+   "n": 20,
+   "text": "Wodag itdag thodag pladag!",
+   "t": 12540000,
+   "seq": 75
+  },
+  {
+   "type": "end",
+   "n": 20,
+   "who": "guest",
+   "name": "Mia",
+   "line": "Wodag itdag thodag pladag!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    52,
+    52
+   ],
+   "ms": 5,
+   "session": "BhRxhttNTDzN8bidC6X93SDWHXBjD76APq9cYo5Wv4rL",
+   "prompt": "What does Mia the cat say to Lily?",
+   "promptTx": "tx24",
+   "guest": {
+    "name": "Mia",
+    "about": "a shy cat who loves the moon",
+    "step": "in",
+    "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+    "by": "Ann",
+    "said": 4
+   },
+   "t": 12540000,
+   "seq": 76
+  },
+  {
+   "type": "turn",
+   "n": 21,
+   "chapter": 5,
+   "who": "ben",
+   "kind": "speech",
+   "seed": 6166317,
+   "promptTokens": 86,
+   "question": "What does Ben say to Mia?",
+   "t": 13200000,
+   "seq": 77
+  },
+  {
+   "type": "work",
+   "n": 21,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 13200000
+  },
+  {
+   "type": "text",
+   "n": 21,
+   "text": "Wodah itdah thodah pladah!",
+   "t": 13200000,
+   "seq": 78
+  },
+  {
+   "type": "end",
+   "n": 21,
+   "who": "ben",
+   "line": "Wodah itdah thodah pladah!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    54,
+    54
+   ],
+   "ms": 5,
+   "session": "BhRxhttNTDzN8bidC6X93SDWHXBjD76APq9cYo5Wv4rL",
+   "prompt": "What does Ben say to Mia?",
+   "promptTx": "tx25",
+   "t": 13200000,
+   "seq": 79
+  },
+  {
+   "type": "chain",
+   "chain": 3,
+   "reason": "scheduled fresh chain",
+   "model": {
+    "name": "a-model",
+    "sha256": "ab",
+    "bytes": 9,
+    "parts": [],
+    "program": "B45Nv3rdXyhWhaVHLoheGmcaFDoSATDPgRxfrdKSaQNh",
+    "modelAccount": "GzPhL8nybhKzZRvYmWxeU2eug5UJxj9EsuezPQvo41j6",
+    "rpc": "http://node.test",
+    "genesis": true,
+    "shared": true,
+    "kept": false
+   },
+   "cast": [
+    {
+     "id": "lily",
+     "name": "Lily",
+     "handle": "lily",
+     "color": "amber",
+     "persona": "Lily was a curious girl who loved the stars.",
+     "session": null,
+     "signer": null,
+     "lines": 3,
+     "tokens": 119,
+     "traits": []
+    },
+    {
+     "id": "ben",
+     "name": "Ben",
+     "handle": "ben",
+     "color": "cyan",
+     "persona": "Ben was a brave boy who liked to build things.",
+     "session": null,
+     "signer": null,
+     "lines": 2,
+     "tokens": 48,
+     "traits": []
+    },
+    {
+     "id": "max",
+     "name": "Max",
+     "handle": "max",
+     "color": "pink",
+     "persona": "Max was a funny dog who loved to play.",
+     "session": null,
+     "signer": null,
+     "lines": 3,
+     "tokens": 76,
+     "traits": []
+    },
+    {
+     "id": "narrator",
+     "name": "Narrator",
+     "handle": "story",
+     "color": "dim",
+     "persona": null,
+     "session": null,
+     "signer": null,
+     "lines": 8,
+     "tokens": 180,
+     "traits": []
+    }
+   ],
+   "t": 13200000,
+   "seq": 80
+  },
+  {
+   "type": "turn",
+   "n": 22,
+   "chapter": 5,
+   "who": "narrator",
+   "kind": "narration",
+   "seed": 6174236,
+   "promptTokens": 259,
+   "question": "The story so far: They lived happily ever after. The story goes on: After lunch, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?",
+   "t": 13860000,
+   "seq": 81
+  },
+  {
+   "type": "work",
+   "n": 22,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 13860000
+  },
+  {
+   "type": "text",
+   "n": 22,
+   "text": "Wodaj itdaj thodaj pladaj.",
+   "t": 13860000,
+   "seq": 82
+  },
+  {
+   "type": "end",
+   "n": 22,
+   "who": "narrator",
+   "line": "Wodaj itdaj thodaj pladaj.",
+   "tokens": 26,
+   "stepTxs": 2,
+   "slots": [
+    56,
+    56
+   ],
+   "ms": 5,
+   "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+   "prompt": "The story so far: They lived happily ever after. The story goes on: After lunch, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?",
+   "promptTx": "tx26",
+   "t": 13860000,
+   "seq": 83
+  },
+  {
+   "type": "turn",
+   "n": 23,
+   "chapter": 5,
+   "who": "max",
+   "kind": "speech",
+   "seed": 6182155,
+   "promptTokens": 86,
+   "question": "What does Max say to Ben?",
+   "t": 14520000,
+   "seq": 84
+  },
+  {
+   "type": "work",
+   "n": 23,
+   "phase": "writing",
+   "txs": 1,
+   "again": false,
+   "t": 14520000
+  },
+  {
+   "type": "text",
+   "n": 23,
+   "text": "Wodak itdak thodak pladak!",
+   "t": 14520000,
+   "seq": 85
+  },
+  {
+   "type": "end",
+   "n": 23,
+   "who": "max",
+   "line": "Wodak itdak thodak pladak!",
+   "tokens": 28,
+   "stepTxs": 2,
+   "slots": [
+    58,
+    58
+   ],
+   "ms": 5,
+   "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+   "prompt": "What does Max say to Ben?",
+   "promptTx": "tx27",
+   "t": 14520000,
+   "seq": 86
+  }
+ ],
+ "said": [
+  "   1 story  Woc itc thoc plac.   (2 Steps, 0.0 s)",
+  "   2 max    \"Wof itf thof plaf!\"   (4 Steps, 0.0 s)",
+  "   3 lily   \"You are a great picker-up! Let us find a cozy place.\"   (2 Steps, 0.0 s)",
+  "   4 story  Woh ith thoh plah.   (2 Steps, 0.0 s)",
+  "   5 ben    \"Woj itj thoj plaj!\"   (2 Steps, 0.0 s)",
+  "turn 6 failed (1/5): the node went away",
+  "chain 1 restarted (recovering from a failed turn)",
+  "   6 story  Wok itk thok plak.   (2 Steps, 0.0 s)",
+  "   7 story  Wol itl thol plal.   (2 Steps, 0.0 s)",
+  "   8 mia    \"Wom itm thom plam!\"   (2 Steps, 0.0 s)",
+  "   9 max    \"Wocab itcab thocab placab!\"   (2 Steps, 0.0 s)",
+  "  10 lily   \"Wocac itcac thocac placac!\"   (2 Steps, 0.0 s)",
+  "  11 ben    (no line after 3 tries)",
+  "  12 story  Wocah itcah thocah placah.   (2 Steps, 0.0 s)",
+  "  13 mia    \"Wocaj itcaj thocaj placaj!\"   (2 Steps, 0.0 s)",
+  "  14 max    \"Wocak itcak thocak placak!\"   (2 Steps, 0.0 s)",
+  "the story session DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq carries on",
+  "picked up the story at turn 15, chapter 3 (saved 2026-12-06T03:23:41.000Z)",
+  "  15 story  Wocam itcam thocam placam.   (2 Steps, 0.0 s)",
+  "  16 lily   \"Wodab itdab thodab pladab!\"   (2 Steps, 0.0 s)",
+  "  17 mia    \"Wodac itdac thodac pladac!\"   (2 Steps, 0.0 s)",
+  "  18 story  They lived happily ever after.   (2 Steps, 0.0 s)",
+  "picked up the story at turn 19, chapter 5 (saved 2026-12-06T03:56:41.000Z)",
+  "  19 story  Wodaf itdaf thodaf pladaf.   (2 Steps, 0.0 s)",
+  "  20 mia    \"Wodag itdag thodag pladag!\"   (2 Steps, 0.0 s)",
+  "  21 ben    \"Wodah itdah thodah pladah!\"   (2 Steps, 0.0 s)",
+  "chain 3 (scheduled fresh chain): a-model at genesis on http://node.test",
+  "  22 story  Wodaj itdaj thodaj pladaj.   (2 Steps, 0.0 s)",
+  "  23 max    \"Wodak itdak thodak pladak!\"   (2 Steps, 0.0 s)"
+ ],
+ "runs": [
+  {
+   "hello": {
+    "type": "hello",
+    "run": "mxb4jg5k",
+    "chain": 1,
+    "model": {
+     "name": "a-model",
+     "sha256": "ab",
+     "bytes": 9,
+     "parts": [],
+     "program": "B45Nv3rdXyhWhaVHLoheGmcaFDoSATDPgRxfrdKSaQNh",
+     "modelAccount": "GzPhL8nybhKzZRvYmWxeU2eug5UJxj9EsuezPQvo41j6",
+     "rpc": "http://node.test",
+     "genesis": true,
+     "shared": true,
+     "kept": true
+    },
+    "cast": [
+     {
+      "id": "lily",
+      "name": "Lily",
+      "handle": "lily",
+      "color": "amber",
+      "persona": "Lily was a curious girl who loved the stars.",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 2,
+      "tokens": 91,
+      "traits": []
+     },
+     {
+      "id": "ben",
+      "name": "Ben",
+      "handle": "ben",
+      "color": "cyan",
+      "persona": "Ben was a brave boy who liked to build things.",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 1,
+      "tokens": 20,
+      "traits": []
+     },
+     {
+      "id": "max",
+      "name": "Max",
+      "handle": "max",
+      "color": "pink",
+      "persona": "Max was a funny dog who loved to play.",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 3,
+      "tokens": 76,
+      "traits": []
+     },
+     {
+      "id": "narrator",
+      "name": "Narrator",
+      "handle": "story",
+      "color": "dim",
+      "persona": null,
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 5,
+      "tokens": 98,
+      "traits": []
+     }
+    ],
+    "started": "2026-12-06T00:49:41.000Z",
+    "asks": {
+     "max": 100,
+     "waiting": 1
+    },
+    "picks": {
+     "size": 10,
+     "sheets": 0,
+     "picks": 0,
+     "wallets": 0
+    },
+    "guests": {
+     "waiting": 0
+    },
+    "readers": [
+     {
+      "name": "Mia",
+      "about": "a shy cat who loves the moon",
+      "by": "Ann",
+      "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+      "lines": 2,
+      "playing": true
+     }
+    ]
+   },
+   "info": {
+    "turn": 15,
+    "chain": 1,
+    "turnsOnChain": 13,
+    "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+    "cacheParts": [],
+    "now": {
+     "n": 15,
+     "who": "narrator",
+     "kind": "narration"
+    },
+    "cast": [
+     {
+      "id": "lily",
+      "name": "Lily",
+      "handle": "lily",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 2,
+      "linesOnChain": 2
+     },
+     {
+      "id": "ben",
+      "name": "Ben",
+      "handle": "ben",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 1,
+      "linesOnChain": 1
+     },
+     {
+      "id": "max",
+      "name": "Max",
+      "handle": "max",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 3,
+      "linesOnChain": 3
+     },
+     {
+      "id": "narrator",
+      "name": "Narrator",
+      "handle": "story",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 5,
+      "linesOnChain": 5
+     }
+    ],
+    "asks": {
+     "max": 100,
+     "waiting": 1
+    },
+    "record": {
+     "bytes": 8055,
+     "head": "97c3bb00cb8ce404acc04d1679f313ba7567c7c413ce650e06b26a0bf03d8b39"
+    },
+    "pages": null,
+    "turns": [
+     {
+      "n": 14,
+      "who": "max",
+      "name": "Max",
+      "line": "Wocak itcak thocak placak!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       39,
+       39
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx17"
+     },
+     {
+      "n": 13,
+      "who": "guest",
+      "name": "Mia",
+      "line": "Wocaj itcaj thocaj placaj!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       37,
+       37
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx16"
+     },
+     {
+      "n": 12,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "Wocah itcah thocah placah.",
+      "tokens": 26,
+      "stepTxs": 2,
+      "slots": [
+       35,
+       35
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx15"
+     },
+     {
+      "n": 10,
+      "who": "lily",
+      "name": "Lily",
+      "line": "Wocac itcac thocac placac!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       31,
+       31
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx11"
+     },
+     {
+      "n": 9,
+      "who": "max",
+      "name": "Max",
+      "line": "Wocab itcab thocab placab!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       29,
+       29
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx10"
+     },
+     {
+      "n": 8,
+      "who": "guest",
+      "name": "Mia",
+      "line": "Wom itm thom plam!",
+      "tokens": 20,
+      "stepTxs": 2,
+      "slots": [
+       27,
+       27
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx9"
+     },
+     {
+      "n": 7,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "Wol itl thol plal.",
+      "tokens": 18,
+      "stepTxs": 2,
+      "slots": [
+       25,
+       25
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx8"
+     },
+     {
+      "n": 6,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "Wok itk thok plak.",
+      "tokens": 18,
+      "stepTxs": 2,
+      "slots": [
+       23,
+       23
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx7"
+     },
+     {
+      "n": 5,
+      "who": "ben",
+      "name": "Ben",
+      "line": "Woj itj thoj plaj!",
+      "tokens": 20,
+      "stepTxs": 2,
+      "slots": [
+       20,
+       20
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx6"
+     },
+     {
+      "n": 4,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "Woh ith thoh plah.",
+      "tokens": 18,
+      "stepTxs": 2,
+      "slots": [
+       18,
+       18
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx5",
+      "ask": {
+       "id": "sA-FGns00F2A",
+       "by": "9sd9oHRoQdL9J8pXSFzifZTUTVGeacS7hbJkjcR4kkNC",
+       "text": "What is it?"
+      }
+     },
+     {
+      "n": 3,
+      "who": "lily",
+      "name": "Lily",
+      "line": "You are a great picker-up! Let us find a cozy place.",
+      "tokens": 63,
+      "stepTxs": 2,
+      "slots": [
+       16,
+       16
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx4"
+     },
+     {
+      "n": 2,
+      "who": "max",
+      "name": "Max",
+      "line": "Wof itf thof plaf!",
+      "tokens": 20,
+      "stepTxs": 4,
+      "slots": [
+       14,
+       14
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx2",
+      "ask": {
+       "id": "o2qvzGcCx7Be",
+       "by": "5oQsFG1irxA2e6YzdK5dSAy1HokdhZi59pK8XYn6rxRY",
+       "text": "What is it?"
+      }
+     }
+    ]
+   },
+   "chapterAt": "2026-12-06T01:44:41.000Z",
+   "turnMs": 660000
+  },
+  {
+   "hello": {
+    "type": "hello",
+    "run": "mxb4jg5k",
+    "chain": 1,
+    "model": {
+     "name": "a-model",
+     "sha256": "ab",
+     "bytes": 9,
+     "parts": [],
+     "program": "B45Nv3rdXyhWhaVHLoheGmcaFDoSATDPgRxfrdKSaQNh",
+     "modelAccount": "GzPhL8nybhKzZRvYmWxeU2eug5UJxj9EsuezPQvo41j6",
+     "rpc": "http://node.test",
+     "genesis": true,
+     "shared": true,
+     "kept": true
+    },
+    "cast": [
+     {
+      "id": "lily",
+      "name": "Lily",
+      "handle": "lily",
+      "color": "amber",
+      "persona": "Lily was a curious girl who loved the stars.",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 3,
+      "tokens": 119,
+      "traits": []
+     },
+     {
+      "id": "ben",
+      "name": "Ben",
+      "handle": "ben",
+      "color": "cyan",
+      "persona": "Ben was a brave boy who liked to build things.",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 1,
+      "tokens": 20,
+      "traits": []
+     },
+     {
+      "id": "max",
+      "name": "Max",
+      "handle": "max",
+      "color": "pink",
+      "persona": "Max was a funny dog who loved to play.",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 3,
+      "tokens": 76,
+      "traits": []
+     },
+     {
+      "id": "narrator",
+      "name": "Narrator",
+      "handle": "story",
+      "color": "dim",
+      "persona": null,
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 7,
+      "tokens": 154,
+      "traits": []
+     }
+    ],
+    "started": "2026-12-06T00:49:41.000Z",
+    "asks": {
+     "max": 100,
+     "waiting": 0
+    },
+    "picks": {
+     "size": 10,
+     "sheets": 0,
+     "picks": 0,
+     "wallets": 0
+    },
+    "guests": {
+     "waiting": 0
+    },
+    "readers": [
+     {
+      "name": "Mia",
+      "about": "a shy cat who loves the moon",
+      "by": "Ann",
+      "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+      "lines": 3,
+      "playing": true
+     }
+    ]
+   },
+   "info": {
+    "turn": 18,
+    "chain": 1,
+    "turnsOnChain": 17,
+    "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+    "cacheParts": [],
+    "now": null,
+    "cast": [
+     {
+      "id": "lily",
+      "name": "Lily",
+      "handle": "lily",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 3,
+      "linesOnChain": 3
+     },
+     {
+      "id": "ben",
+      "name": "Ben",
+      "handle": "ben",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 1,
+      "linesOnChain": 1
+     },
+     {
+      "id": "max",
+      "name": "Max",
+      "handle": "max",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 3,
+      "linesOnChain": 3
+     },
+     {
+      "id": "narrator",
+      "name": "Narrator",
+      "handle": "story",
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "signer": null,
+      "lines": 7,
+      "linesOnChain": 7
+     }
+    ],
+    "asks": {
+     "max": 100,
+     "waiting": 0
+    },
+    "record": {
+     "bytes": 11430,
+     "head": "22e7d0c763fa3345b363f535f60f426ca8c06568cd53f653911ad8cdedfc66be"
+    },
+    "pages": null,
+    "turns": [
+     {
+      "n": 18,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "They lived happily ever after.",
+      "tokens": 30,
+      "stepTxs": 2,
+      "slots": [
+       48,
+       48
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx22"
+     },
+     {
+      "n": 17,
+      "who": "guest",
+      "name": "Mia",
+      "line": "Wodac itdac thodac pladac!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       46,
+       46
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx21"
+     },
+     {
+      "n": 16,
+      "who": "lily",
+      "name": "Lily",
+      "line": "Wodab itdab thodab pladab!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       44,
+       44
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx20",
+      "ask": {
+       "id": "rrHBCWHAlF62",
+       "by": "5NNXbVvj1DSWoyetXqkTvgifamNU16mNaMqkfbnsukfN",
+       "text": "What is it?"
+      }
+     },
+     {
+      "n": 15,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "Wocam itcam thocam placam.",
+      "tokens": 26,
+      "stepTxs": 2,
+      "slots": [
+       42,
+       42
+      ],
+      "session": "DmSgRdjPCVTsdSsa76gPTJG2Pb6TNd6bTEqhkfJzHpUq",
+      "promptTx": "tx19"
+     }
+    ]
+   },
+   "chapterAt": "2026-12-06T03:56:41.000Z",
+   "turnMs": 660000
+  },
+  {
+   "hello": {
+    "type": "hello",
+    "run": "mxb4jg5k",
+    "chain": 3,
+    "model": {
+     "name": "a-model",
+     "sha256": "ab",
+     "bytes": 9,
+     "parts": [],
+     "program": "B45Nv3rdXyhWhaVHLoheGmcaFDoSATDPgRxfrdKSaQNh",
+     "modelAccount": "GzPhL8nybhKzZRvYmWxeU2eug5UJxj9EsuezPQvo41j6",
+     "rpc": "http://node.test",
+     "genesis": true,
+     "shared": true,
+     "kept": false
+    },
+    "cast": [
+     {
+      "id": "lily",
+      "name": "Lily",
+      "handle": "lily",
+      "color": "amber",
+      "persona": "Lily was a curious girl who loved the stars.",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 3,
+      "tokens": 119,
+      "traits": []
+     },
+     {
+      "id": "ben",
+      "name": "Ben",
+      "handle": "ben",
+      "color": "cyan",
+      "persona": "Ben was a brave boy who liked to build things.",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 2,
+      "tokens": 48,
+      "traits": []
+     },
+     {
+      "id": "max",
+      "name": "Max",
+      "handle": "max",
+      "color": "pink",
+      "persona": "Max was a funny dog who loved to play.",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 4,
+      "tokens": 104,
+      "traits": []
+     },
+     {
+      "id": "narrator",
+      "name": "Narrator",
+      "handle": "story",
+      "color": "dim",
+      "persona": null,
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 9,
+      "tokens": 206,
+      "traits": []
+     }
+    ],
+    "started": "2026-12-06T00:49:41.000Z",
+    "asks": {
+     "max": 100,
+     "waiting": 0
+    },
+    "picks": {
+     "size": 10,
+     "sheets": 0,
+     "picks": 0,
+     "wallets": 0
+    },
+    "guests": {
+     "waiting": 0
+    },
+    "readers": [
+     {
+      "name": "Mia",
+      "about": "a shy cat who loves the moon",
+      "by": "Ann",
+      "wallet": "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+      "lines": 4,
+      "playing": true
+     }
+    ]
+   },
+   "info": {
+    "turn": 23,
+    "chain": 3,
+    "turnsOnChain": 2,
+    "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+    "cacheParts": [],
+    "now": null,
+    "cast": [
+     {
+      "id": "lily",
+      "name": "Lily",
+      "handle": "lily",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 3,
+      "linesOnChain": 0
+     },
+     {
+      "id": "ben",
+      "name": "Ben",
+      "handle": "ben",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 2,
+      "linesOnChain": 0
+     },
+     {
+      "id": "max",
+      "name": "Max",
+      "handle": "max",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 4,
+      "linesOnChain": 1
+     },
+     {
+      "id": "narrator",
+      "name": "Narrator",
+      "handle": "story",
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "signer": null,
+      "lines": 9,
+      "linesOnChain": 1
+     }
+    ],
+    "asks": {
+     "max": 100,
+     "waiting": 0
+    },
+    "record": {
+     "bytes": 15677,
+     "head": "ef0279af7e98f49743c9fe0cd3a82dd126e4702a7e85f66545659770a2964187"
+    },
+    "pages": null,
+    "turns": [
+     {
+      "n": 23,
+      "who": "max",
+      "name": "Max",
+      "line": "Wodak itdak thodak pladak!",
+      "tokens": 28,
+      "stepTxs": 2,
+      "slots": [
+       58,
+       58
+      ],
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "promptTx": "tx27"
+     },
+     {
+      "n": 22,
+      "who": "narrator",
+      "name": "Narrator",
+      "line": "Wodaj itdaj thodaj pladaj.",
+      "tokens": 26,
+      "stepTxs": 2,
+      "slots": [
+       56,
+       56
+      ],
+      "session": "6z5e7HiVFZmfyPCWYeZpSntziqZhooGqyvYBxyqKcWbr",
+      "promptTx": "tx26"
+     }
+    ]
+   },
+   "chapterAt": "2026-12-06T04:07:41.000Z",
+   "turnMs": 660000
+  }
+ ],
+ "asked": [
+  "\u0001system\nYou write a children's story about three friends: Lily, a curious girl who loves the stars; Ben, a brave boy who likes to build things; and Max, a funny dog who loves to play. Each answer is one or two short sentences that move the story along. Something new happens in every answer.<|im_end|>\n<|im_start|>user\nThe story begins: Once upon a time, the three friends went out to play. What happens first?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nA reader of the story asks Max: \"What is it?\" What does Max say?<|im_end|>\n<|im_start|>assistant\n",
+  "\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Lily say to Max?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nA reader of the story says: \"What is it?\" What happens next? Describe what they do, not what they say.<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Ben say to Lily?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nThe story so far: Woh ith thoh plah. The story goes on: In the park, the three friends went out to play again. What happens next?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nA new friend comes to play: Mia, a shy cat who loves the moon. What does Mia the cat do? Describe what they do, not what they say.<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nMia says hello to Ben. What does Mia say about the moon?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Max say to welcome Mia?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Lily say to Max?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Ben say to Lily?<|im_end|>\n<|im_start|>assistant\n",
+  "\n",
+  "\n",
+  "<|im_end|>\n<|im_start|>user\nThen what happens? One or two sentences about what they do.<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Mia the cat say to Ben?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Max say to Mia?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat do the friends do now? Tell it without anyone speaking.<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nThe story so far: Wocah itcah thocah placah. The story goes on: On a hot summer day, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nA reader of the story asks Lily: \"What is it?\" What does Lily say?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Mia the cat say to Lily?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nSomething new happens. What is it? Describe it, with no talking.<|im_end|>\n<|im_start|>assistant\n",
+  "\u0001system\nYou write a children's story about three friends: Lily, a curious girl who loves the stars; Ben, a brave boy who likes to build things; and Max, a funny dog who loves to play. Each answer is one or two short sentences that move the story along. Something new happens in every answer.<|im_end|>\n<|im_start|>user\nThe story so far: They lived happily ever after. The story goes on: After lunch, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Mia the cat say to Lily?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Ben say to Mia?<|im_end|>\n<|im_start|>assistant\n",
+  "\u0001system\nYou write a children's story about three friends: Lily, a curious girl who loves the stars; Ben, a brave boy who likes to build things; and Max, a funny dog who loves to play. Each answer is one or two short sentences that move the story along. Something new happens in every answer.<|im_end|>\n<|im_start|>user\nThe story so far: They lived happily ever after. The story goes on: After lunch, the three friends went out to play again with Mia the shy cat. (Mia keeps talking about the moon.) What happens next?<|im_end|>\n<|im_start|>assistant\n",
+  "<|im_end|>\n<|im_start|>user\nWhat does Max say to Ben?<|im_end|>\n<|im_start|>assistant\n"
+ ],
+ "noted": [
+  [
+   "ask",
+   {
+    "type": "asked",
+    "id": "o2qvzGcCx7Be",
+    "wallet": "5oQsFG1irxA2e6YzdK5dSAy1HokdhZi59pK8XYn6rxRY",
+    "to": "max",
+    "text": "What is it?"
+   }
+  ],
+  [
+   "ask",
+   {
+    "type": "asked",
+    "id": "sA-FGns00F2A",
+    "wallet": "9sd9oHRoQdL9J8pXSFzifZTUTVGeacS7hbJkjcR4kkNC",
+    "to": "narrator",
+    "text": "What is it?"
+   }
+  ],
+  [
+   "ask",
+   {
+    "type": "answered",
+    "id": "o2qvzGcCx7Be",
+    "wallet": "5oQsFG1irxA2e6YzdK5dSAy1HokdhZi59pK8XYn6rxRY",
+    "n": 2,
+    "line": "Wof itf thof plaf!"
+   }
+  ],
+  [
+   "ask",
+   {
+    "type": "answered",
+    "id": "sA-FGns00F2A",
+    "wallet": "9sd9oHRoQdL9J8pXSFzifZTUTVGeacS7hbJkjcR4kkNC",
+    "n": 4,
+    "line": "Woh ith thoh plah."
+   }
+  ],
+  [
+   "wrote",
+   7,
+   null,
+   "Wol itl thol plal."
+  ],
+  [
+   "wrote",
+   8,
+   "Mia",
+   "Wom itm thom plam!"
+  ],
+  [
+   "wrote",
+   9,
+   "Max",
+   "Wocab itcab thocab placab!"
+  ],
+  [
+   "line",
+   "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+   13,
+   "Mia",
+   "Wocaj itcaj thocaj placaj!"
+  ],
+  [
+   "line",
+   "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+   14,
+   "Max",
+   "Wocak itcak thocak placak!"
+  ],
+  [
+   "ask",
+   {
+    "type": "asked",
+    "id": "rrHBCWHAlF62",
+    "wallet": "5NNXbVvj1DSWoyetXqkTvgifamNU16mNaMqkfbnsukfN",
+    "to": "lily",
+    "text": "What is it?"
+   }
+  ],
+  [
+   "ask",
+   {
+    "type": "answered",
+    "id": "rrHBCWHAlF62",
+    "wallet": "5NNXbVvj1DSWoyetXqkTvgifamNU16mNaMqkfbnsukfN",
+    "n": 16,
+    "line": "Wodab itdab thodab pladab!"
+   }
+  ],
+  [
+   "line",
+   "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+   17,
+   "Mia",
+   "Wodac itdac thodac pladac!"
+  ],
+  [
+   "line",
+   "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+   20,
+   "Mia",
+   "Wodag itdag thodag pladag!"
+  ],
+  [
+   "line",
+   "6MWLGKuk8D3NP5ku7JU7ZYq8nEgeZzidFARe4wcnYD2",
+   21,
+   "Ben",
+   "Wodah itdah thodah pladah!"
+  ]
+ ],
+ "dealt": [
+  [
+   "start",
+   null,
+   "310e07faa919f7e26da0ae48058e7e43ff02d72fde346ea500badb26c6bcb79c"
+  ],
+  [
+   "line",
+   1,
+   "fdb8966d4ead52abab2db6c5d953ffada76f9a308bd20a98c3306157a7e24e84"
+  ],
+  [
+   "line",
+   2,
+   "9e0fdf60023b2a48599c01d2f0393e1a5b6673368d2291362ed5b6123101d71f"
+  ],
+  [
+   "line",
+   3,
+   "841e179249a76f033a4b66b00e956e43f26e798d04e27d073cb52fb02ce140da"
+  ],
+  [
+   "line",
+   4,
+   "ce41e38afebebda689f727d4ba9d7b70ba84c2d058f5fd7b7fded362894fdffe"
+  ],
+  [
+   "line",
+   5,
+   "7558e3934eda028f961095c8c3b77aeef0071825f88adf55300612dfd1554c04"
+  ],
+  [
+   "chapter",
+   null,
+   "6046c821ad05e0ee2ec53d7d8a6b29cb6eb92d006caf4e47c68a84109c75ce6f"
+  ],
+  [
+   "line",
+   6,
+   "70d18e1ed7f58925fccf0e5a3bd6e24766130776385b389678ac9d3080cb91e2"
+  ],
+  [
+   "line",
+   7,
+   "6583990df767982123ac3accce60b3ca5d742be0fc4c3a2df6689e8325e4a4a9"
+  ],
+  [
+   "line",
+   8,
+   "619ad0ea0a551f75f860363b52f0ed1b32419c46d98d7ff4c358367cbcdb7481"
+  ],
+  [
+   "line",
+   9,
+   "cca9ffa413fdaded9b9a2c0c1dc149d3a51b5fd78044bd78805b62d4ff788c5c"
+  ],
+  [
+   "line",
+   10,
+   "52db71cf2851eb13ac54175e4bf25371b2b2f24eca02d4bd33a5e41db693cbfc"
+  ],
+  [
+   "pass",
+   11,
+   "d8e1f4369078b7748cf1398a5ce425fdf77fb0245e5d321fb61874694e99f96e"
+  ],
+  [
+   "line",
+   12,
+   "4ff70b21263681e89122c087f754ed3fc26060b7d7c4ea03c98c439ae03dc9aa"
+  ],
+  [
+   "line",
+   13,
+   "7d6452af982051a9d78202e8084b7512ee1bbd4ccb19aefc073eb9fd83c27a9d"
+  ],
+  [
+   "line",
+   14,
+   "97c3bb00cb8ce404acc04d1679f313ba7567c7c413ce650e06b26a0bf03d8b39"
+  ],
+  [
+   "start",
+   null,
+   "83cffab3c9fc30df759adccbe6b3f0a92b4c924092e824299e63709a6200a844"
+  ],
+  [
+   "chapter",
+   null,
+   "ba24e0d76379b0f520c55db0c7c9634be39c7ea3f80cd6ee7bd82f110d80d9bc"
+  ],
+  [
+   "line",
+   15,
+   "2cfc0ebd4231c2020c6c051780ce43fc0dd825d9b985aead8b87d60f2b78c210"
+  ],
+  [
+   "line",
+   16,
+   "2f285d0ad2f34d0b5aa2935085e002d3bec601bfb498751b2d551abbaad69e53"
+  ],
+  [
+   "line",
+   17,
+   "4caf1b118d91e623e0b43917cea5a23cc4be0f6b3b17c29a757028cfbe1a2533"
+  ],
+  [
+   "line",
+   18,
+   "72e5fc1b5f736ef51f75cf353d6605a21bb33aecc9b89a11db51b49c866f9f05"
+  ],
+  [
+   "chapter",
+   null,
+   "22e7d0c763fa3345b363f535f60f426ca8c06568cd53f653911ad8cdedfc66be"
+  ],
+  [
+   "start",
+   null,
+   "08b5bb009a7454a2616c287cda58d1a5e71ada32b392518d6f83b81746c5cdf9"
+  ],
+  [
+   "chapter",
+   null,
+   "af58642aec68010fbca43d1df86553f7f95f3bc8aa23bc74a2989bcbb571b482"
+  ],
+  [
+   "line",
+   19,
+   "481bfa96d9779bbe7dcc408c946988d9455d6029d83b50b68d76758f6226c328"
+  ],
+  [
+   "line",
+   20,
+   "14c47e9ac0dbb778c187e87596cff0851327cd751186223bb6121d30da4d829a"
+  ],
+  [
+   "line",
+   21,
+   "f3cb91dc24fc280176af8f85c60175fced4b4913f94fa664183a8196bb41d68e"
+  ],
+  [
+   "start",
+   null,
+   "d2e27fa4e7020c6aa903180cfc2232eb8544be68811f65d6f0e1ca7b8a85ca90"
+  ],
+  [
+   "line",
+   22,
+   "381b7845f33fb4dc362831a4474cd2a7070f2d1f0ed5d453fe0a8fba82e46f08"
+  ],
+  [
+   "line",
+   23,
+   "ef0279af7e98f49743c9fe0cd3a82dd126e4702a7e85f66545659770a2964187"
+  ]
+ ]
+}

@@ -3,109 +3,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
 const { z } = require("zod");
-const { openStory, openFeed, openState, loadCast } = require("./index.cjs");
+const { INFO, address, ask, entriesOf, keypair, place, told, world } = require("./fixtures/world.cjs");
 
 const LIMIT = { timeout: 20_000 };
-const CAST_FILE = loadCast();
-const INFO = { name: "a-model", bos: 1, fingerprint: "ab", blob_len: 9, max_seq: 100_000 };
-const vocab = Array.from({ length: 256 }, (_, i) => Buffer.from([i]));
-const address = () => Keypair.generate().publicKey;
-const [PROGRAM, MODEL_AT] = [address(), address()];
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-const spelled = (k) => [...String(k)].map((digit) => "bcdfghjklm"[digit]).join("a");
-const bytes = (text) => [...Buffer.from(text, "utf8")];
-
-function world() {
-  const w = { sessions: new Map(), asked: [], breaks: 0, slot: 10, restarts: 0, chains: 1, keepsChain: true, count: 0, reply: null };
-  w.genesis = [address().toBase58(), address().toBase58(), address().toBase58()];
-  w.boot = (fresh) => ({
-    llm: {}, keys: null, model: { vocab, parts: [], address: MODEL_AT },
-    node: { fresh, url: "http://node.test", program: PROGRAM, genesis: { genesis_blockhash: w.genesis[w.chains - 1] }, connection: { getSlot: async () => ++w.slot } },
-  });
-  w.chain = w.boot(true);
-  w.restart = async () => {
-    w.restarts += 1;
-    if (!w.keepsChain) w.chains += 1;
-    w.chain = w.boot(!w.keepsChain);
-  };
-  const answer = (prompt) => {
-    const question = prompt.split("user\n").pop().split("<|im_end|>")[0];
-    const k = ++w.count;
-    const own = w.reply && w.reply(question, k);
-    if (own !== null && own !== undefined) return own;
-    const words = ["Wo", "it", "tho", "pla"].map((start) => start + spelled(k)).join(" ");
-    return /^What does|asks/.test(question) ? `"${words}!"` : `${words}.`;
-  };
-  w.Session = class {
-    constructor(model, key) { this.model = model; this.session = key; }
-    get at() { return w.sessions.get(this.session.toBase58()); }
-    static async create(llm, model, { prompt }) {
-      const s = new this(model, address());
-      w.sessions.set(s.session.toBase58(), { tokens: [], done: 1 });
-      s.lastTx = await s.append(prompt);
-      return s;
-    }
-    static async attach(llm, model, key) { return new this(model, key); }
-    async append(tokens) {
-      if (w.breaks > 0) { w.breaks -= 1; throw new Error("the node went away"); }
-      this.at.tokens.push(...tokens);
-      this.at.nPrompt = this.at.tokens.length;
-      this.at.done = 0;
-      w.asked.push(Buffer.from(tokens).toString());
-      return `tx${w.asked.length}`;
-    }
-    async rewind(n) {
-      if (this.at.done === 0) throw new Error("the answer isn't finished");
-      this.at.tokens.length = n;
-    }
-    async close() { w.sessions.delete(this.session.toBase58()); }
-    async read() { if (!this.at) throw new Error("gone"); return { ...this.at, tokens: [...this.at.tokens] }; }
-    async run({ onTokens, onProgress }) {
-      const tokens = bytes(answer(this.text(this.at.tokens)));
-      if (onProgress) onProgress({ sent: 1, writing: true });
-      if (onTokens) onTokens(tokens);
-      this.at.tokens.push(...tokens);
-      this.at.done = 1;
-      return { tokens, done: 1, sent: 2, slots: [1, 2], ms: 5 };
-    }
-    text(tokens) { return Buffer.from(tokens).toString("utf8"); }
-  };
-  w.questions = () => w.asked.map((a) => (a.split("user\n")[1] || "").split("<|im_end|>")[0]).filter(Boolean);
-  return w;
-}
-
-function place(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-story-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-async function told(dir, w, { turns = 4, profiles = null, picks = null, ...more } = {}) {
-  const feed = openFeed({ recording: true });
-  const state = openState({ file: path.join(dir, "state.json"), model: INFO.name });
-  const saved = state.load();
-  if (saved) feed.restore(saved);
-  const said = [];
-  const story = await openStory({
-    state, saved, feed, info: INFO, encode: async (text) => bytes(text), castFile: CAST_FILE, seed: 6,
-    chain: () => w.chain, restart: w.restart, onNewChain: () => {}, Session: w.Session, lane: false, kept: w.keepsChain,
-    turns, seasonTurns: Infinity, pauseMs: 0, sleep: async () => {}, soFar: false, asks: { file: path.join(dir, "asks.jsonl") }, recordFile: path.join(dir, "story.jsonl"), pages: null,
-    stopping: () => false, debug: false, log: (m) => said.push(m), ...more,
-  });
-  await story.carryOn({ picks, profiles });
-  const events = (type) => feed.recorded.filter((e) => e.type === type);
-  return { story, feed, state, said, events };
-}
-const entriesOf = (dir, name = "story.jsonl") => fs.readFileSync(path.join(dir, name), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-const ask = (story, to, kp = Keypair.generate()) => {
-  const { sign: message } = story.asks.prepare({ wallet: kp.publicKey.toBase58(), to, text: "What is it?" }, to);
-  return story.asks.submit({ message, signature: sign(kp, message) }, to);
-};
 
 test("the narrator opens the chapter and comes in every third turn, and nobody speaks twice in a row", LIMIT, async (t) => {
   const { story, events } = await told(place(t), world(), { turns: 9 });
@@ -262,7 +164,7 @@ test("a saved story from an older chain goes on with a new chain's number, a new
   const dir = place(t);
   const first = await told(dir, world(), { turns: 3 });
   await first.story.run();
-  const kp = Keypair.generate();
+  const kp = keypair();
   ask(first.story, "lily", kp);
   first.story.save();
   const w = world();
@@ -316,6 +218,21 @@ test("a chapter also ends when the narrator ends the story, and when the session
   const crowded = await told(place(t), world(), { turns: 2, info: { ...INFO, max_seq: 300 } });
   await crowded.story.run();
   assert.equal(crowded.events("chapter").length, 2);
+});
+
+test("a topic a friend keeps bringing up becomes what it likes, every sixth turn, and the next chapter's question says so", LIMIT, async (t) => {
+  const w = world();
+  const kites = { Lily: ["I see a kite!", "Kites fly so high up there!"], Ben: [], Max: [] };
+  w.reply = (question) => {
+    const line = kites[(question.match(/^What does (\w+) say/) || [])[1]]?.shift();
+    return line ? `"${line}"` : null;
+  };
+  const { story, events } = await told(place(t), w, { turns: 17 });
+
+  await story.run();
+
+  assert.deepEqual(events("cast").map((e) => [e.changed, e.cast.map((c) => c.traits)]), [[["lily"], [["kites"], [], [], []]]]);
+  assert.match(w.questions().at(-1), /\(Lily keeps talking about kites\.\)/);
 });
 
 test("a line kept in the record can be dealt to readers under its hash there", LIMIT, async (t) => {
