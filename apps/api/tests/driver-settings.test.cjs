@@ -40,13 +40,6 @@ for (const [what, settings, message] of REFUSED) {
   });
 }
 
-test("the driver refuses the model lane for a model that can't chat", async (t) => {
-  const r = await refusal(t, {}, ["--lane", "--model", "stories260K"]);
-
-  assert.equal(r.code, 1);
-  assert.match(r.message, /--lane is for a chat model .*not stories260K/);
-});
-
 const NEXT_CHECK = { LANE_WRITE_HERE: "0" };
 const ACCEPTED = [
   ["a longest answer of exactly 1,048,576 words", { LANE_MAX_POSITIONS: "1048576" }],

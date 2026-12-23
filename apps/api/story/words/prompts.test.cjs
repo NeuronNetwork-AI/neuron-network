@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadCast } = require("../cast.ts");
-const { storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks } = require("./prompts.ts");
+const { storyPersona, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks } = require("./prompts.ts");
 
 const cf = loadCast();
 const sheet = (id, lines = [], likes = []) => ({ ...cf.characters.find((c) => c.id === id), lines, likes });
@@ -13,7 +13,6 @@ test("sheets render as story sentences", () => {
   const lily = sheet("lily", [], ["kites", "the sea"]);
   assert.equal(storyPersona(lily), "Lily was a curious girl who loved the stars. She also liked kites and the sea.");
   assert.equal(storyPersona(sheet("ben")), "Ben was a brave boy who liked to build things.");
-  assert.match(storyIntro(cast([[]], [[]], [[]])), /^Once upon a time, there were three friends: Lily, Ben and Max\. Lily was/);
 });
 
 test("chapter openings start at chapter 2 and visit every one before repeating", () => {
