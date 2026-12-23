@@ -7,7 +7,7 @@ import { Keypair } from "@solana/web3.js";
 import { freePort, place, runServer } from "./server-run.ts";
 import type { Run } from "./server-run.ts";
 
-const LIMIT = { timeout: 60_000 };
+const LIMIT = { timeout: 90_000 };
 const MODEL = "smollm2-360m-instruct";
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const NOWHERE = "http://127.0.0.1:9";

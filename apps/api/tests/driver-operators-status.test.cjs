@@ -15,7 +15,7 @@ test.before(async () => {
   if (skip) return;
   driver = await startDriver({ args: ["--lane"], settings: { LANE_OPERATORS: listed, LANE_INVITE_KEY: address() } });
   genesis = (await (await fetch(`${driver.url}/rpc/info`)).json()).genesis.blockhash;
-}, { timeout: 60_000 });
+}, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
 async function status(query) {

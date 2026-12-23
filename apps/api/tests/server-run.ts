@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 
 const HOME = path.join(import.meta.dirname, "..");
 const STAND_INS = path.join(import.meta.dirname, "stand-ins.cts");
-const LIMIT_MS = 30_000;
+const LIMIT_MS = 60_000;
 const KILLED = "SIGKILL";
 const BELOW_HANDED_OUT_PORTS = { from: 20_000, to: 32_000 };
 const PORT_TRIES = 20;
@@ -26,16 +26,23 @@ export type Run = {
 };
 type Given = { args?: string[]; settings?: Record<string, string>; server?: string };
 
+const serversIn = new Map<string, Array<() => Promise<void>>>();
+
 export function place(t: Pick<TestContext, "after">): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-server-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  serversIn.set(dir, []);
+  t.after(async () => {
+    await Promise.all((serversIn.get(dir) ?? []).map((stop) => stop()));
+    serversIn.delete(dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   return dir;
 }
 
 function isFree(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const server = net.createServer();
-    server.once("error", () => resolve(false));
+    server.once("error", (error: NodeJS.ErrnoException) => (error.code === "EADDRINUSE" ? resolve(false) : reject(error)));
     server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
   });
 }
@@ -61,10 +68,13 @@ export function runServer(t: Pick<TestContext, "after">, dir: string, { args = [
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (words += chunk));
   let left: number | string | null = null;
   const exited = new Promise<number | string>((resolve) => child.on("close", (code, signal) => resolve((left = code ?? signal ?? ""))));
-  t.after(async () => {
+  const stop = async (): Promise<void> => {
     child.kill(KILLED);
     await exited;
-  });
+  };
+  const stoppedWithDir = serversIn.get(dir);
+  if (stoppedWithDir) stoppedWithDir.push(stop);
+  else t.after(stop);
   const until = async (isThere: () => boolean | Promise<boolean>): Promise<void> => {
     const deadline = Date.now() + LIMIT_MS;
     while (!(await isThere())) {

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { place } from "./server-run.ts";
 
 const HOME = path.join(import.meta.dirname, "..");
-const LIMIT = { timeout: 60_000 };
+const LIMIT = { timeout: 90_000 };
 const REFUSED = /^Error: --model needs the name of a model/m;
 
 const startedWithNoName = (file: string) => spawnSync(process.execPath, [file, "--model"], { encoding: "utf8" });

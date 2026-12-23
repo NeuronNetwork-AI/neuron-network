@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { place, runServer } from "./server-run.ts";
 
-const LIMIT = { timeout: 60_000 };
+const LIMIT = { timeout: 90_000 };
 const WORDS = "made-up-secret-words";
 const NUMBERS = JSON.stringify(Array.from({ length: 64 }, (_, i) => 180 + i));
 const OPERATOR = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";

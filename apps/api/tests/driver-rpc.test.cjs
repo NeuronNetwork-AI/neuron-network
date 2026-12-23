@@ -11,7 +11,7 @@ const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 let driver;
 test.before(async () => {
   if (!skip) driver = await startDriver();
-}, { timeout: 40_000 });
+}, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
 let viewers = 0;

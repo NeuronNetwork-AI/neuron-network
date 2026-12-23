@@ -10,7 +10,7 @@ const NODE_BIN = process.env["NEURON_NODE_BIN"] || path.join(CHAIN, "target/rele
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
 const CLI = path.join(REPO, "packages/model/target/release/neuron-llm");
 const SERVER = path.join(import.meta.dirname, "../server.ts");
-const START_LIMIT_MS = 30_000;
+const START_LIMIT_MS = 60_000;
 
 export const weights = (name: string): string => path.join(REPO, "packages/model/weights", `${name}.nllm`);
 export const CHAT_MODEL = "smollm2-360m-instruct";

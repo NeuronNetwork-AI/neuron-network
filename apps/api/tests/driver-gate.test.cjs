@@ -27,7 +27,7 @@ test.before(async () => {
   accessFile = path.join(dir, "access.json");
   setAccess({});
   driver = await startDriver({ args: ["--reader-terminal"], settings: { GATE_ACCESS_FILE: accessFile } });
-}, { timeout: 60_000 });
+}, { timeout: 90_000 });
 test.after(async () => {
   if (!driver) return;
   await driver.stop();

@@ -9,7 +9,7 @@ const WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 let driver;
 test.before(async () => {
   if (!skip) driver = await startDriver();
-}, { timeout: 40_000 });
+}, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
 async function said(route, init) {

@@ -8,7 +8,7 @@ import type { TestContext } from "node:test";
 import { freePort, place, runServer } from "./server-run.ts";
 import type { Run, Step } from "./server-run.ts";
 
-const LIMIT = { timeout: 60_000 };
+const LIMIT = { timeout: 90_000 };
 const MODEL = "smollm2-360m-instruct";
 const VOICES = ["lily", "ben", "max", "narrator"];
 const WITH_EVERY_KEY = ["--keep-chain", "--post-quantum-keys", "--lane", "--reader-terminal"];

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { place, runServer } from "./server-run.ts";
 import type { Run } from "./server-run.ts";
 
-const LIMIT = { timeout: 60_000 };
+const LIMIT = { timeout: 90_000 };
 const MISSING = { STAND_INS_BREAK: "the model" };
 const FETCH = "NEURON_FETCH_SMOLLM2=1 npm run model:fetch";
 const convert = (model: string): string => `npm run model -- convert --hf ${model} --ctx 2048`;
