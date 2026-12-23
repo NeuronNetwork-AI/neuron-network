@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const crypto = require("crypto");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { PublicKey } = require("@solana/web3.js");
-const { openPicks } = require("./index.ts");
+const { openPicks, sheetId } = require("./index.ts");
 
 const NOON = Date.parse("2026-12-06T12:00:00.000Z");
 const SECOND = 1000;
@@ -151,7 +151,7 @@ test("a saved sheet is dropped when a line of it is gone or it isn't the sheet i
     ["no sheet", { open: [null] }],
     ["a sheet with no lines", { open: [{ ...savedSheet, lines: undefined }] }],
     ["nine lines", { open: [{ ...savedSheet, lines: savedSheet.lines.slice(1) }] }],
-    ["a line the story doesn't hold", { open: [{ ...savedSheet, lines: [hashOf(99), ...savedSheet.lines.slice(1)] }] }],
+    ["a line the story doesn't hold", { open: [{ ...savedSheet, id: sheetId([hashOf(99), ...savedSheet.lines.slice(1)]), lines: [hashOf(99), ...savedSheet.lines.slice(1)] }] }],
     ["another sheet's name", { open: [{ ...savedSheet, id: "0".repeat(64) }] }],
   ];
   for (const [name, saved] of dropped) assert.equal(JSON.stringify(opened(t, { saved }).picks), '{"open":[]}', name);
@@ -196,6 +196,46 @@ test("a reader with a sheet out gets the same ten at no cost, whatever the limit
   for (let i = 0; i < 11; i++) picks.deal({ wallet: reader(i).wallet }, "busy");
   assert.deepEqual(refusal(() => picks.deal({ wallet: BEN.wallet }, "busy")), RATE);
   assert.deepEqual(picks.deal({ wallet: LILY.wallet }, "busy"), first);
+});
+
+test("asking again for an open sheet uses up none of the place's twelve", (t) => {
+  const { picks } = opened(t);
+  for (let i = 0; i < 5; i++) picks.deal({ wallet: LILY.wallet }, "busy");
+  for (let i = 0; i < 11; i++) assert.equal(picks.deal({ wallet: reader(i).wallet }, "busy").lines.length, 10);
+});
+
+test("a sheet can be signed and sent until thirty minutes after it was dealt, as its expiry says", (t) => {
+  const { picks, at } = opened(t);
+  const { sheet, expires } = picks.deal({ wallet: LILY.wallet }, "a");
+  const prepared = () => picks.prepare({ wallet: LILY.wallet, sheet, picks: MIXED });
+  assert.equal(expires, "2026-12-06T12:30:00.000Z");
+  at(30 * MINUTE - 1);
+  const last = resigned(LILY, prepared().sign);
+  at(30 * MINUTE);
+  assert.deepEqual(refusal(() => picks.submit(last)), SHEET);
+  assert.deepEqual(refusal(prepared), SHEET);
+  assert.equal(picks.deal({ wallet: LILY.wallet }, "a").expires, "2026-12-06T13:00:00.000Z");
+});
+
+test("a sheet can't be signed or sent once the story has moved past one of its lines", (t) => {
+  const { picks } = opened(t);
+  const { sheet } = picks.deal({ wallet: LILY.wallet }, "a");
+  const prepared = () => picks.prepare({ wallet: LILY.wallet, sheet, picks: MIXED });
+  for (let n = 41; n <= 3000; n++) picks.addLine(lineOf(n), hashOf(n));
+  const body = resigned(LILY, prepared().sign);
+  picks.addLine(lineOf(3001), hashOf(3001));
+  assert.deepEqual(refusal(() => picks.submit(body)), SHEET);
+  assert.deepEqual(refusal(prepared), SHEET);
+});
+
+test("picks sent just before a restart can't be sent again, however long the log is", (t) => {
+  const before = opened(t);
+  const body = signed(before.picks, LILY);
+  before.picks.submit(body);
+  const [newest] = before.entries;
+  const older = Array.from({ length: 20_000 }, (_, i) => ({ ...newest, at: "2026-12-01T00:00:00.000Z", signature: `older ${i}` }));
+  const { picks } = opened(t, { entries: [...older, { ...newest, at: "2026-12-06T12:00:00.000Z" }] });
+  assert.deepEqual(refusal(() => picks.submit(body)), AGAIN);
 });
 
 test("picks are refused for the sheet first, then for what they are, then for marking nothing", (t) => {

@@ -39,3 +39,12 @@ test("past 20,000 keys, the ones with nothing recent are let go", () => {
   times.add("new", 1000, 1000);
   assert.deepEqual([times.size, times.of("new", 1000)], [1, [1000]]);
 });
+
+test("a clean that frees nothing isn't tried again until the keys have doubled, so a long log is read back quickly", () => {
+  const times = new RecentTimes(1000);
+  for (let i = 0; i <= 20_000; i++) times.add(`early ${i}`, 0, 0);
+  for (let i = 0; i < 20_001; i++) times.add(`late ${i}`, 1000, 1000);
+  assert.equal(times.size, 40_002);
+  times.add("one more", 1000, 1000);
+  assert.equal(times.size, 20_002);
+});
