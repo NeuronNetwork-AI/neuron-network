@@ -1,6 +1,7 @@
 import path from "node:path";
 import { build } from "vite-plus";
 import type { Browser, Page } from "playwright-core";
+import { picturesOf } from "./pictures.ts";
 import type { Scenario } from "./scenario.ts";
 
 const SERVER_CALLS = /^http:\/\/127\.0\.0\.1:4174\//;
@@ -8,7 +9,7 @@ const NOW = new Date("2026-12-23T12:00:00Z");
 const SETTLE_MS = 900;
 
 export type Look = {
-  readonly picture: Buffer;
+  readonly pictures: readonly Buffer[];
   readonly outline: readonly string[];
 };
 
@@ -68,9 +69,9 @@ export async function lookAt(
     if (message.type() === "error") errors.push(`error: ${message.text()}`);
   });
   await openScenario(page, site, scenario);
-  const picture = await page.screenshot({ fullPage: true, animations: "disabled" });
+  const pictures = await picturesOf(page, width);
   await page.evaluate(outline);
   const lines = await page.evaluate<string[]>("outline.outlinePage()");
   await context.close();
-  return { picture, outline: [...errors, ...lines] };
+  return { pictures, outline: [...errors, ...lines] };
 }

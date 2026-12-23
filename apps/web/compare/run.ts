@@ -4,6 +4,7 @@ import { chromium } from "playwright-core";
 import type { Browser } from "playwright-core";
 import { OLD_SITE, OUTPUT } from "../build/places.ts";
 import { lookAt, outlineScript } from "./browserPage.ts";
+import type { Look } from "./browserPage.ts";
 import { differencesBetween } from "./differences.ts";
 import type { Scenario } from "./scenario.ts";
 import { addressOf, serveFolder } from "./serveFolder.ts";
@@ -27,12 +28,18 @@ const outline = await outlineScript();
 const servers = await Promise.all([serveFolder(OLD_SITE), serveFolder(OUTPUT)]);
 const [oldSite = "", newSite = ""] = servers.map(addressOf);
 
+function keepPictures(name: string, { pictures }: Look): void {
+  pictures.forEach((picture, index) => {
+    writeFileSync(index === 0 ? `${name}.png` : `${name}-${index + 1}.png`, picture);
+  });
+}
+
 async function compareAt(browser: Browser, scenario: Scenario, width: number): Promise<boolean> {
   const before = await lookAt(browser, oldSite, scenario, width, outline);
   const after = await lookAt(browser, newSite, scenario, width, outline);
   const picture = path.join(PICTURES, `${scenario.name.replaceAll(" ", "-")}-${width}`);
-  writeFileSync(`${picture}-old.png`, before.picture);
-  writeFileSync(`${picture}-new.png`, after.picture);
+  keepPictures(`${picture}-old`, before);
+  keepPictures(`${picture}-new`, after);
   const differences = differencesBetween(before, after);
   console.log(
     `${differences.length === 0 ? "same" : "DIFFERENT"}  ${scenario.name}, ${width} wide`,

@@ -1,5 +1,6 @@
 import type { Page } from "playwright-core";
 import type { Scenario } from "../scenario.ts";
+import { leaveOutSlowCallLine } from "../slowCallLine.ts";
 import { ONE_WALLET } from "../stages/picks.ts";
 import { DEALT, OPEN, OPENED } from "../stages/picksLines.ts";
 import {
@@ -14,8 +15,6 @@ import {
 } from "../stages/picksReader.ts";
 
 const NO_TIME_LIMIT = "delete AbortSignal.timeout";
-const NO_SLOW_CALL_LINE =
-  "const wait = setTimeout; window.setTimeout = (run, ms) => (ms === 4000 ? 0 : wait(run, ms));";
 
 const scene = (name: string, act: (page: Page) => Promise<void>): Scenario => ({
   name: `picks ${name}`,
@@ -33,7 +32,7 @@ const info = (name: string, status: number, body: unknown): Scenario => ({
 export const scenarios: readonly Scenario[] = [
   scene("still checking", async (page) => {
     await page.addInitScript(NO_TIME_LIMIT);
-    await page.addInitScript(NO_SLOW_CALL_LINE);
+    await leaveOutSlowCallLine(page);
     await page.route("**/rpc/info", () => undefined);
     await page.reload();
     await seen(page, "Checking whether picks are open");

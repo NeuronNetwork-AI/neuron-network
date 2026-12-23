@@ -18,6 +18,16 @@ function differentPixels(before: Buffer, after: Buffer): string[] {
   return count <= allowed ? [] : [`${count} pixels differ`];
 }
 
+function differentPictures(before: readonly Buffer[], after: readonly Buffer[]): string[] {
+  if (before.length !== after.length) {
+    return [`the page was ${before.length} pictures tall, is ${after.length}`];
+  }
+  return before.flatMap((picture, index) => {
+    const now = after[index];
+    return now ? differentPixels(picture, now) : [];
+  });
+}
+
 function missingFrom(lines: readonly string[], others: readonly string[]): string[] {
   const left = [...others];
   return lines.filter((line) => {
@@ -40,7 +50,7 @@ function differentLines(before: readonly string[], after: readonly string[]): st
 
 export function differencesBetween(before: Look, after: Look): string[] {
   return [
-    ...differentPixels(before.picture, after.picture),
+    ...differentPictures(before.pictures, after.pictures),
     ...differentLines(before.outline, after.outline),
   ];
 }

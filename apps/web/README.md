@@ -83,6 +83,7 @@ The old page stays in `apps/site` until this folder is what goes live, so a chan
 
 ## Not yet
 
-- Models, Reader picks, a reader's profile, the 404 page and every docs page except the programs reference have moved. The other pages are the old ones.
+- Models, Reader picks, Operators, a reader's profile, the 404 page and all the docs pages have moved. The live story, the chat, the explorer, the wallet check-up and the homepage are the old ones.
+- `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.cjs` for the old page. Change both until the old page goes.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go.

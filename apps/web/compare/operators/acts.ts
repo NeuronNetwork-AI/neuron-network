@@ -1,4 +1,5 @@
 import type { Page } from "playwright-core";
+import { leaveOutSlowCallLine } from "../slowCallLine.ts";
 
 export async function connectWallet(page: Page, refusesToSign = false): Promise<void> {
   await page.evaluate((refuses) => {
@@ -55,6 +56,7 @@ export async function join(page: Page): Promise<void> {
 }
 
 export async function loadForever(page: Page): Promise<void> {
+  await leaveOutSlowCallLine(page);
   await page.route("**/feed/**", () => undefined);
   await page.reload({ waitUntil: "load" });
   await page.waitForTimeout(900);
