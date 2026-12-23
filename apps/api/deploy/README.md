@@ -15,6 +15,7 @@ One container runs a Neuron Network node and `apps/api/server.ts`, which tells t
 | Save the chain, or readers' records | [Back up](#back-up) |
 | Get lost data back | [Restore](#restore) |
 | Undo a deploy | [Go back a version](#go-back-a-version) |
+| Read, delete or put back a file on the volume | [Open the files on the volume](#open-the-files-on-the-volume) |
 | Start the story or the chain again | [Start a new story or a new chain](#start-a-new-story-or-a-new-chain) |
 | Turn a feature on or off | [Change a setting](#change-a-setting) |
 | Choose who may use a model | [Models for NEURON holders](#models-for-neuron-holders) |
@@ -27,7 +28,7 @@ One container runs a Neuron Network node and `apps/api/server.ts`, which tells t
 
 Read this before you deploy, go back a version or change a setting.
 
-- **Another program or story model makes a new chain, and the server deletes the old one, its keys included.** That happens when the image's `neuron_llm_rollup.so` or the story's model (`NEURON_MODEL`) isn't the one the chain was made with. Going back a version across such a change does the same. Only a chain that reports to Solana is safe from it: the server then refuses to start.
+- **Another program or story model makes a new chain, and the server deletes the old one, its keys included.** That happens when the image's `neuron_llm_rollup.so` or the story's model (`NEURON_MODEL`) isn't the one the chain was made with, or when the service's start command has lost `--keep-chain`. Going back a version across such a change does the same. Only a chain that reports to Solana is safe from it: the server then refuses to start.
 - **`MODEL_LANE=1` and `POST_QUANTUM_KEYS=1` change a kept chain for good.** Removing the setting later doesn't take them off. Never set one to try it out: [staging](../../../deploy/README.md#staging) has a chain of its own for that.
 - **After either change, an older version can't open the chain.** The only way back is a backup of the volume from before it.
 - **`LANE_AUTHORITY`, `LANE_MAX_POSITIONS` and `LANE_FROM_SLOT` are read once,** when the chain takes the lane on. Without `LANE_AUTHORITY`, no model can ever be added.
@@ -52,7 +53,9 @@ These keys never go on the server: the one that can upgrade the programs on Sola
 
 The image keeps the story and the chain on the volume (`TERMINAL_STATE`, `TERMINAL_WORK`). Anything kept elsewhere is gone at the next deploy.
 
-The service is billed by use and keeps most of one processor core busy. The live chain writes about 13 GB of blocks a day before compression. The oldest are deleted past 20 GB (`ARCHIVE_MAX_BYTES`), so the volume needs more room than that.
+The service is billed by use and keeps most of one processor core busy. The live chain writes about 13 GB of blocks a day before compression. The oldest are deleted past 20 GB (`ARCHIVE_MAX_BYTES`).
+
+**Give the volume more than 50 GB.** Railway refuses a manual backup of more than half the volume's size. The blocks take 20 GB, Qwen3-4B takes 4 GB, and the records keep growing. A volume can be made bigger later, but never smaller.
 
 ## Deploy
 
@@ -94,11 +97,13 @@ Railway never runs two copies of a service with a volume. It builds the new vers
 
 ## Back up
 
-**The whole volume.** This is the only copy that can bring the chain and its keys back. In Railway, open the volume's Backups tab. Take one before:
+**The whole volume.** This is the only copy that can bring the chain and its keys back. In Railway, open the `terminal` service's Backups tab. Take one before:
 
 - a deploy that changes how the chain or the story is kept, or that has another program or story model
 - switching on the lane or post-quantum keys. Try restoring that backup once first
 - deleting anything on the volume
+
+Railway keeps at most 10 manual backups and then refuses a new one, and it refuses one of more than half the volume's size ([its limits](https://docs.railway.com/volumes/backups)). **Wiping the volume deletes its backups too.**
 
 **Readers' records, to your own computer.** The chain's old blocks are deleted and the saved story holds only its last 200 lines, so nothing else says who took part. Run these often. They only ever add to your copy:
 
@@ -123,25 +128,69 @@ What is on the volume:
 
 ## Restore
 
-1. If the site still answers, run the four backup scripts above. The volume loses what was written since its backup.
-2. If the backup is from before the lane or post-quantum keys, unset their settings first. Otherwise the chain takes them on again.
-3. Restore the backup in the volume's Backups tab. The chain, its keys, the story and the records all go back to that moment together.
-4. [Check that it runs](#check-that-it-runs).
+**Nobody has rehearsed this.** It is written from the code and [Railway's page](https://docs.railway.com/volumes/backups). Try it on [staging](../../../deploy/README.md#staging) first, with a backup of staging's own volume.
 
-If only `story.pq.json` is missing, put that file back in `/data/chain/keys/` and start the server. It never makes a new one in its place.
+**The order matters.** A restore ends with a deploy. If the version that deleted the chain is still the one in place, it starts on the restored volume and deletes the chain again.
+
+1. If the site still answers, run the four backup scripts above. The volume loses what was written since its backup.
+2. [Back up the volume](#back-up) as it is now, if anything on it still matters. Step 4 can delete the chain that is on it.
+3. **Check the service's start command.** It has to be empty, which means the image's own, or have `--keep-chain` in it.
+4. **Put back a version that can run the backup's chain:** one with the program and the story model that chain was made with. Use its settings from that time too. If the backup is from before the lane or post-quantum keys, unset `MODEL_LANE` or `POST_QUANTUM_KEYS`, or the chain takes them on again. Check out that version's commit and deploy it with `railway up`, so that it is the newest deploy: Railway's docs don't say which version a restore starts after a Rollback. It may fail to start on the volume as it is now. That is fine.
+5. In the Backups tab, choose Restore on the backup. Railway mounts it as a new volume and keeps the old one, unmounted. Look at Details: nothing but the volume should change. Then choose Deploy. The chain, its keys, the story and the records all go back to that moment together.
+6. [Check that it runs](#check-that-it-runs).
+
+Don't use "Restore into new service" for this service. The copy would run with the same keys beside the live one.
+
+**After a restore,** three things no longer fit the older volume:
+
+- **The copies on your own computer.** They are longer than the server's records now. The next runs miss entries and then damage the copy. Before you run a script again, move the four copies to another folder and keep them: they are the only record of what was lost. Then start new ones, each with `--out` and a new file. Picks and profiles also need `--story` with the new copy of the story.
+- **Checkpoints on Solana,** if any were posted since the backup. The node waits until the chain is past the last one, then logs `this data dir diverged from the settled chain; not posting`. The settlement program's admin has to take Solana back to a checkpoint that the restored chain has, with `rewind` or `rewind_to` ([how](../../../programs/neuron_settlement/README.md)). This repo has no command for it.
+- **The story on Solana,** if any page was posted since the backup. No more pages are posted, and `pages.problem` in `/rpc/info` says that the file `holds fewer than` the entries Solana has, or `doesn't follow what Solana has`. A page on Solana can't be taken back.
+
+If only `story.pq.json` is missing, [put that file back](#open-the-files-on-the-volume) in `/data/chain/keys/`. The server never makes a new one in its place.
 
 ## Go back a version
 
-1. Read [What can't be undone](#what-cant-be-undone). If the older version has another program or story model, or can't open the chain, you need a backup from that time too.
-2. In Railway, open the `terminal` service's Deployments, then the one to go back to, and choose Rollback. Deploying the earlier commit works too. The gap is the same as for any deploy.
-3. [Check that it runs](#check-that-it-runs).
+1. Read [What can't be undone](#what-cant-be-undone). If the older version has another program or story model, or can't open the chain, **stop here and follow [Restore](#restore)** with a backup from that version's time. A Rollback alone would delete the chain, or not start.
+2. In Railway, open the `terminal` service's Deployments, then the menu of the one to go back to, and choose Rollback. **It brings back that deploy's settings too,** so compare them with today's first. Railway doesn't offer it for old deploys: deploy the earlier commit instead, which keeps today's settings. The gap is the same as for any deploy.
+3. Check that the start command is empty or has `--keep-chain`.
+4. [Check that it runs](#check-that-it-runs).
 
 The volume isn't rolled back. The older version goes on with the chain, the story and the records as they are, and leaves files it doesn't know alone.
 
+## Open the files on the volume
+
+These commands act on the environment that `railway status` names. Look at that first.
+
+**To read a file,** use Railway's tool. It asks which volume, and `/` there is our `/data`:
+
+```bash
+railway volume files list /
+railway volume files download /chain/node.log ./node.log
+```
+
+**To delete or put back a file, the server must not be running.** It writes its files again after every turn and when it stops. This way also works when the server won't start. **It has not been tried:** it is written from Railway's docs, so try it on staging first.
+
+1. Write down the service's start command, and its healthcheck path if it has one.
+2. Set the start command to `sleep infinity`, empty the healthcheck path, and deploy. The volume is then there and nothing writes to it. The site answers `503` meanwhile.
+3. Open a shell with `railway ssh --service terminal`, and change the files in `/data`. To put a file there from your computer, use `railway volume files upload ./story.pq.json /chain/keys/story.pq.json`.
+4. Put the start command back exactly as it was, empty if it was empty, and the healthcheck path too. **Without `--keep-chain` the server deletes the chain.** Deploy.
+
+Railway's docs don't say if `railway volume files` works while no container of the service runs.
+
 ## Start a new story or a new chain
 
-- **A new story on the same chain:** delete `/data/terminal-state.json`, then deploy. Everyone waiting in line is dropped too.
-- **A new chain:** [back up the volume](#back-up) first. Then delete `/data/chain` as well, and deploy. The old chain and its keys are gone. If it reported to Solana, the new one has to be [registered under another chain id](#checkpoints-on-solana).
+Neither has been tried on the live service. Deleting a file while the server runs doesn't work, because it writes the story's file again.
+
+**A new story on the same chain:** delete `/data/terminal-state.json` as [Open the files on the volume](#open-the-files-on-the-volume) says. Everyone waiting in line is dropped too.
+
+**A new chain.** The old chain and its keys are gone for good, and with them the models added to it and the list of operators' machines and their links.
+
+1. [Back up the volume](#back-up). Never wipe the volume instead: that deletes its backups.
+2. Unset `LANE_FROM_SLOT`. The node refuses to make a new chain with it.
+3. If the chain reports to Solana, set `SETTLEMENT_CHAIN_ID` to a number that isn't registered yet, and change it on the Operators page too.
+4. Delete `/data/chain` and `/data/terminal-state.json` as [Open the files on the volume](#open-the-files-on-the-volume) says.
+5. [Register the new chain](#checkpoints-on-solana) under the new number.
 
 ## Change a setting
 
@@ -187,7 +236,7 @@ The explorer's `/rpc` needs no setting. It only looks things up, apart from the 
 | `node apps/api/server.ts` with | Page on `http://localhost:4173` |
 |---|---|
 | `--asks`, `--characters` or `--so-far` | `/story/` |
-| `--picks` | `/picks/` |
+| `--picks`, with `TERMINAL_STATE` set to a file, such as `TERMINAL_STATE=/tmp/story/state.json` | `/picks/` |
 | `--reader-terminal` | `/terminal/` |
 | `--keep-chain --operators`, then `npm run chain:follow -- --from http://127.0.0.1:4174` | `/operators/` |
 
@@ -231,11 +280,13 @@ It is on by itself. Every line since it was switched on is in `story.jsonl`, abo
 
 `TERMINAL_CHAT_MODELS` names the file that lists the models a reader can choose. The live list is in the image, at `/app/apps/api/deploy/chat-models.json`, and is used only once the setting names it. Without a file, the story's model is the only one. A model is offered when it is on the list and live on the chain. To add one, see [Adding a model](#adding-a-model).
 
+Who may use a gated model, the rule and its settings are in the next part, [Models for NEURON holders](#models-for-neuron-holders).
+
 ### Models for NEURON holders
 
 A model can be kept for wallets that hold NEURON. The [wallet gate](../wallet-gate/README.md) checks this on our server, because the chain can't see balances on Solana. The answers are still public, like every other.
 
-**The rule,** unless the settings below change it. For its first 24 hours after signing in, a wallet needs 1 NEURON. After that it needs $50 worth, at the mean price of the last day. Once it qualifies, it keeps passing while it holds that number of tokens. Tokens in a pool or a lock don't count.
+**The rule,** unless the settings below change it. For its first 24 hours after signing in, a wallet needs 1 NEURON. After that it needs $50 worth, at the mean price of the last day. Once it qualifies, it keeps passing while it holds that number of tokens. Tokens in a pool or a lock don't count. A wallet can pass its tokens on, and both wallets then hold a pass for a few seconds.
 
 **Free or gated.** `gate-access.json` in this folder says it for each model, and for lending a graphics card (`lend`). A model it doesn't name is gated when its entry in the list of models has `"holders": true`. To change this without a deploy, set `GATE_ACCESS_FILE` once to a copy on the volume and edit that copy: the next message follows it. If the file is wrong at a start, the server doesn't start. If it goes wrong later, the last good one stands and the log says so.
 
@@ -261,7 +312,7 @@ Without two providers the free models still work and every gated model stays clo
 
 The old names `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` count while the new ones aren't set. `HOLDERS_RPC_URL` alone still works without `GATE_PROVIDERS`: a wallet is then asked about when it signs in and while its pass is used, and isn't watched. The log says when an old name is in use.
 
-**When a provider fails.** `/feed/health` shows each one under `holders.feed`. With one down, the other goes on. With both down, wallets that were passing keep passing and nobody new gets in. If the price can't be read, the last one stands for an hour.
+**When a provider fails.** `/feed/health` shows each one under `holders.feed`. With one down, the other goes on. With both down, a wallet that is being watched keeps passing for as long as it lasts, any other wallet keeps its last answer for about an hour, and nobody new gets in. If the price can't be read, the last one stands for an hour.
 
 ### Operators
 
@@ -270,6 +321,7 @@ The old names `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` count while the new o
 - A report doesn't prove that the blocks were run again, and a report that a block differs can be made up. The page says so. No report stops or changes a block.
 - When two listed operators say the same block differs, the rows show a disagreement. Look into it: nobody is marked for it.
 - Each operator costs us data: about 480 MB to start, then perhaps 1.5 GB a day. The daily number is worked out from a local trial, not measured.
+- Four large downloads (a program, a model or a snapshot) run at a time, for everyone together. The next one is told to try again in a minute.
 - Switched off, `/sync` answers 404. Operators' nodes wait and try again, and machines that write answers can't fetch the chain's files.
 - `TERMINAL_OPERATORS_ODD_AFTER` (3) is how many times a listed operator may stand alone about a block before it leaves the list. `TERMINAL_OPERATORS_MAX_MB` (1,024) is where the log stops taking reports.
 
@@ -302,8 +354,8 @@ To have another chain take it on, **which can't be undone**:
 1. [Back up the volume](#back-up), and try restoring it once.
 2. Set `LANE_AUTHORITY` to the address of the key that will add models. Keep the key itself off the service.
 3. Set `LANE_MAX_POSITIONS`: how many words, read plus written, one block's answers may hold. No model with a longer context can ever be added, so use the longest a later model should have, such as 32768. Unset it is 4,096. A higher number also lets a block hold more work, which every operator runs again.
-4. Set `LANE_FROM_SLOT` to a block far enough ahead for operators to get ready. `getSlot` on `/rpc` gives the block now, and a day is about 216,000 blocks. Unset, it is the next block. The story waits for that block.
-5. Tell operators on the Operators page that they need a `neuron-node` from 2026-12-17 or later, started with `--accept-upgrades`. Any other stops at that block.
+4. Tell operators on the Operators page, days ahead, that they need a `neuron-node` from 2026-12-17 or later, started with `--accept-upgrades`. Any other stops when the lane starts.
+5. Leave `LANE_FROM_SLOT` unset, and the lane starts with the next block. With a later block, **the whole server is down until that block:** `/feed`, `/rpc` and `/sync`, not only the story. A day's notice given this way is a day without the site's live pages. `getSlot` on `/rpc` gives the block now, and a day is about 216,000 blocks.
 6. Make sure there is memory for the story's model twice.
 7. Set `MODEL_LANE=1` and deploy. The story starts a new chapter.
 
@@ -402,7 +454,7 @@ The node can post the chain's state to the `neuron_settlement` program about onc
 
    [settlement]
    solana_rpc_url = "https://api.devnet.solana.com"
-   chain_id = 1
+   chain_id = 1        # the same number as SETTLEMENT_CHAIN_ID
    sequencer_keypair = "/path/to/terminal-sequencer.json"
    ```
 
@@ -434,11 +486,12 @@ Look at Railway's log for the service, then at `/data/chain/node.log`. If a depl
 
 | What you see | What to do |
 |---|---|
-| `the chain in … can't carry on: …` and the server stops | The image has another program or story model, and the chain reports to Solana. Nothing is deleted. Go back to the version before. Don't unset `SETTLEMENT_RPC_URL` to get past it: that deletes the chain |
-| `a new chain: …` | The program or the model changed, the start command lost `--keep-chain`, or there was no chain. The old chain is deleted. [Restore](#restore) the volume and go back a version |
+| `the chain in … can't carry on: …` and the server stops | The image has another program or story model, and the chain reports to Solana. Nothing is deleted. [Go back](#go-back-a-version) to the version before. **Never unset `SETTLEMENT_RPC_URL` to get past it:** the server then starts and deletes the chain |
+| `SETTLEMENT_RPC_URL needs --keep-chain` | The start command lost `--keep-chain`. Nothing is deleted. Put it back, or empty the start command to use the image's own. **Never unset `SETTLEMENT_RPC_URL`:** the server then starts and deletes the chain |
+| `a new chain: …` | The program or the model changed, the start command lost `--keep-chain`, or there was no chain. The old chain is deleted. **Don't restore yet:** the version that runs now would delete the restored chain too. Follow [Restore](#restore) from its first step, which puts the right version back before the volume |
 | `… is genesis version …, this neuron-node uses …`, or an older version can't open the chain | The chain took on the lane or post-quantum keys. Deploy the newer version again, or [restore](#restore) a backup from before it |
-| `post-quantum keys: the story key … has a post-quantum key registered` | `story.pq.json` is missing or is another key's. Put the right one back in `/data/chain/keys` |
-| A message that names a setting | Correct that setting. After a machine setting was unset, see "Stop it" under [Answers written on other machines](#answers-written-on-other-machines) |
+| `post-quantum keys: the story key … has a post-quantum key registered` | `story.pq.json` is missing or is another key's. [Put the right one back](#open-the-files-on-the-volume) in `/data/chain/keys` |
+| Any other message that names a setting | Correct that setting. After a machine setting was unset, see "Stop it" under [Answers written on other machines](#answers-written-on-other-machines) |
 | `turn … failed (…/5)` | The node starts again and the chapter starts over. After five in a row the server stops, and Railway starts it again. The cause is in `node.log` |
 | `the node didn't stop in time` | The next start runs up to 1,000 blocks again. Check `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` |
 | The site answers `503` with `"error":"down"` | The server doesn't listen yet, or has stopped. During a deploy, wait a minute |
@@ -447,4 +500,5 @@ Look at Railway's log for the service, then at `/data/chain/node.log`. If a depl
 | Linked machines get no work | The gate isn't telling the node who passes. Check the gate key, `READER_TERMINAL` and the providers |
 | `pages.problem` in `/rpc/info` | It says why a page can't be sent. The key may be out of SOL |
 | `settlement: … is not initialized` in `node.log` | [Register the chain](#checkpoints-on-solana) |
+| `this data dir diverged from the settled chain; not posting` in `node.log` | The chain isn't the one Solana has checkpoints of, as after a restore. The server goes on without checkpoints. See "After a restore" under [Restore](#restore) |
 | Two operators say the same block differs | It may be real. Compare their reports in `/feed/operators` with our block |
