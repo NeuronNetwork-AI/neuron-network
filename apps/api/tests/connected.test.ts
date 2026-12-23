@@ -14,12 +14,12 @@ const NOWHERE = "http://127.0.0.1:9";
 const CHARACTER = { name: "Pip", trait: "shy", type: "cat", love: "the moon" };
 const SLOW_TURNS = ["--pause-ms", "600000"];
 
-type Serving = Run & { get: (at: string, options?: RequestInit) => Promise<Response>; post: (at: string, body: object) => Promise<Response> };
+type Serving = Run & { get: (at: string, options?: RequestInit) => Promise<Response>; post: (at: string, body: object, viewer?: string) => Promise<Response> };
 async function serving(t: TestContext, dir: string, { args = SLOW_TURNS, settings = {} }: { args?: string[]; settings?: Record<string, string> } = {}): Promise<Serving> {
   const run = runServer(t, dir, { args: ["--model", MODEL, "--seed", "6", "--port", String(await freePort()), ...args], settings: { TERMINAL_STATE: path.join(dir, "state.json"), ...settings } });
   const at = await run.url();
   await run.until(async () => fetch(`${at}/health`).then((r) => r.ok, () => false));
-  return { ...run, get: (to, options) => fetch(at + to, options), post: (to, body) => fetch(at + to, { method: "POST", body: JSON.stringify(body) }) };
+  return { ...run, get: (to, options) => fetch(at + to, options), post: (to, body, viewer = "reader") => fetch(at + to, { method: "POST", headers: { "x-real-ip": viewer }, body: JSON.stringify(body) }) };
 }
 
 function written(dir: string, name: string, value: string): string {
@@ -65,13 +65,18 @@ test("on a new chain, a reader signs a profile for that chain", LIMIT, async (t)
 test("one allowance is shared by every feature", LIMIT, async (t) => {
   const dir = place(t);
   written(dir, "story.jsonl", "");
-  const { post } = await serving(t, dir, { args: ["--picks", ...SLOW_TURNS] });
+  const { post, until } = await serving(t, dir, { args: ["--picks", ...SLOW_TURNS] });
+  const windowNow = (): number => Math.floor(Date.now() / 10_000);
 
-  const answers: number[] = [];
-  for (let i = 0; i < 61; i++) answers.push((await post("/feed/picks", { wallet: WALLET })).status);
-
-  assert.deepEqual([answers.slice(0, 60).includes(429), answers[60]], [false, 429]);
-  assert.equal((await post("/rpc", { jsonrpc: "2.0", id: 1, method: "getSlot" })).status, 429);
+  let tries = 0;
+  await until(async () => {
+    const [window, viewer] = [windowNow(), `viewer ${++tries}`];
+    const picks = await Promise.all(Array.from({ length: 60 }, async () => (await post("/feed/picks", { wallet: WALLET }, viewer)).status));
+    const answers = [picks.includes(429), (await post("/feed/picks", { wallet: WALLET }, viewer)).status, (await post("/rpc", { jsonrpc: "2.0", id: 1, method: "getSlot" }, viewer)).status];
+    if (window !== windowNow()) return false;
+    assert.deepEqual(answers, [false, 429, 429]);
+    return true;
+  });
 });
 
 test("a model kept for holders turns a message without a pass away, and says why", LIMIT, async (t) => {
