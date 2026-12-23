@@ -1,4 +1,4 @@
-@media (max-width: 760px) {
+@media (--below-tablet) {
   .screen__in {
     padding: var(--space-5) var(--space-4) var(--space-4);
   }
@@ -7,22 +7,22 @@
     padding-bottom: var(--space-4);
   }
   .home__h {
-    font-size: 26px;
-    gap: 10px;
+    font-size: var(--text-2xl);
+    gap: var(--space-2);
   }
   .home__lede {
-    font-size: 15px;
+    font-size: var(--text-md);
   }
   .now {
     display: none;
   }
   .log,
   .pane {
-    gap: 22px;
+    gap: var(--space-6);
   }
   .m--you {
     max-width: 85%;
-    padding: 10px 14px;
+    padding: var(--space-2) var(--space-3);
   }
   .m--model {
     grid-template-columns: minmax(0, 1fr);
@@ -34,20 +34,20 @@
     display: none;
   }
   .m--model.is-picked {
-    margin: -12px;
-    padding: 11px;
+    margin: calc(-1 * var(--space-3));
+    padding: var(--space-3);
   }
 
   .dock {
     padding: var(--space-2) var(--space-3) var(--space-3);
-    padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px));
+    padding-bottom: max(var(--space-3), var(--safe-bottom));
   }
   .composer__box {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     grid-template-areas: "slash input count send";
-    gap: 6px;
+    gap: var(--space-tight);
     padding: var(--space-2);
-    border-radius: 22px;
+    border-radius: var(--radius-xl);
   }
   .composer__pick {
     display: none;
@@ -60,12 +60,12 @@
   }
   .composer__input {
     min-height: 40px;
-    padding: 9px 4px;
+    padding: var(--space-2) var(--space-1);
   }
   .home__slot .composer__box {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     grid-template-areas: "input input input input" "slash . count send";
-    padding: 14px 10px 10px 14px;
+    padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
   }
   .home__slot .composer__keys {
     display: none;

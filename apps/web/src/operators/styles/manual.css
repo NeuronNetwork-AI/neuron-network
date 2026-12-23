@@ -19,16 +19,16 @@
   margin-left: auto;
 }
 .manual__h {
-  font-size: 20px;
+  font-size: var(--text-lg);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-heading);
   color: var(--color-text-primary);
 }
 .manual__sub {
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
-@media (max-width: 559px) {
+@media (--phone) {
   .manual__sub {
     display: none;
   }
@@ -44,12 +44,12 @@
 }
 .manual__body h3 {
   margin-top: var(--space-4);
-  font-size: 16px;
+  font-size: var(--text-md);
   font-weight: 700;
 }
 .manual__body p {
   max-width: 68ch;
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--color-text-secondary);
 }

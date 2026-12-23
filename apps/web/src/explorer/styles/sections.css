@@ -10,24 +10,24 @@
   margin-bottom: var(--space-3);
 }
 .ex-section__head h2 {
-  font-size: 20px;
+  font-size: var(--text-lg);
   margin: 0;
 }
 .ex-section__head p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 15px;
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
   max-width: 70ch;
 }
 .ex-section__more {
-  font-size: 14px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .panel + .panel {
@@ -37,7 +37,7 @@
   padding: var(--space-4) var(--space-5);
 }
 .empty {
-  color: var(--muted);
+  color: var(--color-text-secondary);
   padding: var(--space-4) var(--space-5);
   margin: 0;
 }
@@ -45,10 +45,10 @@
 .ex-waitline {
   display: block;
   margin-top: var(--space-3);
-  font-size: 14px;
-  color: var(--muted);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
 }
 .ex-stuck {
-  font-size: 14px;
-  color: var(--text);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
 }

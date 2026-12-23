@@ -12,7 +12,7 @@
   padding: var(--space-4) var(--space-8);
   border-bottom: 1px solid var(--color-border);
 }
-@media (max-width: 860px) {
+@media (--below-tablet) {
   .story__bar {
     padding: var(--space-3) var(--space-4);
   }
@@ -22,17 +22,17 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
-  font-size: 15px;
+  font-size: var(--text-md);
   color: var(--color-text-secondary);
   max-width: 46em;
 }
 
-@media (min-width: 561px) {
+@media (--from-large-phone) {
   .story__intro > span:last-child {
     min-height: 4.8em;
   }
 }
-@media (max-width: 560px) {
+@media (--phone) {
   .story__intro > span:last-child {
     min-height: 5.8em;
   }
@@ -60,10 +60,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 3px 10px 3px 8px;
+  padding: var(--space-hair) var(--space-2) var(--space-hair) var(--space-2);
   border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  font: 500 13px/1.4 var(--font-sans);
+  border-radius: var(--radius-pill);
+  font: 500 var(--text-sm)/1.4 var(--font-sans);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
@@ -74,7 +74,7 @@
   background: var(--color-text-faint);
 }
 .pill.is-live {
-  border-color: rgba(20, 241, 149, 0.45);
+  border-color: var(--color-accent-line);
   color: var(--color-accent);
 }
 .pill.is-live i {
@@ -82,7 +82,7 @@
   animation: pulse 1.6s ease-in-out infinite;
 }
 .pill.is-replay {
-  border-color: rgba(196, 160, 255, 0.45);
+  border-color: var(--cast-ben-line);
   color: var(--cast-ben);
 }
 .pill.is-replay i {

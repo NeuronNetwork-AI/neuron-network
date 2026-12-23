@@ -1,10 +1,11 @@
+@import "../styles/tokens/media.css";
+
 .mods {
   max-width: 980px;
   margin: 0 auto;
-  padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16)
-    max(var(--space-4), env(safe-area-inset-right, 0px));
+  padding: var(--space-12) var(--gutter-left) var(--space-16) var(--gutter-right);
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .mods {
     padding-top: var(--space-16);
     padding-bottom: var(--space-24);
@@ -16,17 +17,17 @@
   padding-bottom: var(--space-8);
 }
 .mods__head h1 {
-  font-size: clamp(32px, 4vw, 44px);
-  letter-spacing: -0.025em;
+  font-size: var(--text-3xl);
+  letter-spacing: var(--tracking-display);
 }
 .mods__head .lead {
   max-width: 36em;
-  font-size: 17px;
+  font-size: var(--text-body);
   line-height: 1.6;
 }
 .hud {
-  font: 500 12px/1.4 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 500 var(--text-xs)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--color-text-secondary);
 }
@@ -34,7 +35,7 @@
   display: none;
 }
 .mods__note {
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
@@ -49,7 +50,7 @@
   padding: 0;
   list-style: none;
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .mods__list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -60,17 +61,17 @@
   gap: var(--space-3);
 }
 .mod__name {
-  font-size: 24px;
+  font-size: var(--text-xl);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-heading);
 }
 .mod__line {
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
 .mod__hosts {
-  font: 500 13px/1.5 var(--font-mono);
+  font: 500 var(--text-sm)/1.5 var(--font-mono);
   color: var(--color-text-primary);
 }
 .mod__hosts.is-some {
@@ -88,7 +89,7 @@
 }
 .mods__fine {
   margin-top: var(--space-8);
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .mods__fine a {

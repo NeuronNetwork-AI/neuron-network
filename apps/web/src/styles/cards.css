@@ -4,7 +4,7 @@
   border-radius: var(--radius-lg);
   padding: var(--space-6);
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .card {
     padding: var(--space-8);
   }

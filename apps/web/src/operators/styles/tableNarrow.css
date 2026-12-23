@@ -1,4 +1,4 @@
-@media (max-width: 979px) {
+@media (--below-laptop) {
   .rows {
     overflow-x: visible;
   }
@@ -39,9 +39,9 @@
   .rows__t td::before {
     content: attr(data-label);
     display: block;
-    margin-bottom: 2px;
-    font: 500 11px/1.4 var(--font-mono);
-    letter-spacing: 0.08em;
+    margin-bottom: var(--space-hair);
+    font: 500 var(--text-xs)/1.4 var(--font-mono);
+    letter-spacing: var(--tracking-caps);
     text-transform: uppercase;
     color: var(--color-text-faint);
   }
@@ -56,7 +56,7 @@
     text-align: left;
   }
 }
-@media (min-width: 560px) and (max-width: 979px) {
+@media (--from-large-phone) and (--below-laptop) {
   .rows__t tr {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

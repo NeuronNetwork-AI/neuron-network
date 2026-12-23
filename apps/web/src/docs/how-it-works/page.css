@@ -1,4 +1,6 @@
-@media (min-width: 1240px) {
+@import "../../styles/tokens/media.css";
+
+@media (--from-desktop) {
   .docs__layout--wide {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -16,7 +18,7 @@
   --font-body: var(--font-sans);
   min-width: 0;
   color: var(--ink);
-  font: 16px/1.6 var(--font-body);
+  font: var(--text-md)/1.6 var(--font-body);
 }
 .hw h1,
 .hw h2,
@@ -24,21 +26,21 @@
   font-family: var(--font-display);
   font-weight: 700;
   line-height: 1.12;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-display);
   text-wrap: balance;
   margin: 0;
 }
 .hw h1 {
-  font-size: clamp(2.1rem, 5vw, 3.1rem);
+  font-size: var(--text-4xl);
   font-weight: 700;
 }
 .hw h2 {
-  font-size: 1.55rem;
+  font-size: var(--text-xl);
   font-weight: 600;
-  scroll-margin-top: 88px;
+  scroll-margin-top: calc(var(--nav-height) + var(--space-6));
 }
 .hw h3 {
-  font-size: 1.05rem;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 .hw p {
@@ -53,40 +55,40 @@
   color: var(--indigo);
 }
 .hw .pager a {
-  color: var(--text);
+  color: var(--color-text-primary);
 }
 
 .hw .eyebrow {
-  font: 500 0.9rem var(--font-body);
-  color: var(--muted);
+  font: 500 var(--text-sm) var(--font-body);
+  color: var(--color-text-secondary);
 }
 .hw .lead {
-  font-size: 1.12rem;
-  color: var(--muted);
+  font-size: var(--text-body);
+  color: var(--color-text-secondary);
   max-width: 62ch;
 }
 
 .hw header.top {
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .hw__status {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 .hw__status span {
-  font: 500 0.78rem var(--font-mono);
-  padding: 4px 10px;
+  font: 500 var(--text-xs) var(--font-mono);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  color: var(--muted);
-  background: var(--surface);
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
 }
 .hw__status .done {
   color: var(--green);
-  border-color: rgba(20, 241, 149, 0.4);
+  border-color: var(--color-accent-line);
 }
 .hw__status .now {
   color: var(--amber);
@@ -97,23 +99,23 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1px;
-  margin: 32px 0 8px;
+  margin: var(--space-8) 0 var(--space-2);
   background: var(--line);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 .hw .spec div {
-  background: var(--surface);
-  padding: 14px 16px;
+  background: var(--color-surface);
+  padding: var(--space-3) var(--space-4);
   min-width: 0;
 }
 .hw .spec dt {
-  font: 600 1.2rem var(--font-display);
+  font: 600 var(--text-lg) var(--font-display);
   font-variant-numeric: tabular-nums;
 }
 .hw .spec dd {
-  margin: 2px 0 0;
-  font-size: 0.82rem;
-  color: var(--muted);
+  margin: var(--space-hair) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
 }

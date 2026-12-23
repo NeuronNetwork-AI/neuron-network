@@ -1,3 +1,4 @@
+@import "../../styles/tokens/media.css";
 @import "./base.css";
 @import "./toolbar.css";
 @import "./connection.css";

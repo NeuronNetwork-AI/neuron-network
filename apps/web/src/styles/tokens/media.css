@@ -1,0 +1,14 @@
+@custom-media --phone (width < 40rem);
+@custom-media --from-large-phone (width >= 40rem);
+@custom-media --below-tablet (width < 48rem);
+@custom-media --from-tablet (width >= 48rem);
+@custom-media --below-laptop (width < 64rem);
+@custom-media --from-laptop (width >= 64rem);
+@custom-media --below-desktop (width < 80rem);
+@custom-media --from-desktop (width >= 80rem);
+@custom-media --stage-wide (width >= 64rem) and (height >= 35rem);
+@custom-media --stage-narrow (width < 64rem), (height < 35rem);
+@custom-media --touch (pointer: coarse);
+@custom-media --still (prefers-reduced-motion: reduce);
+@custom-media --moving (prefers-reduced-motion: no-preference);
+@custom-media --from-laptop-tall (width >= 64rem) and (height >= 40rem);

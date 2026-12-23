@@ -1,18 +1,17 @@
 .picks {
   max-width: 820px;
   margin: 0 auto;
-  padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16)
-    max(var(--space-4), env(safe-area-inset-right, 0px));
+  padding: var(--space-12) var(--gutter-left) var(--space-16) var(--gutter-right);
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .picks {
     padding-top: var(--space-16);
     padding-bottom: var(--space-24);
   }
 }
 .hud {
-  font: 500 12px/1.4 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 500 var(--text-xs)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--color-text-secondary);
 }
@@ -22,7 +21,7 @@
   margin-bottom: var(--space-8);
 }
 .picks__head h1 {
-  font-size: clamp(34px, 5.4vw, 56px);
+  font-size: var(--text-4xl);
 }
 .picks__head .lead {
   max-width: 34em;
@@ -32,13 +31,13 @@
   margin-bottom: var(--space-5);
 }
 .picks.is-busy .picks__head h1 {
-  font-size: clamp(24px, 3vw, 30px);
-  letter-spacing: -0.015em;
+  font-size: var(--text-2xl);
+  letter-spacing: var(--tracking-heading);
 }
 .picks.is-busy .picks__head .lead {
   display: none;
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .picks.is-busy {
     padding-top: var(--space-8);
   }

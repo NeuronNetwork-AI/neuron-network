@@ -18,7 +18,7 @@
   gap: var(--space-3);
 }
 .receipt__head h2 {
-  font-size: 18px;
+  font-size: var(--text-body);
   font-weight: 700;
   letter-spacing: 0;
   outline: none;
@@ -30,7 +30,7 @@
   flex: 1;
 }
 .receipt__lede {
-  font-size: 15px;
+  font-size: var(--text-md);
 }
 .steps {
   display: grid;
@@ -80,7 +80,7 @@
   font-weight: 700;
 }
 .steps__text span {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .steps__text a {

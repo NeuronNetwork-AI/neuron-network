@@ -1,23 +1,23 @@
 .hw .two {
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
 }
 .hw .panel {
-  background: var(--surface);
+  background: var(--color-surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
   display: grid;
   align-content: start;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .hw .panel ul {
   margin: 0;
   padding-left: 1.1em;
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .hw .panel li {
   color: var(--ink);
@@ -25,7 +25,7 @@
 .hw .panel h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .hw .dot {
   width: 9px;
@@ -44,19 +44,19 @@
   margin: 0;
   padding-left: 1.3em;
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   max-width: 68ch;
 }
 .hw .page__note {
-  margin-top: 56px;
-  padding-top: 18px;
+  margin-top: var(--space-16);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--line);
-  font-size: 0.85rem;
-  color: var(--muted);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
 }
 
 .hw :focus-visible {
   outline: 2px solid var(--indigo);
   outline-offset: 3px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }

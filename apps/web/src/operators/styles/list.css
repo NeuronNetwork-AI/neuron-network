@@ -27,7 +27,7 @@ button.key:hover {
   display: none;
 }
 .pager__at {
-  font: 500 13px/1.4 var(--font-mono);
+  font: 500 var(--text-sm)/1.4 var(--font-mono);
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -45,13 +45,13 @@ button.key:hover {
   display: none;
 }
 .empty__h {
-  font-size: 18px;
+  font-size: var(--text-body);
   font-weight: 700;
   color: var(--color-text-primary);
 }
 .empty__p {
   max-width: 52ch;
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--color-text-secondary);
 }

@@ -6,9 +6,9 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 80px;
+  scroll-padding-top: calc(var(--nav-height) + var(--space-4));
 }
-@media (prefers-reduced-motion: reduce) {
+@media (--still) {
   html {
     scroll-behavior: auto;
   }
@@ -24,7 +24,7 @@ body {
   margin: 0;
   background: var(--color-background);
   color: var(--color-text-primary);
-  font: 400 17px/1.6 var(--font-sans);
+  font: 400 var(--text-body)/1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
@@ -33,26 +33,28 @@ h1,
 h2,
 h3 {
   margin: 0;
-  line-height: 1.1;
+  line-height: var(--leading-heading);
   text-wrap: balance;
 }
 h1 {
-  font-size: clamp(38px, 6.2vw, 68px);
+  font-size: var(--text-4xl);
   font-weight: 700;
-  letter-spacing: -0.025em;
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
 }
 h2 {
-  font-size: clamp(30px, 4vw, 44px);
+  font-size: var(--text-3xl);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-display);
 }
 h3 {
-  font-size: 24px;
+  font-size: var(--text-xl);
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-heading);
 }
 p {
   margin: 0;
+  text-wrap: pretty;
 }
 a {
   color: var(--color-primary);
@@ -75,16 +77,10 @@ strong {
 }
 
 .wrap {
-  max-width: 1160px;
+  max-width: calc(var(--container) + 2 * var(--gutter));
   margin: 0 auto;
-  padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
-  padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
-}
-@media (min-width: 720px) {
-  .wrap {
-    padding-left: max(var(--space-8), env(safe-area-inset-left, 0px));
-    padding-right: max(var(--space-8), env(safe-area-inset-right, 0px));
-  }
+  padding-left: var(--gutter-left);
+  padding-right: var(--gutter-right);
 }
 
 .sr-only {
@@ -117,12 +113,12 @@ strong {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--color-text-secondary);
 }
 .lead {
-  font-size: 19px;
+  font-size: var(--text-lg);
   color: var(--color-text-secondary);
 }
 .dot {
@@ -132,7 +128,7 @@ strong {
   background: var(--color-accent);
 }
 .fine {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 

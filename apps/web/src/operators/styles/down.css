@@ -4,7 +4,7 @@
 .ops__down {
   display: none;
 }
-@media (min-width: 1000px) and (min-height: 640px) {
+@media (--from-laptop-tall) {
   .ops__down {
     position: absolute;
     right: calc((100% - 100vw) / 2 + var(--space-8));
@@ -54,7 +54,7 @@
     transform: translateY(5px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (--still) {
   .ops__down svg {
     animation: none;
   }

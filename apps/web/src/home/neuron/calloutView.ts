@@ -1,7 +1,7 @@
 import { CALLOUTS } from "./calloutLayout.ts";
 import type { CalloutKey, Placement } from "./calloutLayout.ts";
 
-export const OUTPUT_RESTING = "Out · the next word";
+export const OUTPUT_RESTING = "Out: the next word";
 
 function labelIn(box: HTMLElement, key: CalloutKey): HTMLElement | null {
   return box.querySelector<HTMLElement>(`.neuron-callout--${key}`);
@@ -10,7 +10,7 @@ function labelIn(box: HTMLElement, key: CalloutKey): HTMLElement | null {
 export function showOutput(box: HTMLElement, word: string | null): void {
   const label = labelIn(box, "out");
   if (!label) return;
-  label.textContent = word ? `Out · \u201c${word}\u201d` : OUTPUT_RESTING;
+  label.textContent = word ? `Out: \u201c${word}\u201d` : OUTPUT_RESTING;
   label.classList.toggle("is-word", Boolean(word));
 }
 

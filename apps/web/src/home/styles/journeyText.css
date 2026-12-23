@@ -1,0 +1,120 @@
+.journey__text {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  pointer-events: none;
+}
+.journey__hero,
+.journey__steps {
+  position: absolute;
+  top: var(--space-6);
+  left: var(--gutter-left);
+  right: var(--gutter-right);
+  pointer-events: auto;
+  will-change: opacity, transform;
+}
+.journey__hero {
+  display: grid;
+  gap: var(--space-4);
+}
+.journey__hero h1 {
+  font-size: var(--text-hero);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+}
+.journey__hero h1:focus {
+  outline: none;
+}
+.hero__sub {
+  max-width: 34em;
+  font-size: var(--text-lg);
+  line-height: var(--leading-body);
+  color: var(--color-text-secondary);
+  text-wrap: pretty;
+}
+.journey__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-6);
+}
+.journey__down {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.journey__steps {
+  opacity: 0;
+  visibility: hidden;
+}
+.zoom__levels {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zoom__levels > li {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+}
+.zoom__levels > li > p:last-child {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  max-width: var(--measure);
+  text-wrap: pretty;
+}
+.zoom__n {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: var(--leading-heading);
+  letter-spacing: var(--tracking-heading);
+}
+.zoom__num {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: 700 var(--text-sm)/1 var(--font-sans);
+}
+.zoom__ticks {
+  display: flex;
+  gap: var(--space-tight);
+  margin-bottom: var(--space-4);
+}
+.zoom__ticks i {
+  flex: 1;
+  height: 2px;
+  background: var(--color-border);
+}
+.zoom__ticks i.is-on {
+  background: var(--color-primary);
+}
+.zoom__still {
+  display: none;
+}
+@media (--stage-wide) {
+  .journey__hero,
+  .journey__steps {
+    top: 50%;
+    right: auto;
+    translate: 0 -50%;
+  }
+  .journey__hero {
+    gap: var(--space-5);
+    max-width: 36rem;
+  }
+  .journey__steps {
+    max-width: 27rem;
+  }
+}

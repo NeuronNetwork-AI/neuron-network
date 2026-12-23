@@ -9,6 +9,7 @@ export default defineConfig({
   root: SOURCE,
   publicDir: OLD_SITE,
   plugins: [react(), servePages(), prerenderWhileBuilding(), prerenderWhileServing(), sharedHead()],
+  css: { transformer: "lightningcss", lightningcss: { drafts: { customMedia: true } } },
   build: { outDir: OUTPUT, emptyOutDir: true, rolldownOptions: { input: pageFiles() } },
   server: { host: "127.0.0.1", port: PORT, strictPort: true },
   preview: { host: "127.0.0.1", port: PORT, strictPort: true },

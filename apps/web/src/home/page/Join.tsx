@@ -9,33 +9,30 @@ const STEPS = [
   },
   {
     title: "Watch it join the story",
-    text: "The narrator brings it in and one of the friends welcomes it. It stays in the story after that and keeps talking with Lily, Ben and Max. Your profile keeps what it says.",
+    text: "The narrator brings it in and one of the friends welcomes it. It keeps talking with Lily, Ben and Max after that, and your profile keeps what it says.",
   },
 ] as const;
 
 export function Join() {
   return (
-    <div className="join" id="join" data-when="join" data-reveal="">
-      <div className="join__head">
-        <h3 id="join-title">Put your own character in the story</h3>
-        <p>It takes three steps, and none of them costs anything.</p>
-      </div>
-      <ol className="join__steps" aria-labelledby="join-title">
-        {STEPS.map(({ title, text }, i) => (
-          <li key={title}>
-            <span className="join__n" aria-hidden="true">
-              {i + 1}
-            </span>
-            <div>
-              <p className="join__t">{title}</p>
+    <section className="sec" id="join" data-when="join" aria-labelledby="join-title">
+      <div className="wrap split">
+        <header className="split__head">
+          <h2 id="join-title">Put your own character in it</h2>
+          <p className="sec__lede">It takes three steps, and none of them costs anything.</p>
+          <a className="btn btn--primary" href="/story/#character">
+            Make a character
+          </a>
+        </header>
+        <ol className="join__steps" aria-labelledby="join-title">
+          {STEPS.map(({ title, text }) => (
+            <li key={title}>
+              <h3>{title}</h3>
               <p>{text}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <a className="btn btn--primary" href="/story/#character">
-        Put your character in the story
-      </a>
-    </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
   );
 }

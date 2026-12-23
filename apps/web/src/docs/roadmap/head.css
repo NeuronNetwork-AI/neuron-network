@@ -9,8 +9,8 @@
 }
 
 .hud {
-  font: 500 12px/1.4 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 500 var(--text-xs)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--color-text-secondary);
 }
@@ -20,7 +20,7 @@
   gap: var(--space-4);
 }
 .rm__head h1 {
-  font-size: clamp(34px, 5.4vw, 56px);
+  font-size: var(--text-4xl);
 }
 .rm__head .lead {
   max-width: 36em;

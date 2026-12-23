@@ -1,4 +1,4 @@
-@media (max-width: 1099px) {
+@media (--below-laptop) {
   .receipt {
     position: fixed;
     z-index: 45;
@@ -12,10 +12,10 @@
     position: fixed;
     inset: 0;
     z-index: 44;
-    background: rgba(11, 10, 15, 0.78);
+    background: var(--color-scrim);
   }
 }
-@media (max-width: 960px) {
+@media (--below-laptop) {
   .now__grid {
     grid-template-columns: minmax(0, 1fr);
   }

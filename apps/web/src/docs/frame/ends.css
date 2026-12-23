@@ -1,3 +1,5 @@
+@import "../../styles/tokens/media.css";
+
 .pager {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -7,22 +9,22 @@
 .pager a {
   display: block;
   padding: var(--space-4);
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   text-decoration: none;
-  color: var(--text);
+  color: var(--color-text-primary);
   font-weight: 500;
-  background: var(--surface);
+  background: var(--color-surface);
   transition: border-color var(--fast) var(--ease);
 }
 .pager a:hover {
-  border-color: var(--brand);
+  border-color: var(--color-primary);
 }
 .pager a span {
   display: block;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }
 .pager__next {
   text-align: right;
@@ -33,12 +35,12 @@
   display: grid;
   gap: var(--space-3);
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .cards--3 {
     grid-template-columns: repeat(2, 1fr);
   }
 }
-@media (min-width: 1000px) {
+@media (--from-laptop) {
   .cards--3 {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -54,15 +56,15 @@
   transition: border-color var(--fast) var(--ease);
 }
 .cards--docs .card:hover {
-  border-color: var(--brand);
+  border-color: var(--color-primary);
 }
 .cards--docs .card h3 {
   margin: 0 0 var(--space-2);
-  font-size: 18px;
+  font-size: var(--text-body);
   font-weight: 700;
 }
 .cards--docs .card p {
   margin: 0;
-  color: var(--muted);
-  font-size: 15px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
 }

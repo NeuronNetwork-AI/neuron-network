@@ -3,7 +3,7 @@
 }
 .mine__lede {
   max-width: 60ch;
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--color-text-secondary);
 }
@@ -11,7 +11,7 @@
   display: grid;
   gap: var(--space-6);
 }
-@media (min-width: 860px) {
+@media (--from-tablet) {
   .mine__grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--space-8);
@@ -31,13 +31,13 @@
 }
 .steps {
   display: grid;
-  gap: 10px;
+  gap: var(--space-2);
   margin: 0;
-  padding: 14px var(--space-4);
+  padding: var(--space-3) var(--space-4);
   list-style: none;
   border-radius: var(--radius-md);
   background: var(--color-background);
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
@@ -47,7 +47,7 @@
   align-items: baseline;
 }
 .steps li > span:first-child {
-  font: 500 12px var(--font-mono);
+  font: 500 var(--text-xs) var(--font-mono);
   color: var(--color-primary);
 }
 .status {
@@ -58,18 +58,18 @@
   display: none;
 }
 .status label {
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .status input {
   width: 100%;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-background);
   color: var(--color-text-primary);
-  font: 14px var(--font-mono);
+  font: var(--text-sm) var(--font-mono);
   transition: border-color var(--fast) var(--ease);
 }
 .status input:focus {
@@ -92,7 +92,7 @@
 }
 .status__answer {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
@@ -106,12 +106,12 @@
   padding: 0;
   list-style: none;
 }
-@media (min-width: 560px) {
+@media (--from-large-phone) {
   .rules {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (min-width: 980px) {
+@media (--from-laptop) {
   .rules {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -125,12 +125,12 @@
   border-radius: var(--radius-md);
 }
 .rules b {
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 700;
   color: var(--color-text-primary);
 }
 .rules span {
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }

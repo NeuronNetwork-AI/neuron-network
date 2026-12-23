@@ -5,14 +5,14 @@
 }
 .kvs dt,
 .kvs dd {
-  padding: 11px var(--space-5);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
   margin: 0;
 }
 .kvs dt {
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-weight: 500;
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 .kvs dd {
   word-break: break-word;
@@ -26,10 +26,10 @@
 }
 .kvs .hint {
   display: block;
-  color: var(--faint);
-  font-size: 13px;
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
 }
-@media (max-width: 520px) {
+@media (--phone) {
   .kvs {
     grid-template-columns: 1fr;
   }

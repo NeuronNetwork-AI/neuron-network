@@ -1,3 +1,5 @@
+@import "../../styles/tokens/media.css";
+
 .ab__ids {
   display: grid;
   gap: var(--space-2);
@@ -7,7 +9,7 @@
   display: grid;
   gap: var(--space-1);
 }
-@media (min-width: 720px) {
+@media (--from-tablet) {
   .ab__ids > div {
     grid-template-columns: 9.5em minmax(0, 1fr);
     gap: var(--space-4);
@@ -15,19 +17,19 @@
   }
 }
 .ab__ids dt {
-  font: 500 12px/1.4 var(--font-mono);
-  letter-spacing: 0.12em;
+  font: 500 var(--text-xs)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--color-text-faint);
 }
 .ab__ids dd {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-md);
   color: var(--color-text-secondary);
 }
 .ab__ids code,
 .ab__note code {
-  font-size: 14px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .ab__ids a code {
@@ -38,7 +40,7 @@
   gap: var(--space-4);
 }
 .ab__ids--official dd {
-  font-size: 16px;
+  font-size: var(--text-md);
 }
 .ab__ca {
   display: flex;
@@ -47,14 +49,14 @@
   gap: var(--space-2) var(--space-3);
 }
 .ab__ca code {
-  font-size: 15px;
+  font-size: var(--text-md);
   color: var(--color-text-primary);
 }
 
-@media (max-width: 420px) {
+@media (--phone) {
   .ab__ids code,
   .ab__note code,
   .ab__ca code {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 }

@@ -6,10 +6,8 @@ export const Faq = memo(function Faq() {
   return (
     <section className="sec" id="faq" aria-labelledby="faq-title">
       <div className="wrap faq">
-        <h2 id="faq-title" data-reveal="">
-          Questions
-        </h2>
-        <div className="faq__list" data-reveal="">
+        <h2 id="faq-title">Questions</h2>
+        <div className="faq__list">
           {[...FIRST_ENTRIES, ...LATER_ENTRIES].map(({ question, answer }) => (
             <details key={question}>
               <summary>{question}</summary>

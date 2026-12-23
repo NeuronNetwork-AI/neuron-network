@@ -27,7 +27,7 @@ export function HomeFooter({ isInert }: { readonly isInert: boolean }) {
           </a>
         </nav>
         <p>
-          © <span>{year}</span> Neuron Network · In development
+          © <span>{year}</span> Neuron Network. In development.
         </p>
         <ContractAddress />
       </div>

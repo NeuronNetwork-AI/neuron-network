@@ -1,3 +1,5 @@
+@import "../../styles/tokens/media.css";
+
 .rm__fold > summary {
   display: grid;
   gap: var(--space-2);
@@ -21,7 +23,7 @@
   content: "";
   width: 8px;
   height: 8px;
-  margin-top: -3px;
+  margin-top: calc(-1 * var(--space-hair));
   border-right: 1.5px solid var(--color-text-faint);
   border-bottom: 1.5px solid var(--color-text-faint);
   transform: rotate(45deg);
@@ -30,7 +32,7 @@
     margin 180ms ease-out;
 }
 .rm__fold[open] h3::after {
-  margin-top: 3px;
+  margin-top: var(--space-hair);
   transform: rotate(-135deg);
 }
 .rm__fold > summary:hover h3 {
@@ -41,7 +43,7 @@
 }
 .rm__short {
   max-width: 38em;
-  font-size: 16px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--color-text-secondary);
 }
@@ -59,7 +61,7 @@
     transform: translateY(-4px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (--still) {
   .rm__long {
     animation: none;
   }

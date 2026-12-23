@@ -17,20 +17,20 @@ details.panel > summary::-webkit-details-marker {
 details.panel > summary::before {
   content: "+";
   width: 1em;
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }
 details.panel[open] > summary::before {
   content: "−";
 }
 details.panel > summary .muted {
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 details.panel[open] > summary {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .ix {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
   padding: var(--space-4) var(--space-5);
 }
 .ix:first-child {
@@ -39,27 +39,27 @@ details.panel[open] > summary {
 .ix__head {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: var(--space-2) var(--space-2);
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .ix__head strong {
-  font-size: 0.98rem;
+  font-size: var(--text-md);
 }
 .ix__inner {
-  margin: 10px 0 0 14px;
-  padding-left: 12px;
-  border-left: 2px solid var(--border);
+  margin: var(--space-2) 0 0 var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border);
 }
 .args {
   display: grid;
   grid-template-columns: minmax(110px, 200px) minmax(0, 1fr);
-  gap: 4px 12px;
-  font-size: 0.88rem;
-  margin: 6px 0 0;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  margin: var(--space-tight) 0 0;
 }
 .args dt {
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }
 .args dd {
   margin: 0;
@@ -68,9 +68,9 @@ details.panel[open] > summary {
 .logs {
   margin: 0;
   padding: var(--space-4) var(--space-5);
-  background: var(--code-bg);
-  color: var(--text);
-  font: 0.8rem/1.6 var(--mono);
+  background: var(--color-well);
+  color: var(--color-text-primary);
+  font: var(--text-sm)/1.6 var(--font-mono);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;

@@ -1,3 +1,4 @@
+import { FROM_LAPTOP } from "../../page/screens.ts";
 import { trackResources } from "../gl/resources.ts";
 import type { Gl } from "../gl/resources.ts";
 import { canvasSize, heroAmount } from "./pacing.ts";
@@ -23,7 +24,7 @@ export function createSilk({ gl, canvas, stop }: Picture) {
   gl.useProgram(program.handle);
   coverScreen(gl, resources.buffer(), program.attribute("aPos"));
   const hero = document.querySelector("[data-hero]");
-  const wide = matchMedia("(min-width: 1000px)");
+  const wide = matchMedia(FROM_LAPTOP);
 
   function resize(quality: number): void {
     const scale = Math.min(window.devicePixelRatio || 1, 2) * quality;
