@@ -7,7 +7,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { loadInfo, Tokenizer, startLocalNode, Llm, stream, CHAIN } = require("../../model-client/index.cjs");
+const { loadInfo, Tokenizer, startLocalNode, Llm, stream, CHAIN } = require("../../model-client/index.ts");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);

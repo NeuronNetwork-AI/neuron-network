@@ -31,10 +31,15 @@
 // token's embedding, which for a token still being picked isn't known yet; the embedding is
 // the classifier, so that Step brings all of it and works whatever the token turns out to be.
 
-const { spawn, execFile, execFileSync } = require("child_process");
-const readline = require("readline");
-const { PublicKey, Keypair, SystemProgram, ComputeBudgetProgram } = require("@solana/web3.js");
-const { CLI, SESSION_PREFIX, sleep } = require("./chain.cjs");
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import type { AccountMeta, Commitment, Signer, TransactionInstruction } from "@solana/web3.js";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
+import readline from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import type { Sampling } from "../lane-client/lane.ts";
+import { CLI, SESSION_PREFIX, sleep } from "./chain.ts";
+import type { ConvertedModel, Llm } from "./chain.ts";
 
 const MODEL_HEADER = 96;
 const PART_HEADER = 48;
@@ -67,18 +72,56 @@ const BLOCK_CU = 48_000_000;
 const POLL_MS = 10;
 // Session header fields (offsets into the session body, after the 32-byte authority).
 const H = { maxSeq: 4, pos: 8, layer: 12, nTokens: 16, nPrompt: 20, done: 24, stopAt: 36 };
-const DONE = { running: 0, ended: 1, full: 2, limit: 3 };
+export const DONE = { running: 0, ended: 1, full: 2, limit: 3 } as const;
 
-const u16 = (v) => Buffer.from(Uint16Array.of(v).buffer);
+export type ModelFile = ConvertedModel & {
+  n_layers: number;
+  dim: number;
+  hidden: number;
+  n_heads: number;
+  n_kv_heads: number;
+  seq_len: number;
+  emb_cols: number;
+  layer_parts: number[][];
+  emb_parts: number[];
+  classifier_parts: number[];
+  classifier_unit_parts?: number[][];
+  classifier_unit_cols?: number[];
+  logits_in_session?: boolean;
+  wide_layers?: boolean;
+  token_bytes?: number;
+  head_size?: number;
+  q_dim?: number;
+  wide_models?: boolean;
+  big_models?: boolean;
+  in_place_parts?: number[];
+  part_layers: number;
+  head_len: number;
+  kv_parts: number[];
+  chat_first?: string | null;
+  chat_reply?: string | null;
+};
+export type ModelOnChain = Pick<ChatModel, "address" | "parts" | "vocab">;
+export type StoryTurn = { prompt: number[]; maxNew: number; sampling: Sampling; cosigners?: Signer[] };
+export type StoryState = { pos: number; layer: number; nPrompt: number; done: number; maxSeq: number; stopAt: number; tokens: number[] };
+export type StoryListener = { onTokens?: (tokens: number[]) => void; onProgress?: (progress: { sent: number; writing: boolean }) => void; timeoutMs?: number };
+export type StoryWritten = { tokens: number[]; nTokens: number; done: number; sent: number; replans: number; slots: [first: number, last: number]; ms: number };
+type SignedStep = ReturnType<Llm["build"]>;
+type Place = { pos: number; layer: number; end?: boolean; wait?: boolean };
+export type StepPlan = { parts: number[]; kv: number[]; units: number };
+type FileOptions = { maxSeq?: number | null; partLayers?: number; blob?: string | null };
+type Asked = { resolve: (tokens: number[]) => void; reject: (error: Error) => void };
+
+const u16 = (v: number): Buffer => Buffer.from(Uint16Array.of(v).buffer);
 // Tokens as the model's instructions and session hold them: u16, or u32 past 65,535.
-const tokenBytes = (info) => info.token_bytes || 2;
-const tokenBuf = (info, t) => (tokenBytes(info) === 4 ? u32(t) : u16(t));
-const u32 = (v) => {
+const tokenBytes = (info: Pick<ModelFile, "token_bytes">): number => info.token_bytes || 2;
+const tokenBuf = (info: Pick<ModelFile, "token_bytes">, t: number): Buffer => (tokenBytes(info) === 4 ? u32(t) : u16(t));
+const u32 = (v: number): Buffer => {
   const b = Buffer.alloc(4);
   b.writeUInt32LE(v >>> 0);
   return b;
 };
-const u64 = (v) => {
+const u64 = (v: bigint | number): Buffer => {
   const b = Buffer.alloc(8);
   b.writeBigUInt64LE(BigInt(v));
   return b;
@@ -88,38 +131,42 @@ const u64 = (v) => {
  *  reports the path, which the node's genesis then reads). `blob`: the converted file when it
  *  is somewhere else, such as a node's own copy of a model added to its chain; the tokenizer's
  *  files are still the ones beside the CLI's weights. */
-function chatInfo(name, opts = {}) {
+export function chatInfo(name: string, opts: FileOptions = {}): ModelFile {
   try {
     return JSON.parse(execFileSync(CLI, chatInfoArgs(name, opts), { maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "pipe"] }).toString());
   } catch (e) {
-    throw chatInfoError(name, e);
+    throw chatInfoError(name, e as ToolError);
   }
 }
 /** chatInfo in a child process the caller doesn't wait on: reading a 4 GB model takes tens of
  *  seconds, and a driver has a story to keep writing meanwhile. */
-function chatInfoLater(name, opts = {}) {
+export function chatInfoLater(name: string, opts: FileOptions = {}): Promise<ModelFile> {
   return new Promise((resolve, reject) => {
     execFile(CLI, chatInfoArgs(name, opts), { maxBuffer: 256 << 20 }, (e, stdout, stderr) => {
       if (e) return reject(chatInfoError(name, Object.assign(e, { stderr })));
       try {
         resolve(JSON.parse(stdout));
       } catch (bad) {
-        reject(chatInfoError(name, bad));
+        reject(chatInfoError(name, bad as ToolError));
       }
     });
   });
 }
-function chatInfoArgs(name, { maxSeq = null, partLayers = 4, blob = null }) {
+function chatInfoArgs(name: string, { maxSeq = null, partLayers = 4, blob = null }: FileOptions): string[] {
   const args = ["chat-info", "--hf", name, "--part-layers", String(partLayers)];
   if (maxSeq) args.push("--max-seq", String(maxSeq));
   if (blob) args.push("--blob", blob);
   return args;
 }
-const chatInfoError = (name, e) => new Error(`${name}: ${String(e.stderr || e.message).trim().split("\n").pop()} (convert it first: neuron-llm convert --hf ${name} --ctx 2048)`);
+type ToolError = { stderr?: unknown; message: string };
+const chatInfoError = (name: string, e: ToolError): Error => new Error(`${name}: ${String(e.stderr || e.message).trim().split("\n").pop()} (convert it first: neuron-llm convert --hf ${name} --ctx 2048)`);
 
 /** The model's own tokenizer, exactly as the converter's: `neuron-llm encode` in a child process. */
-class Encoder {
-  constructor(name) {
+export class Encoder {
+  readonly proc: ChildProcessByStdio<Writable, Readable, null>;
+  readonly waiting: Asked[];
+
+  constructor(name: string) {
     this.proc = spawn(CLI, ["encode", "--hf", name], { stdio: ["pipe", "pipe", "inherit"] });
     this.waiting = [];
     readline.createInterface({ input: this.proc.stdout }).on("line", (line) => {
@@ -131,26 +178,39 @@ class Encoder {
     });
   }
   /** Token ids of `text` (no BOS). */
-  encode(text) {
+  encode(text: string): Promise<number[]> {
     return new Promise((resolve, reject) => {
       this.waiting.push({ resolve, reject });
       this.proc.stdin.write(JSON.stringify(text) + "\n");
     });
   }
-  close() {
+  close(): void {
     this.proc.stdin.end();
   }
 }
 
-class ChatModel {
+export class ChatModel {
+  readonly info: ModelFile;
+  readonly program: PublicKey;
+  readonly address: PublicKey;
+  readonly parts: PublicKey[];
+  readonly vocab: Buffer[];
+  readonly partBytes: number[];
+  readonly big: boolean;
+  readonly inPlace: Set<number>;
+  readonly stepCu: number;
+  readonly maxLoad: number;
+  readonly window: number;
+  readonly classifierUnits: number;
+
   /** The model at `address` on `program`, placed at genesis: part i is at
    *  createWithSeed(address, "part{i}", program) (neuron_sequencer::models). */
-  static async at(info, program, address) {
-    const parts = [];
+  static async at(info: ModelFile, program: PublicKey, address: PublicKey): Promise<ChatModel> {
+    const parts: PublicKey[] = [];
     for (let i = 1; i < info.parts.length; i++) parts.push(await PublicKey.createWithSeed(address, `part${i}`, program));
     return new ChatModel(info, program, address, parts);
   }
-  constructor(info, program, address, parts) {
+  constructor(info: ModelFile, program: PublicKey, address: PublicKey, parts: PublicKey[]) {
     this.info = info;
     this.program = program;
     this.address = address;
@@ -167,13 +227,13 @@ class ChatModel {
     // Steps in flight: two blocks' worth.
     this.window = this.big ? 2 * Math.floor(BLOCK_CU / BIG_STEP_CU) : WINDOW;
     // Units a generating position's classifier takes (one, or its pieces).
-    this.classifierUnits = info.logits_in_session ? info.classifier_unit_parts.length : 1;
+    this.classifierUnits = info.logits_in_session ? info.classifier_unit_parts!.length : 1;
   }
   /** What the chain charges for layer `layer` at position `pos`, or past the last layer for
    *  the classifier (`layer_cost`, `classify_cost` and `repeat_cost` in
    *  apps/chain/sequencer/src/infer.rs; the repetition penalty is counted over its longest window,
    *  256 tokens). */
-  unitCu(pos, layer, generating) {
+  unitCu(pos: number, layer: number, generating: boolean): number {
     const { dim, hidden, n_heads: heads, n_kv_heads: kvHeads, n_layers: nLayers } = this.info;
     const head = this.info.head_size || dim / heads;
     const qDim = this.info.q_dim || dim;
@@ -189,7 +249,7 @@ class ChatModel {
     if (this.info.logits_in_session) {
       // A piece of the classifier (`logits_cost`); the last one also picks.
       const u = layer - nLayers;
-      const cols = this.info.classifier_unit_cols[u];
+      const cols = this.info.classifier_unit_cols![u]!;
       const finish = u + 1 >= this.classifierUnits;
       return 100 + Math.ceil((dim * cols + cols * 16 + (finish ? vocab * 16 : 0)) / 64) + (finish ? repeat : 0);
     }
@@ -198,19 +258,28 @@ class ChatModel {
   /** The model parts (1..) a unit reads: layer `layer`, or past the last layer the classifier
    *  when the position's next token is generated; `tok` is the position's token, null when
    *  it isn't picked yet (the first layer then brings every block it could be in). */
-  unitParts(layer, generating, tok) {
+  unitParts(layer: number, generating: boolean, tok: number | null): number[] {
     const i = this.info;
-    if (layer >= i.n_layers) return generating ? (i.classifier_unit_parts ? i.classifier_unit_parts[layer - i.n_layers] : i.classifier_parts) : [];
-    if (layer > 0) return i.layer_parts[layer];
-    return [...i.layer_parts[0], ...(tok == null ? i.emb_parts : [i.emb_parts[Math.floor(tok / i.emb_cols)]])];
+    if (layer >= i.n_layers) return generating ? (i.classifier_unit_parts ? i.classifier_unit_parts[layer - i.n_layers]! : i.classifier_parts) : [];
+    if (layer > 0) return i.layer_parts[layer]!;
+    return [...i.layer_parts[0]!, ...(tok == null ? i.emb_parts : [i.emb_parts[Math.floor(tok / i.emb_cols)]!])];
   }
 }
 
-class StorySession {
+export class StorySession {
+  declare static readonly onLane?: boolean;
+
+  readonly llm: Llm;
+  readonly model: ChatModel;
+  readonly session: PublicKey;
+  readonly kv: PublicKey[];
+  nonce: number;
+  declare lastTx?: string;
+
   /**
    * Creates a session (its head and cache parts at createWithSeed(session, "kv{j}", program))
    * and starts it with `prompt` (token ids, BOS first); the model then writes up to `maxNew`
-   * tokens. `llm` is a chain.cjs Llm (payer, connection, transaction building). `cosigners`
+   * tokens. `llm` is a chain.ts Llm (payer, connection, transaction building). `cosigners`
    * (Keypairs) sign the transaction that carries the prompt as well: see `append`.
    *
    * The accounts are too big to make in one transaction, so they exist for a few seconds
@@ -219,11 +288,11 @@ class StorySession {
    * main network is final and doesn't ask for that signature: there, make a session with
    * `Llm.createSession`, which takes one transaction.)
    */
-  static async create(llm, model, { prompt, maxNew, sampling, cosigners = [] }) {
+  static async create(llm: Llm, model: ChatModel, { prompt, maxNew, sampling, cosigners = [] }: StoryTurn): Promise<StorySession & { lastTx: string }> {
     const info = model.info;
     const kp = Keypair.generate();
     const program = model.program;
-    const kv = [];
+    const kv: PublicKey[] = [];
     for (let j = 0; j < info.kv_parts.length; j++) kv.push(await PublicKey.createWithSeed(kp.publicKey, `kv${j}`, program));
     const s = new StorySession(llm, model, kp.publicKey, kv);
     const conn = llm.connection;
@@ -233,15 +302,15 @@ class StorySession {
     await llm.sendAll([() => [[create], [kp]]], "create session", { resendMs: 60_000 });
     // A transaction may allocate at most 20 MiB of new accounts: two cache parts at a time.
     for (let j = 0; j < kv.length; j += 2) {
-      const ixs = [];
+      const ixs: TransactionInstruction[] = [];
       for (const k of [j, j + 1].filter((k) => k < kv.length)) {
-        const space = KV_PART_HEADER + info.kv_parts[k];
-        ixs.push(SystemProgram.createAccountWithSeed({ fromPubkey: payer, newAccountPubkey: kv[k], basePubkey: kp.publicKey, seed: `kv${k}`, lamports: await conn.getMinimumBalanceForRentExemption(space), space, programId: program }));
+        const space = KV_PART_HEADER + info.kv_parts[k]!;
+        ixs.push(SystemProgram.createAccountWithSeed({ fromPubkey: payer, newAccountPubkey: kv[k]!, basePubkey: kp.publicKey, seed: `kv${k}`, lamports: await conn.getMinimumBalanceForRentExemption(space), space, programId: program }));
       }
       await llm.sendAll([() => [ixs, [kp]]], "create cache parts", { resendMs: 60_000 });
     }
     await s.start({ prompt, maxNew, sampling, cosigners }, kp);
-    return s;
+    return s as StorySession & { lastTx: string };
   }
 
   /**
@@ -249,34 +318,34 @@ class StorySession {
    * StartSessionWith on accounts it already has. Only the session's authority (the payer) can.
    * The cache parts are reused; nothing from before is kept. Returns the transaction.
    */
-  async restart(turn) {
+  async restart(turn: StoryTurn): Promise<string> {
     return this.start(turn);
   }
 
   /** StartSessionWith. `first` is the session's own keypair, on the start that claims its
    *  new account; a restart needs only the authority. */
-  async start({ prompt, maxNew, sampling, cosigners = [] }, first = null) {
+  async start({ prompt, maxNew, sampling, cosigners = [] }: StoryTurn, first: Keypair | null = null): Promise<string> {
     const { llm, model } = this;
     const info = model.info;
     const temp = Math.round((sampling.temp ?? 1) * 65536);
     const minP = Math.round((sampling.minP ?? 0.1) * 65536);
     // The repetition penalty (1.0 or less: none) and how many recent positions it covers.
-    const repeat = sampling.repeat > 1 ? Math.round(sampling.repeat * 65536) : 0;
+    const repeat = sampling.repeat! > 1 ? Math.round(sampling.repeat! * 65536) : 0;
     const body = Buffer.concat([u16(info.max_seq), u16(info.part_layers), u16(maxNew), u32(temp), u32(minP), u64(sampling.seed ?? 1), u32(repeat), u16(sampling.repeatWindow ?? 64), ...prompt.map((t) => tokenBuf(info, t))]);
     const keys = [...this.ownKeys(Boolean(first)), ...this.kv.map((pubkey) => ({ pubkey, isSigner: false, isWritable: true }))];
-    const [sig] = await llm.sendAll([() => [[llm.ix(9, body, keys)], first ? [first, ...cosigners] : cosigners]], "start session", { resendMs: 60_000 });
+    const sig = (await llm.sendAll([() => [[llm.ix(9, body, keys)], first ? [first, ...cosigners] : cosigners]], "start session", { resendMs: 60_000 }))[0]!;
     this.lastTx = sig;
     return sig;
   }
 
   /** The session already at `session` (its cache parts follow from its address). */
-  static async attach(llm, model, session) {
-    const kv = [];
+  static async attach(llm: Llm, model: ChatModel, session: PublicKey): Promise<StorySession> {
+    const kv: PublicKey[] = [];
     for (let j = 0; j < model.info.kv_parts.length; j++) kv.push(await PublicKey.createWithSeed(session, `kv${j}`, model.program));
     return new StorySession(llm, model, session, kv);
   }
 
-  constructor(llm, model, session, kv) {
+  constructor(llm: Llm, model: ChatModel, session: PublicKey, kv: PublicKey[]) {
     this.llm = llm;
     this.model = model;
     this.session = session;
@@ -284,7 +353,7 @@ class StorySession {
     this.nonce = Math.floor(Math.random() * 1e9);
   }
 
-  ownKeys(sessionSigns = false) {
+  ownKeys(sessionSigns = false): AccountMeta[] {
     return [
       { pubkey: this.session, isSigner: sessionSigns, isWritable: true },
       { pubkey: this.model.address, isSigner: false, isWritable: false },
@@ -298,21 +367,21 @@ class StorySession {
    * how whoever speaks this turn puts their own signature on it (with a post-quantum key if
    * the Llm knows one for them).
    */
-  async append(tokens, maxNew, cosigners = []) {
+  async append(tokens: number[], maxNew: number, cosigners: Signer[] = []): Promise<string> {
     const info = this.model.info;
-    const [sig] = await this.llm.sendAll([() => [[this.llm.ix(8, Buffer.concat([u16(maxNew), ...tokens.map((t) => tokenBuf(info, t))]), this.ownKeys())], cosigners]], "append", { resendMs: 30_000 });
+    const sig = (await this.llm.sendAll([() => [[this.llm.ix(8, Buffer.concat([u16(maxNew), ...tokens.map((t) => tokenBuf(info, t))]), this.ownKeys())], cosigners]], "append", { resendMs: 30_000 }))[0]!;
     this.lastTx = sig;
     return sig;
   }
 
   /** Takes a finished turn back to the session's first `n` tokens (their cache stays). */
-  async rewind(n) {
-    const [sig] = await this.llm.sendAll([() => [[this.llm.ix(10, u32(n), this.ownKeys())]]], "rewind", { resendMs: 30_000 });
+  async rewind(n: number): Promise<string> {
+    const sig = (await this.llm.sendAll([() => [[this.llm.ix(10, u32(n), this.ownKeys())]]], "rewind", { resendMs: 30_000 }))[0]!;
     return sig;
   }
 
   /** Closes the session and its cache parts; the deposits go back to the payer. */
-  async close() {
+  async close(): Promise<void> {
     const keys = [
       { pubkey: this.session, isSigner: false, isWritable: true },
       { pubkey: this.llm.payer.publicKey, isSigner: true, isWritable: true },
@@ -323,14 +392,14 @@ class StorySession {
   }
 
   /** The session's state; `tokens` holds every token so far. */
-  async read(commitment = "processed") {
+  async read(commitment: Commitment = "processed"): Promise<StoryState> {
     const a = await this.llm.connection.getAccountInfo(this.session, commitment);
-    // Gone, or a conversation of the model lane's (lane.cjs), which a run with it on left.
+    // Gone, or a conversation of the model lane's (lane.ts), which a run with it on left.
     if (!a || !a.owner.equals(this.model.program)) throw new Error(`no session at ${this.session.toBase58()}`);
     const body = a.data.subarray(SESSION_PREFIX);
     const n = body.readUInt32LE(H.nTokens);
     const off = this.model.info.tokens_offset;
-    const tokens = new Array(n);
+    const tokens = new Array<number>(n);
     if (tokenBytes(this.model.info) === 4) for (let i = 0; i < n; i++) tokens[i] = body.readUInt32LE(off + 4 * i);
     else for (let i = 0; i < n; i++) tokens[i] = body.readUInt16LE(off + 2 * i);
     return {
@@ -362,22 +431,22 @@ class StorySession {
    * be in. When those don't fit in one Step (Qwen3's vocabulary), there is no Step to plan:
    * `at.wait` is set and null returned, and planning carries on once the pick has landed.
    */
-  planStep(at, st) {
+  planStep(at: Place, st: Pick<StoryState, "nPrompt" | "tokens" | "maxSeq" | "stopAt">): StepPlan | null {
     const m = this.model;
     const { n_layers: nLayers, part_layers: pl, kv_parts: kvLens } = m.info;
-    const parts = new Set();
-    const kv = new Set();
-    let bytes = SESSION_PREFIX + m.info.head_len + m.partBytes[0];
+    const parts = new Set<number>();
+    const kv = new Set<number>();
+    let bytes = SESSION_PREFIX + m.info.head_len + m.partBytes[0]!;
     let units = 0;
     let cuLeft = m.stepCu - BIG_STEP_SPARE;
     let dearest = 0;
     while (units < UNITS_PER_TX) {
       const { pos, layer } = at;
       const generating = layer >= nLayers && pos + 1 >= st.nPrompt;
-      const tok = pos < st.tokens.length ? st.tokens[pos] : null;
+      const tok = pos < st.tokens.length ? st.tokens[pos]! : null;
       const needParts = m.unitParts(layer, generating, tok).filter((i) => !parts.has(i));
       const needKv = layer < nLayers && !kv.has(Math.floor(layer / pl)) ? [Math.floor(layer / pl)] : [];
-      const more = needParts.reduce((a, i) => a + m.partBytes[i], 0) + needKv.reduce((a, j) => a + KV_PART_HEADER + kvLens[j], 0);
+      const more = needParts.reduce((a, i) => a + m.partBytes[i]!, 0) + needKv.reduce((a, j) => a + KV_PART_HEADER + kvLens[j]!, 0);
       if (bytes + more > m.maxLoad) {
         if (!units && layer === 0 && tok == null) {
           at.wait = true;
@@ -411,14 +480,14 @@ class StorySession {
     return { parts: [...parts], kv: [...kv], units };
   }
 
-  stepTx(t, blockhash) {
+  stepTx(t: StepPlan, blockhash: string): SignedStep {
     const m = this.model;
-    const readOnly = (i) => ({ pubkey: m.parts[i - 1], isSigner: false, isWritable: false });
+    const readOnly = (i: number): AccountMeta => ({ pubkey: m.parts[i - 1]!, isSigner: false, isWritable: false });
     const keys = [
       { pubkey: this.session, isSigner: false, isWritable: true },
       { pubkey: m.address, isSigner: false, isWritable: false },
       ...t.parts.filter((i) => !m.inPlace.has(i)).map(readOnly),
-      ...t.kv.map((j) => ({ pubkey: this.kv[j], isSigner: false, isWritable: true })),
+      ...t.kv.map((j) => ({ pubkey: this.kv[j]!, isSigner: false, isWritable: true })),
     ];
     this.nonce += 1;
     const limit = ComputeBudgetProgram.setComputeUnitLimit({ units: m.stepCu });
@@ -436,13 +505,13 @@ class StorySession {
 
   /** Sends `txs` in one JSON-RPC batch, in order (the node queues them as they come, and takes
    *  new transactions only between blocks). Returns the signature of the last one it took. */
-  async sendBatch(txs) {
+  async sendBatch(txs: SignedStep[]): Promise<{ last: string | null; all: boolean }> {
     const body = txs.map((tx, id) => ({ jsonrpc: "2.0", id, method: "sendTransaction", params: [tx.serialize().toString("base64"), { encoding: "base64", skipPreflight: true, maxRetries: 0 }] }));
     const res = await fetch(this.llm.connection.rpcEndpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const out = await res.json();
+    const out = (await res.json()) as { id: number; result?: unknown }[];
     if (!Array.isArray(out)) throw new Error(`story: sending Steps: ${JSON.stringify(out).slice(0, 200)}`);
     const taken = out.filter((r) => typeof r.result === "string").sort((a, b) => a.id - b.id);
-    return { last: taken.length ? taken[taken.length - 1].result : null, all: taken.length === txs.length };
+    return { last: taken.length ? (taken[taken.length - 1]!.result as string) : null, all: taken.length === txs.length };
   }
 
   /**
@@ -453,7 +522,7 @@ class StorySession {
    * turn's tokens, how many Steps were sent, how often the plan had to start again from the
    * chain (a Step did less than planned, or wasn't taken), and the blocks they landed in.
    */
-  async run({ onTokens, onProgress, timeoutMs = 900_000 } = {}) {
+  async run({ onTokens, onProgress, timeoutMs = 900_000 }: StoryListener = {}): Promise<StoryWritten> {
     const conn = this.llm.connection;
     const t0 = Date.now();
     let st = await this.read();
@@ -463,12 +532,12 @@ class StorySession {
     let replans = 0;
     const startSlot = await conn.getSlot("processed");
     // Where the Steps sent so far leave the session, and where each one in flight ends.
-    let at = { pos: st.pos, layer: st.layer, end: false };
-    const flight = [];
-    let last = null;
-    let blockhash = null;
+    let at: Place = { pos: st.pos, layer: st.layer, end: false };
+    const flight: Place[] = [];
+    let last: string | null = null;
+    let blockhash: string | null = null;
     let blockhashAt = 0;
-    const before = (a, b) => a.pos < b.pos || (a.pos === b.pos && a.layer < b.layer);
+    const before = (a: Place, b: Place): boolean => a.pos < b.pos || (a.pos === b.pos && a.layer < b.layer);
     // Reads the session, reports new tokens, and drops the Steps it got past.
     const refresh = async () => {
       st = await this.read();
@@ -476,7 +545,7 @@ class StorySession {
         if (onTokens) onTokens(st.tokens.slice(seen));
         seen = st.tokens.length;
       }
-      while (flight.length && !before(st, flight[0])) flight.shift();
+      while (flight.length && !before(st, flight[0]!)) flight.shift();
       if (onProgress) onProgress({ sent, writing: st.pos + 1 >= st.nPrompt });
     };
     // Plan again from where the chain is.
@@ -495,11 +564,11 @@ class StorySession {
           ({ blockhash } = await conn.getLatestBlockhash("processed"));
           blockhashAt = Date.now();
         }
-        const txs = [];
+        const txs: SignedStep[] = [];
         while (flight.length < this.model.window && !at.end && !at.wait) {
           const t = this.planStep(at, st);
           if (!t) break;
-          txs.push(this.stepTx(t, blockhash));
+          txs.push(this.stepTx(t, blockhash!));
           flight.push({ pos: at.pos, layer: at.layer });
         }
         if (txs.length) {
@@ -531,9 +600,7 @@ class StorySession {
   }
 
   /** Text of `tokens`. */
-  text(tokens) {
-    return Buffer.concat(tokens.map((t) => this.model.vocab[t])).toString("utf8");
+  text(tokens: number[]): string {
+    return Buffer.concat(tokens.map((t) => this.model.vocab[t]!)).toString("utf8");
   }
 }
-
-module.exports = { chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, DONE };

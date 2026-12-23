@@ -1696,7 +1696,7 @@ fn snapshots_round_trip_across_activation() {
 
 // ----- the verifier against a second implementation -----
 
-/// What the cross-check below hashes to. `packages/model-client/tests/pq.test.cjs` has the same constant and computes
+/// What the cross-check below hashes to. `packages/model-client/tests/pq.test.ts` has the same constant and computes
 /// it with @noble/post-quantum, the library the JavaScript signer uses.
 const CROSS_CHECK: &str = "d5e0c220a10a6958b97f5e8d73756a79eb3f7ddb4208bb3f1230c0ac7128a264";
 

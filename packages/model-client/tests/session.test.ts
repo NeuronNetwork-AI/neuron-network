@@ -3,10 +3,14 @@
 // far took, its own work included. A plan that asks for more units than that rule lets run
 // makes every Step land short of the plan, and a turn that keeps replanning gives up. That
 // happened to Qwen3-1.7B past position 1,137 when the plan left out the program's own work.
+import test from "node:test";
+import assert from "node:assert";
+import { ChatModel, StorySession } from "../session.ts";
+import type { ModelFile } from "../session.ts";
+import type { PublicKey } from "@solana/web3.js";
+import { found } from "../../../tests/shared/found.ts";
 
-const test = require("node:test");
-const assert = require("node:assert");
-const { ChatModel, StorySession } = require("../session.cjs");
+type Shape = Pick<ModelFile, "dim" | "hidden" | "n_heads" | "n_kv_heads" | "n_layers" | "head_size" | "q_dim" | "wide_layers" | "logits_in_session" | "classifier_unit_cols"> & { vocab: number };
 
 const STEP_CU = 3_000_000;
 // The program's own work, from the dearest measured on a local chain (2026-12-15): about 3,000
@@ -21,9 +25,9 @@ const SHAPES = {
   "SmolLM2-1.7B": { dim: 2048, hidden: 8192, n_heads: 32, n_kv_heads: 32, n_layers: 24, vocab: 49_152 },
   "Qwen3-1.7B": { dim: 2048, hidden: 6144, n_heads: 16, n_kv_heads: 8, n_layers: 28, vocab: 151_936, head_size: 128, q_dim: 2048, wide_layers: true, logits_in_session: true, classifier_unit_cols: [50_960, 50_960, 50_016] },
   "Qwen3-4B": { dim: 2560, hidden: 9728, n_heads: 32, n_kv_heads: 8, n_layers: 36, vocab: 151_936, head_size: 128, q_dim: 4096, wide_layers: true, logits_in_session: true, classifier_unit_cols: [40_800, 40_800, 40_800, 29_536] },
-};
+} satisfies Record<string, Shape>;
 
-function model(shape) {
+function model(shape: Shape): ChatModel {
   const nL = shape.n_layers;
   const layerParts = [...Array(nL)].map((_, l) => [1 + l]);
   const embParts = [nL + 1, nL + 2];
@@ -40,21 +44,21 @@ function model(shape) {
     emb_parts: embParts,
     emb_cols: Math.ceil(shape.vocab / embParts.length),
     classifier_parts: embParts,
-    classifier_unit_parts: shape.logits_in_session ? shape.classifier_unit_cols.map(() => embParts) : undefined,
+    classifier_unit_parts: shape.logits_in_session ? found(shape.classifier_unit_cols).map(() => embParts) : undefined,
     vocab: [...Array(shape.vocab)].map(() => []),
   };
-  return new ChatModel(info, null, null, []);
+  return new ChatModel(info as unknown as ModelFile, null as unknown as PublicKey, null as unknown as PublicKey, []);
 }
 
 /** Plans a whole context of 2,048 positions, every one written by the model or every one a
  *  prompt's, and runs each Step's units through the program's rule. */
-function check(m, writing) {
+function check(m: ChatModel, writing: boolean): Map<number, number> {
   const nL = m.info.n_layers;
   const story = Object.create(StorySession.prototype);
   story.model = m;
   const st = { nPrompt: writing ? 1 : 2048, tokens: [0], maxSeq: 2048, stopAt: 0 };
   const at = { pos: 0, layer: 0, end: false };
-  const per = new Map();
+  const per = new Map<number, number>();
   while (!at.end && at.pos < 2047) {
     let [pos, layer] = [at.pos, at.layer];
     const t = story.planStep(at, st);
@@ -78,7 +82,7 @@ function check(m, writing) {
 
 /** Checks every position, and returns the most units a Step of the model's own writing got:
  *  the plan isn't safe by doing nothing. */
-function plansFit(shape) {
+function plansFit(shape: Shape): number {
   const m = model(shape);
   check(m, false);
   return Math.max(...check(m, true).keys());

@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import { PROGRAM_ID } from "../../../../packages/lane-client/lane.ts";
-import { pq as realPq } from "../../../../packages/model-client/index.cjs";
-import type { NodeOptions } from "../../../../packages/model-client/index.cjs";
+import { pq as realPq } from "../../../../packages/model-client/index.ts";
+import type { NodeLane, NodeOptions } from "../../../../packages/model-client/index.ts";
 
 type Key = { publicKey: PublicKey };
 type Turn = { prompt: number[]; sampling: object; cosigners?: Key[] };
@@ -41,7 +41,7 @@ export class Encoder {
   }
 }
 
-function carriedOn(work: string, keep: boolean): boolean {
+function carriedOn(work: string, keep = false): boolean {
   const file = path.join(work, "stand-in.json");
   const isThere = keep && fs.existsSync(file);
   if (!isThere) fs.rmSync(work, { recursive: true, force: true });
@@ -54,7 +54,7 @@ function carriedOn(work: string, keep: boolean): boolean {
   return isThere;
 }
 
-function laneRules({ authority, maxPositions }: { authority: string | null; maxPositions: number | null }): Buffer {
+function laneRules({ authority, maxPositions }: NodeLane): Buffer {
   const data = Buffer.alloc(64);
   data.write("NLRU");
   data.writeBigUInt64LE(100n, 8);
@@ -73,7 +73,7 @@ export const startLocalNode = async ({ work, keep, postQuantumKeys, lane: laneAs
   const connection = {
     getSlot: async () => ++kept.slot,
     getBalance: async () => (process.env["STAND_INS_RICH"] ? 1000 * LAMPORTS_PER_SOL : 0),
-    getAccountInfo: async () => (laneAsked ? { owner: PROGRAM_ID, data: laneRules(laneAsked) } : null),
+    getAccountInfo: async () => (laneAsked ? { owner: PROGRAM_ID, data: laneRules(laneAsked === true ? {} : laneAsked) } : null),
   };
   return {
     fresh,

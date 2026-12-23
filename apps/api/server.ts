@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import type { Server } from "node:http";
 import path from "node:path";
-import { ChatModel, chatInfo, chatInfoLater, Encoder, pq, REPO } from "../../packages/model-client/index.cjs";
-import type { ModelFile } from "../../packages/model-client/index.cjs";
+import { ChatModel, chatInfo, chatInfoLater, Encoder, pq, REPO } from "../../packages/model-client/index.ts";
+import type { ModelFile } from "../../packages/model-client/index.ts";
 import { AppendLog, eachEntry } from "./append-log/index.ts";
 import { dataDirOf, openChain, readModel, sessionsOf } from "./chain/index.ts";
 import type { RunningChain } from "./chain/index.ts";

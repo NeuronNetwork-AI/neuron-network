@@ -3,8 +3,8 @@ import path from "node:path";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import type { Connection } from "@solana/web3.js";
 import { PROGRAM_ID } from "../../../../../packages/lane-client/lane.ts";
-import * as modelClient from "../../../../../packages/model-client/index.cjs";
-import type { ChatModel, LocalNode, ModelFile, NodeOptions } from "../../../../../packages/model-client/index.cjs";
+import * as modelClient from "../../../../../packages/model-client/index.ts";
+import type { ChatModel, LocalNode, ModelFile, NodeOptions } from "../../../../../packages/model-client/index.ts";
 
 type Rules = { authority: PublicKey; maxPositions: number };
 export type World = {
@@ -19,7 +19,7 @@ export type World = {
   breaks: string | null;
 };
 
-export const MODEL: ModelFile = { name: "told-in-tests", fingerprint: "ab", blob: "/weights/told.nllm", blob_len: 9, max_seq: 512, bos: 1, vocab: [[1]], parts: [1] };
+export const MODEL = { name: "told-in-tests", fingerprint: "ab", blob: "/weights/told.nllm", blob_len: 9, max_seq: 512, bos: 1, vocab: [[1]], parts: [1] } as ModelFile;
 
 export const world = (given: Partial<World> = {}): World => ({ steps: [], started: [], registered: new Map(), slot: 0, lamports: 0, hasProgram: true, stops: true, rules: null, breaks: null, ...given });
 
@@ -74,13 +74,13 @@ export function clientOf(told: World) {
   class Llm {
     readonly connection: Connection;
     readonly payer: Keypair;
-    readonly info: ModelFile;
+    readonly info: modelClient.LlmModel;
     readonly maxTxBytes: number;
     readonly pollMs: number;
     readonly pq: Map<string, modelClient.pq.PqKey>;
     stepPayer: Keypair;
 
-    constructor(connection: Connection, payer: Keypair, _program: PublicKey, info: ModelFile, { maxTxBytes = 0, pollMs = 100, pq = new Map(), stepPayer = payer }: ConstructorParameters<typeof modelClient.Llm>[4] = {}) {
+    constructor(connection: Connection, payer: Keypair, _program: PublicKey | string, info: modelClient.LlmModel, { maxTxBytes = 0, pollMs = 100, pq = new Map(), stepPayer = payer }: ConstructorParameters<typeof modelClient.Llm>[4] = {}) {
       [this.connection, this.payer, this.info, this.maxTxBytes, this.pollMs, this.pq, this.stepPayer] = [connection, payer, info, maxTxBytes, pollMs, pq, stepPayer];
     }
 
@@ -105,7 +105,7 @@ export function clientOf(told: World) {
       return nodeOf(told, options);
     },
     Llm,
-    ChatModel: { at: async (_info: ModelFile, program: PublicKey, address: PublicKey) => ({ program, address, parts: [], vocab: [] }) } as unknown as typeof ChatModel,
+    ChatModel: { at: async (_info: ModelFile, program: PublicKey, address: PublicKey) => ({ program, address, parts: [], vocab: [] }) as unknown as ChatModel },
     pq: {
       PqKey: modelClient.pq.PqKey,
       load: modelClient.pq.load,

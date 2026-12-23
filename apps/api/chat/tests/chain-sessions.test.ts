@@ -11,7 +11,7 @@ import type { Llm, ModelInfo } from "../chain-sessions.ts";
 import { fakeChain, modelAtAddress, modelInfo, newPayer } from "./fake-chain.ts";
 import { readerSessionsFile } from "../kept-sessions.ts";
 import * as lane from "../../../../packages/lane-client/lane.ts";
-import story from "../../../../packages/model-client/index.cjs";
+import * as story from "../../../../packages/model-client/index.ts";
 
 const SMOL = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";
 const QWEN = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. Keep your answers short and clear.";
@@ -284,7 +284,7 @@ test("the chain's side can't be built without its kind of session and where a mo
 });
 
 test("a reply's end reads the same from a Step session and a lane conversation", () => {
-  assert.deepEqual([(story as typeof story & Pick<typeof lane, "DONE">).DONE, lane.DONE], [{ running: 0, ended: 1, full: 2, limit: 3 }, { running: 0, ended: 1, full: 2, limit: 3 }]);
+  assert.deepEqual([story.DONE, lane.DONE], [{ running: 0, ended: 1, full: 2, limit: 3 }, { running: 0, ended: 1, full: 2, limit: 3 }]);
 });
 
 test("the first model's sessions are kept in the file named, and each other model's beside it", () => {

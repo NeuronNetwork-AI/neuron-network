@@ -80,7 +80,7 @@ in the build. It's Apache-2.0: the image carries `NOTICE` and `LICENSES/` next t
 the model's int8 math vectorizes. `start.sh` runs the AVX2 build when the machine has it and logs
 which one it chose. On Railway's Xeons that halves a Step, from about 36 ms to 19 ms (a benchmark
 of three story turns on the service's hardware). The math is whole numbers only, so both builds
-compute exactly the same tokens. Sending Steps without waiting (`packages/model-client/session.cjs`) adds about 10%
+compute exactly the same tokens. Sending Steps without waiting (`packages/model-client/session.ts`) adds about 10%
 there, and much more on a machine whose state root is slow to hash.
 
 **Memory.** The node holds the model's accounts (366 MB) and the story session (46 MB) in memory,

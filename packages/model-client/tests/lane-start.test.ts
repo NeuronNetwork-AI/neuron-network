@@ -1,14 +1,13 @@
-// node --test packages/model-client/tests/lane-start.test.cjs
+// node --test packages/model-client/tests/lane-start.test.ts
 //
 // The settings the driver gives the node to start the model lane on a chain that runs without it.
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import type { NodeLane } from "../chain.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-lane-start-"));
 const fakeNode = path.join(dir, "neuron-node");
@@ -16,9 +15,9 @@ fs.writeFileSync(fakeNode, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 const fakeProgram = path.join(dir, "program.so");
 fs.writeFileSync(fakeProgram, "");
 process.env.NEURON_NODE_BIN = fakeNode;
-const { laneUpgrade, laneSlot, startLocalNode } = require("../chain.cjs");
+const { laneUpgrade, laneSlot, startLocalNode } = await import("../chain.ts");
 
-async function configFor(lane) {
+async function configFor(lane: NodeLane) {
   const work = fs.mkdtempSync(path.join(dir, "work-"));
   await startLocalNode({ work, programSo: fakeProgram, lane }).catch(() => {});
   return JSON.parse(fs.readFileSync(path.join(work, "config.json"), "utf8"));

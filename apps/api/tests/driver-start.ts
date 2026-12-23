@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CHAIN, REPO } from "../../../packages/model-client/index.cjs";
+import { CHAIN, REPO } from "../../../packages/model-client/index.ts";
 import { freePort } from "./server-run.ts";
 
 const NODE_BIN = process.env["NEURON_NODE_BIN"] || path.join(CHAIN, "target/release/neuron-node");

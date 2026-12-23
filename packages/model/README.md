@@ -201,14 +201,14 @@ node packages/model/scripts/story-check.cjs                                     
 
 `npm run api` runs Lily, Ben, Max and a narrator on a local rollup node, with SmolLM2-360M-Instruct unless
 `--model` names another chat model. The model is placed in the node's first block, the whole story is one session
-(`packages/model-client/session.cjs`: append a question, run Steps that bring only the accounts each layer reads,
+(`packages/model-client/session.ts`: append a question, run Steps that bring only the accounts each layer reads,
 two blocks' worth in flight without waiting for each other, rewind what the line didn't use), and `neuron-llm encode` is the tokenizer. Try prompts on
 the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.json`. See
 `apps/site/docs/llm.html#terminal`.
 
 With `--lane` (or `MODEL_LANE=1`) the node's chain has the model lane
 ([apps/chain/README.md](../../apps/chain/README.md#the-model-lane)), and the story and readers' terminals are
-lane conversations (`packages/lane-client/lane.ts`, which has the same calls as `packages/model-client/session.cjs`'s session). A line is then
+lane conversations (`packages/lane-client/lane.ts`, which has the same calls as `packages/model-client/session.ts`'s session). A line is then
 one transaction, an Ask, and the node's engine writes the answer into a later block, streaming
 its words over `laneSubscribe` meanwhile. With SmolLM2-360M on an M4 Pro, a line took 0.1 to 0.4
 seconds in one transaction (283 to 966 Step transactions and 0.9 to 5.8 seconds on the Step path),
@@ -292,8 +292,8 @@ That file is also older than one rule in the source. Today a new account becomes
 part or a session only in an instruction it signs itself, so nobody else can claim an account
 between the transaction that makes it and the one that first uses it, then close it and keep
 its deposit. The file on devnet and mainnet takes an empty account from whoever names it
-first. `packages/model-client/chain.cjs` makes and claims each account in one transaction, which leaves no gap on
-either build. A session with its cache in parts (`packages/model-client/session.cjs`) takes several transactions to
+first. `packages/model-client/chain.ts` makes and claims each account in one transaction, which leaves no gap on
+either build. A session with its cache in parts (`packages/model-client/session.ts`) takes several transactions to
 make, so it needs a build with the rule, or a chain that takes transactions from nobody else.
 
 ### Check a story

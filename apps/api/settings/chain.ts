@@ -1,6 +1,6 @@
 import path from "node:path";
-import { CHAIN } from "../../../packages/model-client/index.cjs";
-import type { NodeStorage } from "../../../packages/model-client/index.cjs";
+import { CHAIN } from "../../../packages/model-client/index.ts";
+import type { NodeStorage } from "../../../packages/model-client/index.ts";
 import type { LaneSettings } from "./lane.ts";
 import { wholeNumber } from "./options.ts";
 import type { Options } from "./options.ts";

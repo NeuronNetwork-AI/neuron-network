@@ -112,7 +112,7 @@ test("TypeScript files keep to the doors too", () => {
 });
 
 test("a door, a feature's own files and a package may be loaded", () => {
-  assert.deepEqual(brokenLoads("apps/api/server.cjs", 'require("./operators/index.cjs"); require("../../packages/model-client/index.cjs")'), []);
+  assert.deepEqual(brokenLoads("apps/api/server.cjs", 'require("./operators/index.cjs"); require("../../packages/model-client/index.ts")'), []);
   assert.deepEqual(brokenLoads("apps/api/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.ts"); require("fs")'), []);
 });
 
@@ -153,12 +153,20 @@ test("a helper beside the code is found, and code that a test loads isn't taken 
 });
 
 const isJavaScript = (file: string) => /\.(cjs|mjs|js|jsx)$/.test(file);
+const filesIn = (folder: string) => execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", folder], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((file) => file && fs.existsSync(path.join(ROOT, file)));
 
 test("every file of the API server is TypeScript, its tests too", () => {
-  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", HOME], { cwd: ROOT, encoding: "utf8" });
-  const files = listed.split("\n").filter(Boolean).filter((file) => fs.existsSync(path.join(ROOT, file)));
+  const files = filesIn(HOME);
   assert.ok(files.includes(`${HOME}/server.ts`));
   assert.deepEqual(files.filter(isJavaScript), []);
+});
+
+test("the lane client and the model client are TypeScript, except the example the docs page shows", () => {
+  for (const [folder, allowed] of [["packages/lane-client", ["packages/lane-client/examples/first-question.cjs"]], ["packages/model-client", []]] as const) {
+    const files = filesIn(folder);
+    assert.ok(files.includes(`${folder}/index.ts`));
+    assert.deepEqual(files.filter(isJavaScript), allowed);
+  }
 });
 
 test("a JavaScript file is told from a TypeScript one", () => {

@@ -35,11 +35,15 @@ test("strict checks catch a wrong type, a missing type, a missing item and code 
 
 const patternsOf = (script: string) => [...script.matchAll(/'([^']+)'/g)].map(([, pattern = ""]) => pattern);
 
-test("typecheck, the command GitHub runs, reads the server's own config", () => {
+test("typecheck, the command GitHub runs, reads the server's own config and the clients'", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const checks = fs.readFileSync(path.join(ROOT, ".github/workflows/checks.yml"), "utf8");
 
   assert.match(scripts.typecheck, /tsc --noEmit -p apps\/api\b/);
+  for (const folder of ["packages/lane-client", "packages/model-client"]) {
+    assert.ok(scripts.typecheck.split(" && ").includes(`tsc --noEmit -p ${folder}`), folder);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, folder, "tsconfig.json"), "utf8")).extends, "../../tsconfig.strict.json");
+  }
   assert.match(checks, /^\s+(?:run: )?npm run typecheck$/m);
 });
 
@@ -53,13 +57,22 @@ test("api:test runs the server's TypeScript tests too", () => {
   }
 });
 
+const RUN_BY_THEMSELVES = ["packages/model-client/tests/pq.chain.test.ts", "packages/model-client/tests/pq.test.ts"];
+
 test("every TypeScript test in the repo is run by its suite's command and read by typecheck", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const tests = execFileSync("git", ["ls-files", "*.test.ts"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
   const run = ["api:test", "site:test", "checkup:test"].flatMap((name) => patternsOf(scripts[name]));
   const checked = [...scripts.typecheck.matchAll(/-p (\S+)/g)].map(([, folder]) => `${folder}/`);
 
-  for (const folder of ["apps/api/", "apps/checkup/", "packages/model-client/", "tests/site/"]) assert.ok(tests.some((file) => file.startsWith(folder)), folder);
-  assert.deepEqual(tests.filter((file) => !run.some((pattern) => path.matchesGlob(file, pattern))), []);
+  for (const folder of ["apps/api/", "apps/checkup/", "packages/lane-client/", "packages/model-client/", "tests/site/"]) assert.ok(tests.some((file) => file.startsWith(folder)), folder);
+  assert.deepEqual(tests.filter((file) => !run.some((pattern) => path.matchesGlob(file, pattern))), RUN_BY_THEMSELVES);
   assert.deepEqual(tests.filter((file) => !checked.some((folder) => file.startsWith(folder))), []);
+});
+
+test("the tests that run by themselves are in the guide, and GitHub runs the one that needs nothing built", () => {
+  const linesOf = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
+
+  for (const file of RUN_BY_THEMSELVES) assert.ok(linesOf("CONTRIBUTING.md").includes(`node ${file}`), file);
+  assert.match(linesOf(".github/workflows/checks.yml"), /^\s+run: node packages\/model-client\/tests\/pq\.test\.ts$/m);
 });

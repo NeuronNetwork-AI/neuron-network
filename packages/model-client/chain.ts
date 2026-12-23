@@ -9,23 +9,27 @@
 // Works against the local rollup (sol_infer build) and Solana (bytecode build) alike:
 // the program's instructions and accounts are the same.
 
-const { spawn, execFileSync } = require("child_process");
-const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
-const web3 = require("@solana/web3.js");
-const pq = require("./pq.cjs");
-const { Tokenizer } = require("../lane-client/tokenizer.ts");
-const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, ComputeBudgetProgram, LAMPORTS_PER_SOL } = web3;
+import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import type { AccountMeta, Commitment, SignatureStatus, Signer } from "@solana/web3.js";
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { TransactionBuilder } from "../lane-client/sender.ts";
+import { Tokenizer } from "../lane-client/tokenizer.ts";
+import * as pq from "./pq.ts";
 
-const REPO = path.resolve(__dirname, "../..");
-const CHAIN = path.join(REPO, "apps/chain");
-const CLI = path.join(REPO, "packages/model/target/release/neuron-llm");
+export { Tokenizer };
+
+export const REPO = path.resolve(import.meta.dirname, "../..");
+export const CHAIN = path.join(REPO, "apps/chain");
+export const CLI = path.join(REPO, "packages/model/target/release/neuron-llm");
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 
-const MODEL_HEADER = 96;
-const PART_HEADER = 48;
-const SESSION_PREFIX = 32;
+export const MODEL_HEADER = 96;
+export const PART_HEADER = 48;
+export const SESSION_PREFIX = 32;
 const CHUNK = 960; // keeps every upload transaction under Solana's 1,232-byte packet limit
 const STEP_CU = 1_400_000;
 // SealModel's work for a model in parts (apps/chain/programs/neuron_llm): 1 MiB hash chunks, then
@@ -37,7 +41,60 @@ const SEAL_UNITS_PER_TX = 2;
 const BIG_VOCAB = 4096;
 
 // The models the CLI can convert: checkpoint and tokenizer in packages/model/weights (packages/model/scripts/fetch.sh).
-const MODELS = {
+export type ConvertedModel = { name: string; blob: string; blob_len: number; sha256: string; parts: number[]; fingerprint: string; max_seq: number; tokens_offset: number; bos: number; vocab: number[][] };
+export type SmallModel = ConvertedModel & { session_len: number; prompt: number[]; tok_pieces: number[][]; tok_scores: number[] };
+export type LlmModel = Partial<Pick<ConvertedModel, "parts" | "sha256" | "fingerprint" | "tokens_offset" | "vocab">>;
+
+export type NodeStorage = { snapshot_every_slots: number; snapshots_keep: number; archive_max_bytes: number };
+export type NodeSettlement = { solana_rpc_url: string; chain_id: number; sequencer_keypair: string; every_blocks: number };
+export type NodeOperators = { keys: string[]; writeHere?: boolean; inviteKey?: string | null; gateKey?: string | null; keepPayer?: boolean };
+export type NodeLane = { gpu?: boolean; authority?: string | null; from?: number | null; maxPositions?: number | null; operators?: NodeOperators | null };
+export type NodeOptions = {
+  work: string;
+  programSo: string;
+  blockTimeMs?: number;
+  rpcPort?: number | null;
+  corsOrigins?: string[];
+  txHistorySlots?: number | null;
+  models?: { path: string; address?: string | PublicKey }[];
+  keep?: boolean;
+  storage?: NodeStorage | null;
+  settlement?: NodeSettlement | null;
+  postQuantumKeys?: boolean;
+  bigModels?: boolean;
+  wideModels?: boolean;
+  lane?: NodeLane | true | null;
+};
+type Upgrades = { post_quantum_keys?: number; big_models?: number; wide_models?: number; model_lane?: number };
+export type NodeGenesis = { genesis_blockhash: string; genesis_state_root: string; genesis_time: number; upgrades?: Upgrades; programs?: { sha256: string }[]; models?: { sha256: string }[] };
+export type LocalNode = {
+  readonly url: string;
+  readonly connection: Connection;
+  readonly payer: Keypair;
+  readonly program: PublicKey;
+  readonly models: PublicKey[];
+  readonly genesis: NodeGenesis;
+  readonly fresh: boolean;
+  readonly reason: string | null;
+  readonly postQuantumFrom: number | null;
+  readonly laneFrom: number | null;
+  readonly done: Promise<void>;
+  stop(): void;
+  isRunning(): boolean;
+};
+type ChainMeta = { program: string; models: string[]; created: string };
+
+export type LlmOptions = { concurrency?: number; sendsPerSecond?: number; pollMs?: number; priorityMicroLamports?: number; maxTxBytes?: number; stepPayer?: Keypair; pq?: Map<string, pq.PqKey> };
+export type SendOptions = { resendMs?: number; timeoutMs?: number; onProgress?: (landed: number, all: number) => void };
+export type SmallSampling = { greedy?: boolean; temp?: number; minP?: number; seed?: bigint | number };
+type OnWritten = (written: number, all: number) => void;
+type UploadOptions = { onProgress?: OnWritten | undefined; onCreated?: ((model: PublicKey, parts?: PublicKey[]) => void) | undefined; resume?: PublicKey | string | undefined };
+export type UploadedModel = { model: PublicKey; parts?: PublicKey[]; hash: string; writes: number; lamports: number };
+export type SmallSession = { pos: number; layer: number; nPrompt: number; done: number; tokens: number[] };
+type StreamOptions = { perBlock?: number; onText?: (text: string, tokens: number[]) => void; shouldStop?: (text: string) => boolean; pollMs?: number; timeoutMs?: number };
+export type Streamed = { text: string; tokens: number; sent: number; slots: [first: number, last: number]; ms: number; done: number };
+
+export const MODELS: Readonly<Record<string, { ckpt: string; tok: string }>> = {
   stories260K: { ckpt: "stories260K.bin", tok: "tok512.bin" },
   stories15M: { ckpt: "stories15M.bin", tok: "tokenizer.bin" },
   // The spend judge (packages/model/judge): our own model, kept in the repo rather than downloaded.
@@ -46,26 +103,26 @@ const MODELS = {
 // Session header fields (offsets into the session body, after the 32-byte authority).
 const H = { pos: 8, layer: 12, nTokens: 16, nPrompt: 20, done: 24 };
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const u16 = (v) => {
+export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const u16 = (v: number): Buffer => {
   const b = Buffer.alloc(2);
   b.writeUInt16LE(v);
   return b;
 };
-const u32 = (v) => {
+const u32 = (v: number): Buffer => {
   const b = Buffer.alloc(4);
   b.writeUInt32LE(v >>> 0);
   return b;
 };
-const u64 = (v) => {
+const u64 = (v: bigint | number): Buffer => {
   const b = Buffer.alloc(8);
   b.writeBigUInt64LE(BigInt(v));
   return b;
 };
 
 /** Solana's compact-u16 length prefix ("shortvec"). */
-function shortvec(n) {
-  const out = [];
+function shortvec(n: number): Buffer {
+  const out: number[] = [];
   for (;;) {
     const b = n & 0x7f;
     n >>= 7;
@@ -85,10 +142,10 @@ const ED25519_PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
  * 64 KiB, so a model upload can use far fewer, bigger writes there. The payer is the fee
  * payer (writable signer); every other account is a non-signer.
  */
-function rawTransaction(payer, programId, keys, data, blockhash) {
+function rawTransaction(payer: Signer, programId: PublicKey, keys: AccountMeta[], data: Buffer, blockhash: string): Buffer {
   const payerKey = payer.publicKey.toBase58();
-  const writable = [];
-  const readonly = [];
+  const writable: string[] = [];
+  const readonly: string[] = [];
   for (const k of keys) {
     const b = k.pubkey.toBase58();
     if (b === payerKey) continue;
@@ -99,7 +156,7 @@ function rawTransaction(payer, programId, keys, data, blockhash) {
   const prog = programId.toBase58();
   const ro = [...readonly, prog].filter((b, i, a) => !writable.includes(b) && a.indexOf(b) === i);
   const order = [payerKey, ...writable, ...ro];
-  const at = (b) => order.indexOf(b);
+  const at = (b: string): number => order.indexOf(b);
   const ix = Buffer.concat([
     Buffer.from([at(prog)]),
     shortvec(keys.length),
@@ -119,7 +176,7 @@ function rawTransaction(payer, programId, keys, data, blockhash) {
   return Buffer.concat([shortvec(1), crypto.sign(null, message, key), message]);
 }
 
-function loadInfo(maxSeq = 256, model = "stories260K") {
+export function loadInfo(maxSeq = 256, model = "stories260K"): SmallModel {
   if (!fs.existsSync(CLI)) throw new Error(`${CLI} not found: cargo build --release --manifest-path packages/model/Cargo.toml`);
   const m = MODELS[model];
   if (!m) throw new Error(`unknown model ${model}; one of ${Object.keys(MODELS).join(", ")}`);
@@ -127,13 +184,13 @@ function loadInfo(maxSeq = 256, model = "stories260K") {
   return JSON.parse(execFileSync(CLI, args, { maxBuffer: 256 << 20 }).toString());
 }
 
-function servedAt(logFile, from) {
+function servedAt(logFile: string, from: number): string | null {
   const text = fs.readFileSync(logFile).subarray(from).toString();
   const found = /JSON-RPC on (http:\/\/\S+)/.exec(text);
-  return found ? found[1] : null;
+  return found ? found[1]! : null;
 }
 
-function writeKeypair(file, kp) {
+function writeKeypair(file: string, kp: Keypair): string {
   fs.writeFileSync(file, JSON.stringify(Array.from(kp.secretKey)), { mode: 0o600 });
   return file;
 }
@@ -141,7 +198,7 @@ function writeKeypair(file, kp) {
 // Signal handlers are hooked once per process (see startLocalNode).
 let signalsHooked = false;
 
-function sha256File(file) {
+function sha256File(file: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const h = crypto.createHash("sha256");
     fs.createReadStream(file)
@@ -151,21 +208,21 @@ function sha256File(file) {
   });
 }
 
-function loadKeypairFile(file) {
+function loadKeypairFile(file: string): Keypair {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(file, "utf8"))));
 }
 
 /** Why the chain in `work` can't carry on with `programSo` and `models`, or null if it can. */
-async function chainMismatch(work, programSo, models, bigModels, wideModels = false) {
-  const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
+async function chainMismatch(work: string, programSo: string, models: { path: string }[], bigModels: boolean, wideModels = false): Promise<string | null> {
+  const genesis: NodeGenesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
   // Only a new chain can have room for big models (the node refuses to add it to one that exists).
   if (bigModels && (genesis.upgrades || {}).big_models == null) return "the chain has no room for big models";
   if (wideModels && (genesis.upgrades || {}).wide_models == null) return "the chain has no room for wide models";
-  if (!genesis.programs || genesis.programs.length !== 1 || genesis.programs[0].sha256 !== (await sha256File(programSo))) return "the LLM program changed";
+  if (!genesis.programs || genesis.programs.length !== 1 || genesis.programs[0]!.sha256 !== (await sha256File(programSo))) return "the LLM program changed";
   const placed = genesis.models || [];
   if (placed.length !== models.length) return "the models changed";
   for (let i = 0; i < models.length; i++) {
-    if (placed[i].sha256 !== (await sha256File(models[i].path))) return "the model changed";
+    if (placed[i]!.sha256 !== (await sha256File(models[i]!.path))) return "the model changed";
   }
   return null;
 }
@@ -191,7 +248,7 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * of Qwen3's shape, whose classifier runs a piece at a time.
  *
  * `lane` asks the node for the model lane (`[upgrades] model_lane`, apps/chain/README.md):
- * conversations whose answers the node's engine writes into blocks (lane.cjs). A new chain has
+ * conversations whose answers the node's engine writes into blocks (lane.ts). A new chain has
  * it from genesis, and a kept chain takes it on from its next block and keeps it for good,
  * whatever later runs ask for (the Step path goes on working beside it). `{ gpu: true }` runs
  * the engine on the graphics card (a neuron-node built with `--features gpu`), and
@@ -215,15 +272,16 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * the chain is new (`fresh`, and why), and `stop()` / `done` to shut the node down: it saves a
  * snapshot on the way out (with `storage`), so wait for `done`.
  */
-async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = null, corsOrigins = [], txHistorySlots = null, models = [], keep = false, storage = null, settlement = null, postQuantumKeys = false, bigModels = false, wideModels = false, lane = null }) {
+export async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = null, corsOrigins = [], txHistorySlots = null, models = [], keep = false, storage = null, settlement = null, postQuantumKeys = false, bigModels = false, wideModels = false, lane: laneAsked = null }: NodeOptions): Promise<LocalNode> {
+  const lane = laneAsked as NodeLane | null;
   for (const [f, how] of [
     [NODE_BIN, "(cd apps/chain && cargo build --release -p neuron-node)"],
     [programSo, "npm run model:build-programs"],
-  ]) {
+  ] as const) {
     if (!fs.existsSync(f)) throw new Error(`${f} not found: ${how}`);
   }
   const metaFile = path.join(work, "chain.json");
-  let meta = null;
+  let meta: ChainMeta | null = null;
   let reason = keep ? "no chain yet" : "a new chain each run";
   if (keep && fs.existsSync(metaFile) && fs.existsSync(path.join(work, "data", "genesis.json"))) {
     const mismatch = await chainMismatch(work, programSo, models, bigModels, wideModels);
@@ -267,7 +325,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
       ],
       programs: [{ program_id: program.toBase58(), path: programSo }],
       faucet_keypair: path.join(work, "faucet.json"),
-      models: models.map((m, i) => ({ path: m.path, address: modelAddresses[i].toBase58(), program_id: program.toBase58(), authority: payer.publicKey.toBase58() })),
+      models: models.map((m, i) => ({ path: m.path, address: modelAddresses[i]!.toBase58(), program_id: program.toBase58(), authority: payer.publicKey.toBase58() })),
     },
   };
   const configPath = path.join(work, "config.json");
@@ -279,8 +337,8 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const args = ["--config", configPath, ...(settlement ? [] : ["--no-settlement"])];
   const node = spawn(NODE_BIN, args, { stdio: ["ignore", log, log], env: { ...process.env, RUST_LOG: "info" } });
   let exited = false;
-  let markExited;
-  const done = new Promise((resolve) => (markExited = resolve));
+  let markExited!: () => void;
+  const done = new Promise<void>((resolve) => (markExited = resolve));
   const stop = () => {
     if (!exited) node.kill("SIGINT");
   };
@@ -292,7 +350,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   node.on("exit", markGone);
   // A program that can't be started (missing, or not one this system runs) never exits: it
   // fails here, and without a handler that failure would end the whole driver.
-  let startError = null;
+  let startError: Error | null = null;
   node.on("error", (e) => {
     if (node.pid !== undefined) return;
     startError = e;
@@ -314,10 +372,10 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   const modelBytes = models.reduce((a, m) => a + fs.statSync(m.path).size, 0);
   const limit = keep ? 6000 : 150 + Math.ceil((modelBytes / 2 ** 30) * 600);
   const up = async () => {
-    let connection = null;
+    let connection: Connection | null = null;
     for (let i = 0; ; i++) {
       if (exited) throw gone();
-      const url = connection ? null : servedAt(logFile, logFrom);
+      const url: string | null = connection ? null : servedAt(logFile, logFrom);
       if (url) connection = new Connection(url, "confirmed");
       try {
         if (connection && (await connection.getSlot()) >= 1) break;
@@ -326,13 +384,13 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
       await sleep(100);
     }
     // Read once the node is up: it has written an upgrade's first slot there by now.
-    const genesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
+    const genesis: NodeGenesis = JSON.parse(fs.readFileSync(path.join(work, "data", "genesis.json"), "utf8"));
     const from = genesis.upgrades ? genesis.upgrades.post_quantum_keys : null;
     const postQuantumFrom = from === undefined ? null : from;
     const laneFrom = genesis.upgrades && genesis.upgrades.model_lane !== undefined ? genesis.upgrades.model_lane : null;
     // A chain that has just taken the lane on has it from its next block (an empty one comes
     // within seconds): its program isn't there before.
-    while (lane && (await connection.getSlot("processed")) < laneFrom) {
+    while (lane && (await connection.getSlot("processed")) < laneFrom!) {
       if (exited) throw gone();
       await sleep(50);
     }
@@ -346,24 +404,40 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   return { ...started, payer, program, models: modelAddresses, fresh, reason: fresh ? reason : null, stop, done, isRunning: () => !exited };
 }
 
-function laneSlot(raw) {
+export function laneSlot(raw: string | null | undefined): number | null {
   if (raw === undefined || raw === null || raw === "") return null;
   const slot = /^\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isSafeInteger(slot) || slot < 1) throw new Error(`LANE_FROM_SLOT is the block the lane starts at, a whole number of 1 or more, not ${raw}`);
   return slot;
 }
 
-function laneUpgrade(lane) {
+export function laneUpgrade(lane: NodeLane | null): { model_lane?: true; model_lane_from?: number } {
   return lane ? { model_lane: true, ...(lane.from != null ? { model_lane_from: lane.from } : {}) } : {};
 }
 
 /** What an RPC node answered when it wouldn't take a transaction, on one line. */
-function sendError(e) {
-  const text = (e && (e.transactionMessage || e.message)) || String(e);
+function sendError(e: unknown): string {
+  const thrown = e as { transactionMessage?: string; message?: string } | null | undefined;
+  const text = (thrown && (thrown.transactionMessage || thrown.message)) || String(e);
   return String(text).replace(/\s+/g, " ").replace(/\s*Catch the `SendTransactionError`.*$/, "").trim();
 }
 
-class Llm {
+export class Llm {
+  readonly connection: Connection;
+  readonly payer: Keypair;
+  readonly program: PublicKey;
+  readonly info: LlmModel;
+  readonly concurrency: number;
+  readonly sendsPerSecond: number;
+  readonly pollMs: number;
+  readonly priorityMicroLamports: number;
+  nonce: number;
+  readonly parts: Map<string, PublicKey[]>;
+  readonly maxTxBytes: number;
+  readonly chunk: number;
+  stepPayer: Keypair;
+  readonly pq: Map<string, pq.PqKey>;
+
   /**
    * @param connection web3 Connection
    * @param payer Keypair paying fees and rent (and the session/model authority)
@@ -372,7 +446,7 @@ class Llm {
    * @param opts.maxTxBytes the largest transaction the network admits: 1,232 on Solana (the
    *   default), 64 KiB on the Neuron rollup, where model uploads then use ~60 KB writes
    */
-  constructor(connection, payer, program, info, opts = {}) {
+  constructor(connection: Connection, payer: Keypair, program: PublicKey | string, info: LlmModel, opts: LlmOptions = {}) {
     this.connection = connection;
     this.payer = payer;
     this.program = new PublicKey(program);
@@ -404,7 +478,7 @@ class Llm {
    * attests for `owner`. Carries on where an earlier run stopped; refuses an owner that has
    * a different key registered. The payer funds the record.
    */
-  async requirePq(owner, key) {
+  async requirePq(owner: Keypair, key: pq.PqKey): Promise<void> {
     const record = await pq.readRecord(this.connection, owner.publicKey);
     if (record && !record.keyHash.equals(key.keyHash)) throw new Error(`${owner.publicKey.toBase58()} has a different post-quantum key registered`);
     this.pq.set(owner.publicKey.toBase58(), key);
@@ -426,7 +500,7 @@ class Llm {
    * nothing when the payer pays for Steps itself. A transfer that lands late can land twice
    * (sendAll re-sends), which only leaves the Step payer with more to spend on fees.
    */
-  async fundStepPayer({ min = 100 * LAMPORTS_PER_SOL, topUp = 1000 * LAMPORTS_PER_SOL } = {}) {
+  async fundStepPayer({ min = 100 * LAMPORTS_PER_SOL, topUp = 1000 * LAMPORTS_PER_SOL }: { min?: number; topUp?: number } = {}): Promise<number> {
     if (this.stepPayer.publicKey.equals(this.payer.publicKey)) return 0;
     if ((await this.connection.getBalance(this.stepPayer.publicKey, "processed")) >= min) return 0;
     const ix = SystemProgram.transfer({ fromPubkey: this.payer.publicKey, toPubkey: this.stepPayer.publicKey, lamports: topUp });
@@ -435,11 +509,11 @@ class Llm {
   }
 
   /** The part accounts a Step on `model` must pass, read-only and in order. */
-  partKeys(model) {
+  partKeys(model: PublicKey | string): AccountMeta[] {
     return (this.parts.get(new PublicKey(model).toBase58()) || []).map((pubkey) => ({ pubkey, isSigner: false, isWritable: false }));
   }
 
-  ix(tag, body, keys) {
+  ix(tag: number, body: Buffer, keys: AccountMeta[]): TransactionInstruction {
     return new TransactionInstruction({ programId: this.program, keys, data: Buffer.concat([Buffer.from([tag]), body]) });
   }
 
@@ -448,7 +522,7 @@ class Llm {
    * its `serialize()` returns. Every signer with a post-quantum key attests, in an instruction
    * after `ixs`.
    */
-  build(ixs, signers, blockhash, feePayer = this.payer) {
+  build(ixs: TransactionInstruction[], signers: Signer[], blockhash: string, feePayer: Signer = this.payer): { serialize(): Buffer } {
     const tx = new Transaction({ feePayer: feePayer.publicKey, recentBlockhash: blockhash });
     if (this.priorityMicroLamports) tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: this.priorityMicroLamports }));
     tx.add(...ixs);
@@ -476,14 +550,14 @@ class Llm {
       tx.sign(...all);
       return tx;
     }
-    for (const s of attesting) tx.add(pq.attestIx(s.publicKey, this.pq.get(s.publicKey.toBase58())));
+    for (const s of attesting) tx.add(pq.attestIx(s.publicKey, this.pq.get(s.publicKey.toBase58())!));
     const layout = pq.layout(tx);
     // As web3.js does when it signs: a signer the message doesn't name is a mistake, not
     // something to leave out quietly.
     const named = layout.accountKeys.slice(0, layout.header.numRequiredSignatures);
     for (const s of all) if (!named.some((k) => k.equals(s.publicKey))) throw new Error(`unknown signer: ${s.publicKey.toBase58()}`);
     pq.attest(tx, this.pq, layout);
-    // web3.js can't write a transaction this size (pq.cjs).
+    // web3.js can't write a transaction this size (pq.ts).
     const wire = pq.signedWire(tx, all, layout);
     return { serialize: () => wire };
   }
@@ -499,13 +573,13 @@ class Llm {
    * that stops here at once, with the node's reason. Anything else (a rate limit, a dropped
    * connection) is tried again, and if nothing lands in time the last error is reported.
    */
-  async sendAll(builders, what, { resendMs = 20_000, timeoutMs = 600_000, onProgress } = {}) {
-    const done = new Set();
+  async sendAll(builders: readonly TransactionBuilder[], what: string, { resendMs = 20_000, timeoutMs = 600_000, onProgress }: SendOptions = {}): Promise<string[]> {
+    const done = new Set<number>();
     const deadline = Date.now() + timeoutMs;
     // index -> the signature it was last sent under. One that couldn't be sent again keeps
     // its earlier signature, which may still land.
-    const sigs = new Map();
-    let lastError = null;
+    const sigs = new Map<number, string>();
+    let lastError: string | null = null;
     while (done.size < builders.length) {
       if (Date.now() > deadline) throw new Error(`${what}: ${builders.length - done.size} transactions did not land` + (lastError ? ` (the last error sending: ${lastError})` : ""));
       const { blockhash } = await this.connection.getLatestBlockhash("confirmed");
@@ -514,7 +588,7 @@ class Llm {
         const batchStart = Date.now();
         await Promise.all(
           todo.slice(i, i + this.concurrency).map(async (k) => {
-            const [ixs, signers] = builders[k](blockhash);
+            const [ixs, signers] = builders[k]!(blockhash);
             const tx = this.build(ixs, signers || [], blockhash);
             try {
               sigs.set(k, await this.connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 2 }));
@@ -540,7 +614,7 @@ class Llm {
         const entries = [...sigs].filter(([k]) => !done.has(k));
         for (let i = 0; i < entries.length; i += 200) {
           const chunk = entries.slice(i, i + 200);
-          let value = [];
+          let value: (SignatureStatus | null)[] = [];
           try {
             // searchTransactionHistory: with slow sends, a signature can age out of the
             // recent-status cache (about a minute) before it is polled.
@@ -550,19 +624,19 @@ class Llm {
           }
           value.forEach((s, j) => {
             if (!s) return;
-            if (s.err) throw new Error(`${what}: ${chunk[j][1]} failed: ${JSON.stringify(s.err)}`);
-            if (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized") done.add(chunk[j][0]);
+            if (s.err) throw new Error(`${what}: ${chunk[j]![1]} failed: ${JSON.stringify(s.err)}`);
+            if (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized") done.add(chunk[j]![0]);
           });
         }
         if (onProgress) onProgress(done.size, builders.length);
         if (done.size < builders.length) await sleep(this.pollMs);
       }
     }
-    return builders.map((_, i) => sigs.get(i));
+    return builders.map((_, i) => sigs.get(i)!);
   }
 
   /** A model's account and its authority. `claim`: for InitModel, which a new account signs. */
-  modelKeys(model, claim = false) {
+  modelKeys(model: PublicKey, claim = false): AccountMeta[] {
     return [
       { pubkey: model, isSigner: claim, isWritable: true },
       { pubkey: this.payer.publicKey, isSigner: true, isWritable: false },
@@ -575,14 +649,14 @@ class Llm {
    * of this payer, still loading) to skip creating one: only chunks that differ from what's
    * already on chain are written, so an interrupted upload picks up where it stopped.
    */
-  async uploadModel(blob, { onProgress, onCreated, resume } = {}) {
+  async uploadModel(blob: Buffer, { onProgress, onCreated, resume }: UploadOptions = {}): Promise<UploadedModel> {
     if ((this.info.parts || []).length > 1) {
       if (resume) throw new Error("resuming an upload in parts isn't supported");
-      return this.uploadParts(blob, this.info.parts, { onProgress, onCreated });
+      return this.uploadParts(blob, this.info.parts!, { onProgress, onCreated });
     }
-    let model;
+    let model: PublicKey;
     let lamports = 0;
-    let onChain = null;
+    let onChain: Buffer | null = null;
     if (resume) {
       model = new PublicKey(resume);
       const acct = await this.connection.getAccountInfo(model, "confirmed");
@@ -613,7 +687,7 @@ class Llm {
     const writes = await this.writeMissing(model, blob, keys, onProgress);
     await this.sendAll([() => [[this.ix(2, Buffer.alloc(0), keys)]]], "finalize", { resendMs: 60_000 });
     const acct = await this.connection.getAccountInfo(model, "confirmed");
-    const hash = acct.data.subarray(48, 80).toString("hex");
+    const hash = acct!.data.subarray(48, 80).toString("hex");
     if (this.info.sha256 && hash !== this.info.sha256) throw new Error(`model hash ${hash} != ${this.info.sha256}`);
     return { model, hash, writes: writes + 1, lamports };
   }
@@ -624,14 +698,14 @@ class Llm {
    * The account itself is the record of progress, so dropped transactions, rate limits and
    * restarts don't matter. Returns how many write transactions were sent.
    */
-  async writeMissing(model, blob, keys, onProgress, { header = MODEL_HEADER, base = 0 } = {}) {
+  async writeMissing(model: PublicKey, blob: Buffer, keys: AccountMeta[], onProgress?: OnWritten, { header = MODEL_HEADER, base = 0 }: { header?: number; base?: number } = {}): Promise<number> {
     const CHUNK = this.chunk;
     const total = Math.ceil(blob.length / CHUNK);
     let sent = 0;
     for (let round = 0; round < 60; round++) {
       const acct = await this.connection.getAccountInfo(model, "confirmed");
-      const onChain = acct.data.subarray(header);
-      const missing = [];
+      const onChain = acct!.data.subarray(header);
+      const missing: number[] = [];
       for (let off = 0; off < blob.length; off += CHUNK) {
         const chunk = blob.subarray(off, off + CHUNK);
         if (!onChain.subarray(off, off + chunk.length).equals(chunk)) missing.push(off);
@@ -672,16 +746,16 @@ class Llm {
    * each part, seals (hashing and checking in steps, two units per transaction) and
    * finalizes. The stored fingerprint must equal `info.fingerprint`.
    */
-  async uploadParts(blob, lens, { onProgress, onCreated } = {}) {
+  async uploadParts(blob: Buffer, lens: number[], { onProgress, onCreated }: Omit<UploadOptions, "resume"> = {}): Promise<UploadedModel> {
     const n = lens.length;
     const modelKp = Keypair.generate();
     const partKps = lens.slice(1).map(() => Keypair.generate());
     const model = modelKp.publicKey;
     const partKeys = partKps.map((k) => k.publicKey);
-    const spaces = [MODEL_HEADER + 32 * (n - 1) + lens[0], ...lens.slice(1).map((l) => PART_HEADER + l)];
+    const spaces = [MODEL_HEADER + 32 * (n - 1) + lens[0]!, ...lens.slice(1).map((l) => PART_HEADER + l)];
     const rents = await Promise.all(spaces.map((space) => this.connection.getMinimumBalanceForRentExemption(space)));
     const creates = [modelKp, ...partKps].map((kp, i) =>
-      SystemProgram.createAccount({ fromPubkey: this.payer.publicKey, newAccountPubkey: kp.publicKey, lamports: rents[i], space: spaces[i], programId: this.program })
+      SystemProgram.createAccount({ fromPubkey: this.payer.publicKey, newAccountPubkey: kp.publicKey, lamports: rents[i]!, space: spaces[i]!, programId: this.program })
     );
     const initKeys = [...this.modelKeys(model, true), ...partKeys.map((pubkey) => ({ pubkey, isSigner: true, isWritable: true }))];
     const init = this.ix(0, Buffer.concat([u32(blob.length), Buffer.from([n])]), initKeys);
@@ -694,22 +768,22 @@ class Llm {
     let writes = 0;
     let start = 0;
     for (let i = 0; i < n; i++) {
-      const acct = i === 0 ? model : partKeys[i - 1];
+      const acct = i === 0 ? model : partKeys[i - 1]!;
       const keys = i === 0 ? this.modelKeys(model) : [
         { pubkey: model, isSigner: false, isWritable: false },
         { pubkey: this.payer.publicKey, isSigner: true, isWritable: false },
         { pubkey: acct, isSigner: false, isWritable: true },
       ];
       const header = i === 0 ? MODEL_HEADER + 32 * (n - 1) : PART_HEADER;
-      writes += await this.writeMissing(acct, blob.subarray(start, start + lens[i]), keys, onProgress, { header, base: start });
-      start += lens[i];
+      writes += await this.writeMissing(acct, blob.subarray(start, start + lens[i]!), keys, onProgress, { header, base: start });
+      start += lens[i]!;
     }
 
     // Seal, reading progress from the model account: a resent transaction that lands twice
     // only does work that's left, so the account is the record.
     const sealKeys = [...this.modelKeys(model), ...partKeys.map((pubkey) => ({ pubkey, isSigner: false, isWritable: false }))];
-    const units = Math.ceil(blob.length / SEAL_CHUNK) + Math.ceil((this.info.vocab.length + 1) / SEAL_VOCAB_BATCH);
-    const sealed = async () => (await this.connection.getAccountInfo(model, "confirmed")).data.readUInt32LE(80);
+    const units = Math.ceil(blob.length / SEAL_CHUNK) + Math.ceil((this.info.vocab!.length + 1) / SEAL_VOCAB_BATCH);
+    const sealed = async () => (await this.connection.getAccountInfo(model, "confirmed"))!.data.readUInt32LE(80);
     for (let tries = 0; (await sealed()) < units; tries++) {
       if (tries > 4 * units) throw new Error("seal: no progress");
       await this.sendAll([() => [[ComputeBudgetProgram.setComputeUnitLimit({ units: STEP_CU }), this.ix(7, u16(SEAL_UNITS_PER_TX), sealKeys)]]], "seal", { resendMs: 30_000 });
@@ -717,21 +791,21 @@ class Llm {
     }
     await this.sendAll([() => [[ComputeBudgetProgram.setComputeUnitLimit({ units: STEP_CU }), this.ix(2, Buffer.alloc(0), sealKeys)]]], "finalize", { resendMs: 60_000 });
     const acct = await this.connection.getAccountInfo(model, "confirmed");
-    if (acct.data.readUInt32LE(4) !== 1) throw new Error("finalize: the model isn't locked");
-    const hash = acct.data.subarray(48, 80).toString("hex");
+    if (acct!.data.readUInt32LE(4) !== 1) throw new Error("finalize: the model isn't locked");
+    const hash = acct!.data.subarray(48, 80).toString("hex");
     if (this.info.fingerprint && hash !== this.info.fingerprint) throw new Error(`model fingerprint ${hash} != ${this.info.fingerprint}`);
     this.parts.set(model.toBase58(), partKeys);
     return { model, parts: partKeys, hash, writes: writes + 1, lamports: rents.reduce((a, b) => a + b, 0) };
   }
 
-  startBody(maxSeq, prompt, sampling) {
+  startBody(maxSeq: number, prompt: number[], sampling: SmallSampling): Buffer {
     const temp = sampling.greedy ? 0 : Math.round((sampling.temp ?? 0.8) * 65536);
     const minP = sampling.greedy ? 0 : Math.round((sampling.minP ?? 0.1) * 65536);
     return Buffer.concat([u16(maxSeq), u32(temp), u32(minP), u64(sampling.seed ?? 1), ...prompt.map(u16)]);
   }
 
   /** A session, its model and its authority. `claim`: a new session's account signs its start. */
-  startKeys(session, model, claim = false) {
+  startKeys(session: PublicKey, model: PublicKey, claim = false): AccountMeta[] {
     return [
       { pubkey: session, isSigner: claim, isWritable: true },
       { pubkey: model, isSigner: false, isWritable: false },
@@ -741,7 +815,7 @@ class Llm {
 
   /** Creates a session account and starts it with `prompt` (token ids, BOS first), in one
    *  transaction: nobody else gets to start a session in the new account first. */
-  async createSession(model, maxSeq, sessionLen, prompt, sampling) {
+  async createSession(model: PublicKey, maxSeq: number, sessionLen: number, prompt: number[], sampling: SmallSampling): Promise<{ session: PublicKey; lamports: number }> {
     const session = Keypair.generate();
     const space = SESSION_PREFIX + sessionLen;
     const lamports = await this.connection.getMinimumBalanceForRentExemption(space);
@@ -752,21 +826,21 @@ class Llm {
 
   /** Restarts an existing session (this payer must be its authority) with a new prompt.
    *  Returns the signature of the transaction that carried the prompt. */
-  async restart(session, model, maxSeq, prompt, sampling) {
-    const [sig] = await this.sendAll([() => [[this.ix(3, this.startBody(maxSeq, prompt, sampling), this.startKeys(session, model))]]], "restart session", { resendMs: 30_000 });
+  async restart(session: PublicKey, model: PublicKey, maxSeq: number, prompt: number[], sampling: SmallSampling): Promise<string> {
+    const sig = (await this.sendAll([() => [[this.ix(3, this.startBody(maxSeq, prompt, sampling), this.startKeys(session, model))]]], "restart session", { resendMs: 30_000 }))[0]!;
     return sig;
   }
 
   /** Sends `n` Step transactions (distinct by nonce) without waiting; returns signatures. */
-  async stepBatch(session, model, n, blockhash) {
+  async stepBatch(session: PublicKey, model: PublicKey, n: number, blockhash: string): Promise<(string | null)[]> {
     const keys = [
       { pubkey: session, isSigner: false, isWritable: true },
       { pubkey: model, isSigner: false, isWritable: false },
       ...this.partKeys(model),
     ];
     const budget = [ComputeBudgetProgram.setComputeUnitLimit({ units: STEP_CU })];
-    if (this.info.vocab.length > BIG_VOCAB) budget.push(ComputeBudgetProgram.requestHeapFrame({ bytes: 256 * 1024 }));
-    const sends = [];
+    if (this.info.vocab!.length > BIG_VOCAB) budget.push(ComputeBudgetProgram.requestHeapFrame({ bytes: 256 * 1024 }));
+    const sends: Promise<string | null>[] = [];
     for (let i = 0; i < n; i++) {
       this.nonce += 1;
       const body = Buffer.concat([u16(0xffff), u32(0), u32(this.nonce)]);
@@ -777,12 +851,12 @@ class Llm {
   }
 
   /** Session state; `tokens` holds every token so far (prompt included). */
-  async read(session, commitment = "processed") {
+  async read(session: PublicKey, commitment: Commitment = "processed"): Promise<SmallSession> {
     const a = await this.connection.getAccountInfo(session, commitment);
-    const body = a.data.subarray(SESSION_PREFIX);
+    const body = a!.data.subarray(SESSION_PREFIX);
     const n = body.readUInt32LE(H.nTokens);
-    const tokens = [];
-    for (let i = 0; i < n; i++) tokens.push(body.readUInt16LE(this.info.tokens_offset + 2 * i));
+    const tokens: number[] = [];
+    for (let i = 0; i < n; i++) tokens.push(body.readUInt16LE(this.info.tokens_offset! + 2 * i));
     return { pos: body.readUInt32LE(H.pos), layer: body.readUInt32LE(H.layer), nPrompt: body.readUInt32LE(H.nPrompt), done: body.readUInt32LE(H.done), tokens };
   }
 }
@@ -792,16 +866,16 @@ class Llm {
  * run back to back, each continuing where the last stopped) and reports new text as it
  * lands. Stops when the story ends, the session fills, or `shouldStop(text)` says so.
  */
-async function stream(llm, tok, session, model, { perBlock = 34, onText, shouldStop, pollMs = 40, timeoutMs = 300_000 } = {}) {
+export async function stream(llm: Llm, tok: Pick<Tokenizer, "piece">, session: PublicKey, model: PublicKey, { perBlock = 34, onText, shouldStop, pollMs = 40, timeoutMs = 300_000 }: StreamOptions = {}): Promise<Streamed> {
   const decoder = new TextDecoder("utf-8");
   let lastSlot = -1;
-  let startSlot = null;
-  let printed = null;
+  let startSlot: number | null = null;
+  let printed: number | null = null;
   let text = "";
   let sent = 0;
-  let firstAt = null;
+  let firstAt: number | null = null;
   const t0 = Date.now();
-  let state;
+  let state: SmallSession;
   for (;;) {
     const slot = await llm.connection.getSlot("processed");
     if (slot !== lastSlot) {
@@ -814,9 +888,9 @@ async function stream(llm, tok, session, model, { perBlock = 34, onText, shouldS
     state = await llm.read(session);
     if (printed === null) printed = state.nPrompt;
     let piece = "";
-    const fresh = [];
+    const fresh: number[] = [];
     for (; printed < state.tokens.length; printed++) {
-      const t = state.tokens[printed];
+      const t = state.tokens[printed]!;
       fresh.push(t);
       piece += decoder.decode(tok.piece(state.tokens[printed - 1], t), { stream: true });
     }
@@ -837,12 +911,10 @@ async function stream(llm, tok, session, model, { perBlock = 34, onText, shouldS
   const endSlot = await llm.connection.getSlot("processed");
   // From the first token; if everything landed in one poll, from the first batch instead.
   const fromFirst = Date.now() - (firstAt || t0);
-  return { text, tokens: printed - state.nPrompt, sent, slots: [startSlot, endSlot], ms: fromFirst > 0 ? fromFirst : Date.now() - t0, done: state.done };
+  return { text, tokens: printed - state.nPrompt, sent, slots: [startSlot!, endSlot], ms: fromFirst > 0 ? fromFirst : Date.now() - t0, done: state.done };
 }
 
-function readKeypair(file) {
-  const p = file.startsWith("~") ? path.join(require("os").homedir(), file.slice(1)) : file;
+export function readKeypair(file: string): Keypair {
+  const p = file.startsWith("~") ? path.join(os.homedir(), file.slice(1)) : file;
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 }
-
-module.exports = { laneSlot, laneUpgrade, loadInfo, MODELS, Tokenizer, startLocalNode, Llm, stream, readKeypair, sleep, REPO, CHAIN, CLI, MODEL_HEADER, PART_HEADER, SESSION_PREFIX };

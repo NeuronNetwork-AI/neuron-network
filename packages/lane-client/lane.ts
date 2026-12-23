@@ -260,8 +260,8 @@ export class LaneSession {
   lastTx: string | null;
   heard: LaneEvent[];
   wake: (() => void) | null;
-  stop?: () => boolean;
-  closeTx?: string;
+  declare stop?: () => boolean;
+  declare closeTx?: string;
 
   /**
    * Opens a conversation of the payer's for `model` and asks it about `prompt` (token ids, BOS
@@ -269,7 +269,7 @@ export class LaneSession {
    * with `address`, `info.max_seq` and `vocab`). `capacity`: the words it may hold (the model's
    * `max_seq` by default). `id` picks which of the payer's conversations it is (any u64).
    */
-  static async create(llm: LaneSender, model: LaneModel, { prompt, maxNew, sampling = {}, cosigners = [], capacity = model.info.max_seq, id = null, level = null }: LaneOpening): Promise<LaneSession> {
+  static async create(llm: LaneSender, model: LaneModel, { prompt, maxNew, sampling = {}, cosigners = [], capacity = model.info.max_seq, id = null, level = null }: LaneOpening): Promise<LaneSession & { lastTx: string }> {
     const owner = llm.payer.publicKey;
     id = id === null ? BigInt.asUintN(64, BigInt(`0x${crypto.randomBytes(8).toString("hex")}`)) : BigInt(id);
     const s = new LaneSession(llm, model, conversationAddress(owner, id));
@@ -277,7 +277,7 @@ export class LaneSession {
     await s.listen();
     const seed = sampling.seed ?? 1;
     await s.ask([instructions.open(owner, model.address, id, capacity, sampling, seed, level), instructions.add(owner, s.session, prompt)], prompt.length, maxNew, cosigners);
-    return s;
+    return s as LaneSession & { lastTx: string };
   }
 
   /** The conversation at `address` (the payer's). */

@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, SystemInstruction, Transaction } from "@solana/web3.js";
-import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import type { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { found } from "../../../tests/shared/found.ts";
-import pq from "../pq.cjs";
-import { Llm } from "../chain.cjs";
-import { ChatModel, StorySession } from "../session.cjs";
+import * as pq from "../pq.ts";
+import { Llm } from "../chain.ts";
+import { ChatModel, StorySession } from "../session.ts";
+import type { ModelFile } from "../session.ts";
 
-type Setup = { info?: object; keys?: Map<string, object>; statusOf?: (signature: string) => object };
+type Setup = { info?: object; keys?: Map<string, pq.PqKey>; statusOf?: (signature: string) => object };
 type Turn = { prompt?: number[]; sampling?: object; cosigners?: Keypair[] };
 type Sent = Pick<Transaction, "instructions" | "signatures"> & { wire: Buffer };
 type CreateTurn = Parameters<typeof StorySession.create>[2];
@@ -34,8 +35,8 @@ async function chainOf({ info = {}, keys = new Map(), statusOf = () => LANDED }:
       return `signature ${sent.length}`;
     },
   };
-  const llm = new Llm(connection, payer, program, {}, { pollMs: 5, pq: keys, maxTxBytes: 64 * 1024 });
-  const model = await ChatModel.at({ ...MODEL, ...info }, program, address);
+  const llm = new Llm(connection as unknown as Connection, payer, program, {}, { pollMs: 5, pq: keys, maxTxBytes: 64 * 1024 });
+  const model = await ChatModel.at({ ...MODEL, ...info } as unknown as ModelFile, program, address);
   return { payer, program, sent, llm, model, create: (turn: Turn = {}) => StorySession.create(llm, model, { ...TURN, ...turn } as CreateTurn) };
 }
 
@@ -59,7 +60,7 @@ const addressesOf = (...signers: (Keypair | PublicKey)[]) => signers.map((signer
 const quantumSignersOf = (sent: Sent | undefined) => pq.attestationsOf(found(sent).wire).attestations.map(({ signer }) => signer.toBase58());
 
 function accountsOf(sent: Sent | undefined, { story, model, payer }: Accounts) {
-  const names = new Map<string, string>([[story.session, "session"], [model.address, "model"], [payer.publicKey, "payer"], ...story.kv.map((key: PublicKey, j: number): [PublicKey, string] => [key, `cache ${j}`])].map(([key, name]) => [key.toBase58(), name]));
+  const names = new Map<string, string>(([[story.session, "session"], [model.address, "model"], [payer.publicKey, "payer"], ...story.kv.map((key: PublicKey, j: number): [PublicKey, string] => [key, `cache ${j}`])] as [PublicKey, string][]).map(([key, name]) => [key.toBase58(), name]));
   return firstOf(sent).keys.map(({ pubkey, isWritable }) => `${names.get(pubkey.toBase58())}${isWritable ? ", written" : ""}`);
 }
 
@@ -151,7 +152,7 @@ test("a restart sends the new prompt to the same accounts, signed by the owner a
 
 test("a turn is added with its word limit and its words, and leaves the cache alone", LIMIT, async () => {
   const { story, sent, payer, model } = await startedOn();
-  story.lastTx = null;
+  (story as { lastTx?: string | null }).lastTx = null;
 
   const signature = await story.append([2, 65_535], 300);
 

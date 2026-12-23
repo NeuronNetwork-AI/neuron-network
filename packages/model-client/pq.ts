@@ -17,48 +17,60 @@
 // so the message is encoded and Ed25519-signed here: `messageBytes` and `signedWire`.
 // web3.js still decides the order of the account keys (`layout`).
 
-const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
-const { PublicKey, SystemProgram, Transaction, TransactionInstruction } = require("@solana/web3.js");
+import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import type { AccountMeta, Commitment, Connection, Message, Signer } from "@solana/web3.js";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 
-const PROGRAM_ID = new PublicKey("NeuronPostQuantumKeys1111111111111111111111");
+type MlDsa = (typeof import("@noble/post-quantum/ml-dsa.js"))["ml_dsa44"];
+export type Attester = Pick<PqKey, "keyHash" | "sign">;
+export type PqRecord = { scheme: number; required: boolean; owner: PublicKey; keyHash: Buffer; publicKey: Buffer };
+export type Attestation = { signer: PublicKey; scheme: number; keyHash: Buffer; signature: Buffer; signsTheTransaction: boolean; digest: Buffer };
+
+export const PROGRAM_ID = new PublicKey("NeuronPostQuantumKeys1111111111111111111111");
 const NATIVE_LOADER = new PublicKey("NativeLoader1111111111111111111111111111111");
 const RECORD_SEED = "pq";
-const SCHEME_ML_DSA_44 = 1;
-const PUBLIC_KEY_LEN = 1312;
-const SIGNATURE_LEN = 2420;
+export const SCHEME_ML_DSA_44 = 1;
+export const PUBLIC_KEY_LEN = 1312;
+export const SIGNATURE_LEN = 2420;
 const MESSAGE_DOMAIN = Buffer.from("neuron-pq-tx-v1");
 const ATTEST_DOMAIN = Buffer.from("neuron-pq-attest-v1");
 const SIGNING_CONTEXT = Buffer.from("neuron-network/tx/v1");
 const KEY_DOMAIN = Buffer.from("neuron-pq-key-v1");
 // A record: version, scheme, flags, 5 zero bytes, owner (32), key hash (32), key length (2), key.
 const RECORD_HEADER_LEN = 74;
-const RECORD_SIZE = RECORD_HEADER_LEN + PUBLIC_KEY_LEN;
+export const RECORD_SIZE = RECORD_HEADER_LEN + PUBLIC_KEY_LEN;
 // Attest data: tag, scheme, signer (32), key hash (32), then the signature.
-const ATTEST_HEADER_LEN = 66;
+export const ATTEST_HEADER_LEN = 66;
 const TAG = { register: 0, setRequired: 1, rotate: 2, attest: 3 };
 
-const sha256 = (...parts) => {
+const sha256 = (...parts: Uint8Array[]): Buffer => {
   const h = crypto.createHash("sha256");
   for (const p of parts) h.update(p);
   return h.digest();
 };
 
-let mlDsa = null;
+let mlDsa: MlDsa | null = null;
 /** Loads the signing library (an ES module). Call once before making or using keys. */
-async function load() {
+export async function load(): Promise<MlDsa> {
   if (!mlDsa) mlDsa = (await import("@noble/post-quantum/ml-dsa.js")).ml_dsa44;
   return mlDsa;
 }
-function lib() {
+function lib(): MlDsa {
   if (!mlDsa) throw new Error("pq: call `await load()` first");
   return mlDsa;
 }
 
 /** An ML-DSA-44 key pair, kept as its 32-byte seed (FIPS 204 key generation is a function of it). */
-class PqKey {
-  constructor(seed) {
+export class PqKey {
+  readonly seed: Buffer;
+  readonly scheme: number;
+  readonly publicKey: Buffer;
+  readonly secretKey: Uint8Array;
+  readonly keyHash: Buffer;
+
+  constructor(seed: Uint8Array) {
     if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new Error("pq: a key seed is 32 bytes");
     const { publicKey, secretKey } = lib().keygen(Uint8Array.from(seed));
     this.seed = Buffer.from(seed);
@@ -67,17 +79,17 @@ class PqKey {
     this.secretKey = secretKey;
     this.keyHash = keyHash(this.scheme, this.publicKey);
   }
-  static generate() {
+  static generate(): PqKey {
     return new PqKey(crypto.randomBytes(32));
   }
   /** Reads a key file written by `readOrCreate`. Errors name the file and never its content. */
-  static read(file) {
-    let j;
+  static read(file: string): PqKey {
+    let j: { scheme?: unknown; seed?: unknown } | null;
     try {
       j = JSON.parse(readSecretFile(file));
     } catch (e) {
       // (A JSON error can quote what it read.)
-      throw new Error(`${file} is not a readable post-quantum key file${e.code ? `: ${e.code}` : ""}`);
+      throw new Error(`${file} is not a readable post-quantum key file${(e as NodeJS.ErrnoException).code ? `: ${(e as NodeJS.ErrnoException).code}` : ""}`);
     }
     if (!j || j.scheme !== "ml-dsa-44") throw new Error(`${file}: not an ML-DSA-44 key file`);
     if (typeof j.seed !== "string" || !/^[0-9a-f]{64}$/.test(j.seed)) throw new Error(`${file}: the seed isn't 32 bytes of hex`);
@@ -88,12 +100,12 @@ class PqKey {
    * A new key is on disk for good before this returns, and is read back from there, so the
    * key that gets registered is the one a later start will find.
    */
-  static readOrCreate(file) {
+  static readOrCreate(file: string): PqKey {
     if (!fs.existsSync(file)) createSecretFile(file, JSON.stringify({ scheme: "ml-dsa-44", seed: crypto.randomBytes(32).toString("hex") }));
     return PqKey.read(file);
   }
   /** Signs a 32-byte digest from `signingDigest`. */
-  sign(digest) {
+  sign(digest: Uint8Array): Buffer {
     return Buffer.from(lib().sign(digest, this.secretKey, { context: SIGNING_CONTEXT }));
   }
 }
@@ -104,7 +116,7 @@ class PqKey {
  * never replaces a file: if `file` exists by then (another process made it), that one stays
  * and this text is dropped. Owner-only.
  */
-function createSecretFile(file, text) {
+export function createSecretFile(file: string, text: string): void {
   const dir = path.dirname(file);
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`);
   const fd = fs.openSync(tmp, "wx", 0o600);
@@ -117,7 +129,7 @@ function createSecretFile(file, text) {
   try {
     fs.linkSync(tmp, file); // unlike a rename, fails if the name is taken
   } catch (e) {
-    if (e.code !== "EEXIST") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
   } finally {
     fs.unlinkSync(tmp);
   }
@@ -130,29 +142,29 @@ function createSecretFile(file, text) {
 }
 
 /** A secret file's text. Takes away any access others had to it (a file copied in by hand). */
-function readSecretFile(file) {
+export function readSecretFile(file: string): string {
   if (process.platform !== "win32" && fs.statSync(file).mode & 0o077) fs.chmodSync(file, 0o600);
   return fs.readFileSync(file, "utf8");
 }
 
 /** What a record and an Attest name a key by. */
-function keyHash(scheme, publicKey) {
+export function keyHash(scheme: number, publicKey: Uint8Array): Buffer {
   return sha256(KEY_DOMAIN, Buffer.from([scheme]), publicKey);
 }
 
 /** Where `owner`'s record lives. */
-function recordAddress(owner) {
+export function recordAddress(owner: PublicKey): Promise<PublicKey> {
   return PublicKey.createWithSeed(owner, RECORD_SEED, PROGRAM_ID);
 }
 
 /** `owner`'s record, or null if it has registered no key. */
-async function readRecord(connection, owner, commitment = "processed") {
+export async function readRecord(connection: Pick<Connection, "getAccountInfo">, owner: PublicKey, commitment: Commitment = "processed"): Promise<PqRecord | null> {
   const a = await connection.getAccountInfo(await recordAddress(owner), commitment);
   if (!a || !a.owner.equals(PROGRAM_ID) || a.data.length < RECORD_HEADER_LEN || a.data[0] !== 1) return null;
   const n = a.data.readUInt16LE(72);
   return {
-    scheme: a.data[1],
-    required: (a.data[2] & 1) === 1,
+    scheme: a.data[1]!,
+    required: (a.data[2]! & 1) === 1,
     owner: new PublicKey(a.data.subarray(8, 40)),
     keyHash: Buffer.from(a.data.subarray(40, 72)),
     publicKey: Buffer.from(a.data.subarray(RECORD_HEADER_LEN, RECORD_HEADER_LEN + n)),
@@ -164,13 +176,13 @@ async function readRecord(connection, owner, commitment = "processed") {
  * Lamports alone don't count. Before the switch the address is an ordinary one that anyone
  * can pay.
  */
-async function isActive(connection) {
+export async function isActive(connection: Pick<Connection, "getAccountInfo">): Promise<boolean> {
   const a = await connection.getAccountInfo(PROGRAM_ID, "processed");
   return a !== null && a.executable && a.owner.equals(NATIVE_LOADER);
 }
 
-const ix = (keys, data) => new TransactionInstruction({ programId: PROGRAM_ID, keys, data });
-const recordAndOwner = (record, owner) => [
+const ix = (keys: AccountMeta[], data: Buffer): TransactionInstruction => new TransactionInstruction({ programId: PROGRAM_ID, keys, data });
+const recordAndOwner = (record: PublicKey, owner: PublicKey): AccountMeta[] => [
   { pubkey: record, isSigner: false, isWritable: true },
   { pubkey: owner, isSigner: true, isWritable: false },
 ];
@@ -180,7 +192,7 @@ const recordAndOwner = (record, owner) => [
  * is complete. It lists the signer, so a key that signs the transaction but that no other
  * instruction mentions is still one of its signers.
  */
-function attestIx(signer, key) {
+export function attestIx(signer: PublicKey, key: Pick<PqKey, "scheme" | "keyHash">): TransactionInstruction {
   const data = Buffer.concat([Buffer.from([TAG.attest, key.scheme]), signer.toBuffer(), key.keyHash, Buffer.alloc(SIGNATURE_LEN)]);
   return ix([{ pubkey: signer, isSigner: true, isWritable: false }], data);
 }
@@ -195,7 +207,7 @@ function attestIx(signer, key) {
  * (CreateAccountWithSeed) would fail if anyone had sent lamports to the address first, and
  * anyone can. Made in place it works either way.
  */
-async function registerIxs(connection, payer, owner, key) {
+export async function registerIxs(connection: Connection, payer: PublicKey, owner: PublicKey, key: Pick<PqKey, "scheme" | "publicKey">): Promise<TransactionInstruction[]> {
   const record = await recordAddress(owner);
   const rent = await connection.getMinimumBalanceForRentExemption(RECORD_SIZE);
   const there = await connection.getAccountInfo(record, "processed");
@@ -215,7 +227,7 @@ async function registerIxs(connection, payer, owner, key) {
 }
 
 /** Turns "required" on or off for `owner`. Needs an attestation by its registered key. */
-async function setRequiredIx(owner, required, key) {
+export async function setRequiredIx(owner: PublicKey, required: boolean, key: Pick<PqKey, "keyHash">): Promise<TransactionInstruction> {
   return ix(recordAndOwner(await recordAddress(owner), owner), Buffer.concat([Buffer.from([TAG.setRequired, required ? 1 : 0]), key.keyHash]));
 }
 
@@ -224,12 +236,12 @@ async function setRequiredIx(owner, required, key) {
  * `attestIx(owner, current)` and `attestIx(owner, next)`, and give `attest` both keys for
  * that owner (`new Map([[owner.toBase58(), [current, next]]])`).
  */
-async function rotateIx(owner, current, next) {
+export async function rotateIx(owner: PublicKey, current: Pick<PqKey, "keyHash">, next: Pick<PqKey, "scheme" | "publicKey">): Promise<TransactionInstruction> {
   return ix(recordAndOwner(await recordAddress(owner), owner), Buffer.concat([Buffer.from([TAG.rotate, next.scheme]), current.keyHash, next.publicKey]));
 }
 
-function shortvec(n) {
-  const out = [];
+function shortvec(n: number): Buffer {
+  const out: number[] = [];
   for (;;) {
     const b = n & 0x7f;
     n >>= 7;
@@ -244,7 +256,7 @@ function shortvec(n) {
  * data: web3.js turns instruction data into base58 text while compiling, which takes seconds
  * for tens of kilobytes, and nothing in the layout depends on the data.
  */
-function layout(tx) {
+export function layout(tx: Transaction): Message {
   if (tx.nonceInfo) throw new Error("pq: a durable-nonce transaction can't be attested");
   if (!tx.feePayer || !tx.recentBlockhash) throw new Error("pq: the transaction needs its fee payer and blockhash first");
   const bare = new Transaction({ feePayer: tx.feePayer, recentBlockhash: tx.recentBlockhash });
@@ -257,7 +269,7 @@ function layout(tx) {
  * signed: what `tx.serializeMessage()` returns, without its 1,232-byte limit. `m` is
  * `layout(tx)`, for a caller that already has it.
  */
-function messageBytes(tx, m = layout(tx)) {
+export function messageBytes(tx: Transaction, m: Message = layout(tx)): Buffer {
   const h = m.header;
   const parts = [
     Buffer.from([h.numRequiredSignatures, h.numReadonlySignedAccounts, h.numReadonlyUnsignedAccounts]),
@@ -269,19 +281,19 @@ function messageBytes(tx, m = layout(tx)) {
   // The compiled instructions are in the transaction's order; their data is the
   // transaction's own.
   m.instructions.forEach((c, i) => {
-    const data = tx.instructions[i].data;
+    const data = tx.instructions[i]!.data;
     parts.push(Buffer.from([c.programIdIndex]), shortvec(c.accounts.length), Buffer.from(c.accounts), shortvec(data.length), data);
   });
   return Buffer.concat(parts);
 }
 
-const isAttest = (i) => i.programId.equals(PROGRAM_ID) && i.data[0] === TAG.attest && i.data.length > ATTEST_HEADER_LEN;
+const isAttest = (i: TransactionInstruction): boolean => i.programId.equals(PROGRAM_ID) && i.data[0] === TAG.attest && i.data.length > ATTEST_HEADER_LEN;
 
 /**
  * `tx` as its attestations see it, in 32 bytes: the message with every Attest signature
  * zero, under a domain tag. `tx` must not be attested yet. `m` is `layout(tx)`.
  */
-function messageDigest(tx, m = layout(tx)) {
+export function messageDigest(tx: Transaction, m: Message = layout(tx)): Buffer {
   for (const i of tx.instructions) {
     if (isAttest(i) && i.data.subarray(ATTEST_HEADER_LEN).some((b) => b !== 0)) throw new Error("pq: the transaction is already attested");
   }
@@ -292,7 +304,7 @@ function messageDigest(tx, m = layout(tx)) {
  * The 32 bytes one attestation signs: the message's digest, tied to the signer the
  * attestation is for and to the key it names. A signature is good for that one signer.
  */
-function signingDigest(messageDigest, signer, keyHash) {
+export function signingDigest(messageDigest: Uint8Array, signer: PublicKey, keyHash: Uint8Array): Buffer {
   if (messageDigest.length !== 32 || keyHash.length !== 32) throw new Error("pq: a digest and a key hash are 32 bytes each");
   return sha256(ATTEST_DOMAIN, signer.toBuffer(), keyHash, messageDigest);
 }
@@ -304,9 +316,9 @@ function signingDigest(messageDigest, signer, keyHash) {
  * the key it names. Nothing is written unless every one can be signed. Ed25519-sign
  * afterwards (`signedWire`): those signatures cover the attestations. `m` is `layout(tx)`.
  */
-function attest(tx, keys, m = layout(tx)) {
+export function attest(tx: Transaction, keys: ReadonlyMap<string, Attester | Attester[]>, m: Message = layout(tx)): Transaction {
   const digest = messageDigest(tx, m);
-  const filled = [];
+  const filled: [TransactionInstruction, Buffer][] = [];
   for (const i of tx.instructions) {
     if (!isAttest(i)) continue;
     const signer = new PublicKey(i.data.subarray(2, 34));
@@ -321,7 +333,7 @@ function attest(tx, keys, m = layout(tx)) {
 }
 
 const ED25519_PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
-const ed25519Sign = (keypair, message) =>
+const ed25519Sign = (keypair: Signer, message: Buffer): Buffer =>
   crypto.sign(null, message, crypto.createPrivateKey({ key: Buffer.concat([ED25519_PKCS8, Buffer.from(keypair.secretKey.subarray(0, 32))]), format: "der", type: "pkcs8" }));
 
 /**
@@ -329,7 +341,7 @@ const ed25519Sign = (keypair, message) =>
  * there) as it goes on the wire: the signatures, then the message. For a transaction web3.js
  * can serialize, the same bytes as `tx.sign(...signers); tx.serialize()`. `m` is `layout(tx)`.
  */
-function signedWire(tx, signers, m = layout(tx)) {
+export function signedWire(tx: Transaction, signers: Signer[], m: Message = layout(tx)): Buffer {
   const message = messageBytes(tx, m);
   const sigs = m.accountKeys.slice(0, m.header.numRequiredSignatures).map((k) => {
     const kp = signers.find((s) => s.publicKey.equals(k));
@@ -343,7 +355,7 @@ function signedWire(tx, signers, m = layout(tx)) {
  * Whether `signature` is `key`'s (its public key bytes) over an attestation's digest:
  * `signingDigest`, or the `digest` of an entry from `attestationsOf`.
  */
-function verify(publicKey, digest, signature) {
+export function verify(publicKey: Uint8Array, digest: Uint8Array, signature: Uint8Array): boolean {
   try {
     return lib().verify(Uint8Array.from(signature), Uint8Array.from(digest), Uint8Array.from(publicKey), { context: SIGNING_CONTEXT });
   } catch (_) {
@@ -358,10 +370,10 @@ function verify(publicKey, digest, signature) {
  * the fee payer first. Nothing here trusts the node: check each attestation against the
  * signer's registered public key with `verify`.
  */
-function attestationsOf(wire) {
+export function attestationsOf(wire: Uint8Array): { messageDigest: Buffer; signers: PublicKey[]; attestations: Attestation[] } {
   let at = 0;
-  const byte = () => wire[at++];
-  const vec = () => {
+  const byte = (): number => wire[at++]!;
+  const vec = (): number => {
     let n = 0;
     for (let shift = 0; ; shift += 7) {
       const b = byte();
@@ -376,10 +388,10 @@ function attestationsOf(wire) {
   const start = at;
   const signers = byte();
   at += 2;
-  const keys = [];
+  const keys: PublicKey[] = [];
   for (let n = vec(); n > 0; n--) keys.push(new PublicKey(wire.subarray(at, (at += 32))));
   at += 32; // the blockhash
-  const found = [];
+  const found: Attestation[] = [];
   for (let n = vec(); n > 0; n--) {
     const program = keys[byte()];
     if (!program) throw new Error("pq: not a legacy transaction");
@@ -391,11 +403,11 @@ function attestationsOf(wire) {
       const signer = new PublicKey(data.subarray(2, 34));
       found.push({
         signer,
-        scheme: data[1],
+        scheme: data[1]!,
         keyHash: Buffer.from(data.subarray(34, ATTEST_HEADER_LEN)),
         signature: Buffer.from(data.subarray(ATTEST_HEADER_LEN)),
         signsTheTransaction: keys.slice(0, signers).some((k) => k.equals(signer)),
-      });
+      } as Attestation);
       // What was signed has every attestation's signature zero.
       message.fill(0, at - start + ATTEST_HEADER_LEN, at - start + len);
     }
@@ -406,32 +418,3 @@ function attestationsOf(wire) {
   for (const a of found) a.digest = signingDigest(digest, a.signer, a.keyHash);
   return { messageDigest: digest, signers: keys.slice(0, signers), attestations: found };
 }
-
-module.exports = {
-  PROGRAM_ID,
-  SCHEME_ML_DSA_44,
-  PUBLIC_KEY_LEN,
-  SIGNATURE_LEN,
-  RECORD_SIZE,
-  ATTEST_HEADER_LEN,
-  load,
-  PqKey,
-  createSecretFile,
-  readSecretFile,
-  keyHash,
-  recordAddress,
-  readRecord,
-  isActive,
-  attestIx,
-  registerIxs,
-  setRequiredIx,
-  rotateIx,
-  layout,
-  messageBytes,
-  messageDigest,
-  signingDigest,
-  attest,
-  signedWire,
-  verify,
-  attestationsOf,
-};

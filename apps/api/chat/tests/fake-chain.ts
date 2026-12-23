@@ -1,7 +1,7 @@
 import { Keypair } from "@solana/web3.js";
 import type { PublicKey } from "@solana/web3.js";
 import assert from "node:assert/strict";
-import type { ModelOnChain } from "../../../../packages/model-client/index.cjs";
+import type { ModelOnChain } from "../../../../packages/model-client/index.ts";
 import type { Llm, ModelInfo } from "../chain-sessions.ts";
 import { Chats } from "../chats.ts";
 import type { ChatEvent } from "../schemas.ts";

@@ -1,17 +1,15 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-node-missing-"));
 const node = path.join(dir, "neuron-node");
 const program = path.join(dir, "program.so");
 fs.writeFileSync(program, "");
 process.env.NEURON_NODE_BIN = node;
-const { startLocalNode } = require("../chain.cjs");
+const { startLocalNode } = await import("../chain.ts");
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const start = () => startLocalNode({ work: fs.mkdtempSync(path.join(dir, "work-")), programSo: program });

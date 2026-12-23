@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, Transaction } from "@solana/web3.js";
-import type { PublicKey } from "@solana/web3.js";
+import type { Connection, PublicKey } from "@solana/web3.js";
 import { found } from "../../../tests/shared/found.ts";
-import { Llm } from "../chain.cjs";
+import { Llm } from "../chain.ts";
 
 type ModelAccount = { owner: PublicKey; lamports: number; data: Buffer };
 type Made = { held?: Buffer; locked?: boolean; authority?: PublicKey; magic?: string; length?: number; owner?: PublicKey };
@@ -53,7 +53,7 @@ function upload(account: ModelAccount | null, { isDropped = () => false, sha256 
       return "a signature";
     },
   };
-  const llm = new Llm(connection, payer, program, { sha256 }, { pollMs: 5 });
+  const llm = new Llm(connection as unknown as Connection, payer, program, { sha256 }, { pollMs: 5 });
   const model = Keypair.generate().publicKey;
   return { written, name: model.toBase58(), resume: (options: Options = {}) => llm.uploadModel(BLOB, { resume: model.toBase58(), ...options }) };
 }

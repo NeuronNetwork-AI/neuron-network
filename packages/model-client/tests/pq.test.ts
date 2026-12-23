@@ -1,14 +1,19 @@
-// node packages/model-client/tests/pq.test.cjs: the client side of post-quantum keys, checked without a chain.
+// node packages/model-client/tests/pq.test.ts: the client side of post-quantum keys, checked without a chain.
 // (apps/chain/sequencer checks the same formats from the other side; story-check --pq checks
 // both ends together on a local node.)
+import assert from "node:assert";
+import crypto from "node:crypto";
+import { ComputeBudgetProgram, Keypair, Message, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import * as pq from "../pq.ts";
+import { found } from "../../../tests/shared/found.ts";
 
-const assert = require("assert");
-const crypto = require("crypto");
-const { ComputeBudgetProgram, Keypair, Message, PublicKey, SystemProgram, Transaction, TransactionInstruction } = require("@solana/web3.js");
-const pq = require("../pq.cjs");
+type MlDsa = Awaited<ReturnType<typeof pq.load>>;
 
 const CONTEXT = Buffer.from("neuron-network/tx/v1");
-const sha256 = (...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash("sha256")).digest();
+const sha256 = (...parts: Uint8Array[]): Buffer => parts.reduce((h, p) => h.update(p), crypto.createHash("sha256")).digest();
 
 // See the cross-check at the end. Changing any of this changes the hash on both sides.
 const CROSS_KEYS = 6;
@@ -16,37 +21,37 @@ const CROSS_MESSAGES = 4;
 const CROSS_CHECK = "d5e0c220a10a6958b97f5e8d73756a79eb3f7ddb4208bb3f1230c0ac7128a264";
 const [C_TILDE, Z_BYTES, HINT_BYTES] = [32, 2304, 84]; // an ML-DSA-44 signature's three parts
 
-function crossCheck(lib) {
+function crossCheck(lib: MlDsa) {
   const all = crypto.createHash("sha256");
-  const flip = (sig, bit) => {
+  const flip = (sig: Uint8Array, bit: number): Uint8Array => {
     const out = Uint8Array.from(sig);
-    out[bit >> 3] ^= 1 << (bit & 7);
+    out[bit >> 3]! ^= 1 << (bit & 7);
     return out;
   };
-  const yes = (sig, msg, pk, context = CONTEXT) => {
+  const yes = (sig: Uint8Array, msg: Uint8Array, pk: Uint8Array, context = CONTEXT): boolean => {
     try {
       return lib.verify(sig, msg, pk, { context });
     } catch (_) {
       return false; // a wrong length
     }
   };
-  let [total, accepted] = [0, 0];
-  const record = (bits) => {
+  let [total, accepted]: [number, number] = [0, 0];
+  const record = (bits: boolean[]): void => {
     all.update(Buffer.from(bits.map(Number)));
     total += bits.length;
     accepted += bits.filter(Boolean).length;
   };
-  const keys = [];
+  const keys: ReturnType<MlDsa["keygen"]>[] = [];
   for (let k = 0; k < CROSS_KEYS; k++) keys.push(lib.keygen(Uint8Array.from(sha256(Buffer.from("neuron-pq-cross-key"), Buffer.from([k])))));
   for (let k = 0; k < CROSS_KEYS; k++) {
-    const { publicKey, secretKey } = keys[k];
+    const { publicKey, secretKey } = found(keys[k]);
     all.update(publicKey);
     for (let m = 0; m < CROSS_MESSAGES; m++) {
       const msg = Uint8Array.from(sha256(Buffer.from("neuron-pq-cross-msg"), Buffer.from([k, m])));
       const sig = lib.sign(msg, secretKey, { context: CONTEXT, extraEntropy: false });
       all.update(sig);
       const other = Uint8Array.from(msg);
-      other[0] ^= 1;
+      other[0]! ^= 1;
       record([
         yes(sig, msg, publicKey),
         // One bit off in each part of the signature: the challenge, the response, the hints.
@@ -54,13 +59,13 @@ function crossCheck(lib) {
         yes(flip(sig, C_TILDE * 8 + ((k * 1009 + m * 7919) % (Z_BYTES * 8))), msg, publicKey),
         yes(flip(sig, (C_TILDE + Z_BYTES) * 8 + ((k * 53 + m * 29) % (HINT_BYTES * 8))), msg, publicKey),
         yes(sig, other, publicKey),
-        yes(sig, msg, keys[(k + 1) % CROSS_KEYS].publicKey),
+        yes(sig, msg, found(keys[(k + 1) % CROSS_KEYS]).publicKey),
         yes(sig, msg, publicKey, Buffer.from("neuron-network/tx/v2")),
         yes(sig.subarray(0, sig.length - 1), msg, publicKey),
       ]);
       if (k === 0 && m === 0) {
         // The hints are where encodings can be bent without changing a number: every bit.
-        const bits = [];
+        const bits: boolean[] = [];
         for (let b = 0; b < HINT_BYTES * 8; b++) bits.push(yes(flip(sig, (C_TILDE + Z_BYTES) * 8 + b), msg, publicKey));
         record(bits);
       }
@@ -105,7 +110,7 @@ function crossCheck(lib) {
   const digest = pq.messageDigest(tx);
   assert.ok(digest.equals(sha256(Buffer.from("neuron-pq-tx-v1"), blank)));
   // What each attestation signs: the message's digest, tied to its signer and its key.
-  const signed = (who, k) => pq.signingDigest(digest, who.publicKey, k.keyHash);
+  const signed = (who: Keypair, k: pq.PqKey): Buffer => pq.signingDigest(digest, who.publicKey, k.keyHash);
   assert.ok(signed(payer, payerKey).equals(sha256(Buffer.from("neuron-pq-attest-v1"), payer.publicKey.toBuffer(), payerKey.keyHash, digest)));
   pq.attest(tx, keys);
 
@@ -114,7 +119,7 @@ function crossCheck(lib) {
   assert.strictEqual(message.header.numRequiredSignatures, 2);
   const attests = tx.instructions.filter((i) => i.programId.equals(pq.PROGRAM_ID));
   assert.strictEqual(attests.length, 2);
-  for (const [i, k, who] of [[attests[0], payerKey, payer], [attests[1], cosignerKey, cosigner]]) {
+  for (const [i, k, who] of [[found(attests[0]), payerKey, payer], [found(attests[1]), cosignerKey, cosigner]] as const) {
     assert.strictEqual(i.data.length, pq.ATTEST_HEADER_LEN + pq.SIGNATURE_LEN);
     assert.deepStrictEqual([...i.data.subarray(0, 2)], [3, 1]);
     assert.ok(i.data.subarray(2, 34).equals(who.publicKey.toBuffer()));
@@ -157,21 +162,21 @@ function crossCheck(lib) {
   assert.ok(read.messageDigest.equals(digest), "the message's digest, recomputed from the wire");
   assert.deepStrictEqual(read.signers.map(String), [payer, cosigner].map((k) => k.publicKey.toBase58()), "the fee payer first");
   assert.strictEqual(read.attestations.length, 2);
-  [[payer, payerKey], [cosigner, cosignerKey]].forEach(([who, k], n) => {
-    const a = read.attestations[n];
+  ([[payer, payerKey], [cosigner, cosignerKey]] as const).forEach(([who, k], n) => {
+    const a = found(read.attestations[n]);
     assert.ok(a.signer.equals(who.publicKey) && a.keyHash.equals(k.keyHash) && a.signsTheTransaction);
     assert.ok(a.digest.equals(signed(who, k)), "what it signed, recomputed from the wire");
     assert.ok(pq.verify(k.publicKey, a.digest, a.signature));
     assert.ok(!pq.verify(k.publicKey, sha256(a.digest), a.signature));
     assert.ok(!pq.verify(k.publicKey.subarray(1), a.digest, a.signature), "a malformed key is a no, not a throw");
   });
-  assert.ok(!pq.verify(payerKey.publicKey, read.attestations[1].digest, read.attestations[1].signature), "each under its own key");
+  assert.ok(!pq.verify(payerKey.publicKey, found(read.attestations[1]).digest, found(read.attestations[1]).signature), "each under its own key");
 
   // One key behind two signers: each gets a signature of its own, and neither serves the other.
   const shared = build();
   shared.instructions[2] = pq.attestIx(cosigner.publicKey, payerKey);
   pq.attest(shared, new Map([[payer.publicKey.toBase58(), payerKey], [cosigner.publicKey.toBase58(), payerKey]]));
-  const [forPayer, forCosigner] = pq.attestationsOf(pq.signedWire(shared, [payer, cosigner])).attestations;
+  const [forPayer, forCosigner] = pq.attestationsOf(pq.signedWire(shared, [payer, cosigner])).attestations as [pq.Attestation, pq.Attestation];
   assert.ok(pq.verify(payerKey.publicKey, forPayer.digest, forPayer.signature) && pq.verify(payerKey.publicKey, forCosigner.digest, forCosigner.signature));
   assert.ok(!pq.verify(payerKey.publicKey, forCosigner.digest, forPayer.signature) && !pq.verify(payerKey.publicKey, forPayer.digest, forCosigner.signature));
 
@@ -183,7 +188,7 @@ function crossCheck(lib) {
   pq.attest(rotation, new Map([[payer.publicKey.toBase58(), [payerKey, next]]]));
   const rotated = pq.attestationsOf(pq.signedWire(rotation, [payer])).attestations;
   assert.deepStrictEqual(rotated.map((a) => a.keyHash.toString("hex")), [payerKey, next].map((k) => k.keyHash.toString("hex")));
-  [payerKey, next].forEach((k, n) => assert.ok(pq.verify(k.publicKey, rotated[n].digest, rotated[n].signature), "each by the key it names"));
+  [payerKey, next].forEach((k, n) => assert.ok(pq.verify(k.publicKey, found(rotated[n]).digest, found(rotated[n]).signature), "each by the key it names"));
 
   // For a transaction web3.js can write, the same bytes it writes.
   const small = new Transaction({ feePayer: payer.publicKey, recentBlockhash: blockhash })
@@ -214,8 +219,8 @@ function crossCheck(lib) {
   // Random transactions: the message is byte for byte what web3.js writes when it can write
   // it, and always reads back (with web3.js's own reader) as the layout web3.js compiles.
   const pool = Array.from({ length: 10 }, () => Keypair.generate());
-  const programs = [SystemProgram.programId, ComputeBudgetProgram.programId, pq.PROGRAM_ID, Keypair.generate().publicKey, pool[3].publicKey];
-  const pick = (list) => list[crypto.randomInt(list.length)];
+  const programs = [SystemProgram.programId, ComputeBudgetProgram.programId, pq.PROGRAM_ID, Keypair.generate().publicKey, found(pool[3]).publicKey];
+  const pick = <Item>(list: Item[]): Item => list[crypto.randomInt(list.length)] as Item;
   let written = 0;
   for (let n = 0; n < 400; n++) {
     const feePayer = pick(pool);
@@ -228,7 +233,7 @@ function crossCheck(lib) {
     const bytes = pq.messageBytes(random);
     const back = Message.from(bytes);
     assert.deepStrictEqual([back.header, back.accountKeys.map(String), back.recentBlockhash], [compiled.header, compiled.accountKeys.map(String), compiled.recentBlockhash]);
-    back.instructions.forEach((ix, i) => assert.deepStrictEqual([ix.programIdIndex, ix.accounts], [compiled.instructions[i].programIdIndex, compiled.instructions[i].accounts]));
+    back.instructions.forEach((ix, i) => assert.deepStrictEqual([ix.programIdIndex, ix.accounts], [found(compiled.instructions[i]).programIdIndex, found(compiled.instructions[i]).accounts]));
     if (bytes.length <= 1232 - 1 - 64 * compiled.header.numRequiredSignatures) {
       assert.ok(bytes.equals(random.serializeMessage()), "the bytes web3.js writes");
       written++;
@@ -237,9 +242,6 @@ function crossCheck(lib) {
   assert.ok(written > 100, `only ${written} of 400 were small enough to compare with web3.js`);
 
   // Key files round-trip, are owner-only, and are never half written or replaced.
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pq-test-"));
   const file = path.join(dir, "key.json");
   const made = pq.PqKey.readOrCreate(file);
@@ -258,10 +260,10 @@ function crossCheck(lib) {
   const damaged = path.join(dir, "damaged.json");
   fs.writeFileSync(damaged, `{"scheme":"ml-dsa-44","seed":"${made.seed.toString("hex").slice(0, 40)}`);
   for (const read of [pq.PqKey.read, pq.PqKey.readOrCreate]) {
-    assert.throws(() => read(damaged), (e) => e.message.includes(damaged) && !e.message.includes(made.seed.toString("hex").slice(0, 8)));
+    assert.throws(() => read(damaged), (e: Error) => e.message.includes(damaged) && !e.message.includes(made.seed.toString("hex").slice(0, 8)));
   }
   fs.writeFileSync(damaged, "");
-  assert.throws(() => pq.PqKey.readOrCreate(damaged), (e) => e.message.includes(damaged));
+  assert.throws(() => pq.PqKey.readOrCreate(damaged), (e: Error) => e.message.includes(damaged));
   assert.strictEqual(fs.readFileSync(damaged, "utf8"), "", "and it is left for a person to look at");
 
   // The two implementations agree. The chain verifies with Rust's `ml-dsa`; this side signs

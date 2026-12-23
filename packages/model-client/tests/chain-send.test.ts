@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, SystemProgram, Transaction } from "@solana/web3.js";
+import type { Connection } from "@solana/web3.js";
+import type { TransactionBuilder } from "../../lane-client/sender.ts";
 import { found } from "../../../tests/shared/found.ts";
-import { Llm } from "../chain.cjs";
+import { Llm } from "../chain.ts";
 
 type Status = { confirmationStatus: string; err: object | null } | null | undefined;
 type Sending = { statusOf?: (signature: string) => Status; onSend?: (sends: number) => void; settings?: { concurrency?: number; sendsPerSecond?: number } };
@@ -29,8 +31,8 @@ function sender({ statusOf = landedAtOnce, onSend = () => {}, settings = {} }: S
     },
     getSignatureStatuses: async (signatures: string[]) => ({ value: signatures.map((signature) => statusOf(signature)) }),
   };
-  const llm = new Llm(connection, payer, address(), {}, { pollMs: 5, ...settings });
-  const pay = (lamports: number) => () => [[SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports })]];
+  const llm = new Llm(connection as unknown as Connection, payer, address(), {}, { pollMs: 5, ...settings });
+  const pay = (lamports: number): TransactionBuilder => () => [[SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports })]];
   return { llm, sent, pay };
 }
 

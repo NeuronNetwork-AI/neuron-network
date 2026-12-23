@@ -3,7 +3,10 @@ import { Keypair } from "@solana/web3.js";
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import type { PublicKey } from "@solana/web3.js";
-import { ChatModel, StorySession } from "../session.cjs";
+import { ChatModel, StorySession } from "../session.ts";
+import type { ModelFile } from "../session.ts";
+import type { Llm } from "../chain.ts";
+import { found } from "../../../tests/shared/found.ts";
 
 type Turn = { prompt: number[]; reply: Iterable<number>; maxNew?: number; unitsOf?: (step: number) => number | null; landsAt?: (read: number) => number };
 type Call = { id: number; params: [transaction: string, ...unknown[]] };
@@ -91,8 +94,8 @@ class StepChain {
   runUnit(accounts: Set<string>): boolean {
     const { state, model } = this;
     const isWriting = state.pos + 1 >= state.nPrompt;
-    const read = model.unitParts(state.layer, isWriting, state.tokens[state.pos]);
-    const hasWhatItReads = read.every((part: number) => accounts.has(model.parts[part - 1].toBase58()));
+    const read = model.unitParts(state.layer, isWriting, state.tokens[state.pos] ?? null);
+    const hasWhatItReads = read.every((part: number) => accounts.has(found(model.parts[part - 1]).toBase58()));
     if (state.done !== RUNNING || !hasWhatItReads) return false;
     const units = LAYERS + (isWriting ? model.classifierUnits : 1);
     state.layer += 1;
@@ -139,7 +142,7 @@ async function rpcOf(t: TestContext, chain: StepChain): Promise<string> {
 
 export async function turnOn(t: TestContext, { info = {}, ...turn }: Turn & { info?: object }): Promise<{ chain: StepChain; connection: Connection; story: Story }> {
   const [program, address, session, payer] = [Keypair.generate(), Keypair.generate(), Keypair.generate(), Keypair.generate()];
-  const model = await ChatModel.at({ ...SMALL_MODEL, ...info }, program.publicKey, address.publicKey);
+  const model = await ChatModel.at({ ...SMALL_MODEL, ...info } as unknown as ModelFile, program.publicKey, address.publicKey);
   const chain = new StepChain(model, turn);
   const connection: Connection = {
     rpcEndpoint: await rpcOf(t, chain),
@@ -150,5 +153,5 @@ export async function turnOn(t: TestContext, { info = {}, ...turn }: Turn & { in
   };
   const accountsIn = (instructions: Instruction[]) => instructions.flatMap(({ keys }) => keys.map(({ pubkey }) => pubkey.toBase58()));
   const llm = { connection, payer, stepPayer: payer, ix: (_tag: number, _body: Buffer, keys: Instruction["keys"]) => ({ keys }), build: (instructions: Instruction[]) => ({ serialize: () => Buffer.from(JSON.stringify(accountsIn(instructions))) }) };
-  return { chain, connection, story: await StorySession.attach(llm, model, session.publicKey) };
+  return { chain, connection, story: await StorySession.attach(llm as unknown as Llm, model, session.publicKey) };
 }
