@@ -1,6 +1,6 @@
 # Neuron Network site, in React
 
-The pages of [apps/site](../site/README.md) in TypeScript, React and [Vite Plus](https://viteplus.dev). They look and work as they did before. neuronnetwork.dev still runs `apps/site`: nothing here is live.
+The pages of [apps/site](../site/README.md) in TypeScript, React and [Vite Plus](https://viteplus.dev). They do what the old pages do, with a new design. neuronnetwork.dev still runs `apps/site`: nothing here is live.
 
 A build is the whole site. The pages come from `src/`. Everything that isn't a page, such as pictures and the model's data, is taken from `apps/site` as it is.
 
@@ -14,7 +14,6 @@ Run them in this folder, with Node 22.18 or later.
 | `npm run dev` | Serves the site at `http://127.0.0.1:4173`. The server behind it is looked for at `127.0.0.1:4174`, which only answers pages on port 4173 |
 | `npm run check` | Formatting, types and the code rules below |
 | `npm test` | The tests |
-| `npm run compare` | Builds, then holds every page against the old one. `npm run compare models` does one page. Needs Chrome |
 
 ## Where things are
 
@@ -30,8 +29,7 @@ Run them in this folder, with Node 22.18 or later.
 | `src/styles/` | The brand's values and the styles every page shares, in the order `index.css` lists them |
 | `src/testing/` | Fakes the tests share |
 | `build/` | Writing each page's content into its HTML, and serving the pages while you work |
-| `rules/` | The checks for comments and for the length of pages and styles |
-| `compare/` | The comparison with the old pages. `scenarios/` has one file for each page |
+| `rules/` | The checks for comments, for the length of pages and styles, and for values that aren't tokens |
 
 ## How a page works
 
@@ -52,6 +50,7 @@ The Connect button shows a returning reader's address before React starts, throu
 - At most 150 lines in a file and 300 in a test, not counting blank ones*. A file near the limit is a sign to look for a second job in it, and it is split where the jobs meet.
 - A function does one thing. Look again at one over 15 lines. The check stops at 30, or 60 where it draws a page*.
 - At most 5 inputs to a function and 3 levels of nesting*.
+- No colour, spacing, text size, corner or screen size outside `src/styles/tokens/`*.
 - No `any`, no `!`, and no import cycles*. `as` only for `as const`.
 - Data from outside (the server, storage, a wallet, the address bar) starts as `unknown` and is turned into a narrow type where it arrives.
 - Deciding is a plain function in a `.ts` file, tested by calling it. A component only draws.
@@ -62,34 +61,34 @@ The Connect button shows a returning reader's address before React starts, throu
 
 A test uses the page as a reader does, and finds things by their role, label or words, never by class. It writes the expected answer out by hand. Before a new test counts, break the line it guards and see it fail. Only the edges are faked: `fetch`, the clock and wallets.
 
-## Moving a page
+## Design
 
-1. Read the old page's HTML, styles and script, and its tests in `tests/site/`. `src/models/` is the example to follow.
-2. Write the scenarios in `compare/scenarios/<page>.ts`: every state a reader can see, with loading, empty, failed and signed in among them.
-3. Move the styles without their comments, keeping class names and the order of the rules. A style file with several jobs becomes several, imported in the old order.
-4. Write the page. Look in `src/` for what already does the job. Links and pictures start from `/`.
-5. Move each old test, or write down why one no longer applies. Add tests for what had none.
-6. `npm run check`, `npm test` and `npm run compare <page>` all pass.
+[DESIGN.md](DESIGN.md) says how the site looks and why. Every size, colour, corner and screen size comes from `src/styles/tokens/`:
 
-The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. Pixels off by at most 2 shades of 255, which Chrome leaves on rounded corners, may be 1 in 1,000. `compare/pictures/` keeps both pictures. A page over 8,000 pixels tall is photographed in parts, because Chrome can't be relied on for one taller picture. A page that differs is looked at once more, and the output says so when only the second look matched. A scenario with `drawsWithoutGpu` has its page painted without the graphics card, which otherwise shades the homepage's gradients 1 or 2 levels differently from one run to the next, even between two copies of the old page.
+| File | What's in it |
+|---|---|
+| `color.css` | The brand's colours, their soft and line versions, and the characters' colours |
+| `type.css` | Typefaces, text sizes, line heights and letter spacing |
+| `space.css` | Spacing, page margins, corners, control heights and timings |
+| `media.css` | The named screen sizes, such as `--phone` and `--from-laptop` |
 
-The old page stays in `apps/site` until this folder is what goes live, so a change made there in the meantime also has to be made here.
+A style writes `var(--space-4)` or `@media (--phone)`, never `16px` or a width. `npm run check` refuses a raw value anywhere else. A stylesheet that a component imports itself starts with an `@import` of `media.css`, because screen names are worked out one stylesheet at a time. A script that needs a screen size takes it from `src/page/screens.ts`, which has to match `media.css`.
 
 ### A docs page
 
 `src/docs/concepts/` is the example. `DocsFrame` draws the menu, "On this page" and the links to the pages before and after. The page hands it its address and its list of sections, and the same list gives each `Heading` its id, so the two can't disagree. Other pages link to those ids, so they stay as they are.
 
 - A code block is a `CodeBlock`, which brings its copy button.
-- A table is a `Scroller`, so it can be scrolled with the keyboard when it is wider than the screen.
+- A table is a `DocsTable`. It can be scrolled with the keyboard when it is wider than the screen, and on a phone each row stacks under its first cell.
 - A wide figure is a `SwipeBox`, which also tells phone readers there is more to see.
 
 ### The homepage
 
-Its moving drawings (the backdrop, the neuron, the zoom and the bands) run outside React, in `src/home/`. React hands each one its canvas and stops it when the page closes. They get the clock, frames, randomness and downloads from `environment.ts`, so the comparison and the tests can step them by hand. The neuron's points are downloaded once and shared by the neuron and the zoom.
+Its moving drawings (the backdrop, the neuron and the zoom) run outside React, in `src/home/`. React hands each one its canvas and stops it when the page closes. They get the clock, frames, randomness and downloads from `environment.ts`, so the tests can step them by hand. The neuron's points are downloaded once and shared by the neuron and the zoom.
 
 ## Not yet
 
-- Every page has moved, but `apps/site` is still the live site and still supplies the pictures, fonts and data. Its old pages can go once this folder is live.
+- Every page has moved, but `apps/site` is still the live site and still supplies the pictures, fonts and data. Its old pages can go once this folder is live. Until then, a change made there also has to be made here.
 - `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.cjs` for the old page. Change both until the old page goes.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go. `src/checkup/sameAsOld.test.ts` also reads them, to hold the new transaction code to the old one.
