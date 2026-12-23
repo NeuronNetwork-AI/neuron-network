@@ -352,7 +352,7 @@ test("there must be a session to spare", () => {
 });
 
 // Two models, "small" and "big". With `holders`, "big" is kept for NEURON holders and `passes`
-// stands in for holders.cjs: it takes the passes in `good`, and `checking` can hold a check
+// stands in for wallet-gate's Holders: it takes the passes in `good`, and `checking` can hold a check
 // until the test lets it go.
 function rooms(live, { holders = false, ...opts } = {}) {
   const small = fakeChain({ reply: () => "from small", ...opts });

@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type Allowed, clientOf, postedObject, sendJson } from "../http/index.ts";
-import { HolderError, type SignedIn } from "./holders.ts";
+import { HolderError } from "./holder-error.ts";
+import type { SignedIn } from "./holders.ts";
 
+const PATH = "/feed/holder";
 const HOLDERS_CLOSED = { error: "closed", message: "No model here is kept for holders right now." };
 const TOO_MANY = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 };
+const NOT_OURS = "That isn't a sign-in this page made. Try again.";
 const CALLS_PER_SIGN_IN = 5;
 
 export type HolderPost = { wallet: string } | { message: string; signature: string };
@@ -17,7 +20,6 @@ type Signer = {
   signIn(body: Record<string, unknown>, client: string): Promise<SignedIn>;
 };
 type Answer = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-type Route = { method: string; path: string; answer: Answer };
 
 export type AccessRoutes = {
   takes: (method: string | undefined, url: string) => boolean;
@@ -29,7 +31,7 @@ export function accessRoutes({ allowed, holders }: { allowed: Allowed; holders: 
     if (!holders) return sendJson(res, 404, HOLDERS_CLOSED);
     if (!allowed(clientOf(req), CALLS_PER_SIGN_IN)) return sendJson(res, 429, TOO_MANY);
     const posted = await postedObject(req);
-    if (!("body" in posted)) return sendJson(res, posted.status, { error: posted.status === 413 ? "size" : "body", message: "That isn't a sign-in this page made. Try again." });
+    if (!("body" in posted)) return sendJson(res, posted.status, { error: posted.status === 413 ? "size" : "body", message: NOT_OURS });
     const { body } = posted;
     try {
       return sendJson(res, 200, body.signature !== undefined ? await holders.signIn(body, clientOf(req)) : { sign: holders.prepare(body) });
@@ -40,19 +42,17 @@ export function accessRoutes({ allowed, holders }: { allowed: Allowed; holders: 
     }
   };
 
-  const answerOrFail: Answer = (req, res) =>
-    signIn(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(500).end();
-    });
-  const routes: Route[] = [{ method: "POST", path: "/feed/holder", answer: answerOrFail }];
-  const find = (method: string | undefined, url: string): Route | undefined => routes.find((r) => r.method === method && r.path === url);
+  const takes: AccessRoutes["takes"] = (method, url) => method === "POST" && url === PATH;
 
   return {
-    takes: (method, url) => find(method, url) !== undefined,
-    answer: (req, res, url) => {
-      const route = find(req.method, url);
-      if (!route) throw new Error("the wallet gate has no route for this request");
-      return route.answer(req, res);
+    takes,
+    answer: async (req, res, url) => {
+      if (!takes(req.method, url)) throw new Error("the wallet gate has no route for this request");
+      try {
+        await signIn(req, res);
+      } catch {
+        if (!res.headersSent) res.writeHead(500).end();
+      }
     },
   };
 }
