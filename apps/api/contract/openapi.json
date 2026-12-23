@@ -1156,8 +1156,16 @@
                       "description": "The model's fingerprint"
                     },
                     "session": {
-                      "description": "The story's session or conversation",
-                      "type": "string"
+                      "description": "The story's session or conversation, or null before its first line",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "An account's address on this chain"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "lane": {
                       "description": "There where models can be added to the chain",
@@ -1219,8 +1227,16 @@
                             "type": "string"
                           },
                           "session": {
-                            "type": "string",
-                            "description": "An account's address on this chain"
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "An account's address on this chain"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The session the character speaks in, or null before there is one"
                           },
                           "signer": {
                             "anyOf": [

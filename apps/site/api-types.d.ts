@@ -556,8 +556,8 @@ export interface paths {
                             parts: string[];
                             /** @description The model's fingerprint */
                             sha256: string;
-                            /** @description The story's session or conversation */
-                            session?: string;
+                            /** @description The story's session or conversation, or null before its first line */
+                            session?: string | null;
                             /**
                              * @description There where models can be added to the chain
                              * @enum {boolean}
@@ -575,8 +575,8 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 handle: string;
-                                /** @description An account's address on this chain */
-                                session: string;
+                                /** @description The session the character speaks in, or null before there is one */
+                                session: string | null;
                                 signer?: string | null;
                                 /** @description Lines said since the server started */
                                 lines: number;
