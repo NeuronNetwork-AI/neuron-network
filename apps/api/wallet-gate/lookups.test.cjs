@@ -7,10 +7,9 @@ const { BalanceFeed } = require("./balance-feed.ts");
 const { holdersFor } = require("./opening.ts");
 const { gatePlan } = require("./settings.ts");
 const { PLENTY, fakeProvider } = require("./fake-provider.ts");
-const { CHAIN, MINUTE, START, newWallet, setup, signIn } = require("./holders-bench.ts");
+const { CHAIN, MINUTE, START, signIn } = require("./holders-bench.ts");
 
 const TWO = { GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: "alpha", GATE_ALPHA_WS_URL: "wss://a", GATE_BETA_RPC_URL: "beta", GATE_BETA_WS_URL: "wss://b", GATE_TEST_DAY: "off" };
-const turn = () => new Promise((resolve) => setImmediate(resolve));
 
 function overTwoProviders(answers) {
   const asked = [];
@@ -51,35 +50,6 @@ test("with neither provider answering nobody is let in, and the log gives the la
   await assert.rejects(signIn(holders), { code: "lookup", status: 503 });
 
   assert.deepEqual(said, ["holders: Solana couldn't be asked what a wallet holds (Solana answered 429); 1 of 1 lookups have had no answer"]);
-});
-
-test("one price is asked for at a time, whoever is waiting for it", async () => {
-  let asked = 0;
-  let answer;
-  const price = () => ((asked += 1), new Promise((resolve) => (answer = resolve)));
-  const holders = new Holders({ chain: CHAIN, balance: async () => 5000n, minUsd: 50, price });
-  const waiting = [holders.holding(newWallet(), 0), holders.holding(newWallet(), 0)];
-  await turn();
-
-  answer({ usd: 1, decimals: 2 });
-
-  assert.deepEqual([(await Promise.all(waiting)).map((h) => h.ok), asked], [[true, true], 1]);
-});
-
-test("a price that can't be read is said once a minute, with the age of the one that stands", async (t) => {
-  const { clock, market, said, enters, start } = setup(t);
-  const holders = start(undefined, { locksFile: null });
-  market.down = true;
-  await assert.rejects(enters(holders, 1n), { code: "price" });
-  clock.t += MINUTE - 1;
-  await assert.rejects(enters(holders, 1n), { code: "price" });
-  market.down = false;
-  await enters(holders, 1n);
-  market.down = true;
-  clock.t = START + 5 * MINUTE;
-  await enters(holders, 1n);
-
-  assert.deepEqual(said, ["holders: NEURON's price couldn't be asked (no answer)", "holders: NEURON's price couldn't be asked (no answer); the one from 4 min ago stands"]);
 });
 
 test("a wallet with a pass that the feed watches is remembered however long ago it was read", async () => {

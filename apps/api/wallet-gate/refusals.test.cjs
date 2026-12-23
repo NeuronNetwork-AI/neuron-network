@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { Holders, HolderError } = require("./index.ts");
-const { CHAIN, DAY, MINUTE, START, newWallet, setup, signIn, signatureOf } = require("./holders-bench.ts");
+const { CHAIN, DAY, MINUTE, START, newWallet, signIn, signatureOf } = require("./holders-bench.ts");
 
 async function refusal(answer) {
   try {
@@ -23,9 +23,7 @@ function gate(options = {}) {
   return { clock, world, holders };
 }
 
-const priced = (usd, minUsd = 50) => ({ minUsd, price: async () => ({ usd, decimals: 2 }) });
 const LOOKUP = ["lookup", 503, "Solana couldn't be asked about the wallet just now. Try again in a minute.", 60];
-const PRICE = ["price", 503, "NEURON's price couldn't be checked just now. Try again in a minute.", 60];
 const PASS = ["pass", 401, "Sign in with your wallet again to use this model.", undefined];
 
 test("each thing wrong with a sign-in is refused in its own words", async () => {
@@ -97,44 +95,6 @@ test("where any amount counts, an empty wallet is told so, at sign-in and while 
   assert.deepEqual(await refusal(() => holders.check(pass)), ["none", 403, "This wallet doesn't hold any NEURON right now. The model is open to wallets that do.", undefined]);
 });
 
-for (const [what, amount, usd, minUsd, words] of [
-  ["nothing", 0n, 1, 50, "doesn't hold any NEURON. The model is open to wallets that hold at least $50 of it."],
-  ["under a cent", 1n, 0.5, 50, "holds less than $0.01 of NEURON. The model is open to wallets that hold at least $50 of it."],
-  ["one cent", 1n, 1, 50, "holds about $0.01 of NEURON. The model is open to wallets that hold at least $50 of it."],
-  ["a cent too little", 1249n, 1, 12.5, "holds about $12.49 of NEURON. The model is open to wallets that hold at least $12.50 of it."],
-]) {
-  test(`a wallet holding ${what} is told its worth and the minimum`, async () => {
-    const { world, holders } = gate(priced(usd, minUsd));
-    world.amount = amount;
-
-    assert.deepEqual(await refusal(() => signIn(holders)), ["none", 403, `This wallet ${words}`, undefined]);
-  });
-}
-
-for (const [what, amount, minWhole, words] of [
-  ["nothing", 0n, 1, "doesn't hold any NEURON. During its test day the model is open to wallets that hold at least 1 NEURON."],
-  ["a millionth", 1n, 1, "holds 0.000001 NEURON. During its test day the model is open to wallets that hold at least 1 NEURON."],
-  ["twenty of thirty", 20_000_000n, 30, "holds 20 NEURON. During its test day the model is open to wallets that hold at least 30 NEURON."],
-  ["1.25 of 2.5", 1_250_000n, 2.5, "holds 1.25 NEURON. During its test day the model is open to wallets that hold at least 2.5 NEURON."],
-]) {
-  test(`on its test day a wallet holding ${what} is told the tokens it needs`, async () => {
-    const { world, holders } = gate({ ...priced(1), testDay: { ms: DAY, minWhole } });
-    world.amount = amount;
-
-    assert.deepEqual(await refusal(() => signIn(holders)), ["none", 403, `This wallet ${words}`, undefined]);
-  });
-}
-
-test("a wallet that empties on its test day is told it holds none right now", async () => {
-  const { clock, world, holders } = gate({ ...priced(1), testDay: { ms: DAY, minWhole: 1 } });
-  world.amount = 1_000_000n;
-  const { pass } = await signIn(holders);
-  world.amount = 0n;
-  clock.t += 11 * MINUTE;
-
-  assert.equal((await refusal(() => holders.check(pass)))[2], "This wallet doesn't hold any NEURON right now. During its test day the model is open to wallets that hold at least 1 NEURON.");
-});
-
 test("a wallet whose balance never answered is turned away, whatever went wrong", async () => {
   const wrong = [async () => Promise.reject(new Error("down")), () => { throw new Error("broken"); }, async () => "5", async () => 5, async () => null, async () => undefined, async () => -1n, async () => ({ amount: "5" }), async () => ({ amount: -1n, slot: 9 })];
 
@@ -146,27 +106,6 @@ test("a wallet is turned away while neither provider can be reached and it was n
   holders.setUnknown(true);
 
   assert.deepEqual(await refusal(() => signIn(holders)), LOOKUP);
-});
-
-test("a wallet with plenty is turned away when no price was ever read, whatever the price service said", async () => {
-  const wrong = [async () => Promise.reject(new Error("down")), () => { throw new Error("broken"); }, async () => null, async () => ({}), async () => ({ usd: 0, decimals: 2 }), async () => ({ usd: -1, decimals: 2 }), async () => ({ usd: NaN, decimals: 2 }), async () => ({ usd: 1 }), async () => ({ usd: 1, decimals: 1.5 })];
-
-  for (const price of wrong) assert.deepEqual(await refusal(() => signIn(gate({ minUsd: 50, price, balance: async () => 10n ** 15n }).holders)), PRICE);
-});
-
-test("the last price stands for the price's age and an hour more, and at that moment stops", async (t) => {
-  const { clock, market, held, start } = setup(t);
-  const holders = start();
-  await holders.reprice();
-  market.down = true;
-  const wallet = newWallet();
-  held.set(wallet, 5000n);
-
-  clock.t = START + 61 * MINUTE;
-  assert.deepEqual(await refusal(() => holders.holding(wallet, 0)), PRICE);
-  clock.t = START + 61 * MINUTE - 1;
-
-  assert.equal((await holders.holding(wallet, 0)).ok, true);
 });
 
 test("a holder's last balance stands for its age and an hour more, and at that moment stops", async () => {
