@@ -29,11 +29,12 @@ test("a setting or start command that names an old folder still finds the server
   const app = imageWithItsLinks(t);
   const found = (file: string) => (fs.existsSync(path.join(app, file)) ? path.relative(app, fs.realpathSync(path.join(app, file))) : "nothing");
 
-  assert.equal(found("apps/terminal/server.cjs"), "apps/api/server.cjs");
+  assert.equal(found("apps/terminal/server.cjs"), "apps/api/server.ts");
+  assert.equal(found("apps/api/server.cjs"), "apps/api/server.ts");
   assert.equal(found("apps/terminal/deploy/start.sh"), "apps/api/deploy/start.sh");
   assert.equal(found("apps/terminal/deploy/chat-models.json"), "apps/api/deploy/chat-models.json");
   assert.equal(found("deploy/terminal/start.sh"), "apps/api/deploy/start.sh");
-  assert.equal(found("llm/terminal.cjs"), "apps/api/server.cjs");
+  assert.equal(found("llm/terminal.cjs"), "apps/api/server.ts");
   for (const script of ["asks-backup", "picks-backup", "profiles-backup", "story-backup", "pages-check"]) {
     for (const folder of ["llm", "apps/api/scripts", "apps/terminal/scripts"]) assert.equal(found(`${folder}/${script}.cjs`), `apps/api/scripts/${script}.ts`);
   }

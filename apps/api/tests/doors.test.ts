@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -108,12 +109,12 @@ test("a door, a feature's own files and a package may be loaded", () => {
 
 test("the API server's folder holds only folders, a README, its settings for TypeScript and the server that starts them", () => {
   const loose = fs.readdirSync(path.join(ROOT, HOME), { withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => e.name);
-  assert.deepEqual(loose.sort(), ["README.md", "package.json", "server.cjs", "server.ts", "tsconfig.json"]);
+  assert.deepEqual(loose.sort(), ["README.md", "package.json", "server.ts", "tsconfig.json"]);
 });
 
 test("every test is in the tests folder of the code it tests, with its fixtures", () => {
   const files = fs.readdirSync(path.join(ROOT, HOME), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(ROOT, path.join(e.parentPath, e.name)));
-  assert.ok(["cjs", "ts"].some((ending) => files.includes(`${HOME}/picks/tests/picks.test.${ending}`)));
+  assert.ok(files.includes(`${HOME}/picks/tests/picks.test.ts`));
   assert.deepEqual(files.filter(isMisplaced), []);
 });
 
@@ -142,9 +143,17 @@ test("a helper beside the code is found, and code that a test loads isn't taken 
   assert.deepEqual(onlyForTests(Object.keys(loads), (file) => loads[file] ?? []), ["apps/api/chat/fake.ts"]);
 });
 
-test("the server's own code is TypeScript, but for the one line that starts it by its old name", () => {
-  const others = sources(HOME).filter((file) => /\.(cjs|mjs|js)$/.test(file) && !isTest(file) && !file.startsWith(`${HOME}/node_modules/`));
-  assert.deepEqual(others, [`${HOME}/server.cjs`]);
+const isJavaScript = (file: string) => /\.(cjs|mjs|js|jsx)$/.test(file);
+
+test("every file of the API server is TypeScript, its tests too", () => {
+  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", HOME], { cwd: ROOT, encoding: "utf8" });
+  const files = listed.split("\n").filter(Boolean).filter((file) => fs.existsSync(path.join(ROOT, file)));
+  assert.ok(files.includes(`${HOME}/server.ts`));
+  assert.deepEqual(files.filter(isJavaScript), []);
+});
+
+test("a JavaScript file is told from a TypeScript one", () => {
+  assert.deepEqual(["a.cjs", "a.test.cjs", "a.mjs", "a.js", "a.jsx", "a.ts", "a.cts", "a.json"].filter(isJavaScript), ["a.cjs", "a.test.cjs", "a.mjs", "a.js", "a.jsx"]);
 });
 
 test("every folder in the API server has a README, and every feature a door", () => {

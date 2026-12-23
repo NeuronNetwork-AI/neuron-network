@@ -40,7 +40,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 
 | Old path | Leads to |
 |---|---|
-| `/app/llm/terminal.cjs` | `/app/apps/api/server.cjs` |
+| `/app/llm/terminal.cjs`, `/app/apps/api/server.cjs` | `/app/apps/api/server.ts` |
 | `/app/llm/asks-backup.cjs`, `picks-backup.cjs`, `profiles-backup.cjs`, `story-backup.cjs` and `pages-check.cjs` | The same names with `.ts`, in `/app/apps/api/scripts/`. The names with `.cjs` are linked there too |
 | `/app/llm/close.cjs`, `live.cjs`, `replay.cjs`, `run-chain.cjs` and `story-check.cjs` | The same names in `/app/packages/model/scripts/` |
 | `/app/llm/target/` | `/app/packages/model/target/` |

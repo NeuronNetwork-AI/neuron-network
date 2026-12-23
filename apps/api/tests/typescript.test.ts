@@ -48,6 +48,6 @@ test("api:test runs the server's TypeScript tests too", () => {
 
   for (const name of ["api:test", "api:test:all"]) {
     assert.ok(runs(scripts[name], "apps/api/signatures/tests/signatures.test.ts"), name);
-    assert.ok(runs(scripts[name], "apps/api/tests/doors.test.cjs"), name);
+    assert.ok(runs(scripts[name], "apps/api/tests/doors.test.ts"), name);
   }
 });

@@ -22,13 +22,13 @@ const copied = lines.filter((line) => line.startsWith("COPY ")).flatMap((line) =
 const isCopied = (f: string) => copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`));
 
 test("the server's image holds every file the terminal loads", () => {
-  const files = [...loaded("apps/api/server.cjs")];
-  assert.ok(files.includes("apps/api/server.ts") && files.includes("packages/lane-client/lane.cjs"), files.join(" "));
+  const files = [...loaded("apps/api/server.ts")];
+  assert.ok(files.includes("apps/api/web/index.ts") && files.includes("packages/lane-client/lane.cjs"), files.join(" "));
   assert.deepStrictEqual(files.filter((f) => !isCopied(f)), []);
 });
 
 test("every script the image links at its old path is one it holds", () => {
-  const linked = lines.filter((line) => line.includes("ln -s")).flatMap((line) => [...line.matchAll(/ \.\.\/(\S+\.cjs)/g)].map(([, file = ""]) => file));
-  assert.ok(linked.includes("apps/api/server.cjs"));
+  const linked = lines.filter((line) => line.includes("ln -s")).flatMap((line) => [...line.matchAll(/ \.\.\/(\S+\.(?:cjs|ts)) /g)].map(([, file = ""]) => file));
+  assert.ok(linked.includes("apps/api/server.ts"));
   assert.deepStrictEqual(linked.filter((f) => !fs.existsSync(path.join(root, f)) || !isCopied(f)), []);
 });
