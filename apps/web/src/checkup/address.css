@@ -1,0 +1,80 @@
+.addr {
+  display: block;
+  font: 14px/1.5 var(--font-mono);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.addr__end {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.addr__end.is-same {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.cu__groups {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: stretch;
+}
+.cu__groups dl[hidden] {
+  display: none;
+}
+.cu__all {
+  justify-self: start;
+}
+.cu__pair {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.cu__side {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.cu__side + .cu__side {
+  border-top: 1px solid var(--color-border);
+}
+.cu__side dd {
+  margin: 0;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.cu__tag {
+  font: 600 11px/1.9 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.cu__side.is-fake {
+  background: rgba(255, 90, 60, 0.05);
+}
+.cu__side.is-fake .cu__tag {
+  color: var(--color-action);
+}
+.cu__meta {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-faint);
+}
+.cu__meta .cu__ext {
+  white-space: nowrap;
+}
+.cu__ext {
+  color: var(--color-text-secondary);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+}
+.cu__ext:hover {
+  color: var(--color-text-primary);
+}

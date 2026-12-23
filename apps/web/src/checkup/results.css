@@ -1,0 +1,70 @@
+.cu__results {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-8);
+  scroll-margin-top: 88px;
+}
+.cu__results[hidden] {
+  display: none;
+}
+.cu__card {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+.cu__card > p {
+  color: var(--color-text-secondary);
+  font-size: 16px;
+  line-height: 1.55;
+  max-width: 44em;
+}
+.cu__h {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.cu__h:focus {
+  outline: none;
+}
+.cu__sub {
+  font-size: 15px;
+  color: var(--color-text-secondary);
+}
+.cu__who {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--color-text-primary);
+}
+.cu__summary {
+  gap: var(--space-2);
+}
+.cu__summary.is-found .cu__h {
+  color: var(--color-action);
+}
+.cu__summary.is-clean .cu__h {
+  color: var(--color-accent);
+}
+.cu__card.is-danger {
+  border-color: var(--color-action);
+  background:
+    linear-gradient(var(--color-action-soft), var(--color-action-soft)), var(--color-surface);
+}
+.cu__card.is-warn {
+  border-color: rgba(255, 90, 60, 0.45);
+}
+.cu__tech {
+  font-size: 14px !important;
+  color: var(--color-text-faint) !important;
+}
+.cu__tech code {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.cu__fine {
+  font-size: 14px !important;
+  color: var(--color-text-faint) !important;
+}
+.cu__more {
+  font-size: 14px !important;
+}

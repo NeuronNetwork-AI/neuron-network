@@ -2,7 +2,7 @@ import type { Patience, RestartWatch } from "./RestartWatch.ts";
 
 const LOCAL_SERVER = "http://127.0.0.1:4174";
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
-const RESTART_HELD_PATHS = /^\/(feed|rpc|sync)(\/|$)/;
+const TERMINAL_PATHS = /^\/(feed|rpc|sync)(\/|$)/;
 
 export type ServerCall = {
   readonly path: string;
@@ -40,7 +40,7 @@ export class Server {
   }
 
   #call(path: string, request: RequestInit, patience: Patience): Promise<Response> {
-    const answer = fetch(`${this.address}${path}`, request);
-    return RESTART_HELD_PATHS.test(path) ? this.#restarts.follow(answer, patience) : answer;
+    if (!TERMINAL_PATHS.test(path)) return fetch(path, request);
+    return this.#restarts.follow(fetch(`${this.address}${path}`, request), patience);
   }
 }
