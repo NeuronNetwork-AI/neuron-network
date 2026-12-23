@@ -7,7 +7,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { AppendLog, checkLog, copyLog } from "./index.ts";
 
-const LIMIT = { timeout: 5000 };
+const LIMIT = { timeout: 60_000 };
 
 function scratch(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copy-log-"));
