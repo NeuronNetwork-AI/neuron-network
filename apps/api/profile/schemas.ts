@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
-import { TRAITS, TYPES } from "./guests.ts";
+import { TRAITS, TYPES } from "./character.ts";
 
 const ADDRESS = "[1-9A-HJ-NP-Za-km-z]{32,44}";
 const TURN = "\\d{1,12}";

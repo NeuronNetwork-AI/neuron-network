@@ -4,7 +4,7 @@ import type { Feature } from "../contract/index.ts";
 import { clientOf, sendLog } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import type { OpenProfiles } from "./profiles-log.ts";
-import { ProfileError } from "./profiles.ts";
+import { ProfileError } from "./refusals.ts";
 import { LatestVisit, OneVisit, PageAnswers, PictureAnswers, PostAnswers, ProfileAnswers, ProfilePosted, SHARED_PAGE, SHARED_PICTURE, WalletAddress, WalletAsked } from "./schemas.ts";
 
 const POST_CALLS = 2;

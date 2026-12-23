@@ -1,41 +1,45 @@
-import { Cards, momentOf, postFor, sharePage } from "./card.ts";
-import type { SharedVisit } from "./profiles.ts";
+import { drawerWith } from "./drawer.ts";
+import { momentOf, postWords } from "./moment.ts";
+import { whyNoPictures } from "./picture-files.ts";
+import { Pictures } from "./pictures.ts";
+import type { Profiles } from "./profiles.ts";
+import { sharePage } from "./share-page.ts";
 
 export type SharePost = { path: string; text: string };
 export type Sharing = {
-  pictures: () => boolean;
+  hasPictures: () => boolean;
   post: (wallet: string) => SharePost | undefined;
-  page: (wallet: string, n: number | null) => string;
-  card: (wallet: string, n: number) => Promise<Buffer | null>;
+  page: (wallet: string, turn: number | null) => string;
+  picture: (wallet: string, turn: number) => Promise<Buffer | null>;
 };
-type SharingParts = { site: string; fonts: string; visitAt: (wallet: string, n?: number | null) => SharedVisit | null; log: (line: string) => void };
+type SharingParts = { site: string; fonts: string; visits: Pick<Profiles, "latestVisit" | "visitAt">; log: (line: string) => void };
 
-export function shareVisits({ site, fonts, visitAt, log }: SharingParts): Sharing {
-  // A visit, shared: the page a shared link opens and the picture it shows (card.ts).
-  const cards = new Cards({ fonts, log });
-  cards.check().catch(() => {});
+export function shareVisits({ site, fonts, visits, log }: SharingParts): Sharing {
+  const pictures = new Pictures({ startDrawer: drawerWith(fonts), whyNot: whyNoPictures(fonts), log });
+  void pictures.tryOne();
+
   return {
-    pictures: () => cards.ready,
-    // What shares its latest visit, if that visit has a line to show: the link (on this
-    // server) and the words the post starts with.
+    hasPictures: () => pictures.canDraw,
     post: (wallet) => {
-      const latest = momentOf(visitAt(wallet));
-      return latest ? { path: `/feed/share/${wallet}/${latest.n}`, text: postFor(latest) } : undefined;
+      const visit = visits.latestVisit(wallet);
+      const moment = visit && momentOf(visit);
+      return moment ? { path: `/feed/share/${wallet}/${visit.n}`, text: postWords(moment) } : undefined;
     },
-    page: (wallet, n) => {
-      const visit = visitAt(wallet, n);
-      const moment = momentOf(visit);
+    page: (wallet, turn) => {
+      const visit = turn === null ? visits.latestVisit(wallet) : visits.visitAt(wallet, turn);
+      const moment = visit && momentOf(visit);
       return sharePage({
         site,
-        to: `/profile/?wallet=${wallet}`,
+        profilePath: `/profile/?wallet=${wallet}`,
         url: `${site}/feed/share/${wallet}${visit ? `/${visit.n}` : ""}`,
-        image: visit && moment && cards.ready ? `${site}/feed/card/${wallet}/${visit.n}.png` : null,
+        image: moment && pictures.canDraw ? `${site}/feed/card/${wallet}/${visit.n}.png` : null,
         moment,
       });
     },
-    card: (wallet, n) => {
-      const visit = visitAt(wallet, n);
-      return visit ? cards.picture(`${wallet}/${visit.n}`, momentOf(visit)) : Promise.resolve(null);
+    picture: async (wallet, turn) => {
+      const visit = visits.visitAt(wallet, turn);
+      const moment = visit && momentOf(visit);
+      return moment ? pictures.picture(`${wallet}/${visit.n}`, moment) : null;
     },
   };
 }

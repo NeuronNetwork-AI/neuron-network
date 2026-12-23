@@ -443,10 +443,10 @@ button reads "Put your character in the story", with three steps under the live 
   person on to the reader's profile. The picture, `/feed/card/<wallet>/<n>.png`, is 1200 by
   630: the mark, the character ("Mia, a shy cat who loves the moon") and its line exactly as
   the model wrote it, or the narrator's line that brought it in if it said nothing
-  (`apps/api/profile/card.ts`). A profile keeps its latest 8 visits whole for this, so a picture still
+  (`apps/api/profile/picture.ts`). A profile keeps its latest 8 visits whole for this, so a picture still
   shows the character that came in after the reader changes it; a link to an older visit
   shows the site's own card. The post X opens with is the reader's to change.
-  - The picture is drawn by a second process (`node apps/api/profile/card.ts --draw`), started for the
+  - The picture is drawn by a second process (`apps/api/profile/draw.ts`), started for the
     first picture and stopped after ten idle minutes, with `@napi-rs/canvas`. If that process
     fails or takes more than 8 seconds it is stopped and the answer is "no picture"; the
     story never waits for it. Pictures are kept in memory (the latest 120).
