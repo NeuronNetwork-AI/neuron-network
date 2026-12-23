@@ -26,6 +26,7 @@ Run them in this folder, with Node 22.18 or later.
 | `src/server/` | Calls to the server behind the site, and the line that says it is restarting |
 | `src/page/` | What every page needs: opening it, its frame, the services it is handed |
 | `src/character/`, `src/words/`, `src/bytes/`, `src/idl/` | Small things more than one page uses: a reader's character, counted words, base58, and the names in a program's description |
+| `src/state/`, `src/timers/` | A value many components follow, each redrawn only when its own part changes, and timers that stop together when a page closes |
 | `src/styles/` | The brand's values and the styles every page shares, in the order `index.css` lists them |
 | `src/testing/` | Fakes the tests share |
 | `build/` | Writing each page's content into its HTML, and serving pages that haven't moved |
@@ -84,7 +85,7 @@ The old page stays in `apps/site` until this folder is what goes live, so a chan
 
 ## Not yet
 
-- Models, the live story, Reader picks, Operators, the wallet check-up, a reader's profile, the 404 page and all the docs pages have moved. The chat, the explorer and the homepage are the old ones. The explorer's reading and decoding is written (`src/explorer/`) and waits for its screens.
+- Models, the live story, the chat, Reader picks, Operators, the wallet check-up, a reader's profile, the 404 page and all the docs pages have moved. The explorer and the homepage are the old ones. The explorer's reading and decoding is written (`src/explorer/`) and waits for its screens.
 - `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.cjs` for the old page. Change both until the old page goes.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go. `src/checkup/sameAsOld.test.ts` also reads them, to hold the new transaction code to the old one.

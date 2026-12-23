@@ -1,4 +1,4 @@
-import { useStored } from "../state/useStored.ts";
+import { useStored } from "../../state/useStored.ts";
 import { AskForm } from "./AskForm.tsx";
 import type { BarDesk } from "./BarDesk.ts";
 import { BarFoot } from "./BarFoot.tsx";

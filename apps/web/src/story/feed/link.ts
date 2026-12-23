@@ -1,6 +1,6 @@
 import type { Server } from "../../server/Server.ts";
 import type { Room } from "./room.ts";
-import { Timers } from "./Timers.ts";
+import { Timers } from "../../timers/Timers.ts";
 
 export type Link = {
   readonly room: Room;

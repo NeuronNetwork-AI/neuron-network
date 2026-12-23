@@ -1,0 +1,125 @@
+.m__acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-left: -8px;
+}
+.m__act {
+  width: 34px;
+  height: 34px;
+}
+.m__act svg {
+  width: 16px;
+  height: 16px;
+}
+.m__act.is-done {
+  color: var(--color-accent);
+}
+.m__chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin-left: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: 12px var(--font-mono);
+  cursor: pointer;
+  transition:
+    border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+.m__chain:hover,
+.m__chain[aria-expanded="true"] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+  color: var(--color-text-primary);
+}
+.m__chain b {
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+.m__chain .ok {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.25;
+  color: var(--color-accent);
+}
+.m__chain .go {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+.m__cut {
+  font-size: 12px;
+  color: var(--color-text-faint);
+}
+@media (pointer: coarse) {
+  .m__act {
+    width: var(--target);
+    height: var(--target);
+  }
+  .m__chain {
+    min-height: var(--target);
+  }
+}
+
+.m--note {
+  color: var(--color-text-secondary);
+}
+.m--note b {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.m--note a {
+  color: var(--color-text-primary);
+  text-decoration-color: var(--color-border-strong);
+}
+.m--error {
+  color: var(--color-action);
+}
+.m--rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font: 12px var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+.m--rule::before,
+.m--rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+.help {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 3ch;
+  margin: var(--space-2) 0 0;
+}
+.help dt {
+  font-family: var(--font-mono);
+  color: var(--color-primary);
+}
+.help dd {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.m.is-new {
+  animation: arrive 280ms var(--ease);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

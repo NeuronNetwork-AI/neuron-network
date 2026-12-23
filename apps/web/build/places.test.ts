@@ -6,7 +6,7 @@ test.for([
   ["/docs/index.html", "docs/index.html"],
   ["/docs/quickstart.html", "docs/quickstart.html"],
   ["/404.html", "404.html"],
-  ["/terminal/index.html", null],
+  ["/explorer/index.html", null],
   ["/explorer/", null],
   ["/docs/frame/layout.css", null],
 ] as const)("the moved page at %s is %s", ([address, expected]) => {

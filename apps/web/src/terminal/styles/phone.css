@@ -1,0 +1,82 @@
+@media (max-width: 760px) {
+  .app,
+  .app.is-rail,
+  .pre-rail .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    position: fixed;
+    z-index: 50;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(300px, 86vw);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 200ms var(--ease),
+      visibility 0s 200ms;
+  }
+  .menu-open .side {
+    transform: none;
+    visibility: visible;
+    transition: transform 200ms var(--ease);
+  }
+  .is-rail .side,
+  .pre-rail .side {
+    align-items: stretch;
+    padding: var(--space-4) var(--space-3);
+  }
+  .is-rail .side__top,
+  .pre-rail .side__top {
+    flex-direction: row;
+    padding: 2px 2px 2px 6px;
+  }
+  .is-rail .side__text,
+  .is-rail .side__word,
+  .is-rail .side__links,
+  .pre-rail .side__text,
+  .pre-rail .side__word,
+  .pre-rail .side__links {
+    display: revert;
+  }
+  .is-rail .side__recents:not([hidden]),
+  .pre-rail .side__recents:not([hidden]) {
+    display: grid;
+  }
+  .is-rail .side__wallet:not([hidden]),
+  .pre-rail .side__wallet:not([hidden]) {
+    display: grid;
+  }
+  .is-rail .side__new,
+  .is-rail .side__nav > *,
+  .pre-rail .side__new,
+  .pre-rail .side__nav > * {
+    justify-content: flex-start;
+    width: 100%;
+    height: auto;
+    padding: 0 var(--space-3);
+  }
+  .is-rail .side__end,
+  .pre-rail .side__end {
+    justify-items: stretch;
+  }
+  .side__wallet-icon {
+    display: none !important;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 49;
+    background: rgba(11, 10, 15, 0.78);
+  }
+  .menu-open .scrim:not([hidden]),
+  .has-receipt .scrim:not([hidden]) {
+    display: block;
+  }
+  .receipt {
+    z-index: 51;
+    width: 100%;
+    padding: var(--space-4);
+  }
+}

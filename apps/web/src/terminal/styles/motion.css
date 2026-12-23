@@ -1,0 +1,20 @@
+@media (prefers-reduced-motion: reduce) {
+  .writing .m__text::after,
+  .m__work::before,
+  .pill.is-live i,
+  .top__live.is-live i {
+    animation: none;
+  }
+  .m.is-new {
+    animation: none;
+  }
+  .side {
+    transition: none;
+  }
+}
+
+.main > .updating {
+  position: absolute;
+  top: calc(60px + var(--space-3));
+  bottom: auto;
+}

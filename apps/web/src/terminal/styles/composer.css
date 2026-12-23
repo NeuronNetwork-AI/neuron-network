@@ -1,0 +1,150 @@
+.dock {
+  padding: 0 var(--space-8) var(--space-4);
+}
+.composer {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 760px;
+  margin: 0 auto;
+}
+.composer__box {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "slash input count pick send";
+  align-items: end;
+  gap: var(--space-2);
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 18px;
+  background: var(--color-surface);
+  transition: border-color var(--fast) var(--ease);
+}
+.composer__box:focus-within {
+  border-color: var(--color-primary);
+}
+.composer__input {
+  grid-area: input;
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  max-height: 200px;
+  padding: 7px 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  caret-color: var(--color-primary);
+  font: 16px/1.4 var(--font-sans);
+}
+.composer__input::placeholder {
+  color: var(--color-text-faint);
+}
+.composer__input:disabled {
+  opacity: 0.6;
+}
+.composer__keys {
+  display: none;
+}
+.composer__slash {
+  grid-area: slash;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: 500 15px var(--font-mono);
+  cursor: pointer;
+}
+.composer__slash:hover,
+.composer__slash[aria-expanded="true"] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+  color: var(--color-text-primary);
+}
+.composer__count {
+  grid-area: count;
+  align-self: center;
+  font: 12px var(--font-mono);
+  color: var(--color-text-faint);
+}
+.composer__count.is-over {
+  color: var(--color-action);
+}
+.composer__pick {
+  grid-area: pick;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.composer__pick:hover:not(:disabled),
+.composer__pick[aria-expanded="true"] {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+}
+.composer__pick:disabled {
+  color: var(--color-text-faint);
+  cursor: default;
+}
+.composer__pick svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.composer__pick-tag {
+  display: none;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+.composer__send {
+  grid-area: send;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-primary);
+  color: var(--color-background);
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+.composer__send:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+.composer__send:disabled {
+  background: var(--color-border);
+  color: var(--color-text-faint);
+  cursor: default;
+}
+.composer__send svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.25;
+}
+@media (pointer: coarse) {
+  .composer__slash,
+  .composer__send {
+    width: var(--target);
+    height: var(--target);
+  }
+  .composer__pick {
+    min-height: var(--target);
+  }
+}

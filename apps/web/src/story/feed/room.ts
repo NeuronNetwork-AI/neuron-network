@@ -7,7 +7,7 @@ import { withEntries } from "../state/log.ts";
 import { note } from "../state/logEntries.ts";
 import { emptiedStory, INITIAL_STORY } from "../state/storyState.ts";
 import type { FeedStatus, StoryState } from "../state/storyState.ts";
-import { ValueStore } from "../state/ValueStore.ts";
+import { ValueStore } from "../../state/ValueStore.ts";
 import { BarDesk } from "../takePart/BarDesk.ts";
 import { barHears } from "../takePart/barHears.ts";
 import type { FeedEvent, Hello } from "./events.ts";

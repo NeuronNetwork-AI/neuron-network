@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef } from "react";
 import { CloseButton } from "./CloseButton.tsx";
 import type { Fact } from "./operatorFacts.ts";
-import { useCloseFromBackdrop } from "./useCloseFromBackdrop.ts";
+import { useCloseFromBackdrop } from "../page/useCloseFromBackdrop.ts";
 import { shortKey } from "./wording.ts";
 
 export type OpenedOperator = {

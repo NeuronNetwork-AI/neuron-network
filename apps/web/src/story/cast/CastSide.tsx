@@ -1,6 +1,6 @@
 import type { Room } from "../feed/room.ts";
 import { INITIAL_STORY } from "../state/storyState.ts";
-import { useStored } from "../state/useStored.ts";
+import { useStored } from "../../state/useStored.ts";
 import { INITIAL_BAR } from "../takePart/barState.ts";
 import { CastPanel } from "./CastPanel.tsx";
 

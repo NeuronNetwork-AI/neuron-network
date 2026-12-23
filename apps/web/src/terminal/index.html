@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Terminal · Neuron Network</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <meta
+      name="description"
+      content="Ask the language model on Neuron Network anything. Every reply goes on chain, where anyone can look it up."
+    />
+    <link rel="canonical" href="https://neuronnetwork.dev/terminal/" />
+    <meta property="og:url" content="https://neuronnetwork.dev/terminal/" />
+    <meta property="og:title" content="Terminal · Neuron Network" />
+    <meta
+      property="og:description"
+      content="Ask the language model on Neuron Network anything. Every reply goes on chain, where anyone can look it up."
+    />
+    <link
+      rel="stylesheet"
+      href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&amp;display=swap"
+    />
+    <script>
+      if (location.hash === "#character") location.replace("../story/#character");
+    </script>
+    <script>
+      try {
+        const root = document.documentElement.classList;
+        if (localStorage.getItem("neuron.cli.rail") === "1" && innerWidth > 760) {
+          root.add("pre-rail");
+        }
+        if (sessionStorage.getItem("neuron.cli.chat")) root.add("pre-chat");
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="page"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

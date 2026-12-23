@@ -1,7 +1,7 @@
 import type { Server } from "../../server/Server.ts";
 import type { WalletSession } from "../../wallet/WalletSession.ts";
 import type { CastMember } from "../state/storyState.ts";
-import { ValueStore } from "../state/ValueStore.ts";
+import { ValueStore } from "../../state/ValueStore.ts";
 import { INITIAL_BAR } from "./barState.ts";
 import type { BarState } from "./barState.ts";
 

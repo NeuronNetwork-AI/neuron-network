@@ -1,0 +1,85 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--fast) var(--ease);
+}
+.card:hover {
+  border-color: var(--color-border-strong);
+}
+.card__show {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 104px;
+  padding: 14px 16px;
+  background: var(--color-surface-2);
+  font: 12px/1.5 var(--font-mono);
+  color: var(--color-text-primary);
+}
+.card__show > span {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card__faint {
+  color: var(--color-text-faint);
+  white-space: normal !important;
+}
+.card__story b {
+  font-weight: 500;
+  text-transform: uppercase;
+}
+.card__models > span {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.card__models .is-open {
+  color: var(--color-accent);
+}
+.card__models .is-held {
+  color: var(--color-primary);
+}
+.card__blocks {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-content: center;
+  gap: 6px;
+}
+.card__blocks i {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--color-border);
+}
+.card__blocks i.is-recent {
+  background: var(--color-border-strong);
+}
+.card__blocks i.is-new {
+  background: var(--color-accent);
+}
+.card__foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 12px 16px;
+}
+.card__name {
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 700;
+}

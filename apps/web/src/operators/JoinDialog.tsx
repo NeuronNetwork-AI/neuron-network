@@ -3,7 +3,7 @@ import { CloseButton } from "./CloseButton.tsx";
 import { reachByTab } from "./dialogFocus.ts";
 import { JoinChoices } from "./JoinChoices.tsx";
 import { setupPrompt } from "./setupPrompt.ts";
-import { useCloseFromBackdrop } from "./useCloseFromBackdrop.ts";
+import { useCloseFromBackdrop } from "../page/useCloseFromBackdrop.ts";
 import type { JoinChoice, JoinSetup } from "./useJoinSetup.ts";
 
 const COPY_ANSWER = { refused: "Select it and copy", shownMs: 1_800 };

@@ -1,0 +1,41 @@
+@media (max-width: 1099px) {
+  .receipt {
+    position: fixed;
+    z-index: 45;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(420px, 100%);
+  }
+  .has-receipt .scrim:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: rgba(11, 10, 15, 0.78);
+  }
+}
+@media (max-width: 960px) {
+  .now__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .card__show {
+    flex: 1;
+    height: auto;
+    min-height: 72px;
+  }
+  .card__foot {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    width: 132px;
+    flex: none;
+  }
+  .card__blocks {
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+  }
+}

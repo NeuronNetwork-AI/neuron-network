@@ -1,7 +1,7 @@
 import { INITIAL_STORY } from "./state/storyState.ts";
 import type { StoryState } from "./state/storyState.ts";
-import { useStored } from "./state/useStored.ts";
-import type { ValueStore } from "./state/ValueStore.ts";
+import { useStored } from "../state/useStored.ts";
+import type { ValueStore } from "../state/ValueStore.ts";
 
 export function StatusLine({ story }: { readonly story: ValueStore<StoryState> }) {
   const modelLine = useStored(story, INITIAL_STORY, (state) => state.modelLine);

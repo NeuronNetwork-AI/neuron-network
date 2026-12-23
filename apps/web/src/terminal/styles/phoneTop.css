@@ -1,0 +1,82 @@
+@media (max-width: 760px) {
+  .top {
+    display: grid;
+    grid-template-columns: var(--target) minmax(0, 1fr) var(--target);
+    gap: var(--space-2);
+    min-height: 60px;
+    padding: 0 var(--space-2);
+  }
+  .is-home .top {
+    border-bottom-color: var(--color-border);
+  }
+  .top__menu,
+  .top__new {
+    display: inline-grid;
+    width: var(--target);
+    height: var(--target);
+    color: var(--color-text-primary);
+  }
+  .top__menu svg,
+  .top__new svg {
+    width: 22px;
+    height: 22px;
+  }
+  .top__title,
+  .top__public,
+  .top__gap,
+  .pill {
+    display: none !important;
+  }
+  .top__pick {
+    display: grid;
+    justify-items: center;
+    justify-self: center;
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--target);
+    padding: 2px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    line-height: 1.25;
+    cursor: pointer;
+  }
+  .top__pick:hover:not(:disabled) {
+    background: var(--color-surface-2);
+  }
+  .top__pick-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .top__pick-name span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top__pick-name svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 2;
+  }
+  .top__live {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+  }
+  .top__live.is-live {
+    color: var(--color-accent);
+  }
+  .top__live.is-down {
+    color: var(--color-action);
+  }
+  .top__live i {
+    width: 6px;
+    height: 6px;
+  }
+}

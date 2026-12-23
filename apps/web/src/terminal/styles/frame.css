@@ -1,0 +1,81 @@
+html,
+body {
+  height: 100%;
+}
+body {
+  overflow: hidden;
+}
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+kbd {
+  padding: 0 0.35em;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  font: 0.92em var(--font-mono);
+  color: var(--color-text-primary);
+}
+
+.app {
+  --side-w: 272px;
+  --receipt-w: 0px;
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr) var(--receipt-w);
+  height: 100vh;
+  height: 100dvh;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.app.is-rail,
+.pre-rail .app {
+  --side-w: 64px;
+}
+@media (min-width: 1100px) {
+  .app.has-receipt {
+    --receipt-w: 400px;
+  }
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+.icon-btn:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text-primary);
+}
+@media (pointer: coarse) {
+  .icon-btn {
+    width: var(--target);
+    height: var(--target);
+  }
+}

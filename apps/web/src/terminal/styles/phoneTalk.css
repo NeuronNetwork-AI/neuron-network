@@ -1,0 +1,80 @@
+@media (max-width: 760px) {
+  .screen__in {
+    padding: var(--space-5) var(--space-4) var(--space-4);
+  }
+  .home {
+    gap: var(--space-5);
+    padding-bottom: var(--space-4);
+  }
+  .home__h {
+    font-size: 26px;
+    gap: 10px;
+  }
+  .home__lede {
+    font-size: 15px;
+  }
+  .now {
+    display: none;
+  }
+  .log,
+  .pane {
+    gap: 22px;
+  }
+  .m--you {
+    max-width: 85%;
+    padding: 10px 14px;
+  }
+  .m--model {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .m__mark {
+    display: none;
+  }
+  .m__chain-time {
+    display: none;
+  }
+  .m--model.is-picked {
+    margin: -12px;
+    padding: 11px;
+  }
+
+  .dock {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    padding-bottom: max(var(--space-3), env(safe-area-inset-bottom, 0px));
+  }
+  .composer__box {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "slash input count send";
+    gap: 6px;
+    padding: var(--space-2);
+    border-radius: 22px;
+  }
+  .composer__pick {
+    display: none;
+  }
+  .composer__slash,
+  .composer__send {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+  .composer__input {
+    min-height: 40px;
+    padding: 9px 4px;
+  }
+  .home__slot .composer__box {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "input input input input" "slash . count send";
+    padding: 14px 10px 10px 14px;
+  }
+  .home__slot .composer__keys {
+    display: none;
+  }
+
+  .menu__cmd {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+  .wallet {
+    padding: var(--space-5);
+  }
+}

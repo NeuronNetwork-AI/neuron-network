@@ -1,0 +1,111 @@
+.screen {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.screen__in {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  max-width: 824px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-8) var(--space-6);
+}
+
+.home {
+  display: none;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: auto 0;
+  padding-bottom: var(--space-8);
+}
+.is-home .home {
+  display: flex;
+}
+
+.pre-chat .home {
+  display: none !important;
+}
+.pre-chat .top {
+  border-bottom-color: var(--color-border);
+}
+.home__head {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.home__h {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.home__h img {
+  width: auto;
+  height: 1.1em;
+}
+.home__lede {
+  max-width: 34rem;
+  font-size: 16px;
+  color: var(--color-text-secondary);
+}
+.home__warn {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-3));
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+.home__warn svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.ideas button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+.ideas button:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+  color: var(--color-text-primary);
+}
+@media (pointer: coarse) {
+  .ideas button {
+    min-height: var(--target);
+  }
+}
+
+.now {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.now__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}

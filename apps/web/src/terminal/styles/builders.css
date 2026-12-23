@@ -1,0 +1,64 @@
+.builders {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+}
+.builders summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--target);
+  padding: 0 14px;
+  list-style: none;
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.builders summary::-webkit-details-marker {
+  display: none;
+}
+.builders summary svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+  transition: transform var(--fast) var(--ease);
+}
+.builders[open] summary svg {
+  transform: rotate(180deg);
+}
+.builders dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) 18px;
+  margin: 0;
+  padding: 0 14px 14px;
+  font: 12px/1.5 var(--font-mono);
+}
+.builders dt {
+  color: var(--color-text-faint);
+}
+.builders dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.builders a {
+  color: var(--color-text-primary);
+  text-decoration-color: var(--color-border-strong);
+}
+.receipt__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+}
+.receipt__acts .btn {
+  flex: 1 1 auto;
+  font-size: 15px;
+}
+.receipt__acts svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}

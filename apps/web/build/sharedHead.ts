@@ -36,6 +36,15 @@ const SHARE_CARD = [
   meta({ name: "twitter:site", content: "@NeuronNetworkAI" }),
 ];
 
+function ownsViewport(html: string): boolean {
+  return html.includes('name="viewport"');
+}
+
+function everyPageFor(html: string): HtmlTagDescriptor[] {
+  if (!ownsViewport(html)) return EVERY_PAGE;
+  return EVERY_PAGE.filter((tag) => tag.attrs?.["name"] !== "viewport");
+}
+
 function isShared(html: string): boolean {
   return html.includes('property="og:title"');
 }
@@ -43,6 +52,9 @@ function isShared(html: string): boolean {
 export function sharedHead(): Plugin {
   return {
     name: "shared-head",
-    transformIndexHtml: (html) => (isShared(html) ? [...EVERY_PAGE, ...SHARE_CARD] : EVERY_PAGE),
+    transformIndexHtml: (html) => {
+      const everyPage = everyPageFor(html);
+      return isShared(html) ? [...everyPage, ...SHARE_CARD] : everyPage;
+    },
   };
 }
