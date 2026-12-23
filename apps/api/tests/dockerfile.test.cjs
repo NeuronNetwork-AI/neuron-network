@@ -1,7 +1,3 @@
-// node --test apps/api/tests/dockerfile.test.cjs
-//
-// The server's image holds every file the terminal loads: a file left out of
-// deploy/terminal/Dockerfile only shows when the deployed server fails to start.
 "use strict";
 
 const test = require("node:test");
@@ -28,7 +24,9 @@ const copied = lines.filter((line) => line.startsWith("COPY ")).flatMap((line) =
 const isCopied = (f) => copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`));
 
 test("the server's image holds every file the terminal loads", () => {
-  assert.deepStrictEqual([...loaded("apps/api/server.cjs")].filter((f) => !isCopied(f)), []);
+  const files = [...loaded("apps/api/server.cjs")];
+  assert.ok(files.includes("apps/api/server.ts") && files.includes("packages/lane-client/lane.cjs"), files.join(" "));
+  assert.deepStrictEqual(files.filter((f) => !isCopied(f)), []);
 });
 
 test("every script the image links at its old path is one it holds", () => {

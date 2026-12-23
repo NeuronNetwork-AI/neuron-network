@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { runDriver } = require("./driver-start.cjs");
+const { runDriver } = require("./driver-start.ts");
 
 async function refusal(t, settings, args = []) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-settings-"));

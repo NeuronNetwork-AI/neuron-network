@@ -112,6 +112,11 @@ test("the API server's folder holds only folders, a README, its settings for Typ
   assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "package.json", "server.cjs", "server.ts", "tsconfig.json"]);
 });
 
+test("the server's own code is TypeScript, but for the one line that starts it by its old name", () => {
+  const others = sources(HOME).filter((file) => /\.(cjs|mjs|js)$/.test(file) && !isTest(file) && !file.startsWith(`${HOME}/node_modules/`));
+  assert.deepEqual(others, [`${HOME}/server.cjs`]);
+});
+
 test("every folder in the API server has a README, and every feature a door", () => {
   const folders = fs.readdirSync(path.join(ROOT, HOME), { withFileTypes: true }).filter((e) => e.isDirectory());
   const missing = folders.flatMap((f) => (AROUND.has(f.name) ? [["README.md"]] : [["index.cjs", "index.ts"], ["README.md"]]).filter((names) => names.filter((n) => fs.existsSync(path.join(ROOT, HOME, f.name, n))).length !== 1).map((names) => `${HOME}/${f.name}/${names.join(" or ")}`));
