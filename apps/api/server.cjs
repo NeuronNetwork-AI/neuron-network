@@ -38,7 +38,8 @@ const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
 const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.cjs");
 const { createApi } = require("./contract/index.ts");
-const { picksRoutes, openPicks } = require("./picks/index.ts");
+const { everyFeature } = require("./web/index.ts");
+const { openPicks } = require("./picks/index.ts");
 const { profileRoutes, openProfiles } = require("./profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./access/index.cjs");
@@ -253,7 +254,7 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
   });
   const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: [picksRoutes({ allowed: rpcAllowed, file: PICKS_LOG, picks })], log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, picks: { file: PICKS_LOG, picks } }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
@@ -285,8 +286,8 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
         return api.answer(req, res);
       }
       return undefined;
-    }, (m) => console.error(m)))
-    .listen(FEED_PORT, FEED_HOST);
+    }, (m) => console.error(m)));
+  api.ready().then(() => server.listen(FEED_PORT, FEED_HOST), (e) => server.emit("error", e));
   return server;
 }
 

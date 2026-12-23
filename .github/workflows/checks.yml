@@ -39,9 +39,9 @@ jobs:
           cp packages/sdk/idl/*.ts target/types/
           npm run typecheck
       - name: A change to the API's contract breaks no caller, unless it is planned
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.event_name == 'push' && github.event.before || github.base_ref }}
         run: |
           git fetch -q --depth=1 origin "$BASE"
           sh apps/api/scripts/contract-breaks.sh FETCH_HEAD

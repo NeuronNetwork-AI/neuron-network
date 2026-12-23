@@ -42,7 +42,10 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "none"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -71,7 +74,10 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "range"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -100,7 +106,42 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -370,7 +411,18 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "body",
+                        "wallet",
+                        "picks",
+                        "empty",
+                        "message",
+                        "chain",
+                        "stale",
+                        "signature",
+                        "again"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -399,7 +451,10 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -428,7 +483,11 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "none",
+                        "sheet"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -457,7 +516,10 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -486,7 +548,44 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "rate",
+                        "day",
+                        "full"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",
@@ -515,7 +614,10 @@
                   "properties": {
                     "error": {
                       "type": "string",
-                      "description": "A short code for the page"
+                      "enum": [
+                        "down"
+                      ],
+                      "description": "What went wrong, for the page"
                     },
                     "message": {
                       "type": "string",

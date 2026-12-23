@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { refusal, ServerFailed } from "../contract/index.ts";
 import { PICKS, SHEET_LINES } from "./message.ts";
 
 const Wallet = z.string().meta({ description: "A Solana wallet address" });
@@ -12,14 +13,14 @@ const SendSigned = z
 
 export const PicksPosted = z.union([AskForLines, SendMarks, SendSigned]);
 
-const LineBefore = z.object({ who: z.string(), name: z.string(), kind: z.string(), line: z.string() });
+const LineBefore = z.strictObject({ who: z.string(), name: z.string(), kind: z.string(), line: z.string() });
 
 export const DealtSheet = z
-  .object({
+  .strictObject({
     sheet: SheetId,
     expires: z.string().meta({ description: "When the sheet can no longer be sent" }),
     lines: z.array(
-      z.object({
+      z.strictObject({
         n: z.number().meta({ description: "The line's turn in the story" }),
         chapter: z.number(),
         who: z.string(),
@@ -34,10 +35,10 @@ export const DealtSheet = z
   })
   .meta({ title: "Ten lines to read" });
 
-export const MessageToSign = z.object({ sign: z.string() }).meta({ title: "The message to sign" });
+export const MessageToSign = z.strictObject({ sign: z.string() }).meta({ title: "The message to sign" });
 
 export const TakenSheet = z
-  .object({
+  .strictObject({
     ok: z.literal(true),
     id: z.string(),
     size: z.number().meta({ description: "How many lines a sheet has" }),
@@ -47,4 +48,13 @@ export const TakenSheet = z
   })
   .meta({ title: "The picks are in the log" });
 
-export const PicksAnswer = z.union([DealtSheet, MessageToSign, TakenSheet]);
+export const PicksAnswers = {
+  200: z.union([DealtSheet, MessageToSign, TakenSheet]),
+  400: refusal(["body", "wallet", "picks", "empty", "message", "chain", "stale", "signature", "again"]),
+  404: refusal(["closed"]),
+  409: refusal(["none", "sheet"]),
+  413: refusal(["size"]),
+  429: refusal(["rate", "day", "full"]),
+  500: ServerFailed,
+  503: refusal(["down"]),
+};

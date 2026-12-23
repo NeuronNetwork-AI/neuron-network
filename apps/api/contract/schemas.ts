@@ -1,13 +1,15 @@
 import { z } from "zod";
 import type { ZodType } from "zod";
 
-export const Refusal = z.object({
-  error: z.string().meta({ description: "A short code for the page" }),
-  message: z.string().meta({ description: "What to tell the reader" }),
-  retryIn: z.number().optional().meta({ description: "Seconds until it is worth trying again" }),
-});
+export function refusal<const Code extends string>(codes: readonly [Code, ...Code[]]) {
+  return z.strictObject({
+    error: z.enum(codes).meta({ description: "What went wrong, for the page" }),
+    message: z.string().meta({ description: "What to tell the reader" }),
+    retryIn: z.number().optional().meta({ description: "Seconds until it is worth trying again" }),
+  });
+}
 
-export type Refusal = z.infer<typeof Refusal>;
+export const ServerFailed = refusal(["server"]);
 
 export function documented(shape: ZodType) {
   const { $schema: _version, ...described } = z.toJSONSchema(shape, { io: "input" });
@@ -22,9 +24,10 @@ export function logOf(name: string) {
         description: `Whole lines, one JSON object each. X-${name}-Next is where the next read starts, and X-${name}-Size is the log's length`,
         content: { "application/x-ndjson": { schema: z.string() } },
       },
-      404: Refusal,
-      416: Refusal,
-      429: Refusal,
+      404: refusal(["none"]),
+      416: refusal(["range"]),
+      429: refusal(["rate"]),
+      500: ServerFailed,
     },
   };
 }

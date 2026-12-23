@@ -1,17 +1,25 @@
-import { documented, isTooLong, isUnreadable, logOf, Refusal, typed } from "../contract/index.ts";
+import { documented, isTooLong, isUnreadable, logOf, typed } from "../contract/index.ts";
+import type { FastifyError, FastifyReply } from "fastify";
 import type { Feature } from "../contract/index.ts";
 import { clientOf, sendLog } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import type { OpenPicks } from "./picks-log.ts";
 import { PickError, REFUSALS } from "./refusals.ts";
-import { PicksAnswer, PicksPosted } from "./schemas.ts";
+import { PicksAnswers, PicksPosted } from "./schemas.ts";
 
 const POST_CALLS = 5;
 const CLOSED = { error: "closed", message: "Picks aren't open right now." };
-const TOO_MANY = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." };
+const TOO_MANY = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." } as const;
 const NOT_PICKS = REFUSALS.picks.message;
 
 export type PicksParts = { allowed: Allowed; file: string | null; picks: Pick<OpenPicks, "deal" | "prepare" | "submit"> | null };
+
+function refuse(error: FastifyError | PickError, reply: FastifyReply): FastifyReply {
+  if (isTooLong(error)) return reply.code(413).send({ error: "size", message: NOT_PICKS });
+  if (isUnreadable(error)) return reply.code(400).send({ error: "body", message: NOT_PICKS });
+  if (error instanceof PickError) return reply.code(error.status).send({ error: error.code, message: error.message, retryIn: error.retryIn });
+  throw error;
+}
 
 export function picksRoutes({ allowed, file, picks }: PicksParts): Feature {
   return async (app) => {
@@ -29,17 +37,10 @@ export function picksRoutes({ allowed, file, picks }: PicksParts): Feature {
       schema: {
         summary: "A reader's picks, in three steps",
         body: documented(PicksPosted),
-        response: { 200: PicksAnswer, 400: Refusal, 404: Refusal, 409: Refusal, 413: Refusal, 429: Refusal, 503: Refusal },
+        response: PicksAnswers,
       },
       onRequest: async (request, reply) => (allowed(clientOf(request.raw), POST_CALLS) ? undefined : reply.code(429).send(TOO_MANY)),
-      errorHandler: (error, _request, reply) => {
-        if (isTooLong(error)) return reply.code(413).send({ error: "size", message: NOT_PICKS });
-        if (isUnreadable(error)) return reply.code(400).send({ error: "body", message: NOT_PICKS });
-        if (error instanceof PickError) return reply.code(error.status).send({ error: error.code, message: error.message, retryIn: error.retryIn });
-        reply.hijack();
-        reply.raw.writeHead(500).end();
-        return reply;
-      },
+      errorHandler: (error, _request, reply) => refuse(error, reply),
     }, async ({ body, raw }) => {
       if (body["signature"] !== undefined) return picks.submit(body);
       if (body["picks"] !== undefined) return picks.prepare(body);

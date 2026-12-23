@@ -35,8 +35,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "none";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -51,8 +54,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "range";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -67,8 +73,30 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -163,8 +191,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body" | "wallet" | "picks" | "empty" | "message" | "chain" | "stale" | "signature" | "again";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -179,8 +210,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "closed";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -195,8 +229,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "none" | "sheet";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -211,8 +248,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -227,8 +267,30 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate" | "day" | "full";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -243,8 +305,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description A short code for the page */
-                            error: string;
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "down";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

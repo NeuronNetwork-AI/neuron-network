@@ -6,8 +6,9 @@ Answers the routes that have a schema, and writes the OpenAPI document from thos
 
 ```ts
 const api = createApi({ features, log });
+await api.ready();
 api.answer(req, res);
-const document = await api.document();
+const document = await documentOf(features);
 ```
 
 A feature is a Fastify plugin. It adds its routes with `typed(app)`, so what a route gives back is checked against its schema when the code is type-checked.
@@ -16,14 +17,21 @@ A feature is a Fastify plugin. It adds its routes with `typed(app)`, so what a r
 
 [openapi.json](openapi.json) and the site's types, [apps/site/api-types.d.ts](../../site/api-types.d.ts), are written from the routes. After changing a route, run `npm run api:contract` and commit both. A test fails when they don't match.
 
-GitHub also compares the document with the one a pull request goes into, and fails if a caller would break. For a break that is planned, add the tool's own line for it to `planned-breaks.txt`, and take it out once the change is on `main`.
+GitHub also compares the document with the one a pull request goes into, and fails if a caller would break. For a break that is planned, add it to `planned-breaks.txt` on one line, and take it out once the change is on `main`. The tool prints it over two lines, so join them:
+
+```
+in API POST /feed/picks removed the required property `message` from the response with the `400` status
+```
+
+A new code in a refusal counts as a break too, because a page may handle only the codes it knows. A field that may be missing can be taken away without the check failing, so read the change to `openapi.json` in every review.
 
 Only `picks` is in the document so far. The live feed's events, and the requests that `/rpc` and `/sync` pass on to the node, aren't described in it.
 
 ## Why it is so
 
 - A body is read as JSON whatever type the page names, because pages have always been able to send one without it.
-- An address nobody has, a method an address doesn't take and a broken address all get an empty 404, as before.
+- `ready()` fails when a feature can't load, so a bad release stops at the start and doesn't answer errors.
+- An address nobody has, an address spelled with codes such as `%73`, a method an address doesn't take and a broken address all get an empty 404, as before.
 - Answers aren't checked against their schemas while the server runs. Tests check them, so a wrong schema can't take a working route down.
 - A failed request is logged without its query, which can name a wallet.
 

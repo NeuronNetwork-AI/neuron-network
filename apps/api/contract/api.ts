@@ -1,7 +1,6 @@
-import fastifySwagger from "@fastify/swagger";
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
-import { jsonSchemaTransform, validatorCompiler } from "fastify-type-provider-zod";
+import { validatorCompiler } from "fastify-type-provider-zod";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -11,25 +10,43 @@ const FAILED = { error: "server", message: "Something went wrong here. Try again
 export type Feature = FastifyPluginAsync;
 
 export type Api = {
-  answer: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
-  document: () => Promise<unknown>;
+  ready: () => Promise<void>;
+  answer: (req: IncomingMessage, res: ServerResponse) => void;
 };
+
+class UnreadableBody extends Error {}
 
 export const typed = (app: FastifyInstance) => app.withTypeProvider<ZodTypeProvider>();
 
 export const isTooLong = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "FST_ERR_CTP_BODY_TOO_LARGE";
-export const isUnreadable = (error: unknown): boolean => error instanceof SyntaxError || (error instanceof Error && "validation" in error);
+const isWrongShape = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "FST_ERR_VALIDATION" && "validationContext" in error && error.validationContext === "body";
+export const isUnreadable = (error: unknown): boolean => error instanceof UnreadableBody || isWrongShape(error);
+
+const pathOf = (req: IncomingMessage): string => (req.url ?? "").split("?")[0] ?? "";
 
 function emptyNotFound(res: ServerResponse): void {
   res.writeHead(404).end();
 }
 
+function isSpelledAsTheRoute(request: FastifyRequest): boolean {
+  const route = request.routeOptions.url ?? "";
+  return /[:*]/.test(route) || pathOf(request.raw) === route;
+}
+
 function onlyKnownAddresses(app: FastifyInstance): void {
   app.addHook("onRequest", (request, reply, next) => {
-    if (!request.is404) return next();
+    if (!request.is404 && isSpelledAsTheRoute(request)) return next();
     reply.hijack();
     return emptyNotFound(reply.raw);
   });
+}
+
+function parsed(body: Buffer): unknown {
+  try {
+    return JSON.parse(body.toString("utf8"));
+  } catch (cause) {
+    throw new UnreadableBody("The body isn't JSON", { cause });
+  }
 }
 
 function readAnyBodyAsJson(app: FastifyInstance): void {
@@ -37,7 +54,7 @@ function readAnyBodyAsJson(app: FastifyInstance): void {
     request.headers["content-type"] = "application/json";
   });
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser("*", { parseAs: "buffer" }, async (_request: FastifyRequest, body: Buffer) => JSON.parse(body.toString("utf8")));
+  app.addContentTypeParser("*", { parseAs: "buffer" }, async (_request: FastifyRequest, body: Buffer) => parsed(body));
 }
 
 function answerPlainJson(app: FastifyInstance): void {
@@ -60,22 +77,14 @@ export function createApi({ features, log }: { features: Feature[]; log: (line: 
   readAnyBodyAsJson(app);
   answerPlainJson(app);
   app.setErrorHandler((error, request, reply) => {
-    log(`${request.method} ${request.url.split("?")[0]} failed: ${error instanceof Error && error.stack ? error.stack : error}`);
+    log(`${request.method} ${pathOf(request.raw)} failed: ${error instanceof Error && error.stack ? error.stack : error}`);
     return reply.code(500).send(FAILED);
-  });
-  app.register(fastifySwagger, {
-    openapi: { openapi: "3.1.0", info: { title: "Neuron Network API", version: "1" } },
-    transform: jsonSchemaTransform,
   });
   for (const feature of features) app.register(feature);
   return {
-    answer: async (req, res) => {
+    ready: async () => {
       await app.ready();
-      app.routing(req, res);
     },
-    document: async () => {
-      await app.ready();
-      return app.swagger();
-    },
+    answer: (req, res) => app.routing(req, res),
   };
 }
