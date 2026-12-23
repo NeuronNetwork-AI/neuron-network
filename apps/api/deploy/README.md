@@ -379,7 +379,7 @@ To switch it on:
 
 Solana's public address limits requests, so a page takes minutes there. A provider's address doesn't, and only its host is ever logged. Optional: `PAGES_KEYPAIR` (a file in place of `PAGES_KEY`), `PAGES_ID` (the story's number, 1), `PAGES_PROGRAM` (the program's address), `PAGES_PRIORITY` (a priority fee, in micro-lamports per compute unit).
 
-To check the pages from outside, run `node apps/api/scripts/pages-check.ts --rpc <Solana RPC URL>` ([what it checks](../scripts/README.md#how-pages-checkts-works)). To stop, unset `STORY_PAGES` and deploy. What is on Solana stays.
+To check the pages from outside, run `node apps/api/scripts/pages-check.ts --rpc <Solana RPC URL>` ([what it proves](../../../programs/neuron_record/README.md#what-it-proves-and-what-it-doesnt)). To stop, unset `STORY_PAGES` and deploy. What is on Solana stays.
 
 ### Checkpoints on Solana
 
