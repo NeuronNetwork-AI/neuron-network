@@ -4,7 +4,7 @@ import { documented, isTooLong, isUnreadable, typed } from "../contract/index.ts
 import type { Feature } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
-import type { ChatRooms } from "./chats.ts";
+import type { ChatRooms, Message } from "./chat-rooms.ts";
 import { ChatError, REFUSALS } from "./refusals.ts";
 import { ChatStateAnswers, MessagePosted, SentAnswers, StreamAnswers, StreamAsked } from "./schemas.ts";
 import type { ChatEvent } from "./schemas.ts";
@@ -20,6 +20,7 @@ const TOO_LONG = { error: "size", message: "That message is too long to send." }
 const NOT_A_MESSAGE = { error: "body", message: "That isn't a message this page made. Send it again." };
 const GONE: ChatEvent = { type: "gone", message: REFUSALS.gone.message };
 const STREAM_HEADERS = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" };
+const NO_CHAT = "";
 const STREAM_START = "retry: 3000\n\n";
 const PING = ": ping\n\n";
 
@@ -27,7 +28,13 @@ type GateRefusal = Error & { code: string; status: number; retryIn: number | und
 export type ChatParts = { allowed: Allowed; chats: Pick<ChatRooms, "info" | "send" | "watch"> | null; refusedByGate: (error: unknown) => error is GateRefusal };
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
-const askedChat = ({ url }: IncomingMessage): string => new URLSearchParams((url ?? "").split("?")[1] ?? "").get("chat") ?? "";
+const askedChat = ({ url }: IncomingMessage): string => new URLSearchParams((url ?? "").split("?")[1] ?? "").get("chat") ?? NO_CHAT;
+const chatIn = (value: unknown): string | null => (value === null || value === undefined ? null : textOrNull(value) ?? NO_CHAT);
+
+function messageIn(body: Record<string, unknown>, client: string): Message {
+  const { chat, text, model, pass } = body;
+  return { chat: chatIn(chat), text, client, model: textOrNull(model), pass: textOrNull(pass) };
+}
 
 function closedRoutes(): Feature {
   return async (app) => {
@@ -78,7 +85,7 @@ export function chatRoutes({ allowed, chats, refusedByGate }: ChatParts): Featur
       schema: { summary: "A reader's message to a model, written on the chain where anyone can read it", body: documented(MessagePosted), response: SentAnswers },
       onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), SEND_CALLS) ? undefined : reply.code(429).send(TOO_MANY_POSTS)),
       errorHandler: (error, _request, reply) => refuse(error, reply),
-    }, async ({ body, raw }) => chats.send(body["chat"] ?? null, body["text"], clientOf(raw), textOrNull(body["model"]), textOrNull(body["pass"])));
+    }, async ({ body, raw }) => chats.send(messageIn(body, clientOf(raw))));
 
     typed(app).get("/feed/chat/events", {
       schema: { summary: "A conversation as it happens", querystring: StreamAsked, response: StreamAnswers },

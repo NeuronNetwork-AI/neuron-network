@@ -1,540 +1,157 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import { PublicKey } from "@solana/web3.js";
-import { blocked } from "../moderation/index.ts";
-import { ChatError, TooLongForModel } from "./refusals.ts";
-import type { ChatCounts, ChatEvent, ChatState, Hello, OfferedModel, ReplyFacts, Sent } from "./schemas.ts";
-
-export const LIMITS = {
-  textMax: 500,
-  maxNew: 192,
-  maxSeq: 1024,
-  slots: 3,
-  running: 2,
-  queueMax: 12,
-  perClientChats: 3,
-  perClientHour: 40,
-  maxChats: 300,
-  keepTurns: 40,
-  idleMs: 30 * 60_000,
-  watchedIdleMs: 3 * 3600_000,
-  progressMs: 1000,
-};
-export type Limits = typeof LIMITS;
-export type Log = (line: string) => void;
+import { Conversation } from "./conversation.ts";
+import type { Hear, TurnNow } from "./conversation.ts";
+import { LIMITS } from "./limits.ts";
+import type { Limits, Log } from "./limits.ts";
+import { cleanMessage } from "./message.ts";
+import { ChatError } from "./refusals.ts";
+import { writeReply } from "./reply.ts";
+import type { ChatCounts, Sent } from "./schemas.ts";
+import { Sessions } from "./sessions.ts";
+import type { Backend } from "./sessions.ts";
 
 const HOUR_MS = 3600_000;
-const FAILS_BEFORE_NEW = 3;
-const RUN_LIMIT_MS = 300_000;
-const SEED_BYTES = 6;
-const CHAT_ID_BYTES = 12;
-const SAMPLING = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 };
-const NOT_FINISHED = "The chain didn't finish this reply. Send your message again.";
 
-const SYSTEM = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";
-const QWEN_SYSTEM = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. Keep your answers short and clear.";
-const systemFor = (name: string): string => (/^qwen/i.test(name) ? QWEN_SYSTEM : SYSTEM);
+type InLine = { conversation: Conversation; turn: TurnNow };
+type ChatsOptions = { limits?: Partial<Limits>; now?: () => number; log?: Log };
 
-const ENDED = new Map<number, ReplyFacts["ended"]>([[1, "ended"], [2, "full"], [3, "limit"]]);
-
-const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-const CHAT_FORMAT_MARKS = /<\||\|>/;
-
-export function cleanMessage(raw: unknown, textMax: number = LIMITS.textMax): string {
-  if (typeof raw !== "string") throw new ChatError("text");
-  if (CONTROL_CHARACTERS.test(raw)) throw new ChatError("text", { message: "That message has characters that can't be sent. Type it again." });
-  const text = raw.replace(/\s+/g, " ").trim();
-  if (!text) throw new ChatError("text");
-  if (text.length > textMax) throw new ChatError("text", { message: `A message can be up to ${textMax} characters. That one is ${text.length}.` });
-  if (CHAT_FORMAT_MARKS.test(text)) throw new ChatError("text", { message: "A message can't contain <| or |>." });
-  if (blocked(text)) throw new ChatError("blocked");
-  return text;
-}
-
-type Turn = { n: number; text: string; ids: number[]; replyIds: number[]; reply: string; stats: ReplyFacts };
-type TurnState = NonNullable<Hello["now"]>["state"];
-type TurnNow = { n: number; text: string; state: TurnState; ahead: number; told: boolean; reply: string; session: string | null; promptTx: string | null; sent: number };
-type Hear = (event: ChatEvent) => void;
-
-type Slot = { i: number; owner: Chat | null; busy: boolean; used: number; fails: number };
-type Chat = { id: string; client: string; last: number; count: number; turns: Turn[]; now: TurnNow | null; slot: Slot | null; pos: number; subs: Set<Hear> };
-type WaitingChat = Chat & { now: TurnNow };
-
-type SlotId = Pick<Slot, "i">;
-type Asked = { session: string; tx: string | null };
-type RunHear = { onTokens: (tokens: number[]) => void; onProgress: (work: { sent: number; writing: boolean }) => void };
-type Written = { tokens: number[]; nTokens: number; done: number; sent: number; slots: [number, number]; ms: number };
-
-export type Backend = {
-  model: { name: string };
-  lane: boolean;
-  maxSeq: number;
-  systemIds: number[];
-  piece: (token: number) => Buffer;
-  turnIds: (text: string) => Promise<number[]>;
-  made: (slot: SlotId) => boolean;
-  holds: (slot: SlotId) => boolean;
-  forget: (slot: SlotId) => void;
-  start: (slot: SlotId, prompt: number[], maxNew: number) => Promise<Asked>;
-  append: (slot: SlotId, ids: number[], maxNew: number) => Promise<Asked>;
-  run: (slot: SlotId, hear: RunHear) => Promise<Written>;
-};
-
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const withinTheHour = (times: number[], now: number): number[] => times.filter((sentAt) => sentAt > now - HOUR_MS);
+const longestLeftFirst = (a: Conversation, b: Conversation): number => a.lastUsedAt - b.lastUsedAt;
 
 export class Chats {
-  readonly chats = new Map<string, Chat>();
-  #backend: Backend;
-  #limits: Limits;
-  #now: () => number;
-  #log: Log;
-  #queue: WaitingChat[] = [];
-  #running = 0;
-  #slots: Slot[];
-  #sent = new Map<string, number[]>();
-  #served = 0;
+  readonly #open = new Map<string, Conversation>();
+  readonly #backend: Backend;
+  readonly #sessions: Sessions;
+  readonly #limits: Limits;
+  readonly #now: () => number;
+  readonly #log: Log;
+  readonly #line: InLine[] = [];
+  readonly #sentAt = new Map<string, number[]>();
+  #writing = 0;
+  #replies = 0;
 
-  constructor(backend: Backend, { limits = {}, now = () => Date.now(), log = () => {} }: { limits?: Partial<Limits>; now?: () => number; log?: Log } = {}) {
-    this.#backend = backend;
+  constructor(backend: Backend, { limits = {}, now = () => Date.now(), log = () => {} }: ChatsOptions = {}) {
     this.#limits = { ...LIMITS, ...limits };
     if (this.#limits.slots <= this.#limits.running) throw new Error("chats: there must be more sessions than replies written at once");
+    this.#backend = backend;
+    this.#sessions = new Sessions(backend, this.#limits);
     this.#now = now;
     this.#log = log;
-    this.#slots = Array.from({ length: this.#limits.slots }, (_, i) => ({ i, owner: null, busy: false, used: 0, fails: 0 }));
   }
 
   info(): ChatCounts {
-    return { open: this.chats.size, waiting: this.#queue.length, writing: this.#running, replies: this.#served, textMax: this.#limits.textMax, maxNew: this.#limits.maxNew };
+    return { open: this.#open.size, waiting: this.#line.length, writing: this.#writing, replies: this.#replies, textMax: this.#limits.textMax, maxNew: this.#limits.maxNew };
   }
 
-  #chatOf(id: unknown): Chat | undefined {
-    return typeof id === "string" ? this.chats.get(id) : undefined;
+  has(id: string): boolean {
+    return this.#open.has(id);
   }
 
-  send(id: unknown, raw: unknown, client: string): Sent {
+  send(id: string | null, raw: unknown, client: string): Sent {
     const text = cleanMessage(raw, this.#limits.textMax);
-    const known = id === null || id === undefined ? null : this.#chatOf(id);
-    if (known === undefined) throw new ChatError("gone");
-    if (known) {
-      known.client = client;
-      if (known.now) throw new ChatError("busy");
-    }
-    const t = this.#now();
-    const times = withinTheHour(this.#sent.get(client) ?? [], t);
-    if (times.length >= this.#limits.perClientHour) {
-      throw new ChatError("rate", { message: `That's ${this.#limits.perClientHour} messages in an hour, the most one reader can send. Try again later.`, retryIn: Math.ceil(((times[0] ?? t) + HOUR_MS - t) / 1000) });
-    }
-    if (this.#queue.length >= this.#limits.queueMax) throw new ChatError("full");
-    const chat = known ?? this.#open(client);
-    times.push(t);
-    this.#sent.set(client, times);
-    chat.count += 1;
-    chat.last = t;
-    const now: TurnNow = { n: chat.count, text, state: "waiting", ahead: this.#queue.length, told: false, reply: "", session: null, promptTx: null, sent: 0 };
-    const waiting = Object.assign(chat, { now });
-    this.#queue.push(waiting);
-    this.#emit(chat, { type: "you", turn: now.n, text });
-    this.#pump();
-    return { chat: chat.id, turn: now.n, ahead: Math.max(0, this.#queue.indexOf(waiting)) };
+    const known = id === null ? null : this.#toGoOn(id, client);
+    const now = this.#now();
+    const times = this.#sentThisHour(client, now);
+    if (this.#line.length >= this.#limits.queueMax) throw new ChatError("full");
+    const conversation = known ?? this.#openOne(client, now);
+    this.#sentAt.set(client, [...times, now]);
+    const turn = conversation.take(text, { ahead: this.#line.length, at: now });
+    const inLine = { conversation, turn };
+    this.#line.push(inLine);
+    conversation.tell({ type: "you", turn: turn.n, text });
+    this.#writeNext();
+    return { chat: conversation.id, turn: turn.n, ahead: Math.max(0, this.#line.indexOf(inLine)) };
   }
 
-  #open(client: string): Chat {
-    const mine = [...this.chats.values()].filter((chat) => chat.client === client);
-    for (const chat of mine.sort((a, b) => a.last - b.last)) {
-      if (mine.length < this.#limits.perClientChats) break;
-      if (chat.now) continue;
-      this.#close(chat, "You opened another conversation, so this one ended.");
-      mine.splice(mine.indexOf(chat), 1);
-    }
-    if (mine.length >= this.#limits.perClientChats) throw new ChatError("many");
-    if (this.chats.size >= this.#limits.maxChats) {
-      const [oldest] = [...this.chats.values()].filter((chat) => !chat.now).sort((a, b) => a.last - b.last);
-      if (!oldest) throw new ChatError("full");
-      this.#close(oldest, "This conversation ended to make room for new ones.");
-    }
-    const id = crypto.randomBytes(CHAT_ID_BYTES).toString("base64url");
-    const chat: Chat = { id, client, last: this.#now(), count: 0, turns: [], now: null, slot: null, pos: 0, subs: new Set() };
-    this.chats.set(id, chat);
-    return chat;
+  #toGoOn(id: string, client: string): Conversation {
+    const conversation = this.#open.get(id);
+    if (!conversation) throw new ChatError("gone");
+    conversation.client = client;
+    if (conversation.now) throw new ChatError("busy");
+    return conversation;
   }
 
-  watch(id: unknown, write: Hear): (() => void) | null {
-    const chat = this.#chatOf(id);
-    if (!chat) return null;
-    write(this.#hello(chat));
-    chat.subs.add(write);
-    return () => void chat.subs.delete(write);
-  }
-
-  #hello(chat: Chat): Hello {
-    const { now } = chat;
-    return {
-      type: "hello",
-      chat: chat.id,
-      model: this.#backend.model,
-      textMax: this.#limits.textMax,
-      turns: chat.turns.map(({ n, text, reply, stats }) => ({ turn: n, text, reply, ...stats })),
-      now: now && { turn: now.n, text: now.text, state: now.state, ahead: now.ahead, reply: now.reply, session: now.session, promptTx: now.promptTx, sent: now.sent },
-      waiting: this.#queue.length,
-    };
-  }
-
-  #emit(chat: Chat, event: ChatEvent): void {
-    for (const write of chat.subs) {
-      try {
-        write(event);
-      } catch {
-        chat.subs.delete(write);
-      }
-    }
-  }
-
-  #close(chat: Chat, message: string): void {
-    this.#emit(chat, { type: "closed", message });
-    if (chat.slot?.owner === chat) chat.slot.owner = null;
-    chat.subs.clear();
-    this.chats.delete(chat.id);
-  }
-
-  sweep(): void {
-    const t = this.#now();
-    for (const chat of [...this.chats.values()]) {
-      if (chat.now) continue;
-      const idle = t - chat.last;
-      if (idle > this.#limits.watchedIdleMs || (idle > this.#limits.idleMs && !chat.subs.size)) this.#close(chat, "This conversation ended after a long time without a message.");
-    }
-    for (const [client, times] of this.#sent) {
-      const recent = withinTheHour(times, t);
-      if (recent.length) this.#sent.set(client, recent);
-      else this.#sent.delete(client);
-    }
-  }
-
-  #pump(): void {
-    while (this.#running < this.#limits.running) {
-      const chat = this.#queue.shift();
-      if (!chat) break;
-      this.#running += 1;
-      void this.#write(chat).finally(() => {
-        this.#running -= 1;
-        this.#pump();
-      });
-    }
-    this.#queue.forEach((chat, ahead) => {
-      if (chat.now.ahead === ahead && chat.now.told) return;
-      chat.now.ahead = ahead;
-      chat.now.told = true;
-      this.#emit(chat, { type: "waiting", turn: chat.now.n, ahead });
+  #sentThisHour(client: string, now: number): number[] {
+    const { perClientHour } = this.#limits;
+    const times = withinTheHour(this.#sentAt.get(client) ?? [], now);
+    const [earliest = now] = times;
+    if (times.length < perClientHour) return times;
+    throw new ChatError("rate", {
+      message: `That's ${perClientHour} messages in an hour, the most one reader can send. Try again later.`,
+      retryIn: Math.ceil((earliest + HOUR_MS - now) / 1000),
     });
   }
 
-  #slotFor(chat: Chat): { slot: Slot; own: boolean } {
-    if (chat.slot?.owner === chat && !chat.slot.busy) return { slot: chat.slot, own: true };
-    const idle = this.#slots.filter((slot) => !slot.busy);
-    const spare = idle.filter(({ owner }) => !owner?.now || owner === chat);
-    const isMade = (slot: Slot): number => Number(this.#backend.made(slot));
-    const [slot] = (spare.length ? spare : idle).sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || isMade(b) - isMade(a) || a.used - b.used);
-    if (!slot) throw new Error("chats: no session free");
-    if (slot.owner && slot.owner !== chat) {
-      slot.owner.slot = null;
-      slot.owner.pos = 0;
+  #openOne(client: string, now: number): Conversation {
+    this.#makeRoomFor(client);
+    if (this.#open.size >= this.#limits.maxChats) {
+      const [oldest] = [...this.#open.values()].filter((conversation) => !conversation.now).sort(longestLeftFirst);
+      if (!oldest) throw new ChatError("full");
+      this.#close(oldest, "This conversation ended to make room for new ones.");
     }
-    slot.owner = chat;
-    chat.slot = slot;
-    chat.pos = 0;
-    return { slot, own: false };
+    const conversation = new Conversation(client, now);
+    this.#open.set(conversation.id, conversation);
+    return conversation;
   }
 
-  #ask(chat: Chat, { slot, own }: { slot: Slot; own: boolean }, ids: number[]): { asked: Promise<Asked>; kept: number | null } {
-    const { maxNew } = this.#limits;
-    const backend = this.#backend;
-    const fits = (held: number): boolean => held + ids.length + maxNew <= backend.maxSeq;
-    if (own && backend.holds(slot) && chat.pos > 0 && fits(chat.pos)) return { asked: backend.append(slot, ids, maxNew), kept: null };
-    const turns = chat.turns.slice();
-    const held = (): number => backend.systemIds.length + turns.reduce((sum, turn) => sum + turn.ids.length + turn.replyIds.length, 0);
-    while (turns.length && !fits(held())) turns.shift();
-    if (!fits(held())) throw new TooLongForModel();
-    const prompt = [...backend.systemIds, ...turns.flatMap((turn) => [...turn.ids, ...turn.replyIds]), ...ids];
-    return { asked: backend.start(slot, prompt, maxNew), kept: turns.length };
-  }
-
-  async #write(chat: WaitingChat): Promise<void> {
-    const turn = chat.now;
-    const backend = this.#backend;
-    let slot: Slot | null = null;
-    try {
-      turn.state = "starting";
-      this.#emit(chat, { type: "starting", turn: turn.n });
-      const ids = await backend.turnIds(turn.text);
-      const got = this.#slotFor(chat);
-      slot = got.slot;
-      slot.busy = true;
-      slot.used = this.#now();
-      const { asked, kept } = this.#ask(chat, got, ids);
-      const { session, tx } = await asked;
-      Object.assign(turn, { state: "reading", session, promptTx: tx });
-      this.#emit(chat, { type: "start", turn: turn.n, session, promptTx: tx, kept, of: kept === null ? null : chat.turns.length });
-      const decoder = new TextDecoder("utf-8");
-      let toldAt = 0;
-      const say = (text: string): void => {
-        if (!text) return;
-        turn.reply += text;
-        this.#emit(chat, { type: "text", turn: turn.n, text });
-      };
-      const out = await backend.run(slot, {
-        onTokens: (tokens) => {
-          turn.state = "writing";
-          say(decoder.decode(Buffer.concat(tokens.map(backend.piece)), { stream: true }));
-        },
-        onProgress: ({ sent, writing }) => {
-          turn.sent = sent;
-          if (writing) turn.state = "writing";
-          if (this.#now() - toldAt < this.#limits.progressMs) return;
-          toldAt = this.#now();
-          this.#emit(chat, { type: "work", turn: turn.n, sent, writing, lane: backend.lane || undefined });
-        },
-      });
-      say(decoder.decode());
-      chat.pos = out.nTokens;
-      const stats: ReplyFacts = { tokens: out.tokens.length, steps: out.sent, slots: out.slots, ms: out.ms, ended: ENDED.get(out.done) ?? "ended", session, promptTx: tx, ...(backend.lane ? { answerSlot: out.slots[1] } : {}) };
-      chat.turns.push({ n: turn.n, text: turn.text, ids, replyIds: out.tokens, reply: turn.reply, stats });
-      if (chat.turns.length > this.#limits.keepTurns) chat.turns.shift();
-      this.#served += 1;
-      slot.fails = 0;
-      this.#emit(chat, { type: "end", turn: turn.n, reply: turn.reply, ...stats });
-    } catch (error) {
-      const isTooLong = error instanceof TooLongForModel;
-      if (!isTooLong) this.#log(`chats: a reply failed: ${messageOf(error)}`);
-      if (slot) this.#giveUp(chat, slot);
-      this.#emit(chat, { type: "error", turn: turn.n, message: isTooLong ? error.message : NOT_FINISHED });
-    } finally {
-      if (slot) slot.busy = false;
-      Object.assign(chat, { now: null, last: this.#now() });
+  #makeRoomFor(client: string): void {
+    const theirs = [...this.#open.values()].filter((conversation) => conversation.client === client).sort(longestLeftFirst);
+    for (const conversation of theirs) {
+      if (theirs.length < this.#limits.perClientChats) break;
+      if (conversation.now) continue;
+      this.#close(conversation, "You opened another conversation, so this one ended.");
+      theirs.splice(theirs.indexOf(conversation), 1);
     }
+    if (theirs.length >= this.#limits.perClientChats) throw new ChatError("many");
   }
 
-  #giveUp(chat: Chat, slot: Slot): void {
-    if (slot.owner === chat) slot.owner = null;
-    chat.slot = null;
-    chat.pos = 0;
-    slot.fails += 1;
-    if (slot.fails < FAILS_BEFORE_NEW) return;
-    this.#backend.forget(slot);
-    slot.fails = 0;
-  }
-}
-
-export type HoldersRule = { minUsd?: number; minFrom?: string | null };
-export type Passes = { check: (pass: unknown) => Promise<unknown>; rule?: () => HoldersRule; sweep: () => void };
-export type Room = { id: string; name: string; line: string; holders?: boolean; chats: Chats | null };
-type OpenRoom = Room & { chats: Chats };
-const isOpen = (room: Room): room is OpenRoom => room.chats !== null;
-
-export class ChatRooms {
-  readonly passes: Passes | null;
-  #rooms: Room[];
-  #live: () => ReadonlySet<string>;
-  #gated: (room: Room) => boolean;
-
-  constructor(rooms: Room[], { live = () => new Set(), passes = null, gated = (room) => room.holders === true }: { live?: () => ReadonlySet<string>; passes?: Passes | null; gated?: (room: Room) => boolean } = {}) {
-    if (rooms.some((room) => room.holders) && !passes) throw new Error("chats: a model kept for holders needs a way to check who holds");
-    this.#rooms = rooms;
-    this.#live = live;
-    this.#gated = gated;
-    this.passes = passes;
+  watch(id: string, hear: Hear): (() => void) | null {
+    const conversation = this.#open.get(id);
+    if (!conversation) return null;
+    hear({ type: "hello", chat: id, model: this.#backend.model, textMax: this.#limits.textMax, ...conversation.soFar(), waiting: this.#line.length });
+    return conversation.watch(hear);
   }
 
-  #openRooms(): OpenRoom[] {
-    return this.#rooms.filter(isOpen);
-  }
-
-  #isLive({ id }: OpenRoom): boolean {
-    return this.#live().has(id);
-  }
-
-  #liveRooms(): OpenRoom[] {
-    return this.#openRooms().filter((room) => this.#isLive(room));
-  }
-
-  offered(): OfferedModel[] {
-    const rule = this.passes?.rule?.() ?? {};
-    return this.#liveRooms().map((room) => ({ id: room.id, name: room.name, line: room.line, ...(this.#gated(room) ? { holders: true, ...rule } : {}) }));
-  }
-
-  info(): ChatState {
-    const all = this.#openRooms().map((room) => room.chats.info());
-    const sum = (count: "open" | "waiting" | "writing" | "replies"): number => all.reduce((total, info) => total + info[count], 0);
-    const most = (limit: "textMax" | "maxNew"): number => Math.max(0, ...all.map((info) => info[limit])) || LIMITS[limit];
-    return { open: sum("open"), waiting: sum("waiting"), writing: sum("writing"), replies: sum("replies"), textMax: most("textMax"), maxNew: most("maxNew"), models: this.offered() };
-  }
-
-  #roomOf(id: unknown): OpenRoom | undefined {
-    return typeof id === "string" ? this.#openRooms().find((room) => room.chats.chats.has(id)) : undefined;
-  }
-
-  async send(id: unknown, raw: unknown, client: string, model: string | null = null, pass: string | null = null): Promise<Sent> {
-    const room = this.#roomFor(id, model);
-    if (this.#gated(room)) {
-      await this.passes?.check(pass);
-      if (!this.#isLive(room)) throw new ChatError("stopped", { message: `${room.name} has stopped running on the chain. Choose another model.` });
-    }
-    return room.chats.send(id, raw, client);
-  }
-
-  #roomFor(id: unknown, model: string | null): OpenRoom {
-    if (id !== null && id !== undefined) {
-      const room = this.#roomOf(id);
-      if (!room) throw new ChatError("gone");
-      if (!this.#isLive(room)) throw new ChatError("stopped", { message: `${room.name} has stopped running on the chain, so this conversation can't go on. Start a new one with another model.` });
-      return room;
-    }
-    if (model === null) {
-      const [only, ...others] = this.#liveRooms();
-      if (others.length) throw new ChatError("model");
-      if (!only) throw new ChatError("stopped");
-      return only;
-    }
-    const room = this.#rooms.find((listed) => listed.id === model);
-    if (!room) throw new ChatError("model", { message: "That model isn't offered here." });
-    if (!isOpen(room)) throw new ChatError("stopped", { message: `${room.name} is still being opened here. Try again in a minute, or choose another model.` });
-    if (!this.#isLive(room)) throw new ChatError("stopped", { message: `${room.name} has stopped running on the chain. Choose another model.` });
-    return room;
-  }
-
-  watch(id: unknown, write: Hear): (() => void) | null {
-    return this.#roomOf(id)?.chats.watch(id, write) ?? null;
+  #close(conversation: Conversation, message: string): void {
+    conversation.close(message);
+    this.#sessions.letGo(conversation);
+    this.#open.delete(conversation.id);
   }
 
   sweep(): void {
-    for (const room of this.#openRooms()) room.chats.sweep();
-    this.passes?.sweep();
+    const now = this.#now();
+    for (const conversation of [...this.#open.values()]) {
+      if (!conversation.now && now - conversation.lastUsedAt > this.#idleMsOf(conversation)) this.#close(conversation, "This conversation ended after a long time without a message.");
+    }
+    for (const [client, times] of this.#sentAt) {
+      const recent = withinTheHour(times, now);
+      if (recent.length) this.#sentAt.set(client, recent);
+      else this.#sentAt.delete(client);
+    }
   }
-}
 
-type Sampling = typeof SAMPLING & { seed: number };
-type Prompt = { prompt: number[]; maxNew: number; sampling: Sampling };
-type ChainSession = {
-  session: PublicKey;
-  lastTx: string | null;
-  restart: (turn: Prompt) => Promise<unknown>;
-  append: (ids: number[], maxNew: number) => Promise<string>;
-  run: (options: RunHear & { timeoutMs: number }) => Promise<Written>;
-  read: () => Promise<unknown>;
-};
-export type Llm = { payer: { publicKey: PublicKey } };
-export type SessionKind = {
-  onLane?: boolean;
-  create: (llm: Llm, model: unknown, turn: Prompt) => Promise<ChainSession>;
-  attach: (llm: Llm, model: unknown, address: PublicKey) => Promise<ChainSession>;
-};
-export type Chain = { node: { genesis: { genesis_blockhash: string } }; llm: Llm; model: { program: PublicKey; address: PublicKey } };
-export type ModelInfo = { name: string; vocab: number[][]; max_seq: number; bos: number; chat_first?: string | null; chat_reply?: string | null };
-export type Encoder = { encode: (text: string) => Promise<number[]> };
-export type ModelAt = (info: ModelInfo, program: PublicKey, address: PublicKey) => Promise<unknown>;
-type KeptSessions = { genesis?: unknown; maxSeq?: unknown; owner?: unknown; sessions?: [number, string][] };
-type MadeSession = { genesis: string; session: ChainSession };
-
-type ChainBackendOptions = {
-  chain: () => Chain;
-  llm?: () => Llm;
-  info: ModelInfo;
-  enc: Encoder;
-  file?: string | null;
-  name?: string;
-  Session: SessionKind;
-  modelAt: ModelAt;
-  address?: () => PublicKey;
-  system?: string;
-};
-
-function readKept(file: string): KeptSessions | null {
-  if (!fs.existsSync(file)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
+  #idleMsOf({ isWatched }: Conversation): number {
+    return isWatched ? this.#limits.watchedIdleMs : Math.min(this.#limits.idleMs, this.#limits.watchedIdleMs);
   }
-}
 
-export function chainBackend({ chain, llm = () => chain().llm, info, enc, file = null, name = info.name, Session, modelAt, address = () => chain().model.address, system = systemFor(info.name) }: ChainBackendOptions): Backend & { init: () => Promise<void> } {
-  if (!Session || !modelAt) throw new Error("chats: the chain's side needs Session and modelAt");
-  const vocab = info.vocab.map((bytes) => Buffer.from(bytes));
-  const systemStart = info.chat_first ?? "system\n";
-  const replyStart = info.chat_reply ?? "";
-  const genesis = (): string => chain().node.genesis.genesis_blockhash;
-  const ownerOf = ({ payer }: Llm): string => payer.publicKey.toBase58();
-  let model: { on: string; is: unknown } | null = null;
-  const modelNow = async (): Promise<unknown> => {
-    const on = genesis();
-    if (model?.on !== on) model = { on, is: await modelAt(info, chain().model.program, address()) };
-    return model.is;
-  };
-  const made = new Map<number, MadeSession>();
-  const save = (): void => {
-    if (!file) return;
-    const sessions = [...made].filter(([, on]) => on.genesis === genesis()).map(([i, { session }]) => [i, session.session.toBase58()]);
-    const next = `${file}.tmp`;
-    fs.writeFileSync(next, JSON.stringify({ genesis: genesis(), maxSeq: info.max_seq, owner: ownerOf(llm()), sessions }));
-    fs.renameSync(next, file);
-  };
-  const sessionOf = ({ i }: SlotId): ChainSession | null => {
-    const found = made.get(i);
-    return found?.genesis === genesis() ? found.session : null;
-  };
-  const sessionThere = (slot: SlotId, what: string): ChainSession => {
-    const session = sessionOf(slot);
-    if (!session) throw new Error(`chats: ${what} a session that isn't there`);
-    return session;
-  };
-  const seed = (): number => crypto.randomBytes(SEED_BYTES).readUIntLE(0, SEED_BYTES);
+  #writeNext(): void {
+    while (this.#writing < this.#limits.running) {
+      const next = this.#line.shift();
+      if (!next) break;
+      this.#write(next);
+    }
+    this.#line.forEach(({ conversation, turn }, ahead) => {
+      if (turn.ahead === ahead && turn.isToldAhead) return;
+      Object.assign(turn, { ahead, isToldAhead: true });
+      conversation.tell({ type: "waiting", turn: turn.n, ahead });
+    });
+  }
 
-  const backend: Backend & { init: () => Promise<void> } = {
-    model: { name },
-    lane: Session.onLane === true,
-    maxSeq: info.max_seq,
-    systemIds: [],
-    async init() {
-      backend.systemIds = [info.bos, ...(await enc.encode(`${systemStart}${system}`))];
-      const kept = file ? readKept(file) : null;
-      if (!kept) return;
-      const keptOwner = kept.owner ?? ownerOf(chain().llm);
-      if (kept.genesis !== genesis() || kept.maxSeq !== info.max_seq || keptOwner !== ownerOf(llm())) return;
-      const chatModel = await modelNow();
-      for (const [i, at] of kept.sessions ?? []) {
-        const session = await Session.attach(llm(), chatModel, new PublicKey(at));
-        const isThere = await session.read().then(() => true, () => false);
-        if (isThere) made.set(i, { genesis: genesis(), session });
-      }
-    },
-    piece: (token) => vocab[token] ?? Buffer.alloc(0),
-    turnIds: (text) => enc.encode(`<|im_end|>\n<|im_start|>user\n${text}<|im_end|>\n<|im_start|>assistant\n${replyStart}`),
-    made: (slot) => sessionOf(slot) !== null,
-    holds: (slot) => sessionOf(slot) !== null,
-    forget({ i }) {
-      made.delete(i);
-      save();
-    },
-    async start(slot, prompt, maxNew) {
-      const chatModel = await modelNow();
-      const turn = { prompt, maxNew, sampling: { ...SAMPLING, seed: seed() } };
-      let session = sessionOf(slot);
-      if (session) {
-        await session.restart(turn);
-      } else {
-        session = await Session.create(llm(), chatModel, turn);
-        made.set(slot.i, { genesis: genesis(), session });
-        save();
-      }
-      return { session: session.session.toBase58(), tx: session.lastTx };
-    },
-    async append(slot, ids, maxNew) {
-      const session = sessionThere(slot, "append to");
-      const tx = await session.append(ids, maxNew);
-      return { session: session.session.toBase58(), tx };
-    },
-    run: async (slot, hear) => sessionThere(slot, "run").run({ ...hear, timeoutMs: RUN_LIMIT_MS }),
-  };
-  return backend;
+  #write({ conversation, turn }: InLine): void {
+    this.#writing += 1;
+    void writeReply(conversation, turn, { backend: this.#backend, sessions: this.#sessions, limits: this.#limits, now: this.#now, log: this.#log }).then((isWritten) => {
+      this.#replies += Number(isWritten);
+      this.#writing -= 1;
+      this.#writeNext();
+    });
+  }
 }

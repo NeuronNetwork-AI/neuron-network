@@ -22,8 +22,3 @@ export function readerModels({ file, model, name }: { file: string | undefined; 
   if (new Set(models.map(({ id }) => id)).size !== models.length) throw new Error(`${file}: two models have the same id`);
   return models;
 }
-
-export function readerSessionsFile(file: string | null, id: string, index: number): string | null {
-  if (!file || index === 0) return file;
-  return file.replace(/(\.json)?$/, `-${id}$1`);
-}

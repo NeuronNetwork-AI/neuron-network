@@ -621,7 +621,7 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
   The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
 - **What the model is told.** Every conversation starts from the model family's own system
-  message and a request to keep answers short (`SYSTEM` and `QWEN_SYSTEM` in `apps/api/chat/chats.ts`, for
+  message and a request to keep answers short (in `apps/api/chat/prompt.ts`, for
   SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
   model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
   back wrong, so the page says what it is instead.
@@ -632,7 +632,7 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
   message can't contain `<|` or `|>` (which would let it pose as the system or the model), and
   the word list that readers' questions use applies here too. A conversation closes after 30
   minutes without a message, or three hours if a page still shows it. The limits are `LIMITS`
-  in `apps/api/chat/chats.ts`. Each request also counts against the `/rpc` allowance above.
+  in `apps/api/chat/limits.ts`. Each request also counts against the `/rpc` allowance above.
 - **Across a restart.** Conversations live in memory, so a restart (a deploy) ends them. An
   open page notices, says the conversation has ended, and starts a new one with the reader's
   next message.
