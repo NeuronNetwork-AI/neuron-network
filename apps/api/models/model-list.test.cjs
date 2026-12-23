@@ -6,7 +6,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { readerModels } = require("../chat/index.cjs");
+const { readerModels } = require("../chat/index.ts");
 const { laneModelsAt, openModelList } = require("./index.ts");
 const { ListAnswers } = require("./schemas.ts");
 
