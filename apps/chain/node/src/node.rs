@@ -287,6 +287,9 @@ impl Drop for Node {
         if let Some(upcoming) = &self.upcoming {
             upcoming.stop();
         }
+        // A background pass may still be compressing or pruning the files the next open of
+        // this data dir reads.
+        self.wait_for_upkeep();
     }
 }
 
