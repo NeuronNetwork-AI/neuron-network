@@ -18,7 +18,7 @@ fetch() {
   name="$1"; want="$2"; url="${3:-$base/$name}"
   if [ ! -f "$dir/$name" ]; then
     echo "downloading $name"
-    curl -fsSL --max-time "${4:-600}" -o "$dir/$name.part" "$url"
+    curl -fsSL --retry 5 --max-time "${4:-600}" -o "$dir/$name.part" "$url"
     mv "$dir/$name.part" "$dir/$name"
   fi
   got="$(shasum -a 256 "$dir/$name" | cut -d' ' -f1)"

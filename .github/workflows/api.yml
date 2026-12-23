@@ -81,14 +81,29 @@ jobs:
             packages/model/weights/${{ env.CHAT_MODEL }}
             packages/model/weights/fonts
           key: converted-${{ hashFiles('packages/model/scripts/fetch.sh', 'packages/model/Cargo.toml', 'packages/model/Cargo.lock', 'packages/model/core/**', 'packages/model/cli/**', 'packages/model/balance/**', '.github/workflows/api.yml') }}
-      - name: Fetch and convert the models
+      - name: The chat model's download, kept through edits to the model tool
+        id: downloaded
+        if: steps.converted.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/model/weights/${{ env.CHAT_MODEL }}
+          key: downloaded-${{ env.CHAT_MODEL }}-${{ hashFiles('packages/model/scripts/fetch.sh') }}
+      - name: Fetch the models that are missing, and check them all
+        if: steps.converted.outputs.cache-hit != 'true'
+        run: NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 npm run model:fetch
+      - name: Keep the chat model's download
+        if: steps.converted.outputs.cache-hit != 'true' && steps.downloaded.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/model/weights/${{ env.CHAT_MODEL }}
+          key: downloaded-${{ env.CHAT_MODEL }}-${{ hashFiles('packages/model/scripts/fetch.sh') }}
+      - name: Convert the models
         if: steps.converted.outputs.cache-hit != 'true'
         run: |
-          NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 npm run model:fetch
           packages/model/target/release/neuron-llm convert
           packages/model/target/release/neuron-llm convert --hf "$CHAT_MODEL" --ctx 2048
           rm "packages/model/weights/$CHAT_MODEL/model.safetensors"
-      - name: The API server's tests, one file at a time
+      - name: The API server's tests, two files at a time
         shell: bash
         run: npm run api:test:all | tee "$RUNNER_TEMP/api.tap"
       - name: The story replay's tests

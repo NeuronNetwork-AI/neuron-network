@@ -4,6 +4,12 @@ description: The built programs and the small models the Rust suites read.
 runs:
   using: composite
   steps:
+    - name: A fingerprint of the commands that build the programs, not of all of package.json
+      id: commands
+      shell: bash
+      run: |
+        commands="$(jq -ce '.scripts | [."programs:build", ."chain:build-programs", ."model:build-programs"] | select(all)' package.json)"
+        echo "hash=$(sha256sum <<<"$commands" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
     # Only an exact match is used: an old build of a program fails tests the code would pass.
     - name: Built programs
       id: programs
@@ -12,7 +18,7 @@ runs:
         path: |
           target/deploy/*.so
           apps/chain/target/deploy
-        key: programs-${{ runner.os }}-${{ hashFiles('programs/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'packages/model/Cargo.toml', 'packages/model/core/**', 'apps/chain/programs/**', 'scripts/install-solana.sh', 'package.json', '.github/actions/test-files/action.yml') }}
+        key: programs-${{ runner.os }}-${{ hashFiles('programs/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'packages/model/Cargo.toml', 'packages/model/core/**', 'apps/chain/programs/**', 'scripts/install-solana.sh', '.github/actions/test-files/action.yml') }}-${{ steps.commands.outputs.hash }}
     - name: Small models
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
