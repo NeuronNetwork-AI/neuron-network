@@ -10,7 +10,7 @@ const { ed25519 } = require("@noble/curves/ed25519");
 const { openStory, openFeed, openState, loadCast } = require("./index.cjs");
 
 const LIMIT = { timeout: 20_000 };
-const CAST_FILE = loadCast(path.join(__dirname, "../../../llm/cast.json"));
+const CAST_FILE = loadCast();
 const INFO = { name: "a-model", bos: 1, fingerprint: "ab", blob_len: 9, max_seq: 100_000 };
 const vocab = Array.from({ length: 256 }, (_, i) => Buffer.from([i]));
 const address = () => Keypair.generate().publicKey;

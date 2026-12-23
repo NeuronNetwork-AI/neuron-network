@@ -45,10 +45,10 @@ pub const DEPOSIT_DOMAIN: &[u8] = b"neuron-bridge-deposit-v1";
 pub const WITHDRAWAL_DOMAIN: &[u8] = b"neuron-bridge-withdrawal-v1";
 
 /// The rollup's state root leaf domain. MUST match `ACCOUNT_DOMAIN` in
-/// rollup/sequencer/src/state_root.rs: that is the tree withdrawals are proven in.
+/// apps/chain/sequencer/src/state_root.rs: that is the tree withdrawals are proven in.
 pub const ACCOUNT_DOMAIN: &[u8] = b"neuron-account-v1";
 
-/// Inner node prefix of the state root tree (rollup/sequencer/src/state_root.rs).
+/// Inner node prefix of the state root tree (apps/chain/sequencer/src/state_root.rs).
 pub const NODE_PREFIX: u8 = 0x01;
 
 /// A state root tree has at most 2^32 leaves (u32 leaf count).

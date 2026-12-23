@@ -1,6 +1,6 @@
 import { BN } from "@coral-xyz/anchor";
 import { PublicKey } from "@solana/web3.js";
-import { bridgeProgram, settlementProgram } from "../../sdk/src/accounts";
+import { bridgeProgram, settlementProgram } from "../../packages/sdk/src/accounts";
 
 export const k = (n: number) => new PublicKey(Buffer.alloc(32, n));
 

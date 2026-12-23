@@ -167,7 +167,7 @@ pub fn withdrawal_hash(chain_id: u64, w: &Withdrawal) -> [u8; 32] {
 }
 
 /// One account's leaf in the rollup's state root. Mirrors `account_hash` in
-/// rollup/sequencer/src/state_root.rs byte for byte.
+/// apps/chain/sequencer/src/state_root.rs byte for byte.
 pub fn account_leaf(
     pubkey: &Pubkey,
     lamports: u64,
@@ -237,7 +237,7 @@ mod tests {
         hashv(&[b"leaf", &[i]]).to_bytes()
     }
 
-    /// Levels as the rollup builds them (rollup/sequencer/src/state_root.rs).
+    /// Levels as the rollup builds them (apps/chain/sequencer/src/state_root.rs).
     fn levels(leaves: &[[u8; 32]]) -> Vec<Vec<[u8; 32]>> {
         let mut out = vec![leaves.to_vec()];
         while out.last().unwrap().len() > 1 {
@@ -316,7 +316,7 @@ mod tests {
         assert!(!verify_proof(&leaves[0], 0, 0, &[], &root), "empty tree");
     }
 
-    /// The same vector is asserted in rollup/sequencer/src/state_root.rs, so the
+    /// The same vector is asserted in apps/chain/sequencer/src/state_root.rs, so the
     /// rollup's leaf and this program's leaf can't drift apart.
     #[test]
     fn account_leaf_matches_the_rollup() {

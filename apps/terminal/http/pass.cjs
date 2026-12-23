@@ -1,4 +1,4 @@
-// Passing a request from outside on to the driver's node (terminal.cjs), and the node's answer
+// Passing a request from outside on to the driver's node (server.cjs), and the node's answer
 // back. What may be passed is the caller's to say: models.cjs (a model's file) and work.cjs (an
 // operator's machine that writes answers) each name their routes, sizes and headers.
 "use strict";

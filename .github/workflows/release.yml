@@ -57,15 +57,15 @@ jobs:
           dlltool --version | head -1
           test "$(command -v gcc)" = "$(cygpath -u "$RUNNER_TEMP")/winlibs/mingw64/bin/gcc"
       - name: Rust toolchain
-        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rollup/rust-toolchain.toml)" --profile minimal --target "${{ matrix.target }}"
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' apps/chain/rust-toolchain.toml)" --profile minimal --target "${{ matrix.target }}"
       - name: Build neuron-node with the graphics card engine
-        working-directory: rollup
+        working-directory: apps/chain
         run: cargo build --release --locked -p neuron-node --features gpu --target "${{ matrix.target }}"
       - name: Pack the program and its sha256 file
         run: |
           name="neuron-node-${VERSION}-${{ matrix.name }}"
           mkdir -p "dist/$name"
-          cp "rollup/target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/$name/"
+          cp "apps/chain/target/${{ matrix.target }}/release/${{ matrix.exe }}" "dist/$name/"
           cp LICENSE "dist/$name/"
           cd dist
           if [ "${{ runner.os }}" = "Windows" ]; then

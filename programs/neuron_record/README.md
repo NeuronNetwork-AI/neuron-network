@@ -38,7 +38,7 @@ What the model was asked, a reader's own question and wallet address, seeds and 
 
 ## What it proves, and what it doesn't
 
-The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node llm/pages-check.cjs --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
+The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node apps/terminal/scripts/pages-check.cjs --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
 
 It is the recorder's account of the story. A page doesn't show that the model wrote those words: re-running the chain's blocks does that. A page that was wrong when it was posted stays wrong: the program has no way to take a closed page back.
 
@@ -64,7 +64,7 @@ Two records are started there, both with the recorder [`HR7bLKbn1kM9B4QsCWJArA5a
 Anyone can read either record back from Solana's public address, with no key and nothing from our servers. This checks every page of the test record and prints the story:
 
 ```bash
-node llm/pages-check.cjs --rpc https://api.devnet.solana.com --id 1000 --print
+node apps/terminal/scripts/pages-check.cjs --rpc https://api.devnet.solana.com --id 1000 --print
 ```
 
 Without `--id 1000` it reads the story's record. That one grows by a page an hour, and the public address answers about one transaction a second, so it takes longer the more pages there are.

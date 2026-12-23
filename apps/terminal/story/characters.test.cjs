@@ -1,11 +1,10 @@
 // Tests for the terminal's character sheets (apps/terminal/story/characters.cjs): node --test apps/terminal/story/characters.test.cjs
 "use strict";
-const path = require("path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadCast, topicsIn, updateLikes, storyPersona, storyIntro, chapterOpening, chatSystem, chapterAsk, turnAsk, guestArrives, guestSays, guestAnswered, guestTalks, chatLine, isEcho } = require("./characters.cjs");
 
-const cf = loadCast(path.join(__dirname, "../../../llm/cast.json"));
+const cf = loadCast();
 const sheet = (id, lines = [], likes = []) => ({ ...cf.characters.find((c) => c.id === id), lines, likes });
 const cast = (lily, ben, max) => [sheet("lily", ...lily), sheet("ben", ...ben), sheet("max", ...max)];
 

@@ -5,8 +5,8 @@ import { createServer, Server } from "http";
 import { AddressInfo } from "net";
 import { join } from "path";
 import { text } from "stream/consumers";
-import { buildBatch } from "../../sdk/src";
-import { AgentChain } from "../../plugins/agent/src/chain";
+import { buildBatch } from "../../packages/sdk/src";
+import { AgentChain } from "../../packages/agent-plugin/src/chain";
 
 export type Status = null | { confirmationStatus: string; err: unknown };
 

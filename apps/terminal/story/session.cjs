@@ -1,7 +1,7 @@
 "use strict";
 
 const { PublicKey } = require("@solana/web3.js");
-const { DONE } = require("../../../lane-client/lane.cjs");
+const { DONE } = require("../../../packages/lane-client/lane.cjs");
 
 /** The story session at `address` on `chain`, ready for the next turn: an answer a stop cut
  *  short is finished first (a session can't be rewound mid-answer). Null if it's gone, or

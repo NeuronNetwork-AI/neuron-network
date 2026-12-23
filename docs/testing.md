@@ -21,7 +21,7 @@ The page scripts run in a small fake browser under [`tests/site/`](../tests/site
 
 ## Settlement end to end
 
-`rollup/node/tests/settlement_e2e.rs` starts a Solana validator with the settlement program and follows one chain through its life. The order matters, because each part starts from what the one before left:
+`apps/chain/node/tests/settlement_e2e.rs` starts a Solana validator with the settlement program and follows one chain through its life. The order matters, because each part starts from what the one before left:
 
 1. Only the key that may upgrade the program can set it up, and setting it up twice changes nothing.
 2. The node posts a checkpoint every 5 blocks, and each one matches the node's own block.
@@ -31,10 +31,10 @@ The page scripts run in a small fake browser under [`tests/site/`](../tests/site
 
 ## The bridge end to end
 
-`rollup/node/tests/bridge_e2e.ts` starts its own validator and node. It confirms each transaction by asking the chain for its status. The Solana library waits on a websocket instead, which it closes when idle and sometimes doesn't reopen, and then a transaction that landed is reported as timed out. The bridge on Solana is set up against the settlement program's record of that rollup, so settlement comes first.
+`apps/chain/node/tests/bridge_e2e.ts` starts its own validator and node. It confirms each transaction by asking the chain for its status. The Solana library waits on a websocket instead, which it closes when idle and sometimes doesn't reopen, and then a transaction that landed is reported as timed out. The bridge on Solana is set up against the settlement program's record of that rollup, so settlement comes first.
 
 ## The model lane
 
-`lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
+`packages/lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
 
 In `apps/terminal/operators/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.

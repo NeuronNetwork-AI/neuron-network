@@ -15,8 +15,10 @@ if (!body) return sendJson(res, status, { error: "body", message: "..." });
 | `sendLog` | Sends whole lines of a log from an offset |
 | `allowance` | Makes the count of calls each viewer, and everyone together, may make in ten seconds |
 | `pass`, `refuse` | Hand a request on to the node, or turn it down |
+| `guarded` | Answers 500 when a handler fails, so one request never stops the server |
+| `stopTaking` | Closes the server and the streams it holds open |
 
 ## Must not
 
 - Know any feature, its routes or its rules.
-- Keep a count of its own. `llm/terminal.cjs` makes one with `allowance`, and every feature gets that one as `allowed`.
+- Keep a count of its own. `apps/terminal/server.cjs` makes one with `allowance`, and every feature gets that one as `allowed`.

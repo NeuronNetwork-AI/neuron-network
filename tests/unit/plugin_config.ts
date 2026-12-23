@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { homedir } from "os";
 import { join } from "path";
-import { expandEnv, expandHome, own, resolveRpc, rpcRedactor, validateConfig } from "../../plugins/agent/src/config";
+import { expandEnv, expandHome, own, resolveRpc, rpcRedactor, validateConfig } from "../../packages/agent-plugin/src/config";
 import { base, refusal } from "./plugin_config_parts";
 
 const WALLET = "11111111111111111111111111111111";

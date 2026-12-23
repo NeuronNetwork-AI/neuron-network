@@ -4,7 +4,7 @@ import { expect } from "chai";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { AllowanceState } from "../../plugins/agent/src/chain";
+import { AllowanceState } from "../../packages/agent-plugin/src/chain";
 import { failsUntilFixed } from "../fails-until-fixed.cjs";
 import { FakeRpc, agentChain, failedWith, postTo } from "./plugin_chain_fake";
 

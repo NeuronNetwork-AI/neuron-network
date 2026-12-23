@@ -1,6 +1,6 @@
 import { expect } from "chai";
-import { callKey, modelReceipt, paymentReceipt, plainValue, toolReceipt } from "../../plugins/agent/src/receipts";
-import { ModelAfterPayload, ToolAfterPayload } from "../../plugins/agent/src/types";
+import { callKey, modelReceipt, paymentReceipt, plainValue, toolReceipt } from "../../packages/agent-plugin/src/receipts";
+import { ModelAfterPayload, ToolAfterPayload } from "../../packages/agent-plugin/src/types";
 
 const SALT = Buffer.alloc(32, 7);
 const OTHER_SALT = Buffer.alloc(32, 8);

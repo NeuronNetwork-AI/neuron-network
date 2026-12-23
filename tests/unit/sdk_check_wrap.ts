@@ -1,8 +1,8 @@
 import { BN, Program } from "@coral-xyz/anchor";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { expect } from "chai";
-import { NeuronCheck, checkProgram } from "../../sdk/src/accounts";
-import { withCheck } from "../../sdk/src/check";
+import { NeuronCheck, checkProgram } from "../../packages/sdk/src/accounts";
+import { withCheck } from "../../packages/sdk/src/check";
 import { FakeRpc, Reply, accountReply, fakeRpc, noAccount } from "./sdk_rpc_fake";
 
 const k = (n: number) => new PublicKey(Buffer.alloc(32, n));

@@ -2,8 +2,8 @@ import { expect } from "chai";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
-import { BatchFile } from "../../sdk/src";
-import { BatchStore } from "../../plugins/agent/src/store";
+import { BatchFile } from "../../packages/sdk/src";
+import { BatchStore } from "../../packages/agent-plugin/src/store";
 
 const batch = (batchIndex: number, root = "aa"): BatchFile => ({
   version: 1,

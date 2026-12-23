@@ -1,12 +1,12 @@
 # Outside graphics cards (design)
 
-Status: written 2026-12-18. Step 1 was built the same day and has run on one laptop only ([what it has and what it leaves out](#steps)). Nothing after it is built, and nothing is on the live chain. The decisions at the end were made the same day. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded, and it leans on the one-pass check from [checking-answers.md](checking-answers.md). Two things come first: the lane on the live chain, and the card check on our own rig ([llm/engine](../llm/engine/README.md#checking-a-machines-cards)), since the engine has only run on one laptop's card so far. The timings are from that laptop.
+Status: written 2026-12-18. Step 1 was built the same day and has run on one laptop only ([what it has and what it leaves out](#steps)). Nothing after it is built, and nothing is on the live chain. The decisions at the end were made the same day. It belongs to the model lane ([model-lane.md](model-lane.md)), which says how answers are written and recorded, and it leans on the one-pass check from [checking-answers.md](checking-answers.md). Two things come first: the lane on the live chain, and the card check on our own rig ([packages/model/engine](../packages/model/engine/README.md#checking-a-machines-cards)), since the engine has only run on one laptop's card so far. The timings are from that laptop.
 
 ## In plain words
 
 Today the node that makes the blocks writes every answer on its own machine. This design lets graphics cards in other machines write answers too: our own rigs first, then cards that operators run at home.
 
-An operator is someone who runs a node of their own. Today an operator's node follows the chain and runs every block again ([rollup/README.md](../rollup/README.md#following-a-chain)). With this design it gets a second job, writing answers on its cards. It is the same person, the same key and the same Operators page. An operator can do either job or both.
+An operator is someone who runs a node of their own. Today an operator's node follows the chain and runs every block again ([apps/chain/README.md](../apps/chain/README.md#following-a-chain)). With this design it gets a second job, writing answers on its cards. It is the same person, the same key and the same Operators page. An operator can do either job or both.
 
 A card somewhere else can't be trusted the way a card in our own machine can. It doesn't need to be. The model's maths uses whole numbers only, so every card that runs a question has to come back with exactly the same answer, byte for byte. An answer from an outside card is checked against that before it goes into a block, and a wrong one is thrown away and written again. There is never a judgement call about whether two answers are close enough.
 
@@ -126,7 +126,7 @@ The engine spreads work over the cards in one machine and no further. Our rigs a
 
 ## Settings
 
-On the node. Off unless the section is there. Step 1 has these ([rollup/README.md](../rollup/README.md#answers-written-on-other-machines)):
+On the node. Off unless the section is there. Step 1 has these ([apps/chain/README.md](../apps/chain/README.md#answers-written-on-other-machines)):
 
 ```toml
 [lane.outside]
@@ -153,7 +153,7 @@ share = "1/10"       # the share read again when check = "twice"
 hold_words = false   # true: an outside card's words reach the reader only once checked
 ```
 
-The routes sit under `/sync/work` on the address the chain is read from, beside the rest of what another machine asks a chain's node for. The story's driver passes them on to its node and lists the keys in `LANE_OPERATORS` ([deploy/terminal/README.md](../deploy/terminal/README.md#answers-written-on-other-machines)). What each key did (answers written, late, wrong) is kept in a file beside the chain's data. It is meant to go into the operators' public log, with the Operators page showing it beside what the operator's node has checked. Before a new key gets real work it is to write a few test questions that one of our cards has already answered.
+The routes sit under `/sync/work` on the address the chain is read from, beside the rest of what another machine asks a chain's node for. The story's driver passes them on to its node and lists the keys in `LANE_OPERATORS` ([apps/terminal/deploy/README.md](../apps/terminal/deploy/README.md#answers-written-on-other-machines)). What each key did (answers written, late, wrong) is kept in a file beside the chain's data. It is meant to go into the operators' public log, with the Operators page showing it beside what the operator's node has checked. Before a new key gets real work it is to write a few test questions that one of our cards has already answered.
 
 ## Linking a machine to a wallet
 
@@ -161,7 +161,7 @@ Someone who lends a card can link the machine to their wallet and be let in with
 
 - **The link.** On the Operators page the owner connects a wallet, enters the machine's address and signs words that name the wallet, the machine, the chain and the time. The machine runs `neuron-node link` with that signature and signs the call with its own key. The node takes the link only when both signatures are good, the time is within five minutes of its clock, and the link is later than the machine's last one, so a captured link can't point a machine back at an old wallet. Signing costs nothing and moves no funds. The links are kept in `lane-links.json` in the node's data dir.
 - **Letting in.** A linked machine asks to join once its cards pass their check, as before. When its wallet passes the gate, the node lists it by itself, once. The card check runs on the lender's own machine, so it is the lender's word. Wrong answers are caught whatever it says.
-- **The gate.** Lending is behind the site's gate: the wallet rule that the NEURON holders' models use, with `lend` listed in `deploy/terminal/gate-access.json`. Only the story's driver can ask Solana what a wallet holds, so every 30 seconds it signs the list of linked wallets that pass and sends it to `/sync/work/gate`, with the key the node's `gate_key` names. A linked machine is on the list only while its wallet is in a word no more than five minutes old. With no word, an old one or the wallet left out, it is paused: it gets no new work, and what it held goes back in the queue, which also ends a call it had open for work. It carries on by itself when the wallet passes again. Where `lend` is `free`, every linked wallet passes.
+- **The gate.** Lending is behind the site's gate: the wallet rule that the NEURON holders' models use, with `lend` listed in `apps/terminal/deploy/gate-access.json`. Only the story's driver can ask Solana what a wallet holds, so every 30 seconds it signs the list of linked wallets that pass and sends it to `/sync/work/gate`, with the key the node's `gate_key` names. A linked machine is on the list only while its wallet is in a word no more than five minutes old. With no word, an old one or the wallet left out, it is paused: it gets no new work, and what it held goes back in the queue, which also ends a call it had open for work. It carries on by itself when the wallet passes again. Where `lend` is `free`, every linked wallet passes.
 - **After a restart.** The node keeps the time of the gate's last word in `lane-gate.json`, so a recent word can't be sent again. It has no word until the driver tells it, and linked machines wait until then.
 - **Two files that are read differently.** A corrupt `lane-links.json` stops the node on purpose: without the links a machine would lose its wallet and escape the gate. A corrupt `lane-gate.json` does not: the node says so, keeps linked machines paused until the gate speaks, and refuses every word made before the start.
 - **Escaping.** A machine that is out, or whose wallet is blocked, can't be linked to another wallet. A machine the team listed before it linked stays the team's: taking it off the list is not undone by the gate.
@@ -185,7 +185,7 @@ Each needs its own go.
 
 1. **Writing for a node, on one laptop.** `neuron-node write`, the node's queue handing work to other machines beside its own cards, and every outside answer read again before the block. Tested on a local chain with two machines' worth of writing, one on the processor and one on the card: one stopped in the middle of a job, one that is late, and one built to change a word, which has to be caught each time and put out at the third. No chain rule changes.
 
-   **Built on 2026-12-18.** How to run it is in [rollup/README.md](../rollup/README.md#answers-written-on-other-machines).
+   **Built on 2026-12-18.** How to run it is in [apps/chain/README.md](../apps/chain/README.md#answers-written-on-other-machines).
 
    - **What was checked,** with the small test model (stories260K) on one laptop: two machines wrote all 40 answers of a chain whose node only read them again, one on the processor and one on the laptop's card, and a replay of that chain ran every answer again and agreed. A machine that stopped three words into a request, and was late with another, lost both to another machine. An answer with one changed word was caught each of the three times, none reached a block, and the key got no more work after the third, also after the node restarted. The node and two separate `neuron-node write` processes were also run by hand, one on the processor and one on the laptop's card, with each key listed after its machine's first start: each wrote 6 of 12 answers, and a replay of that chain agreed.
    - **What it leaves out** of the design above: test questions for a new key, and a conversation's next question going to the machine that kept its working memory. There is no public log or Operators page for it, and no packaged download.

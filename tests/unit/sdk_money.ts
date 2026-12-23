@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { formatAmount, toBaseUnits } from "../../sdk/src/money";
+import { formatAmount, toBaseUnits } from "../../packages/sdk/src/money";
 
 describe("turning a typed amount into base units (unit)", () => {
   it("reads two cents of a six decimal token as twenty thousand base units", () => {

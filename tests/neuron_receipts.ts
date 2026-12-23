@@ -26,7 +26,7 @@ import {
   receiptsGenesisChain,
   replayChain,
   cpiEventsOf,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 import { NeuronAllowance } from "../target/types/neuron_allowance";
 import { NeuronReceipts } from "../target/types/neuron_receipts";
 import { confirmedProvider, eventsOf, expectError, sha256 } from "./helpers";

@@ -23,11 +23,11 @@ Moves SPL tokens between Solana and the Neuron rollup. It is one program deploye
 1. `deposit(amount, recipient)` moves tokens into the asset's vault, which the bridge PDA owns.
 2. Each deposit gets a numbered `Deposit` record and is folded into a hash chain:
    `chain = sha256("neuron-bridge-deposit-v1" ‖ prev ‖ index ‖ depositor ‖ recipient ‖ mint ‖ amount ‖ decimals)`.
-3. The rollup node's relayer (`rollup/node/src/bridge.rs`) reads deposits at **finalized** commitment, so a Solana fork can't leave unbacked tokens on the rollup.
+3. The rollup node's relayer (`apps/chain/node/src/bridge.rs`) reads deposits at **finalized** commitment, so a Solana fork can't leave unbacked tokens on the rollup.
 4. The relayer calls `rollup_relay_deposit` once per deposit, in order.
 5. The rollup side folds the same chain itself. It refuses any deposit that is out of order, or whose fields don't fold to the chain value recorded on Solana.
 6. It then mints the wrapped token (PDA `["wrapped", rollup_bridge, solana_mint]`, with the same decimals) into the recipient's associated token account. It creates that account if needed.
-7. The token account is checked by address only, not by its current owner. A recipient who reassigned or closed their token account therefore can't make a relay fail, and so can't stall the deposits queued behind theirs (`rollup/sequencer/tests/bridge.rs`).
+7. The token account is checked by address only, not by its current owner. A recipient who reassigned or closed their token account therefore can't make a relay fail, and so can't stall the deposits queued behind theirs (`apps/chain/sequencer/tests/bridge.rs`).
 
 **Withdrawals (rollup → Solana)**
 
@@ -36,7 +36,7 @@ Moves SPL tokens between Solana and the Neuron rollup. It is one program deploye
 3. The settlement poster checkpoints state roots to Solana. The node keeps proof snapshots at exactly those slots (multiples of `every_blocks`).
 4. Once a checkpoint containing the withdrawal is past the settlement challenge window, anyone can call `finalize_withdrawal`. It takes the record's fields and a Merkle proof from the node's `getAccountProof`, and does three things:
    - **Rebuilds the account the rollup wrote:** the address is the withdrawal PDA, the owner is this program, and the data is the `Withdrawal`. The recipient comes from the token account being paid, and the mint from the asset.
-   - **Checks the proof:** it hashes that account the way the rollup's state root does (`account_leaf`, the same as `account_hash` in `rollup/sequencer/src/state_root.rs`) and checks the Merkle proof against the claimed root.
+   - **Checks the proof:** it hashes that account the way the rollup's state root does (`account_leaf`, the same as `account_hash` in `apps/chain/sequencer/src/state_root.rs`) and checks the Merkle proof against the claimed root.
    - **Checks the root is settled:** it calls `neuron_settlement::verify_state_root` by CPI. That requires the root to be checkpointed, not invalidated, past its challenge window, and settlement not paused.
 5. It pays from the vault and creates a `Claim` marker at `["claim", bridge, withdrawal_hash]`, so each withdrawal is paid exactly once.
 
@@ -83,7 +83,7 @@ Fraud proofs, which re-execute a disputed block against a posted state root, are
 
 ## Using it (SDK)
 
-`sdk/src/bridge.ts`:
+`packages/sdk/src/bridge.ts`:
 - `depositInstructions` locks tokens on Solana, wrapping SOL first if needed.
 - `rollupWithdrawInstruction` burns on the rollup.
 - `finalizeWithdrawalInstructions` finds the newest settled checkpoint, gets the proof with `getAccountProof`, checks it locally, and builds the Solana transaction.
@@ -99,8 +99,8 @@ All the hashes are mirrored there, along with the address helpers.
   - Payment exactly once to the right recipient.
   - Rejections: tampered amounts, other recipients, unknown, invalidated or open-window roots, another rollup's settlement state.
   - A proof 18 levels deep.
-- `rollup/sequencer/tests/bridge.rs` runs the rollup side on the real SVM. It proves a withdrawal record against the rollup's actual state root, rebuilding its leaf from the record's fields as Solana does.
-- `npm run rollup:bridge-e2e` runs solana-test-validator plus a real `neuron-node`, with the relayer and the poster:
+- `apps/chain/sequencer/tests/bridge.rs` runs the rollup side on the real SVM. It proves a withdrawal record against the rollup's actual state root, rebuilding its leaf from the record's fields as Solana does.
+- `npm run chain:bridge-e2e` runs solana-test-validator plus a real `neuron-node`, with the relayer and the poster:
   - Deposit, relay, withdraw, settle, finalize.
   - A refused double payment.
   - A restart, after which replay rebuilds the proof snapshots, followed by a second round trip.

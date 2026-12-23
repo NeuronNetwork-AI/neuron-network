@@ -4,7 +4,7 @@ const vm = require("node:vm");
 const { fakeDocument } = require("./dom.cjs");
 const { fakeTimers } = require("./fake-timers.cjs");
 
-const SITE = path.join(__dirname, "..", "..", "site");
+const SITE = path.join(__dirname, "..", "..", "apps", "site");
 const read = (file) => fs.readFileSync(path.join(SITE, file), "utf8");
 const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(typeof body === "string" ? body : JSON.stringify(body)) });
 

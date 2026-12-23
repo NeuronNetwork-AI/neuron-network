@@ -2,7 +2,7 @@
 
 The brand board, the pictures in the root README, the model lane's designs, and the planning notes from the project's first days.
 
-For what is built and running today, read the [root README](../README.md), which has the [architecture](../README.md#architecture). The docs written for people outside are on the site, from [`site/docs`](../site/docs).
+For what is built and running today, read the [root README](../README.md), which has the [architecture](../README.md#architecture). The docs written for people outside are on the site, from [`apps/site/docs`](../apps/site/docs).
 
 | Where | What's in it |
 |---|---|

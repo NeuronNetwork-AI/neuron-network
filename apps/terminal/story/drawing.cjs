@@ -1,6 +1,6 @@
 "use strict";
 
-const { DONE } = require("../../../lane-client/lane.cjs");
+const { DONE } = require("../../../packages/lane-client/lane.cjs");
 const { blocked } = require("../words/index.cjs");
 const { chatLine, isEcho } = require("./characters.cjs");
 const { tokensFor } = require("./session.cjs");

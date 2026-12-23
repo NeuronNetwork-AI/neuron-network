@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { nextChain, receiptsGenesisChain, replayChain } from "../../sdk/src/receipts";
+import { nextChain, receiptsGenesisChain, replayChain } from "../../packages/sdk/src/receipts";
 
 const k = (n: number) => Buffer.alloc(32, n);
 

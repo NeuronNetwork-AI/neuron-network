@@ -15,7 +15,7 @@ function storyRoutes({ allowed, files, asks, feed, hello }) {
   // headers (X-Asks-Next and X-Asks-Size, or X-Story-…, X-Picks-…, X-Profiles-…, X-Operators-…).
   // A log only ever grows, so
   // a copy is kept up to date by asking for what comes after the copy's own size
-  // (llm/asks-backup.cjs, llm/story-backup.cjs, llm/picks-backup.cjs). Each "asked" line of the
+  // (apps/terminal/scripts/asks-backup.cjs, apps/terminal/scripts/story-backup.cjs, apps/terminal/scripts/picks-backup.cjs). Each "asked" line of the
   // questions and each sheet of picks carries the message and the wallet's signature of it; each
   // entry of the story and of the picks names the hash of the entry before it.
   const log = (name, file, none) => (req, res) => sendLog(req, res, { file, name, none, allowed });

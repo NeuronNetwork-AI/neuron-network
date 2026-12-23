@@ -2,11 +2,11 @@
 
 Everything the server does for people who run part of the network: machines that check the chain, and machines that write answers.
 
-The page they see is [site/operators](../../../site/operators). How to set it up is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page they see is [apps/site/operators](../../site/operators). How to set it up is in the [terminal's deploy guide](../deploy/README.md).
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const operators = operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending, privately });

@@ -22,7 +22,7 @@ const KEEP_BYTES = 24 * 1024 * 1024;
 const KEEP_EACH = 2 * 1024 * 1024; // one answer bigger than this isn't kept
 const BATCH = 25;
 
-// The explorer's overview, as it asks (site/explorer/explorer.js: readLive, recentBlocks,
+// The explorer's overview, as it asks (apps/site/explorer/explorer.js: readLive, recentBlocks,
 // nowWriting, storyText and turnPhases). An answer is found by its exact parameters, so a
 // change there needs the same change here; reads.test.cjs compares the two.
 const OVERVIEW = {

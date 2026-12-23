@@ -15,7 +15,7 @@ import {
   withdrawalHash,
   withdrawalPda,
   wrappedMintPda,
-} from "../../sdk/src/bridge";
+} from "../../packages/sdk/src/bridge";
 
 const k = (n: number) => new PublicKey(Buffer.alloc(32, n));
 const record = () => ({ index: 1, sender: k(1), recipient: k(2), mint: k(3), amount: 5_000_000, slot: 100, bump: 255 });

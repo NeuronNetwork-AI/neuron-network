@@ -1,5 +1,5 @@
 // Who holds NEURON, for the model on the Terminal page that is kept for holders (opening.cjs;
-// site/terminal/).
+// apps/site/terminal/).
 //
 // A reader connects a Solana wallet and signs a message, which costs nothing and moves no
 // funds. The signature shows the wallet is theirs. The terminal then asks Solana how much

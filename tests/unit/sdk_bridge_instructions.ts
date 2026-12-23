@@ -1,8 +1,8 @@
 import { BN } from "@coral-xyz/anchor";
 import { PublicKey } from "@solana/web3.js";
 import { expect } from "chai";
-import { bridgeProgram } from "../../sdk/src/accounts";
-import { depositInstructions, rollupWithdrawInstruction } from "../../sdk/src/bridge";
+import { bridgeProgram } from "../../packages/sdk/src/accounts";
+import { depositInstructions, rollupWithdrawInstruction } from "../../packages/sdk/src/bridge";
 import { FakeRpc, accountReply, fakeRpc, noAccount } from "./sdk_rpc_fake";
 
 const k = (n: number) => new PublicKey(Buffer.alloc(32, n));

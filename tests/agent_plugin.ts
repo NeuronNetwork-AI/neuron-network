@@ -26,17 +26,17 @@ import {
   receiptLeaf,
   receiptLogPda,
   vaultAddress,
-} from "../sdk/src";
-import { NeuronPluginConfig } from "../plugins/agent/src/config";
-import { createNeuronPlugin } from "../plugins/agent/src/plugin";
-import { BatchStore } from "../plugins/agent/src/store";
+} from "../packages/sdk/src";
+import { NeuronPluginConfig } from "../packages/agent-plugin/src/config";
+import { createNeuronPlugin } from "../packages/agent-plugin/src/plugin";
+import { BatchStore } from "../packages/agent-plugin/src/store";
 import {
   EventHandlers,
   ModelAfterPayload,
   PluginContext,
   ToolAfterPayload,
   ToolBeforePayload,
-} from "../plugins/agent/src/types";
+} from "../packages/agent-plugin/src/types";
 import { NeuronAllowance } from "../target/types/neuron_allowance";
 import { NeuronReceipts } from "../target/types/neuron_receipts";
 import { confirmedProvider } from "./helpers";
@@ -374,7 +374,7 @@ describe("agent plugin", () => {
     const loaderPath = join(runtimeDir, "apps/gateway/dist/plugin-manifests.js");
     const pluginsPath = join(runtimeDir, "apps/agent/dist/plugins.js");
     const eventsPath = join(runtimeDir, "apps/agent/dist/events.js");
-    const pluginEntry = resolve(__dirname, "../plugins/agent/index.cjs");
+    const pluginEntry = resolve(__dirname, "../packages/agent-plugin/index.cjs");
 
     before(function () {
       if (![loaderPath, pluginsPath, eventsPath].every(existsSync)) this.skip();
