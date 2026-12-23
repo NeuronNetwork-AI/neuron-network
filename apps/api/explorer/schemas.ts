@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ServerFailed } from "../contract/index.ts";
-
-export const MAX_CALLS = 25;
+import { MAX_CALLS } from "./lookup.ts";
 
 const Id = z.unknown().meta({ description: "The call's own id, given back as it came, or null" });
 

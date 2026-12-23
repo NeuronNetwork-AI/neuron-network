@@ -255,7 +255,7 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
   });
   const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, notices }, picks: { file: PICKS_LOG, picks } }), log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks } }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http

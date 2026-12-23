@@ -15,9 +15,9 @@ export const OVERVIEW = {
   full: { encoding: "json", transactionDetails: "full", rewards: false, maxSupportedTransactionVersion: 1 },
 };
 
-export type Found = { call: Call; json: string };
-export type Overview = { changing: Found[]; blocks: Found[]; line: string | null };
-export type OverviewParts = { ask: Ask; info: ChainInfo; isKept: (call: Call) => boolean; widthOfModel: () => Promise<number | null>; lineRead: string | null };
+type Found = { call: Call; json: string };
+type Overview = { changing: Found[]; blocks: Found[]; lineSlots: string | null };
+type OverviewParts = { ask: Ask; info: ChainInfo; isKept: (call: Call) => boolean; widthOfModel: () => Promise<number | null>; slotsRead: string | null };
 
 export type Account = { data?: string[] } | null | undefined;
 type Accounts = { value?: Account[] } | null;
@@ -41,7 +41,7 @@ export function headOf(account: Account): Buffer | null {
   return data ? Buffer.from(data, "base64") : null;
 }
 
-export async function readOverview({ ask, info, isKept, widthOfModel, lineRead }: OverviewParts): Promise<Overview | null> {
+export async function readOverview({ ask, info, isKept, widthOfModel, slotsRead }: OverviewParts): Promise<Overview | null> {
   const sessions = info.cast.map(({ session }) => session);
   const [story] = sessions;
   const slotCall: Call = ["getSlot", [OVERVIEW.slot]];
@@ -65,17 +65,17 @@ export async function readOverview({ ask, info, isKept, widthOfModel, lineRead }
     if (!width || head.length < SHORTEST_SESSION_HEAD_BYTES) return [];
     return [["getAccountInfo", [story, { encoding: "base64", dataSlice: wordsSoFar(head, width) }]]];
   };
-  const missingBlocks = (slots: number[], how: object): Call[] => slots.map((block): Call => ["getBlock", [block, how]]).filter((call) => !isKept(call));
+  const missingBlocks = (slots: number[], detail: object): Call[] => slots.map((block): Call => ["getBlock", [block, detail]]).filter((call) => !isKept(call));
 
-  const lineSlots = info.lane ? undefined : info.turns[0]?.slots;
-  const line = lineSlots ? String(lineSlots) : null;
-  const lineCalls = lineSlots && line !== lineRead ? missingBlocks(slotsOf(...lineSlots), OVERVIEW.full) : [];
+  const slotsOfLine = info.lane ? undefined : info.turns[0]?.slots;
+  const lineSlots = slotsOfLine ? String(slotsOfLine) : null;
+  const lineCalls = slotsOfLine && lineSlots !== slotsRead ? missingBlocks(slotsOf(...slotsOfLine), OVERVIEW.full) : [];
   const words = await wordsCall();
   const [changing, latest, ofLine] = await Promise.all([
     readAll(ask, [["getBlocks", [oldest, newest]], ...words]),
     readAll(ask, missingBlocks(slotsOf(oldest, newest), OVERVIEW.light)),
     readAll(ask, lineCalls),
   ]);
-  const isLineWhole = line !== null && ofLine.length === lineCalls.length;
-  return { changing: [...start, ...changing], blocks: [...latest, ...ofLine], line: isLineWhole ? line : lineRead };
+  const isLineWhole = lineSlots !== null && ofLine.length === lineCalls.length;
+  return { changing: [...start, ...changing], blocks: [...latest, ...ofLine], lineSlots: isLineWhole ? lineSlots : slotsRead };
 }

@@ -81,8 +81,9 @@ async function serve(node) {
     seen.sent += 1;
     return sendNotice(node().connection, params);
   };
-  const explorer = openExplorer({ url: () => node().url, node, info: () => ({ model: null, parts: [] }) });
-  const api = createApi({ features: [explorerRoutes({ allowed, explorer, notices: { methods: NOTICE_METHODS, send } })], log: () => {} });
+  const info = () => ({ model: null, parts: [] });
+  const explorer = openExplorer({ url: () => node().url, node, info });
+  const api = createApi({ features: [explorerRoutes({ allowed, explorer, info, notices: { methods: NOTICE_METHODS, send }, log: () => {} })], log: () => {} });
   await api.ready();
   const models = modelsRoutes({ allowed, nodeUrl: () => node().url, lane: true, list: null });
   const server = http.createServer((req, res) => {

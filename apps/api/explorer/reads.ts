@@ -3,6 +3,7 @@ import { KeptAnswers } from "./kept-answers.ts";
 import type { Ask, Call, ReadAnswer } from "./lookup.ts";
 import { headOf, OVERVIEW, readOverview } from "./overview.ts";
 import type { Account } from "./overview.ts";
+import { NO_ANSWER } from "./refusals.ts";
 import type { ChainInfo } from "./schemas.ts";
 
 const MOMENT_MS = 1_000;
@@ -11,12 +12,11 @@ const KEPT_PER_CALL = 5;
 const TENTH_OF_A_MB = 1024 * 1024 / 10;
 const NEVER_CHANGE: ReadonlySet<string> = new Set(["getBlock", "getTransaction", "getGenesisHash"]);
 const READ_ACCOUNTS: ReadonlySet<string> = new Set(["getAccountInfo", "getMultipleAccounts"]);
-const NO_ANSWER: ReadAnswer = { error: { code: -32603, message: "No answer" } };
 
-type Memory = { node: unknown; kept: KeptAnswers; asking: Map<string, Promise<ReadAnswer>>; line: string | null; readAheadAt: number | null; width: number | null };
+type Memory = { node: unknown; kept: KeptAnswers; asking: Map<string, Promise<ReadAnswer>>; lineSlots: string | null; readAheadAt: number | null; width: number | null };
 
 export type ReadsStats = { ready: boolean; hits: number; misses: number; kept: number; megabytes: number };
-export type ReadsParts = { ask: Ask; node: () => unknown; info: () => ChainInfo; now: () => number };
+type ReadsParts = { ask: Ask; node: () => unknown; info: () => ChainInfo; now: () => number };
 
 export const keyOf = ([method, params]: Call): string => `${method} ${JSON.stringify(params ?? [])}`;
 
@@ -50,13 +50,13 @@ export class Reads {
 
   async answer(calls: Call[]): Promise<ReadAnswer[]> {
     const memory = this.#memoryOfThisNode();
-    const neverChanges = this.#neverChanging(calls);
     const missing: { key: string; call: Call }[] = [];
     let send = (_answers: ReturnType<Ask>): void => {};
     const sent = new Promise<Awaited<ReturnType<Ask>>>((resolve) => {
       send = resolve;
     });
     const keyed = calls.map((call) => ({ call, key: keyOf(call) }));
+    const neverChanges = this.#neverChanging(keyed.filter(({ key }) => !memory.kept.has(key) && !memory.asking.has(key)).map(({ call }) => call));
     const answers = keyed.map(({ call, key }): ReadAnswer | Promise<ReadAnswer> => {
       const json = memory.kept.get(key);
       const known = json === null ? memory.asking.get(key) : { json };
@@ -66,7 +66,7 @@ export class Reads {
       }
       this.#misses += 1;
       const place = missing.push({ key, call }) - 1;
-      const answer = sent.then((all) => all[place] ?? NO_ANSWER);
+      const answer = sent.then((all) => all[place] ?? { error: NO_ANSWER });
       memory.asking.set(key, answer);
       return answer;
     });
@@ -92,12 +92,12 @@ export class Reads {
       info,
       isKept: (call) => memory.kept.has(keyOf(call)),
       widthOfModel: async () => (memory.width ??= await this.#widthOf(info.model)),
-      lineRead: memory.line,
+      slotsRead: memory.lineSlots,
     });
     if (!overview || this.#memoryOfThisNode() !== memory) return;
     for (const { call, json } of overview.changing) memory.kept.keep(keyOf(call), json, until);
     for (const { call, json } of overview.blocks) memory.kept.keep(keyOf(call), json, Infinity);
-    memory.line = overview.line;
+    memory.lineSlots = overview.lineSlots;
     memory.readAheadAt = this.#now();
   }
 
@@ -113,7 +113,7 @@ export class Reads {
   }
 
   #nothingRemembered(node: unknown): Memory {
-    return { node, kept: new KeptAnswers(this.#now), asking: new Map(), line: null, readAheadAt: null, width: null };
+    return { node, kept: new KeptAnswers(this.#now), asking: new Map(), lineSlots: null, readAheadAt: null, width: null };
   }
 
   #memoryOfThisNode(): Memory {

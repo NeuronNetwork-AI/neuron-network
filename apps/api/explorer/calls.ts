@@ -1,5 +1,5 @@
 import type { Call, ReadAnswer } from "./lookup.ts";
-import { rpcError } from "./refusals.ts";
+import { READ_ONLY, rpcError } from "./refusals.ts";
 
 const LOOKUPS: ReadonlySet<unknown> = new Set([
   "getAccountInfo", "getBalance", "getBlock", "getBlockHeight", "getBlockTime", "getBlocks",
@@ -10,7 +10,6 @@ const LOOKUPS: ReadonlySet<unknown> = new Set([
   "getAnswerProof", "getBlockHeaders",
 ]);
 const NOTICE = "sendTransaction";
-const READ_ONLY = { code: -32601, message: "Method not found: this endpoint is read-only" };
 
 export type PostedCall = { id: unknown; method: unknown; params: unknown; lookup: Call | null };
 
