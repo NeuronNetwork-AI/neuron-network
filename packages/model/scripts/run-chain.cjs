@@ -15,7 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { Connection, PublicKey, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { loadInfo, Tokenizer, Llm, stream, readKeypair, CLI, REPO, MODEL_HEADER, SESSION_PREFIX } = require("../../model-client/index.cjs");
+const { loadInfo, Tokenizer, Llm, stream, readKeypair, CLI, REPO, MODEL_HEADER, SESSION_PREFIX } = require("../../model-client/index.ts");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);

@@ -5,7 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AccountMeta } from "@solana/web3.js";
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
-import { PROGRAM_ID } from "../../../../packages/lane-client/lane.cjs";
+import { PROGRAM_ID } from "../../../../packages/lane-client/lane.ts";
 import { NOTICE_METHODS, readRules, sendNotice } from "../index.ts";
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];

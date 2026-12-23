@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import crypto from "node:crypto";
-import type { ModelFile, ModelOnChain } from "../../../packages/model-client/index.cjs";
+import type { ModelFile, ModelOnChain } from "../../../packages/model-client/index.ts";
 import { keep, readKept } from "./kept-sessions.ts";
 import { messageOf } from "./limits.ts";
 import type { Log } from "./limits.ts";
@@ -26,8 +26,8 @@ type Made = { genesis: string; session: ChainSession };
 export type Llm = { payer: { publicKey: PublicKey }; fundStepPayer: () => Promise<unknown> };
 type SessionKind = {
   onLane?: boolean;
-  create: (llm: Llm, model: ModelOnChain, turn: Prompt) => Promise<ChainSession>;
-  attach: (llm: Llm, model: ModelOnChain, address: PublicKey) => Promise<ChainSession>;
+  create(llm: Llm, model: ModelOnChain, turn: Prompt): Promise<ChainSession>;
+  attach(llm: Llm, model: ModelOnChain, address: PublicKey): Promise<ChainSession>;
 };
 type Chain = { node: { genesis: { genesis_blockhash: string } }; llm: Llm; model: { program: PublicKey; address: PublicKey } };
 export type ModelInfo = ChatFormat & ModelFile;

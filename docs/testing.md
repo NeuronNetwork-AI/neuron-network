@@ -43,6 +43,6 @@ No test builds a Docker image. [`apps/api/tests/image-layout.ts`](../apps/api/te
 
 ## The model lane
 
-`packages/lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
+`packages/lane-client/tests/lane.test.ts` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
 
 In `apps/api/operators/sync/tests/work.test.ts`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.

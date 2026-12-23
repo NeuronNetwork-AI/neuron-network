@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { REPLACED } from "./stand-ins/replaced.ts";
 
 const ROOT = path.join(import.meta.dirname, "../../..");
 const HOME = "apps/api";
@@ -24,6 +25,8 @@ const isTest = (file: string) => /\.test\.(cjs|cts|mts|ts)$/.test(file);
 const isMisplaced = (file: string) => (isTest(file) && !/\/tests\/[^/]+$/.test(file)) || /(?<!\/tests)\/fixtures\//.test(file);
 const isDoor = (target: string, feature: string) => target === `${HOME}/${feature}/index.cjs` || target === `${HOME}/${feature}/index.ts`;
 
+const isServerCode = (file: string) => file.startsWith(`${HOME}/`) && !file.includes("/tests/");
+const reachesPastStandIns = (file: string, target: string) => isServerCode(file) && PACKAGES.some((p) => `${target}/`.startsWith(p)) && !Object.hasOwn(REPLACED, target);
 const isTestHelper = (file: string, target: string) => file.includes("/tests/") && target.startsWith("tests/shared/");
 
 function brokenLoads(file: string, source: string): string[] {
@@ -34,6 +37,7 @@ function brokenLoads(file: string, source: string): string[] {
     const to = loadedFeature(target);
     if (to && to !== from && !isDoor(target, to)) broken.push(`${file} loads ${target}: load the index file of ${HOME}/${to}`);
     if (from && !isTest(file) && to === null && !isTestHelper(file, target) && !PACKAGES.some((p) => target.startsWith(p))) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
+    if (reachesPastStandIns(file, target)) broken.push(`${file} loads ${target}: the server's tests have a stand-in only for ${Object.keys(REPLACED).join(" and ")}`);
     if (from && SHARED.has(from) && to && to !== from && !SHARED.has(to)) broken.push(`${file} loads ${target}: shared code knows no feature`);
   }
   for (const [call, argument = ""] of source.matchAll(CALLS)) {
@@ -81,6 +85,18 @@ test("the helpers every suite shares are for a feature's tests folder, not for i
   assert.equal(brokenLoads("apps/api/story/tests/fixtures/sheets.ts", 'import { x } from "../../../../../tests/unit/plugin_store.ts";').length, 1);
 });
 
+test("the server's code loads the clients only through the files its tests have stand-ins for", () => {
+  for (const file of Object.keys(REPLACED)) {
+    assert.ok(fs.existsSync(path.join(ROOT, file)), file);
+    assert.deepEqual(brokenLoads("apps/api/server.ts", `import { x } from "../../${file}";`), []);
+  }
+  for (const file of ["packages/model-client/chain.ts", "packages/model-client/session.ts", "packages/lane-client/index.ts", "packages/lane-client/client.ts", "packages/lane-client"]) {
+    for (const load of [`import { x } from "../../../${file}";`, `import type { X } from "../../../${file}";`, `export * from "../../../${file}";`, `await import("../../../${file}")`]) assert.notEqual(brokenLoads("apps/api/chain/running.ts", load).length, 0, load);
+    assert.equal(brokenLoads("apps/api/server.ts", `import { x } from "../../${file}";`).length, 1, file);
+    assert.deepEqual(brokenLoads("apps/api/chain/tests/a.test.ts", `import { x } from "../../../../${file}";`), [], file);
+  }
+});
+
 test("a load written another way is found too", () => {
   const ways = [
     'require (  "../../../apps/api/operators/work.cjs")',
@@ -112,8 +128,8 @@ test("TypeScript files keep to the doors too", () => {
 });
 
 test("a door, a feature's own files and a package may be loaded", () => {
-  assert.deepEqual(brokenLoads("apps/api/server.cjs", 'require("./operators/index.cjs"); require("../../packages/model-client/index.cjs")'), []);
-  assert.deepEqual(brokenLoads("apps/api/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.cjs"); require("fs")'), []);
+  assert.deepEqual(brokenLoads("apps/api/server.cjs", 'require("./operators/index.cjs"); require("../../packages/model-client/index.ts")'), []);
+  assert.deepEqual(brokenLoads("apps/api/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.ts"); require("fs")'), []);
 });
 
 test("the API server's folder holds only folders, a README, its settings for TypeScript and the server that starts them", () => {
@@ -153,12 +169,20 @@ test("a helper beside the code is found, and code that a test loads isn't taken 
 });
 
 const isJavaScript = (file: string) => /\.(cjs|mjs|js|jsx)$/.test(file);
+const filesIn = (folder: string) => execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", folder], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((file) => file && fs.existsSync(path.join(ROOT, file)));
 
 test("every file of the API server is TypeScript, its tests too", () => {
-  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", HOME], { cwd: ROOT, encoding: "utf8" });
-  const files = listed.split("\n").filter(Boolean).filter((file) => fs.existsSync(path.join(ROOT, file)));
+  const files = filesIn(HOME);
   assert.ok(files.includes(`${HOME}/server.ts`));
   assert.deepEqual(files.filter(isJavaScript), []);
+});
+
+test("the lane client and the model client are TypeScript, except the example the docs page shows", () => {
+  for (const [folder, allowed] of [["packages/lane-client", ["packages/lane-client/examples/first-question.cjs"]], ["packages/model-client", []]] as const) {
+    const files = filesIn(folder);
+    assert.ok(files.includes(`${folder}/index.ts`));
+    assert.deepEqual(files.filter(isJavaScript), allowed);
+  }
 });
 
 test("a JavaScript file is told from a TypeScript one", () => {

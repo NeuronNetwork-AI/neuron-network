@@ -115,7 +115,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Checking one answer | `neuron-node check-answer` checks one recorded answer completely, with no copy of the chain and no graphics card. It follows the answer to a checkpoint it reads from Solana, makes sure the model's file is the one the chain names, and reads the text through the model. An answer from Qwen3-4B took about 4 seconds on a laptop, with 0.55 GB of memory, after the 4 GB file was fetched once | Built. Local chain only. Steps 1 and 2 of [checking answers](docs/checking-answers.md) | [apps/chain/](apps/chain/README.md#checking-one-answer) |
 | Answers written on other machines | `neuron-node write` lets another machine write answers for a node on its own cards. It checks every card when it starts and offers only those that pass. The node lists the operators' keys that may, reads every answer again on its own cards before a block holds it, never records a wrong one, and gives a key no more work after three. With the small test model, two machines wrote for a local chain, one on the processor and one on the laptop's card. The story's driver passes such a machine's calls on to its node, and with the story's model a second process wrote every answer of a local story | Built. Local chains only, on one laptop. Step 1 of [outside graphics cards](docs/outside-cards.md) | [apps/chain/](apps/chain/README.md#answers-written-on-other-machines) |
 | Changing a running chain | A chain that is already running takes the model lane on from a set block, and new models after that, with its history kept. A model is announced with its hash, and every node checks the file before the block that puts it in the chain's state. Rehearsed on a local chain made by the older node: the story went on, and Qwen3-4B joined it and answered | Built. Local chain only | [apps/chain/](apps/chain/README.md#adding-a-model) |
-| Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [apps/chain/sequencer](apps/chain/sequencer), [packages/model-client/pq.cjs](packages/model-client/pq.cjs) |
+| Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built. Off on the live chain | [apps/chain/sequencer](apps/chain/sequencer), [packages/model-client/pq.ts](packages/model-client/pq.ts) |
 | Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched our blocks | **Live** on our servers since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. One node followed it from one computer and matched every block and Solana's checkpoint | [apps/chain/](apps/chain/README.md#following-a-chain), [apps/api/operators/reports](apps/api/operators/reports), [apps/site/operators](apps/site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built. Local validator only | [neuron_bridge](programs/neuron_bridge/README.md), [packages/sdk/src/bridge.ts](packages/sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [packages/model/scorecard](packages/model/scorecard/README.md) |
@@ -211,10 +211,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The rollup's node | `apps/chain/node/` | 624 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1566 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1570 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 86 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **3389** | | |
+| **All** | | **3393** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
@@ -225,8 +225,8 @@ Checked by scripts of their own:
 
 | What | Run it with |
 |---|---|
-| Post-quantum key formats, without a chain | `node packages/model-client/pq.test.cjs` (on GitHub) |
-| Post-quantum keys against a real node | `node packages/model-client/pq.chain.test.cjs` |
+| Post-quantum key formats, without a chain | `node packages/model-client/tests/pq.test.ts` (on GitHub) |
+| Post-quantum keys against a real node | `node packages/model-client/tests/pq.chain.test.ts` |
 | A whole story on a local node, compared with the same story on an ordinary computer | `node packages/model/scripts/story-check.cjs` |
 | Real Solana clients (web3.js, spl-token, Anchor) against the node | `npm run chain:smoke` |
 | Checkpoints on a local validator | `npm run chain:settlement-e2e` |

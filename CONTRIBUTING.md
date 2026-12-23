@@ -82,7 +82,7 @@ npm run sdk:test
 npm run site:test
 npm run model:replay:test
 npm run checkup:test
-node packages/model-client/pq.test.cjs
+node packages/model-client/tests/pq.test.ts
 npm run readme:check
 npm run fmt:check
 ```
@@ -101,7 +101,7 @@ Then run the suites your change touches:
 |---|---|
 | `apps/chain/`, `packages/model/core/`, `packages/model/engine/` or `packages/model/cli/` | `npm run chain:test` and `npm run model:test` |
 | `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
-| `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
+| `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/tests/pq.chain.test.ts`, which runs that build |
 | The bridge | `npm run chain:bridge-e2e` |
 | Settlement on Solana | `npm run chain:settlement-e2e` |
 

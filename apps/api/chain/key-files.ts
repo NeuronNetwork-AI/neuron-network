@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
-import { pq } from "../../../packages/model-client/index.cjs";
+import { pq } from "../../../packages/model-client/index.ts";
 
 const OWNER_ONLY = 0o700;
 
