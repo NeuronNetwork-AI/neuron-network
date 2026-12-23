@@ -8,7 +8,7 @@ const os = require("os");
 const path = require("path");
 const { createApi, logOf } = require("../contract/index.ts");
 const { profileRoutes } = require("./index.ts");
-const { ProfileError } = require("./profiles.ts");
+const { ProfileError } = require("./refusals.ts");
 const { PageAnswers, PictureAnswers, PostAnswers, ProfileAnswers } = require("./schemas.ts");
 
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
@@ -98,7 +98,7 @@ test("a post holds one JSON object of at most 4,096 bytes", async (t) => {
 });
 
 test("a reader is told why their profile was turned down, and when to come back", async (t) => {
-  const prepare = () => { throw new ProfileError("wait", "In a minute.", { status: 429, retryIn: 60 }); };
+  const prepare = () => { throw new ProfileError("wait", "In a minute.", 60); };
   const { post } = await served(t, { profiles: { ...answering(), prepare } });
   assert.deepEqual(await post("{}"), [429, { error: "wait", message: "In a minute.", retryIn: 60 }]);
 });

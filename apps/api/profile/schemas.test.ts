@@ -7,6 +7,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import { createApi } from "../contract/index.ts";
 import { openProfiles, profileRoutes } from "./index.ts";
+import { REFUSAL_STATUS } from "./refusals.ts";
 import { MessageToSign, NoProfile, PostAnswers, ProfilePosted, SavedProfile, ShownProfile } from "./schemas.ts";
 
 const CHAIN = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
@@ -83,4 +84,11 @@ test("contract and answers agree on a profile at every stage of its character's 
   assert.deepEqual([staying.visit?.staying, staying.share?.path, staying.questions.recent[0]?.n], [true, `/feed/share/${WALLET}/40`, 43]);
   t.mock.timers.tick(60_000);
   assert.equal((await send({ ...MIA, name: "Tom" }, false)).profile.visit?.was, "Mia");
+});
+
+test("every reason to turn a profile down is in the contract, under its own status", () => {
+  const inContract = ([400, 429, 503] as const).flatMap((status) => PostAnswers[status].shape.error.options.map((code) => `${status} ${code}`));
+  const inCode = Object.entries(REFUSAL_STATUS).map(([code, status]) => `${status} ${code}`);
+
+  assert.deepEqual(new Set(inContract), new Set([...inCode, "400 body"]));
 });
