@@ -3,19 +3,25 @@ import { PNG } from "pngjs";
 import type { Look } from "./browserPage.ts";
 
 const SHOWN_LINES = 8;
-const TEXT_SMOOTHING_PIXELS = 100;
-const TEXT_SMOOTHING_SHARE = 1 / 10_000;
+const LEAST_ALLOWED_PIXELS = 100;
+const SEEN = { threshold: 0.01, allowedShare: 1 / 10_000 };
+const FAINT = { threshold: 0.005, allowedShare: 1 / 1_000 };
+
+function countOver({ threshold, allowedShare }: typeof SEEN, old: PNG, now: PNG): number {
+  const { width, height } = old;
+  const count = pixelmatch(old.data, now.data, undefined, width, height, { threshold });
+  return count <= Math.max(LEAST_ALLOWED_PIXELS, width * height * allowedShare) ? 0 : count;
+}
 
 function differentPixels(before: Buffer, after: Buffer): string[] {
   const [old, now] = [PNG.sync.read(before), PNG.sync.read(after)];
   if (old.width !== now.width || old.height !== now.height) {
     return [`size was ${old.width}x${old.height}, is ${now.width}x${now.height}`];
   }
-  const count = pixelmatch(old.data, now.data, undefined, old.width, old.height, {
-    threshold: 0.005,
-  });
-  const allowed = Math.max(TEXT_SMOOTHING_PIXELS, old.width * old.height * TEXT_SMOOTHING_SHARE);
-  return count <= allowed ? [] : [`${count} pixels differ`];
+  const seen = countOver(SEEN, old, now);
+  if (seen > 0) return [`${seen} pixels differ`];
+  const faint = countOver(FAINT, old, now);
+  return faint > 0 ? [`${faint} pixels differ faintly`] : [];
 }
 
 function differentPictures(before: readonly Buffer[], after: readonly Buffer[]): string[] {

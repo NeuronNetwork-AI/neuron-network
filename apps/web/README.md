@@ -25,6 +25,7 @@ Run them in this folder, with Node 22.18 or later.
 | `src/wallet/` | The reader's wallet: finding, connecting and remembering it, and the Connect button |
 | `src/server/` | Calls to the server behind the site, and the line that says it is restarting |
 | `src/page/` | What every page needs: opening it, its frame, the services it is handed |
+| `src/character/`, `src/words/`, `src/bytes/`, `src/idl/` | Small things more than one page uses: a reader's character, counted words, base58, and the names in a program's description |
 | `src/styles/` | The brand's values and the styles every page shares, in the order `index.css` lists them |
 | `src/testing/` | Fakes the tests share |
 | `build/` | Writing each page's content into its HTML, and serving pages that haven't moved |
@@ -69,7 +70,7 @@ A test uses the page as a reader does, and finds things by their role, label or 
 5. Move each old test, or write down why one no longer applies. Add tests for what had none.
 6. `npm run check`, `npm test` and `npm run compare <page>` all pass.
 
-The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. `compare/pictures/` keeps both pictures. A page over 8,000 pixels tall is photographed in parts, because Chrome can't be relied on for one taller picture. A page that differs is looked at once more, and the output says so when only the second look matched.
+The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. Pixels off by at most 2 shades of 255, which Chrome leaves on rounded corners, may be 1 in 1,000. `compare/pictures/` keeps both pictures. A page over 8,000 pixels tall is photographed in parts, because Chrome can't be relied on for one taller picture. A page that differs is looked at once more, and the output says so when only the second look matched.
 
 The old page stays in `apps/site` until this folder is what goes live, so a change made there in the meantime also has to be made here.
 
