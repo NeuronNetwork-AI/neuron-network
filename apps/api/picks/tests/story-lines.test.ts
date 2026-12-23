@@ -42,6 +42,12 @@ test("lines others have begun on come first, oldest first", () => {
   assert.deepEqual(chosen(lines, "ben"), ["1", "2", "3", "4", "5", "6", "7", "25", "33", "39"]);
 });
 
+test("when readers have begun more than ten lines, the oldest ten of them are dealt", () => {
+  const lines = written(30);
+  marked(lines, "ann", ["4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"], "good");
+  assert.deepEqual(chosen(lines, "ben"), ["4", "5", "6", "7", "8", "9", "10", "11", "12", "13"]);
+});
+
 test("a line stops being dealt after three readers mark it, and not sure doesn't count", () => {
   const lines = written(12);
   marked(lines, "ann", ["1", "2", "3"], "good");

@@ -42,6 +42,12 @@ test("a machine whose request to join ran out isn't joining", (t) => {
   assert.deepEqual(steps(dir), [[OTHER, "asked"]]);
 });
 
+test("a linked machine that was let in and then taken off the list isn't joining", (t) => {
+  const dir = dataDir(t, { "lane-links.json": { [KEY]: { ...linked, letIn: true }, [OTHER]: linked } });
+
+  assert.deepEqual(steps(dir), [[OTHER, "linked"]]);
+});
+
 test("with no machine linked or asking, nobody is joining", (t) => {
   assert.deepEqual(steps(dataDir(t, {})), []);
 });

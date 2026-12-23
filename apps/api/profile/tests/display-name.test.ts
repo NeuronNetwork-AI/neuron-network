@@ -17,3 +17,7 @@ test("no display name is an answer too", () => {
 test("a display name can't pass for ours or hold a blocked word, however it is spelled", () => {
   for (const bad of ["Neuron Team", "neur0n", "Official Zed", "Admin", "The Narrator", "Shit Head", "sh1thead", "Sol Ana", "token guy", "H1tler"]) assert.throws(() => displayNameFrom(bad), refused("blocked"), bad);
 });
+
+test("a word that can't be shown is not let in with its letters spread out", () => {
+  for (const spread of ["f_uck", "as shole"]) assert.throws(() => displayNameFrom(spread), { code: "blocked" }, spread);
+});

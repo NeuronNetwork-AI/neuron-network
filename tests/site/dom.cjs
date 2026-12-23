@@ -29,7 +29,7 @@ function eventsOf(doc, proxy, window) {
 }
 
 function fakeDocument(html, window) {
-  const doc = { listeners: {}, hidden: false, activeElement: null, readyState: "complete" };
+  const doc = { listeners: {}, hidden: false, activeElement: null, readyState: "complete", currentScript: null };
   const proxy = loud(doc);
   doc.createElement = (tag) => new FakeNode(tag, proxy);
   doc.createElementNS = (_, tag) => new FakeNode(tag, proxy);

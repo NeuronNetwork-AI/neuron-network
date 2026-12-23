@@ -46,3 +46,13 @@ test("a first sign-in that can't be written down still counts, and the log says 
   assert.equal(first.of("wallet"), 5);
   assert.match(said.join("\n"), /^holders: couldn't keep when a wallet first signed in \(ENOENT/);
 });
+
+test("a kept line whose time is damaged is left out, so the wallet's next sign-in counts as its first", (t) => {
+  const { file, start } = setup(t);
+  fs.writeFileSync(file, "early 5\nwallet never\n");
+  const first = start();
+
+  first.add("wallet", 9);
+
+  assert.deepEqual([first.of("early"), first.of("wallet")], [5, 9]);
+});

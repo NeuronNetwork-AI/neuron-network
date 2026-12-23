@@ -1,49 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Keypair } from "@solana/web3.js";
-import { ed25519 } from "@noble/curves/ed25519";
-import { Operators } from "../operators.ts";
 import type { LoggedReport, Verdict } from "../operators.ts";
-import { HEADING } from "../report.ts";
 import { failsUntilFixed } from "../../../../../tests/shared/fails-until-fixed.ts";
-
-const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
-const MINUTE = 60_000;
-const hashOf = (slot: number) => Keypair.fromSeed(Buffer.alloc(32, slot % 251)).publicKey.toBase58();
-const rootOf = (slot: number) => (slot % 251).toString(16).padStart(2, "0").repeat(32);
-
-function setup() {
-  const clock = { t: Date.parse("2026-12-11T12:00:00.000Z") };
-  const make = () => new Operators({ chain: CHAIN, tip: async () => 5000, block: async (slot) => ({ blockhash: hashOf(slot), stateRoot: rootOf(slot) }), now: () => clock.t });
-  return { operators: make(), clock, make };
-}
-
-function operator(operators: Operators, clock: { t: number }, log: LoggedReport[] = []) {
-  const kp = Keypair.generate();
-  const key = kp.publicKey.toBase58();
-  const report = async (slot: number, { from = 4000, differs }: { from?: number; differs?: number } = {}) => {
-    clock.t += 10 * MINUTE;
-    const body = { v: 1, genesis: CHAIN, key, slot, blockhash: hashOf(slot), stateRoot: rootOf(slot), since: 1797000000, from, checked: slot - from, software: "neuron-node 0.1.0", at: Math.floor(clock.t / 1000), ...(differs === undefined ? {} : { disagrees: { slot: differs, details: [] } }) };
-    const message = `${HEADING}\n${JSON.stringify(body)}`;
-    const signature = Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-    const entry = await operators.take({ message, signature }, key);
-    operators.taken(entry);
-    log.push(entry);
-  };
-  const listed = async (from = 4000) => {
-    for (const slot of [4980, 4981, 4982]) await report(slot, { from });
-  };
-  const row = (list = operators) => list.list().list.find((f) => f.key === key);
-  return { key, report, listed, row };
-}
-
-async function twoListed(log?: LoggedReport[]) {
-  const { operators, clock, make } = setup();
-  const [a, b] = [operator(operators, clock, log), operator(operators, clock, log)];
-  await a.listed();
-  await b.listed();
-  return { operators, clock, make, a, b };
-}
+import { operator, setup, twoListed } from "./operators-bench.ts";
 
 test("by default an operator stays listed after two blocks as the odd one out and is off after the third", async () => {
   const { a } = await twoListed();
@@ -127,7 +86,7 @@ test("an operator taken off the list comes back when another says one of those b
 test("a block between two runs of one key, which it never ran, doesn't count as one it got", failsUntilFixed("a block skipped between two runs of one key counts as run", async () => {
   const { operators, clock } = setup();
   const [a, returning] = [operator(operators, clock), operator(operators, clock)];
-  await a.listed(2500);
+  await a.listed({ from: 2500 });
   for (const slot of [2000, 2001, 2002]) await returning.report(slot, { from: 1000 });
   await returning.report(4990, { from: 4000 });
 

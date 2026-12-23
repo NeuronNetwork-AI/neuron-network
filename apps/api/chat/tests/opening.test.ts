@@ -20,14 +20,14 @@ const HOLDS_NOTHING_BACK = { passes: null, gated: () => false };
 type Kind = Parameters<typeof openRooms>[0]["Session"];
 type Made = Awaited<ReturnType<Kind["create"]>>;
 type Seen = { read: [string, object][]; made: { llm: Llm; address: PublicKey; prompt: string }[]; logged: string[]; closed: string[]; encoders: string[] };
-type World = { live: Set<string>; asked: number; down: string | null; vocab: number[][]; unreadable: string | null; reading: Promise<void> | null; answering?: Promise<void> | null };
+type World = { live: Set<string>; asked: number; down: string | null; vocab: number[][]; unreadable: string | null; unmade: string | null; reading: Promise<void> | null; answering?: Promise<void> | null };
 
 function setup(t: TestContext, { added = [], onLane = true, live = [] }: { added?: ListedModel[]; onLane?: boolean; live?: string[] } = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-22T12:00:00.000Z") });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-chat-rooms-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const seen: Seen = { read: [], made: [], logged: [], closed: [], encoders: [] };
-  const world: World = { live: new Set(live), asked: 0, down: null, vocab: BYTES, unreadable: null, reading: null };
+  const world: World = { live: new Set(live), asked: 0, down: null, vocab: BYTES, unreadable: null, unmade: null, reading: null };
   const readers = newPayer();
   const first = key();
   const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: newPayer(), model: { program: key(), address: first } };
@@ -39,6 +39,7 @@ function setup(t: TestContext, { added = [], onLane = true, live = [] }: { added
   const encoder = (model: string) => ({ encode: async (text: string) => [...Buffer.from(text)], close: () => seen.closed.push(model) });
   const Session: Kind = {
     create: async (llm, model, { prompt }) => {
+      if (world.unmade) throw new Error(world.unmade);
       seen.made.push({ llm, address: model.address, prompt: Buffer.from(prompt).toString() });
       return { session: key(), lastTx: "tx", run: async ({ onTokens }) => { onTokens([72, 105]); return { tokens: [72, 105], nTokens: prompt.length + 2, done: 1, sent: 1, slots: [1, 2], ms: 5 }; } } as Made;
     },
@@ -241,4 +242,21 @@ test("models that share a tokenizer share one process, and one that turns out wr
   await settle();
   assert.match(seen.logged.at(-1) ?? "", /the tokenizer named first isn't the one/);
   assert.deepEqual([seen.encoders, seen.closed], [[], []]);
+});
+
+test("an added model that names the tokenizer of one of the chain's own uses the same process", async (t) => {
+  const own = { id: "second", model: "shared", name: "Second", line: "Also the chain's own.", address: null };
+  const big = addedModel({ model: "shared" });
+  const { open, seen } = setup(t, { added: [own, big], live: [big.address] });
+  const chats = await (await open()).start(HOLDS_NOTHING_BACK);
+  await settle();
+  assert.deepEqual([offered(chats), seen.encoders], [["own", "second", "big"], ["shared"]]);
+});
+
+test("the server's log says why a reply failed", async (t) => {
+  const { open, seen, world } = setup(t);
+  const chats = await (await open()).start(HOLDS_NOTHING_BACK);
+  world.unmade = "the node went away";
+  await said(chats, "own");
+  assert.equal(seen.logged.at(-1), "chats: a reply failed: the node went away");
 });

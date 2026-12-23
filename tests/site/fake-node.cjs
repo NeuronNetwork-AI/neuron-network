@@ -1,4 +1,5 @@
 const { matchesSelector } = require("./selectors.cjs");
+const { classListOf } = require("./class-list.ts");
 const { addProperties } = require("./fake-properties.cjs");
 
 const isUnknown = (target, key) => typeof key === "string" && key !== "then" && !(key in target);
@@ -16,6 +17,11 @@ const radioGroup = (radios) => ({
   get value() { return radios.find((r) => r.checked)?.value ?? ""; },
   set value(v) { for (const radio of radios) radio.checked = radio.value === v; },
 });
+
+const neighbour = (node, step) => {
+  const siblings = node.parentElement?.children ?? [];
+  return siblings[siblings.indexOf(node) + step] ?? null;
+};
 
 class FakeNode {
   constructor(tag, doc) {
@@ -44,10 +50,7 @@ class FakeNode {
   get content() { return this.self; }
   get offsetParent() { return this.closest("[hidden]") ? null : this.parentElement; }
   get isConnected() { return this.self === this.doc.documentElement || Boolean(this.parentElement?.isConnected); }
-  get nextElementSibling() {
-    const siblings = this.parentElement?.children ?? [];
-    return siblings[siblings.indexOf(this.self) + 1] ?? null;
-  }
+  get nextElementSibling() { return neighbour(this.self, 1); }
   get elements() {
     const fields = this.querySelectorAll("[name]");
     const radios = fields.filter((e) => e.type === "radio");
@@ -60,6 +63,14 @@ class FakeNode {
     const text = String(v ?? "");
     this.replaceChildren(...(text ? [text] : []));
   }
+  get innerText() { return this.textContent; }
+  set outerHTML(html) {
+    const holder = this.doc.createElement("div");
+    holder.innerHTML = html;
+    this.parentElement.splice(this.self, [...holder.childNodes]);
+    this.parentElement = null;
+  }
+  get previousElementSibling() { return neighbour(this.self, -1); }
   get innerHTML() { return this.markup; }
   set innerHTML(html) {
     this.markup = String(html);
@@ -119,15 +130,7 @@ class FakeNode {
   scrollIntoView() {}
   setSelectionRange() {}
 
-  get classList() {
-    const names = () => this.className.split(/\s+/).filter(Boolean);
-    const without = (name) => names().filter((n) => n !== name);
-    const add = (name) => { this.className = [...without(name), name].join(" "); };
-    const remove = (name) => { this.className = without(name).join(" "); };
-    const contains = (name) => names().includes(name);
-    const toggle = (name, on = !contains(name)) => (on ? add(name) : remove(name));
-    return { contains, add, remove, toggle };
-  }
+  get classList() { return classListOf(this); }
   get dataset() {
     return new Proxy({}, {
       get: (_, key) => this.getAttribute(dataAttribute(key)) ?? undefined,
