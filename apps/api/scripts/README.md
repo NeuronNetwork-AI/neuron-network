@@ -30,7 +30,7 @@ The server writes a line every few seconds, so the story has often moved on sinc
 
 ## How `pages-check.ts` works
 
-It needs nothing from our servers. It lists every transaction that touched the record's account, reads the pages out of them, and works out again what the program worked out: the hash of each page's text and the chain of pages. They must end on the fingerprint that the account holds.
+It needs nothing from our servers. `pages-reading.ts` does the reading, and `tests/neuron_record.ts` uses it too. That suite is compiled by ts-node, which can't load a file with `import.meta` in it, so the command is a file of its own. It lists every transaction that touched the record's account, reads the pages out of them, and works out again what the program worked out: the hash of each page's text and the chain of pages. They must end on the fingerprint that the account holds.
 
 - `--record` takes a copy of the story's file. Every page must be exactly what the file gives for the entries that the page names.
 - `--out` writes the pages' text as it is on Solana, and `--print` prints the story.
