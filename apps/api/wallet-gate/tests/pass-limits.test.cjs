@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { Holders } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, newWallet, signIn } = require("../holders-bench.ts");
+const { CHAIN, DAY, MINUTE, START, newWallet, signIn } = require("./holders-bench.ts");
 
 function gate(limits = {}) {
   const clock = { t: START };

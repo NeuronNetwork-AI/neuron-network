@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Holders, HolderError } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, signIn } = require("../holders-bench.ts");
+const { CHAIN, DAY, MINUTE, START, signIn } = require("./holders-bench.ts");
 
 const priced = (usd, minUsd = 50) => ({ minUsd, price: async () => ({ usd, decimals: 2 }) });
 

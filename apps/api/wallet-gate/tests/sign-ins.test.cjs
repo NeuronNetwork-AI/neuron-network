@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
-const { CHAIN, MINUTE, START, signatureOf } = require("../holders-bench.ts");
+const { CHAIN, MINUTE, START, signatureOf } = require("./holders-bench.ts");
 const { LIMITS } = require("../limits.ts");
 const { SignIns } = require("../sign-ins.ts");
 

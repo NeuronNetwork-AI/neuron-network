@@ -124,6 +124,26 @@ test("a test or a fixture beside the code is found, and one in a tests folder is
   for (const file of ["picks/tests/a.test.cjs", "story/pages/tests/a.test.ts", "story/tests/fixtures/before/told.json", "tests/a.test.ts", "wallet-gate/latest-price.ts"]) assert.ok(!isMisplaced(`${HOME}/${file}`), file);
 });
 
+function loadsOf(file) {
+  const source = fs.readFileSync(path.join(ROOT, file), "utf8");
+  return [...source.matchAll(LOADS)].map((m) => path.posix.join(path.posix.dirname(file), m[1]));
+}
+
+function onlyForTests(files, loads) {
+  const used = new Set(files.filter((file) => !file.includes("/tests/")).flatMap(loads));
+  const tested = new Set(files.filter((file) => file.includes("/tests/")).flatMap(loads));
+  return files.filter((file) => featureOf(file) && !file.includes("/tests/") && tested.has(file) && !used.has(file));
+}
+
+test("a helper that only tests load is in a tests folder too", () => {
+  assert.deepEqual(onlyForTests(sources(HOME), loadsOf), []);
+});
+
+test("a helper beside the code is found, and code that a test loads isn't taken for one", () => {
+  const loads = { "apps/api/chat/index.ts": ["apps/api/chat/chats.ts"], "apps/api/chat/chats.ts": [], "apps/api/chat/fake.ts": [], "apps/api/chat/tests/a.test.ts": ["apps/api/chat/fake.ts", "apps/api/chat/chats.ts"] };
+  assert.deepEqual(onlyForTests(Object.keys(loads), (file) => loads[file]), ["apps/api/chat/fake.ts"]);
+});
+
 test("the server's own code is TypeScript, but for the one line that starts it by its old name", () => {
   const others = sources(HOME).filter((file) => /\.(cjs|mjs|js)$/.test(file) && !isTest(file) && !file.startsWith(`${HOME}/node_modules/`));
   assert.deepEqual(others, [`${HOME}/server.cjs`]);

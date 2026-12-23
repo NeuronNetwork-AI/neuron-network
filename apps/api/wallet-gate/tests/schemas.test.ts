@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { createApi } from "../../contract/index.ts";
-import { CHAIN, MINUTE, newWallet, signatureOf, START } from "../holders-bench.ts";
+import { CHAIN, MINUTE, newWallet, signatureOf, START } from "./holders-bench.ts";
 import { Holders, walletGateRoutes } from "../index.ts";
 import type { WalletGateParts } from "../index.ts";
 import { HolderPass, HoldsTooLittle, MessageToSign, SignInAnswers, SignInPosted } from "../schemas.ts";

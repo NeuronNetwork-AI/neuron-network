@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { NEURON_MINT } = require("../index.ts");
-const { newWallet } = require("../holders-bench.ts");
+const { newWallet } = require("./holders-bench.ts");
 const { readBalance } = require("../solana-balance.ts");
 
 const RPC = "https://rpc.example";

@@ -4,8 +4,8 @@ import path from "node:path";
 import type { TestContext } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519";
 import { Keypair } from "@solana/web3.js";
-import { Holders, type HoldersOptions, type SignedIn } from "./holders.ts";
-import type { Limits } from "./limits.ts";
+import { Holders, type HoldersOptions, type SignedIn } from "../holders.ts";
+import type { Limits } from "../limits.ts";
 
 export const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 export const START = Date.parse("2026-12-21T14:00:00.000Z");

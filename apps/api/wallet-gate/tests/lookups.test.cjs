@@ -6,8 +6,8 @@ const { Holders, NEURON_MINT } = require("../index.ts");
 const { BalanceFeed } = require("../balance-feed.ts");
 const { holdersFor } = require("../opening.ts");
 const { gatePlan } = require("../settings.ts");
-const { PLENTY, fakeProvider } = require("../fake-provider.ts");
-const { CHAIN, MINUTE, START, signIn } = require("../holders-bench.ts");
+const { PLENTY, fakeProvider } = require("./fake-provider.ts");
+const { CHAIN, MINUTE, START, signIn } = require("./holders-bench.ts");
 
 const TWO = { GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: "alpha", GATE_ALPHA_WS_URL: "wss://a", GATE_BETA_RPC_URL: "beta", GATE_BETA_WS_URL: "wss://b", GATE_TEST_DAY: "off" };
 

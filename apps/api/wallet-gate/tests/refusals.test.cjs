@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { Holders, HolderError } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, newWallet, signIn, signatureOf } = require("../holders-bench.ts");
+const { CHAIN, DAY, MINUTE, START, newWallet, signIn, signatureOf } = require("./holders-bench.ts");
 
 async function refusal(answer) {
   try {

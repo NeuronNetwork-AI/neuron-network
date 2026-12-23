@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Keypair } = require("@solana/web3.js");
 const { Holders } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, scratch, signIn } = require("../holders-bench.ts");
+const { CHAIN, DAY, MINUTE, START, scratch, signIn } = require("./holders-bench.ts");
 
 const FIXTURES = path.join(__dirname, "fixtures");
 const OLD = JSON.parse(fs.readFileSync(path.join(FIXTURES, "given.json"), "utf8"));

@@ -8,7 +8,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import { createApi } from "../../contract/index.ts";
 import { HolderError, Holders } from "../../wallet-gate/index.ts";
-import { settle, terminal } from "../fake-chain.ts";
+import { settle, terminal } from "./fake-chain.ts";
 import { ChatRooms, chatRoutes } from "../index.ts";
 import { REFUSALS } from "../refusals.ts";
 import { ChatEvent, ChatState, MessagePosted, Sent, SentAnswers } from "../schemas.ts";

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { FirstSignIns } = require("../first-sign-ins.ts");
-const { scratch } = require("../holders-bench.ts");
+const { scratch } = require("./holders-bench.ts");
 
 const setup = (t) => {
   const file = path.join(scratch(t), "wallets-seen.txt");

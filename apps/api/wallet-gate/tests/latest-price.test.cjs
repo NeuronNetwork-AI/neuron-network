@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Holders, HolderError } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, newWallet, setup, signIn } = require("../holders-bench.ts");
+const { CHAIN, DAY, MINUTE, START, newWallet, setup, signIn } = require("./holders-bench.ts");
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 const PRICE = ["price", 503, "NEURON's price couldn't be checked just now. Try again in a minute.", 60];

@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ChatRooms } = require("../chat-rooms.ts");
 const { Chats } = require("../chats.ts");
-const { fakeChain, settle } = require("../fake-chain.ts");
+const { fakeChain, settle } = require("./fake-chain.ts");
 
 const GONE = { code: "gone", status: 404, message: "That conversation has ended." };
 const SIGN_IN = { code: "pass", status: 401, message: "Sign in with your wallet again to use this model." };

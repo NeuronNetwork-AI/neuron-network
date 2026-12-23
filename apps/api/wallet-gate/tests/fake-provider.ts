@@ -1,4 +1,4 @@
-import type { BalanceProvider, Handlers, TakenBalance } from "./balance-feed.ts";
+import type { BalanceProvider, Handlers, TakenBalance } from "../balance-feed.ts";
 
 export const PLENTY = 1_000_000_000_000n;
 

@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { CHAIN, MINUTE, START, newWallet } = require("../holders-bench.ts");
+const { CHAIN, MINUTE, START, newWallet } = require("./holders-bench.ts");
 const { Holders, NEURON_MINT } = require("../index.ts");
 const { websocketProvider } = require("../websocket-provider.ts");
 

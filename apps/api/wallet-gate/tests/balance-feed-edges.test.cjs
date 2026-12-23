@@ -9,7 +9,7 @@ const os = require("os");
 const path = require("path");
 const { BalanceFeed } = require("../balance-feed.ts");
 const { Holders } = require("../index.ts");
-const { PLENTY, fakeProvider } = require("../fake-provider.ts");
+const { PLENTY, fakeProvider } = require("./fake-provider.ts");
 
 async function signIn(holders, keypair = Keypair.generate()) {
   const wallet = keypair.publicKey.toBase58();

@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
 const { NEURON_MINT } = require("../index.ts");
-const { newWallet } = require("../holders-bench.ts");
+const { newWallet } = require("./holders-bench.ts");
 const { websocketProvider } = require("../websocket-provider.ts");
 
 const WALLET = "11111111111111111111111111111112";

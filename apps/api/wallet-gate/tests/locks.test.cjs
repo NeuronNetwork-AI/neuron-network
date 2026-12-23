@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { START, MINUTE, DAY, newWallet, setup } = require("../holders-bench.ts");
+const { START, MINUTE, DAY, newWallet, setup } = require("./holders-bench.ts");
 const { LIMITS } = require("../limits.ts");
 const { Locks } = require("../locks.ts");
 

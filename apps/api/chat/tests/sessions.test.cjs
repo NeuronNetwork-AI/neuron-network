@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { settle, terminal } = require("../fake-chain.ts");
+const { settle, terminal } = require("./fake-chain.ts");
 
 const usedBy = (chain) => chain.calls.map(([call, session]) => [call, session]);
 

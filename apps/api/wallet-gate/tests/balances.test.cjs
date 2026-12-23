@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Balances } = require("../balances.ts");
-const { MINUTE, START } = require("../holders-bench.ts");
+const { MINUTE, START } = require("./holders-bench.ts");
 const { LIMITS } = require("../limits.ts");
 
 const WALLET = "11111111111111111111111111111112";
