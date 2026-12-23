@@ -73,8 +73,16 @@ The comparison opens both pages at four widths and compares every pixel, and the
 
 The old page stays in `apps/site` until this folder is what goes live, so a change made there in the meantime also has to be made here.
 
+### A docs page
+
+`src/docs/concepts/` is the example. `DocsFrame` draws the menu, "On this page" and the links to the pages before and after. The page hands it its address and its list of sections, and the same list gives each `Heading` its id, so the two can't disagree. Other pages link to those ids, so they stay as they are.
+
+- A code block is a `CodeBlock`, which brings its copy button.
+- A table is a `Scroller`, so it can be scrolled with the keyboard when it is wider than the screen.
+- A wide figure is a `SwipeBox`, which also tells phone readers there is more to see.
+
 ## Not yet
 
-- Only Models has moved. The other pages are the old ones.
+- Models, the docs' overview, Quickstart, Allowances and receipts, and the 404 page have moved. The other pages are the old ones.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go.
