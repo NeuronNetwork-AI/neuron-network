@@ -27,7 +27,7 @@
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
 	# /feed/card/<wallet>/<n>.png the picture it shows (apps/api/profile/card.cjs).
 	# /feed/chat and /feed/chat/events are a reader's own terminal (apps/site/terminal/, apps/api/chat),
-	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (apps/api/access).
+	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (apps/api/wallet-gate).
 	# /sync is what an operator's node (`neuron-node follow`) starts from and the blocks it runs again;
 	# /feed/operators takes its signed reports, /feed/operators/link and /feed/operators/mine link a
 	# machine to a wallet and list a wallet's machines, and /feed/operators/list and /feed/operators/status

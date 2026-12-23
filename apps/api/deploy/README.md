@@ -522,7 +522,7 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     transaction, and the page posts both back. The driver checks the signature against the
     wallet, that the message is for this chain and under five minutes old, and that it hasn't
     been used before.
-  - *What counts as holding.* One rule, in `apps/api/access/holders.cjs`, for every gated model and tool.
+  - *What counts as holding.* One rule, in `apps/api/wallet-gate/holders.ts`, for every gated model and tool.
     The driver asks Solana for the wallet's token accounts of the mint (`getTokenAccountsByOwner`,
     at `confirmed`) and adds them up. For `GATE_TEST_DAY_HOURS` (24) after a wallet first signs
     in, while `GATE_TEST_DAY` is `on` (the default; `off` turns it off), at least
@@ -589,7 +589,7 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     Passes are kept in memory, so a restart ends them and the page asks the wallet to sign again.
   - *Limits.* Ten sign-ins in ten minutes from one address on the network, five passes a wallet
     (a sixth ends its oldest), and 120 lookups a minute for everyone together (`LIMITS` in
-    `apps/api/access/holders.cjs`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
+    `apps/api/wallet-gate/holders.ts`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
     allowance.
   - *Watching it.* `/feed/health` has `holders`: the passes that stand, the lookups sent to
     Solana since the start and how many got no answer, and `feed`: whether each provider is up,

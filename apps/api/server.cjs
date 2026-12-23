@@ -42,7 +42,7 @@ const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
 const { profileRoutes, openProfiles } = require("./profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
-const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./access/index.cjs");
+const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
 const { explorerRoutes } = require("./explorer/index.cjs");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.cjs");
@@ -171,11 +171,11 @@ const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER
 const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
 const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
 // A model on the readers' list (TERMINAL_CHAT_MODELS) can be kept for wallets that hold NEURON
-// ("holders": true; apps/api/access). A reader signs in with a wallet (POST /feed/holder) and the
+// ("holders": true; apps/api/wallet-gate). A reader signs in with a wallet (POST /feed/holder) and the
 // terminal asks Solana, through the gate's providers, what the wallet holds of HOLDERS_MINT
 // (NEURON unless set, for trying this out with another token).
 const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
-// A model or tool kept for NEURON holders is gated by one rule (apps/api/access): the amounts, the test
+// A model or tool kept for NEURON holders is gated by one rule (apps/api/wallet-gate): the amounts, the test
 // day and two Solana providers that tell balances as they change come from GATE_* settings, and
 // GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
 // changes (the file shipped in the image unless set). Without two providers the service says so and keeps
