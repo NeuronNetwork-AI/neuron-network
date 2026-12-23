@@ -14,7 +14,7 @@
     "chain:test-security": "cd apps/chain && cargo test --test security --test private_rpc",
     "chain:node": "cd apps/chain && cargo run -p neuron-node -- --config node/dev.toml",
     "chain:follow": "cd apps/chain && cargo run --release -p neuron-node -- follow --data-dir ../../operator-data",
-    "chain:smoke": "cd apps/chain && cargo build -p neuron-node && cd ../.. && node apps/chain/node/tests/smoke.cjs",
+    "chain:smoke": "cd apps/chain && cargo build -p neuron-node && cd ../.. && node apps/chain/node/tests/smoke.mts",
     "chain:settlement-e2e": "cd apps/chain && cargo test -p neuron-node --test settlement_e2e -- --ignored --nocapture",
     "chain:bridge-e2e": "cd apps/chain && cargo build -p neuron-node && cd ../.. && ts-mocha -p ./tsconfig.json -t 600000 --exit apps/chain/node/tests/bridge_e2e.ts",
     "model:fetch": "sh packages/model/scripts/fetch.sh",
