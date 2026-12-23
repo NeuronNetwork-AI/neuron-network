@@ -1,6 +1,6 @@
 # Tests of the whole server
 
-Tests that start [server.ts](../server.ts), or check that its image and the site's addresses hold what it needs. A test of one feature stays in that feature's folder.
+Tests that start [server.ts](../server.ts), or check that its image and the site's addresses hold what it needs. A test of one feature stays in that feature's own `tests/`.
 
 `server-run.ts` starts the server with stand-ins for the chain and the model, from `stand-ins.cts`. Those tests need nothing built, and see each step of a start, a failure and a stop: `start-up.test.ts` and `connected.test.ts`.
 

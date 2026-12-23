@@ -51,4 +51,4 @@ Every other module is given its part of `settings`. A setting that can't be used
 - Write a file or start anything.
 - Be read twice. No other file of the server reads `process.env`.
 
-Run its tests with `node --test 'apps/api/settings/*.test.ts'`.
+Run its tests with `node --test 'apps/api/settings/tests/*.test.ts'`.

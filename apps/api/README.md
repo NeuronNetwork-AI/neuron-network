@@ -44,6 +44,6 @@ Without a kept chain, a new chain can come while the server runs. Picks, profile
 ## Add or change a feature
 
 1. Work in the feature's folder. Its page is in `apps/site/`, under the same name.
-2. Let others use it only through its index file, `index.ts`. `doors.test.cjs` fails when a file reaches further in, `server.ts` included.
-3. Before you move code here, pin what it does now: a test for each route through its index file, with its cost and its answer when closed, and one for each limit. `operators/routes.test.cjs` shows how.
-4. Keep its tests beside its code. `npm run api:test` finds them by itself, and the server's image copies the whole folder.
+2. Let others use it only through its index file, `index.ts`. `tests/doors.test.cjs` fails when a file reaches further in, `server.ts` included.
+3. Before you move code here, pin what it does now: a test for each route through its index file, with its cost and its answer when closed, and one for each limit. `operators/tests/routes.test.cjs` shows how.
+4. Keep its tests in its own `tests/` folder, and what they read in `tests/fixtures/`. A folder inside a feature has its own `tests/` too. `npm run api:test` finds them by itself, and the server's image copies the whole folder.

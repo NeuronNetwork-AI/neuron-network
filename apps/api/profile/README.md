@@ -69,4 +69,4 @@ Other features report what a wallet did with `noteAsk` and `notePicks`.
 - Change the message, a field of the log or a field of what is saved. Older entries would become unreadable.
 - Read `process.env`. What it needs is passed in.
 
-Run its tests with `node --test 'apps/api/profile/*.test.*'`. To draw real pictures in them, get the typeface first with `NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh`, or name its folder in `NEURON_FONTS`.
+Run its tests with `node --test 'apps/api/profile/tests/*.test.*'`. To draw real pictures in them, get the typeface first with `NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh`, or name its folder in `NEURON_FONTS`.

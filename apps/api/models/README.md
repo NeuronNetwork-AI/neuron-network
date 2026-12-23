@@ -32,7 +32,7 @@ An upload's answers are mostly the node's own, passed on as they are. A test com
 - An upload's routes match only an address that names a model as it is written, without percent codes. The router then goes on to operators' `/sync/*` for every other one. A pattern on the parameter isn't enough, because the router reads the codes first.
 - The list is kept for five seconds. A failure isn't kept.
 
-Run its tests with `node --test 'apps/api/models/*.test.*'`. The one that adds a model to a real node is skipped until the node and the small model are built.
+Run its tests with `node --test 'apps/api/models/tests/*.test.*'`. The one that adds a model to a real node is skipped until the node and the small model are built.
 
 ## Must not
 

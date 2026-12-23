@@ -35,7 +35,7 @@ A refusal is a `HolderError`, with the `status`, `code` and words to send.
 - A wallet that holds none is answered 200 with `none`, not refused with 403. Many wallets that try will hold none, and a browser writes a 403 into its console as an error.
 - Passes are kept by their hash, so the file opens nothing for whoever reads it.
 
-`fixtures/` holds the three files as the server wrote them before this module was TypeScript. The live server has such files, so the tests hold every version to reading them.
+`tests/fixtures/` holds the three files as the server wrote them before this module was TypeScript. The live server has such files, so the tests hold every version to reading them.
 
 ## Must not
 

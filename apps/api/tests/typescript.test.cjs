@@ -48,7 +48,7 @@ test("api:test runs the server's TypeScript tests too", () => {
   const runs = (script, file) => patternsOf(script).some((pattern) => path.matchesGlob(file, pattern));
 
   for (const name of ["api:test", "api:test:all"]) {
-    assert.ok(runs(scripts[name], "apps/api/signatures/signatures.test.ts"), name);
-    assert.ok(runs(scripts[name], "apps/api/doors.test.cjs"), name);
+    assert.ok(runs(scripts[name], "apps/api/signatures/tests/signatures.test.ts"), name);
+    assert.ok(runs(scripts[name], "apps/api/tests/doors.test.cjs"), name);
   }
 });

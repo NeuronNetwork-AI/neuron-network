@@ -38,7 +38,7 @@ The stream starts with `retry: 3000`, so a page that drops comes back after thre
 - The system message is the model family's own, and a request to keep answers short. Without the first a small model made up products of ours, and without the second it wrote long lists. It says nothing about Neuron Network, because a small model repeats such facts back wrong.
 - A model added to the lane is read from the node's own copy, in the background, because 4 GB takes a while and the story goes on meanwhile. Its tokenizer has to give a line back unchanged, which shows that it is this model's.
 
-Run its tests with `node --test 'apps/api/chat/*.test.*'`.
+Run its tests with `node --test 'apps/api/chat/tests/*.test.*'`.
 
 ## Must not
 
