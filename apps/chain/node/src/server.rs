@@ -332,6 +332,9 @@ async fn ws_session(node: Arc<Node>, socket: WebSocket) {
                         let e = RpcError::new(INVALID_REQUEST, format!("Batch of {} requests exceeds the limit of {}", reqs.len(), node.options.rpc.max_batch));
                         out.push(Message::text(rpc::error_response(Value::Null, &e).to_string()));
                     }
+                    Ok(Value::Array(reqs)) if reqs.is_empty() => {
+                        out.push(Message::text(rpc::invalid_request(Value::Null).to_string()));
+                    }
                     Ok(Value::Array(reqs)) => {
                         let mut responses = Vec::new();
                         let mut notes = Vec::new();
@@ -386,8 +389,6 @@ async fn ws_session(node: Arc<Node>, socket: WebSocket) {
     }
 }
 
-/// Returns the response, if the message was a request (notifications such as
-/// web3.js's heartbeat `ping` have no id and get none).
 fn handle_ws_request(
     node: &Node,
     subs: &mut HashMap<u64, Subscription>,
@@ -395,13 +396,11 @@ fn handle_ws_request(
     notes: &mut Vec<Message>,
 ) -> Option<Value> {
     let id = req.get("id").cloned();
-    let method = req
-        .get("method")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
+    let Some(method) = req.get("method").and_then(Value::as_str) else {
+        return Some(rpc::invalid_request(id.unwrap_or(Value::Null)));
+    };
     let params = req.get("params").cloned().unwrap_or(Value::Null);
-    let result = ws_call(node, subs, &method, &params, notes);
+    let result = ws_call(node, subs, method, &params, notes);
     let id = id?;
     Some(match result {
         Ok(v) => json!({"jsonrpc": "2.0", "result": v, "id": id}),
@@ -511,7 +510,6 @@ fn ws_call(
             subs.remove(&id);
             Ok(json!(true))
         }
-        "" => Err(RpcError::new(INVALID_REQUEST, "Invalid request")),
         other => Err(RpcError::new(
             METHOD_NOT_FOUND,
             format!("Method not found: {other}"),
