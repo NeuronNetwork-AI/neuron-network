@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Reads } = require("./reads.cjs");
+const { Reads } = require("./reads.ts");
 
 function reads(answer = (call) => ({ id: call.id, result: 7 })) {
   const clock = { t: 0 };

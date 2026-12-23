@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
-const { explorerRoutes } = require("./index.cjs");
+const { explorerRoutes } = require("./index.ts");
 
 const LOOKUPS = [
   "getAccountInfo", "getBalance", "getBlock", "getBlockHeight", "getBlockTime", "getBlocks", "getBlocksWithLimit",
@@ -25,7 +25,7 @@ async function listening(t, answer) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function served(t, { answerOf = ({ method }) => ({ result: method }), down = false, info = () => INFO, ...deps } = {}) {
+async function served(t, { answerOf = ({ method }) => ({ result: method }), broken = null, info = () => INFO, ...deps } = {}) {
   const asked = [];
   const costs = [];
   const clients = [];
@@ -33,8 +33,8 @@ async function served(t, { answerOf = ({ method }) => ({ result: method }), down
   const nodeUrl = await listening(t, async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
-    if (down) return res.destroy();
     const calls = JSON.parse(body);
+    if (broken) return broken(res, calls);
     asked.push(...calls.map((c) => c.method));
     return res.end(JSON.stringify(calls.map((c) => ({ jsonrpc: "2.0", id: c.id, ...answerOf(c) })).reverse()));
   });
@@ -46,13 +46,21 @@ async function served(t, { answerOf = ({ method }) => ({ result: method }), down
   const url = await listening(t, (req, res) => {
     const at = req.url.split("?")[0];
     if (explorer.takes(req.method, at)) return explorer.answer(req, res, at);
-    return res.writeHead(404).end("not an explorer route");
+    return res.writeHead(404).end();
   });
   const post = async (body, headers) => {
     const r = await fetch(`${url}/rpc`, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
     return { status: r.status, body: await r.json(), cache: r.headers.get("cache-control") };
   };
-  return { url, post, asked, costs, clients, said, explorer };
+  const send = (method, at, { body = "", headers = {} } = {}) => new Promise((resolve, reject) => {
+    const { hostname, port } = new URL(url);
+    http.request({ hostname, port, method, path: at, headers: { "content-length": Buffer.byteLength(body), ...headers } }, async (res) => {
+      let text = "";
+      for await (const c of res) text += c;
+      resolve({ status: res.statusCode, headers: res.headers, text });
+    }).on("error", reject).end(body);
+  });
+  return { url, post, send, asked, costs, clients, said, explorer };
 }
 
 const call = (method, params = [], id = 1) => ({ jsonrpc: "2.0", id, method, params });
@@ -83,7 +91,7 @@ for (const method of REFUSED) {
   test(`${method} is refused, never reaches the node, and still costs 1`, async (t) => {
     const { post, asked, costs } = await served(t);
     const refused = await post(call(method, [], 7));
-    assert.deepEqual([refused.status, refused.body.id, refused.body.error.code, asked, costs], [200, 7, -32601, [], [1]]);
+    assert.deepEqual([refused.status, refused.body, asked, costs], [200, refusal(-32601, READ_ONLY, 7), [], [1]]);
   });
 }
 
@@ -108,19 +116,70 @@ test("what the window already holds costs a fifth of a call, rounded up", async 
   assert.deepEqual(costs, [11, 3]);
 });
 
+const refusal = (code, message, id = null) => ({ jsonrpc: "2.0", id, error: { code, message } });
+const TOO_MANY = "Too many requests; try again in a few seconds";
+const READ_ONLY = "Method not found: this endpoint is read-only";
 const TURNED_AWAY = [
-  ["a body one byte over 64 KB", JSON.stringify(call("getSlot")).padEnd(BODY_MAX_BYTES + 1), 413, -32600],
-  ["a body that isn't JSON", "{ not json", 400, -32700],
-  ["an empty batch", [], 400, -32600],
-  ["a batch of 26 calls", slots(26), 400, -32600],
+  ["a body one byte over 64 KB", JSON.stringify(call("getSlot")).padEnd(BODY_MAX_BYTES + 1), 413, refusal(-32600, "Request too large")],
+  ["a body over 64 KB that isn't JSON", "{".repeat(BODY_MAX_BYTES + 1), 413, refusal(-32600, "Request too large")],
+  ["a body that isn't JSON", "{ not json", 400, refusal(-32700, "Parse error")],
+  ["an empty body", "", 400, refusal(-32700, "Parse error")],
+  ["an empty batch", [], 400, refusal(-32600, "Send 1 to 25 calls at a time")],
+  ["a batch of 26 calls", slots(26), 400, refusal(-32600, "Send 1 to 25 calls at a time")],
 ];
-for (const [what, body, status, code] of TURNED_AWAY) {
+for (const [what, body, status, words] of TURNED_AWAY) {
   test(`${what} is turned away before it costs anything`, async (t) => {
-    const { post, asked, costs } = await served(t);
-    const away = await post(body);
-    assert.deepEqual([away.status, away.body.error.code, asked, costs], [status, code, [], []]);
+    const { post, asked, costs, said } = await served(t, { allowed: () => false });
+    assert.deepEqual(await post(body), { status, body: words, cache: "no-store" });
+    assert.deepEqual([asked, costs, said], [[], [], []]);
   });
 }
+
+for (const body of ["null", "7", '"getSlot"', "{}", '[["getSlot"]]']) {
+  test(`${body} is JSON but no call, so it is refused for 1`, async (t) => {
+    const { post, costs } = await served(t);
+    const answer = await post(body);
+    assert.deepEqual([answer.status, [].concat(answer.body), costs], [200, [refusal(-32601, READ_ONLY)], [1]]);
+  });
+}
+
+test("a call is answered under its id as it came, and under null when it has none", async (t) => {
+  const { post } = await served(t);
+  const ids = [0, "", { a: [1] }, null, undefined];
+  assert.deepEqual((await post(ids.map((id) => ({ method: "getSlot", id })))).body.map((a) => a.id), [0, "", { a: [1] }, null, null]);
+});
+
+test("a call is read as JSON whatever type the caller names, with a query or without", async (t) => {
+  const { send } = await served(t);
+  for (const type of ["text/plain", "application/x-www-form-urlencoded", "not a type"]) {
+    const { status, headers, text } = await send("POST", "/rpc?a=1", { body: JSON.stringify(call("getSlot")), headers: { "content-type": type } });
+    assert.deepEqual([status, headers["content-type"], text], [200, "application/json", '{"jsonrpc":"2.0","id":1,"result":"getSlot"}'], type);
+  }
+});
+
+test("a caller who hangs up halfway costs nothing, and the next one is answered", async (t) => {
+  const { url, post, asked, costs, said } = await served(t);
+  const { hostname, port } = new URL(url);
+  const half = http.request({ hostname, port, method: "POST", path: "/rpc", headers: { "content-length": 500 } });
+  half.on("error", () => {});
+  await new Promise((resolve) => half.write('{"method":', resolve));
+  half.destroy();
+  assert.equal((await post(call("getSlot"))).status, 200);
+  assert.deepEqual([asked, costs, said.length], [["getSlot"], [1], 1]);
+});
+
+test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+  let calls = 0;
+  const { send } = await served(t, { allowed: () => {
+    calls += 1;
+    if (calls === 1) throw new Error("boom");
+    return true;
+  } });
+  const body = JSON.stringify(call("getSlot"));
+  const failed = await send("POST", "/rpc", { body });
+  assert.deepEqual([failed.status, failed.headers["content-type"], failed.text], [500, undefined, ""]);
+  assert.equal((await send("POST", "/rpc", { body })).status, 200);
+});
 
 test("a body of exactly 64 KB and a batch of 25 calls are answered", async (t) => {
   const { post } = await served(t);
@@ -131,17 +190,49 @@ test("a body of exactly 64 KB and a batch of 25 calls are answered", async (t) =
 test("past the allowance a lookup and a notice are turned away, and nothing is asked or sent", async (t) => {
   const sent = [];
   const { post, asked } = await served(t, { allowed: () => false, notices: notices(sent) });
-  for (const method of ["getSlot", "sendTransaction"]) {
-    const over = await post(call(method));
-    assert.deepEqual([over.status, over.body.error.code], [429, 429], method);
+  for (const [method, id] of [["getSlot", null], ["sendTransaction", "mine"]]) {
+    assert.deepEqual(await post(call(method, [], "mine")), { status: 429, body: refusal(429, TOO_MANY, id), cache: "no-store" }, method);
   }
   assert.deepEqual([asked, sent], [[], []]);
 });
 
-test("a node that doesn't answer is told apart from a refusal", async (t) => {
-  const { post } = await served(t, { down: true });
-  const silent = await post(call("getSlot"));
-  assert.deepEqual([silent.status, silent.body.error.code], [502, -32000]);
+const SILENT = { jsonrpc: "2.0", id: null, error: { code: -32000, message: "The chain isn't answering right now" } };
+const BROKEN_NODES = [
+  ["cuts off before it answers", (res) => res.destroy()],
+  ["cuts off halfway through its answer", (res) => { res.writeHead(200, { "content-length": 99 }).write('[{"id":0,'); setImmediate(() => res.destroy()); }],
+  ["answers with something that isn't JSON", (res) => res.writeHead(502).end("<h1>Bad gateway</h1>")],
+];
+for (const [what, broken] of BROKEN_NODES) {
+  test(`a node that ${what} is told apart from a refusal`, async (t) => {
+    const { post, costs } = await served(t, { broken });
+    assert.deepEqual(await post(call("getSlot", [], "mine")), { status: 502, body: SILENT, cache: "no-store" });
+    assert.deepEqual(costs, [1]);
+  });
+}
+
+test("a node gets ten seconds to answer, then the reader is told it isn't answering", async (t) => {
+  const waits = [];
+  const patience = new AbortController();
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    waits.push(ms);
+    return patience.signal;
+  });
+  const { post } = await served(t, { broken: () => patience.abort(new DOMException("too slow", "TimeoutError")) });
+  assert.deepEqual(await post(call("getSlot")), { status: 502, body: SILENT, cache: "no-store" });
+  assert.deepEqual([...new Set(waits)], [10_000]);
+});
+
+test("a call the node leaves out of its answer says so, and the calls beside it are answered", async (t) => {
+  const { post } = await served(t, { broken: (res, calls) => res.end(JSON.stringify(calls.slice(1).map((c) => ({ id: c.id, result: c.method })))) });
+  assert.deepEqual((await post([call("getSlot", [], "a"), call("getVersion", [], "b")])).body, [
+    { jsonrpc: "2.0", id: "a", error: { code: -32603, message: "No answer" } },
+    { jsonrpc: "2.0", id: "b", result: "getVersion" },
+  ]);
+});
+
+test("an account's largest number reaches the reader as the node gave it", async (t) => {
+  const { send } = await served(t, { broken: (res, calls) => res.end(`[{"id":${calls[0].id},"result":{"rentEpoch":18446744073709551615}}]`) });
+  assert.equal((await send("POST", "/rpc", { body: JSON.stringify(call("getAccountInfo", ["a"])) })).text, '{"jsonrpc":"2.0","id":1,"result":{"rentEpoch":18446744073709551615}}');
 });
 
 test("where models can be added, a notice by itself is sent on for 10 calls", async (t) => {
@@ -160,8 +251,8 @@ test("where models can be added, what signing a notice needs passes, and a notic
 
 test("a notice the node gives no answer to says the chain isn't answering", async (t) => {
   const { post } = await served(t, { notices: notices([], () => Promise.reject(new Error("no answer"))) });
-  const silent = await post(call("sendTransaction", ["wire"]));
-  assert.deepEqual([silent.status, silent.body.error.code], [200, -32000]);
+  const silent = await post(call("sendTransaction", ["wire"], "n"));
+  assert.deepEqual([silent.status, silent.body], [200, { ...SILENT, id: "n" }]);
 });
 
 test("a viewer is counted by the address the site passes on, and the log says once how", async (t) => {
@@ -180,6 +271,28 @@ for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
   });
 }
 
+for (const method of ["PROPFIND", "PURGE", "TRACE", "QUERY"]) {
+  test(`${method}, which few servers take, gets what runs here too`, async (t) => {
+    const { send } = await served(t);
+    const { status, text } = await send(method, "/rpc/info");
+    assert.deepEqual([status, text], [200, JSON.stringify(INFO)]);
+  });
+}
+
+test("HEAD /rpc/info answers without a body", async (t) => {
+  const { send } = await served(t);
+  const { status, headers, text } = await send("HEAD", "/rpc/info");
+  assert.deepEqual([status, headers["content-type"], headers["cache-control"], text], [200, "application/json", "no-cache", ""]);
+});
+
+test("what is sent to /rpc/info is never read, however long or broken", async (t) => {
+  const { send } = await served(t);
+  for (const body of ["{ not json", "x".repeat(BODY_MAX_BYTES * 2)]) {
+    const { status, text } = await send("PUT", "/rpc/info?a=1", { body });
+    assert.deepEqual([status, text], [200, JSON.stringify(INFO)]);
+  }
+});
+
 test("what the explorer's first page asks for is read ahead, and health can say it is ready", async (t) => {
   const { explorer, asked } = await served(t, { info: () => ({ model: "model", cast: [{ session: "story" }], turns: [] }), answerOf: ({ method }) => ({ result: method === "getSlot" ? 3 : method === "getMultipleAccounts" ? { value: [] } : [] }) });
   while (!explorer.stats().ready) await new Promise((resolve) => setImmediate(resolve));
@@ -187,7 +300,11 @@ test("what the explorer's first page asks for is read ahead, and health can say 
 });
 
 test("other methods and addresses are left to others", async (t) => {
-  const { explorer } = await served(t);
-  const others = [["GET", "/rpc"], ["PUT", "/rpc"], ["OPTIONS", "/rpc"], ["POST", "/rpc/"], ["GET", "/rpc/info/"], ["GET", "/feed"]];
-  for (const [method, url] of others) assert.equal(explorer.takes(method, url), false, `${method} ${url}`);
+  const { send, asked, costs } = await served(t);
+  const others = [["GET", "/rpc"], ["PUT", "/rpc"], ["OPTIONS", "/rpc"], ["POST", "/rpc/"], ["POST", "/RPC"], ["POST", "/%72pc"], ["POST", "/rpc#a"], ["POST", "http://a.page/rpc"], ["GET", "/rpc/info/"], ["GET", "/rpc/inf%6f"], ["GET", "/feed"]];
+  for (const [method, at] of others) {
+    const { status, text } = await send(method, at, { body: JSON.stringify(call("getSlot")) });
+    assert.deepEqual([status, text], [404, ""], `${method} ${at}`);
+  }
+  assert.deepEqual([asked, costs], [[], []]);
 });

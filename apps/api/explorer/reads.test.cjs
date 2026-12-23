@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
-const { Reads, OVERVIEW, HOLD_MS, MOMENT_MS, KEEP_BYTES } = require("./reads.cjs");
+const { Reads, OVERVIEW, HOLD_MS, MOMENT_MS, KEEP_BYTES } = require("./reads.ts");
 
 const MODEL = "model";
 const STORY = "story";
