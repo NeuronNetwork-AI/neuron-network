@@ -67,9 +67,9 @@ export async function readOverview({ ask, info, isKept, widthOfModel, lineKeyRea
   };
   const missingBlocks = (slots: number[], detail: object): Call[] => slots.map((block): Call => ["getBlock", [block, detail]]).filter((call) => !isKept(call));
 
-  const newestLine = info.lane ? undefined : info.turns[0]?.slots;
-  const lineKey = newestLine ? String(newestLine) : null;
-  const lineCalls = newestLine && lineKey !== lineKeyRead ? missingBlocks(slotsOf(...newestLine), OVERVIEW.full) : [];
+  const newestLineSlots = info.lane ? undefined : info.turns[0]?.slots;
+  const lineKey = newestLineSlots ? String(newestLineSlots) : null;
+  const lineCalls = newestLineSlots && lineKey !== lineKeyRead ? missingBlocks(slotsOf(...newestLineSlots), OVERVIEW.full) : [];
   const words = await wordsCall();
   const [changing, latest, ofLine] = await Promise.all([
     readAll(ask, [["getBlocks", [oldest, newest]], ...words]),
