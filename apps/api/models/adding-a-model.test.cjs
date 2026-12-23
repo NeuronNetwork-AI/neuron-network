@@ -1,9 +1,3 @@
-// node --test apps/api/models/models.test.cjs
-//
-// models.cjs: what the driver passes on from the key that adds models, and nothing from anybody
-// else. The second half runs a real neuron-node with stories260K behind a small server that passes
-// things on as server.cjs does, and adds a model to it with `neuron-node model` from outside:
-// announced through /rpc, sent through /sync/upload/, live. Skipped without the node or the weights.
 "use strict";
 
 const test = require("node:test");
@@ -19,9 +13,9 @@ const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../package
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { createApi } = require("../contract/index.ts");
 const { explorerRoutes, openExplorer } = require("../explorer/index.ts");
-const { modelsRoutes, NOTICE_METHODS } = require("./index.cjs");
-const { readRules, isNotice, sendNotice, fundAuthority, UPLOAD, RULES } = require("./models.cjs");
+const { fundAuthority, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } = require("./index.cjs");
 
+const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
 const BLOB = path.join(REPO, "packages/model/weights/stories260K.nllm");
@@ -41,38 +35,6 @@ function signed(ixs, signers, blockhash = BLOCKHASH) {
   tx.sign(...signers);
   return tx.serialize();
 }
-
-test("only an announcement, or its taking back, from the key that adds models is a notice", () => {
-  const key = Keypair.generate();
-  const other = Keypair.generate();
-  const is = (ixs, signers = [key]) => isNotice(signed(ixs, signers), key.publicKey);
-  assert.ok(is([notice(key.publicKey)]));
-  assert.ok(is([notice(key.publicKey, { retract: true })]));
-
-  // Somebody else's, or nobody's to give.
-  assert.ok(!is([notice(other.publicKey)], [other]));
-  assert.ok(!is([notice(key.publicKey)], [other, key]), "paid for by somebody else");
-  assert.ok(!isNotice(signed([notice(key.publicKey)], [key]), null), "a chain where no key adds models");
-  // The same key, for anything else.
-  const pay = SystemProgram.transfer({ fromPubkey: key.publicKey, toPubkey: other.publicKey, lamports: 1 });
-  assert.ok(!is([pay]));
-  assert.ok(!is([notice(key.publicKey), pay]));
-  assert.ok(!is([notice(key.publicKey), notice(key.publicKey)]));
-  assert.ok(!is([notice(key.publicKey, { data: Buffer.concat([Buffer.from([9]), Buffer.alloc(32, 1)]) })]), "handing the key's right to another");
-  assert.ok(!is([notice(key.publicKey, { data: Buffer.concat([Buffer.from([7]), Buffer.alloc(63, 1)]) })]), "too short");
-  // A signature that isn't the key's, and bytes that aren't a transaction.
-  const forged = Buffer.from(signed([notice(key.publicKey)], [key]));
-  forged[10] ^= 1;
-  assert.ok(!isNotice(forged, key.publicKey));
-  assert.ok(!isNotice(Buffer.from("nothing"), key.publicKey));
-  assert.ok(!isNotice(Buffer.alloc(0), key.publicKey));
-});
-
-test("only a model's address under /sync/upload/ is passed on", () => {
-  const address = Keypair.generate().publicKey.toBase58();
-  assert.ok(UPLOAD.test(`/sync/upload/${address}`));
-  for (const url of ["/sync/upload/", `/sync/upload/${address}/..`, `/sync/upload/..%2f${address}`, `/sync/uploads/${address}`, `/x/sync/upload/${address}`, "/sync/blocks"]) assert.ok(!UPLOAD.test(url), url);
-});
 
 async function serve(node) {
   const seen = { sent: 0, pieces: 0 };
