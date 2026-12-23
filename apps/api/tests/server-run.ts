@@ -8,7 +8,7 @@ import path from "node:path";
 import type { TestContext } from "node:test";
 
 const HOME = path.join(import.meta.dirname, "..");
-const STAND_INS = path.join(import.meta.dirname, "stand-ins.cts");
+const STAND_INS = path.join(import.meta.dirname, "stand-ins/preload.ts");
 const LIMIT_MS = 60_000;
 const KILLED = "SIGKILL";
 const BELOW_HANDED_OUT_PORTS = { from: 20_000, to: 32_000 };
@@ -63,7 +63,7 @@ function stepsIn(file: string): Step[] {
 export function runServer(t: Pick<TestContext, "after">, dir: string, { args = [], settings = {}, server = path.join(HOME, "server.ts") }: Given = {}): Run {
   const traced = path.join(fs.mkdtempSync(path.join(dir, "run-")), "steps.jsonl");
   const env = { PATH: process.env["PATH"], HOME: dir, TMPDIR: dir, TERMINAL_WORK: path.join(dir, "chain"), STAND_INS_TRACE: traced, ...settings };
-  const child = spawn(process.execPath, ["-r", STAND_INS, server, ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--import", STAND_INS, server, ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
   let words = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (words += chunk));
   let left: number | string | null = null;

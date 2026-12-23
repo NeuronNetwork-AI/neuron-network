@@ -14,7 +14,7 @@
 const fs = require("fs");
 const path = require("path");
 const { Connection, PublicKey, Transaction, TransactionInstruction, sendAndConfirmTransaction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { readKeypair, REPO, SESSION_PREFIX } = require("../../model-client/index.cjs");
+const { readKeypair, REPO, SESSION_PREFIX } = require("../../model-client/index.ts");
 
 const CLOSE_MODEL = 5;
 const CLOSE_SESSION = 6;

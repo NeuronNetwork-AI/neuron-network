@@ -37,11 +37,8 @@ import {
   readJudgeConfig,
   readJudgeSession,
 } from "../packages/sdk/src";
+import { loadModelClient } from "../scripts/model-client";
 import { confirmedProvider, expectError, sha256 } from "./helpers";
-
-// The model's client (CommonJS): uploads the judge and knows where the tools are.
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Llm, loadInfo, CLI } = require("../packages/model-client/index.cjs");
 
 const usd = (n: number) => new BN(Math.round(n * 1_000_000));
 const WEEK = new BN(7 * 24 * 60 * 60);
@@ -418,6 +415,7 @@ describe("neuron_allowance: the judge and lookalike addresses", () => {
     );
 
     // The judge: the model in the repo, uploaded and locked the way it is on devnet.
+    const { Llm, loadInfo, CLI } = await loadModelClient();
     const info = loadInfo(64, "judge");
     const llm = new Llm(connection, owner, LLM_PROGRAM_ID, info, {
       concurrency: 16,

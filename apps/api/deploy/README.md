@@ -80,7 +80,7 @@ in the build. It's Apache-2.0: the image carries `NOTICE` and `LICENSES/` next t
 the model's int8 math vectorizes. `start.sh` runs the AVX2 build when the machine has it and logs
 which one it chose. On Railway's Xeons that halves a Step, from about 36 ms to 19 ms (a benchmark
 of three story turns on the service's hardware). The math is whole numbers only, so both builds
-compute exactly the same tokens. Sending Steps without waiting (`packages/model-client/session.cjs`) adds about 10%
+compute exactly the same tokens. Sending Steps without waiting (`packages/model-client/session.ts`) adds about 10%
 there, and much more on a machine whose state root is slow to hash.
 
 **Memory.** The node holds the model's accounts (366 MB) and the story session (46 MB) in memory,
@@ -730,7 +730,7 @@ Qwen3-4B-Instruct-2507 joined it at block 4,050,115. `LANE_FROM_SLOT` isn't need
 stays unset. What follows is how a chain takes it on. **Don't set `MODEL_LANE` on a chain to try
 it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
 from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
-terminals become lane conversations (`packages/lane-client/lane.cjs`;
+terminals become lane conversations (`packages/lane-client/lane.ts`;
 [packages/model/README.md](../../../packages/model/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 

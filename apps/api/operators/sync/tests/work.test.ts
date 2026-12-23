@@ -7,30 +7,14 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { Keypair } from "@solana/web3.js";
-import type { PublicKey } from "@solana/web3.js";
-import * as modelClient from "../../../../../packages/model-client/index.cjs";
-import type { LocalNode, ModelFile, NodeOptions } from "../../../../../packages/model-client/index.cjs";
-import * as laneClient from "../../../../../packages/lane-client/lane.cjs";
+import { CHAIN, Llm, loadInfo, REPO, startLocalNode, Tokenizer } from "../../../../../packages/model-client/index.ts";
+import type { LocalNode } from "../../../../../packages/model-client/index.ts";
+import { LaneSession } from "../../../../../packages/lane-client/lane.ts";
 import { pass } from "../../../http/index.ts";
 import { operatorKeys } from "../../lending/operator-keys.ts";
 import { passWork, WORK } from "../work-calls.ts";
 import { joinLimit } from "../join-limit.ts";
-
-type NodeAsked = Pick<NodeOptions, "work" | "programSo" | "blockTimeMs" | "models"> & { lane: { operators: { keys: string[]; writeHere: boolean } } };
-type Words = { readonly vocab: Uint8Array[]; encode: (text: string) => number[] };
-type ModelClient = {
-  loadInfo: (maxSeq: number) => ModelFile;
-  Tokenizer: new (info: ModelFile) => Words;
-  startLocalNode: (options: NodeAsked) => Promise<LocalNode>;
-};
-type ModelAsked = { address: PublicKey | undefined; info: { max_seq: number }; vocab: Uint8Array[] };
-type Question = { prompt: number[]; maxNew: number; sampling: { temp: number }; id: number };
-type Conversation = { run: () => Promise<{ tokens: number[] }>; read: () => Promise<{ tokens: number[] }> };
-type LaneClient = { LaneSession: { create: (llm: modelClient.Llm, model: ModelAsked, question: Question) => Promise<Conversation> } };
-
-const { Llm, CHAIN, REPO } = modelClient;
-const { loadInfo, Tokenizer, startLocalNode } = modelClient as unknown as ModelClient;
-const { LaneSession } = laneClient as unknown as LaneClient;
+import { found } from "../../../../../tests/shared/found.ts";
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
@@ -178,7 +162,7 @@ test("an operator's machine writes the answer through the driver, and nobody els
     const tok = new Tokenizer(info);
     const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, pollMs: 25 });
     const prompt = tok.encode("Once upon a time, there was a little dog");
-    const s = await LaneSession.create(llm, { address: node.models[0], info: { max_seq: 256 }, vocab: tok.vocab }, { prompt, maxNew: 24, sampling: { temp: 0 }, id: 1 });
+    const s = await LaneSession.create(llm, { address: found(node.models[0]), info: { max_seq: 256 }, vocab: tok.vocab }, { prompt, maxNew: 24, sampling: { temp: 0 }, id: 1 });
     const r = await Promise.race([
       s.run(),
       left.then((how) => {

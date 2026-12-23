@@ -1,11 +1,11 @@
 import path from "node:path";
-import { LaneSession } from "../../../packages/lane-client/lane.cjs";
-import * as modelClient from "../../../packages/model-client/index.cjs";
-import type { ChatModel, ModelFile } from "../../../packages/model-client/index.cjs";
+import { LaneSession } from "../../../packages/lane-client/lane.ts";
+import * as modelClient from "../../../packages/model-client/index.ts";
+import type { ChatModel, ModelFile } from "../../../packages/model-client/index.ts";
 import type { ChainSettings } from "../settings/index.ts";
 import { checkLane } from "./lane-rules.ts";
 import { nodeOptions } from "./node-options.ts";
-import type { Client, Llm, Log, Node } from "./ports.ts";
+import type { Client, Llm, Log, Node, SessionKind } from "./ports.ts";
 import { openStoryKeys } from "./post-quantum-keys.ts";
 import type { StoryKeys } from "./post-quantum-keys.ts";
 import { openReadersKey } from "./readers-key.ts";
@@ -18,7 +18,7 @@ type ChainGiven = { settings: ChainSettings; model: ModelFile; voices: readonly 
 export type ChainStarted = { node: Node; llm: Llm; chatsLlm: Llm; keys: StoryKeys | null; model: ChatModel };
 
 export const dataDirOf = ({ work }: Pick<ChainSettings, "work">): string => path.join(work, "data");
-export const sessionsOf = ({ lane }: Pick<ChainSettings, "lane">): typeof modelClient.StorySession => (lane ? LaneSession : modelClient.StorySession);
+export const sessionsOf = ({ lane }: Pick<ChainSettings, "lane">): SessionKind => (lane ? LaneSession : modelClient.StorySession);
 
 async function start({ settings, model, voices, hasReaders, log = console.error, client = modelClient }: ChainGiven): Promise<ChainStarted> {
   const { work, lane } = settings;

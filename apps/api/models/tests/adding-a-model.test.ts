@@ -8,18 +8,14 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } from "@solana/web3.js";
-import * as modelClient from "../../../../packages/model-client/index.cjs";
-import type { LocalNode, ModelFile, NodeLane, NodeOptions } from "../../../../packages/model-client/index.cjs";
-import { PROGRAM_ID } from "../../../../packages/lane-client/lane.cjs";
+import { CHAIN, Llm, loadInfo, REPO, startLocalNode } from "../../../../packages/model-client/index.ts";
+import type { LocalNode } from "../../../../packages/model-client/index.ts";
+import { PROGRAM_ID } from "../../../../packages/lane-client/lane.ts";
 import { createApi } from "../../contract/index.ts";
 import { explorerRoutes, openExplorer } from "../../explorer/index.ts";
 import type { ExplorerParts } from "../../explorer/index.ts";
 import { UploadProgress } from "../schemas.ts";
 import { fundAuthority, laneModelsAt, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } from "../index.ts";
-
-type NodeGiven = Partial<Omit<NodeOptions, "lane">> & { lane: Partial<NodeLane> };
-type WholeClient = Omit<typeof modelClient, "startLocalNode"> & { loadInfo: (maxSeq: number) => ModelFile; startLocalNode: (given: NodeGiven) => Promise<LocalNode> };
-const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = modelClient as WholeClient;
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");

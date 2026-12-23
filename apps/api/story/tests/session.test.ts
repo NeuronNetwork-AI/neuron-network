@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DONE } from "../../../../packages/lane-client/lane.cjs";
+import { DONE } from "../../../../packages/lane-client/lane.ts";
 import { address } from "./fixtures/world.ts";
 import type { Chain, SessionMaker } from "../ports.ts";
 import { reattach } from "../session.ts";

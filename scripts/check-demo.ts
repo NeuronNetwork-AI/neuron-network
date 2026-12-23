@@ -47,9 +47,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { checkProgram, rulesPda, withCheck } from "../packages/sdk/src";
-
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { readKeypair } = require("../packages/model-client/index.cjs");
+import { loadModelClient } from "./model-client";
 
 const KEYS = path.join(os.homedir(), ".config/neuron");
 const URLS: Record<string, string> = {
@@ -85,6 +83,7 @@ function endsLike(key: PublicKey): PublicKey {
 }
 
 async function main() {
+  const { readKeypair } = await loadModelClient();
   const cluster = arg("cluster") || "localnet";
   if (!URLS[cluster])
     throw new Error(`--cluster is localnet or devnet, not ${cluster}`);
