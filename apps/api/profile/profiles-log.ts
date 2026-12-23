@@ -12,9 +12,9 @@ import { shownVisit } from "./shown-visit.ts";
 import type { ShownVisit } from "./shown-visit.ts";
 
 type LoggedEntry = ({ type: "profile"; at?: string | null } & Partial<LoggedProfile> & Pick<LoggedProfile, "wallet" | "signature">) | ({ type: "visit" } & Omit<VisitNoted, "lines"> & Partial<VisitNoted>) | ({ type: "said" } & LineNoted) | { type: "left" };
-type LoggedPicks = { type: string; wallet: string; lines: PickedLine[] };
+type LoggedPicks = { type: string; wallet: string; lines?: (PickedLine | null)[] | null };
 type StoryNews = { type: "readers"; readers: ListedGuest[] } | { type: "guest"; waiting: number };
-export type ProfilesSources = {
+type ProfilesSources = {
   file: string | null;
   asked: (add: (entry: AskNoted) => void) => void;
   picked: (add: (entry: LoggedPicks) => void) => void;
@@ -109,7 +109,7 @@ export function openProfiles({ file, asked, picked, cast, loves, chain, chainNo,
       if (fs.existsSync(file)) eachEntry(file, (entry) => hasWallet(entry) && readEntry(profiles, entry as LoggedEntry));
     } else log("profiles last only until this stops: there is no place to keep them (TERMINAL_STATE)");
     asked((entry) => hasWallet(entry) && profiles.activity.noteAsk(entry));
-    picked((entry) => entry.type === "picks" && hasWallet(entry) && profiles.activity.notePicks(entry.wallet, entry.lines));
+    picked((entry) => hasWallet(entry) && entry.type === "picks" && profiles.activity.notePicks(entry.wallet, (entry.lines ?? []).filter((line) => line !== null)));
   };
 
   const bringBackWelcomed = ({ done }: SavedGuests): void => {

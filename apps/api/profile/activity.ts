@@ -4,7 +4,7 @@ type Asked = { type: "asked"; wallet: string; id: string; to: string; text: stri
 type Answered = { type: "answered"; wallet: string; id: string; n: number; line: string };
 export type AskNoted = Asked | Answered | { type: "unanswered"; wallet: string; id: string };
 export type PickedLine = { pick: string };
-export type Question = { id: string; to: string; text: string; at: string; n?: number; line?: string };
+type Question = { id: string; to: string; text: string; at: string; n?: number; line?: string };
 export type ActivityShown = {
   questions: { asked: number; answered: number; recent: Question[] };
   picks: { sheets: number; marked: number };

@@ -13,7 +13,7 @@ const MESSAGE = new RegExp(
   `^${HEADER}\\n\\n(?:Name: (${DISPLAY})\\n)?Character: (${NAME}), a (${TRAITS.join("|")}) (${TYPES.join("|")}) who loves ([a-z ]{1,24})\\nSend it into the story: (yes|no)\\n\\nWallet: (${ADDRESS})\\nChain: (${ADDRESS})\\nTime: (${TIME})\\n\\n${FOOTER.replaceAll(".", "\\.")}$`
 );
 
-export type ProfileMessage = { name: string | null; character: CharacterSheet; visit: boolean; wallet: string; chain: string; time: string };
+type ProfileMessage = { name: string | null; character: CharacterSheet; visit: boolean; wallet: string; chain: string; time: string };
 
 export function buildMessage({ name, character, visit, wallet, chain, time }: ProfileMessage): string {
   const nameLine = name ? `Name: ${name}\n` : "";
