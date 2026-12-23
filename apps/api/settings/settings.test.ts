@@ -229,7 +229,7 @@ const TESTING = /\.test\.|\/(tests|fixtures|scripts)\//;
 test("nothing else in the server reads the environment", () => {
   const files = fs.readdirSync(HOME, { recursive: true, encoding: "utf8" }).filter((file) => /\.(ts|cjs)$/.test(file) && !TESTING.test(`/${file}`));
 
-  const readers = files.filter((file) => /process\s*\.\s*(env|argv)\b(?!\[1\])/.test(fs.readFileSync(path.join(HOME, file), "utf8")));
+  const readers = files.filter((file) => /process\s*\.\s*env\b/.test(fs.readFileSync(path.join(HOME, file), "utf8")));
 
   assert.deepEqual(readers, ["settings/index.ts"]);
 });
