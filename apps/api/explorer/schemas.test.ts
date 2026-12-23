@@ -59,7 +59,7 @@ async function answerOf(req: http.IncomingMessage): Promise<string> {
 async function callerOf(t: TestContext, { allowed = () => true, nodeUp = true, info = () => LIVE_STORY }: { allowed?: () => boolean; nodeUp?: boolean; info?: () => ChainInfo } = {}) {
   const node = await listening(t, http.createServer(async (req, res) => (nodeUp ? res.end(await answerOf(req)) : res.destroy())));
   const explorer = openExplorer({ url: () => node, node: () => "node", info });
-  const api = createApi({ features: [explorerRoutes({ allowed, explorer, notices: null, log: () => {} })], log: () => {} });
+  const api = createApi({ features: [explorerRoutes({ allowed, explorer, info, notices: null, log: () => {} })], log: () => {} });
   await api.ready();
   const base = await listening(t, http.createServer((req, res) => api.answer(req, res)));
   const post = async (body: string) => {

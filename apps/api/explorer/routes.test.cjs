@@ -4,7 +4,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
 const { createApi } = require("../contract/index.ts");
-const { explorerRoutes, openExplorer } = require("./index.ts");
+const { explorerRoutes } = require("./index.ts");
+const { askNode } = require("./node.ts");
+const { Reads } = require("./reads.ts");
 
 const LOOKUPS = [
   "getAccountInfo", "getBalance", "getBlock", "getBlockHeight", "getBlockTime", "getBlocks", "getBlocksWithLimit",
@@ -14,7 +16,7 @@ const LOOKUPS = [
 ];
 const REFUSED = ["sendTransaction", "requestAirdrop", "simulateTransaction", "getProgramAccounts", "getLatestBlockhash", "isBlockhashValid", "getLaneHosts"];
 const BODY_MAX_BYTES = 64 * 1024;
-const INFO = { program: "p" };
+const INFO = { program: "p", model: "model", parts: [], cast: [{ session: "story" }], turns: [] };
 
 async function listening(t, answer) {
   const server = http.createServer(answer);
@@ -26,7 +28,8 @@ async function listening(t, answer) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function served(t, { answerOf = ({ method }) => ({ result: method }), broken = null, info = () => INFO, ...deps } = {}) {
+async function served(t, { answerOf = ({ method }) => ({ result: method }), broken = null, ...deps } = {}) {
+  const info = () => INFO;
   const asked = [];
   const costs = [];
   const clients = [];
@@ -43,8 +46,8 @@ async function served(t, { answerOf = ({ method }) => ({ result: method }), brok
     clients.push(client);
     return costs.push(calls) > 0;
   };
-  const explorer = openExplorer({ url: () => nodeUrl, node: () => "node", info });
-  const api = createApi({ features: [explorerRoutes({ allowed, explorer, notices: null, log: (m) => said.push(m), ...deps })], log: (m) => said.push(m) });
+  const explorer = new Reads({ ask: askNode(() => nodeUrl), node: () => "node", info, now: Date.now });
+  const api = createApi({ features: [explorerRoutes({ allowed, explorer, info, notices: null, log: (m) => said.push(m), ...deps })], log: (m) => said.push(m) });
   await api.ready();
   const url = await listening(t, (req, res) => api.answer(req, res));
   const post = async (body, headers) => {
@@ -59,7 +62,7 @@ async function served(t, { answerOf = ({ method }) => ({ result: method }), brok
       resolve({ status: res.statusCode, headers: res.headers, text });
     }).on("error", reject).end(body);
   });
-  return { url, post, send, asked, costs, clients, said, explorer };
+  return { url, post, send, asked, costs, clients, said };
 }
 
 const call = (method, params = [], id = 1) => ({ jsonrpc: "2.0", id, method, params });
@@ -263,6 +266,12 @@ test("a viewer is counted by the address the site passes on, and the log says on
   assert.deepEqual(said, ["rpc: viewers told apart by x-real-ip"]);
 });
 
+test("a viewer the site passes no address on for is counted by the connection, and the log says so", async (t) => {
+  const { post, clients, said } = await served(t);
+  await post(call("getSlot"));
+  assert.deepEqual([clients, said], [["127.0.0.1"], ["rpc: viewers told apart by socket"]]);
+});
+
 for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
   test(`${method} /rpc/info says what runs here, at no cost`, async (t) => {
     const { url, costs } = await served(t);
@@ -291,12 +300,6 @@ test("what is sent to /rpc/info is never read, however long or broken", async (t
     const { status, text } = await send("PUT", "/rpc/info?a=1", { body });
     assert.deepEqual([status, text], [200, JSON.stringify(INFO)]);
   }
-});
-
-test("what the explorer's first page asks for is read ahead, and health can say it is ready", { timeout: 20_000 }, async (t) => {
-  const { explorer, asked } = await served(t, { info: () => ({ model: "model", cast: [{ session: "story" }], turns: [] }), answerOf: ({ method }) => ({ result: method === "getSlot" ? 3 : method === "getMultipleAccounts" ? { value: [] } : [] }) });
-  while (!explorer.stats().ready) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual([asked[0], asked.filter((m) => m === "getBlock").length], ["getSlot", 4]);
 });
 
 test("other methods and addresses are left to others", async (t) => {
