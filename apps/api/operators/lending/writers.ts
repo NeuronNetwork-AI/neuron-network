@@ -15,7 +15,7 @@ function shownCards(kept: unknown): ShownCards {
 
 const byMostWritten = (a: Writer, b: Writer): number => b.written - a.written || a.key.localeCompare(b.key);
 
-export function writers(dataDir: string, first: string[], chances: number, log?: (line: string) => void): Writer[] {
+export function writers({ dataDir, first, chances, log }: { dataDir: string; first: string[]; chances: number; log?: (line: string) => void }): Writer[] {
   const standing = readStanding(dataDir);
   const cards = readCards(dataDir);
   const row = (key: string): Writer => {

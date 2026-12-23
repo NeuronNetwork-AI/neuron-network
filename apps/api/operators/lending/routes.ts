@@ -29,7 +29,7 @@ export function lendingRoutes({ allowed, lists, lending, log }: LendingParts): F
       if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
       const key = queryOf(request).get("key");
       if (!isAddress(key)) return reply.code(400).send(NOT_A_MACHINE);
-      return { state: joinStatus(lists.dataDir, lists.first, key, Date.now() / 1000, log) };
+      return { state: joinStatus({ ...lists, key, log }) };
     });
 
     typed(app).get("/feed/operators/link", { schema: { summary: "The words a wallet signs to link a machine to it", querystring: LinkAsked, response: LinkAnswers } }, async (request, reply) => {

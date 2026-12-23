@@ -11,9 +11,9 @@ export type MachineStatus = (typeof STATUSES)[number];
 export type Machine = { key: string; status: MachineStatus; written: number; wrong: number };
 export type JoiningMachine = { key: string; job: "writes"; since: string | null; step: "linked" | "asked" };
 export type Seen = { written?: number; wrong: number };
-type Log = (line: string) => void;
+type JoiningAsked = { dataDir: string; first: string[]; now?: number; log?: (line: string) => void };
 
-export function joining(dataDir: string, first: string[], now = Date.now() / 1000, log?: Log): JoiningMachine[] {
+export function joining({ dataDir, first, now = Date.now() / 1000, log }: JoiningAsked): JoiningMachine[] {
   const listed = new Set(readInvited(dataDir, first, log));
   const rows = new Map<string, JoiningMachine>();
   for (const [key, link] of readLinks(dataDir)) {
@@ -25,7 +25,7 @@ export function joining(dataDir: string, first: string[], now = Date.now() / 100
   return [...rows.values()];
 }
 
-export function joinStatus(dataDir: string, first: string[], key: string, now = Date.now() / 1000, log?: Log): JoinStatus {
+export function joinStatus({ dataDir, first, key, now = Date.now() / 1000, log }: JoiningAsked & { key: string }): JoinStatus {
   if (readInvited(dataDir, first, log).includes(key)) return "invited";
   return readRequests(dataDir, now, log).includes(key) ? "waiting" : "unknown";
 }

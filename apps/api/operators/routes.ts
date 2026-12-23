@@ -34,7 +34,7 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, log }: ListP
   const machinesJoining = (): JoiningMachine[] => {
     if (!lists) return [];
     try {
-      return joining(lists.dataDir, lists.first, Date.now() / 1000, log);
+      return joining({ ...lists, log });
     } catch (e) {
       log(`operators: the machines joining can't be read (${wordsOf(e)})`);
       return [];
@@ -47,7 +47,7 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, log }: ListP
       if (!allowed(clientOf(raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
       const machines = {
         checked: reports.list(),
-        writers: lists ? writers(lists.dataDir, lists.first, lists.chances, log) : null,
+        writers: lists ? writers({ ...lists, log }) : null,
         pending: [...machinesJoining(), ...reports.pending()],
       };
       return withReconnecting(machines, { startedAt, now: Date.now(), lastAsked: (key) => (lastAsked ? lastAsked.last(key) : null) });

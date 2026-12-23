@@ -88,5 +88,3 @@ export class Lending {
     return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first, log), requests: readRequests(dataDir, now() / 1000, log), standing: readStanding(dataDir), chances, passing, wallet });
   }
 }
-
-export type OpenLending = Pick<Lending, "prepareLink" | "mine">;
