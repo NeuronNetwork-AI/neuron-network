@@ -1,0 +1,130 @@
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.pips {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pips li {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+  transition: background-color var(--fast) var(--ease);
+}
+.pips li.is-marked {
+  background: var(--color-text-secondary);
+}
+.pips li.is-now {
+  background: var(--color-primary);
+}
+.before,
+.asked,
+.wrote {
+  display: grid;
+  gap: var(--space-2);
+}
+.before[hidden] {
+  display: none;
+}
+.before {
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+.asked__q {
+  color: var(--color-text-secondary);
+}
+.s {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  column-gap: var(--space-4);
+  margin: 0 0 var(--space-2);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.s:last-child {
+  margin-bottom: 0;
+}
+.s__who {
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cast-story);
+  padding-top: 0.5em;
+}
+.s__body {
+  overflow-wrap: anywhere;
+}
+.s--story .s__body {
+  font-style: italic;
+}
+.s--big {
+  font-size: clamp(20px, 2.6vw, 26px);
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+.s--big .s__who {
+  padding-top: 0.75em;
+}
+.w-lily .s__who {
+  color: var(--cast-lily);
+}
+.w-ben .s__who {
+  color: var(--cast-ben);
+}
+.w-max .s__who {
+  color: var(--cast-max);
+}
+.w-narrator .s__who {
+  color: var(--cast-story);
+}
+.w-narrator .s__body {
+  color: var(--cast-story);
+}
+.s--big.w-narrator .s__body {
+  color: var(--color-text-primary);
+}
+.exact {
+  padding-left: calc(88px + var(--space-4));
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-faint);
+  overflow-wrap: anywhere;
+}
+.exact[hidden] {
+  display: none;
+}
+.exact span {
+  color: var(--color-text-secondary);
+}
+@media (max-width: 560px) {
+  .s {
+    display: block;
+  }
+  .s__who {
+    display: inline;
+    margin-right: var(--space-2);
+    padding-top: 0;
+  }
+  .s--big {
+    display: grid;
+    grid-template-columns: 1fr;
+    row-gap: 2px;
+  }
+  .s--big .s__who {
+    display: block;
+    margin-right: 0;
+    padding-top: 0;
+  }
+  .exact {
+    padding-left: 0;
+  }
+}
