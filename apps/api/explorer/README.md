@@ -17,19 +17,16 @@ const features = everyFeature({ allowed, explorer: { explorer, notices }, picks 
 
 ## Routes
 
-| Route | What it does | Types |
-|---|---|---|
-| `POST /rpc` | Answers up to 25 lookups at a time, in 64 KB | `RpcPosted`, `RpcAnswers` |
-| `/rpc/info`, any method | The program, the model and each character's session. Free | `ChainInfo` |
+`POST /rpc` and `/rpc/info` are described in [openapi.json](../contract/openapi.json), from the schemas in [schemas.ts](schemas.ts).
 
-A refused call costs 1, like a lookup. One answered from memory costs a fifth, and a notice costs 10. `OPTIONS /rpc` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
+`/rpc/info` is free. A refused call costs 1, like a lookup. One answered from memory costs a fifth, and a notice costs 10. `OPTIONS /rpc` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
 
 When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `overview.ts` with them. A test compares the two.
 
 ## Why it is so
 
 - The node answers a read only between two of the model's Steps, so each one waits up to two seconds, and the page's overview makes about 130 of them. That is why they are read ahead and remembered.
-- A block, a transaction and the model's accounts, which are locked, can't change, so they are kept until the room runs out. Anything else is kept for a second.
+- A block, a transaction and the model's accounts, which are locked, can't change, so they are kept until the room runs out. What is read ahead is kept for ten seconds, and anything else for one.
 - A node that restarts may go back to its last snapshot and write other blocks under the same numbers, so everything is forgotten.
 - An account that pays no rent says so with the largest number there is. JavaScript rounds it up to one that no longer fits, and a Rust client then can't read the account, so it is put back.
 - A notice's signature is checked before it is sent on, so it costs more and comes by itself.

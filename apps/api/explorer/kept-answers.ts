@@ -16,7 +16,7 @@ export class KeptAnswers {
     return this.#leastUsedFirst.size;
   }
 
-  get bytes(): number {
+  get characters(): number {
     return this.#characters;
   }
 

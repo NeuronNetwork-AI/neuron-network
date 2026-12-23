@@ -1,5 +1,5 @@
 import { LONGEST_HEAD_BYTES, OWNER, wordsSoFar } from "./account-bytes.ts";
-import type { Ask, Call } from "./node.ts";
+import type { Ask, Call } from "./lookup.ts";
 import type { ChainInfo } from "./schemas.ts";
 
 const NODE_BATCH = 25;
@@ -19,7 +19,8 @@ export type Found = { call: Call; json: string };
 export type Overview = { changing: Found[]; blocks: Found[]; line: string | null };
 export type OverviewParts = { ask: Ask; info: ChainInfo; isKept: (call: Call) => boolean; widthOfModel: () => Promise<number | null>; lineRead: string | null };
 
-type Accounts = { value?: ({ data?: string[] } | null)[] } | null;
+export type Account = { data?: string[] } | null | undefined;
+type Accounts = { value?: Account[] } | null;
 
 function inBatches(calls: Call[]): Call[][] {
   return Array.from({ length: Math.ceil(calls.length / NODE_BATCH) }, (_, i) => calls.slice(i * NODE_BATCH, (i + 1) * NODE_BATCH));
@@ -35,8 +36,8 @@ async function readAll(ask: Ask, calls: Call[]): Promise<Found[]> {
 
 const slotsOf = (first: number, last: number): number[] => Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
 
-export function headOf(accounts: string): Buffer | null {
-  const data = (JSON.parse(accounts) as Accounts)?.value?.[0]?.data?.[0];
+export function headOf(account: Account): Buffer | null {
+  const data = account?.data?.[0];
   return data ? Buffer.from(data, "base64") : null;
 }
 
@@ -58,7 +59,7 @@ export async function readOverview({ ask, info, isKept, widthOfModel, lineRead }
 
   const wordsCall = async (): Promise<Call[]> => {
     const heads = start.find(({ call }) => call === headsCall);
-    const head = heads && headOf(heads.json);
+    const head = heads && headOf((JSON.parse(heads.json) as Accounts)?.value?.[0]);
     if (!head || info.lane || new Set(sessions).size > 1) return [];
     const width = await widthOfModel();
     if (!width || head.length < SHORTEST_SESSION_HEAD_BYTES) return [];

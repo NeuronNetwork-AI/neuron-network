@@ -1,4 +1,3 @@
-import type { FastifyReply } from "fastify";
 import { MAX_CALLS } from "./schemas.ts";
 
 export const REFUSALS = {
@@ -10,7 +9,3 @@ export const REFUSALS = {
 } as const;
 
 export const rpcError = (id: unknown, { code, message }: { code: number; message: string }) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
-
-export function refuse(reply: FastifyReply, why: keyof typeof REFUSALS, id: unknown = null): FastifyReply {
-  return reply.code(REFUSALS[why].status).send(rpcError(id, REFUSALS[why]));
-}

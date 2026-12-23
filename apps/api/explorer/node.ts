@@ -1,11 +1,9 @@
-const NODE_WAIT_MS = 10_000;
-const LARGEST = 2n ** 64n - 1n;
-const ROUNDED_RENT = `"rentEpoch":${JSON.stringify(Number(LARGEST))}`;
-const WHOLE_RENT = `"rentEpoch":${LARGEST}`;
+import type { Ask, ReadAnswer } from "./lookup.ts";
 
-export type Call = [method: string, params: unknown];
-export type ReadAnswer = { json: string } | { error: unknown };
-export type Ask = (calls: Call[]) => Promise<(ReadAnswer | undefined)[]>;
+const NODE_WAIT_MS = 10_000;
+const LARGEST_U64 = 2n ** 64n - 1n;
+const ROUNDED_RENT = `"rentEpoch":${JSON.stringify(Number(LARGEST_U64))}`;
+const WHOLE_RENT = `"rentEpoch":${LARGEST_U64}`;
 
 type NodeAnswer = { id: unknown; result?: unknown; error?: unknown };
 

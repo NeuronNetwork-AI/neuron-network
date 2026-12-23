@@ -3,12 +3,12 @@ import type { IncomingMessage } from "node:http";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { documentedJson, isTooLong, isUnreadable, ServerFailed, typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
-import { clientOf } from "../http/index.ts";
+import { clientOf, VIEWER_HEADERS } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import { answerText, isNotice, postedCall } from "./calls.ts";
 import type { Explorer } from "./explorer.ts";
-import type { ReadAnswer } from "./node.ts";
-import { REFUSALS, refuse } from "./refusals.ts";
+import type { ReadAnswer } from "./lookup.ts";
+import { REFUSALS, rpcError } from "./refusals.ts";
 import { ChainInfo, MAX_CALLS, RpcAnswers, RpcPosted } from "./schemas.ts";
 
 const BODY_MAX_BYTES = 64 * 1024;
@@ -17,7 +17,9 @@ const NOTICE_CALLS = 10;
 export type Notices = { methods: ReadonlySet<string>; send: (params: unknown) => Promise<object> };
 export type ExplorerParts = { allowed: Allowed; explorer: Pick<Explorer, "answer" | "cost" | "info">; notices: Notices | null; log?: (line: string) => void };
 
-const sourceOf = ({ headers }: IncomingMessage): string => ["x-real-ip", "x-forwarded-for"].find((name) => headers[name]) ?? "socket";
+const sourceOf = ({ headers }: IncomingMessage): string => VIEWER_HEADERS.find((name) => headers[name]) ?? "socket";
+
+const refuse = (reply: FastifyReply, why: keyof typeof REFUSALS, id: unknown = null): FastifyReply => reply.code(REFUSALS[why].status).send(rpcError(id, REFUSALS[why]));
 
 export function explorerRoutes({ allowed, explorer, notices, log = console.error }: ExplorerParts): Feature {
   let told = false;

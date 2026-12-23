@@ -1,7 +1,8 @@
 import { modelWidth } from "./account-bytes.ts";
 import { KeptAnswers } from "./kept-answers.ts";
-import type { Ask, Call, ReadAnswer } from "./node.ts";
+import type { Ask, Call, ReadAnswer } from "./lookup.ts";
 import { headOf, OVERVIEW, readOverview } from "./overview.ts";
+import type { Account } from "./overview.ts";
 import type { ChainInfo } from "./schemas.ts";
 
 const MOMENT_MS = 1_000;
@@ -25,7 +26,7 @@ function accountsAsked(params: unknown): unknown[] {
 }
 
 export class Reads {
-  readonly info: () => ChainInfo;
+  readonly #info: () => ChainInfo;
   readonly #ask: Ask;
   readonly #node: () => unknown;
   readonly #now: () => number;
@@ -34,7 +35,7 @@ export class Reads {
   #misses = 0;
 
   constructor({ ask, node, info, now }: ReadsParts) {
-    this.info = info;
+    this.#info = info;
     this.#ask = ask;
     this.#node = node;
     this.#now = now;
@@ -55,8 +56,8 @@ export class Reads {
     const sent = new Promise<Awaited<ReturnType<Ask>>>((resolve) => {
       send = resolve;
     });
-    const answers = calls.map((call): ReadAnswer | Promise<ReadAnswer> => {
-      const key = keyOf(call);
+    const keyed = calls.map((call) => ({ call, key: keyOf(call) }));
+    const answers = keyed.map(({ call, key }): ReadAnswer | Promise<ReadAnswer> => {
       const json = memory.kept.get(key);
       const known = json === null ? memory.asking.get(key) : { json };
       if (known) {
@@ -85,7 +86,7 @@ export class Reads {
   async readAhead(): Promise<void> {
     const memory = this.#memoryOfThisNode();
     const until = this.#now() + READ_AHEAD_MS;
-    const info = this.info();
+    const info = this.#info();
     const overview = await readOverview({
       ask: this.#ask,
       info,
@@ -93,7 +94,7 @@ export class Reads {
       widthOfModel: async () => (memory.width ??= await this.#widthOf(info.model)),
       lineRead: memory.line,
     });
-    if (!overview) return;
+    if (!overview || this.#memoryOfThisNode() !== memory) return;
     for (const { call, json } of overview.changing) memory.kept.keep(keyOf(call), json, until);
     for (const { call, json } of overview.blocks) memory.kept.keep(keyOf(call), json, Infinity);
     memory.line = overview.line;
@@ -107,7 +108,7 @@ export class Reads {
       hits: this.#hits,
       misses: this.#misses,
       kept: kept.size,
-      megabytes: Math.round(kept.bytes / TENTH_OF_A_MB) / 10,
+      megabytes: Math.round(kept.characters / TENTH_OF_A_MB) / 10,
     };
   }
 
@@ -124,7 +125,7 @@ export class Reads {
   #neverChanging(calls: Call[]): (call: Call) => boolean {
     const locked = new Set<unknown>();
     if (calls.some(([method]) => READ_ACCOUNTS.has(method))) {
-      const { model, parts } = this.info();
+      const { model, parts } = this.#info();
       for (const address of [model, ...(parts ?? [])]) locked.add(address);
     }
     return ([method, params]) => {
@@ -137,7 +138,7 @@ export class Reads {
   async #widthOf(model: string): Promise<number | null> {
     const [answer] = await this.answer([["getAccountInfo", [model, OVERVIEW.head]]]);
     if (!answer || !("json" in answer)) return null;
-    const head = headOf(`{"value":[${JSON.stringify((JSON.parse(answer.json) as { value: unknown }).value)}]}`);
+    const head = headOf((JSON.parse(answer.json) as { value?: Account } | null)?.value);
     return head && modelWidth(head);
   }
 }
