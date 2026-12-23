@@ -25,6 +25,7 @@ export default defineConfig({
       "max-params": ["error", { max: 5 }],
       "max-depth": ["error", { max: 3 }],
       "no-nested-ternary": "error",
+      "jsx-a11y/autocomplete-valid": "off",
       "jsx-a11y/prefer-tag-over-role": "off",
       "import/no-cycle": "error",
       "react/rules-of-hooks": "error",

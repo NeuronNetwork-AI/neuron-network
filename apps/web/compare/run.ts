@@ -9,6 +9,7 @@ import type { Scenario } from "./scenario.ts";
 import { addressOf, serveFolder } from "./serveFolder.ts";
 
 const WIDTHS = [360, 768, 1280, 1920];
+const SCENARIOS_AT_ONCE = 4;
 const PICTURES = path.join(import.meta.dirname, "pictures");
 
 type ScenarioFile = { readonly scenarios: readonly Scenario[] };
@@ -42,10 +43,18 @@ async function compareAt(browser: Browser, scenario: Scenario, width: number): P
 
 mkdirSync(PICTURES, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
+const waiting = [...(await scenariosOf(process.argv.slice(2)))];
 const results: boolean[] = [];
-for (const scenario of await scenariosOf(process.argv.slice(2))) {
-  results.push(...(await Promise.all(WIDTHS.map((width) => compareAt(browser, scenario, width)))));
+
+async function compareWaiting(): Promise<void> {
+  for (let next = waiting.shift(); next; next = waiting.shift()) {
+    const scenario = next;
+    const sameAt = WIDTHS.map((width) => compareAt(browser, scenario, width));
+    results.push(...(await Promise.all(sameAt)));
+  }
 }
+
+await Promise.all(Array.from({ length: SCENARIOS_AT_ONCE }, compareWaiting));
 await browser.close();
 servers.forEach((server) => server.close());
 process.exitCode = results.every(Boolean) ? 0 : 1;
