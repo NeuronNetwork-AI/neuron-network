@@ -1,19 +1,18 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { gateKey } = require("../gate.ts");
-const { failsUntilFixed } = require("../../../../../tests/shared/fails-until-fixed.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { gateKey } from "../gate.ts";
+import { failsUntilFixed } from "../../../../../tests/shared/fails-until-fixed.ts";
 
 const KEY = Keypair.fromSeed(new Uint8Array(32).fill(7));
 const NUMBERS = Array.from(KEY.secretKey);
 const NOT_A_KEYPAIR = "The gate key isn't a keypair's JSON, a list of 64 numbers";
 
-function keyFile(t, text) {
+function keyFile(t: TestContext, text: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lending-key-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "gate.json");
@@ -21,23 +20,24 @@ function keyFile(t, text) {
   return file;
 }
 
-function refusalOf(env) {
+function refusalOf(env: Parameters<typeof gateKey>[0]): string {
   try {
     gateKey(env);
   } catch (error) {
+    assert.ok(error instanceof Error);
     return error.message;
   }
   return assert.fail("the key was taken");
 }
 
 test("a key pasted with a line break after it is taken", () => {
-  assert.equal(gateKey({ LANE_GATE_KEY: `${JSON.stringify(NUMBERS)}\n` }).publicKey.toBase58(), KEY.publicKey.toBase58());
+  assert.equal(gateKey({ LANE_GATE_KEY: `${JSON.stringify(NUMBERS)}\n` })?.publicKey.toBase58(), KEY.publicKey.toBase58());
 });
 
 test("a key setting left empty beside a key file uses the file", (t) => {
   const env = { LANE_GATE_KEY_FILE: keyFile(t, JSON.stringify(NUMBERS)), LANE_GATE_KEY: "" };
 
-  assert.equal(gateKey(env).publicKey.toBase58(), KEY.publicKey.toBase58());
+  assert.equal(gateKey(env)?.publicKey.toBase58(), KEY.publicKey.toBase58());
 });
 
 for (const [what, text] of [
@@ -47,7 +47,7 @@ for (const [what, text] of [
   ["one number too few", JSON.stringify(NUMBERS.slice(1))],
   ["one number too many", JSON.stringify([...NUMBERS, 0])],
   ["only spaces", "  "],
-]) {
+] as const) {
   test(`a key setting that holds ${what} is refused in plain words`, () => {
     assert.equal(refusalOf({ LANE_GATE_KEY: text }), NOT_A_KEYPAIR);
   });
@@ -72,7 +72,7 @@ test("a key file that can't be read is refused by its setting's name, with the s
   assert.equal(refusalOf({ LANE_GATE_KEY_FILE: folder }), "LANE_GATE_KEY_FILE names a file that can't be read (EISDIR)");
 });
 
-test("an empty key file is refused", failsUntilFixed("an empty gate key file starts the service with no gate key, so every linked machine is paused", async (t) => {
+test("an empty key file is refused", failsUntilFixed("an empty gate key file starts the service with no gate key, so every linked machine is paused", async (t: TestContext) => {
   const file = keyFile(t, "");
 
   assert.throws(() => gateKey({ LANE_GATE_KEY_FILE: file }));

@@ -1,19 +1,19 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { served } = require("../../tests/fixtures/served.ts");
-const { Lending } = require("../lending.ts");
-const { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("../node-files.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import type { Allowed } from "../../../http/index.ts";
+import { served } from "../../tests/fixtures/served.ts";
+import { Lending } from "../lending.ts";
+import { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } from "../node-files.ts";
 
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 
-function lending(links = {}, now = () => 1_800_000_000_000) {
+function lending(links: object = {}, now = () => 1_800_000_000_000) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lending-routes-"));
   fs.writeFileSync(path.join(dir, LINKS_FILE), JSON.stringify(links));
   fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [], lastChangeAt: 0 }));
@@ -22,9 +22,9 @@ function lending(links = {}, now = () => 1_800_000_000_000) {
   return new Lending({ dataDir: dir, first: [], chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), now, log: () => {} });
 }
 
-const ask = async (t, l, route, params, allowed = () => true) => (await served(t, { lending: l, allowed })).ask("GET", `${route}?${new URLSearchParams(params)}`);
-const sign = (wallet, message) => Buffer.from(ed25519.sign(Buffer.from(message), wallet.secretKey.slice(0, 32)));
-const holds = (signature, message, wallet) => ed25519.verify(signature, Buffer.from(message), wallet.publicKey.toBytes());
+const ask = async (t: TestContext, l: Lending | null, route: string, params: Record<string, string>, allowed: Allowed = () => true) => (await served(t, { lending: l, allowed })).ask("GET", `${route}?${new URLSearchParams(params)}`);
+const sign = (wallet: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message), wallet.secretKey.slice(0, 32)));
+const holds = (signature: Uint8Array, message: string, wallet: Keypair) => ed25519.verify(signature, Buffer.from(message), wallet.publicKey.toBytes());
 
 test("the words a wallet is given to sign are for that wallet and that machine, and only that wallet's signature of them counts", async (t) => {
   const [wallet, thief, machine, other] = [Keypair.generate(), Keypair.generate(), Keypair.generate(), Keypair.generate()];

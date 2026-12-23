@@ -1,16 +1,18 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { LastAsked, Lending } = require("../../index.ts");
-const { address, CALLER, dataDirWith, served } = require("../../tests/fixtures/served.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { LastAsked, Lending } from "../../index.ts";
+import type { ShownMachines } from "../../reconnecting.ts";
+import { address, CALLER, COLLECTING, dataDirWith, served } from "../../tests/fixtures/served.ts";
+import type { Given } from "../../tests/fixtures/served.ts";
+import type { LendingParts } from "../lending.ts";
 
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
-const [WALLET, OTHER, WRITING, SHARED, LINKED, ASKED, GONE] = Array.from({ length: 7 }, address);
+const [WALLET, OTHER, WRITING, SHARED, LINKED, ASKED, GONE] = [address(), address(), address(), address(), address(), address(), address()];
 const SECONDS = Math.floor(Date.now() / 1000);
 const FORTNIGHT = 14 * 24 * 60 * 60;
 const KEPT_BY_THE_NODE = {
@@ -24,13 +26,17 @@ const KEPT_BY_THE_NODE = {
     [SHARED]: { wallet: OTHER, at: SECONDS, signature: "s", letIn: true },
   },
 };
-const COLLECTING = { file: null, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] };
 
-function lendingOn(dataDir, { ok = true, ...given } = {}) {
+type ShownWriter = NonNullable<ShownMachines["writers"]>[number];
+type GateCall = Parameters<NonNullable<LendingParts["fetch"]>>;
+type Lent = Partial<LendingParts> & { ok?: boolean | undefined };
+type LendingServer = Given & { files?: Record<string, unknown>; ok?: boolean };
+
+function lendingOn(dataDir: string, { ok = true, ...given }: Lent = {}): Lending {
   return new Lending({ dataDir, first: [], chances: 3, holders: { holding: async () => ({ ok }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), ...given });
 }
 
-async function lendingServer(t, { files = KEPT_BY_THE_NODE, ok, ...parts } = {}) {
+async function lendingServer(t: TestContext, { files = KEPT_BY_THE_NODE, ok, ...parts }: LendingServer = {}) {
   const dataDir = dataDirWith(t, files);
   const server = await served(t, { reports: COLLECTING, lists: { dataDir, first: [], chances: 3 }, lending: lendingOn(dataDir, { ok }), ...parts });
   return { dataDir, ...server };
@@ -58,7 +64,7 @@ test("a machine that asked for work just before the restart shows as reconnectin
 
   const { body } = await ask("GET", "/feed/operators/list");
 
-  assert.deepEqual(body.writers.map(({ key, reconnecting }) => [key, reconnecting]), [[WRITING, true], [SHARED, false]]);
+  assert.deepEqual(body.writers.map(({ key, reconnecting }: ShownWriter) => [key, reconnecting]), [[WRITING, true], [SHARED, false]]);
 });
 
 test("when a machine asked for work is saved as one JSON object of times", (t) => {
@@ -76,7 +82,7 @@ test("a list whose writers' record can't be read says something went wrong, and 
   const { status, body } = await ask("GET", `/feed/operators/list?wallet=${WALLET}`);
 
   assert.deepEqual([status, body], [500, { error: "server", message: "Something went wrong here. Try again in a moment." }]);
-  assert.match(logged.at(-1), /^GET \/feed\/operators\/list failed: SyntaxError/);
+  assert.match(logged.at(-1) ?? "", /^GET \/feed\/operators\/list failed: SyntaxError/);
   assert.equal(logged.join().includes(WALLET), false);
 });
 
@@ -190,13 +196,15 @@ test("a viewer past the allowance is told so at every lending address", async (t
 test("the gate's word to the node starts with the line the node looks for, and is signed as it is sent", async (t) => {
   const dataDir = dataDirWith(t, KEPT_BY_THE_NODE);
   const key = Keypair.generate();
-  const sent = [];
-  const lending = lendingOn(dataDir, { key, now: () => 1_800_000_000_999, fetch: async (url, init) => ({ ok: sent.push([url, init]) > 0 }) });
+  const sent: GateCall[] = [];
+  const lending = lendingOn(dataDir, { key, now: () => 1_800_000_000_999, fetch: async (url, init) => ({ ok: sent.push([url, init]) > 0, status: 200 }) });
 
   await lending.push("http://node:1");
 
-  const [url, { method, headers, body }] = sent[0];
+  const [call] = sent;
+  assert.ok(call);
+  const [url, { method, headers, body }] = call;
   assert.deepEqual([url, method, body], ["http://node:1/sync/work/gate", "POST", `Neuron Network: the gate says which wallets may lend\n{"v":1,"genesis":"${CHAIN}","at":1800000000,"call":{"passing":["${WALLET}","${OTHER}"]}}`]);
   assert.equal(headers["x-neuron-key"], key.publicKey.toBase58());
-  assert.ok(ed25519.verify(Buffer.from(headers["x-neuron-signature"], "base64"), Buffer.from(body), key.publicKey.toBytes()));
+  assert.ok(ed25519.verify(Buffer.from(headers["x-neuron-signature"] ?? "", "base64"), Buffer.from(body), key.publicKey.toBytes()));
 });

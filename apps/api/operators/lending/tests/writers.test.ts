@@ -1,17 +1,17 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { writers } = require("../writers.ts");
-const { joinStatus } = require("../machines.ts");
-const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } = require("../node-files.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { writers } from "../writers.ts";
+import { joinStatus } from "../machines.ts";
+import { STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } from "../node-files.ts";
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
 const OTHER = "11111111111111111111111111111112";
 
-function dataDirWith(standing) {
+function dataDirWith(standing: object | null): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "writers-"));
   if (standing) fs.writeFileSync(path.join(dir, STANDING_FILE), JSON.stringify(standing));
   return dir;
@@ -27,7 +27,7 @@ test("a key shows the cards its machine last said it writes on, and none when th
   fs.writeFileSync(path.join(dir, CARDS_FILE), JSON.stringify({ [KEY_A]: 4, [KEY_B]: "many" }));
   assert.deepEqual(writers({ dataDir: dir, first: [KEY_A, KEY_B], chances: 3 }).map((w) => [w.key, w.cards]), [[KEY_A, 4], [KEY_B, 0]]);
   fs.writeFileSync(path.join(dir, CARDS_FILE), "not json");
-  assert.equal(writers({ dataDir: dir, first: [KEY_A], chances: 3 })[0].cards, 0);
+  assert.equal(writers({ dataDir: dir, first: [KEY_A], chances: 3 })[0]?.cards, 0);
 });
 
 test("a key shows its cards' memory as its machine last said it, and none that isn't a positive whole number of bytes", () => {
@@ -64,12 +64,12 @@ test("a listed key the node has no count for has written nothing yet", () => {
 
 test("a key at its last chance is out", () => {
   const dir = dataDirWith({ [KEY_A]: { written: 4, late: 0, wrong: 3 } });
-  assert.equal(writers({ dataDir: dir, first: [KEY_A], chances: 3 })[0].out, true);
+  assert.equal(writers({ dataDir: dir, first: [KEY_A], chances: 3 })[0]?.out, true);
 });
 
 test("a key with chances left is not out", () => {
   const dir = dataDirWith({ [KEY_A]: { written: 4, late: 0, wrong: 2 } });
-  assert.equal(writers({ dataDir: dir, first: [KEY_A], chances: 3 })[0].out, false);
+  assert.equal(writers({ dataDir: dir, first: [KEY_A], chances: 3 })[0]?.out, false);
 });
 
 test("a counted key that is no longer listed is left out", () => {
@@ -103,9 +103,9 @@ test("a node that keeps an empty list lists no one", () => {
 test("a list file that can't be read doesn't fail the whole list: the start-up keys stand in", () => {
   const dir = dataDirWith({ [KEY_A]: { written: 5, late: 0, wrong: 0 } });
   fs.writeFileSync(path.join(dir, INVITED_FILE), "[\"7xK");
-  const logged = [];
+  const logged: string[] = [];
   const was = console.error;
-  console.error = (...args) => logged.push(args.join(" "));
+  console.error = (...args: unknown[]) => logged.push(args.join(" "));
   try {
     assert.deepEqual(writers({ dataDir: dir, first: [KEY_A], chances: 3 }).map((w) => w.key), [KEY_A]);
   } finally {

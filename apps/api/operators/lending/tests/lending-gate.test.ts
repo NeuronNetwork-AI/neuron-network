@@ -1,15 +1,13 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { Holders } = require("../../../wallet-gate/index.ts");
-const { Lending, linkMessage } = require("../lending.ts");
-const { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("../node-files.ts");
-const { gateKey } = require("../gate.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { Holders } from "../../../wallet-gate/index.ts";
+import { Lending, linkMessage } from "../lending.ts";
+import { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } from "../node-files.ts";
+import { gateKey } from "../gate.ts";
 
 test("the page's words are the bytes the node's link_message makes for the same inputs", () => {
   const said = linkMessage({ wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", machine: "11111111111111111111111111111112", chain: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d", at: 1_800_000_000 });
@@ -39,9 +37,9 @@ test("looking at a wallet's machines does not start that wallet's test day", asy
 test("the gate key comes from its file or from LANE_GATE_KEY, never both, and must be a keypair", () => {
   const key = Keypair.generate();
   const json = JSON.stringify(Array.from(key.secretKey));
-  const read = (p) => (p === "gate.json" ? json : "");
-  assert.equal(gateKey({ LANE_GATE_KEY_FILE: "gate.json" }, read).publicKey.toBase58(), key.publicKey.toBase58());
-  assert.equal(gateKey({ LANE_GATE_KEY: json }).publicKey.toBase58(), key.publicKey.toBase58());
+  const read = (p: string) => (p === "gate.json" ? json : "");
+  assert.equal(gateKey({ LANE_GATE_KEY_FILE: "gate.json" }, read)?.publicKey.toBase58(), key.publicKey.toBase58());
+  assert.equal(gateKey({ LANE_GATE_KEY: json })?.publicKey.toBase58(), key.publicKey.toBase58());
   assert.equal(gateKey({}), null);
   assert.throws(() => gateKey({ LANE_GATE_KEY_FILE: "gate.json", LANE_GATE_KEY: json }, read), /not both/);
   assert.throws(() => gateKey({ LANE_GATE_KEY: "not json" }), /64 numbers/);

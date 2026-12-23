@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { isAddress } = require("../address.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isAddress } from "../address.ts";
 
 const ADDRESS = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 

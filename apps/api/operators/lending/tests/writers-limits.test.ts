@@ -1,17 +1,16 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { joinStatus } = require("../machines.ts");
-const { writers } = require("../writers.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { joinStatus } from "../machines.ts";
+import { writers } from "../writers.ts";
 
 const KEY = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const FOURTEEN_DAYS = 1_209_600;
 
-function dataDir(t, files) {
+function dataDir(t: TestContext, files: Record<string, unknown>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "writers-limits-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
@@ -41,20 +40,21 @@ for (const [said, value] of [["less than none", -2], ["half a card", 1.5], ["a n
   test(`a machine recorded with ${said} is listed with no cards`, (t) => {
     const dir = dataDir(t, { "lane-cards.json": { [KEY]: value } });
 
-    assert.equal(writers({ dataDir: dir, first: [KEY], chances: 3 })[0].cards, 0);
+    assert.equal(writers({ dataDir: dir, first: [KEY], chances: 3 })[0]?.cards, 0);
   });
 }
 
 test("a cards file that holds no machines at all lists each machine with no cards", (t) => {
   const dir = dataDir(t, { "lane-cards.json": null });
 
-  assert.equal(writers({ dataDir: dir, first: [KEY], chances: 3 })[0].cards, 0);
+  assert.equal(writers({ dataDir: dir, first: [KEY], chances: 3 })[0]?.cards, 0);
 });
 
 test("a machine that is out keeps the cards it said it has", (t) => {
   const dir = dataDir(t, { "lane-operators.json": { [KEY]: { written: 1, late: 0, wrong: 3 } }, "lane-cards.json": { [KEY]: 2 } });
 
   const [machine] = writers({ dataDir: dir, first: [KEY], chances: 3 });
+  assert.ok(machine);
 
   assert.deepEqual([machine.out, machine.cards], [true, 2]);
 });
@@ -71,6 +71,7 @@ test("a machine's cards are said to share its memory only when its record says e
   const dir = dataDir(t, { "lane-cards.json": { [KEY]: { cards: 2, cardBytes: 1024, shared: "yes" } } });
 
   const [machine] = writers({ dataDir: dir, first: [KEY], chances: 3 });
+  assert.ok(machine);
 
   assert.deepEqual([machine.cardBytes, machine.shared], [1024, false]);
 });
@@ -80,6 +81,7 @@ for (const [said, kept] of [["a list", [4]], ["memory and no count", { cardBytes
     const dir = dataDir(t, { "lane-cards.json": { [KEY]: kept } });
 
     const [machine] = writers({ dataDir: dir, first: [KEY], chances: 3 });
+    assert.ok(machine);
 
     assert.deepEqual([machine.cards, "cardBytes" in machine], [0, false]);
   });
