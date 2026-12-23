@@ -1,10 +1,10 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { ChatRooms } = require("../chat-rooms.ts");
-const { Chats } = require("../chats.ts");
-const { fakeChain, settle } = require("./fake-chain.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ChatRooms } from "../chat-rooms.ts";
+import type { Message, Passes, Room } from "../chat-rooms.ts";
+import { Chats } from "../chats.ts";
+import type { ChatEvent } from "../schemas.ts";
+import { eventOf, fakeChain, settle } from "./fake-chain.ts";
 
 const GONE = { code: "gone", status: 404, message: "That conversation has ended." };
 const SIGN_IN = { code: "pass", status: 401, message: "Sign in with your wallet again to use this model." };
@@ -15,22 +15,24 @@ const BIG_STOPPED = { code: "stopped", status: 409, message: "Big has stopped ru
 const BIG_CHAT_STOPPED = { code: "stopped", status: 409, message: "Big has stopped running on the chain, so this conversation can't go on. Start a new one with another model." };
 const BIG_OPENING = { code: "stopped", status: 409, message: "Big is still being opened here. Try again in a minute, or choose another model." };
 
+type Refusal = { code: string; status: number; message: string };
+
 class GateRefusal extends Error {
-  constructor({ code, status, message }) {
+  constructor({ code, status, message }: Refusal) {
     super(message);
     Object.assign(this, { code, status });
   }
 }
 
-function twoModels(live, { holders = false } = {}) {
+function twoModels(live: string[], { holders = false } = {}) {
   const small = fakeChain({ reply: () => "from small" });
   const big = fakeChain({ reply: () => "from big" });
-  const room = (id, name, line, chain, kept) => {
+  const room = (id: string, name: string, line: string, chain: ReturnType<typeof fakeChain>, kept: boolean): Room => {
     chain.b.model = { name };
     return { id, name, line, holders: kept, chats: new Chats(chain.b) };
   };
   const liveIds = new Set(live);
-  const passes = {
+  const passes: Passes & { checked: unknown[]; swept: number; checking: Promise<void> | null } = {
     checked: [],
     swept: 0,
     checking: null,
@@ -46,21 +48,22 @@ function twoModels(live, { holders = false } = {}) {
   };
   const rooms = [room("small", "Small", "Quick and short.", small, false), room("big", "Big", "Slower and wiser.", big, holders)];
   const all = new ChatRooms(rooms, { live: () => liveIds, ...(holders ? { passes } : {}) });
-  const heardIn = (chat) => {
-    const heard = [];
+  const heardIn = (chat: string) => {
+    const heard: ChatEvent[] = [];
     all.watch(chat, (event) => heard.push(event));
     return heard;
   };
-  const repliesIn = (chat) => heardIn(chat)[0].turns.map(({ reply }) => reply);
+  const repliesIn = (chat: string) => eventOf("hello", heardIn(chat)[0]).turns.map(({ reply }) => reply);
   return { all, rooms, liveIds, small, big, passes, heardIn, repliesIn };
 }
 
-const send = async (all, { chat = null, text = "Hi", client = "1.1.1.1", model = null, pass = null }) => {
+const send = async (all: ChatRooms, { chat = null, text = "Hi", client = "1.1.1.1", model = null, pass = null }: Partial<Message>) => {
   const sent = await all.send({ chat, text, client, model, pass });
   await settle();
   return sent;
 };
-const refused = (sending, refusal) => assert.rejects(sending, ({ code, status, message }) => {
+const refused = (sending: Promise<unknown>, refusal: Refusal) => assert.rejects(sending, (error) => {
+  const { code, status, message } = error as Refusal;
   assert.deepEqual({ code, status, message }, refusal);
   return true;
 });
@@ -73,7 +76,7 @@ test("a conversation stays with the model it was opened with, whatever a later m
   await send(all, { chat: one.chat, model: "big" });
 
   assert.deepEqual([repliesIn(one.chat), repliesIn(two.chat)], [["from small", "from small"], ["from big"]]);
-  assert.deepEqual([one.chat, two.chat].map((chat) => heardIn(chat)[0].model), [{ name: "Small" }, { name: "Big" }]);
+  assert.deepEqual([one.chat, two.chat].map((chat) => eventOf("hello", heardIn(chat)[0]).model), [{ name: "Small" }, { name: "Big" }]);
   assert.deepEqual([small.calls.length, big.calls.length], [2, 1]);
 });
 
@@ -107,7 +110,7 @@ test("with one model live a message needs no choice, with several it does, and w
 
 test("a conversation that isn't there is gone, whatever model is named", async () => {
   const { all } = twoModels(["small", "big"]);
-  for (const chat of ["nope", 7, {}]) {
+  for (const chat of ["nope", 7, {}] as string[]) {
     await refused(send(all, { chat, model: "big" }), GONE);
     assert.equal(all.watch(chat, () => {}), null);
   }
@@ -116,6 +119,7 @@ test("a conversation that isn't there is gone, whatever model is named", async (
 test("a model still being opened isn't offered or taken, and is once it is open", async () => {
   const { all, rooms, repliesIn } = twoModels(["small", "big"]);
   const [, big] = rooms;
+  assert.ok(big);
   const { chats } = big;
   big.chats = null;
   assert.deepEqual(all.info().models.map(({ id }) => id), ["small"]);
@@ -170,8 +174,8 @@ test("a model or conversation nobody can use is refused before a pass is asked a
 
 test("a model that stops while a pass is checked takes no message", async () => {
   const { all, liveIds, big, passes } = twoModels(["small", "big"], { holders: true });
-  let letGo;
-  passes.checking = new Promise((resolve) => { letGo = resolve; });
+  let letGo = () => {};
+  passes.checking = new Promise<void>((resolve) => { letGo = resolve; });
   const sending = refused(send(all, { model: "big", pass: "good" }), BIG_STOPPED);
   liveIds.delete("big");
   letGo();
@@ -182,8 +186,8 @@ test("a model that stops while a pass is checked takes no message", async () => 
 test("two messages sent at once while a pass is checked: the first is taken, the second waits its turn", async () => {
   const { all, passes } = twoModels(["small", "big"], { holders: true });
   const { chat } = await send(all, { model: "big", pass: "good" });
-  let letGo;
-  passes.checking = new Promise((resolve) => { letGo = resolve; });
+  let letGo = () => {};
+  passes.checking = new Promise<void>((resolve) => { letGo = resolve; });
   const first = all.send({ chat, text: "one", client: "1.1.1.1", model: null, pass: "good" });
   const second = refused(all.send({ chat, text: "two", client: "1.1.1.1", model: null, pass: "good" }), { code: "busy", status: 409, message: "Wait for the answer to your last message." });
   letGo();
@@ -203,8 +207,11 @@ test("the page is told which models are kept for holders, and the rule in dollar
 
 test("a sweep reaches every open model and the passes", async () => {
   const { all, rooms, passes } = twoModels(["small", "big"], { holders: true });
-  const swept = [];
-  for (const room of rooms) room.chats.sweep = () => swept.push(room.id);
+  const swept: string[] = [];
+  for (const { id, chats } of rooms) {
+    assert.ok(chats);
+    chats.sweep = () => swept.push(id);
+  }
   all.sweep();
   assert.deepEqual([swept, passes.swept], [["small", "big"], 1]);
 });

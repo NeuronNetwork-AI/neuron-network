@@ -1,14 +1,13 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { settle, terminal } = require("./fake-chain.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { eventOf, eventsOf, settle, terminal } from "./fake-chain.ts";
+import type { FakeOptions, Limits, Written } from "./fake-chain.ts";
 
 const FAILED = "The chain didn't finish this reply. Send your message again.";
 const SPLIT = Buffer.from("é🌊");
-const wrote = (tokens, more = {}) => ({ tokens: [...tokens], done: 1, sent: 9, slots: [10, 20], ms: 1500, ...more });
+const wrote = (tokens: Iterable<number>, more: Partial<Written> = {}): Written => ({ tokens: [...tokens], done: 1, sent: 9, slots: [10, 20], ms: 1500, ...more });
 
-async function secondReply(options, limits, prepare = () => {}) {
+async function secondReply(options?: FakeOptions, limits?: Limits, prepare: (given: ReturnType<typeof terminal>) => void = () => {}) {
   const given = terminal(options, limits);
   const { chat } = await given.say(null, "Hi");
   const heard = given.watch(chat);
@@ -37,17 +36,17 @@ for (const lane of [false, true]) {
       { type: "end", turn: 2, reply: "Yo", ...stats },
     ]);
     const [hello] = given.watch(chat);
-    assert.deepEqual(hello.turns[1], { turn: 2, text: "More", reply: "Yo", ...stats });
+    assert.deepEqual(eventOf("hello", hello).turns[1], { turn: 2, text: "More", reply: "Yo", ...stats });
   });
 }
 
 test("a page that opens a conversation late gets all of it so far, then only what follows", async () => {
-  let goOn;
+  let goOn = () => {};
   const { chats, watch, say } = terminal({
     run: async (_session, { onTokens, onProgress }) => {
       onProgress({ sent: 3, writing: false });
       onTokens([72]);
-      await new Promise((resolve) => { goOn = resolve; });
+      await new Promise<void>((resolve) => { goOn = resolve; });
       onTokens([105]);
       return wrote([72, 105]);
     },
@@ -67,13 +66,13 @@ test("a page that opens a conversation late gets all of it so far, then only wha
     now: { turn: 1, text: "Hello", state: "writing", ahead: 0, reply: "H", session: "S0", promptTx: "create", sent: 3 },
     waiting: 0,
   });
-  assert.deepEqual(heard.slice(1).map(({ type, text }) => [type, text]), [["text", "i"], ["end", undefined]]);
+  assert.deepEqual(heard.slice(1).map((event) => [event.type, "text" in event ? event.text : undefined]), [["text", "i"], ["end", undefined]]);
   assert.equal(chats.info().replies, 1);
 });
 
 test("a page is told how a message stands: waiting, starting, reading, then writing", async () => {
-  const steps = [];
-  const pause = () => new Promise((resolve) => steps.push(resolve));
+  const steps: (() => void)[] = [];
+  const pause = () => new Promise<void>((resolve) => steps.push(resolve));
   const { chain, watch, say } = terminal({
     run: async (_session, { onProgress }) => {
       await pause();
@@ -88,43 +87,43 @@ test("a page is told how a message stands: waiting, starting, reading, then writ
     return turnIds(text);
   };
   const { chat } = await say(null, "Hello");
-  const states = [];
+  const states: unknown[] = [];
   for (let i = 0; i < 3; i++) {
-    states.push(watch(chat)[0].now.state);
-    steps.shift()();
+    states.push(eventOf("hello", watch(chat)[0]).now?.state);
+    steps.shift()?.();
     await settle();
   }
-  assert.deepEqual([states, watch(chat)[0].now], [["starting", "reading", "writing"], null]);
+  assert.deepEqual([states, eventOf("hello", watch(chat)[0]).now], [["starting", "reading", "writing"], null]);
 });
 
 test("a page hears of the work at most once a second", async () => {
   const { heard } = await secondReply({}, {}, ({ chain, clock }) => {
     chain.b.run = async (_slot, { onProgress }) => {
-      for (const [after, sent] of [[0, 1], [999, 2], [1, 3], [500, 4], [500, 5]]) {
+      for (const [after, sent] of [[0, 1], [999, 2], [1, 3], [500, 4], [500, 5]] as const) {
         clock.t += after;
         onProgress({ sent, writing: false });
       }
       return { ...wrote([]), nTokens: 30 };
     };
   });
-  assert.deepEqual(heard.filter(({ type }) => type === "work").map(({ sent }) => sent), [1, 3, 5]);
+  assert.deepEqual(eventsOf("work", heard).map(({ sent }) => sent), [1, 3, 5]);
 });
 
 test("a character split over word pieces arrives whole, and one cut off at the end is marked", async () => {
-  const pieces = async (_session, { onTokens }) => {
+  const pieces: FakeOptions["run"] = async (_session, { onTokens }) => {
     for (const byte of SPLIT) onTokens([byte]);
     onTokens([0xf0, 0x9f]);
     return wrote([...SPLIT, 0xf0, 0x9f]);
   };
   const { heard } = await secondReply({ run: pieces });
-  assert.deepEqual(heard.filter(({ type }) => type === "text").map(({ text }) => text), ["é", "🌊", "\ufffd"]);
-  assert.equal(heard.at(-1).reply, "é🌊\ufffd");
+  assert.deepEqual(eventsOf("text", heard).map(({ text }) => text), ["é", "🌊", "\ufffd"]);
+  assert.equal(eventOf("end", heard.at(-1)).reply, "é🌊\ufffd");
 });
 
 test("a reply says what it ended on", async () => {
-  for (const [done, ended] of [[1, "ended"], [2, "full"], [3, "limit"], [0, "ended"], [9, "ended"]]) {
+  for (const [done, ended] of [[1, "ended"], [2, "full"], [3, "limit"], [0, "ended"], [9, "ended"]] as const) {
     const { heard } = await secondReply({ run: async () => wrote([72], { done }) });
-    assert.equal(heard.at(-1).ended, ended);
+    assert.equal(eventOf("end", heard.at(-1)).ended, ended);
   }
 });
 
@@ -136,7 +135,7 @@ test("a reply the chain doesn't finish is told to the page, logged without a wor
 
   assert.equal((await say(chat, "Once more")).turn, 3);
   assert.deepEqual(chain.calls.at(-1), ["start", 0, "<S><U>Hi<A>Hello there.<U>Once more<A>"]);
-  assert.deepEqual(watch(chat)[0].turns.map(({ turn }) => turn), [1, 3]);
+  assert.deepEqual(eventOf("hello", watch(chat)[0]).turns.map(({ turn }) => turn), [1, 3]);
 });
 
 test("a failed reply lets the next in line start", async () => {
@@ -149,7 +148,7 @@ test("a failed reply lets the next in line start", async () => {
   await settle();
   chain.release();
   await settle();
-  assert.equal(heard.at(-1).type, "end");
+  assert.equal(heard.at(-1)?.type, "end");
 });
 
 test("a message the tokenizer fails on is told to the page, and costs no session its place", async () => {

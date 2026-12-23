@@ -1,9 +1,8 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Chats } = require("../chats.ts");
-const { fakeChain, refusalOf, settle, terminal } = require("./fake-chain.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Chats } from "../chats.ts";
+import type { ChatEvent } from "../schemas.ts";
+import { eventOf, fakeChain, refusalOf, settle, terminal } from "./fake-chain.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -11,8 +10,8 @@ const GONE = { code: "gone", status: 404, message: "That conversation has ended.
 const BUSY = { code: "busy", status: 409, message: "Wait for the answer to your last message." };
 const FULL = { code: "full", status: 503, message: "Too many people are talking to the model right now. Try again in a minute.", retryIn: 60 };
 const MANY = { code: "many", status: 429, message: "You have too many conversations open. Wait for an answer to finish." };
-const hourSpent = (most, retryIn) => ({ code: "rate", status: 429, message: `That's ${most} messages in an hour, the most one reader can send. Try again later.`, retryIn });
-const typesOf = (heard) => heard.map(({ type }) => type);
+const hourSpent = (most: number, retryIn: number) => ({ code: "rate", status: 429, message: `That's ${most} messages in an hour, the most one reader can send. Try again later.`, retryIn });
+const typesOf = (heard: ChatEvent[]) => heard.map(({ type }) => type);
 
 test("a first message opens a conversation, and the next one continues it", async () => {
   const { chats, say, watch } = terminal();
@@ -22,13 +21,13 @@ test("a first message opens a conversation, and the next one continues it", asyn
 
   assert.match(first.chat, /^[\w-]{16}$/);
   assert.deepEqual([first, second], [{ chat: first.chat, turn: 1, ahead: 0 }, { chat: first.chat, turn: 2, ahead: 0 }]);
-  assert.deepEqual(watch(first.chat)[0].turns.map(({ turn, text }) => [turn, text]), [[1, "Hi!"], [2, "And you?"]]);
+  assert.deepEqual(eventOf("hello", watch(first.chat)[0]).turns.map(({ turn, text }) => [turn, text]), [[1, "Hi!"], [2, "And you?"]]);
   assert.deepEqual(chats.info(), { open: 1, waiting: 0, writing: 0, replies: 2, textMax: 500, maxNew: 192 });
 });
 
 test("a conversation that isn't there can't be continued or watched", () => {
   const { chats } = terminal();
-  for (const id of ["nope", "", 123, false, ["nope"], {}]) {
+  for (const id of ["nope", "", 123, false, ["nope"], {}] as string[]) {
     assert.deepEqual(refusalOf(() => chats.send(id, "Hi", "1.1.1.1")), GONE, JSON.stringify(id));
     assert.equal(chats.watch(id, () => assert.fail("nothing to hear")), null);
   }
@@ -47,11 +46,11 @@ test("a conversation takes one message at a time", async () => {
 test("two replies are written at once, and the rest start in the order they came", async () => {
   const { chats, chain, watch } = terminal({ gated: true });
   const sent = ["a", "b", "c", "d", "e"].map((text, i) => chats.send(null, text, `${i}.0.0.0`));
-  const [, , third, fourth, fifth] = sent.map(({ chat }) => watch(chat));
+  const [, , third = [], fourth = [], fifth = []] = sent.map(({ chat }) => watch(chat));
   await settle();
 
   assert.deepEqual(sent.map(({ ahead }) => ahead), [0, 0, 0, 1, 2]);
-  assert.deepEqual([third, fourth, fifth].map(([hello]) => [hello.now.state, hello.now.ahead, hello.waiting]), [["waiting", 0, 3], ["waiting", 1, 3], ["waiting", 2, 3]]);
+  assert.deepEqual([third, fourth, fifth].map(([hello]) => eventOf("hello", hello)).map(({ now, waiting }) => [now?.state, now?.ahead, waiting]), [["waiting", 0, 3], ["waiting", 1, 3], ["waiting", 2, 3]]);
   assert.deepEqual([chain.gates.length, chats.info().writing, chats.info().waiting], [2, 2, 3]);
 
   chain.release();
@@ -104,7 +103,7 @@ test("a reader sends 40 messages an hour, over all their conversations, and othe
 test("a message that is turned down doesn't count towards the hour", async () => {
   const { chats, say } = terminal({ gated: true }, { perClientHour: 2 });
   const { chat } = await say(null, "Hi");
-  for (const [id, text] of [[null, ""], ["nope", "Hi"], [chat, "Hi"]]) assert.ok(refusalOf(() => chats.send(id, text, "1.1.1.1")));
+  for (const [id, text] of [[null, ""], ["nope", "Hi"], [chat, "Hi"]] as const) assert.ok(refusalOf(() => chats.send(id, text, "1.1.1.1")));
   assert.equal(chats.send(null, "Hi", "1.1.1.1").turn, 1);
 });
 
@@ -113,36 +112,40 @@ test("the text is checked first, then the conversation, the hour and the line", 
   const { chat } = chats.send(null, "one", "1.1.1.1");
   chats.send(null, "two", "2.2.2.2");
   chats.send(null, "three", "3.3.3.3");
-  const codeOf = (...sent) => refusalOf(() => chats.send(...sent)).code;
+  const codeOf = (...sent: Parameters<Chats["send"]>) => refusalOf(() => chats.send(...sent))?.code;
   assert.deepEqual([codeOf("nope", "", "1.1.1.1"), codeOf("nope", "Hi", "1.1.1.1"), codeOf(chat, "Hi", "1.1.1.1"), codeOf(null, "Hi", "1.1.1.1"), codeOf(null, "Hi", "4.4.4.4")], ["text", "gone", "busy", "rate", "full"]);
 });
 
 test("a reader's fourth conversation ends the one they left alone longest", async () => {
   const { chats, clock, say, watch } = terminal();
-  const opened = [];
+  const opened: string[] = [];
   for (const text of ["a", "b", "c"]) {
     opened.push((await say(null, text)).chat);
     clock.t += 1;
   }
-  await say(opened[0], "a again");
+  const [kept, left] = opened;
+  assert.ok(kept && left);
+  await say(kept, "a again");
   await say(null, "someone else's", "2.2.2.2");
-  const [first, second] = opened.map(watch);
+  const [first = [], second = []] = opened.map(watch);
 
   await say(null, "d");
 
   assert.deepEqual(second.slice(1), [{ type: "closed", message: "You opened another conversation, so this one ended." }]);
-  assert.deepEqual(refusalOf(() => chats.send(opened[1], "hi", "1.1.1.1")), GONE);
+  assert.deepEqual(refusalOf(() => chats.send(left, "hi", "1.1.1.1")), GONE);
   assert.deepEqual([first.length, chats.info().open], [1, 4]);
 });
 
 test("a reader who took up others' conversations loses the ones left alone longest, and none is skipped", async () => {
   const { clock, say, watch } = terminal();
-  const theirs = [];
+  const theirs: { chat: string }[] = [];
   for (const who of ["1.1.1.1", "1.1.1.1", "1.1.1.1", "2.2.2.2"]) {
     clock.t += 1;
     theirs.push(await say(null, "Hi", who));
   }
-  await say(theirs[3].chat, "More", "1.1.1.1");
+  const last = theirs.at(-1);
+  assert.ok(last);
+  await say(last.chat, "More", "1.1.1.1");
   const heard = theirs.map(({ chat }) => watch(chat));
 
   await say(null, "Hi", "1.1.1.1");
@@ -152,7 +155,7 @@ test("a reader who took up others' conversations loses the ones left alone longe
 
 test("no conversation ends when the new message is refused for having too many", async () => {
   const { chats, chain, say, watch } = terminal({ gated: true }, { perClientChats: 1 });
-  const answered = async (who) => {
+  const answered = async (who: string) => {
     const { chat } = await say(null, "Hi", who);
     chain.release();
     await settle();
@@ -168,7 +171,7 @@ test("no conversation ends when the new message is refused for having too many",
 });
 
 test("a message refused for want of room doesn't count towards the hour", async () => {
-  for (const [limits, refusal] of [[{ perClientChats: 1 }, MANY], [{ maxChats: 1 }, FULL]]) {
+  for (const [limits, refusal] of [[{ perClientChats: 1 }, MANY], [{ maxChats: 1 }, FULL]] as const) {
     const { chats, chain, say } = terminal({ gated: true }, { perClientHour: 2, ...limits });
     const { chat } = await say(null, "Hi");
     assert.deepEqual(refusalOf(() => chats.send(null, "Hi", "1.1.1.1")), refusal);
@@ -186,6 +189,7 @@ test("a conversation that waits for its answer is never the one that ends", asyn
   assert.deepEqual(refusalOf(() => chats.send(null, "c", "1.1.1.1")), MANY);
   await settle();
   const [, letAnswer] = chain.gates;
+  assert.ok(letAnswer);
   letAnswer();
   await settle();
   const heard = watch(waiting.chat);
@@ -233,7 +237,7 @@ test("a conversation ends after 30 minutes unused, or 3 hours while a page shows
   const left = await say(null, "a", "1.1.1.1");
   const shown = await say(null, "b", "2.2.2.2");
   const heard = watch(shown.chat);
-  const sweepAfter = (ms) => {
+  const sweepAfter = (ms: number) => {
     clock.t += ms;
     chats.sweep();
     return chats.info().open;
@@ -250,6 +254,7 @@ test("a page that leaves no longer keeps a conversation open", async () => {
   const { chats, clock, say } = terminal();
   const { chat } = await say(null, "a");
   const leave = chats.watch(chat, () => {});
+  assert.ok(leave);
   leave();
   clock.t += 30 * MINUTE_MS + 1;
   chats.sweep();

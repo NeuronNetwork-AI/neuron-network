@@ -1,34 +1,46 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { Keypair } = require("@solana/web3.js");
-const { settle } = require("./fake-chain.ts");
-const { openRooms } = require("../index.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
+import type { Llm } from "../chain-sessions.ts";
+import type { ChatRooms, Passes } from "../chat-rooms.ts";
+import { openRooms } from "../index.ts";
+import type { ListedModel } from "../model-list.ts";
+import type { ChatEvent } from "../schemas.ts";
+import { eventOf, modelAtAddress, modelInfo, newPayer, settle } from "./fake-chain.ts";
 
 const key = () => Keypair.generate().publicKey;
-const BYTES = Array.from({ length: 256 }, (_, i) => [i]);
+const BYTES = Array.from({ length: 256 }, (_, i): [number] => [i]);
 const HOLDS_NOTHING_BACK = { passes: null, gated: () => false };
 
-function setup(t, { added = [], onLane = true, live = [] } = {}) {
+type Kind = Parameters<typeof openRooms>[0]["Session"];
+type Made = Awaited<ReturnType<Kind["create"]>>;
+type Seen = { read: [string, object][]; made: { llm: Llm; address: PublicKey; prompt: string }[]; logged: string[]; closed: string[]; encoders: string[] };
+type World = { live: Set<string>; asked: number; down: string | null; vocab: number[][]; unreadable: string | null; reading: Promise<void> | null; answering?: Promise<void> | null };
+
+function setup(t: TestContext, { added = [], onLane = true, live = [] }: { added?: ListedModel[]; onLane?: boolean; live?: string[] } = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-22T12:00:00.000Z") });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-chat-rooms-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const seen = { read: [], made: [], logged: [], closed: [], encoders: [] };
-  const world = { live: new Set(live), asked: 0, down: null, vocab: BYTES, unreadable: null, reading: null };
-  const readers = { payer: Keypair.generate() };
+  const seen: Seen = { read: [], made: [], logged: [], closed: [], encoders: [] };
+  const world: World = { live: new Set(live), asked: 0, down: null, vocab: BYTES, unreadable: null, reading: null };
+  const readers = newPayer();
   const first = key();
-  const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: { payer: Keypair.generate() }, model: { program: key(), address: first } };
+  const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: newPayer(), model: { program: key(), address: first } };
   world.live.add(first.toBase58());
-  const info = (model) => ({ name: model, vocab: world.vocab, max_seq: 1024, bos: 1, parts: [1], kv_parts: [] });
-  const encoder = (model) => ({ encode: async (text) => [...Buffer.from(text)], close: () => seen.closed.push(model) });
-  const Session = {
+  const info = (model: string) => {
+    const file = { name: model, vocab: world.vocab, max_seq: 1024, bos: 1, parts: [1], kv_parts: [] };
+    return modelInfo(file);
+  };
+  const encoder = (model: string) => ({ encode: async (text: string) => [...Buffer.from(text)], close: () => seen.closed.push(model) });
+  const Session: Kind = {
     create: async (llm, model, { prompt }) => {
       seen.made.push({ llm, address: model.address, prompt: Buffer.from(prompt).toString() });
-      return { session: key(), lastTx: "tx", run: async ({ onTokens }) => { onTokens([72, 105]); return { tokens: [72, 105], nTokens: prompt.length + 2, done: 1, sent: 1, slots: [1, 2], ms: 5 }; } };
+      return { session: key(), lastTx: "tx", run: async ({ onTokens }) => { onTokens([72, 105]); return { tokens: [72, 105], nTokens: prompt.length + 2, done: 1, sent: 1, slots: [1, 2], ms: 5 }; } } as Made;
     },
     attach: async () => { throw new Error("nothing was kept"); },
   };
@@ -38,7 +50,7 @@ function setup(t, { added = [], onLane = true, live = [] } = {}) {
     chain: () => chain,
     llm: () => readers,
     Session,
-    modelAt: async (i, program, address) => ({ address }),
+    modelAt: async (_info, _program, address) => modelAtAddress({ address }),
     chatInfo: (model, opts) => { seen.read.push([model, opts]); return info(model); },
     chatInfoLater: async (model, opts) => {
       seen.read.push([model, opts]);
@@ -59,20 +71,21 @@ function setup(t, { added = [], onLane = true, live = [] } = {}) {
     } : null,
     log: (m) => seen.logged.push(m),
   });
-  const after = async (ms) => {
+  const after = async (ms: number) => {
     t.mock.timers.tick(ms);
     await settle();
   };
   return { open, seen, world, readers, first, dir, after };
 }
 
-const addedModel = (extra = {}) => ({ id: "big", model: "qwen", name: "Big", line: "Wiser.", address: key().toBase58(), ...extra });
-const offered = (chats) => chats.offered().map((m) => m.id);
-const said = async (chats, model) => {
+const addedModel = (extra: Partial<Omit<ListedModel, "address">> = {}) => ({ id: "big", model: "qwen", name: "Big", line: "Wiser.", address: key().toBase58(), ...extra });
+const offered = (chats: ChatRooms) => chats.offered().map((m) => m.id);
+const said = async (chats: ChatRooms, model: string | null) => {
   const { chat } = await chats.send({ chat: null, text: "Hello", client: "1.1.1.1", model, pass: null });
   await settle();
-  let hello;
-  chats.watch(chat, (ev) => { hello = ev; });
+  const heard: ChatEvent[] = [];
+  chats.watch(chat, (ev) => heard.push(ev));
+  const hello = eventOf("hello", heard.at(-1));
   return { by: hello.model.name, replies: hello.turns.map((turn) => turn.reply) };
 };
 
@@ -81,7 +94,7 @@ test("the chain's own model is open from the start, and answers under the reader
   const chats = await (await open()).start(HOLDS_NOTHING_BACK);
   assert.deepEqual(offered(chats), ["own"]);
   assert.deepEqual(await said(chats, "own"), { by: "Own", replies: ["Hi"] });
-  assert.deepEqual([seen.made[0].llm, seen.made[0].address], [readers, first]);
+  assert.deepEqual([seen.made[0]?.llm, seen.made[0]?.address], [readers, first]);
   assert.deepEqual([seen.read, seen.encoders], [[["first", { maxSeq: 1024 }]], []]);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "sessions.json"), "utf8")).sessions.length, 1);
   assert.deepEqual(seen.logged, [`readers' terminals are open with 1 model (own): 3 sessions each of 1024 positions, 2 replies at a time; their addresses kept beside ${path.join(dir, "sessions.json")}`]);
@@ -103,8 +116,8 @@ test("a model added to the lane is opened from the node's copy once it's live, w
   assert.equal(seen.logged.at(-1), `big (${big.address}) is open on readers' terminals`);
 
   assert.equal((await said(chats, "big")).by, "Big");
-  assert.equal(seen.made[0].address.toBase58(), big.address);
-  assert.match(seen.made[0].prompt, /system\nBe brief\./);
+  assert.equal(seen.made[0]?.address.toBase58(), big.address);
+  assert.match(seen.made[0]?.prompt ?? "", /system\nBe brief\./);
   assert.ok(fs.existsSync(path.join(dir, "sessions-big.json")));
 });
 
@@ -153,8 +166,8 @@ test("an answer about live models that comes late never replaces a newer one", a
   const big = addedModel();
   const { open, world, after } = setup(t, { added: [big] });
   const chats = await (await open()).start(HOLDS_NOTHING_BACK);
-  let answer;
-  world.answering = new Promise((resolve) => { answer = resolve; });
+  let answer = () => {};
+  world.answering = new Promise<void>((resolve) => { answer = resolve; });
   await after(10_000);
   world.answering = null;
   world.live.add(big.address);
@@ -185,9 +198,9 @@ test("where a model lives is its own address, or the chain's model's when it has
 
 test("a gated model asks the passes given at the start, and old conversations and passes are swept each minute", async (t) => {
   const { open, after } = setup(t);
-  const checked = [];
+  const checked: unknown[] = [];
   let swept = 0;
-  const passes = { rule: () => ({}), check: async (pass) => { checked.push(pass); throw new Error("no pass"); }, sweep: () => { swept += 1; } };
+  const passes: Passes = { rule: () => ({}), check: async (pass) => { checked.push(pass); throw new Error("no pass"); }, sweep: () => { swept += 1; } };
   const chats = await (await open()).start({ passes, gated: (room) => room.id === "own" });
   assert.equal(chats.passes, passes);
   await assert.rejects(chats.send({ chat: null, text: "Hello", client: "1.1.1.1", model: "own", pass: "p" }), /no pass/);
@@ -202,14 +215,14 @@ test("a list that keeps a model for holders can't start without a way to check w
   const big = addedModel({ holders: true });
   const { open } = setup(t, { added: [big] });
   const rooms = await open();
-  await assert.rejects(rooms.start({ passes: null, gated: (room) => room.holders }), /needs a way to check who holds/);
+  await assert.rejects(rooms.start({ passes: null, gated: (room) => room.holders === true }), /needs a way to check who holds/);
 });
 
 test("a model that takes long to read holds nobody up, and is opened once", async (t) => {
   const big = addedModel();
   const { open, seen, world, after } = setup(t, { added: [big], live: [big.address] });
-  let readIt;
-  world.reading = new Promise((resolve) => { readIt = resolve; });
+  let readIt = () => {};
+  world.reading = new Promise<void>((resolve) => { readIt = resolve; });
   const chats = await (await open()).start(HOLDS_NOTHING_BACK);
   assert.deepEqual(await said(chats, null), { by: "Own", replies: ["Hi"] });
   await after(10 * 60_000);
@@ -226,6 +239,6 @@ test("models that share a tokenizer share one process, and one that turns out wr
   world.vocab = BYTES.map(([b]) => [b + 1]);
   await rooms.start(HOLDS_NOTHING_BACK);
   await settle();
-  assert.match(seen.logged.at(-1), /the tokenizer named first isn't the one/);
+  assert.match(seen.logged.at(-1) ?? "", /the tokenizer named first isn't the one/);
   assert.deepEqual([seen.encoders, seen.closed], [[], []]);
 });

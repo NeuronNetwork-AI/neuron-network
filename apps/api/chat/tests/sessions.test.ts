@@ -1,10 +1,9 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { eventOf, settle, terminal } from "./fake-chain.ts";
+import type { fakeChain } from "./fake-chain.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { settle, terminal } = require("./fake-chain.ts");
-
-const usedBy = (chain) => chain.calls.map(([call, session]) => [call, session]);
+const usedBy = (chain: ReturnType<typeof fakeChain>) => chain.calls.map(([call, session]) => [call, session]);
 
 test("the next message is appended to the same session, so only the new words are computed", async () => {
   const { chain, say } = terminal();
@@ -67,7 +66,7 @@ test("a full session starts over with the latest turns that fit, and the page is
   const heard = watch(chat);
   await say(chat, "msg3");
   assert.deepEqual(chain.calls.at(-1), ["start", 0, "<S><U>msg2<A>Hello there.<U>msg3<A>"]);
-  const { kept, of } = heard.find(({ type }) => type === "start");
+  const { kept, of } = eventOf("start", heard.find(({ type }) => type === "start"));
   assert.deepEqual([kept, of], [1, 2]);
 });
 
@@ -83,10 +82,10 @@ test("a conversation remembers its latest 40 turns", async () => {
   const { chain, say, watch } = terminal({ maxSeq: 100_000 }, { perClientHour: 100 });
   const { chat } = await say(null, "msg1");
   for (let i = 2; i <= 42; i++) await say(chat, `msg${i}`);
-  assert.deepEqual(watch(chat)[0].turns.map(({ turn }) => turn), Array.from({ length: 40 }, (_, i) => i + 3));
+  assert.deepEqual(eventOf("hello", watch(chat)[0]).turns.map(({ turn }) => turn), Array.from({ length: 40 }, (_, i) => i + 3));
   chain.state.genesis = "g2";
   await say(chat, "msg43");
-  assert.match(chain.calls.at(-1)[2], /^<S><U>msg3<A>/);
+  assert.match(String(chain.calls.at(-1)?.[2]), /^<S><U>msg3<A>/);
 });
 
 test("after the chain starts again, the next message starts a session with the history", async () => {
@@ -100,7 +99,7 @@ test("after the chain starts again, the next message starts a session with the h
 test("a session that fails three times running is replaced, and an answer in between starts the count again", async () => {
   const { chain, say } = terminal({}, { slots: 2, running: 1 });
   const { chat } = await say(null, "Hi!");
-  const fail = async (times) => {
+  const fail = async (times: number) => {
     chain.state.fail = times;
     for (let i = 0; i < times; i++) await say(chat, "again");
   };
@@ -118,13 +117,13 @@ test("a session that fails three times running is replaced, and an answer in bet
 
 test("two replies never share a session, even when a waiting reader holds each one", async () => {
   const { chats, chain, say } = terminal();
-  const waiting = [];
+  const waiting: [string, string][] = [];
   for (const who of ["A", "B", "C"]) waiting.push([who, (await say(null, "Hi", who)).chat]);
   for (const who of ["D", "E"]) chats.send(null, "Hi", who);
   for (const [who, chat] of waiting) chats.send(chat, "More", who);
   await settle();
   const [first, second] = chain.calls.slice(3);
-  assert.deepEqual([first.slice(0, 2), second.slice(0, 2)], [["start", 0], ["start", 1]]);
+  assert.deepEqual([first?.slice(0, 2), second?.slice(0, 2)], [["start", 0], ["start", 1]]);
 });
 
 test("replies written at once each have a session of their own", async () => {

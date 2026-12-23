@@ -1,15 +1,14 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { readerModels } = require("../model-list.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { readerModels } from "../model-list.ts";
 
 const SMALL = { id: "small", model: "smol", name: "Small", line: "Quick." };
 
-function listed(t, value) {
+function listed(t: TestContext, value: unknown) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-chat-models-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "models.json");
@@ -36,7 +35,7 @@ test("a list that can't be used is refused", (t) => {
 });
 
 test("a model with no address, or an empty one, is the chain's own", (t) => {
-  for (const address of [undefined, null, ""]) assert.equal(listed(t, [{ ...SMALL, address }])[0].address, null);
+  for (const address of [undefined, null, ""]) assert.equal(listed(t, [{ ...SMALL, address }])[0]?.address, null);
 });
 
 test("an address that can't be one is refused at the start, before it could hide the models after it", (t) => {
@@ -45,5 +44,5 @@ test("an address that can't be one is refused at the start, before it could hide
 
 test("whether a model is gated is never guessed from a word", (t) => {
   assert.throws(() => listed(t, [{ ...SMALL, holders: "yes" }]), /"holders" is true or false \(small\)/);
-  assert.equal(listed(t, [{ ...SMALL, holders: false }])[0].holders, false);
+  assert.equal(listed(t, [{ ...SMALL, holders: false }])[0]?.holders, false);
 });

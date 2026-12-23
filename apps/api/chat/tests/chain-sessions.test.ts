@@ -1,16 +1,17 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { Keypair } = require("@solana/web3.js");
-const { chainSessions } = require("../chain-sessions.ts");
-const { fakeChain } = require("./fake-chain.ts");
-const { readerSessionsFile } = require("../kept-sessions.ts");
-const lane = require("../../../../packages/lane-client/lane.cjs");
-const story = require("../../../../packages/model-client/index.cjs");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
+import { chainSessions } from "../chain-sessions.ts";
+import type { Llm, ModelInfo } from "../chain-sessions.ts";
+import { fakeChain, modelAtAddress, modelInfo, newPayer } from "./fake-chain.ts";
+import { readerSessionsFile } from "../kept-sessions.ts";
+import lane from "../../../../packages/lane-client/lane.cjs";
+import story from "../../../../packages/model-client/index.cjs";
 
 const SMOL = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";
 const QWEN = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. Keep your answers short and clear.";
@@ -19,16 +20,32 @@ const RUN_LIMIT_MS = 300_000;
 const key = () => Keypair.generate().publicKey;
 const hear = { onTokens: () => {}, onProgress: () => {} };
 
-function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
+type Parts = Parameters<typeof chainSessions>[0];
+type Kind = Parts["Session"];
+type Session = Awaited<ReturnType<Kind["create"]>>;
+type Turn = Parameters<Session["restart"]>[0];
+type Seen = {
+  logged: string[];
+  made: ({ llm: Llm; model: object } & Turn)[];
+  restarted: Turn[];
+  appended: [number[], number][];
+  ran: object[];
+  attached: [Llm, string][];
+  encoded: string[];
+  models: [PublicKey, PublicKey][];
+};
+type Given = { onLane?: boolean; info?: Partial<ModelInfo>; file?: string | null; system?: string };
+
+function readersOf(t: TestContext, { onLane = false, info = {}, ...given }: Given = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-chat-sessions-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "readers.json");
-  const readers = { payer: Keypair.generate() };
-  const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: { payer: Keypair.generate() }, model: { program: key(), address: key() } };
-  const seen = { logged: [], made: [], restarted: [], appended: [], ran: [], attached: [], encoded: [], models: [] };
+  const readers = newPayer();
+  const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: newPayer(), model: { program: key(), address: key() } };
+  const seen: Seen = { logged: [], made: [], restarted: [], appended: [], ran: [], attached: [], encoded: [], models: [] };
   const transactions = { made: "made", restarted: "restarted", appended: "appended" };
-  const closed = new Set();
-  const sessionAt = (address) => ({
+  const closed = new Set<string>();
+  const sessionAt = (address: PublicKey): Session => ({
     session: address,
     lastTx: transactions.made,
     async restart(turn) {
@@ -41,13 +58,13 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
     },
     run: async (options) => {
       seen.ran.push(options);
-      return "written";
+      return "written" as unknown as Awaited<ReturnType<Session["run"]>>;
     },
     read: async () => {
       if (closed.has(address.toBase58())) throw new Error("no session there");
     },
   });
-  const Session = {
+  const Session: Kind = {
     onLane,
     create: async (llm, model, turn) => {
       seen.made.push({ llm, model, ...turn });
@@ -58,31 +75,33 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
       return sessionAt(address);
     },
   };
-  const parts = {
+  const parts: Parts = {
     chain: () => chain,
     llm: () => readers,
-    info: { name: "smollm2-360m-instruct", vocab: [[72], [105, 33]], max_seq: 1024, bos: 1, ...info },
+    info: modelInfo({ name: "smollm2-360m-instruct", vocab: [[72], [105, 33]], max_seq: 1024, bos: 1, ...info }),
     enc: { encode: async (text) => (seen.encoded.push(text), [7]) },
     file,
     log: (line) => seen.logged.push(line),
     Session,
     modelAt: async (_info, program, address) => {
       seen.models.push([program, address]);
-      return { program, address };
+      return modelAtAddress({ program, address });
     },
     ...given,
   };
   const start = () => chainSessions(parts);
   const kept = () => JSON.parse(fs.readFileSync(file, "utf8"));
-  const keep = (value) => fs.writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value));
-  const keptBy = (owner, more = {}) => ({ genesis: "g", maxSeq: 1024, owner: owner.payer.publicKey.toBase58(), sessions: [[0, key().toBase58()]], ...more });
+  const keep = (value: unknown) => fs.writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value));
+  const keptBy = (owner: Llm, more: object = {}) => ({ genesis: "g", maxSeq: 1024, owner: owner.payer.publicKey.toBase58(), sessions: [[0, key().toBase58()]], ...more });
   return { start, transactions, seen, file, dir, readers, chain, closed, kept, keep, keptBy, parts };
 }
 
 test("a session is made for the readers' key, with the prompt, the longest reply and how words are picked", async (t) => {
   const { start, seen, readers, chain } = readersOf(t);
   const { session, tx } = await (await start()).start({ i: 0 }, [1, 7], 192);
-  const [{ llm, model, prompt, maxNew, sampling: { seed, ...sampling } }] = seen.made;
+  const [made] = seen.made;
+  assert.ok(made);
+  const { llm, model, prompt, maxNew, sampling: { seed, ...sampling } } = made;
   assert.deepEqual([llm, model, prompt, maxNew, sampling, tx], [readers, chain.model, [1, 7], 192, SAMPLING, "made"]);
   assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed < 2 ** 48);
   assert.ok(session.length > 30);
@@ -105,9 +124,12 @@ test("a session that exists starts over, goes on and writes for at most five min
   const more = await sessions.append(slot, [9], 50);
   const written = await sessions.run(slot, hear);
 
-  const [{ prompt, maxNew, sampling: { seed, ...sampling } }] = seen.restarted;
+  const [first] = seen.made;
+  const [restarted] = seen.restarted;
+  assert.ok(first && restarted);
+  const { prompt, maxNew, sampling: { seed, ...sampling } } = restarted;
   assert.deepEqual([prompt, maxNew, sampling], [[1, 8], 100, SAMPLING]);
-  assert.notEqual(seed, seen.made[0].sampling.seed);
+  assert.notEqual(seed, first.sampling.seed);
   assert.deepEqual([again, more], [{ session: made.session, tx: "restarted" }, { session: made.session, tx: "appended" }]);
   assert.deepEqual([seen.made.length, seen.appended, seen.ran, written], [1, [[[9], 50]], [{ ...hear, timeoutMs: RUN_LIMIT_MS }], "written"]);
 });
@@ -115,7 +137,7 @@ test("a session that exists starts over, goes on and writes for at most five min
 test("only a slot with a session can go on, on the chain and on the one that stands in for it in tests", async (t) => {
   const { start, chain } = readersOf(t);
   const standIn = fakeChain();
-  for (const [sessions, startAgain] of [[await start(), () => { chain.node.genesis.genesis_blockhash = "g2"; }], [standIn.b, () => { standIn.state.genesis = "g2"; }]]) {
+  for (const [sessions, startAgain] of [[await start(), () => { chain.node.genesis.genesis_blockhash = "g2"; }], [standIn.b, () => { standIn.state.genesis = "g2"; }]] as const) {
     const slot = { i: 0 };
     const cannotGoOn = async () => {
       assert.equal(sessions.holds(slot), false);
@@ -182,8 +204,9 @@ test("a file from before owners were kept holds the story key's sessions", async
   keep(old);
   await start();
   assert.deepEqual(seen.attached, []);
-  await chainSessions({ ...parts, llm: undefined });
-  assert.deepEqual(seen.attached, [[chain.llm, old.sessions[0][1]]]);
+  const { llm: _llm, ...withoutReaders } = parts;
+  await chainSessions(withoutReaders);
+  assert.deepEqual(seen.attached, [[chain.llm, old.sessions[0]?.[1]]]);
   assert.ok(readers);
 });
 
@@ -231,7 +254,7 @@ test("each model starts from its own family's system message, in the chat format
     [{}, {}, [1, 7], `system\n${SMOL}`],
     [{ name: "Qwen-anything" }, {}, [1, 7], `system\n${QWEN}`],
     [{}, { system: "Be brief." }, [1, 7], "system\nBe brief."],
-  ]) {
+  ] as const) {
     const { start, seen } = readersOf(t, { info, ...given });
     assert.deepEqual([(await start()).systemIds, seen.encoded], [tokens, [said]]);
   }
@@ -261,7 +284,7 @@ test("the chain's side can't be built without its kind of session and where a mo
 });
 
 test("a reply's end reads the same from a Step session and a lane conversation", () => {
-  assert.deepEqual([story.DONE, lane.DONE], [{ running: 0, ended: 1, full: 2, limit: 3 }, { running: 0, ended: 1, full: 2, limit: 3 }]);
+  assert.deepEqual([(story as typeof story & Pick<typeof lane, "DONE">).DONE, lane.DONE], [{ running: 0, ended: 1, full: 2, limit: 3 }, { running: 0, ended: 1, full: 2, limit: 3 }]);
 });
 
 test("the first model's sessions are kept in the file named, and each other model's beside it", () => {

@@ -1,15 +1,13 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { cleanMessage } = require("../message.ts");
-const { refusalOf } = require("./fake-chain.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cleanMessage } from "../message.ts";
+import { refusalOf } from "./fake-chain.ts";
 
 const EMPTY = { code: "text", status: 400, message: "Type a message first." };
 const UNSENDABLE = { code: "text", status: 400, message: "That message has characters that can't be sent. Type it again." };
 const POSING = { code: "text", status: 400, message: "A message can't contain <| or |>." };
 const BLOCKED = { code: "blocked", status: 400, message: "That can't be written on the chain. Try saying it another way." };
-const tooLong = (length) => ({ code: "text", status: 400, message: `A message can be up to 500 characters. That one is ${length}.` });
+const tooLong = (length: number) => ({ code: "text", status: 400, message: `A message can be up to 500 characters. That one is ${length}.` });
 
 test("spaces and line breaks become one space, and everything else is sent as typed", () => {
   for (const [typed, sent] of [
