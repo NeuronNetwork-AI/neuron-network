@@ -1,5 +1,3 @@
-// node --test apps/api/operators/work.test.cjs
-//
 // work.cjs: what the driver passes on from an operator's machine that writes answers. The last
 // test runs a real neuron-node with stories260K that writes nothing itself, behind a small server
 // that passes things on as server.cjs does, and `neuron-node write` beside it as another machine
@@ -16,10 +14,10 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { Keypair } = require("@solana/web3.js");
-const { loadInfo, Tokenizer, startLocalNode, Llm, CHAIN, REPO } = require("../../../packages/model-client/index.cjs");
-const { LaneSession } = require("../../../packages/lane-client/lane.cjs");
-const { pass } = require("../http/index.ts");
-const { operatorKeys, passWork, joinLimit, WORK } = require("./work.cjs");
+const { loadInfo, Tokenizer, startLocalNode, Llm, CHAIN, REPO } = require("../../../../packages/model-client/index.cjs");
+const { LaneSession } = require("../../../../packages/lane-client/lane.cjs");
+const { pass } = require("../../http/index.ts");
+const { operatorKeys, passWork, joinLimit, WORK } = require("./work-calls.ts");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");

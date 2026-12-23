@@ -7,9 +7,9 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Lending, lendingRoute, LINKS_FILE } = require("./lending.cjs");
-const { WORK } = require("./work.cjs");
-const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
+const { Lending, lendingRoute, LINKS_FILE } = require("./lending.ts");
+const { WORK } = require("../sync/work-calls.ts");
+const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.ts");
 
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 

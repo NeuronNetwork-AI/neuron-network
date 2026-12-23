@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } = require("./writers.cjs");
+const { writers, joinStatus, STANDING_FILE, INVITED_FILE, REQUESTS_FILE, CARDS_FILE, REQUEST_KEEP_SECS } = require("./writers.ts");
 
 const KEY_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const KEY_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";

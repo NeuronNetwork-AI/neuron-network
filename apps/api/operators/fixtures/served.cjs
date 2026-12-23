@@ -6,7 +6,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { guarded } = require("../../http/index.ts");
-const { operatorsRoutes } = require("../index.cjs");
+const { operatorsRoutes } = require("../index.ts");
 
 const CALLER = "9.9.9.9";
 const address = () => Keypair.generate().publicKey.toBase58();

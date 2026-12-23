@@ -7,8 +7,8 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { Lending, lendingRoute, LINKS_FILE } = require("./lending.cjs");
-const { passWork } = require("./work.cjs");
+const { Lending, lendingRoute, LINKS_FILE } = require("./lending.ts");
+const { passWork } = require("../sync/work-calls.ts");
 
 const WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";

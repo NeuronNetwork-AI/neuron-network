@@ -7,7 +7,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { operatorsRoutes } = require("./index.cjs");
+const { operatorsRoutes } = require("./index.ts");
 
 const address = () => Keypair.generate().publicKey.toBase58();
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));

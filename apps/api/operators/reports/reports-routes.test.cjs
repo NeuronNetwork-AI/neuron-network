@@ -6,15 +6,15 @@ const fs = require("fs");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { AppendLog, eachEntry } = require("../append-log/index.ts");
-const { openReports } = require("./index.cjs");
-const { address, CALLER, dataDirWith, served } = require("./fixtures/served.cjs");
+const { AppendLog, eachEntry } = require("../../append-log/index.ts");
+const { openReports } = require("../index.ts");
+const { address, CALLER, dataDirWith, served } = require("../fixtures/served.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const HEADING = "Neuron Network: an operator's report";
 const TIP = 5000;
 const BLOCK = { blockhash: address(), stateRoot: "ab".repeat(32) };
-const WRITTEN_BEFORE = path.join(__dirname, "fixtures/written-by-the-first-version.jsonl");
+const WRITTEN_BEFORE = path.join(__dirname, "../fixtures/written-by-the-first-version.jsonl");
 
 const signed = (operator, message) => ({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), operator.secretKey.slice(0, 32))).toString("base64") });
 const report = (operator, said = {}) =>

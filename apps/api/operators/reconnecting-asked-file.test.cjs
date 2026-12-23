@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { LastAsked } = require("./reconnecting.cjs");
+const { LastAsked } = require("./reconnecting.ts");
 
 const AT = 1796990400000;
 

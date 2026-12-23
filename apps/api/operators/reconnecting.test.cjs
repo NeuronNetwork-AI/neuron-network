@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { reconnecting, withReconnecting, LastAsked, GRACE } = require("./reconnecting.cjs");
+const { reconnecting, withReconnecting, LastAsked, GRACE } = require("./reconnecting.ts");
 
 const MINUTE = 60_000;
 const startedAt = Date.parse("2026-12-01T12:00:00Z");

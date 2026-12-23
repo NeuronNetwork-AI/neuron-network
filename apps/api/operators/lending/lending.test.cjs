@@ -7,8 +7,8 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Lending, linkMessage, readLinks, signedGate, machineRows, joining, LINKS_FILE, GATE_HEADING } = require("./lending.cjs");
-const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
+const { Lending, linkMessage, readLinks, signedGate, machineRows, joining, LINKS_FILE, GATE_HEADING } = require("./lending.ts");
+const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.ts");
 
 const WALLET_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const WALLET_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";

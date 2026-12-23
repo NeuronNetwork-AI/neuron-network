@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { joinStatus, writers } = require("./writers.cjs");
+const { joinStatus, writers } = require("./writers.ts");
 
 const KEY = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const FOURTEEN_DAYS = 1_209_600;

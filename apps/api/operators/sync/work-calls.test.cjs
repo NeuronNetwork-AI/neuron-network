@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { address, CALLER, served } = require("./fixtures/served.cjs");
+const { address, CALLER, served } = require("../fixtures/served.cjs");
 
 const KB = 1024;
 const MOST = { take: 64 * KB, words: 4096 * KB, answers: 4096 * KB, checked: 4096 * KB, invite: 64 * KB, join: KB, requests: KB, link: 2 * KB, unblock: 64 * KB };
