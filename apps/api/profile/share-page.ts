@@ -9,7 +9,7 @@ const NO_VISIT: PreviewWords = {
 };
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-export type SharedPage = { site: string; profilePath: string; url: string; image: string | null; moment: Moment | null };
+type SharedPage = { site: string; profilePath: string; url: string; image: string | null; moment: Moment | null };
 
 const escaped = (text: string): string => text.replace(/[&<>"']/g, (character) => ENTITIES[character] ?? "");
 const asScript = (text: string): string => JSON.stringify(text).replaceAll("<", "\\u003c");

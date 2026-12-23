@@ -1,6 +1,6 @@
 const HALVINGS = 12;
 
-export type TextMeasure = { measureText: (text: string) => { width: number } };
+type TextMeasure = { measureText: (text: string) => { width: number } };
 
 const joined = (line: string, word: string): string => (line ? `${line} ${word}` : word);
 

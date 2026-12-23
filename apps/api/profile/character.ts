@@ -12,7 +12,7 @@ const LETTERS_ONLY = /^[A-Za-z]+$/;
 export type CharacterSheet = { name: string; trait: string; type: string; love: string };
 export type Character = CharacterSheet & { about: string };
 export type WantedCharacter = { [Field in keyof CharacterSheet]?: unknown };
-export type CharacterRules = { castNames: string[]; loves: string[] };
+type CharacterRules = { castNames: string[]; loves: string[] };
 
 const isOneOf = (list: readonly string[], value: unknown): value is string => list.some((one) => one === value);
 const capitalized = (lowercase: string): string => lowercase.charAt(0).toUpperCase() + lowercase.slice(1);

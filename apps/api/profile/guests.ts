@@ -16,14 +16,14 @@ const LIMITS = {
   linesKept: 6,
 };
 
-export type GuestLimits = typeof LIMITS;
-export type Guest = { wallet: string; by: string | null; at: string } & Character;
+type GuestLimits = typeof LIMITS;
+type Guest = { wallet: string; by: string | null; at: string } & Character;
 export type StoryLine = { n: number; who: string | null; line: string };
 export type WrittenLine = { n: number; who?: string | null; line: string };
-export type EndedWelcome = { wallet: string; name: string; about: string; lines: StoryLine[]; ended: string };
-export type LeftStory = EndedWelcome & { said: number; why: "changed" | "full" };
-export type SaidLine = { wallet: string; name: string; n: number; line: string };
-export type WelcomeStep = "arrives" | "speaks" | "answered";
+type EndedWelcome = { wallet: string; name: string; about: string; lines: StoryLine[]; ended: string };
+type LeftStory = EndedWelcome & { said: number; why: "changed" | "full" };
+type SaidLine = { wallet: string; name: string; n: number; line: string };
+type WelcomeStep = "arrives" | "speaks" | "answered";
 export type GuestTurn = { guest: Guest; step: WelcomeStep; again: boolean };
 export type GuestInStory = { guest: Guest; since: string; played: number | null; plays: number; said: number; lines: StoryLine[] };
 export type ListedGuest = { name: string; about: string; by: string | null; wallet: string; lines: number; playing: boolean; arriving?: true };
@@ -36,14 +36,15 @@ export type GuestOptions = { nameMin: number; nameMax: number; traits: readonly 
 type Welcome = { guest: Guest; step: WelcomeStep; tries: number; chapter: number; lines: StoryLine[] };
 type Round = { chapter: number; wallets: string[] };
 export type SavedGuests = {
-  pending?: Guest[];
+  pending?: Guest[] | null;
   visit?: Welcome | null;
-  present?: (Pick<GuestInStory, "guest" | "since"> & Partial<GuestInStory>)[];
+  present?: (Pick<GuestInStory, "guest" | "since"> & Partial<GuestInStory>)[] | null;
   round?: Round | null;
-  done?: LeftStory[];
-  sent?: number;
+  done?: LeftStory[] | null;
+  sent?: number | null;
 };
-export type GuestsParts = {
+type BroughtBack = { wallet: string; character: Character; by: string | null; since: string };
+type GuestsParts = {
   castNames: string[];
   loves: string[];
   limits?: Partial<GuestLimits>;
@@ -55,6 +56,7 @@ export type GuestsParts = {
 
 const waitWords = (secs: number): string => (secs <= 60 ? "a minute" : `${Math.ceil(secs / 60)} minutes`);
 const isWhole = (guest: Guest | null | undefined): guest is Guest => typeof guest?.wallet === "string" && typeof guest.name === "string";
+const listOf = <Kept>(saved: Kept[] | null | undefined): Kept[] => (Array.isArray(saved) ? saved.filter((kept) => kept !== null) : []);
 const linesBy = (lines: StoryLine[], name: string): number => lines.filter(({ who }) => who === name).length;
 
 function longestSincePlayed(a: GuestInStory, b: GuestInStory): number {
@@ -150,7 +152,7 @@ export class Guests {
     if (visit.step === "answered" || visit.tries >= this.#limits.tries) this.#advance(visit);
   }
 
-  bringBack(wallet: string, character: Character, by: string | null, since: string): boolean {
+  bringBack({ wallet, character, by, since }: BroughtBack): boolean {
     if (this.#everyone().some((guest) => guest.wallet === wallet)) return false;
     this.#present.push({ guest: { wallet, by, ...character, at: since }, since, played: null, plays: 0, said: 0, lines: [] });
     this.#done.delete(wallet);
@@ -199,13 +201,13 @@ export class Guests {
     return { pending: this.#pending, visit: this.#visit, present: this.#present, round: this.#round, done: [...this.#done.values()].slice(-DONE_SAVED), sent: this.#sent };
   }
 
-  restore({ pending = [], visit, present = [], round = null, done = [], sent = 0 }: SavedGuests): void {
+  restore({ pending, visit, present, round, done, sent }: SavedGuests): void {
     const cutShort = isWhole(visit?.guest) ? [visit.guest] : [];
-    this.#pending = [...cutShort, ...pending.filter(isWhole)];
-    this.#present = present.filter(({ guest }) => isWhole(guest)).map((saved) => ({ said: 0, lines: [], played: null, plays: 0, ...saved }));
-    this.#round = round;
-    this.#done = new Map(done.filter(({ wallet }) => wallet).map((left) => [left.wallet, left]));
-    this.#sent = sent;
+    this.#pending = [...cutShort, ...listOf(pending).filter(isWhole)];
+    this.#present = listOf(present).filter(({ guest }) => isWhole(guest)).map((saved) => ({ said: 0, lines: [], played: null, plays: 0, ...saved }));
+    this.#round = Array.isArray(round?.wallets) ? round : null;
+    this.#done = new Map(listOf(done).filter(({ wallet }) => wallet).map((left) => [left.wallet, left]));
+    this.#sent = sent ?? 0;
   }
 
   #nowText(): string {

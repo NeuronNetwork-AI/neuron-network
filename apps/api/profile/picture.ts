@@ -121,7 +121,7 @@ function drawSpeaker(ctx: SKRSContext2D, { name, about, who }: Moment, top: numb
   ctx.fillText(introduction, PAD_X + ctx.measureText(speaker).width, top);
 }
 
-function drawLines(ctx: SKRSContext2D, moment: Moment, { lines, size }: FittedLines, top: number): void {
+function drawLines(ctx: SKRSContext2D, moment: Moment, { lines, size, top }: FittedLines & { top: number }): void {
   setLineFont(ctx, moment, size);
   ctx.fillStyle = moment.who ? COLOURS.bone : COLOURS.narration;
   ctx.textBaseline = "alphabetic";
@@ -151,7 +151,7 @@ export async function openPainter(files: PictureFiles): Promise<(moment: Moment)
     const height = SPEAKER_SIZE + SPEAKER_GAP + fitted.lines.length * fitted.size * LINE_HEIGHT;
     const top = TEXT_TOP + (TEXT_BOTTOM - TEXT_TOP - height) / 2;
     drawSpeaker(ctx, moment, top);
-    drawLines(ctx, moment, fitted, top + SPEAKER_SIZE + SPEAKER_GAP);
+    drawLines(ctx, moment, { ...fitted, top: top + SPEAKER_SIZE + SPEAKER_GAP });
     drawFoot(ctx);
     return canvas.toBuffer("image/png");
   };

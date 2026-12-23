@@ -1,6 +1,8 @@
 # Profile
 
-Keeps readers' profiles: a wallet, the one character it may send into the story, and what the two have done there.
+Keeps readers' profiles, and shows what their characters did in the story.
+
+A profile is a wallet and the one character it may send into the story. A visit there gets a page and a picture to share.
 
 A reader signs their profile with their wallet, and the same signature can send the character into the story. The page they see is [apps/site/profile](../../site/profile). How to switch it on is in the [terminal's deploy guide](../deploy/README.md#readers-characters-and-profiles).
 
@@ -11,6 +13,7 @@ A reader signs their profile with their wallet, and the same signature can send 
 ```js
 const profiles = openProfiles({ file, asked, picked, cast, loves, chain, chainNo, chapterAt, turnMs, saved, site, fonts, emit });
 const api = createApi({ features: [profileRoutes({ allowed, file, site, profiles })], log });
+await api.ready();
 api.answer(req, res);
 ```
 
@@ -54,13 +57,13 @@ Other features report what a wallet did with `noteAsk` and `notePicks`.
 - A shared link's page sends a person on with a script and not with a redirect, because a link preview would follow a redirect past the picture.
 - A picture is drawn by a second process, because the drawing library is native code and could take the story down with it. Whatever goes wrong there, the answer is "no picture".
 - A visit that is over doesn't change, so browsers may keep its picture for a day. A picture that couldn't be drawn is never kept.
-- A visit logged before visits could be shared doesn't say what the character was. The profile's own character fills that in when it is still the same one.
+- A visit in the log may not say what the character was. The profile's own character fills that in when it is still the same one.
 - The addresses of a page and a picture are compared as they were sent. An address spelled with codes such as `%37` names no visit.
 
 ## Must not
 
 - Load the story's code or another feature's files. What wallets asked and picked is passed in.
-- Count a profile that isn't in the log, where there is one.
+- Count a profile the log refused.
 - Send a display name to the model. Only the character's name goes there.
 - Put a reader's or the model's words into the page without escaping them.
 - Change the message, a field of the log or a field of what is saved. Older entries would become unreadable.

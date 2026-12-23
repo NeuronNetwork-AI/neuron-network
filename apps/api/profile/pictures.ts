@@ -84,6 +84,7 @@ export class Pictures {
 
   #giveUp(id: number, drawer: Drawer): void {
     drawer.stop();
+    if (this.#drawer === drawer) this.#drawer = null;
     this.#fail(id, "it took too long");
   }
 

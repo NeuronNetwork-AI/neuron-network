@@ -26,14 +26,14 @@ const LIMITS = {
   visitsKept: 8,
 };
 
-export type ProfileLimits = typeof LIMITS;
+type ProfileLimits = typeof LIMITS;
 export type SheetInput = { wallet?: unknown; name?: unknown; character?: unknown; visit?: unknown };
 export type SignedInput = { message?: unknown; signature?: unknown };
-export type SignedProfile = { type: "profile"; id: string; wallet: string; name: string | null; character: CharacterSheet; visit: boolean; chain: string; message: string; signature: string };
+type SignedProfile = { type: "profile"; id: string; wallet: string; name: string | null; character: CharacterSheet; visit: boolean; chain: string; message: string; signature: string };
 export type LoggedProfile = Pick<SignedProfile, "wallet" | "name" | "character" | "signature">;
 export type VisitNoted = { wallet: string; name: string; about?: string | null; lines: StoryLine[]; ended?: string | null };
 export type LineNoted = { wallet: string; name: string; n: number; line: string; at?: string | null };
-export type ProfileLine = StoryLine & { at: string | null };
+type ProfileLine = StoryLine & { at: string | null };
 export type VisitKept = { n: number; name: string; about: string | null; lines: StoryLine[] };
 export type ProfileShown = { wallet: string; name: string | null; since: string | null; character: Character | null; visits: number; said: number; lines: ProfileLine[] } & ActivityShown;
 

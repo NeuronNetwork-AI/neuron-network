@@ -11,9 +11,9 @@ import type { SharePost } from "./sharing.ts";
 import { shownVisit } from "./shown-visit.ts";
 import type { ShownVisit } from "./shown-visit.ts";
 
-type LoggedEntry = ({ type: "profile"; at: string } & LoggedProfile) | ({ type: "visit" } & VisitNoted) | ({ type: "said" } & LineNoted) | { type: "left" };
+type LoggedEntry = ({ type: "profile"; at?: string | null } & Partial<LoggedProfile> & Pick<LoggedProfile, "wallet" | "signature">) | ({ type: "visit" } & Omit<VisitNoted, "lines"> & Partial<VisitNoted>) | ({ type: "said" } & LineNoted) | { type: "left" };
 type LoggedPicks = { type: string; wallet: string; lines: PickedLine[] };
-export type StoryNews = { type: "readers"; readers: ListedGuest[] } | { type: "guest"; waiting: number };
+type StoryNews = { type: "readers"; readers: ListedGuest[] } | { type: "guest"; waiting: number };
 export type ProfilesSources = {
   file: string | null;
   asked: (add: (entry: AskNoted) => void) => void;
@@ -31,10 +31,10 @@ export type ProfilesSources = {
   log?: (line: string) => void;
 };
 
-export type ReadersProfile = ProfileShown & { share?: SharePost | undefined; visit: ShownVisit | null };
+type ReadersProfile = ProfileShown & { share?: SharePost | undefined; visit: ShownVisit | null };
 export type MessageToSign = { sign: string };
 export type SavedProfile = { ok: true; id: string; profile: ReadersProfile };
-export type StoryGuests = {
+type StoryGuests = {
   waiting: () => number;
   listing: () => ListedGuest[];
   announce: () => void;
@@ -47,8 +47,8 @@ export type StoryGuests = {
   saidOf: (wallet: string) => number;
   toJSON: () => SavedGuests;
 };
-export type ProfilesInfo = GuestOptions & { displayMin: number; displayMax: number; count: number; waiting: number };
-export type ProfilesStatus = { profiles: number; waiting: number; staying: number; sent: number; pictures: boolean; record: { bytes: number; head: string | null } | null };
+type ProfilesInfo = GuestOptions & { displayMin: number; displayMax: number; count: number; waiting: number };
+type ProfilesStatus = { profiles: number; waiting: number; staying: number; sent: number; pictures: boolean; record: { bytes: number; head: string | null } | null };
 export type OpenProfiles = {
   prepare: (body: SheetInput, client: string) => MessageToSign;
   submit: (body: SignedInput, client: string) => SavedProfile;
@@ -63,12 +63,12 @@ export type OpenProfiles = {
   guests: StoryGuests;
 };
 
-const hasWallet = (entry: object): boolean => "wallet" in entry && typeof entry.wallet === "string";
+const hasWallet = (entry: object | null): boolean => typeof entry === "object" && entry !== null && "wallet" in entry && typeof entry.wallet === "string";
 
 function readEntry(profiles: Profiles, entry: LoggedEntry): void {
-  if (entry.type === "profile") profiles.apply(entry, entry.at);
-  if (entry.type === "visit") profiles.noteVisit(entry);
-  if (entry.type === "said") profiles.noteSaid(entry);
+  if (entry.type === "profile" && entry.character) profiles.apply({ ...entry, name: entry.name || null, character: entry.character }, entry.at ?? undefined);
+  if (entry.type === "visit") profiles.noteVisit({ ...entry, lines: entry.lines ?? [] });
+  if (entry.type === "said" && typeof entry.line === "string") profiles.noteSaid(entry);
 }
 
 function announcer(guests: Guests, emit: (news: StoryNews) => void): () => void {
@@ -112,10 +112,10 @@ export function openProfiles({ file, asked, picked, cast, loves, chain, chainNo,
     picked((entry) => entry.type === "picks" && hasWallet(entry) && profiles.activity.notePicks(entry.wallet, entry.lines));
   };
 
-  const bringBackWelcomed = ({ done = [] }: SavedGuests): void => {
-    const back = done.filter(({ wallet, name, ended }) => {
+  const bringBackWelcomed = ({ done }: SavedGuests): void => {
+    const back = (done ?? []).filter(({ wallet, name, ended }) => {
       const profile = profiles.get(wallet);
-      return profile?.character?.name === name && guests.bringBack(wallet, profile.character, profile.name, ended);
+      return profile?.character?.name === name && guests.bringBack({ wallet, character: profile.character, by: profile.name, since: ended });
     });
     if (back.length) log(`readers' characters stay in the story now: ${back.map(({ name }) => name).join(", ")} came back`);
   };

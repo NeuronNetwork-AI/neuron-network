@@ -19,7 +19,7 @@ export const REFUSAL_STATUS = {
   down: 503,
 } as const;
 
-export type ProfileErrorCode = keyof typeof REFUSAL_STATUS;
+type ProfileErrorCode = keyof typeof REFUSAL_STATUS;
 
 export class ProfileError extends Error {
   readonly code: ProfileErrorCode;

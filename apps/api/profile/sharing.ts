@@ -6,7 +6,7 @@ import type { Profiles } from "./profiles.ts";
 import { sharePage } from "./share-page.ts";
 
 export type SharePost = { path: string; text: string };
-export type Sharing = {
+type Sharing = {
   hasPictures: () => boolean;
   post: (wallet: string) => SharePost | undefined;
   page: (wallet: string, turn: number | null) => string;
