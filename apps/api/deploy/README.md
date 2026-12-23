@@ -221,7 +221,7 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
   (anyone can read the log there), adds it to `~/.config/neuron/asks-backup/asks.jsonl` and
   checks every signature in the copy. Run it again whenever; it only adds.
 - **What a question may say.** 3 to 100 characters: letters, numbers and simple punctuation, with
-  no links and none of the words in the list in `apps/api/words` (swearing, violence, politics,
+  no links and none of the words in the list in `apps/api/moderation` (swearing, violence, politics,
   and anything about coins or money). An answer to a reader is held to the same list.
 - **Limits.** One waiting question per wallet, then three minutes before its next; six every
   ten minutes from one viewer; thirty in line for everyone.
@@ -367,7 +367,7 @@ button reads "Put your character in the story", with three steps under the live 
   to write about (`apps/api/story/cast.json`). Only the name is typed.
 - **What a name may be.** Letters only, written the way a name is ("mia" becomes "Mia"). It
   can't be Lily, Ben, Max or Narrator, and it passes the word list a reader's question does
-  (`apps/api/words`), with the worst words also looked for inside it. No list of words catches
+  (`apps/api/moderation`), with the worst words also looked for inside it. No list of words catches
   everything. A name that gets past it is in the story, on the page and on the chain for good.
 - **One character each.** A wallet has one character. On the story page the reader can change
   it while it isn't in line or in the story, and send it back in ten minutes after its last

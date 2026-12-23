@@ -1,4 +1,4 @@
-# Words
+# Moderation
 
 Says what text people may write into the story, a chat or a name.
 

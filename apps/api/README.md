@@ -18,7 +18,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [web/](web/README.md) | The one list of features that answer through the contract |
 | [http/](http/README.md) | Reading a request, answering it, and how much each viewer may ask |
 | [signatures/](signatures/README.md) | Whether a wallet signed a message |
-| [words/](words/README.md) | What text people may write |
+| [moderation/](moderation/README.md) | What text people may write |
 | [append-log/](append-log/README.md) | A log that can only grow, where each entry names the one before |
 | [tests/](tests/README.md) | Starts the whole server, or checks how its features are connected |
 | [scripts/](scripts/README.md) | Copies and checks what the live server keeps |

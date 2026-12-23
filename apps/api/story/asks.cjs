@@ -13,7 +13,7 @@
 
 const crypto = require("crypto");
 const { walletBytes, verifySignature } = require("../signatures/index.ts");
-const { TextError, TEXT_MAX, cleanText } = require("../words/index.cjs");
+const { TextError, TEXT_MAX, cleanText } = require("../moderation/index.ts");
 
 const HEADER = "Neuron Network: a question for the live story";
 const FOOTER = "Signing this costs nothing and moves no funds. The question is public.";

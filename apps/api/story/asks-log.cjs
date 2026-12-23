@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { TEXT_MAX } = require("../words/index.cjs");
+const { TEXT_MAX } = require("../moderation/index.ts");
 const { Asks } = require("./asks.cjs");
 
 function openAsks({ file, cast, chain, saved, onNoted, emit, log = (m) => console.error(m) }) {
