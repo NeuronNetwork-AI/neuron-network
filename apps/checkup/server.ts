@@ -126,7 +126,7 @@ export async function history(address: string): Promise<Transaction[]> {
   const ok = sigs.filter((s) => !s.err).map((s) => s.signature);
   const out: (Transaction | null)[] = [];
   for (let i = 0; i < ok.length; i += 8) out.push(...(await Promise.all(ok.slice(i, i + 8).map((s) => rpc<Transaction | null>("getTransaction", [s, TX_OPTS])))));
-  return out.filter((tx) => tx !== null);
+  return out.filter((tx): tx is Transaction => Boolean(tx));
 }
 
 const TOKEN_PROGRAMS = [detect.TOKEN, detect.TOKEN_2022];
