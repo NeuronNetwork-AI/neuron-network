@@ -25,6 +25,7 @@
     "api": "(cd apps/chain && cargo build --release -p neuron-node) && cargo build --release --manifest-path packages/model/Cargo.toml && node apps/api/server.cjs",
     "api:test": "node --test 'apps/api/**/*.test.{cjs,ts}' 'packages/lane-client/*.test.cjs' 'packages/model-client/!(pq|pq.chain).test.cjs'",
     "api:test:all": "node --test --test-concurrency=1 --test-reporter=tap 'apps/api/**/*.test.{cjs,ts}' 'packages/lane-client/*.test.cjs' 'packages/model-client/!(pq|pq.chain).test.cjs'",
+    "api:contract": "node apps/api/scripts/contract.ts",
     "model:chain": "node packages/model/scripts/run-chain.cjs",
     "model:replay": "cargo build --release --manifest-path packages/model/Cargo.toml -p neuron-llm && node packages/model/scripts/replay.cjs",
     "model:replay:test": "node --test packages/model/scripts/replay.test.cjs",

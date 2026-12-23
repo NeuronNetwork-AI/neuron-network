@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
 export const SHEET_LINES = 10;
-const PICKS = ["good", "not good", "not sure"] as const;
+export const PICKS = ["good", "not good", "not sure"] as const;
 const HEADER = "Neuron Network: my picks on the live story";
 const FOOTER = "Signing this costs nothing and moves no funds. Your picks and wallet address are public.";
 const ADDRESS = "[1-9A-HJ-NP-Za-km-z]{32,44}";

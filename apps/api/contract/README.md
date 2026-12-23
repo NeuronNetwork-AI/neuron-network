@@ -12,11 +12,19 @@ const document = await api.document();
 
 A feature is a Fastify plugin. It adds its routes with `typed(app)`, so what a route gives back is checked against its schema when the code is type-checked.
 
+## The document
+
+[openapi.json](openapi.json) and the site's types, [apps/site/api-types.d.ts](../../site/api-types.d.ts), are written from the routes. After changing a route, run `npm run api:contract` and commit both. A test fails when they don't match.
+
+GitHub also compares the document with the one a pull request goes into, and fails if a caller would break. For a break that is planned, add the tool's own line for it to `planned-breaks.txt`, and take it out once the change is on `main`.
+
+Only `picks` is in the document so far. The live feed's events, and the requests that `/rpc` and `/sync` pass on to the node, aren't described in it.
+
 ## Why it is so
 
 - A body is read as JSON whatever type the page names, because pages have always been able to send one without it.
 - An address nobody has, a method an address doesn't take and a broken address all get an empty 404, as before.
-- Answers aren't checked against their schemas while the server runs. A test checks them, so a wrong schema can't take a working route down.
+- Answers aren't checked against their schemas while the server runs. Tests check them, so a wrong schema can't take a working route down.
 - A failed request is logged without its query, which can name a wallet.
 
 ## Must not
