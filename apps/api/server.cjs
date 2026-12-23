@@ -31,10 +31,8 @@
 
 const fs = require("fs");
 const http = require("http");
-const os = require("os");
 const path = require("path");
-const { Keypair, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { startLocalNode, Llm, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
+const { REPO, chatInfo, chatInfoLater, Encoder, ChatModel, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
 const { openFeed, openState, openStory, hostOf, loadCast } = require("./story/index.ts");
@@ -44,9 +42,9 @@ const { openPicks } = require("./picks/index.ts");
 const { openProfiles } = require("./profile/index.ts");
 const { openRooms, readerModels } = require("./chat/index.ts");
 const { openGate, HolderError } = require("./wallet-gate/index.ts");
-const { LaneSession } = require("../../packages/lane-client/lane.cjs");
+const { dataDirOf, openChain, readModel, sessionsOf } = require("./chain/index.ts");
 const { openExplorer } = require("./explorer/index.ts");
-const { openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.ts");
+const { openModelList, laneModelsAt, sendNotice, NOTICE_METHODS } = require("./models/index.ts");
 const { openReports, Lending, LastAsked } = require("./operators/index.ts");
 const { readSettings } = require("./settings/index.ts");
 
@@ -54,16 +52,15 @@ const settings = readSettings();
 const { model: MODEL, web, story: told, chain: chainSettings, features: FEATURES, files: FILES, lending: LENDING } = settings;
 const { lane: LANE_RULES, settlement: SETTLEMENT, keep: KEEP_CHAIN } = chainSettings;
 const LANE = LANE_RULES !== null;
-const TX_HISTORY_SLOTS = 5000;
 const LANE_CHANCES = 3;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CAST_FILE = loadCast();
 
 const feed = openFeed({ recording: told.record !== null });
 const { emit } = feed;
-const laneDataDir = path.join(chainSettings.work, "data");
+const laneDataDir = dataDirOf(chainSettings);
 const laneAsked = LANE_RULES && LANE_RULES.outside ? new LastAsked(path.join(laneDataDir, "asked.json")) : null;
-const Session = LANE ? LaneSession : StorySession;
+const Session = sessionsOf(chainSettings);
 
 const rpcAllowed = allowance();
 
@@ -112,167 +109,10 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
   return server;
 }
 
-/** A rollup chain with the model placed in its first block, already locked: a fresh one, or
- *  with KEEP_CHAIN the one in TERMINAL_WORK, carrying on. */
-async function bootChatChain(info) {
-  const { work, storage, postQuantumKeys } = chainSettings;
-  const outside = LANE_RULES && LANE_RULES.outside;
-  const node = await startLocalNode({
-    work,
-    programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"),
-    corsOrigins: ["http://localhost:4173", "http://127.0.0.1:4173"],
-    txHistorySlots: TX_HISTORY_SLOTS,
-    blockTimeMs: 50,
-    models: [{ path: info.blob }],
-    keep: KEEP_CHAIN,
-    storage,
-    settlement: SETTLEMENT && { solana_rpc_url: "${SETTLEMENT_RPC_URL}", chain_id: SETTLEMENT.chainId, sequencer_keypair: sequencerKeyFile(SETTLEMENT.key), every_blocks: SETTLEMENT.everyBlocks },
-    postQuantumKeys,
-    lane: LANE_RULES && { ...LANE_RULES, outside: undefined, operators: outside && { ...outside, keepPayer: true } },
-  });
-  // On the lane a turn waits on one transaction, so its landing is looked for often.
-  const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
-  const keys = await bootKeys(node, llm, work, [...CAST_FILE.characters.map((c) => c.id), CAST_FILE.narrator.id]);
-  const chatsLlm = LANE && FEATURES.readerTerminal ? await bootChatsKey(node, llm, work, keys) : llm;
-  if (LANE) await bootLane(node, llm);
-  return { node, llm, chatsLlm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
-}
-
-function sequencerKeyFile(key) {
-  if (key.file) return key.file;
-  const file = path.join(os.tmpdir(), "neuron-sequencer.json");
-  fs.writeFileSync(file, key.text, { mode: 0o600 });
-  return file;
-}
-
-/** On the lane, readers' chats are owned by a key of their own, apart from the story key, so
- *  the node can tell them apart: the story stays on its own cards (`keepPayer`), and readers'
- *  chats go to a lending machine that hosts their model first. The key lives beside the chain
- *  and is funded by the payer; on a chain with post-quantum keys it requires one too. */
-async function bootChatsKey(node, llm, work, keys) {
-  const dir = path.join(work, "keys");
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = path.join(dir, "chats.json");
-  if (!fs.existsSync(file)) pq.createSecretFile(file, JSON.stringify([...Keypair.generate().secretKey]));
-  let owner;
-  try {
-    owner = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(pq.readSecretFile(file))));
-  } catch (e) {
-    throw new Error(`${file} is not a readable keypair file${e.code ? `: ${e.code}` : ""}`); // (never what it holds)
-  }
-  const shared = { maxTxBytes: llm.maxTxBytes, pollMs: llm.pollMs, pq: llm.pq, ...(llm.stepPayer !== llm.payer ? { stepPayer: llm.stepPayer } : {}) };
-  const chatsLlm = new Llm(node.connection, owner, node.program, llm.info, shared);
-  if ((await node.connection.getBalance(owner.publicKey, "processed")) < 100 * LAMPORTS_PER_SOL) {
-    const ix = SystemProgram.transfer({ fromPubkey: node.payer.publicKey, toPubkey: owner.publicKey, lamports: 1000 * LAMPORTS_PER_SOL });
-    await llm.sendAll([() => [[ix]]], "fund the key readers' chats are written under", { resendMs: 30_000 });
-  }
-  if (keys) await chatsLlm.requirePq(owner, pq.PqKey.readOrCreate(path.join(dir, "chats.pq.json")));
-  console.error(`readers' chats are written under ${owner.publicKey.toBase58()}; the story's key stays on this node's own cards`);
-  return chatsLlm;
-}
-
-/** Says what the lane's rules are on this chain, and where they aren't what this run asked for (they
- *  were set when the lane started); and sees to it that the key that adds models can pay for it. */
-async function bootLane(node, llm) {
-  const { authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS, outside } = LANE_RULES;
-  const rules = await readRules(node.connection);
-  if (!rules) return;
-  const key = rules.authority ? rules.authority.toBase58() : null;
-  console.error(`model lane: since block ${node.laneFrom}; a block's answers hold up to ${rules.maxPositions} words; ${key ? `${key} can add models` : "no key can add models"}`);
-  if (LANE_AUTHORITY && LANE_AUTHORITY !== key) console.error(`LANE_AUTHORITY (${LANE_AUTHORITY}) does nothing: this chain's lane has its rules already`);
-  if (LANE_MAX_POSITIONS && LANE_MAX_POSITIONS !== rules.maxPositions) console.error(`LANE_MAX_POSITIONS (${LANE_MAX_POSITIONS}) does nothing: this chain's lane has its rules already`);
-  if (outside) console.error(`model lane: operators' machines write answers under ${outside.keys.join(", ") || "no key yet"}${outside.inviteKey ? `, and ${outside.inviteKey} changes the list` : ""}; this node ${outside.writeHere ? "writes beside them" : "writes none itself"}`);
-  // Not worth stopping the story for: it is tried again at the next start.
-  await fundAuthority(llm, rules.authority).catch((e) => console.error(`couldn't put SOL on the key that adds models: ${e.message}`));
-}
-
-/**
- * On a chain with post-quantum keys switched on, who signs what:
- *  - the story's key (the payer, which the story session answers to) gets a post-quantum key
- *    and requires it, so nothing can be done to the story with a forged Ed25519 signature;
- *  - each voice gets a key pair of its own, with a required post-quantum key, and co-signs the
- *    turns it speaks;
- *  - a key that controls nothing pays for the Steps. A turn is hundreds of them, anyone may
- *    run one and the answer is the same whoever does, so they carry no 2.4 KB signature.
- * The keys live beside the chain (and go when it does). Null where the chain has no such keys.
- */
-async function bootKeys(node, llm, work, voiceIds) {
-  if (node.postQuantumFrom === null) return null;
-  // A chain that has just taken the keys on has them from its next block: wait for it
-  // (an empty one comes within seconds), since the program isn't there before.
-  while ((await node.connection.getSlot("processed")) < node.postQuantumFrom) await sleep(100);
-  if (!(await pq.isActive(node.connection))) throw new Error(`post-quantum keys start at slot ${node.postQuantumFrom} but their program isn't on the chain`);
-  await pq.load();
-  const dir = path.join(work, "keys");
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (process.platform !== "win32") fs.chmodSync(dir, 0o700);
-  // Key files are made whole and on disk before anything is registered with them (see
-  // pq.createSecretFile): a key the chain requires and no file holds can't be replaced.
-  const keypair = (name) => {
-    const file = path.join(dir, `${name}.json`);
-    if (!fs.existsSync(file)) pq.createSecretFile(file, JSON.stringify([...Keypair.generate().secretKey]));
-    try {
-      return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(pq.readSecretFile(file))));
-    } catch (e) {
-      throw new Error(`${file} is not a readable keypair file${e.code ? `: ${e.code}` : ""}`); // (never what it holds)
-    }
-  };
-  // The payer first: once its key is required (an earlier run), it can't even fund the Step
-  // payer without attesting. If its post-quantum key file is gone, or holds another key than
-  // the one registered, this stops the start: the story key owns the session, and nothing
-  // here can stand in for it. (Checked before a key file is made, so a lost file isn't
-  // papered over with a new key that the chain has never seen.)
-  const storyFile = path.join(dir, "story.pq.json");
-  const registered = await pq.readRecord(node.connection, node.payer.publicKey);
-  if (registered && !(fs.existsSync(storyFile) && pq.PqKey.read(storyFile).keyHash.equals(registered.keyHash))) {
-    throw new Error(
-      `post-quantum keys: the story key ${node.payer.publicKey.toBase58()} has a post-quantum key registered on this chain, and ${storyFile} ${fs.existsSync(storyFile) ? "holds another one" : "is missing"}. ` +
-        (registered.required ? "The chain requires that key, so without it the story key can sign nothing here. " : "") +
-        "Put the file back (it was made with the chain, in the same directory), or start a new chain."
-    );
-  }
-  await llm.requirePq(node.payer, pq.PqKey.readOrCreate(storyFile));
-  llm.stepPayer = keypair("steps");
-  await llm.fundStepPayer();
-  // A voice only co-signs the turns it speaks and owns nothing. Its files are named
-  // `voice-<id>`, apart from the terminal's own (`steps`, `story`). If a voice's Ed25519 key
-  // has a post-quantum key registered that its file no longer holds, that pair can't sign
-  // again, so the voice gets a new pair and the old files are kept aside.
-  const voices = {};
-  for (const id of voiceIds) {
-    const files = [path.join(dir, `voice-${id}.json`), path.join(dir, `voice-${id}.pq.json`)];
-    for (let fresh = false; ; fresh = true) {
-      const [signer, key] = [keypair(`voice-${id}`), pq.PqKey.readOrCreate(files[1])];
-      const record = await pq.readRecord(node.connection, signer.publicKey);
-      if (record && !record.keyHash.equals(key.keyHash)) {
-        if (fresh) throw new Error(`${id}'s new key ${signer.publicKey.toBase58()} already has another post-quantum key registered`);
-        const aside = `.lost-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-        for (const f of files) fs.renameSync(f, f + aside);
-        console.error(`post-quantum keys: ${id}'s key ${signer.publicKey.toBase58()} is registered with a post-quantum key that ${files[1]} doesn't hold. ${id} gets a new pair; the old files are kept as *${aside}`);
-        continue;
-      }
-      await llm.requirePq(signer, key);
-      voices[id] = signer;
-      break;
-    }
-  }
-  console.error(`post-quantum keys: the story key and ${voiceIds.length} voices sign with Ed25519 and ML-DSA-44; Steps are paid by ${llm.stepPayer.publicKey.toBase58()}`);
-  return { from: node.postQuantumFrom, story: node.payer.publicKey, steps: llm.stepPayer.publicKey, voices };
-}
-
 function moveToChain({ picks, profiles, reports }, nextChain) {
   if (picks) picks.reset(nextChain);
   if (profiles) profiles.reset(nextChain);
   if (reports) reports.reset(nextChain);
-}
-
-function storyModel() {
-  try {
-    return chatInfo(MODEL);
-  } catch (e) {
-    const steps = [...(MODEL === "smollm2-360m-instruct" ? ["NEURON_FETCH_SMOLLM2=1 npm run model:fetch"] : []), `npm run model -- convert --hf ${MODEL} --ctx 2048`];
-    throw new Error(`The story's model can't be read. ${e.message}\nIf it isn't here yet, get it once with:\n  ${steps.join("\n  ")}`);
-  }
 }
 
 async function runChat() {
@@ -296,21 +136,17 @@ async function runChat() {
     if (laneAsked) laneAsked.save();
     console.error("stopping: the story is saved");
     // The node saves a snapshot of the chain as it stops: wait for it (but not forever).
-    if (chain && chain.node.isRunning()) {
-      chain.node.stop();
-      await Promise.race([chain.node.done, sleep(25_000)]);
-      console.error(chain.node.isRunning() ? "the node didn't stop in time" : "the node stopped");
-    }
+    if (chain) await chain.stopped();
     setTimeout(() => process.exit(143), 300);
   });
-  const info = storyModel();
+  const info = readModel(MODEL);
   const enc = new Encoder(MODEL);
-  chain = await bootChatChain(info);
-  if (chain.node.fresh) console.error(`a new chain: ${chain.node.reason}`);
+  chain = await openChain({ settings: chainSettings, model: info, voices: [...CAST_FILE.characters.map((c) => c.id), CAST_FILE.narrator.id], hasReaders: FEATURES.readerTerminal });
+  if (chain.now.node.fresh) console.error(`a new chain: ${chain.now.node.reason}`);
   let picks = null;
   let profiles = null;
   let reports = null;
-  const genesis = () => chain.node.genesis.genesis_blockhash;
+  const genesis = () => chain.genesis;
   story = await openStory({
     state,
     saved,
@@ -319,12 +155,8 @@ async function runChat() {
     encode: (text) => enc.encode(text),
     castFile: CAST_FILE,
     seed: told.seed,
-    chain: () => chain,
-    restart: async () => {
-      chain.node.stop();
-      await chain.node.done;
-      chain = await bootChatChain(info);
-    },
+    chain: () => chain.now,
+    restart: () => chain.restart(),
     onNewChain: (nextChain) => moveToChain({ picks, profiles, reports }, nextChain),
     Session,
     lane: LANE,
@@ -390,7 +222,7 @@ async function runChat() {
         maxBytes: settings.reports.maxBytes,
         oddAfter: settings.reports.oddAfter,
         chain: genesis(),
-        nodeUrl: () => chain.node.url,
+        nodeUrl: () => chain.url,
       });
     } catch (e) {
       console.error(`operators' reports aren't taken: ${FILES.operators}: ${e.message}`);
@@ -399,15 +231,16 @@ async function runChat() {
   await story.carryOn({ picks, profiles });
   const rpcInfo = () => {
     const told = story.info();
+    const { node, model, keys } = chain.now;
     return {
       chain: told.chain,
       // What registering this chain on Solana needs (neuron-node init-settlement).
-      genesis: { blockhash: chain.node.genesis.genesis_blockhash, stateRoot: chain.node.genesis.genesis_state_root, time: chain.node.genesis.genesis_time },
+      genesis: { blockhash: node.genesis.genesis_blockhash, stateRoot: node.genesis.genesis_state_root, time: node.genesis.genesis_time },
       settlement: SETTLEMENT ? { chainId: SETTLEMENT.chainId, everyBlocks: SETTLEMENT.everyBlocks } : null,
-      program: chain.node.program.toBase58(),
-      model: chain.model.address.toBase58(),
+      program: node.program.toBase58(),
+      model: model.address.toBase58(),
       modelName: info.name,
-      parts: chain.model.parts.map((p) => p.toBase58()),
+      parts: model.parts.map((p) => p.toBase58()),
       sha256: info.fingerprint,
       session: told.session,
       // On a chain with the model lane, where the story is a lane conversation (absent otherwise).
@@ -419,7 +252,7 @@ async function runChat() {
       // Post-quantum keys, where the chain has them: the program, the block it's there from
       // (0: since genesis; replaying the chain needs this number), the story's key (the
       // session's authority) and who pays for Steps. Each voice's own key is its `signer` above.
-      keys: chain.keys ? { program: pq.PROGRAM_ID.toBase58(), scheme: "ML-DSA-44", from: chain.keys.from, story: chain.keys.story.toBase58(), steps: chain.keys.steps.toBase58() } : null,
+      keys: keys ? { program: pq.PROGRAM_ID.toBase58(), scheme: "ML-DSA-44", from: keys.from, story: keys.story.toBase58(), steps: keys.steps.toBase58() } : null,
       asks: told.asks,
       record: told.record,
       pages: told.pages,
@@ -447,8 +280,8 @@ async function runChat() {
     const list = readerModels({ file: FILES.chatModels, model: MODEL, name: info.name });
     const readers = await openRooms({
       list,
-      chain: () => chain,
-      llm: () => chain.chatsLlm,
+      chain: () => chain.now,
+      llm: () => chain.now.chatsLlm,
       Session,
       modelAt: ChatModel.at,
       chatInfo,
@@ -457,7 +290,7 @@ async function runChat() {
       encoders: new Map([[MODEL, enc]]),
       sessionsFile: FILES.readerSessions,
       nodeCopy: (address) => path.join(laneDataDir, "models", `${address}.nllm`),
-      liveAddresses: LANE ? async () => new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null,
+      liveAddresses: LANE ? async () => new Set((await laneModelsAt(chain.url)).map((m) => m.model)) : null,
       log: (m) => console.error(m),
     });
     const { addressOf } = readers;
@@ -476,13 +309,13 @@ async function runChat() {
     if (LENDING) {
       if (!passes) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
       lendingApi = new Lending({ dataDir: laneDataDir, first: LENDING.first, chances: LANE_CHANCES, holders: passes, access, chain: genesis, key: LENDING.key, log: (m) => console.error(m) });
-      const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
+      const tell = () => lendingApi.push(chain.url).catch((e) => console.error(`lending: ${e.message}`));
       setInterval(tell, LENDING.everyMs).unref();
       tell();
       console.error(`lending: ${LENDING.key.publicKey.toBase58()} tells the node every ${LENDING.everyMs / 1000} seconds which linked wallets pass the gate`);
     }
     const offered = LANE ? list : list.filter((e) => !e.address);
-    modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir, "models") });
+    modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.url, lane: LANE, filesDir: path.join(laneDataDir, "models") });
     chats = await readers.start({ passes, gated });
   }
   const status = () => {
@@ -492,10 +325,10 @@ async function runChat() {
 
   const hello = () => story.hello();
   if (told.record) emit(hello());
-  else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, { asks: story.asks, picks, profiles, chats, reports, models: modelsApi, lending: lendingApi });
+  else feedServer = serveFeed(hello, status, { url: () => chain.url, node: () => chain.now.node, info: rpcInfo }, { asks: story.asks, picks, profiles, chats, reports, models: modelsApi, lending: lendingApi });
   const where = told.record ? `recording to ${told.record}` : `http://${web.host}:${web.port}/feed`;
   const keeping = KEEP_CHAIN ? `; one chain, kept in ${chainSettings.workNamed}${SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.everyBlocks} blocks` : ""}` : Number.isFinite(told.seasonTurns) ? `; fresh chain every ${told.seasonTurns} turns` : "";
-  console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${where}${told.pauseMs ? `; ${told.pauseMs} ms between turns` : ""}${keeping}`);
+  console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.url}; feed ${where}${told.pauseMs ? `; ${told.pauseMs} ms between turns` : ""}${keeping}`);
 
   await story.run();
   if (told.record) {
@@ -504,7 +337,7 @@ async function runChat() {
     console.error(`recorded ${feed.recorded.length} events to ${out}`);
   }
   enc.close();
-  chain.node.stop();
+  chain.stop();
   process.exit(0);
 }
 

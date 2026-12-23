@@ -18,6 +18,7 @@ export declare class Encoder {
 
 export declare class ChatModel {
   static at(info: ModelFile, program: PublicKey, address: PublicKey): Promise<ChatModel>;
+  readonly program: PublicKey;
   readonly address: PublicKey;
   readonly parts: PublicKey[];
   readonly vocab: Uint8Array[];
