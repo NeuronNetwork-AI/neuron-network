@@ -25,7 +25,7 @@
 	# /rpc is the same server's read-only window onto the characters' chain (lookups only,
 	# rate-limited there), which the explorer reads; /rpc/info names their accounts.
 	# /feed/share/<wallet>/<n> is the link a reader shares about their character's visit, and
-	# /feed/card/<wallet>/<n>.png the picture it shows (apps/api/profile/card.cjs).
+	# /feed/card/<wallet>/<n>.png the picture it shows (apps/api/profile/card.ts).
 	# /feed/chat and /feed/chat/events are a reader's own terminal (apps/site/terminal/, apps/api/chat),
 	# and /feed/holder is where a wallet signs in for a model kept for NEURON holders (apps/api/wallet-gate).
 	# /sync is what an operator's node (`neuron-node follow`) starts from and the blocks it runs again;

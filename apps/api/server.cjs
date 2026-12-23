@@ -40,7 +40,7 @@ const { openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPers
 const { createApi } = require("./contract/index.ts");
 const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
-const { profileRoutes, openProfiles } = require("./profile/index.cjs");
+const { profileRoutes, openProfiles } = require("./profile/index.ts");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");

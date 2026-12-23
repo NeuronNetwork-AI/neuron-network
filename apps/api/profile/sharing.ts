@@ -1,9 +1,17 @@
-"use strict";
+import { Cards, momentOf, postFor, sharePage } from "./card.ts";
+import type { SharedVisit } from "./profiles.ts";
 
-const { Cards, momentOf, postFor, sharePage } = require("./card.cjs");
+export type SharePost = { path: string; text: string };
+export type Sharing = {
+  pictures: () => boolean;
+  post: (wallet: string) => SharePost | undefined;
+  page: (wallet: string, n: number | null) => string;
+  card: (wallet: string, n: number) => Promise<Buffer | null>;
+};
+type SharingParts = { site: string; fonts: string; visitAt: (wallet: string, n?: number | null) => SharedVisit | null; log: (line: string) => void };
 
-function shareVisits({ site, fonts, visitAt, log }) {
-  // A visit, shared: the page a shared link opens and the picture it shows (card.cjs).
+export function shareVisits({ site, fonts, visitAt, log }: SharingParts): Sharing {
+  // A visit, shared: the page a shared link opens and the picture it shows (card.ts).
   const cards = new Cards({ fonts, log });
   cards.check().catch(() => {});
   return {
@@ -21,7 +29,7 @@ function shareVisits({ site, fonts, visitAt, log }) {
         site,
         to: `/profile/?wallet=${wallet}`,
         url: `${site}/feed/share/${wallet}${visit ? `/${visit.n}` : ""}`,
-        image: moment && cards.ready ? `${site}/feed/card/${wallet}/${visit.n}.png` : null,
+        image: visit && moment && cards.ready ? `${site}/feed/card/${wallet}/${visit.n}.png` : null,
         moment,
       });
     },
@@ -31,5 +39,3 @@ function shareVisits({ site, fonts, visitAt, log }) {
     },
   };
 }
-
-module.exports = { shareVisits };

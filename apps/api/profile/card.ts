@@ -1,7 +1,7 @@
 // The picture of a reader's character in the story, and the link that shows it.
 //
 // A reader whose character was in the story can share that visit. The link they post is
-// /feed/share/<wallet>/<n> (routes.cjs), where n is the turn of any line of the visit: a
+// /feed/share/<wallet>/<n> (routes.ts), where n is the turn of any line of the visit: a
 // small page that names this picture as its preview and sends a person on to the reader's
 // profile. The picture is 1200 by 630, in the site's own look: the mark, the character ("Mia,
 // a shy cat who loves the moon") and the line it said, exactly as the model wrote it.
@@ -17,14 +17,24 @@
 // packages/model/weights/fonts. Without them, or without the drawing library, there are no pictures and
 // a shared link shows the site's own card.
 
-const fs = require("fs");
-const path = require("path");
-const { fork } = require("child_process");
+import { fork } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import type { SharedVisit } from "./profiles.ts";
 
-const W = 1200;
-const H = 630;
-const ROOT = path.join(__dirname, "..", "..", "..");
-const filesFor = (fonts) => ({
+export type Moment = { n: number; name: string; about: string | null; who: string | null; line: string; own: boolean };
+type Files = { bold: string; medium: string; mono: string; mark: string; smoke: string };
+type Draw = (moment: Moment) => Buffer;
+type Measuring = { measureText: (text: string) => { width: number } };
+type Drawn = { id: number; png?: string; error?: string; never?: boolean };
+type Job = { resolve: (png: Buffer | null) => void; timer: NodeJS.Timeout };
+type CardLimits = typeof DEFAULT_LIMITS;
+
+export const W = 1200;
+export const H = 630;
+const ROOT = path.join(import.meta.dirname, "..", "..", "..");
+const filesFor = (fonts: string): Files => ({
   bold: path.join(fonts, "Satoshi-Bold.ttf"),
   medium: path.join(fonts, "Satoshi-Medium.ttf"),
   mono: path.join(ROOT, "apps", "site", "fonts", "jetbrains-mono.woff2"),
@@ -34,14 +44,16 @@ const filesFor = (fonts) => ({
 // The site's colours (apps/site/tokens.css).
 const INK = { bg: "#0b0a0f", bone: "#faf7f2", secondary: "#aba5ad", narrator: "#c2b2be", live: "#14f195" };
 
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 // ---- which moment, and the words about it ----------------------------------------------------
 
-const oneLine = (s) => String(s || "").replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+const oneLine = (s: unknown): string => String(s || "").replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
 
-/** What a picture shows, from a visit as profiles.cjs keeps it ({ n, name, about, lines }), or
+/** What a picture shows, from a visit as profiles.ts keeps it ({ n, name, about, lines }), or
  *  null if the visit has no line. The line is the character's own; if it said nothing, the
  *  narrator's line that brought it in. */
-function momentOf(visit) {
+export function momentOf(visit: SharedVisit | null | undefined): Moment | null {
   if (!visit || !Array.isArray(visit.lines)) return null;
   const said = visit.lines.filter((l) => l && oneLine(l.line));
   const hero = said.find((l) => l.who === visit.name) || said.find((l) => !l.who) || said[0];
@@ -49,11 +61,12 @@ function momentOf(visit) {
   return { n: visit.n, name: visit.name, about: visit.about, who: hero.who || null, line: oneLine(hero.line), own: hero.who === visit.name };
 }
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const clip = (s, max) => (s.length <= max ? s : `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…`);
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? "");
+const clip = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…`);
 
 /** The words a link preview shows beside the picture. */
-function wordsFor(m) {
+export function wordsFor(m: Moment): { title: string; description: string; alt: string } {
   const who = `${m.name}, ${m.about},`;
   return {
     title: `${m.name} is in the live story`,
@@ -64,12 +77,12 @@ function wordsFor(m) {
 
 /** What the post says when a reader shares the visit: theirs to change before they send it.
  *  The link is added after it. */
-const postFor = (m) => `Meet ${m.name}, ${m.about}. I put ${m.name} into a story that an AI writes live on @NeuronNetworkAI, every word chosen on chain.`;
+export const postFor = (m: Moment): string => `Meet ${m.name}, ${m.about}. I put ${m.name} into a story that an AI writes live on @NeuronNetworkAI, every word chosen on chain.`;
 
 /** The page a shared link opens. A link preview reads its head; a person is sent on to `to`
  *  by the script (not by a redirect, which a preview would follow past the picture). `image`
  *  is the picture's address, or null for the site's own card. */
-function sharePage({ site, to, url, image, moment }) {
+export function sharePage({ site, to, url, image, moment }: { site: string; to: string; url: string; image: string | null; moment: Moment | null }): string {
   const w = moment ? wordsFor(moment) : { title: "A reader's character in the live story", description: "Readers put a character of their own into a story that is written on chain, one word at a time.", alt: "Neuron Network. A blockchain built to run large language models." };
   const img = image || `${site}/brand/og-card.png?v=5`;
   const dest = `${site}${to}`;
@@ -108,8 +121,8 @@ function sharePage({ site, to, url, image, moment }) {
 
 /** `text` in lines no wider than `max`, breaking between words (and inside a word only if it
  *  alone is too wide). */
-function wrap(ctx, text, max) {
-  const lines = [];
+export function wrap(ctx: Measuring, text: string, max: number): string[] {
+  const lines: string[] = [];
   let line = "";
   for (let word of text.split(" ")) {
     while (ctx.measureText(word).width > max) {
@@ -131,7 +144,7 @@ function wrap(ctx, text, max) {
 }
 
 /** The same number of lines as `wrap` gives at `max`, with the lines as even as they can be. */
-function balanced(ctx, text, max) {
+export function balanced(ctx: Measuring, text: string, max: number): string[] {
   const want = wrap(ctx, text, max);
   if (want.length < 2) return want;
   let lo = max / want.length;
@@ -150,8 +163,8 @@ function balanced(ctx, text, max) {
 
 /** Makes `draw(moment)`, which gives the picture as PNG bytes. Throws if the drawing library
  *  or a file it needs isn't there. */
-async function painter(files) {
-  const { createCanvas, GlobalFonts, loadImage } = require("@napi-rs/canvas");
+async function painter(files: Files): Promise<Draw> {
+  const { createCanvas, GlobalFonts, loadImage } = await import("@napi-rs/canvas");
   for (const [k, f] of Object.entries(files)) if (!fs.existsSync(f)) throw new Error(`no ${k} file: ${f}`);
   GlobalFonts.registerFromPath(files.bold, "Satoshi");
   GlobalFonts.registerFromPath(files.medium, "Satoshi");
@@ -217,7 +230,7 @@ async function painter(files) {
   const LINE_MAX = 975;
   const LEAD = 1.12;
 
-  return function draw(m) {
+  return function draw(m: Moment): Buffer {
     const canvas = createCanvas(W, H);
     const c = canvas.getContext("2d");
     c.drawImage(base, 0, 0);
@@ -226,7 +239,7 @@ async function painter(files) {
     const room = BOTTOM - TOP - 22 - 21;
     const style = m.who ? "700" : "italic 500";
     let size = 72;
-    let lines;
+    let lines: string[];
     for (; ; size -= 3) {
       c.font = `${style} ${size}px Satoshi`;
       c.letterSpacing = `${(-0.025 * size).toFixed(2)}px`;
@@ -236,7 +249,7 @@ async function painter(files) {
     const most = Math.max(1, Math.floor(room / (size * LEAD)));
     if (lines.length > most) {
       lines = wrap(c, m.line, LINE_MAX).slice(0, most);
-      let last = lines[most - 1];
+      let last = lines[most - 1] ?? "";
       while (last && c.measureText(`${last}…`).width > LINE_MAX) last = last.replace(/\s*\S+$/, "");
       lines[most - 1] = `${last}…`;
     }
@@ -248,7 +261,7 @@ async function painter(files) {
     c.textBaseline = "top";
     c.font = '400 22px "JetBrains Mono"';
     let x = PAD_X;
-    const say = (text, colour) => {
+    const say = (text: string, colour: string): void => {
       c.fillStyle = colour;
       c.fillText(text, x, y);
       x += c.measureText(text).width;
@@ -277,25 +290,29 @@ async function painter(files) {
 }
 
 // The second process: draws what it's sent, and stops by itself when it has been idle.
-if (require.main === module && process.argv[2] === "--draw" && process.send) {
+const [, script, mode, fontsFolder] = process.argv;
+const answer = (drawn: Drawn): void => {
+  process.send?.(drawn);
+};
+if (script === import.meta.filename && mode === "--draw" && fontsFolder && process.connected) {
   const IDLE_MS = 10 * 60_000;
   let idle = setTimeout(() => process.exit(0), IDLE_MS);
-  const ready = painter(filesFor(process.argv[3]));
+  const ready = painter(filesFor(fontsFolder));
   ready.catch(() => {}); // told to whoever asks, below
-  process.on("message", async ({ id, moment }) => {
+  process.on("message", async ({ id, moment }: { id: number; moment: Moment }) => {
     clearTimeout(idle);
-    let draw;
+    let draw: Draw;
     try {
       draw = await ready;
     } catch (e) {
       // Nothing can be drawn here at all (the library or a file didn't load).
-      process.send({ id, error: e.message || "couldn't start", never: true });
+      answer({ id, error: messageOf(e) || "couldn't start", never: true });
       return process.exit(0);
     }
     try {
-      process.send({ id, png: draw(moment).toString("base64") });
+      answer({ id, png: draw(moment).toString("base64") });
     } catch (e) {
-      process.send({ id, error: e.message || "couldn't draw" });
+      answer({ id, error: messageOf(e) || "couldn't draw" });
     }
     idle = setTimeout(() => process.exit(0), IDLE_MS);
   });
@@ -310,8 +327,19 @@ const DEFAULT_LIMITS = {
   drawMs: 8000, // how long one may take before the second process is stopped
 };
 
-class Cards {
-  constructor({ fonts, limits = {}, script = __filename, log = () => {} } = {}) {
+export class Cards {
+  readonly limits: CardLimits;
+  readonly fonts: string;
+  readonly script: string;
+  readonly log: (line: string) => void;
+  readonly cache: Map<string, Buffer>;
+  readonly waiting: Map<string, Promise<Buffer | null>>;
+  readonly jobs: Map<number, Job>;
+  child: ChildProcess | null;
+  seq: number;
+  why: string | null;
+
+  constructor({ fonts, limits = {}, script = import.meta.filename, log = () => {} }: { fonts: string; limits?: Partial<CardLimits>; script?: string; log?: (line: string) => void }) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.fonts = fonts;
     this.script = script;
@@ -325,13 +353,13 @@ class Cards {
   }
 
   /** Whether pictures can be drawn here: the library and every file are in place. */
-  get ready() {
+  get ready(): boolean {
     if (this.why === null) {
       try {
-        require.resolve("@napi-rs/canvas");
+        import.meta.resolve("@napi-rs/canvas");
         const missing = Object.values(filesFor(this.fonts)).find((f) => !fs.existsSync(f));
         this.why = missing ? `no ${path.relative(ROOT, missing)}` : "";
-      } catch (_) {
+      } catch {
         this.why = "the drawing library isn't installed";
       }
       if (this.why) this.log(`no pictures of readers' characters: ${this.why}`);
@@ -339,15 +367,15 @@ class Cards {
     return this.why === "";
   }
 
-  start() {
+  start(): ChildProcess {
     const child = fork(this.script, ["--draw", this.fonts], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
     this.child = child;
     // It never keeps the terminal from stopping, and stops with it (its channel closes).
     child.unref();
     if (child.channel) child.channel.unref();
-    child.on("message", ({ id, png, error, never }) => {
+    child.on("message", ({ id, png, error, never }: Drawn) => {
       // It can't draw at all: there are no pictures here until the terminal starts again.
-      if (never) this.why = error;
+      if (never) this.why = error ?? null;
       this.settle(id, png ? Buffer.from(png, "base64") : null, error);
     });
     const gone = () => {
@@ -357,9 +385,10 @@ class Cards {
     };
     child.on("exit", gone);
     child.on("error", gone);
+    return child;
   }
 
-  settle(id, png, error) {
+  settle(id: number, png: Buffer | null, error?: string): void {
     const job = this.jobs.get(id);
     if (!job) return;
     this.jobs.delete(id);
@@ -370,7 +399,7 @@ class Cards {
 
   /** The picture for `moment`, as PNG bytes, or null if it can't be drawn right now. `key`
    *  names it: the same key is drawn once and kept. */
-  picture(key, moment) {
+  picture(key: string, moment: Moment | null): Promise<Buffer | null> {
     const have = this.cache.get(key);
     if (have) {
       this.cache.delete(key);
@@ -381,8 +410,8 @@ class Cards {
     const going = this.waiting.get(key);
     if (going) return going;
     if (this.jobs.size >= this.limits.queued) return Promise.resolve(null);
-    const p = new Promise((resolve) => {
-      if (!this.child || !this.child.connected) this.start();
+    const p = new Promise<Buffer | null>((resolve) => {
+      const child = this.child && this.child.connected ? this.child : this.start();
       const id = ++this.seq;
       const timer = setTimeout(() => {
         // Stuck: stop it, and the next picture starts a new one.
@@ -391,15 +420,18 @@ class Cards {
       }, this.limits.drawMs);
       this.jobs.set(id, { resolve, timer });
       try {
-        this.child.send({ id, moment });
+        child.send({ id, moment });
       } catch (e) {
-        this.settle(id, null, e.message);
+        this.settle(id, null, messageOf(e));
       }
     }).then((png) => {
       this.waiting.delete(key);
       if (png) {
         this.cache.set(key, png);
-        while (this.cache.size > this.limits.kept) this.cache.delete(this.cache.keys().next().value);
+        for (const oldest of this.cache.keys()) {
+          if (this.cache.size <= this.limits.kept) break;
+          this.cache.delete(oldest);
+        }
       }
       return png;
     });
@@ -409,7 +441,7 @@ class Cards {
 
   /** Draws one picture and throws it away, so that `ready` is known for real before the first
    *  shared link is opened: files in place don't prove the library loads on this machine. */
-  async check() {
+  async check(): Promise<boolean> {
     if (!this.ready) return false;
     const png = await this.picture("\u0000check", { n: 0, name: "Mia", about: "a shy cat who loves the moon", who: "Mia", line: "I love the moon!", own: true });
     this.cache.delete("\u0000check");
@@ -418,10 +450,8 @@ class Cards {
     return Boolean(png);
   }
 
-  stop() {
+  stop(): void {
     if (this.child) this.child.kill();
     this.child = null;
   }
 }
-
-module.exports = { Cards, momentOf, wordsFor, postFor, sharePage, wrap, balanced, W, H };

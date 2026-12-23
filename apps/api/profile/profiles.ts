@@ -1,7 +1,7 @@
 // Readers' profiles.
 //
 // A reader who connects a Solana wallet on the site has a profile, named by the wallet's
-// address: a display name if they choose one, one character of their own (guests.cjs), and
+// address: a display name if they choose one, one character of their own (guests.ts), and
 // what the wallet has done here: the lines its character said in the story (at its welcome,
 // and since then while it stays), the questions it asked the cast (apps/api/story) and the lines it
 // marked (apps/api/picks).
@@ -9,36 +9,72 @@
 // The wallet signs its profile as a message, which costs nothing and moves no funds. The same
 // message says whether to send the character into the story, so making a character and
 // sending it in is one signature, and so is sending it in again later. The terminal checks
-// the signature here and keeps every signed profile in a log beside the story (profiles-log.cjs),
+// the signature here and keeps every signed profile in a log beside the story (profiles-log.ts),
 // each entry naming the hash of the one before. A line of that log proves on its own that the
 // wallet chose it: the message, the signature and the address are all anyone needs.
 //
 // A display name is shown on our pages and never goes to the model. The character's name
-// does, which is why it is held to the narrower rules in guests.cjs.
+// does, which is why it is held to the narrower rules in guests.ts.
 
-const crypto = require("crypto");
-const { undisguise, blocked } = require("../moderation/index.ts");
-const { walletBytes, verifySignature } = require("../signatures/index.ts");
-const { GuestError, NAME_MIN, NAME_MAX, NAME_STEMS, TRAITS, TYPES, aboutOf } = require("./guests.cjs");
+import crypto from "node:crypto";
+import { blocked, undisguise } from "../moderation/index.ts";
+import { verifySignature, walletBytes } from "../signatures/index.ts";
+import { aboutOf, GuestError, NAME_MAX, NAME_MIN, NAME_STEMS, TRAITS, TYPES } from "./guests.ts";
+import type { Character, CharacterSheet, Guests, StoryLine } from "./guests.ts";
 
-const DISPLAY_MIN = 2;
-const DISPLAY_MAX = 20;
+export type ProfileMessage = { name: string | null; character: CharacterSheet; visit: boolean; wallet: string; chain: string; time: string };
+type Wanted = { wallet: string; name: string | null; character: Character; visit: boolean };
+export type SheetInput = { wallet?: unknown; name?: unknown; character?: unknown; visit?: unknown };
+export type SignedInput = { message?: unknown; signature?: unknown };
+export type SignedProfile = { type: "profile"; id: string; wallet: string; name: string | null; character: CharacterSheet; visit: boolean; chain: string; message: string; signature: string };
+type KeptProfile = { wallet: string; name?: string | null; character: CharacterSheet; signature?: string };
+export type ProfileLine = StoryLine & { at: string | null };
+export type SharedVisit = { n: number; name: string; about: string | null; lines: StoryLine[]; at: string | null };
+type VisitNoted = { wallet: string; name: string; about?: string | null; lines?: StoryLine[]; ended?: string | null };
+type LineNoted = { wallet: string; name: string; n: number; line: string; at?: string | null };
+type Profile = { wallet: string; name: string | null; character: Character | null; since: string; changed: string; visits: number; said: number; lines: ProfileLine[]; kept: SharedVisit[] };
+export type Question = { id: string; to: string; text: string; at: string; n?: number; line?: string };
+type Acts = { asked: number; answered: number; questions: Question[]; sheets: number; marked: number };
+export type AskNoted =
+  | { type: "asked"; wallet: string; id: string; to: string; text: string; at?: string }
+  | { type: "answered"; wallet: string; id: string; n: number; line: string }
+  | { type: "unanswered"; wallet: string; id: string };
+export type LoggedEntry = ({ type: "profile"; at?: string } & KeptProfile) | ({ type: "visit" } & VisitNoted) | ({ type: "said" } & LineNoted) | { type: "left"; wallet: string };
+export type ProfileShown = {
+  wallet: string;
+  name: string | null;
+  since: string | null;
+  character: Character | null;
+  visits: number;
+  said: number;
+  lines: ProfileLine[];
+  questions: { asked: number; answered: number; recent: Question[] };
+  picks: { sheets: number; marked: number };
+};
+type ProfileLimits = typeof DEFAULT_LIMITS;
+
+export const DISPLAY_MIN = 2;
+export const DISPLAY_MAX = 20;
 const HEADER = "Neuron Network: my profile";
 const FOOTER = "Signing this costs nothing and moves no funds. Your profile and wallet address are public.";
 // A display name can't pass for ours, or for one of the story's own voices.
 const RESERVED = ["neuron", "official", "admin", "support", "staff", "moderator", "narrator"];
 
 /** Something wrong with a profile, worded for the person who sent it. `code` is for the page. */
-class ProfileError extends Error {
-  constructor(code, message, extra = {}) {
+export class ProfileError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly retryIn: number | undefined;
+
+  constructor(code: string, message: string, extra: { status?: number; retryIn?: number | undefined } = {}) {
     super(message);
     this.code = code;
     this.status = extra.status || 400;
-    if (extra.retryIn) this.retryIn = extra.retryIn;
+    this.retryIn = extra.retryIn;
   }
 }
 /** Runs `fn`, turning what the character or the line turns down into a ProfileError. */
-function guarded(fn) {
+function guarded<Result>(fn: () => Result): Result {
   try {
     return fn();
   } catch (e) {
@@ -50,7 +86,9 @@ function guarded(fn) {
 /** The display name as it will be shown, or null for none. Throws a ProfileError when it's
  *  too short or long, uses anything but letters, digits and single spaces, hyphens or
  *  underscores, could pass for ours, or holds a word the site won't show. */
-function cleanDisplay(raw) {
+const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? { ...value } : {});
+
+export function cleanDisplay(raw: unknown): string | null {
   if (raw === undefined || raw === null || raw === "") return null;
   const ask = `A display name is ${DISPLAY_MIN} to ${DISPLAY_MAX} letters or numbers.`;
   if (typeof raw !== "string") throw new ProfileError("display", ask);
@@ -69,7 +107,7 @@ function cleanDisplay(raw) {
 // Plain text, so the wallet shows the reader exactly what they're signing. `chain` is the
 // chain's genesis blockhash: a profile signed for this chain can't be replayed on another.
 
-function buildMessage({ name, character, visit, wallet, chain, time }) {
+export function buildMessage({ name, character, visit, wallet, chain, time }: ProfileMessage): string {
   const named = name ? `Name: ${name}\n` : "";
   return `${HEADER}\n\n${named}Character: ${character.name}, ${aboutOf(character)}\nSend it into the story: ${visit ? "yes" : "no"}\n\nWallet: ${wallet}\nChain: ${chain}\nTime: ${time}\n\n${FOOTER}`;
 }
@@ -80,10 +118,11 @@ const MESSAGE = new RegExp(
 );
 
 /** The fields of a message made by `buildMessage`, or null if it isn't exactly one. */
-function parseMessage(message) {
+export function parseMessage(message: unknown): ProfileMessage | null {
   const m = typeof message === "string" ? MESSAGE.exec(message) : null;
   if (!m) return null;
-  const out = { name: m[1] || null, character: { name: m[2], trait: m[3], type: m[4], love: m[5] }, visit: m[6] === "yes", wallet: m[7], chain: m[8], time: m[9] };
+  const [, display, name = "", trait = "", type = "", love = "", visit, wallet = "", chain = "", time = ""] = m;
+  const out = { name: display || null, character: { name, trait, type, love }, visit: visit === "yes", wallet, chain, time };
   return buildMessage(out) === message ? out : null;
 }
 
@@ -94,15 +133,26 @@ const DEFAULT_LIMITS = {
   freshMs: 5 * 60_000, // how old a signed message may be
   aheadMs: 60_000, // and how far ahead of our clock
   linesKept: 20, // lines from a character's visits shown on its profile
-  visitsKept: 8, // a character's latest visits, each whole, for the picture of one (card.cjs)
+  visitsKept: 8, // a character's latest visits, each whole, for the picture of one (card.ts)
   questionsKept: 10, // a wallet's latest questions shown on its profile
 };
 const DAY = 24 * 3600_000;
-const sameCharacter = (a, b) => Boolean(a && b && a.name === b.name && a.trait === b.trait && a.type === b.type && a.love === b.love);
+const sameCharacter = (a: CharacterSheet | null, b: CharacterSheet | null): boolean => Boolean(a && b && a.name === b.name && a.trait === b.trait && a.type === b.type && a.love === b.love);
 
-class Profiles {
+export class Profiles {
+  readonly line: Guests;
+  chain: string;
+  readonly limits: ProfileLimits;
+  readonly now: () => number;
+  readonly byWallet: Map<string, Profile>;
+  readonly names: Map<string, string>;
+  readonly acts: Map<string, Acts>;
+  seen: Set<string>;
+  readonly byClient: Map<string, number[]>;
+  readonly lastChange: Map<string, number>;
+
   /** `line`: the line of characters (a Guests). `chain`: the chain's genesis blockhash. */
-  constructor({ line, chain, limits = {}, now = Date.now }) {
+  constructor({ line, chain, limits = {}, now = Date.now }: { line: Guests; chain: string; limits?: Partial<ProfileLimits>; now?: () => number }) {
     this.line = line;
     this.chain = chain;
     this.limits = { ...DEFAULT_LIMITS, ...limits };
@@ -115,26 +165,26 @@ class Profiles {
     this.lastChange = new Map(); // wallet -> when its profile last changed
   }
 
-  get count() {
+  get count(): number {
     return this.byWallet.size;
   }
 
   /** What the page needs to know about profiles. */
-  options() {
+  options(): { displayMin: number; displayMax: number; count: number } {
     return { displayMin: DISPLAY_MIN, displayMax: DISPLAY_MAX, count: this.count };
   }
 
   /** Everything `sheet` asks for, checked: { wallet, name, character, visit }. */
-  wanted({ wallet, name, character, visit } = {}) {
-    if (!walletBytes(wallet)) throw new ProfileError("wallet", "That isn't a Solana wallet address.");
+  wanted({ wallet, name, character, visit }: SheetInput = {}): Wanted {
+    if (typeof wallet !== "string" || !walletBytes(wallet)) throw new ProfileError("wallet", "That isn't a Solana wallet address.");
     const display = cleanDisplay(name);
     if (display && (this.names.get(display.toLowerCase()) || wallet) !== wallet) throw new ProfileError("taken", `${display} is another reader's name. Pick another one.`);
-    const ch = guarded(() => this.line.character(character || {}));
+    const ch = guarded(() => this.line.character(fieldsOf(character)));
     return { wallet, name: display, character: ch, visit: Boolean(visit) };
   }
 
   /** Throws if `wallet` (sending from `client`) can't save this right now. */
-  checkLimits(want, client) {
+  checkLimits(want: Wanted, client: string): number[] {
     const now = this.now();
     const have = this.byWallet.get(want.wallet);
     if (want.visit) guarded(() => this.line.checkJoin(want.wallet, want.character));
@@ -147,11 +197,12 @@ class Profiles {
     this.byClient.set(client, mine);
     if (mine.filter((t) => now - t < 600_000).length >= this.limits.clientPer10Min) throw new ProfileError("rate", "That's a lot from one place. Try again in a few minutes.", { status: 429, retryIn: 600 });
     if (mine.length >= this.limits.clientPerDay) throw new ProfileError("rate", "That's a lot from one place today. Come back tomorrow.", { status: 429 });
+    return mine;
   }
 
   /** Step one: the message for the wallet to sign. Everything is checked here first, so a
    *  reader isn't asked to sign a profile that would be turned down. */
-  prepare(sheet, client = "?") {
+  prepare(sheet: SheetInput, client = "?"): string {
     const want = this.wanted(sheet);
     this.checkLimits(want, client);
     return buildMessage({ ...want, chain: this.chain, time: new Date(this.now()).toISOString() });
@@ -159,19 +210,18 @@ class Profiles {
 
   /** Step two: the signed message. Checks it all again (nothing from step one is remembered)
    *  and returns the profile as the log keeps it. It counts once `apply` is given it. */
-  check({ message, signature } = {}, client = "?") {
+  check({ message, signature }: SignedInput = {}, client = "?"): SignedProfile {
     const m = parseMessage(message);
-    if (!m) throw new ProfileError("message", "That isn't a profile this page made. Send it again.");
+    if (!m || typeof message !== "string") throw new ProfileError("message", "That isn't a profile this page made. Send it again.");
     if (m.chain !== this.chain) throw new ProfileError("chain", "That was signed for another chain. Send it again.");
     const want = this.wanted(m);
     if (want.name !== m.name || want.character.name !== m.character.name) throw new ProfileError("message", "That isn't a profile this page made. Send it again.");
     const now = this.now();
     const at = Date.parse(m.time);
     if (!(at >= now - this.limits.freshMs && at <= now + this.limits.aheadMs)) throw new ProfileError("stale", "That took too long to sign. Send it again.");
-    if (!verifySignature(message, signature, m.wallet)) throw new ProfileError("signature", "The signature doesn't match the wallet.");
+    if (typeof signature !== "string" || !verifySignature(message, signature, m.wallet)) throw new ProfileError("signature", "The signature doesn't match the wallet.");
     if (this.seen.has(signature)) throw new ProfileError("again", "That was already sent.");
-    this.checkLimits(want, client);
-    this.byClient.get(client).push(now);
+    this.checkLimits(want, client).push(now);
     if (this.byClient.size > 20_000) for (const [k, v] of this.byClient) if (!v.some((t) => now - t < DAY)) this.byClient.delete(k);
     const { name, trait, type, love } = want.character;
     return {
@@ -189,7 +239,7 @@ class Profiles {
 
   /** A signed profile takes effect: one `check` returned, or one read back from the log
    *  (`at`: when it was written). Returns the wallet's profile. */
-  apply(entry, at = null) {
+  apply(entry: KeptProfile, at: string | null = null): Profile & { character: Character } {
     const when = at || new Date(this.now()).toISOString();
     let p = this.byWallet.get(entry.wallet);
     if (!p) {
@@ -204,20 +254,21 @@ class Profiles {
       if (name) this.names.set(name.toLowerCase(), entry.wallet);
       p.name = name;
     }
-    p.character = { ...entry.character, about: aboutOf(entry.character) };
+    const character = { ...entry.character, about: aboutOf(entry.character) };
+    p.character = character;
     p.changed = when;
     this.lastChange.set(entry.wallet, Date.parse(when) || this.now());
     if (entry.signature) {
       this.seen.add(entry.signature);
       if (this.seen.size > 20_000) this.seen = new Set([...this.seen].slice(-10_000));
     }
-    return p;
+    return Object.assign(p, { character });
   }
 
   // ---- what a wallet has done ------------------------------------------------------------
 
   /** A visit of a wallet's character is over: { wallet, name, about, lines: [{ n, who, line }], ended }. */
-  noteVisit({ wallet, name, about = null, lines = [], ended = null }) {
+  noteVisit({ wallet, name, about = null, lines = [], ended = null }: VisitNoted): void {
     const p = this.byWallet.get(wallet);
     if (!p) return;
     p.visits += 1;
@@ -226,8 +277,9 @@ class Profiles {
     if (p.lines.length > this.limits.linesKept) p.lines = p.lines.slice(-this.limits.linesKept);
     // The visit as it was: the character may be changed afterwards, and a picture of this
     // visit still shows who came in.
-    if (lines.length) {
-      p.kept.push({ n: lines[0].n, name, about: about || (p.character && p.character.name === name ? p.character.about : null), lines: lines.map((l) => ({ n: l.n, who: l.who, line: l.line })), at: ended });
+    const [first] = lines;
+    if (first) {
+      p.kept.push({ n: first.n, name, about: about || (p.character && p.character.name === name ? p.character.about : null), lines: lines.map((l) => ({ n: l.n, who: l.who, line: l.line })), at: ended });
       if (p.kept.length > this.limits.visitsKept) p.kept.shift();
     }
   }
@@ -235,7 +287,7 @@ class Profiles {
   /** A line a wallet's character said while it stayed in the story, after its welcome:
    *  { wallet, name, n, line, at }, where `at` is when its chapter began (a chapter's lines show
    *  together on the profile). */
-  noteSaid({ wallet, name, n, line, at = null }) {
+  noteSaid({ wallet, name, n, line, at = null }: LineNoted): void {
     const p = this.byWallet.get(wallet);
     if (!p || typeof line !== "string") return;
     p.said += 1;
@@ -246,14 +298,14 @@ class Profiles {
   /** The visit of `wallet`'s character that holds turn `n` (its latest visit without one), as
    *  it was: { n, name, about, lines, at }, where `n` is the turn of its first line. Null if
    *  the wallet has no such visit among its latest. */
-  visitAt(wallet, n = null) {
+  visitAt(wallet: string, n: number | null = null): SharedVisit | null {
     const p = this.byWallet.get(wallet);
     if (!p || !p.kept.length) return null;
-    if (n === null) return p.kept[p.kept.length - 1];
+    if (n === null) return p.kept.at(-1) ?? null;
     return p.kept.find((v) => v.lines.some((l) => l.n === n)) || null;
   }
 
-  actsOf(wallet) {
+  actsOf(wallet: string): Acts {
     let a = this.acts.get(wallet);
     if (!a) {
       a = { asked: 0, answered: 0, questions: [], sheets: 0, marked: 0 };
@@ -263,7 +315,7 @@ class Profiles {
   }
 
   /** An entry of the questions' log: a wallet asked, or its question was answered. */
-  noteAsk(e) {
+  noteAsk(e: AskNoted | null): void {
     if (!e || typeof e.wallet !== "string") return;
     if (e.type === "asked") {
       const a = this.actsOf(e.wallet);
@@ -279,7 +331,7 @@ class Profiles {
   }
 
   /** A sheet of picks a wallet signed: [{ pick }] ("not sure" isn't a mark). */
-  notePicks(wallet, lines = []) {
+  notePicks(wallet: unknown, lines: ({ pick?: unknown } | null)[] = []): void {
     if (typeof wallet !== "string") return;
     const a = this.actsOf(wallet);
     a.sheets += 1;
@@ -287,7 +339,7 @@ class Profiles {
   }
 
   /** An entry of the profiles' log, read back at the start. */
-  addLogged(e) {
+  addLogged(e: LoggedEntry | null): void {
     if (!e || typeof e.wallet !== "string") return;
     if (e.type === "profile" && e.character) this.apply(e, e.at);
     else if (e.type === "visit") this.noteVisit(e);
@@ -295,7 +347,7 @@ class Profiles {
   }
 
   /** A wallet's profile as the pages show it, or null for a wallet that has done nothing here. */
-  get(wallet) {
+  get(wallet: string): ProfileShown | null {
     const p = this.byWallet.get(wallet);
     const a = this.acts.get(wallet);
     if (!p && !a) return null;
@@ -312,5 +364,3 @@ class Profiles {
     };
   }
 }
-
-module.exports = { Profiles, ProfileError, DISPLAY_MIN, DISPLAY_MAX, cleanDisplay, buildMessage, parseMessage };
