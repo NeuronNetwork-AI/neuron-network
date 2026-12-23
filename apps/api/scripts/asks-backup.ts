@@ -14,7 +14,7 @@ const plural = (count: number): string => (count === 1 ? "" : "s");
 
 function problemOf({ message, signature, wallet, to, text, chain }: Asked): string | null {
   const said = parseMessage(message);
-  if (said?.wallet !== wallet || said.text !== text || said.chain !== chain || said.to.toLowerCase() !== String(to).toLowerCase()) return "the message doesn't say what the entry says";
+  if (!said || said.wallet !== wallet || said.text !== text || said.chain !== chain || said.to.toLowerCase() !== String(to).toLowerCase()) return "the message doesn't say what the entry says";
   return verifySignature(message, signature, wallet) ? null : `the signature isn't ${wallet}'s`;
 }
 

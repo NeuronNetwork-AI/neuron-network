@@ -10,13 +10,13 @@ const TOO_MANY_REQUESTS = 429;
 const SIGNATURES_AT_ONCE = 1000;
 
 export type Instruction = NonNullable<ReturnType<typeof pages.decodeIx>>;
-type NodeAnswer<Result> = { result: Result; error?: { code: number; message: string } };
+type NodeAnswer<Result> = { result: Result; error?: { code: number; message: string } | null };
 type StoredTransaction = { transaction: [data: string]; blockTime: number | null };
 export type ReadTransaction = { blockTime: number | null; instructions: Instruction[]; unread?: true };
 
 const isDefined = <Value>(value: Value | null): value is Value => value !== null;
 const pauseAfter = (tries: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, Math.min(FIRST_PAUSE_MS * (tries + 1), LONGEST_PAUSE_MS) + Math.floor(Math.random() * UNEVEN_MS)));
-const asksForAPause = ({ error }: NodeAnswer<unknown>): boolean => error !== undefined && (error.code === TOO_MANY_REQUESTS || /too many requests/i.test(String(error.message)));
+const asksForAPause = ({ error }: NodeAnswer<unknown>): boolean => Boolean(error) && (error?.code === TOO_MANY_REQUESTS || /too many requests/i.test(String(error?.message)));
 
 async function askNode<Result>(url: string, method: string, params: unknown[]): Promise<Result> {
   for (let tries = 0; ; tries++) {

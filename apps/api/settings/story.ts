@@ -31,7 +31,7 @@ function numberOr(given: string | true | undefined, { unset, unread }: { unset: 
 }
 
 export function storyOf(options: Options, pagesLog: string | null): StorySettings {
-  const record = options.option("record") ?? null;
+  const record = options.option("record") || null;
   if (record === true) throw new Error("--record needs the name of a file to write");
   return {
     turns: numberOr(options.option("turns"), { unset: Infinity, unread: 0 }),

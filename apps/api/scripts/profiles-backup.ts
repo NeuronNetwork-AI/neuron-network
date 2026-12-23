@@ -24,7 +24,7 @@ const idOf = (signature: string): string => crypto.createHash("sha256").update(S
 
 function problemOf({ id, wallet, chain, name, visit, character, message, signature }: Signed): string | null {
   const said = parseMessage(message);
-  const isSame = said?.wallet === wallet && said.chain === chain && said.name === (name || null) && said.visit === visit && CHARACTER.every((part) => said.character[part] === character?.[part]);
+  const isSame = said !== null && said.wallet === wallet && said.chain === chain && said.name === (name || null) && said.visit === visit && CHARACTER.every((part) => said.character[part] === character?.[part]);
   if (!isSame) return "the message doesn't say what the entry says";
   if (!verifySignature(message, signature, wallet)) return `the signature isn't ${wallet}'s`;
   return id === idOf(signature) ? null : "its id isn't its signature's";

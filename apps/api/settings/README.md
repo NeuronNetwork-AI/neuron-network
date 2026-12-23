@@ -10,7 +10,7 @@ A setting is an option on the command line, such as `--port 4174`, or a variable
 const settings = readSettings();
 ```
 
-Every other module is given its part of `settings`. A setting that can't be used throws an error that names it, before anything starts.
+Every other module is given its part of `settings`. A setting that can't be used throws an error that names it, before anything starts. The few that are taken as they are stand under [Why it is so](#why-it-is-so).
 
 | File | What it reads |
 |---|---|
@@ -40,6 +40,7 @@ Every other module is given its part of `settings`. A setting that can't be used
 - `LANE_FROM_SLOT`, `LANE_MAX_POSITIONS`, `LANE_GATE_SECONDS` and the keys of machines are checked even while the lane is off, as they always were.
 - The numbers that the node would refuse are refused here by their name, and only where the node would be given them.
 - A pause, a season, a count of turns or a size of the reports' log that isn't a number has always been taken: no pause, no season, no turns, no limit. A server that starts with one today still starts.
+- `PAGES_ID`, `PAGES_PRIORITY` and `--seed` aren't checked either, and the wallet gate checks its own settings when it opens, after the chain.
 - A port isn't checked while a story is recorded, because nothing listens then.
 - The reports' log stops growing at 1 GB. Ten operators add about 33 MB a month, and a flood of new keys would need a week to fill it.
 - The wallet gate reads its own settings, because the names of its providers are part of the names of its variables. It is given only the variables that are its own.
