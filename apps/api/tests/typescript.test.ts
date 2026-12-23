@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "../../..");
 const CONFIG = path.join(ROOT, "apps/api/tsconfig.json");
@@ -33,6 +33,8 @@ test("strict checks catch a wrong type, a missing type, a missing item and code 
   assert.deepEqual(errorsIn(t, files).sort(), expected.sort());
 });
 
+const patternsOf = (script: string) => [...script.matchAll(/'([^']+)'/g)].map(([, pattern = ""]) => pattern);
+
 test("typecheck, the command GitHub runs, reads the server's own config", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const checks = fs.readFileSync(path.join(ROOT, ".github/workflows/checks.yml"), "utf8");
@@ -43,11 +45,21 @@ test("typecheck, the command GitHub runs, reads the server's own config", () => 
 
 test("api:test runs the server's TypeScript tests too", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  const patternsOf = (script: string) => [...script.matchAll(/'([^']+)'/g)].map(([, pattern = ""]) => pattern);
   const runs = (script: string, file: string) => patternsOf(script).some((pattern) => path.matchesGlob(file, pattern));
 
   for (const name of ["api:test", "api:test:all"]) {
     assert.ok(runs(scripts[name], "apps/api/signatures/tests/signatures.test.ts"), name);
     assert.ok(runs(scripts[name], "apps/api/tests/doors.test.ts"), name);
   }
+});
+
+test("every TypeScript test in the repo is run by its suite's command and read by typecheck", () => {
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const tests = execFileSync("git", ["ls-files", "*.test.ts"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+  const run = ["api:test", "site:test", "checkup:test"].flatMap((name) => patternsOf(scripts[name]));
+  const checked = [...scripts.typecheck.matchAll(/-p (\S+)/g)].map(([, folder]) => `${folder}/`);
+
+  for (const folder of ["apps/api/", "apps/checkup/", "packages/model-client/", "tests/site/"]) assert.ok(tests.some((file) => file.startsWith(folder)), folder);
+  assert.deepEqual(tests.filter((file) => !run.some((pattern) => path.matchesGlob(file, pattern))), []);
+  assert.deepEqual(tests.filter((file) => !checked.some((folder) => file.startsWith(folder))), []);
 });

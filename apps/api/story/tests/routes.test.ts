@@ -223,7 +223,10 @@ function watch(t: TestContext, port: number, { method = "GET", at = "/feed", hea
   const ended = opened.then((res) => new Promise<string>((resolve) => res.on("data", (part) => { text += part; }).on("end", () => resolve("ended")).on("error", () => resolve("cut"))));
   req.end();
   const until = async (words: string) => {
-    while (!text.includes(words)) await new Promise((resolve) => setTimeout(resolve, 5));
+    while (!text.includes(words)) {
+      t.signal.throwIfAborted();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     return text;
   };
   return { opened, ended, until, leave: () => req.destroy() };
@@ -285,4 +288,13 @@ test("a viewer who leaves is forgotten, and the others' streams end when the ser
   assert.equal(await stays.ended, "ended");
   await stopped;
   assert.equal(feed.clients.size, 0);
+});
+
+test("a viewer of a quiet story hears a ping, so the stream isn't closed on them", LIMIT, async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { port } = await served(t, { feed: openFeed() });
+  const viewer = watch(t, port);
+  await viewer.until("resume");
+  t.mock.timers.tick(15_000);
+  assert.match(await viewer.until(": ping"), /: ping\n\n$/);
 });

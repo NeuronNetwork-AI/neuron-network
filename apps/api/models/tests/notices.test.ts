@@ -41,7 +41,7 @@ function rulesHeld({ authority = KEY.publicKey, bytes = 72, mark = "NLRU" }: { a
   data.write(mark);
   data.writeBigUInt64LE(150n, 8);
   data.writeBigUInt64LE(2048n, 16);
-  if (authority && bytes >= 64) authority.toBuffer().copy(data, 32);
+  if (authority) authority.toBuffer().copy(data, 32);
   return data;
 }
 
@@ -114,6 +114,7 @@ for (const [what, make] of [["an announcement", announcement], ["the taking back
 const NOT_NOTICES: [string, () => Buffer][] = [
   ["one from another key", () => signed([instruction({ authority: OTHER })], [OTHER])],
   ["one somebody else pays for", () => signed([announcement()], [OTHER, KEY])],
+  ["one another key signed too", () => signed([instruction({ more: [meta(OTHER.publicKey, true, false)] })], [KEY, OTHER])],
   ["a payment by the key", () => signed([payment()])],
   ["one with a payment beside it", () => signed([announcement(), payment()])],
   ["two at once", () => signed([announcement(), announcement()])],

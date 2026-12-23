@@ -5,7 +5,7 @@ import { BalanceFeed } from "../balance-feed.ts";
 import { holdersFor } from "../opening.ts";
 import { gatePlan } from "../settings.ts";
 import { PLENTY, fakeProvider, handlersOf } from "./fake-provider.ts";
-import { CHAIN, MINUTE, START, signIn } from "./holders-bench.ts";
+import { CHAIN, MINUTE, START, newWallet, notYet, signIn } from "./holders-bench.ts";
 import { fakeFetch } from "./fake-fetch.ts";
 
 const TWO = { GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: "alpha", GATE_ALPHA_WS_URL: "wss://a", GATE_BETA_RPC_URL: "beta", GATE_BETA_WS_URL: "wss://b", GATE_TEST_DAY: "off" };
@@ -104,4 +104,42 @@ test("each thing that goes wrong with a provider is one line in the log, naming 
     "gate: alpha couldn't be opened (refused)",
     "gate: neither Solana provider can be reached; wallets that were passing keep their access",
   ]);
+});
+
+test("a wallet already being looked up is waited for even when no more lookups are left this minute", async () => {
+  let answer: (amount: bigint) => void = notYet;
+  const balance = () => new Promise<bigint>((resolve) => (answer = resolve));
+  const holders = new Holders({ chain: () => CHAIN, now: () => START, balance, limits: { lookupsPerMin: 1 } });
+  const wallet = newWallet();
+
+  const both = Promise.all([holders.holding(wallet, 0), holders.holding(wallet, 0)]);
+  await new Promise(setImmediate);
+  answer(5n);
+
+  assert.deepEqual((await both).map(({ ok }) => ok), [true, true]);
+  await assert.rejects(holders.holding(newWallet(), 0), { code: "busy" });
+});
+
+test("a price is used for as long as the setting says before it is asked for again", async () => {
+  const clock = { t: START };
+  let asked = 0;
+  const price = async () => {
+    asked += 1;
+    return { usd: 1, decimals: 6 };
+  };
+  const holders = holdersFor(gatePlan({ ...TWO, GATE_PRICE_MINUTES: "10" }), { mint: NEURON_MINT, chain: () => CHAIN, now: () => clock.t, price, fetch: fakeFetch(async () => ({ ok: false, status: 500 })) });
+  const wallet = newWallet();
+  const checkedWith = async (amount: bigint) => {
+    holders.observe(wallet, amount);
+    await holders.holding(wallet, MINUTE);
+    return asked;
+  };
+
+  const atFirst = await checkedWith(1n);
+  clock.t += 10 * MINUTE - 1;
+  const justBefore = await checkedWith(2n);
+  clock.t += 1;
+  const atTen = await checkedWith(3n);
+
+  assert.deepEqual([atFirst, justBefore, atTen], [1, 1, 2]);
 });

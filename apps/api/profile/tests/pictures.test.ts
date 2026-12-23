@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { DrawJob, StartDrawer } from "../drawer.ts";
 import { Pictures } from "../pictures.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 type News = Parameters<StartDrawer>[0];
 type Drawing = { whyNot?: string | null; limits?: NonNullable<ConstructorParameters<typeof Pictures>[0]["limits"]>; answer?: (job: DrawJob, news: News) => void };
@@ -126,4 +127,18 @@ test("one picture drawn at the start proves that they can be", async () => {
   const { pictures, said } = drawing();
   await pictures.tryOne();
   assert.deepEqual([pictures.canDraw, said], [true, ["pictures of readers' characters: ready"]]);
+});
+
+test("a server whose first picture fails turns pictures off, and says so", async () => {
+  const { pictures, said } = drawing({ answer: ({ id }, { onDrawn }) => onDrawn({ id, error: "no such letter", cannotStart: false }) });
+  await pictures.tryOne();
+  assert.equal(pictures.canDraw, false);
+  assert.equal(said.at(-1), "no pictures of readers' characters: a picture couldn't be drawn");
+});
+
+test("a failure that comes after a picture was given up is not said again", async () => {
+  const { pictures, drawers, jobs, said } = drawing({ answer: never, limits: { drawMs: 5 } });
+  assert.equal(await pictures.picture("a", MIA), null);
+  found(drawers[0]).news.onDrawn({ id: found(jobs[0]).id, error: "no such letter", cannotStart: false });
+  assert.deepEqual(said, ["a picture wasn't drawn: it took too long"]);
 });

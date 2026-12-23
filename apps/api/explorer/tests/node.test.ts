@@ -7,6 +7,14 @@ import { askNode } from "../node.ts";
 
 type Posted = { id: number; method: string };
 
+declare global {
+  interface JSON {
+    rawJSON(text: string): unknown;
+  }
+}
+
+const jsonOf = (answer: unknown) => JSON.stringify(answer, (_name, value) => (typeof value === "bigint" ? JSON.rawJSON(String(value)) : value));
+
 async function nodeSaying(t: TestContext, answerTo: (calls: Posted[]) => unknown, giveUpAfter?: (ms: number) => AbortSignal) {
   const asked: Posted[][] = [];
   const node = http.createServer(async (req, res) => {
@@ -14,7 +22,7 @@ async function nodeSaying(t: TestContext, answerTo: (calls: Posted[]) => unknown
     for await (const c of req) body += c;
     const calls: Posted[] = JSON.parse(body);
     asked.push(calls);
-    res.end(JSON.stringify(answerTo(calls)));
+    res.end(jsonOf(answerTo(calls)));
   });
   await new Promise<void>((resolve) => node.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -42,6 +50,12 @@ test("a node that answers without a list is understood", async (t) => {
   const { ask } = await nodeSaying(t, () => ({ id: 0, result: null }));
 
   assert.deepEqual(await ask([["getTransaction", ["not yet"]]]), [{ json: "null" }]);
+});
+
+test("every account in an answer keeps the largest number there is, which JavaScript would round up", async (t) => {
+  const { ask } = await nodeSaying(t, () => [{ id: 0, result: [{ rentEpoch: 18446744073709551615n }, { rentEpoch: 18446744073709551615n }] }]);
+
+  assert.deepEqual(await ask([["getMultipleAccounts", [["a", "b"]]]]), [{ json: '[{"rentEpoch":18446744073709551615},{"rentEpoch":18446744073709551615}]' }]);
 });
 
 test("a node gets ten seconds to answer, then it is given up on", async (t) => {

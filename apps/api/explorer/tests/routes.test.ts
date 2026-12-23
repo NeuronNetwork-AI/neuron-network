@@ -277,6 +277,16 @@ test("where models can be added, what signing a notice needs passes, and a notic
   assert.deepEqual([body[0]?.result, body[1]?.error?.code, sent], ["getLatestBlockhash", -32601, []]);
 });
 
+test("a notice in a batch isn't sent, even first or by itself", async (t) => {
+  const sent: unknown[] = [];
+  const { post } = await served(t, { notices: notices(sent) });
+
+  const alone = await post<Answer[]>([call("sendTransaction", ["wire"])]);
+  const first = await post<Answer[]>([call("sendTransaction", ["wire"]), call("getSlot")]);
+
+  assert.deepEqual([alone.body[0]?.error?.code, first.body[0]?.error?.code, first.body[1]?.result, sent], [-32601, -32601, "getSlot", []]);
+});
+
 test("a transaction that isn't a notice gets the window's own refusal, and still costs 10", async (t) => {
   const { post, costs } = await served(t, { notices: notices([], async () => null) });
   assert.deepEqual((await post(call("sendTransaction", ["wire"], "n"))).body, { jsonrpc: "2.0", id: "n", error: { code: -32601, message: "Method not found: this endpoint is read-only" } });

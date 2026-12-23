@@ -33,6 +33,8 @@ function files(dir, ext) {
   return out.sort();
 }
 
+const nodeTests = (dir) => [".test.cjs", ".test.ts"].flatMap((ending) => files(dir, ending));
+
 function count(list, re) {
   let n = 0;
   for (const f of list) n += (fs.readFileSync(f, "utf8").match(re) || []).length;
@@ -77,7 +79,7 @@ const suites = [
   {
     name: "The site's pages, in a small fake browser",
     where: "`tests/site/`",
-    ...{ tests: count(files("tests/site", ".test.cjs"), NODE_TEST), ignored: 0 },
+    ...{ tests: count(nodeTests("tests/site"), NODE_TEST), ignored: 0 },
     run: "`npm run site:test`",
     push: true,
   },
@@ -103,7 +105,7 @@ const suites = [
   {
     name: "The wallet check-up",
     where: "`apps/checkup/`",
-    ...{ tests: count(files("apps/checkup", ".test.cjs"), NODE_TEST), ignored: count(files("apps/checkup", ".test.cjs"), /^\s*test\([^\n]*skip:/gm) },
+    ...{ tests: count(nodeTests("apps/checkup"), NODE_TEST), ignored: count(nodeTests("apps/checkup"), /^\s*test\([^\n]*skip:/gm) },
     run: "`npm run checkup:test`",
     push: true,
   },
