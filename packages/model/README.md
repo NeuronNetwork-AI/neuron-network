@@ -96,6 +96,8 @@ Both run the same file at `BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt`: 153,55
 
 ### Deploying
 
+The mainnet line is only for a new address, because the program at today's address can't be changed.
+
 ```bash
 BUILD=1 sh packages/model/scripts/deploy.sh devnet                                    # build, then deploy
 SO=<the file> YES=1 RPC_URL=<rpc> sh packages/model/scripts/deploy.sh mainnet-beta    # spends real SOL

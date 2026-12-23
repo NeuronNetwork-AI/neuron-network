@@ -32,7 +32,7 @@ Every instruction, account and error is in the [programs reference](../../apps/s
 
 It is on Solana's test network at [`2ijbmFkxMRdwUYygdGfRwWW82zn3jjVbmZPHHsQbgKuh`](https://explorer.solana.com/address/2ijbmFkxMRdwUYygdGfRwWW82zn3jjVbmZPHHsQbgKuh?cluster=devnet) since 2026-12-07, and not on mainnet. The file there since the upgrade of 2026-12-09 was built from commit `43972b2` (480,912 bytes, SHA-256 `047ee1217f50c09270023b8a75d17acfc9d969073b8da7009bb7b95b6f236bec`). The key that deployed it, `7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot`, can upgrade it.
 
-`npx ts-node scripts/guard-demo.ts --cluster devnet` makes six payments there, one for each way a payment can go. The payments of 2026-12-07 are on the allowance [`C89eQouzKbc4q5c3r9ZMy8xXKkhDUm9VsyeBUfpKLoTV`](https://explorer.solana.com/address/C89eQouzKbc4q5c3r9ZMy8xXKkhDUm9VsyeBUfpKLoTV?cluster=devnet).
+`npx ts-node scripts/guard-demo.ts --cluster devnet --judge 2fEkYsqCJ86sJ9jxNbfAyW3LojwpSGENm8KaDkWewYUC` makes six payments there, one for each way a payment can go. That address is [the judge on devnet](https://explorer.solana.com/address/2fEkYsqCJ86sJ9jxNbfAyW3LojwpSGENm8KaDkWewYUC?cluster=devnet). The payments of 2026-12-07 are on the allowance [`C89eQouzKbc4q5c3r9ZMy8xXKkhDUm9VsyeBUfpKLoTV`](https://explorer.solana.com/address/C89eQouzKbc4q5c3r9ZMy8xXKkhDUm9VsyeBUfpKLoTV?cluster=devnet).
 
 ### Building for devnet
 

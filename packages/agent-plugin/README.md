@@ -36,9 +36,9 @@ Use a private RPC, not the public one. Keep its key in the environment: `${NAME}
 
 ## Must not
 
-- **Publish `NNNNNNNN.json`** from `~/.neuron/receipts/<agent>/`. It holds the salts that open the receipts. `NNNNNNNN.receipts.json` is the one to publish.
+- **Publish anything but `NNNNNNNN.receipts.json`** from `~/.neuron/receipts/<agent>/`. The other files there hold the salts that open the receipts.
 - **Run a paid tool when the payment went wrong.** Any doubt about money blocks the tool.
-- **Charge twice.** A payment that lands late, or whose tool then asks for the owner's approval, becomes a credit for the next identical call. If the tool fails for another reason, the payment stands.
+- **Charge twice.** A payment that lands late, or whose tool then asks for the owner's approval, becomes a credit for the next identical call. The credit lasts 24 hours and is kept in memory only, so after a restart the same call pays again. If the tool fails for another reason, the payment stands.
 - **Send a prompt or an answer anywhere.** Receipts hold only salted hashes of them.
 
 ## What may surprise you

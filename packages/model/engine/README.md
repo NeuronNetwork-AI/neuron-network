@@ -42,7 +42,7 @@ Writing goes a word at a time, but a finished answer can go through the model in
 
 ## On graphics cards
 
-It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers in its shaders, which Apple's M-series chips and NVIDIA cards under Vulkan have. A conversation can be at most 2,048 positions long on a card, and a model's heads at most 128 wide.
+It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers in its shaders, which Apple's M-series chips and NVIDIA cards under Vulkan have. No AMD card has run it yet. A conversation can be at most 2,048 positions long on a card, and a model's heads at most 128 wide.
 
 - **Several cards** each hold a full copy, and a free one takes the next conversations. They can be of different makes.
 - **A card that fails** isn't used again, and its conversations run again on another. If the second card's words differ from ones already sent, the run is an error, because the first card was writing wrong words.

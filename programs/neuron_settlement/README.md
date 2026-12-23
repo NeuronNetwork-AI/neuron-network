@@ -14,13 +14,13 @@ A checkpoint is the sequencer's claim. The program makes sure the claims form on
 
 ## Recovering from a bad checkpoint
 
-1. If the sequencer's key was stolen, replace it first with `set_sequencer`. The old key stops working at once.
+1. If the sequencer's key was stolen, replace it first with `set_sequencer`. The old key stops working at once. Give the node the new one, or its posts fail.
 2. `invalidate_checkpoint` stops the bad root, and every recent one after it, from being used. If that takes in the latest one, the sequencer's next post is refused.
 3. `set_paused(true)`.
 4. `rewind` to the last good checkpoint. It reaches only the last 8. A stolen key can push every good one out in seconds, and then `rewind_to` takes the good checkpoint written out in full. It stops every other recent checkpoint from being used, and refuses one that was invalidated.
 5. `set_paused(false)`. The node posts again from that block.
 
-After a chain was restored from a backup, steps 3 to 5 are enough. Rewind to the last checkpoint that the restored chain still has.
+After a chain was restored from a backup, steps 3 to 5 are enough. Rewind to the last checkpoint that the restored chain still has. Then restart the node, or it may wait for the old block number before it posts again.
 
 A rewind is folded into the hash too, so it stays visible.
 
