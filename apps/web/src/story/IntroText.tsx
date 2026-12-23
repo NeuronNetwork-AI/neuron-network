@@ -19,12 +19,9 @@ export function IntroText({ room }: { readonly room: Room }) {
         <span>{status.label}</span>
       </span>
       <span>
-        <b>{names}</b> are writing a story together.
-        <span className="story__more">
-          {" "}
-          Every word they write is chosen on chain, on Neuron Network.
-        </span>
-        <span className="story__more" hidden={!guests}>
+        <b>{names}</b> are writing a story together. Every word they write is chosen on chain, on
+        Neuron Network.
+        <span hidden={!guests}>
           {" "}
           <a href="#character" onClick={() => setTimeout(() => bar.requestFocus())}>
             Put a character of your own in it

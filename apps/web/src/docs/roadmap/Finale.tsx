@@ -4,6 +4,7 @@ import { FINALE } from "./sections.ts";
 export function Finale() {
   return (
     <section className="rm__end card" aria-labelledby={FINALE.id}>
+      <p className="hud">Where it ends up</p>
       <h2 id={FINALE.id}>{FINALE.title}</h2>
       <p>
         A large language model of our own, stored and run entirely on Neuron Network. People chat
@@ -16,7 +17,7 @@ export function Finale() {
       </p>
       <div className="rm__cta">
         <a className="btn btn--primary" href={X_ACCOUNT} rel="me noopener">
-          Follow @NeuronNetworkAI
+          Follow @NeuronNetworkAI <span aria-hidden="true">↗</span>
           <span className="sr-only"> on X</span>
         </a>
         <a className="btn btn--secondary" href="/story/">

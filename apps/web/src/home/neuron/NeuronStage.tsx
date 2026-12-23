@@ -1,4 +1,3 @@
-import { BELOW_TABLET } from "../../page/screens.ts";
 import { useEffect, useRef, useState } from "react";
 import { Callouts } from "./Callouts.tsx";
 import { startNeuron } from "./startNeuron.ts";
@@ -14,7 +13,7 @@ function useNeuron() {
   useEffect(() => {
     const element = canvas.current;
     if (!element) return undefined;
-    setSmall(matchMedia(BELOW_TABLET).matches);
+    setSmall(matchMedia("(max-width: 720px)").matches);
     return startNeuron({
       canvas: element,
       environment: stage.environment,
@@ -33,7 +32,7 @@ export function NeuronStage() {
   const { canvas, callouts, isUnavailable, showsCallouts } = useNeuron();
   return (
     <div
-      className={isUnavailable ? "neuron-stage no-gl" : "neuron-stage"}
+      className={isUnavailable ? "neuron-stage intro__neuron no-gl" : "neuron-stage intro__neuron"}
       role="img"
       aria-label="A neuron made of glowing points among its neighbours. Drag to spin it."
     >

@@ -4,12 +4,12 @@
 .endpoint-form {
   display: grid;
   gap: var(--space-3);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   padding: var(--space-4);
 }
-@media (--from-tablet) {
+@media (min-width: 820px) {
   .endpoint-form {
     grid-template-columns: 1.3fr 1fr 1fr auto;
     align-items: end;
@@ -17,8 +17,8 @@
 }
 .endpoint-form label {
   display: grid;
-  gap: var(--space-tight);
-  font-size: var(--text-sm);
+  gap: 6px;
+  font-size: 14px;
   font-weight: 500;
 }
 .endpoint-form input,
@@ -28,14 +28,14 @@
   min-height: var(--target);
   padding: 0 var(--space-4);
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-background);
-  color: var(--color-text-primary);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
   min-width: 0;
 }
 .endpoint-form input:focus-visible,
 .endpoint-form select:focus-visible,
 .search input:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--brand);
   outline-offset: 1px;
 }

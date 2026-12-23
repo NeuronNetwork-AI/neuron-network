@@ -1,6 +1,7 @@
 .notice {
-  border: 1px solid var(--color-action-line);
-  background: var(--color-surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  background: var(--surface);
   border-radius: var(--radius-md);
   padding: var(--space-4) var(--space-5);
 }
@@ -20,11 +21,11 @@
 }
 .notice .notice__tech {
   margin-top: var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  font-size: 14px;
+  color: var(--muted);
 }
 
-@media (--still) {
+@media (prefers-reduced-motion: reduce) {
   .ex-conn.is-live .ex-conn__dot,
   .now__text::after {
     animation: none;

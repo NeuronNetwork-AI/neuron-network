@@ -7,7 +7,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-background);
   color: var(--color-text-secondary);
-  font: 500 var(--text-sm) var(--font-sans);
+  font: 500 13px var(--font-sans);
   cursor: pointer;
   transition:
     color var(--fast) var(--ease),

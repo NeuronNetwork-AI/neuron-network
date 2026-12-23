@@ -10,30 +10,24 @@ type CopyButtonProps = {
 type CopyAnswerParts = {
   readonly refused: string;
   readonly shownMs: number;
-  readonly onCopied?: () => void;
 };
 
-async function isCopied(text: string): Promise<boolean> {
-  if (!("clipboard" in navigator)) return false;
+function copyToClipboard(text: string, refused: string): Promise<string> {
+  if (!("clipboard" in navigator)) return Promise.resolve(refused);
   return navigator.clipboard.writeText(text).then(
-    () => true,
-    () => false,
+    () => "Copied",
+    () => refused,
   );
 }
 
-export function useCopyAnswer({ refused, shownMs, onCopied }: CopyAnswerParts) {
+export function useCopyAnswer({ refused, shownMs }: CopyAnswerParts) {
   const [answer, setAnswer] = useState<string | null>(null);
   useEffect(() => {
     if (answer === null) return undefined;
     const timer = setTimeout(() => setAnswer(null), shownMs);
     return () => clearTimeout(timer);
   }, [answer, shownMs]);
-  const copy = async (text: string) => {
-    const isDone = await isCopied(text);
-    if (isDone) onCopied?.();
-    setAnswer(isDone ? "Copied" : refused);
-  };
-  return { answer, copy: (text: string) => void copy(text) };
+  return { answer, copy: (text: string) => void copyToClipboard(text, refused).then(setAnswer) };
 }
 
 export function CopyButton({ text }: CopyButtonProps) {

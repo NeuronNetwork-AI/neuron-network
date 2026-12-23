@@ -5,7 +5,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
-  padding-block: var(--space-3) max(var(--space-3), var(--safe-bottom));
+  padding-block: var(--space-3) max(var(--space-3), env(safe-area-inset-bottom, 0px));
   background: var(--color-surface);
 }
 .choice {
@@ -17,12 +17,12 @@
   background: var(--color-primary-soft);
   color: var(--color-text-primary);
 }
-@media (--phone) {
+@media (max-width: 420px) {
   .choices {
     gap: var(--space-2);
   }
   .choice {
-    font-size: var(--text-md);
+    font-size: 16px;
   }
 }
 .panel__foot {

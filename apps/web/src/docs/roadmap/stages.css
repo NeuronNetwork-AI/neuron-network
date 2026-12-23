@@ -1,9 +1,7 @@
-@import "../../styles/tokens/media.css";
-
 .rm__stage {
   margin-top: var(--space-12);
 }
-@media (--from-tablet) {
+@media (min-width: 720px) {
   .rm__stage {
     margin-top: var(--space-16);
   }
@@ -17,10 +15,10 @@
   border-bottom: 1px solid var(--color-border);
 }
 .rm__stagehead h2 {
-  font-size: var(--text-2xl);
-  letter-spacing: var(--tracking-heading);
+  font-size: 28px;
+  letter-spacing: -0.015em;
 }
-.rm__stagehead .caption {
+.rm__stagehead .hud {
   color: var(--color-text-faint);
   white-space: nowrap;
 }

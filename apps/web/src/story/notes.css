@@ -23,10 +23,10 @@
 .note {
   max-width: 60em;
   margin: 0 0 var(--space-4) calc(6.5em + var(--space-4));
-  font-size: var(--text-sm);
+  font-size: 14px;
   color: var(--color-text-faint);
 }
-@media (--phone) {
+@media (max-width: 560px) {
   .note {
     margin-left: 0;
   }
@@ -39,7 +39,7 @@
 .note--tech {
   display: none;
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: 12px;
 }
 .show-details .note--tech {
   display: block;
@@ -50,7 +50,9 @@
   gap: var(--space-4);
   max-width: 60em;
   margin: var(--space-8) 0 var(--space-6);
-  font: 500 var(--text-sm)/1 var(--font-sans);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--color-text-secondary);
 }
 .chapter::before,

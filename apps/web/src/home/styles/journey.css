@@ -1,6 +1,8 @@
 .journey {
   position: relative;
-  height: 480vh;
+  height: 720vh;
+  padding: 0;
+  border-top: 0;
 }
 .journey__heromark {
   position: absolute;
@@ -15,94 +17,109 @@
   left: 0;
   top: 4%;
 }
-.zoom__pin {
+.journey .zoom__pin {
   position: sticky;
-  top: var(--nav-height);
-  height: calc(100vh - var(--nav-height));
-  height: calc(100svh - var(--nav-height));
-  overflow: hidden;
-}
-.zoom__stage {
-  position: absolute;
-  inset: 0;
-}
-.zoom__canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: 64px;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+  padding: 0;
   display: block;
-  touch-action: pan-y;
-  cursor: grab;
-  mask-image: linear-gradient(to bottom, var(--color-void) 92%, transparent);
 }
-.zoom__canvas.is-dragging {
-  cursor: grabbing;
-}
-.zoom__stage::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+.journey__text {
+  position: relative;
+  height: 100%;
   pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    var(--color-background) 0%,
-    var(--color-scrim-strong) 30%,
-    var(--color-scrim-none) 56%
-  );
+}
+.journey__hero,
+.journey__steps {
+  pointer-events: auto;
+  will-change: opacity, transform;
+}
+.journey__hero {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  gap: var(--space-5);
+  max-width: 34rem;
+}
+.journey__hero h1 {
+  font-size: clamp(42px, 5.6vw, 80px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.journey__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin-top: var(--space-2);
+}
+.journey__down {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+.journey__down:hover {
+  color: var(--color-text-primary);
+}
+.journey__downtext {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.journey__steps {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  max-width: 30rem;
+  opacity: 0;
+  visibility: hidden;
 }
 .journey__poster {
   display: none;
 }
-.zoom__hud,
-.zoom__hint {
-  position: absolute;
-  z-index: 1;
-  font-size: var(--text-sm);
-  line-height: var(--leading-label);
-  color: var(--color-text-secondary);
-  pointer-events: none;
+.zoom__canvas {
+  touch-action: pan-y;
+  cursor: grab;
 }
-.zoom__hud {
-  display: none;
-  transition: opacity 180ms ease;
+.zoom__canvas.is-dragging {
+  cursor: grabbing;
 }
-.zoom__hud.is-swapping {
-  opacity: 0;
-}
-.zoom__hint {
-  left: 0;
-  right: 0;
-  bottom: var(--space-4);
-  text-align: center;
-}
-@media (--from-laptop) {
-  .journey {
-    height: 640vh;
+@media (min-width: 1000px) and (min-height: 700px) {
+  .journey .zoom__stage {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    background: radial-gradient(48% 62% at 70% 50%, rgba(153, 69, 255, 0.07), transparent 72%);
   }
-}
-@media (--stage-wide) {
-  .zoom__canvas {
-    mask-image: none;
-  }
-  .zoom__stage::after {
+  .journey .zoom__stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
     background: linear-gradient(
       90deg,
-      var(--color-scrim-strong) 0%,
-      var(--color-scrim-strong) 34%,
-      var(--color-scrim-none) 54%
+      rgba(11, 10, 15, 0.9) 0%,
+      rgba(11, 10, 15, 0.6) 26%,
+      rgba(11, 10, 15, 0) 42%
     );
   }
-  .zoom__hud {
-    display: block;
-    right: max(var(--gutter-right), calc((100% - var(--container)) / 2));
-    top: var(--space-5);
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-sm);
-    background: var(--color-scrim);
+  .journey .zoom__hud {
+    left: calc(40% + 18px);
+    top: 18px;
   }
-  .zoom__hint {
-    left: auto;
-    right: max(var(--gutter-right), calc((100% - var(--container)) / 2));
+  .journey .zoom__hint {
+    right: 24px;
+    bottom: 18px;
   }
 }

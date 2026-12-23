@@ -53,16 +53,15 @@ export function hudText(step: number, data: ZoomData, confirmed: number): string
   const [slot = 0, ours = 0] = blocks[TARGET % blocks.length] ?? [];
   const [newest = 0] = blocks[Math.max(0, Math.min(139, confirmed - 1))] ?? [];
   const texts = [
-    "The model on Solana, fingerprint 9a1efbc0…e439c",
-    `Block ${counted(newest)} confirmed, ${confirmed} of 140`,
-    `Block ${counted(slot)}, ${ours} of the model's transactions`,
-    "The model's parameters, as stored on Solana",
-    `Layer 1, ${math.patch.length * (math.patch[0]?.length ?? 0)} of about 260,000 parameters`,
+    "The model on Solana · fingerprint 9a1efbc0…e439c",
+    `Block ${counted(newest)} confirmed · ${confirmed} of 140`,
+    `Block ${counted(slot)} · ${ours} of the model's transactions`,
+    "One step · the model's parameters, as stored on Solana",
+    `Layer 1 · ${math.patch.length * (math.patch[0]?.length ?? 0)} of about 260,000 parameters`,
   ];
   return texts[step] ?? "";
 }
 
 export function hintText(level: number, isWide: boolean): string {
-  if (level >= 0.3) return "";
-  return isWide ? "Drag to spin, scroll to look inside" : "Scroll to look inside";
+  return level < 0.3 && isWide ? "Drag to spin · scroll to fly inside" : "Scroll to zoom in";
 }

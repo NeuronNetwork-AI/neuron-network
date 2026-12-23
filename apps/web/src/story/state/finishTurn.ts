@@ -35,7 +35,7 @@ function addedTo(totals: Totals, { tokens, firstSlot, lastSlot }: End): Totals {
 
 export function statsLine({ lines, tokens, slots }: Totals): string {
   const chosen = `${counted(tokens)} word pieces chosen on chain`;
-  return `${counted(lines)} lines, ${chosen}, ${counted(slots.size)} blocks`;
+  return `${counted(lines)} lines · ${chosen} · ${counted(slots.size)} blocks`;
 }
 
 function finishedLine(state: StoryState, event: End): StoryState {

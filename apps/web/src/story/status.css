@@ -5,16 +5,16 @@
   gap: var(--space-1) var(--space-6);
   padding: var(--space-2) var(--space-5);
   border-top: 1px solid var(--color-border);
-  font: var(--text-xs)/1.5 var(--font-mono);
+  font: 12px/1.5 var(--font-mono);
   color: var(--color-text-faint);
 }
 
-@media (--from-tablet) {
+@media (min-width: 861px) and (max-width: 1560px) {
   .status {
     min-height: 71px;
   }
 }
-@media (--from-large-phone) and (--below-tablet) {
+@media (min-width: 561px) and (max-width: 860px) {
   .status {
     min-height: 89px;
   }
@@ -30,20 +30,20 @@
   min-height: 32px;
   color: var(--color-text-secondary);
   font-family: var(--font-sans);
-  font-size: var(--text-sm);
+  font-size: 13px;
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .status a {
     min-height: var(--target);
   }
 }
-@media (--phone) {
-  .status {
+@media (max-width: 560px) {
+  [data-foot-model] {
     display: none;
   }
 }
 
-@media (--still) {
+@media (prefers-reduced-motion: reduce) {
   .thinking::after,
   .pill.is-live i {
     animation: none;
@@ -66,7 +66,7 @@
     transform: translateY(10px);
   }
 }
-@media (--still) {
+@media (prefers-reduced-motion: reduce) {
   .l.is-new {
     animation: none;
   }

@@ -1,7 +1,8 @@
 import { BrandMark } from "../../chrome/BrandMark.tsx";
-import { FOOTER_LINKS, X_ACCOUNT } from "../../chrome/links.ts";
+import { X_ACCOUNT } from "../../chrome/links.ts";
 import { ContractAddress, useThisYear } from "../../chrome/SiteFooter.tsx";
 import { forgetEntered } from "../intro/entered.ts";
+import { HOME_FOOTER } from "./homeLinks.ts";
 
 export function HomeFooter({ isInert }: { readonly isInert: boolean }) {
   const year = useThisYear();
@@ -13,7 +14,7 @@ export function HomeFooter({ isInert }: { readonly isInert: boolean }) {
           Neuron Network
         </a>
         <nav className="foot__links" aria-label="Footer">
-          {FOOTER_LINKS.map(({ label, href }) => (
+          {HOME_FOOTER.map(({ label, href }) => (
             <a key={href} href={href}>
               {label}
             </a>
@@ -26,7 +27,7 @@ export function HomeFooter({ isInert }: { readonly isInert: boolean }) {
           </a>
         </nav>
         <p>
-          © <span>{year}</span> Neuron Network. In development.
+          © <span>{year}</span> Neuron Network · In development
         </p>
         <ContractAddress />
       </div>

@@ -12,7 +12,7 @@ function openOnScreen(isNarrow: boolean): boolean {
   const script = container.querySelector("script")?.textContent ?? "";
   runInNewContext(script, {
     document: { currentScript: { previousElementSibling: menu } },
-    matchMedia: (query: string) => ({ matches: isNarrow && query === "(width < 64rem)" }),
+    matchMedia: (query: string) => ({ matches: isNarrow && query === "(max-width: 959px)" }),
   });
   return menu?.hasAttribute("open") ?? false;
 }

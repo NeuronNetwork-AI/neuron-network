@@ -29,9 +29,9 @@ export function metaParts(meta: LineMeta): MetaParts {
   const { n, tokens, stepTxs, answerSlot, session } = meta;
   const named = answerSlot === null ? "session" : "conversation";
   return {
-    lead: `Line ${counted(n)}, ${tokens} word pieces, `,
+    lead: `Line ${counted(n)} · ${tokens} word pieces · `,
     block: blockPart(meta),
-    transactions: `, ${counted(stepTxs)} ${plural(stepTxs, "transaction")}, `,
+    transactions: ` · ${counted(stepTxs)} ${plural(stepTxs, "transaction")} · `,
     session: {
       text: `${named} ${shortAddress(session ?? "")}`,
       href: explorer(`address/${session}`),

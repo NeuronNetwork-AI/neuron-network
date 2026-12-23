@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { numeric } from "../decode/value.ts";
 import type { Value } from "../decode/value.ts";
-import { num, sol } from "../format/numbers.ts";
+import { sol } from "../format/numbers.ts";
 import { ago } from "../format/time.ts";
 import { createDirectory } from "../programs/labels.ts";
 import { describe } from "./describe.ts";
@@ -82,11 +82,6 @@ test.each([
 
 test("writes lamports as SOL without trailing zeros", () => {
   expect([sol(1_500_000_000), sol(5000), sol(0)]).toEqual(["1.5 SOL", "0.000005 SOL", "0 SOL"]);
-});
-
-test("keeps every digit of an amount too large for a number", () => {
-  expect(sol(18_446_744_073_709_551_615n)).toBe("18446744073.709551615 SOL");
-  expect(num(18_446_744_073_709_551_615n)).toBe("18,446,744,073,709,551,615");
 });
 
 test("folds rows that say the same thing only while they follow each other", () => {

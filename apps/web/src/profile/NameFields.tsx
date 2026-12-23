@@ -4,7 +4,7 @@ export function NameFields({ form }: { readonly form: NameForm }) {
   const { box, note, isSaving, canRename, submit, showHelp } = form;
   return (
     <form className="namer" hidden={!canRename} noValidate onSubmit={submit}>
-      <label className="caption" htmlFor="display">
+      <label className="hud" htmlFor="display">
         Display name
       </label>
       <div className="panel__row">

@@ -31,17 +31,17 @@
 .home__head {
   display: grid;
   justify-items: center;
-  gap: var(--space-2);
+  gap: 10px;
   text-align: center;
 }
 .home__h {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  font-size: var(--text-3xl);
+  gap: 14px;
+  font-size: clamp(28px, 4vw, 40px);
   font-weight: 500;
   line-height: 1.15;
-  letter-spacing: var(--tracking-display);
+  letter-spacing: -0.02em;
 }
 .home__h img {
   width: auto;
@@ -49,7 +49,7 @@
 }
 .home__lede {
   max-width: 34rem;
-  font-size: var(--text-md);
+  font-size: 16px;
   color: var(--color-text-secondary);
 }
 .home__warn {
@@ -58,14 +58,14 @@
   justify-content: center;
   gap: var(--space-2);
   margin-top: calc(-1 * var(--space-3));
-  font-size: var(--text-sm);
+  font-size: 13px;
   color: var(--color-text-secondary);
   text-align: center;
 }
 .home__warn svg {
   width: 15px;
   height: 15px;
-  margin-top: var(--space-hair);
+  margin-top: 2px;
   color: var(--color-primary);
 }
 .ideas {
@@ -76,12 +76,12 @@
 }
 .ideas button {
   min-height: 38px;
-  padding: 0 var(--space-3);
+  padding: 0 14px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: var(--text-sm);
+  font-size: 14px;
   cursor: pointer;
   transition:
     border-color var(--fast) var(--ease),
@@ -93,7 +93,7 @@
   background: var(--color-surface-2);
   color: var(--color-text-primary);
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .ideas button {
     min-height: var(--target);
   }
@@ -107,5 +107,5 @@
 .now__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap: 14px;
 }

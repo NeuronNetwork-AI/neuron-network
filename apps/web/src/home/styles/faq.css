@@ -2,7 +2,7 @@
   display: grid;
   gap: var(--space-8);
 }
-@media (--from-laptop) {
+@media (min-width: 1000px) {
   .faq {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     gap: var(--space-12);
@@ -24,7 +24,7 @@
   padding-block: var(--space-3);
   cursor: pointer;
   list-style: none;
-  font-size: var(--text-lg);
+  font-size: 19px;
   font-weight: 500;
 }
 .faq summary::-webkit-details-marker {
@@ -35,7 +35,7 @@
   flex: none;
   width: 28px;
   text-align: center;
-  font: 400 var(--text-xl)/1 var(--font-sans);
+  font: 400 24px/1 var(--font-sans);
   color: var(--color-text-secondary);
 }
 .faq details[open] summary::after {
@@ -47,7 +47,7 @@
 .faq details p {
   padding-bottom: var(--space-5);
   max-width: 40em;
-  font-size: var(--text-body);
+  font-size: 17px;
   line-height: 1.65;
   color: var(--color-text-secondary);
 }
@@ -61,16 +61,16 @@
   gap: var(--space-2) var(--space-3);
 }
 .faq__ca code {
-  font-size: var(--text-md);
+  font-size: 15px;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }
-@media (--phone) {
+@media (max-width: 420px) {
   .faq__ca code {
-    font-size: var(--text-sm);
+    font-size: 13px;
   }
 }
-@media (--still) {
+@media (prefers-reduced-motion: reduce) {
   .ln.is-new,
   .ln.is-writing span::after,
   .pill.is-live i {

@@ -4,8 +4,8 @@ export const FIRST_ENTRIES = [
     answer: (
       <p>
         Solana is a public blockchain, which is a shared computer run by independent machines around
-        the world. Anyone can see what runs on it and check the results, and no one can change them
-        in secret.
+        the world. Anyone can see what runs on it and check the results, and no one can quietly
+        change them.
       </p>
     ),
   },

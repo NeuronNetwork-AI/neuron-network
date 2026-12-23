@@ -12,7 +12,7 @@
 .bar__link[hidden] {
   display: none;
 }
-@media (--below-tablet) {
+@media (max-width: 860px) {
   .bar {
     padding: var(--space-3) var(--space-4);
   }
@@ -31,10 +31,10 @@
 .bar__say {
   flex: 1 1 18em;
   display: grid;
-  gap: var(--space-hair);
+  gap: 2px;
 }
 .bar__lede {
-  font-size: var(--text-body);
+  font-size: 17px;
   font-weight: 500;
   color: var(--color-text-primary);
 }
@@ -51,14 +51,14 @@
 }
 .bar__hint {
   max-width: 64em;
-  font-size: var(--text-sm);
+  font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
 .bar__note {
   max-width: 64em;
   min-height: 1.5em;
-  font-size: var(--text-sm);
+  font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
@@ -88,13 +88,13 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: 14px;
   cursor: pointer;
 }
 .bar__link:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
-  border-radius: var(--radius-xs);
+  border-radius: 2px;
 }
 .bar__foot {
   display: flex;
@@ -102,7 +102,7 @@
   align-items: center;
   gap: 0 var(--space-5);
   max-width: 64em;
-  font-size: var(--text-sm);
+  font-size: 14px;
 }
 .bar__foot [data-bar-me] {
   color: var(--color-text-primary);

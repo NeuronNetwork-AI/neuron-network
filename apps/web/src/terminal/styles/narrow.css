@@ -1,4 +1,4 @@
-@media (--below-laptop) {
+@media (max-width: 1099px) {
   .receipt {
     position: fixed;
     z-index: 45;
@@ -12,10 +12,10 @@
     position: fixed;
     inset: 0;
     z-index: 44;
-    background: var(--color-scrim);
+    background: rgba(11, 10, 15, 0.78);
   }
 }
-@media (--below-laptop) {
+@media (max-width: 960px) {
   .now__grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -25,7 +25,6 @@
   }
   .card__show {
     flex: 1;
-    min-width: 0;
     height: auto;
     min-height: 72px;
   }

@@ -7,12 +7,12 @@
   display: none;
 }
 .panel__h {
-  font-size: var(--text-xl);
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
 }
 .panel__h:focus,
-.progress .caption:focus {
+.progress .hud:focus {
   outline: none;
 }
 .panel__lede {
@@ -27,7 +27,7 @@
 }
 .panel__note {
   min-height: 1.5em;
-  font-size: var(--text-sm);
+  font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-faint);
 }
@@ -56,7 +56,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: var(--text-md);
+  font-size: 15px;
   cursor: pointer;
 }
 .link[hidden] {
@@ -66,7 +66,7 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .link {
     min-height: var(--target);
   }
@@ -79,7 +79,7 @@
 .wallet img {
   width: 20px;
   height: 20px;
-  border-radius: var(--radius-xs);
+  border-radius: 4px;
 }
 .steps {
   display: grid;
@@ -93,11 +93,6 @@
   font-weight: 500;
 }
 .steps li::marker {
-  font: 500 var(--text-sm) var(--font-mono);
+  font: 500 14px var(--font-mono);
   color: var(--color-text-faint);
-}
-@media (--phone) {
-  .panel__row > .btn {
-    flex: 1 1 100%;
-  }
 }

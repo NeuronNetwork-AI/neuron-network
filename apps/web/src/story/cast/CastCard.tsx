@@ -20,7 +20,7 @@ export function CastCard({ member }: { readonly member: CastMember }) {
         ))}
       </div>
       <div className="who__meta">
-        {`session ${shortAddress(session ?? "")}, ${counted(tokens)} word pieces`}
+        {`session ${shortAddress(session ?? "")} · ${counted(tokens)} word pieces`}
       </div>
     </div>
   );

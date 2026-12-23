@@ -24,7 +24,7 @@ export function LatestLine({ id, chain, turn, table }: LatestLineProps) {
   const target = chain.lane ? (chain.session ?? "") : chain.program;
   const more = (
     <a className="ex-section__more" href={addressHref(target)}>
-      All transactions
+      All transactions →
     </a>
   );
   return (

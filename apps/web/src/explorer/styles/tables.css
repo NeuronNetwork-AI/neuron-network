@@ -1,23 +1,23 @@
 .ex-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-md);
+  font-size: 0.92rem;
 }
 .ex-table th,
 .ex-table td {
   text-align: left;
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--color-border);
+  padding: 11px var(--space-5);
+  border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
 .ex-table tr:last-child td {
   border-bottom: 0;
 }
 .ex-table th {
-  color: var(--color-text-secondary);
+  color: var(--muted);
   font-weight: 500;
-  font-size: var(--text-sm);
-  background: var(--color-background);
+  font-size: 13px;
+  background: var(--bg);
 }
 .ex-table td.num,
 .ex-table th.num {
@@ -26,9 +26,9 @@
 }
 .ex-table .sub {
   display: block;
-  margin-top: var(--space-hair);
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm);
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .ex-scroll {
   overflow-x: auto;
@@ -39,14 +39,14 @@ tr.is-new td,
 }
 @keyframes ex-new {
   from {
-    background: var(--color-accent-soft);
+    background: var(--accent-soft);
   }
   to {
     background: transparent;
   }
 }
 
-@media (--phone) {
+@media (max-width: 640px) {
   .ex-table--stack thead {
     display: none;
   }
@@ -59,7 +59,7 @@ tr.is-new td,
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-4);
     padding: var(--space-4) var(--space-5);
-    border-bottom: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--border);
   }
   .ex-table--stack tr:last-child {
     border-bottom: 0;
@@ -74,9 +74,9 @@ tr.is-new td,
   .ex-table--stack td::before {
     content: attr(data-label);
     display: block;
-    color: var(--color-text-faint);
-    font-size: var(--text-xs);
-    margin-bottom: var(--space-hair);
+    color: var(--faint);
+    font-size: 12px;
+    margin-bottom: 2px;
   }
   .ex-table--stack td.wide {
     grid-column: 1 / -1;

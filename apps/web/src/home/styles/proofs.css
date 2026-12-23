@@ -1,73 +1,95 @@
+.proofs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+}
+.proof {
+  display: grid;
+  gap: var(--space-3) var(--space-8);
+  padding-block: var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+  align-items: center;
+}
+@media (min-width: 860px) {
+  .proof {
+    grid-template-columns: minmax(0, 1fr) 13em auto;
+    padding-block: var(--space-8);
+  }
+}
+.proof h3 {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: var(--space-1);
+}
+.proof__what p {
+  font-size: 17px;
+  color: var(--color-text-secondary);
+  max-width: 34em;
+}
+.proof__id {
+  font-size: 13px;
+  color: var(--color-text-faint);
+}
+.proof__id code {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+.proof .btn {
+  justify-self: start;
+}
+@media (min-width: 860px) {
+  .proof .btn {
+    justify-self: end;
+  }
+}
+.devline {
+  margin-top: var(--space-8);
+  font-size: 15px;
+  color: var(--color-text-secondary);
+}
+.devline a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
 .sec--pink {
   background: var(--color-primary);
-  color: var(--color-on-primary);
-  padding-top: var(--section);
+  color: var(--color-background);
+  border-top: 0;
 }
-.sec--pink + .sec {
-  padding-top: var(--section);
-}
+.sec--pink .hud,
 .sec--pink .sec__lede,
 .sec--pink .proof__what p,
-.sec--pink .proof__id,
 .sec--pink .devline {
-  color: var(--color-on-primary-muted);
+  color: rgba(11, 10, 15, 0.74);
 }
-.sec--pink a:not(.btn),
+.sec--pink .proofs,
+.sec--pink .proof {
+  border-color: rgba(11, 10, 15, 0.2);
+}
+.sec--pink .proof__id {
+  color: rgba(11, 10, 15, 0.62);
+}
 .sec--pink .proof__id code {
-  color: var(--color-on-primary);
-}
-.sec--pink :focus-visible {
-  outline-color: var(--color-on-primary);
+  color: var(--color-background);
 }
 .sec--pink .btn--secondary {
   background: var(--color-background);
   border-color: var(--color-background);
+  color: var(--color-text-primary);
 }
 .sec--pink .btn--secondary:hover {
   background: var(--color-surface-2);
   border-color: var(--color-surface-2);
 }
-.proofs {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--color-on-primary-line);
+.sec--pink a:not(.btn) {
+  color: var(--color-background);
+  text-decoration-thickness: 1px;
 }
-.proof {
-  display: grid;
-  gap: var(--space-3) var(--space-8);
-  padding-block: var(--space-5);
-  border-bottom: 1px solid var(--color-on-primary-line);
-  align-items: center;
+.sec--pink :focus-visible {
+  outline-color: var(--color-background);
 }
-.proof h3 {
-  font-size: var(--text-xl);
-  font-weight: 700;
-  margin-bottom: var(--space-1);
-}
-.proof__what p {
-  max-width: var(--measure);
-}
-.proof__id {
-  font-size: var(--text-sm);
-}
-.proof__id code {
-  font-size: inherit;
-}
-.proof .btn {
-  justify-self: start;
-}
-@media (--from-tablet) {
-  .proof {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .proof__id {
-    grid-row: 2;
-  }
-  .proof .btn {
-    grid-area: 1 / 2 / span 2;
-  }
-}
-.devline {
-  margin-top: var(--space-6);
+.sec--pink + .sec {
+  border-top: 0;
 }

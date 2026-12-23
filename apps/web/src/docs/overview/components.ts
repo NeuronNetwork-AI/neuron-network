@@ -14,7 +14,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/llm.html",
     does: "The language model's program. The weights sit in a Solana account and the program computes every token",
     kind: "built",
-    status: "On mainnet and devnet, verified",
+    status: "On mainnet and devnet · verified",
   },
   {
     name: "neuron_allowance",
@@ -22,7 +22,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "USDC vault per assistant, spend rules, ask-first requests, Pause",
     kind: "built",
-    status: "On devnet, tested",
+    status: "On devnet · tested",
   },
   {
     name: "neuron_receipts",
@@ -30,7 +30,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Batched receipt roots, hash chain, on-chain proof checks",
     kind: "built",
-    status: "Built, tested",
+    status: "Built · tested",
   },
   {
     name: "neuron_settlement",
@@ -38,7 +38,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Neuron Network checkpoints, challenge window, rewind",
     kind: "built",
-    status: "On devnet, tested",
+    status: "On devnet · tested",
   },
   {
     name: "TypeScript SDK",
@@ -46,7 +46,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Program clients, receipts and proofs, money, events",
     kind: "built",
-    status: "Built, not published",
+    status: "Built · not published",
   },
   {
     name: "Agent plugin",
@@ -54,7 +54,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Pause, pay-before-run and receipts for Neuron Agent assistants",
     kind: "local",
-    status: "Built, not public yet",
+    status: "Built · not public yet",
   },
   {
     name: "Neuron Network",
@@ -62,7 +62,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/rollup.html",
     does: "Our own chain. Solana programs run on it unchanged, and it posts checkpoints to Solana (one node: sequencer, RPC, replay, settlement poster)",
     kind: "local",
-    status: "Built, not public yet",
+    status: "Built · not public yet",
   },
   {
     name: "Our LLM",
@@ -86,7 +86,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/explorer/",
     does: "The live characters' prompts and answers on Neuron Network, and the model's transactions on Solana devnet, with Neuron programs decoded",
     kind: "built",
-    status: "Built, tested",
+    status: "Built · tested",
   },
   {
     name: "Bridge",
@@ -94,7 +94,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/rollup.html#bridge",
     does: "Move USDC and SOL between Solana and Neuron Network; withdrawals proven against settled state roots",
     kind: "local",
-    status: "Built, not public yet",
+    status: "Built · not public yet",
   },
   {
     name: "Private payments",
@@ -102,7 +102,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/security.html#private-payments",
     does: "Hide amounts and balances with Solana Privacy Rings, rules proven in a circuit",
     kind: "planned",
-    status: "Planned, rail in place",
+    status: "Planned · rail in place",
   },
   {
     name: "Fraud proofs",
@@ -118,7 +118,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/security.html#quantum",
     does: "Backup keys and signatures that hold up against a quantum computer, taken from Solana's upgrade",
     kind: "planned",
-    status: "Planned, follows Solana",
+    status: "Planned · follows Solana",
   },
   {
     name: "Neuron app",

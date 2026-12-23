@@ -71,7 +71,7 @@ describe("a finished line", () => {
     );
 
     expect(lastOf(state)).toBe('"Bye"');
-    expect(state.statsLine).toBe("2 lines, 10 word pieces chosen on chain, 3 blocks");
+    expect(state.statsLine).toBe("2 lines · 10 word pieces chosen on chain · 3 blocks");
     expect(state.cast?.[0]).toMatchObject({ lines: 2, tokens: 10, isSpeaking: false });
   });
 });
@@ -86,6 +86,6 @@ describe("news from the story", () => {
   test("opens a chapter without the comma of its first words", () => {
     const chapter = { type: "chapter", chapter: 2, opening: "One day," };
 
-    expect(lastOf(after(hello(), chapter))).toBe("Chapter 2: One day");
+    expect(lastOf(after(hello(), chapter))).toBe("Chapter 2 · One day");
   });
 });

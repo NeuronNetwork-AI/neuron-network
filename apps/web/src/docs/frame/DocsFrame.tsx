@@ -8,7 +8,6 @@ import type { Section } from "./section.ts";
 import "./layout.css";
 import "./prose.css";
 import "./tables.css";
-import "./stackedTables.css";
 import "./blocks.css";
 import "./ends.css";
 

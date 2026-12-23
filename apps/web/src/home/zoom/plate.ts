@@ -35,7 +35,7 @@ export function createPlate(gl: Gl, resources: Resources) {
   const array = flatQuad(gl, resources, program);
   const texture = resources.texture();
 
-  function draw(vp: Mat4, plate: Plate, { widthShare: f }: Framing): void {
+  function draw(vp: Mat4, plate: Plate, { f }: Framing): void {
     gl.useProgram(program.handle);
     gl.uniformMatrix4fv(program.at("uVP"), false, vp);
     gl.uniform2f(program.at("uSize"), PLATE_W, PLATE_H);

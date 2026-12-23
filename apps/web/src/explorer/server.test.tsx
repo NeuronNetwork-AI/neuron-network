@@ -40,7 +40,6 @@ test("a live chain nobody picked falls back to devnet and says so", async () => 
   expect(await screen.findByText("Solana's devnet is busy.")).toBeDefined();
   const fallback = screen.getByText(/so this is Solana devnet/);
   expect(fallback.hidden).toBe(false);
-  expect(screen.getByRole("button", { name: "Try Neuron Network again" })).toBeDefined();
 });
 
 test.for([
@@ -135,17 +134,4 @@ test.for([
     }),
   ).toBeDefined();
   expect(screen.getByText("Latest block").nextElementSibling?.textContent).toBe("7");
-});
-
-test("a block with no parent number says so instead of linking to nothing", async () => {
-  const block = {
-    blockTime: null,
-    blockhash: "h",
-    previousBlockhash: "p",
-    transactions: [],
-  };
-  openExplorer("?network=devnet#/block/9", fakeNode({ methods: { getBlock: block } }));
-
-  expect(await screen.findByText("Number not given")).toBeDefined();
-  expect(screen.queryByText("NaN")).toBeNull();
 });

@@ -17,6 +17,7 @@ const FIGURES_AT_A_GLANCE = [
 export function Intro() {
   return (
     <header className="top">
+      <p className="eyebrow">Neuron Network · architecture</p>
       <h1>A language model that runs inside Solana</h1>
       <p className="lead">
         The model&apos;s parameters live in a Solana account, and a Solana program computes every
@@ -24,11 +25,13 @@ export function Intro() {
         integer code runs in the program, in Neuron Network&apos;s native calls, and in the
         off-chain reference that checks them both.
       </p>
-      <ul className="hw__status" aria-label="Status">
+      <div className="hw__status" aria-label="Status">
         {STATUS_CHIPS.map((chip) => (
-          <li key={chip}>{chip}</li>
+          <span key={chip} className="done">
+            {chip}
+          </span>
         ))}
-      </ul>
+      </div>
     </header>
   );
 }

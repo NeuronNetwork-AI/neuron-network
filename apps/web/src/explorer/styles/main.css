@@ -13,12 +13,12 @@
 .search {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: var(--space-2);
+  gap: 10px;
   margin-bottom: var(--space-6);
 }
 .search input {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+  font-family: var(--mono);
+  font-size: 14px;
 }
 .ex-fallback {
   margin: calc(-1 * var(--space-3)) 0 var(--space-5);
@@ -27,12 +27,12 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--color-primary);
+  color: var(--brand);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
 }
 .linklike:hover {
-  color: var(--color-text-primary);
+  color: var(--text);
 }

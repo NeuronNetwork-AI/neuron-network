@@ -1,14 +1,21 @@
 .now {
   padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.now.is-idle {
+  border-left-color: var(--border-strong);
+}
+.now.is-done {
+  border-left-color: var(--accent);
 }
 .now.is-done .now__text::after {
   display: none;
 }
 .now__head .muted {
-  font-size: var(--text-sm);
+  font-size: 14px;
 }
 .now__head {
   display: flex;
@@ -18,11 +25,11 @@
   margin-bottom: var(--space-3);
 }
 .now__head strong {
-  font-size: var(--text-body);
+  font-size: 1.05rem;
 }
 .now__text {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: 1.15rem;
   line-height: 1.6;
   white-space: pre-wrap;
 }
@@ -31,9 +38,9 @@
   display: inline-block;
   width: 0.55em;
   height: 1.05em;
-  margin-left: var(--space-hair);
+  margin-left: 2px;
   vertical-align: -0.15em;
-  background: var(--color-action);
+  background: var(--danger);
   animation: ex-pulse 1s steps(2) infinite;
 }
 .now.is-idle .now__text::after {
@@ -41,6 +48,6 @@
 }
 .now__meta {
   margin: var(--space-3) 0 0;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  font-size: 14px;
+  color: var(--muted);
 }

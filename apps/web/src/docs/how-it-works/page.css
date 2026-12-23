@@ -1,6 +1,4 @@
-@import "../../styles/tokens/media.css";
-
-@media (--from-desktop) {
+@media (min-width: 1240px) {
   .docs__layout--wide {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -18,7 +16,7 @@
   --font-body: var(--font-sans);
   min-width: 0;
   color: var(--ink);
-  font: var(--text-md)/1.6 var(--font-body);
+  font: 16px/1.6 var(--font-body);
 }
 .hw h1,
 .hw h2,
@@ -26,25 +24,24 @@
   font-family: var(--font-display);
   font-weight: 700;
   line-height: 1.12;
-  letter-spacing: var(--tracking-display);
+  letter-spacing: -0.02em;
   text-wrap: balance;
   margin: 0;
 }
 .hw h1 {
-  font-size: var(--text-4xl);
+  font-size: clamp(2.1rem, 5vw, 3.1rem);
   font-weight: 700;
 }
 .hw h2 {
-  font-size: var(--text-xl);
+  font-size: 1.55rem;
   font-weight: 600;
-  scroll-margin-top: calc(var(--nav-height) + var(--space-6));
+  scroll-margin-top: 88px;
 }
 .hw h3 {
-  font-size: var(--text-body);
+  font-size: 1.05rem;
   font-weight: 600;
 }
 .hw p {
-  max-width: var(--measure);
   margin: 0;
 }
 .hw code,
@@ -56,65 +53,67 @@
   color: var(--indigo);
 }
 .hw .pager a {
-  color: var(--color-text-primary);
+  color: var(--text);
 }
 
+.hw .eyebrow {
+  font: 500 0.9rem var(--font-body);
+  color: var(--muted);
+}
 .hw .lead {
-  font-size: var(--text-body);
-  color: var(--color-text-secondary);
+  font-size: 1.12rem;
+  color: var(--muted);
   max-width: 62ch;
 }
 
 .hw header.top {
   display: grid;
-  gap: var(--space-4);
+  gap: 16px;
 }
 .hw__status {
-  display: grid;
-  gap: var(--space-1) var(--space-6);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
 }
-@media (--from-large-phone) {
-  .hw__status {
-    grid-template-columns: repeat(2, max-content);
-  }
+.hw__status span {
+  font: 500 0.78rem var(--font-mono);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--surface);
+}
+.hw__status .done {
+  color: var(--green);
+  border-color: rgba(20, 241, 149, 0.4);
+}
+.hw__status .now {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
 }
 
 .hw .spec {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1px;
-  margin: var(--space-8) 0 var(--space-2);
+  margin: 32px 0 8px;
   background: var(--line);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   overflow: hidden;
 }
-@media (--from-tablet) {
-  .hw .spec {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-@media (--from-desktop) {
-  .hw .spec {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
 .hw .spec div {
-  background: var(--color-surface);
-  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  padding: 14px 16px;
   min-width: 0;
 }
 .hw .spec dt {
-  font: 600 var(--text-lg) var(--font-display);
+  font: 600 1.2rem var(--font-display);
   font-variant-numeric: tabular-nums;
 }
 .hw .spec dd {
-  margin: var(--space-hair) 0 0;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
 }

@@ -16,7 +16,7 @@ function useSecondsSince(since: number, isCounting: boolean): number {
 function textOf({ state, name }: Connection, seconds: number): string {
   switch (state) {
     case "live":
-      return `Live, updated ${seconds}s ago`;
+      return `Live · updated ${seconds}s ago`;
     case "ok":
       return `Connected to ${name}`;
     case "bad":

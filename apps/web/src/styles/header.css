@@ -24,9 +24,8 @@
   color: var(--color-text-primary);
   text-decoration: none;
   font-weight: 700;
-  font-size: var(--text-lg);
-  letter-spacing: var(--tracking-heading);
-  white-space: nowrap;
+  font-size: 19px;
+  letter-spacing: -0.01em;
 }
 
 .brand__mark {
@@ -41,17 +40,8 @@
   padding-left: var(--space-3);
   border-left: 1px solid var(--color-border);
 }
-@media (--phone) {
-  .brand {
-    gap: var(--space-2);
-    font-size: var(--text-md);
-  }
-  .brand__sub {
-    padding-left: var(--space-2);
-  }
-}
 .brand--small {
-  font-size: var(--text-md);
+  font-size: 16px;
   gap: var(--space-2);
 }
 .brand--small .brand__mark {

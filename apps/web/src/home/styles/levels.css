@@ -1,0 +1,43 @@
+.zoom .zoom__levels {
+  display: grid;
+}
+.zoom .zoom__levels > li {
+  grid-area: 1 / 1;
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition:
+    opacity 400ms var(--ease),
+    transform 400ms var(--ease),
+    visibility 0s linear 400ms;
+}
+.zoom .zoom__levels > li.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 500ms var(--ease) 150ms,
+    transform 500ms var(--ease) 150ms,
+    visibility 0s;
+}
+.zoom.is-still .zoom__levels {
+  display: block;
+}
+.zoom.is-still .zoom__levels > li {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  margin-bottom: var(--space-4);
+}
+.zoom__levels li > p:last-child {
+  color: var(--color-text-primary);
+}
+.zoom .zoom__levels > li,
+.zoom .zoom__levels > li.is-on {
+  transition: none;
+}
+.zoom__pointer,
+.zoom__pointer path {
+  transition: none;
+}

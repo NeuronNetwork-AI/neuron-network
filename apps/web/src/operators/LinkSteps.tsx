@@ -9,7 +9,7 @@ export function LinkSteps() {
     <ol className="steps">
       {STEPS.map((step, index) => (
         <li key={step}>
-          <span>{index + 1}</span>
+          <span>{`0${index + 1}`}</span>
           <span>{step}</span>
         </li>
       ))}

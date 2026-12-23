@@ -32,7 +32,7 @@ beforeEach(() => {
   renderPage(<ProgramSection outline={outlineOf(program)} />);
 });
 
-const instruction = () => screen.getByRole("heading", { name: "close_up" }).closest("details");
+const instruction = () => screen.getByRole("heading", { name: "close_up" }).parentElement;
 const rows = () =>
   within(instruction() ?? document.body)
     .getAllByRole("row")
@@ -54,7 +54,7 @@ test("each account is listed with its flags and notes", () => {
   expect(rows()).toEqual([
     ["Account", "Flags", "Notes"],
     ["owner", "writable signer", ""],
-    ["old_vault", "optional", "Holds dust_left < 1. PDA"],
+    ["old_vault", "optional", "Holds dust_left < 1. · PDA"],
     ["system_program", "fixed", ""],
   ]);
 });

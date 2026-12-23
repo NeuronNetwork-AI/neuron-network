@@ -22,16 +22,16 @@ type TypeCardProps = {
 
 export function TypeCard({ type: { id, name, docs, fields } }: TypeCardProps) {
   return (
-    <details className="ref">
-      <summary>
-        <h4 id={id}>{name}</h4>
-      </summary>
+    <div className="ref">
+      <h4 id={id}>
+        <code>{name}</code>
+      </h4>
       {docs && (
         <p>
           <DocText text={docs} Code={InlineCode} />
         </p>
       )}
       {fields.length > 0 && <DocsTable head={FIELDS_HEAD} rows={fields.map(fieldRow)} />}
-    </details>
+    </div>
   );
 }

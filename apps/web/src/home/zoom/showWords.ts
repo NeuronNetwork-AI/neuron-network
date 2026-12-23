@@ -19,14 +19,14 @@ export function showMath({ math, canvas }: ZoomParts, level: number, framing: Fr
   const isOn = stepOn(level) === MATH_STEP;
   math.classList.toggle("is-on", isOn);
   if (isOn) {
-    const width = canvas.clientWidth * framing.widthShare;
-    const height = canvas.clientHeight * framing.heightShare;
+    const width = canvas.clientWidth * framing.f;
+    const height = canvas.clientHeight;
     const gridW = width / height < 1.5 ? 0.58 * width : 0.58 * height * 1.5;
     math.style.setProperty("--gw", `${gridW}px`);
     math.style.setProperty("--gh", `${gridW / 1.5}px`);
   }
-  math.style.left = `${(1 - framing.widthShare) * 100}%`;
-  math.style.top = `${(1 - framing.heightShare) * 100}%`;
+  math.style.left = `${(1 - framing.f) * 100}%`;
+  math.style.width = `${framing.f * 100}%`;
 }
 
 function showLanding({ hero }: Words, scrolled: number): void {

@@ -2,7 +2,7 @@
   display: grid;
   gap: var(--space-5);
   margin-top: var(--space-8);
-  scroll-margin-top: calc(var(--nav-height) + var(--space-6));
+  scroll-margin-top: 88px;
 }
 .cu__results[hidden] {
   display: none;
@@ -14,26 +14,26 @@
 }
 .cu__card > p {
   color: var(--color-text-secondary);
-  font-size: var(--text-md);
+  font-size: 16px;
   line-height: 1.55;
   max-width: 44em;
 }
 .cu__h {
-  font-size: var(--text-xl);
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 .cu__h:focus {
   outline: none;
 }
 .cu__sub {
-  font-size: var(--text-md);
+  font-size: 15px;
   color: var(--color-text-secondary);
 }
 .cu__who {
   text-transform: none;
-  letter-spacing: var(--tracking-loose);
+  letter-spacing: 0.02em;
   color: var(--color-text-primary);
 }
 .cu__summary {
@@ -51,10 +51,10 @@
     linear-gradient(var(--color-action-soft), var(--color-action-soft)), var(--color-surface);
 }
 .cu__card.is-warn {
-  border-color: var(--color-action-line);
+  border-color: rgba(255, 90, 60, 0.45);
 }
 .cu__tech {
-  font-size: var(--text-sm) !important;
+  font-size: 14px !important;
   color: var(--color-text-faint) !important;
 }
 .cu__tech code {
@@ -62,9 +62,9 @@
   overflow-wrap: anywhere;
 }
 .cu__fine {
-  font-size: var(--text-sm) !important;
+  font-size: 14px !important;
   color: var(--color-text-faint) !important;
 }
 .cu__more {
-  font-size: var(--text-sm) !important;
+  font-size: 14px !important;
 }

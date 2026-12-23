@@ -8,6 +8,7 @@ import { QUICKSTART_SECTIONS } from "./sections.ts";
 export function QuickstartPage() {
   return (
     <DocsFrame path="/docs/quickstart.html" sections={QUICKSTART_SECTIONS} hasCodeBlocks>
+      <p className="eyebrow">Get started</p>
       <h1>Quickstart</h1>
       <p className="lead">
         Build the programs, run the test suites, and run your own copy of Neuron Network on your

@@ -35,7 +35,7 @@ export function OperatorPanel({ onJoin, onOpen }: OperatorPanelProps) {
         <h2 className="panel__h" id="list-h">
           Operators
         </h2>
-        <p className="caption" hidden={view.counts === null}>
+        <p className="hud" hidden={view.counts === null}>
           {view.counts}
         </p>
       </div>

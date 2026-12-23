@@ -6,9 +6,9 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: calc(var(--nav-height) + var(--space-4));
+  scroll-padding-top: 80px;
 }
-@media (--still) {
+@media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
@@ -24,7 +24,7 @@ body {
   margin: 0;
   background: var(--color-background);
   color: var(--color-text-primary);
-  font: 400 var(--text-body)/1.6 var(--font-sans);
+  font: 400 17px/1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
@@ -33,28 +33,26 @@ h1,
 h2,
 h3 {
   margin: 0;
-  line-height: var(--leading-heading);
+  line-height: 1.1;
   text-wrap: balance;
 }
 h1 {
-  font-size: var(--text-4xl);
+  font-size: clamp(38px, 6.2vw, 68px);
   font-weight: 700;
-  line-height: var(--leading-display);
-  letter-spacing: var(--tracking-display);
+  letter-spacing: -0.025em;
 }
 h2 {
-  font-size: var(--text-3xl);
+  font-size: clamp(30px, 4vw, 44px);
   font-weight: 700;
-  letter-spacing: var(--tracking-display);
+  letter-spacing: -0.02em;
 }
 h3 {
-  font-size: var(--text-xl);
+  font-size: 24px;
   font-weight: 500;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
 }
 p {
   margin: 0;
-  text-wrap: pretty;
 }
 a {
   color: var(--color-primary);
@@ -77,10 +75,16 @@ strong {
 }
 
 .wrap {
-  max-width: calc(var(--container) + 2 * var(--gutter));
+  max-width: 1160px;
   margin: 0 auto;
-  padding-left: var(--gutter-left);
-  padding-right: var(--gutter-right);
+  padding-left: max(var(--space-4), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--space-4), env(safe-area-inset-right, 0px));
+}
+@media (min-width: 720px) {
+  .wrap {
+    padding-left: max(var(--space-8), env(safe-area-inset-left, 0px));
+    padding-right: max(var(--space-8), env(safe-area-inset-right, 0px));
+  }
 }
 
 .sr-only {
@@ -108,17 +112,17 @@ strong {
   left: var(--space-2);
 }
 
-.caption {
-  font-size: var(--text-sm);
+.kicker,
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
   font-weight: 500;
-  line-height: var(--leading-label);
   color: var(--color-text-secondary);
 }
-.caption[hidden] {
-  display: none;
-}
 .lead {
-  font-size: var(--text-lg);
+  font-size: 19px;
   color: var(--color-text-secondary);
 }
 .dot {
@@ -128,7 +132,7 @@ strong {
   background: var(--color-accent);
 }
 .fine {
-  font-size: var(--text-sm);
+  font-size: 13px;
   color: var(--color-text-secondary);
 }
 

@@ -21,7 +21,7 @@ export function ModelHome({ report, rows, fresh }: ModelHomeProps) {
   const { opening } = report;
   const all = (
     <a className="ex-section__more" href={`#/address/${LLM_DEVNET}`}>
-      All transactions
+      All transactions →
     </a>
   );
   return (

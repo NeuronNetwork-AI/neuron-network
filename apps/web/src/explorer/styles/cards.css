@@ -3,7 +3,7 @@
   gap: var(--space-3);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-@media (--from-tablet) {
+@media (min-width: 820px) {
   .ex-cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -11,7 +11,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (--phone) {
+@media (max-width: 520px) {
   .ex-cards--3 {
     grid-template-columns: 1fr;
   }
@@ -19,30 +19,30 @@
 .ex-card {
   display: grid;
   align-content: start;
-  gap: var(--space-tight);
+  gap: 6px;
   padding: var(--space-4);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
+  background: var(--surface);
+  color: var(--text);
   text-decoration: none;
   min-width: 0;
   transition: border-color var(--fast) var(--ease);
 }
 .ex-card:hover {
-  border-color: var(--color-primary);
+  border-color: var(--brand);
 }
 .ex-card__k {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  font-size: 13px;
+  color: var(--muted);
   font-weight: 500;
 }
 .ex-card strong {
   font-weight: 500;
 }
 .ex-card__said {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  font-size: 14px;
+  color: var(--muted);
   font-style: italic;
   overflow: hidden;
   display: -webkit-box;
@@ -50,10 +50,12 @@
   -webkit-box-orient: vertical;
 }
 .ex-card__desc {
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
+  font-size: 14px;
+  color: var(--muted);
 }
 .ex-card .mono {
-  color: var(--color-text-faint);
-  overflow-wrap: anywhere;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

@@ -8,9 +8,11 @@
   align-items: center;
   justify-content: space-between;
   min-height: var(--target);
-  padding: 0 var(--space-3);
+  padding: 0 14px;
   list-style: none;
-  font: 500 var(--text-sm)/1.4 var(--font-sans);
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--color-text-secondary);
   cursor: pointer;
 }
@@ -29,10 +31,10 @@
 .builders dl {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2) 18px;
   margin: 0;
-  padding: 0 var(--space-3) var(--space-3);
-  font: var(--text-xs)/1.5 var(--font-mono);
+  padding: 0 14px 14px;
+  font: 12px/1.5 var(--font-mono);
 }
 .builders dt {
   color: var(--color-text-faint);
@@ -48,12 +50,12 @@
 .receipt__acts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: 10px;
   margin-top: auto;
 }
 .receipt__acts .btn {
   flex: 1 1 auto;
-  font-size: var(--text-md);
+  font-size: 15px;
 }
 .receipt__acts svg {
   width: 15px;

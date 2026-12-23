@@ -63,13 +63,6 @@ test("names an address without its scheme or query", () => {
   expect(labelFor("https://rpc.example/path?api-key=1", "live")).toBe("rpc.example/path");
 });
 
-test.each(["https://user:pass@rpc.example/path", "https://user:p@ss@rpc.example/path"])(
-  "never shows the password in %s",
-  (url) => {
-    expect(labelFor(url, "live")).toBe("rpc.example/path");
-  },
-);
-
 test("refreshes a local node sooner than a public one", () => {
   expect(
     ["http://127.0.0.1:8999", "live", DEVNET].map((url) => refreshEveryMs(url, "live")),

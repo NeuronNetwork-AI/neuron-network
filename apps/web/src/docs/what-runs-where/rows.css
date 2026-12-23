@@ -1,24 +1,22 @@
-@import "../../styles/tokens/media.css";
-
 .ab__row {
   display: grid;
   gap: var(--space-3);
   padding: var(--space-6) 0;
   border-bottom: 1px solid var(--color-border);
 }
-.ab__row .caption {
+.ab__row .hud {
   color: var(--color-text-faint);
 }
 .ab__row h3 {
-  font-size: var(--text-lg);
+  font-size: 20px;
   font-weight: 500;
   line-height: 1.3;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
 }
 .ab__row > p,
 .ab__note {
   max-width: 38em;
-  font-size: var(--text-md);
+  font-size: 16px;
   line-height: 1.55;
   color: var(--color-text-secondary);
 }
@@ -36,7 +34,7 @@
   align-items: center;
   gap: var(--space-1);
   min-height: 32px;
-  font-size: var(--text-md);
+  font-size: 15px;
   font-weight: 500;
   text-decoration: none;
 }
@@ -46,7 +44,7 @@
 .ab__sec > .ab__more {
   margin-top: var(--space-4);
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .ab__more a {
     min-height: var(--target);
   }

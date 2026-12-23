@@ -16,7 +16,7 @@ export function SwipeBox({ kind, children }: SwipeBoxProps) {
   return (
     <>
       <p className="swipe" aria-hidden="true" hidden={hasSwiped || !isWider}>
-        Swipe to see the rest
+        Swipe to see the rest →
       </p>
       <Scroller tag="div" className={kind} onBox={setBox} onScroll={() => setSwiped(true)}>
         {children}

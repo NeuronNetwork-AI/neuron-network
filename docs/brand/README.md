@@ -7,8 +7,6 @@ Two sources decide how every page of the site looks and behaves:
 
 Every page follows both: landing, architecture, terminal, docs and explorer. Brand values live in one file, [`apps/site/tokens.css`](../../apps/site/tokens.css). Shared parts (header, footer, buttons, cards) live in [`apps/site/site.css`](../../apps/site/site.css) and [`apps/site/chrome.js`](../../apps/site/chrome.js). Run through the checklist at the end before shipping a change.
 
-This page describes the live site in `apps/site`. The new pages in `apps/web` keep the palette, type and logo below, and [their own design rules](../../apps/web/DESIGN.md) replace the rest.
-
 ## Brand board, as implemented
 
 **Logo**

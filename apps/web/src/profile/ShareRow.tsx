@@ -1,20 +1,14 @@
-import { useCopyAnswer } from "../chrome/CopyButton.tsx";
 import { useServices } from "../page/services.ts";
 import { countVisit } from "../wallet/countVisit.ts";
 import { shareLinks } from "../wallet/shareLinks.ts";
 import type { CharacterShare } from "../wallet/shareLinks.ts";
 import { useBrowserValue } from "./useBrowserValue.ts";
-
-const COPY_ANSWER = {
-  refused: "Couldn't copy",
-  shownMs: 1_500,
-  onCopied: () => countVisit("share"),
-};
+import { useCopied } from "./useCopied.ts";
 
 export function ShareRow({ share }: { readonly share: CharacterShare }) {
   const { server } = useServices();
   const origin = useBrowserValue(() => server.address || location.origin, "");
-  const { answer, copy } = useCopyAnswer(COPY_ANSWER);
+  const { isCopied, copy } = useCopied(() => countVisit("share"));
   const links = shareLinks(share, origin);
   if (!links) return null;
   return (
@@ -29,7 +23,7 @@ export function ShareRow({ share }: { readonly share: CharacterShare }) {
         Share on X
       </a>
       <button type="button" className="link" onClick={() => copy(links.page)}>
-        {answer ?? "Copy link"}
+        {isCopied ? "Copied" : "Copy link"}
       </button>
     </div>
   );

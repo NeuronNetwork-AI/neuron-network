@@ -1,9 +1,5 @@
-@import "./tokens/media.css";
-@import "./tokens/color.css";
-@import "./tokens/type.css";
-@import "./tokens/space.css";
+@import "./tokens.css";
 @import "./base.css";
-@import "./page.css";
 @import "./buttons.css";
 @import "./cards.css";
 @import "./header.css";

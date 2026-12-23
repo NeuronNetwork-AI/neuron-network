@@ -29,14 +29,14 @@ export function ModelsPage() {
   const minutes = list.kind === "listed" ? list.countedOverMinutes : null;
   return (
     <SiteFrame menuPage="models" section="Models">
-      <main className="page" id="main">
+      <main className="mods" id="main">
         <header className="mods__head">
           <h1>The models the network runs</h1>
           <p className="lead">
             Each model is a program on the chain that anyone can ask. Lending machines write its
             answers. A model hosted by few machines is where a new graphics card helps most.
           </p>
-          <p className="caption" hidden={models.length === 0}>
+          <p className="hud" hidden={models.length === 0}>
             {counted(models.length, "model")}
           </p>
         </header>

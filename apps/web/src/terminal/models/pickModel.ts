@@ -18,7 +18,7 @@ function startOver(desk: Desk): void {
   const note = `The model won't remember anything from this conversation. A new one starts with ${name}.`;
   converse(desk, (conversation) => {
     const forgotten = { ...conversation, numbered: new Map<number, number>() };
-    return endedWith(forgotten, note, `${NEW_RULE} with ${name}`);
+    return endedWith(forgotten, note, `${NEW_RULE} · ${name}`);
   });
 }
 

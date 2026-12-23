@@ -8,9 +8,11 @@
   border-radius: var(--radius-xl);
   background: var(--color-surface);
   color: var(--color-text-primary);
-  font-size: var(--text-md);
+  font-size: 15px;
   line-height: 1.5;
-  box-shadow: var(--edge-light), var(--shadow-high);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 32px 64px -24px rgba(0, 0, 0, 0.7);
 }
 .join[open] {
   display: grid;
@@ -18,7 +20,7 @@
   animation: join-in 200ms var(--ease);
 }
 .join::backdrop {
-  background: var(--color-scrim);
+  background: rgba(11, 10, 15, 0.78);
 }
 @keyframes join-in {
   from {
@@ -26,12 +28,12 @@
     transform: translateY(8px) scale(0.98);
   }
 }
-@media (--still) {
+@media (prefers-reduced-motion: reduce) {
   .join[open] {
     animation: none;
   }
 }
-@media (--phone) {
+@media (max-width: 559px) {
   .join {
     padding: var(--space-5);
     border-radius: var(--radius-lg);
@@ -44,9 +46,9 @@
   gap: var(--space-4);
 }
 .join__head h2 {
-  font-size: var(--text-xl);
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
 }
 .join__close {
   display: grid;

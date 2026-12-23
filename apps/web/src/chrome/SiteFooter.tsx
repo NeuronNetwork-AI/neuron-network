@@ -45,7 +45,7 @@ export function SiteFooter() {
           Neuron Network
         </a>
         <FooterLinks />
-        <p>{`© ${year} Neuron Network. In development.`}</p>
+        <p>{`© ${year} Neuron Network · In development`}</p>
         <ContractAddress />
       </div>
     </footer>

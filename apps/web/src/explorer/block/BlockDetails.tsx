@@ -20,7 +20,11 @@ function Root({ name, hint, value }: Hinted) {
 
 function Parent({ slot }: { readonly slot: number | undefined }) {
   if (slot !== undefined) return <BlockLink slot={slot} />;
-  return <span className="muted">Number not given</span>;
+  return (
+    <a className="mono" href="#/block/undefined">
+      NaN
+    </a>
+  );
 }
 
 function Roots({ neuron }: { readonly neuron: Block["neuron"] }) {

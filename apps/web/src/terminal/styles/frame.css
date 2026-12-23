@@ -28,7 +28,7 @@ button {
 kbd {
   padding: 0 0.35em;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-xs);
+  border-radius: 4px;
   font: 0.92em var(--font-mono);
   color: var(--color-text-primary);
 }
@@ -40,14 +40,14 @@ kbd {
   grid-template-columns: var(--side-w) minmax(0, 1fr) var(--receipt-w);
   height: 100vh;
   height: 100dvh;
-  font-size: var(--text-md);
+  font-size: 15px;
   line-height: 1.5;
 }
 .app.is-rail,
 .pre-rail .app {
   --side-w: 64px;
 }
-@media (--from-laptop) {
+@media (min-width: 1100px) {
   .app.has-receipt {
     --receipt-w: 400px;
   }
@@ -73,7 +73,7 @@ kbd {
   background: var(--color-surface-2);
   color: var(--color-text-primary);
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .icon-btn {
     width: var(--target);
     height: var(--target);

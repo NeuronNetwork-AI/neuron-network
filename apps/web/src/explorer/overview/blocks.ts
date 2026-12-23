@@ -61,13 +61,13 @@ export function barsOf({ blocks, writer }: Activity, lane: boolean): Bar[] {
   return blocks.map((each) => {
     const { slot, transactions, answers } = each.block;
     const what = barWords(each, lane, writer);
-    const counts = `Block ${num(slot)}, ${plural(transactions, "transaction")}`;
-    const answered = lane ? `, ${plural(answers, "answer")}` : "";
+    const counts = `Block ${num(slot)} · ${plural(transactions, "transaction")}`;
+    const answered = lane ? ` · ${plural(answers, "answer")}` : "";
     return {
       slot,
       cls: barClass(each, lane),
       height: Math.max(2, Math.round((each.size / largest) * 100)),
-      title: `${counts}${answered}${what ? `, ${what}` : ""}`,
+      title: `${counts}${answered}${what ? ` · ${what}` : ""}`,
     };
   });
 }

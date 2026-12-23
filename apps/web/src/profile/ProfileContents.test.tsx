@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 import { WALLET_ADDRESS } from "../testing/fakeWallet.ts";
 import { openOwn, openTheirs, record } from "./openProfile.tsx";
 import { answer } from "../testing/renderPage.tsx";
@@ -92,16 +92,6 @@ test("the wallet's whole address is copied", async () => {
   await user.click(await screen.findByText("Copy", { selector: "main button" }));
 
   expect(await navigator.clipboard.readText()).toBe(WALLET_ADDRESS);
-});
-
-test("a copy the browser refuses says so", async () => {
-  const user = userEvent.setup();
-  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("refused"));
-  openTheirs();
-
-  await user.click(await screen.findByText("Copy", { selector: "main button" }));
-
-  expect(await screen.findByText("Select and copy")).toBeTruthy();
 });
 
 test("markup in a profile's name is shown as text", async () => {

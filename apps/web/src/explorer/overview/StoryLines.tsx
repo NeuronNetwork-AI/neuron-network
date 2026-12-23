@@ -12,13 +12,13 @@ function LaneMeta({ turn }: { readonly turn: Turn }) {
       {`Turn ${num(turn.n)}`}
       {turn.promptTx && (
         <>
-          {", question "}
+          {" · question "}
           <TxLink signature={turn.promptTx} kept={4} />
         </>
       )}
       {first !== undefined && (
         <>
-          {", answered in block "}
+          {" · answered in block "}
           <BlockLink slot={turn.answerSlot ?? last} />
         </>
       )}
@@ -32,14 +32,14 @@ function Blocks({ turn }: { readonly turn: Turn }) {
   if (first === last) {
     return (
       <>
-        {", written in block "}
+        {" · written in block "}
         <BlockLink slot={first} />
       </>
     );
   }
   return (
     <>
-      {", written in blocks "}
+      {" · written in blocks "}
       <BlockLink slot={first} />
       {" to "}
       <BlockLink slot={last} />
@@ -53,12 +53,12 @@ function StepMeta({ turn }: { readonly turn: Turn }) {
       {`Turn ${num(turn.n)}`}
       {turn.promptTx && (
         <>
-          {", prompt "}
+          {" · prompt "}
           <TxLink signature={turn.promptTx} kept={4} />
         </>
       )}
       <Blocks turn={turn} />
-      {`, ${plural(turn.stepTxs, "Step")}`}
+      {` · ${plural(turn.stepTxs, "Step")}`}
     </>
   );
 }

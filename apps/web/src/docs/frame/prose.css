@@ -1,5 +1,3 @@
-@import "../../styles/tokens/media.css";
-
 .prose {
   min-width: 0;
 }
@@ -11,38 +9,41 @@
   margin: 0 0 1em;
 }
 .prose h1 {
-  font-size: var(--text-3xl);
+  font-size: clamp(34px, 4.4vw, 46px);
   margin-bottom: var(--space-4);
 }
 .prose h2 {
-  font-size: var(--text-2xl);
+  font-size: 28px;
   margin: 2.2em 0 0.6em;
   padding-top: 0.8em;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--border);
 }
 .prose h3 {
-  font-size: var(--text-lg);
+  font-size: 20px;
   font-weight: 700;
   margin: 1.8em 0 0.5em;
 }
 .prose h4 {
-  font-size: var(--text-md);
+  font-size: 16px;
   margin: 0 0 0.4em;
 }
 .prose h2,
 .prose h3,
 .prose h4 {
-  scroll-margin-top: calc(var(--nav-height) + var(--space-6));
+  scroll-margin-top: 88px;
 }
 .prose p,
 .prose li {
-  color: var(--color-text-primary);
-  max-width: var(--measure);
+  color: var(--text);
 }
 .prose .lead {
-  font-size: var(--text-lg);
-  color: var(--color-text-secondary);
+  font-size: 19px;
+  color: var(--muted);
   margin-bottom: var(--space-6);
+}
+.prose .eyebrow {
+  margin-bottom: var(--space-3);
+  color: var(--brand);
 }
 .prose ul,
 .prose ol {
@@ -52,21 +53,21 @@
   margin-top: 0.3em;
 }
 .prose code {
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  background: var(--tint);
+  border: 1px solid var(--border);
+  border-radius: 6px;
   padding: 0.08em 0.35em;
   overflow-wrap: anywhere;
 }
 .prose pre {
   position: relative;
-  background: var(--color-well);
-  color: var(--color-text-primary);
-  border: 1px solid var(--color-border);
+  background: var(--code-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-4);
   overflow-x: auto;
-  font: var(--text-sm)/1.65 var(--font-mono);
+  font: 14px/1.65 var(--mono);
 }
 .prose pre code {
   background: none;
@@ -85,16 +86,16 @@
   z-index: 1;
 }
 .prose .copy + pre {
-  padding-top: calc(var(--space-6) + var(--space-4));
+  padding-top: calc(28px + var(--space-4));
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .prose .copy + pre {
     padding-top: calc(var(--target) + var(--space-3));
   }
 }
 .prose .swipe {
   margin: 0 0 var(--space-2);
-  color: var(--color-text-secondary);
+  color: var(--muted);
 }
 .prose figure {
   margin: 1.2em 0;
@@ -103,7 +104,7 @@
 .anchor {
   margin-left: var(--space-2);
   opacity: 0;
-  color: var(--color-text-faint);
+  color: var(--faint);
   text-decoration: none;
   font-weight: 400;
 }

@@ -9,7 +9,7 @@
 .lost p {
   color: var(--color-text-secondary);
   max-width: 34em;
-  font-size: var(--text-lg);
+  font-size: 19px;
 }
 .lost__cta {
   display: flex;

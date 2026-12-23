@@ -1,12 +1,14 @@
+import type { BandLine } from "../signals.ts";
 import { grouped, lastWord } from "./cut.ts";
 import type { CastMember, FeedEvent } from "./feedEvent.ts";
 import type { StoryState } from "./storyState.ts";
-import { changeLine, dropTurn, retype, startTurn, withoutTurn } from "./turns.ts";
+import { changeLine, dropTurn, retype, speakerOf, startTurn, withoutTurn } from "./turns.ts";
 
 export type Moment = { readonly isSettled: boolean; readonly isStill: boolean };
 
 export type Told = {
   readonly state: StoryState;
+  readonly band?: BandLine;
   readonly fired?: { readonly word: string | null };
 };
 
@@ -42,10 +44,12 @@ function finish(state: StoryState, end: End, moment: Moment): Told {
     ...state,
     lines: changeLine(state, held.key, { text, isWriting: false }),
     writing: withoutTurn(state, end.n),
+    latestLine: end.n,
     note,
   };
+  const band = { ...speakerOf(state, end.who, end.name, held.kind), text };
   const fired = moment.isSettled ? { word: lastWord(end.line) } : undefined;
-  return { state: next, ...(fired && { fired }) };
+  return { state: next, band, ...(fired && { fired }) };
 }
 
 export function applyEvent(state: StoryState, event: FeedEvent, moment: Moment): Told {

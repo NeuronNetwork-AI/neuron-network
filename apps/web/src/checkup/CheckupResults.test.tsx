@@ -117,7 +117,7 @@ test("token accounts handed over are grouped by who took them and the day", asyn
   });
 
   await heading("Token accounts you handed over");
-  said("Jan 12, 1970, 2 token accounts to Sysv…1111");
+  said("Jan 12, 1970 · 2 token accounts to Sysv…1111");
   said("Sysv…1111. 1 of them is yours again now, empty. View the transaction ↗");
 });
 

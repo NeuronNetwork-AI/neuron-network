@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CopyButton } from "../../chrome/CopyButton.tsx";
+import { CopyValue } from "./CopyValue.tsx";
 import { useAround } from "./surroundings.ts";
 
 function Crumbs({ here }: { readonly here: string }) {
@@ -17,7 +17,7 @@ export function IdLine({ id, copyable = true }: { id: string; copyable?: boolean
   return (
     <p className="ex-id">
       <span className="mono">{id}</span>
-      {copyable && <CopyButton text={id} />}
+      {copyable && <CopyValue text={id} />}
     </p>
   );
 }

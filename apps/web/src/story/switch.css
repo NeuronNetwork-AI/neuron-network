@@ -3,7 +3,7 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 36px;
-  font-size: var(--text-sm);
+  font-size: 14px;
   color: var(--color-text-secondary);
   cursor: pointer;
   user-select: none;
@@ -18,7 +18,7 @@
   position: relative;
   width: 34px;
   height: 20px;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   border: 1px solid var(--color-border-strong);
   background: var(--color-background);
   transition:
@@ -53,21 +53,21 @@
 .switch:hover {
   color: var(--color-text-primary);
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .switch {
     min-height: var(--target);
   }
 }
-@media (--phone) {
+@media (max-width: 560px) {
   .story__tools .btn {
     display: none;
   }
 }
 
-@media (--phone) {
+@media (max-width: 560px) {
   .story__bar {
     flex-wrap: wrap;
-    gap: var(--space-hair) var(--space-3);
+    gap: 2px var(--space-3);
   }
   .story__intro {
     display: contents;
@@ -85,11 +85,11 @@
   .story__intro > span:last-child {
     order: 3;
     flex: 1 1 100%;
-    font-size: var(--text-sm);
+    font-size: 14px;
     line-height: 1.45;
   }
   .switch {
-    font-size: var(--text-sm);
+    font-size: 13px;
     line-height: 1.25;
     text-wrap: balance;
   }

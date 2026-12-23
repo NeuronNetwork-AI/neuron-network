@@ -19,8 +19,9 @@ type StoryParts = {
   readonly isStill: boolean;
 };
 
-function passOn({ state, fired }: Told, { store, signals }: StoryParts): void {
+function passOn({ state, band, fired }: Told, { store, signals }: StoryParts): void {
   store.set(state);
+  if (band) signals.addBandLine(band);
   if (fired) signals.fire(fired.word);
 }
 

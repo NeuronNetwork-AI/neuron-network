@@ -36,7 +36,7 @@ export function SaidLines({ lines, share }: SaidLinesProps) {
   const visits = latestVisits(lines);
   return (
     <div className="said" hidden={visits.length === 0}>
-      <h3 className="caption">In the story</h3>
+      <h3 className="hud">In the story</h3>
       <div>
         {visits.map((visit, index) => (
           <VisitBox

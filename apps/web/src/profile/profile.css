@@ -1,12 +1,26 @@
-@import "../styles/tokens/media.css";
-
 .profile {
   display: grid;
   gap: var(--space-5);
+  max-width: 820px;
+  margin: 0 auto;
+  padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16)
+    max(var(--space-4), env(safe-area-inset-right, 0px));
 }
 .profile {
   min-height: calc(100vh - 65px);
   align-content: start;
+}
+@media (min-width: 720px) {
+  .profile {
+    padding-top: var(--space-16);
+    padding-bottom: var(--space-24);
+  }
+}
+.hud {
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
 }
 .profile__head {
   display: grid;
@@ -14,7 +28,7 @@
   margin-bottom: var(--space-3);
 }
 .profile__head h1 {
-  font-size: var(--text-4xl);
+  font-size: clamp(34px, 5.4vw, 56px);
   overflow-wrap: anywhere;
 }
 .profile__head .lead {
@@ -40,9 +54,9 @@
   display: none;
 }
 .panel__h {
-  font-size: var(--text-xl);
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
 }
 .panel__lede {
   color: var(--color-text-secondary);
@@ -59,7 +73,7 @@
 }
 .panel__note {
   min-height: 1.5em;
-  font-size: var(--text-sm);
+  font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-faint);
 }
@@ -70,11 +84,11 @@
   display: none;
 }
 .panel__note code {
-  font: var(--text-sm) var(--font-mono);
+  font: 13px var(--font-mono);
   color: var(--color-text-secondary);
 }
 .panel__note .link {
-  font-size: var(--text-sm);
+  font-size: 14px;
 }
 .panel__note a,
 .fine a,
@@ -97,10 +111,10 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: var(--text-md);
+  font-size: 15px;
   cursor: pointer;
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .link {
     min-height: var(--target);
   }
@@ -113,7 +127,7 @@
 .wallet img {
   width: 20px;
   height: 20px;
-  border-radius: var(--radius-xs);
+  border-radius: 4px;
 }
 .facts {
   display: grid;

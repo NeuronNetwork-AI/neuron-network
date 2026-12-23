@@ -18,7 +18,7 @@
   background: var(--color-background);
   color: var(--color-text-primary);
   font: inherit;
-  font-size: var(--text-md);
+  font-size: 15px;
   text-align: left;
   cursor: pointer;
   transition: border-color var(--fast) var(--ease);
@@ -26,13 +26,13 @@
 .review button:hover {
   border-color: var(--color-secondary);
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .review button {
     min-height: var(--target);
   }
 }
 .review__n {
-  font: 500 var(--text-xs) var(--font-mono);
+  font: 500 12px var(--font-mono);
   color: var(--color-text-faint);
 }
 .review__line {
@@ -42,7 +42,9 @@
   color: var(--color-text-secondary);
 }
 .review__pick {
-  font: 500 var(--text-sm)/1.4 var(--font-sans);
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--color-text-primary);
   white-space: nowrap;
 }

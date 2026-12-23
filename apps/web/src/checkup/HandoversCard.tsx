@@ -23,7 +23,7 @@ export function HandoversCard({ report }: { readonly report: WalletReport }) {
               <div>
                 <p className="cu__perm-h">
                   <b>{date(time)}</b>
-                  {`, ${plural(group.length, "token account", "token accounts")} to ${shortAddress(to)}`}
+                  {` · ${plural(group.length, "token account", "token accounts")} to ${shortAddress(to)}`}
                 </p>
                 <p className="cu__meta">
                   {handoverWords(group, report.tokens)}

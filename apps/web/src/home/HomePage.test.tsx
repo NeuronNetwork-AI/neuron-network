@@ -88,6 +88,7 @@ describe("the page without its drawings", () => {
 
     expect(found("#top")?.className).toBe("journey zoom is-still");
     expect(found(".zoom__pointer")).toBeNull();
+    expect(document.documentElement.classList.contains("js-reveal")).toBe(false);
   });
 
   it("shows the live story it is told", () => {

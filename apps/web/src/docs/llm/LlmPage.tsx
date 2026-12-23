@@ -18,6 +18,7 @@ import { LLM_SECTIONS } from "./sections.ts";
 export function LlmPage() {
   return (
     <DocsFrame path="/docs/llm.html" sections={LLM_SECTIONS} hasCodeBlocks>
+      <p className="eyebrow">The model</p>
       <h1>The language model</h1>
       <p className="lead">
         A language model runs on Solana. Its weights live in a Solana account and every token it
@@ -31,7 +32,7 @@ export function LlmPage() {
         chain, to store and run it. A <a href="#models">bigger model</a> on this page, with 362
         million parameters, already runs there.
       </p>
-      <div className="callout">
+      <div className="callout callout--ok">
         <p>
           <strong>On Solana mainnet.</strong> Since 2026-12-15 the model is locked in a mainnet
           account and the program has written its first story there, identical to the off-chain run

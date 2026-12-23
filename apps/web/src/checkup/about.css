@@ -3,7 +3,7 @@
   gap: var(--space-8);
   margin-top: var(--space-12);
 }
-@media (--from-tablet) {
+@media (min-width: 720px) {
   .about {
     grid-template-columns: 1fr 1fr;
     gap: var(--space-12);
@@ -11,9 +11,9 @@
 }
 .about h2 {
   margin-bottom: var(--space-4);
-  font-size: var(--text-lg);
+  font-size: 20px;
   font-weight: 700;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.01em;
 }
 .facts {
   display: grid;
@@ -21,7 +21,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: var(--text-md);
+  font-size: 15px;
   line-height: 1.55;
   color: var(--color-text-secondary);
 }

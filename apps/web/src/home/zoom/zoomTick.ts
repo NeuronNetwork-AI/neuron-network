@@ -1,4 +1,3 @@
-import { WIDE_STAGE } from "../../page/screens.ts";
 import { fitCanvas } from "../gl/fitCanvas.ts";
 import { coastOrbit, framingFor } from "./camera.ts";
 import { levelFor, scrolledThrough, stepSpring } from "./pacing.ts";
@@ -8,6 +7,7 @@ import type { ZoomParts } from "./zoomParts.ts";
 import type { ZoomState } from "./zoomState.ts";
 import type { createZoomWords } from "./zoomWords.ts";
 
+const WIDE_STAGE = "(min-width: 1000px) and (min-height: 700px)";
 const LAST_DRAWN_LEVEL = 3.9999;
 
 export type ZoomTools = {

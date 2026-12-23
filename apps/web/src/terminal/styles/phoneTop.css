@@ -1,4 +1,4 @@
-@media (--below-tablet) {
+@media (max-width: 760px) {
   .top {
     display: grid;
     grid-template-columns: var(--target) minmax(0, 1fr) var(--target);
@@ -34,9 +34,9 @@
     min-width: 0;
     max-width: 100%;
     min-height: var(--target);
-    padding: var(--space-hair) var(--space-2);
+    padding: 2px 10px;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: 10px;
     background: transparent;
     line-height: 1.25;
     cursor: pointer;
@@ -47,9 +47,9 @@
   .top__pick-name {
     display: flex;
     align-items: center;
-    gap: var(--space-tight);
+    gap: 6px;
     min-width: 0;
-    font-size: var(--text-md);
+    font-size: 15px;
     font-weight: 700;
   }
   .top__pick-name span {
@@ -65,8 +65,8 @@
   .top__live {
     display: flex;
     align-items: center;
-    gap: var(--space-tight);
-    font-size: var(--text-xs);
+    gap: 6px;
+    font-size: 12px;
     color: var(--color-text-secondary);
   }
   .top__live.is-live {

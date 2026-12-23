@@ -9,7 +9,7 @@ export function IntroBar({ room }: { readonly room: Room }) {
       <div className="story__tools">
         <DetailsSwitch follower={room.follower} />
         <a className="btn btn--secondary btn--small" href="/explorer/?network=live">
-          Explorer
+          Explorer <span aria-hidden="true">↗</span>
         </a>
       </div>
     </div>

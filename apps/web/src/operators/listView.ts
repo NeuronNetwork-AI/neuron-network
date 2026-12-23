@@ -6,10 +6,10 @@ import { grouped } from "./wording.ts";
 
 export function countsText(list: OperatorList): string {
   const { operators, joining, answers, reports } = countersOf(list);
-  const pending = joining ? `, ${grouped(joining)} pending` : "";
+  const pending = joining ? ` · ${grouped(joining)} pending` : "";
   const written = `${counted(answers, "answer")} written`;
   const reported = counted(reports, "report");
-  return `${counted(operators, "operator")}${pending}, ${written}, ${reported}`;
+  return `${counted(operators, "operator")}${pending} · ${written} · ${reported}`;
 }
 
 function moreText({ count, checkers }: OperatorList): string | null {

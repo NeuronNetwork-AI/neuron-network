@@ -1,8 +1,8 @@
-import { CopyButton } from "../chrome/CopyButton.tsx";
 import { day } from "./dates.ts";
 import { NameFields } from "./NameFields.tsx";
 import type { Profile } from "./profile.ts";
 import { shownName } from "./shownName.ts";
+import { useCopied } from "./useCopied.ts";
 import type { NameForm } from "./useNameForm.ts";
 
 type WhoPanelProps = {
@@ -18,10 +18,13 @@ function sinceText(since: string | null): string {
 }
 
 function WalletLine({ profile }: { readonly profile: Profile }) {
+  const { isCopied, copy } = useCopied();
   return (
     <p className="who__meta">
       <code>{profile.wallet}</code>
-      <CopyButton text={profile.wallet} />
+      <button type="button" className="copy" onClick={() => copy(profile.wallet)}>
+        {isCopied ? "Copied" : "Copy"}
+      </button>
       <span>{sinceText(profile.since)}</span>
     </p>
   );

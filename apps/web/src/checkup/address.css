@@ -1,6 +1,6 @@
 .addr {
   display: block;
-  font: var(--text-sm)/1.5 var(--font-mono);
+  font: 14px/1.5 var(--font-mono);
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
   word-break: break-all;
@@ -12,7 +12,7 @@
 .addr__end.is-same {
   color: var(--color-primary);
   background: var(--color-primary-soft);
-  border-radius: var(--radius-xs);
+  border-radius: 3px;
   padding: 0 1px;
 }
 
@@ -51,17 +51,19 @@
   min-width: 0;
 }
 .cu__tag {
-  font: 600 var(--text-sm)/1.9 var(--font-sans);
+  font: 600 11px/1.9 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   color: var(--color-accent);
 }
 .cu__side.is-fake {
-  background: var(--color-action-soft);
+  background: rgba(255, 90, 60, 0.05);
 }
 .cu__side.is-fake .cu__tag {
   color: var(--color-action);
 }
 .cu__meta {
-  font-size: var(--text-sm);
+  font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-faint);
 }

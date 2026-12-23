@@ -1,7 +1,12 @@
-@import "../../styles/tokens/media.css";
-
 .ab {
   min-width: 0;
+}
+
+.hud {
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
 }
 
 .ab__head {
@@ -9,7 +14,7 @@
   gap: var(--space-4);
 }
 .ab__head h1 {
-  font-size: var(--text-4xl);
+  font-size: clamp(34px, 5.4vw, 56px);
 }
 .ab__head .lead {
   max-width: 36em;
@@ -18,7 +23,7 @@
 .ab__sec {
   margin-top: var(--space-12);
 }
-@media (--from-tablet) {
+@media (min-width: 720px) {
   .ab__sec {
     margin-top: var(--space-16);
   }
@@ -26,6 +31,6 @@
 .ab__sec > h2 {
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--color-border);
-  font-size: var(--text-2xl);
-  letter-spacing: var(--tracking-heading);
+  font-size: 28px;
+  letter-spacing: -0.015em;
 }

@@ -14,9 +14,9 @@
   grid-template-areas: "slash input count pick send";
   align-items: end;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  padding: 10px 10px 10px 14px;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: 18px;
   background: var(--color-surface);
   transition: border-color var(--fast) var(--ease);
 }
@@ -29,14 +29,14 @@
   width: 100%;
   min-height: 36px;
   max-height: 200px;
-  padding: var(--space-tight) var(--space-1);
+  padding: 7px 4px;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
   color: var(--color-text-primary);
   caret-color: var(--color-primary);
-  font: var(--text-md)/1.4 var(--font-sans);
+  font: 16px/1.4 var(--font-sans);
 }
 .composer__input::placeholder {
   color: var(--color-text-faint);
@@ -55,10 +55,10 @@
   height: 36px;
   padding: 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: transparent;
   color: var(--color-text-secondary);
-  font: 500 var(--text-md) var(--font-mono);
+  font: 500 15px var(--font-mono);
   cursor: pointer;
 }
 .composer__slash:hover,
@@ -70,7 +70,7 @@
 .composer__count {
   grid-area: count;
   align-self: center;
-  font: var(--text-xs) var(--font-mono);
+  font: 12px var(--font-mono);
   color: var(--color-text-faint);
 }
 .composer__count.is-over {
@@ -82,12 +82,12 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 36px;
-  padding: 0 var(--space-2);
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: transparent;
   color: var(--color-text-primary);
-  font-size: var(--text-sm);
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -119,7 +119,7 @@
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 10px;
   background: var(--color-primary);
   color: var(--color-background);
   cursor: pointer;
@@ -138,7 +138,7 @@
   height: 18px;
   stroke-width: 2.25;
 }
-@media (--touch) {
+@media (pointer: coarse) {
   .composer__slash,
   .composer__send {
     width: var(--target);

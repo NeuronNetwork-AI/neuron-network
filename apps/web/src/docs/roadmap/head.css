@@ -8,12 +8,19 @@
   display: none;
 }
 
+.hud {
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
 .rm__head {
   display: grid;
   gap: var(--space-4);
 }
 .rm__head h1 {
-  font-size: var(--text-4xl);
+  font-size: clamp(34px, 5.4vw, 56px);
 }
 .rm__head .lead {
   max-width: 36em;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createSignals } from "../signals.ts";
+import type { BandLine } from "../signals.ts";
 import { fakeFeeds } from "../testing/fakeStage.ts";
 import { startStory } from "./startStory.ts";
 import { ValueStore } from "../../state/ValueStore.ts";
@@ -17,11 +18,13 @@ function story() {
   const feeds = fakeFeeds();
   const store = new ValueStore(UNHEARD);
   const signals = createSignals();
+  const band: BandLine[] = [];
   const fired: (string | null)[] = [];
+  signals.onBandLine((line) => band.push(line));
   signals.onFire((word) => fired.push(word));
   const stop = startStory({ address: "", open: feeds.open, store, signals, isStill: false });
   const shown = () => store.state().lines?.map(({ name, text }) => `${name}: ${text}`);
-  return { feeds, store, fired, shown, stop };
+  return { feeds, store, band, fired, shown, stop };
 }
 
 function say(feeds: ReturnType<typeof fakeFeeds>, n: number, text: string) {
@@ -43,7 +46,7 @@ describe("following the live story", () => {
   });
 
   it("notes and fires only for lines written after the recent story", () => {
-    const { feeds, store, fired } = story();
+    const { feeds, store, band, fired } = story();
     feeds.tell(HELLO);
     say(feeds, 1200, "The old kite.");
     expect([store.state().note, fired]).toEqual([null, []]);
@@ -53,6 +56,7 @@ describe("following the live story", () => {
 
     expect(store.state().note).toBe("Line 1,201, written in blocks 41,000 to 41,003.");
     expect(fired).toEqual(["climb"]);
+    expect(band.at(-1)).toEqual({ tone: "c-amber", name: "Lily", text: '"I can Climb."' });
   });
 });
 

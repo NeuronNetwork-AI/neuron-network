@@ -4,7 +4,7 @@ import { amount, date, tokenName } from "./words.ts";
 
 export function canMoveWords({ delegate, any, allowed, decimals }: Delegate): string {
   const what = any ? "any amount" : `up to ${amount(allowed, decimals)}`;
-  return `, ${shortAddress(delegate)} can move ${what}`;
+  return ` · ${shortAddress(delegate)} can move ${what}`;
 }
 
 function atRisk(delegate: Delegate, held: string): string {

@@ -3,10 +3,10 @@
   height: clamp(300px, 34vh, 380px);
   padding: 0 var(--space-6);
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--color-void) 38%);
-  mask-image: linear-gradient(to bottom, transparent 0, var(--color-void) 38%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 38%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 38%);
 }
-@media (--from-tablet) {
+@media (min-width: 720px) {
   .stage__view {
     padding: 0 var(--space-8);
   }
@@ -22,7 +22,7 @@
   display: grid;
   gap: var(--space-3);
 }
-@media (--from-tablet) {
+@media (min-width: 720px) {
   .lines {
     left: var(--space-8);
     right: var(--space-8);
@@ -30,16 +30,18 @@
 }
 .ln {
   display: grid;
-  grid-template-columns: 4.6em minmax(0, 1fr);
+  grid-template-columns: 6.2em minmax(0, 1fr);
   gap: var(--space-4);
   align-items: baseline;
-  font-size: var(--text-xl);
+  font-size: clamp(18px, 1.75vw, 25px);
   line-height: 1.45;
-  letter-spacing: var(--tracking-heading);
+  letter-spacing: -0.005em;
   color: var(--color-text-primary);
 }
 .ln b {
-  font: 600 0.62em/1 var(--font-sans);
+  font: 600 0.62em/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--cast-story);
   padding-top: 0.15em;
 }
@@ -80,13 +82,13 @@
     opacity: 0;
   }
 }
-@media (--phone) {
+@media (max-width: 560px) {
   .ln {
     grid-template-columns: 1fr;
-    gap: var(--space-hair);
+    gap: 2px;
   }
   .ln b {
-    font-size: var(--text-xs);
+    font-size: 11px;
   }
 }
 .stage__foot {
@@ -98,7 +100,7 @@
   padding: var(--space-5) var(--space-6);
   border-top: 1px solid var(--color-border);
 }
-@media (--from-tablet) {
+@media (min-width: 720px) {
   .stage__foot {
     padding: var(--space-5) var(--space-8);
   }
@@ -109,6 +111,10 @@
   gap: var(--space-3);
 }
 .stage__note {
-  font-size: var(--text-md);
+  font-size: 15px;
   color: var(--color-text-secondary);
+}
+html:not(.no-characters) [data-when="watch"],
+html.no-characters [data-when="join"] {
+  display: none;
 }

@@ -3,31 +3,21 @@ import type { Mat4 } from "../math/mat4.ts";
 import { clamp } from "../math/scalar.ts";
 import type { Vec3 } from "../math/vec3.ts";
 
-export type Framing = {
-  readonly widthShare: number;
-  readonly heightShare: number;
-};
-
-const BESIDE_THE_TEXT: Framing = { widthShare: 0.6, heightShare: 1 };
-const BELOW_THE_TEXT: Framing = { widthShare: 1, heightShare: 0.6 };
+export type Framing = { readonly f: number; readonly sx: number };
 
 export function framingFor(isWide: boolean): Framing {
-  return isWide ? BESIDE_THE_TEXT : BELOW_THE_TEXT;
+  const f = isWide ? 0.6 : 1;
+  return { f, sx: isWide ? 1 - f : 0 };
 }
 
 export function fillDist(framing: Framing, halfW: number, halfH: number, aspect: number): number {
-  return Math.max(
-    halfH / (TAN_HALF_VIEW * framing.heightShare),
-    halfW / (TAN_HALF_VIEW * aspect * framing.widthShare),
-  );
+  return Math.max(halfH / TAN_HALF_VIEW, halfW / (TAN_HALF_VIEW * aspect * framing.f));
 }
 
 export type Lens = { readonly aspect: number; readonly near: number; readonly far: number };
 
 export function projection(framing: Framing, { aspect, near, far }: Lens): Mat4 {
-  const right = 1 - framing.widthShare;
-  const down = framing.heightShare - 1;
-  const shift = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, right, down, 0, 1];
+  const shift = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, framing.sx, 0, 0, 1];
   return mul(shift, persp(aspect, near, far));
 }
 

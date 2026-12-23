@@ -12,6 +12,7 @@ export function ProfileHeading({ reader }: { readonly reader: Reader }) {
   const drawn = reader.link.kind === "unread" ? "before-reading" : "read";
   return (
     <header className="profile__head">
+      <p className="hud">Profile</p>
       <h1 key={`title-${drawn}`} suppressHydrationWarning>
         {text.title}
       </h1>

@@ -1,21 +1,13 @@
 export function num(value: number | bigint): string {
-  return value.toLocaleString();
+  return Number(value).toLocaleString();
 }
 
 export function plural(count: number | bigint, one: string, many = `${one}s`): string {
   return `${num(count)} ${Number(count) === 1 ? one : many}`;
 }
 
-const LAMPORT_DIGITS = 9;
-
-function inSol(lamports: number | bigint): string {
-  if (typeof lamports === "number") return (lamports / 1e9).toFixed(LAMPORT_DIGITS);
-  const digits = lamports.toString().padStart(LAMPORT_DIGITS + 1, "0");
-  return `${digits.slice(0, -LAMPORT_DIGITS)}.${digits.slice(-LAMPORT_DIGITS)}`;
-}
-
 export function sol(lamports: number | bigint): string {
-  const amount = inSol(lamports).replace(/0+$/, "").replace(/\.$/, "");
+  const amount = (Number(lamports) / 1e9).toFixed(9).replace(/0+$/, "").replace(/\.$/, "");
   return `${amount} SOL`;
 }
 

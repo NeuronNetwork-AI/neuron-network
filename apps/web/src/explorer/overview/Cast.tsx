@@ -10,8 +10,9 @@ function linesOf(chain: LiveChain, member: CastMember): string {
   return `${plural(member.lines, "line")} so far`;
 }
 
-function isTogether({ lane, shared }: LiveChain): boolean {
-  return Boolean(lane) || Boolean(shared);
+function whereOf({ lane, shared }: LiveChain): string {
+  if (lane) return "the story's conversation";
+  return shared ? "the story session" : "session";
 }
 
 type CardProps = { chain: LiveChain; member: CastMember; isWriting: boolean };
@@ -31,9 +32,7 @@ function Card({ chain, member, isWriting }: CardProps) {
       </span>
       <strong>{linesOf(chain, member)}</strong>
       {said && <span className="ex-card__said">{said.line}</span>}
-      {!isTogether(chain) && (
-        <span className="mono">{`session ${shortened(member.session, 4)}`}</span>
-      )}
+      <span className="mono">{`${whereOf(chain)} ${shortened(member.session, 4)}`}</span>
     </a>
   );
 }

@@ -1,4 +1,3 @@
-@import "../../styles/tokens/media.css";
 @import "./head.css";
 @import "./panel.css";
 @import "./table.css";
@@ -8,6 +7,7 @@
 @import "./joinChoices.css";
 @import "./list.css";
 @import "./info.css";
+@import "./down.css";
 @import "./mine.css";
 @import "./faq.css";
 @import "./manual.css";

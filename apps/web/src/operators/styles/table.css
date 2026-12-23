@@ -7,7 +7,7 @@
 .rows__t {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-md);
+  font-size: 15px;
   line-height: 1.45;
 }
 .rows__t th,
@@ -26,7 +26,9 @@
   padding-right: 0;
 }
 .rows__t th {
-  font: 500 var(--text-sm)/1.4 var(--font-sans);
+  font: 500 12px/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--color-text-faint);
   white-space: nowrap;
 }
@@ -41,7 +43,7 @@
   font-variant-numeric: tabular-nums;
 }
 .key {
-  font: 500 var(--text-sm)/1.4 var(--font-mono);
+  font: 500 14px/1.4 var(--font-mono);
   color: var(--color-text-primary);
   white-space: nowrap;
 }
@@ -67,8 +69,8 @@
 }
 .res__at {
   display: block;
-  padding-left: calc(var(--space-2) + var(--space-2));
-  font-size: var(--text-sm);
+  padding-left: calc(8px + var(--space-2));
+  font-size: 13px;
   color: var(--color-text-faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

@@ -4,8 +4,8 @@ import { CALLOUTS } from "./calloutLayout.ts";
 import { OUTPUT_RESTING } from "./calloutView.ts";
 
 const TEXTS = {
-  in: "In: the story so far",
-  math: "The math, on chain",
+  in: "In · the story so far",
+  math: "The math · on chain",
   out: OUTPUT_RESTING,
 } as const;
 

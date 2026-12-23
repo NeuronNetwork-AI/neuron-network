@@ -7,7 +7,7 @@
   padding: var(--space-3) var(--space-5);
   border-radius: var(--radius-md);
   border: 1px solid transparent;
-  font: 500 var(--text-md)/1 var(--font-sans);
+  font: 500 16px/1 var(--font-sans);
   text-decoration: none;
   cursor: pointer;
   background: var(--color-background);
@@ -53,7 +53,7 @@
 .btn--small {
   min-height: 36px;
   padding: var(--space-2) var(--space-4);
-  font-size: var(--text-md);
+  font-size: 15px;
 }
 .btn:disabled {
   opacity: 0.45;
