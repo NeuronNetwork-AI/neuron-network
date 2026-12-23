@@ -5,10 +5,27 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { guarded } = require("../../http/index.ts");
+const { createApi, logOf } = require("../../contract/index.ts");
 const { operatorsRoutes } = require("../index.ts");
+const { DownloadAnswers, LinkAnswers, ListAnswers, MineAnswers, ReportAnswers, StatusAnswers, WorkAnswers } = require("../schemas.ts");
 
 const CALLER = "9.9.9.9";
+const ANSWERS = [
+  ["GET", /^\/feed\/operators$/, logOf("Operators").response],
+  ["POST", /^\/feed\/operators$/, ReportAnswers],
+  ["GET", /^\/feed\/operators\/list$/, ListAnswers],
+  ["GET", /^\/feed\/operators\/status$/, StatusAnswers],
+  ["GET", /^\/feed\/operators\/link$/, LinkAnswers],
+  ["GET", /^\/feed\/operators\/mine$/, MineAnswers],
+  ["POST", /^\/sync\/work\//, WorkAnswers],
+  ["GET", /^\/sync(\/|$)/, DownloadAnswers],
+];
+
+function readAsRefusal(method, at, status, text) {
+  const [, , answers] = ANSWERS.find(([m, path]) => m === method && path.test(at.split("?")[0]));
+  answers[status].parse(JSON.parse(text));
+}
+
 const address = () => Keypair.generate().publicKey.toBase58();
 
 async function listening(t, handler) {
@@ -74,13 +91,15 @@ async function served(t, { answer = (_req, res) => res.end("{}"), ...parts } = {
     log: (line) => logged.push(line),
     ...parts,
   });
-  const url = await listening(t, guarded((req, res) => {
-    const at = req.url.split("?")[0];
-    return operators.takes(req.method, at) ? operators.answer(req, res, at) : res.writeHead(404).end();
-  }, (line) => logged.push(line)));
+  const api = createApi({ features: [operators], log: (line) => logged.push(line) });
+  await api.ready();
+  const url = await listening(t, (req, res) => api.answer(req, res));
   const send = (request) => sending(url, request);
   const ask = async (method, at, given = {}) => {
+    const askedBefore = node.asked.length;
     const { status, headers, text } = await send({ method, at, ...given }).answer;
+    const isOurs = status === 502 || node.asked.length === askedBefore;
+    if (status >= 400 && text && isOurs) readAsRefusal(method, at, status, text);
     return { status, headers, text, body: headers["content-type"] === "application/json" ? JSON.parse(text) : text };
   };
   return { url, ask, send, asked: node.asked, costs, logged };

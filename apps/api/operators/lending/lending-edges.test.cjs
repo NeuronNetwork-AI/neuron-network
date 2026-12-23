@@ -7,7 +7,8 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { Lending, lendingRoute, LINKS_FILE } = require("./lending.ts");
+const { served } = require("../fixtures/served.cjs");
+const { Lending, LINKS_FILE } = require("./lending.ts");
 const { passWork } = require("../sync/work-calls.ts");
 
 const WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
@@ -69,7 +70,8 @@ test("each word of the gate is later than the one before, in the same second and
 test("a wallet's machines that can't be read are answered 500, without saying where the file is", async (t) => {
   const { lending, dataDir } = lendingWith(t, "{ broken");
 
-  const { status, body } = await lendingRoute({ lending, path: "/feed/operators/mine", query: new URLSearchParams({ wallet: WALLET }), allowed: () => true });
+  const { ask } = await served(t, { lending });
+  const { status, body } = await ask("GET", `/feed/operators/mine?wallet=${WALLET}`);
 
   assert.deepEqual([status, body.error], [500, "read"]);
   assert.equal(JSON.stringify(body).includes(dataDir), false);

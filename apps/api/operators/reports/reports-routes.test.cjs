@@ -108,7 +108,7 @@ test("the same report twice, and a second one a moment later, are refused, and t
   await post(first);
 
   const again = await post(first);
-  const [status, body] = await post(report(operator, { at: now() - 1 }));
+  const [status, body] = await post(report(operator, { since: 1797000001 }));
 
   assert.deepEqual(again, [400, { error: "again", message: "That report was already sent." }]);
   assert.deepEqual([status, body.error, body.message], [429, "soon", "That key reported a moment ago."]);
@@ -124,7 +124,7 @@ test("two reports of one key at once: the second is told to try in five seconds"
   const first = post(report(operator));
   await asked;
 
-  const second = await post(report(operator, { at: now() - 1 }));
+  const second = await post(report(operator, { since: 1797000001 }));
   held.forEach((res) => res.destroy());
 
   assert.deepEqual(second, [429, { error: "soon", message: "That key is reporting right now.", retryIn: 5 }]);
