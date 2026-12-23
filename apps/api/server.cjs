@@ -25,15 +25,16 @@
 // node (or, without --keep-chain, starts a fresh chain) instead of the process. With a chat
 // model and TERMINAL_STATE set (a file on a volume), the story survives restarts too: see
 // apps/api/story. Beside that file the terminal keeps the whole story, line by line, for anyone to
-// read at /feed/story (see STORY_LOG), and readers can be dealt ten of its lines and sign their
-// picks on them (see READER_PICKS). Other people's copies of the chain can follow it from here
+// read at /feed/story (see FILES.story), and readers can be dealt ten of its lines and sign their
+// picks on them (see FEATURES.picks). Other people's copies of the chain can follow it from here
 // and report what they find (see OPERATORS).
 
 const fs = require("fs");
 const http = require("http");
+const os = require("os");
 const path = require("path");
-const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { laneSlot, startLocalNode, Llm, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
+const { Keypair, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
+const { startLocalNode, Llm, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
 const { openFeed, openState, openStory, hostOf, loadCast } = require("./story/index.ts");
@@ -42,205 +43,38 @@ const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
 const { openProfiles } = require("./profile/index.ts");
 const { openRooms, readerModels } = require("./chat/index.ts");
-const { openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
+const { openGate, HolderError } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
 const { openExplorer } = require("./explorer/index.ts");
 const { openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.ts");
-const { openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.ts");
+const { openReports, Lending, LastAsked } = require("./operators/index.ts");
+const { readSettings } = require("./settings/index.ts");
 
-function arg(name, fallback) {
-  const i = process.argv.indexOf(`--${name}`);
-  if (i < 0) return fallback;
-  const v = process.argv[i + 1];
-  return v === undefined || v.startsWith("--") ? true : v;
-}
-
-// Which chat model the characters run on, converted into packages/model/weights, placed in each
-// chain's first block and asked a question every turn (see runChat). NEURON_MODEL on the server.
-const SMOLLM2 = "smollm2-360m-instruct";
-const MODEL = arg("model", process.env.NEURON_MODEL || SMOLLM2);
-if (MODELS[MODEL]) throw new Error(`NEURON_MODEL or --model names a chat model, such as ${SMOLLM2}, and ${MODEL} isn't one`);
-const FEED_PORT = Number(arg("port", process.env.PORT || 4174));
-const FEED_HOST = arg("host", process.env.FEED_HOST || "127.0.0.1");
-const PAUSE_MS = Number(arg("pause-ms", process.env.TURN_PAUSE_MS || 0));
-const SEASON_TURNS = Number(arg("season-turns", process.env.SEASON_TURNS || Infinity));
-const EXTRA_ORIGINS = (process.env.FEED_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean);
+const settings = readSettings();
+const { model: MODEL, web, story: told, chain: chainSettings, features: FEATURES, files: FILES, lending: LENDING } = settings;
+const { lane: LANE_RULES, settlement: SETTLEMENT, keep: KEEP_CHAIN } = chainSettings;
+const LANE = LANE_RULES !== null;
 const TX_HISTORY_SLOTS = 5000;
-// One chain for good (chat models): it lives in TERMINAL_WORK and carries on after a restart or
-// a deploy. The node snapshots it every SNAPSHOT_EVERY_SLOTS blocks and when it stops, rolls its
-// block log into gzipped archives, and deletes the oldest past ARCHIVE_MAX_BYTES; a restart
-// restores the newest snapshot. A new chain is made only if the LLM program or the model
-// changed (and not at all when it reports to Solana: that needs registering a new chain).
-const KEEP_CHAIN = arg("keep-chain", null) !== null || process.env.TERMINAL_KEEP_CHAIN === "1";
-const STORAGE = {
-  snapshot_every_slots: Number(process.env.SNAPSHOT_EVERY_SLOTS || 1000),
-  snapshots_keep: 3,
-  archive_max_bytes: Number(process.env.ARCHIVE_MAX_BYTES || 20e9),
-};
-// Checkpoints to Solana (neuron_settlement) from a kept chain: SETTLEMENT_RPC_URL, a chain id,
-// and the sequencer's key (SETTLEMENT_SEQUENCER_KEY, the keypair's JSON, or a file in
-// SETTLEMENT_SEQUENCER_KEYPAIR). The URL stays in the environment (the node expands it), so an
-// API key in it is never written to disk. Registering the chain on Solana is a one-time step
-// with the settlement program's admin key, away from this server (apps/api/deploy/README.md).
-function settlementConfig() {
-  if (!process.env.SETTLEMENT_RPC_URL) return null;
-  if (!KEEP_CHAIN) throw new Error("SETTLEMENT_RPC_URL needs --keep-chain: checkpoints are of one chain that carries on");
-  let keypair = process.env.SETTLEMENT_SEQUENCER_KEYPAIR;
-  if (!keypair && process.env.SETTLEMENT_SEQUENCER_KEY) {
-    // Outside the volume: written fresh at every start, gone with the container.
-    keypair = path.join(require("os").tmpdir(), "neuron-sequencer.json");
-    fs.writeFileSync(keypair, process.env.SETTLEMENT_SEQUENCER_KEY.trim(), { mode: 0o600 });
-  }
-  if (!keypair) throw new Error("SETTLEMENT_RPC_URL is set but not the sequencer's key (SETTLEMENT_SEQUENCER_KEY or SETTLEMENT_SEQUENCER_KEYPAIR)");
-  return {
-    solana_rpc_url: "${SETTLEMENT_RPC_URL}",
-    chain_id: Number(process.env.SETTLEMENT_CHAIN_ID || 1),
-    sequencer_keypair: keypair,
-    // About a minute of blocks on the live chain.
-    every_blocks: Number(process.env.SETTLEMENT_EVERY_BLOCKS || 150),
-  };
-}
-const SETTLEMENT = settlementConfig();
-// Post-quantum keys (POST_QUANTUM_KEYS=1 on the server): the node switches them on, from
-// genesis on a new chain and from the next block on a kept one, where they then stay for good
-// (the slot is written into the chain's genesis.json). On a chain that has them, the story
-// key and every voice sign with an ML-DSA-44 key next to the Ed25519 one (see bootKeys).
-const POST_QUANTUM_KEYS = arg("post-quantum-keys", null) !== null || process.env.POST_QUANTUM_KEYS === "1";
+const LANE_CHANCES = 3;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const TURNS = arg("turns", null) === null ? Infinity : Number(arg("turns"));
-const RECORD = arg("record", null);
-const SEED = Number(arg("seed", Date.now() % 1e9));
-
-// The cast: fixed personas, plus likes that grow from what each character says.
 const CAST_FILE = loadCast();
-const CAST = CAST_FILE.characters;
-const NARRATOR = CAST_FILE.narrator;
 
-const feed = openFeed({ recording: Boolean(RECORD) });
+const feed = openFeed({ recording: told.record !== null });
 const { emit } = feed;
-
-// ---- carrying the story across restarts -----------------------------------------------------
-// With TERMINAL_STATE naming a file (on a volume, in apps/api/deploy), the chat terminal saves
-// where the story is after every turn and when it's stopped: the run, the feed's recent events,
-// the turn number, the chapter, and everyone's likes and lines. The next process picks it up,
-// so open pages carry on as after a dropped connection. Its chain is new (the old one went with
-// the process), so it starts a new chapter, and links to the old chain's transactions stop
-// working.
-const STATE_FILE = process.env.TERMINAL_STATE || null;
-
-// Questions from readers (VISITOR_ASKS=1 on the server, chat models only): a reader's wallet
-// signs a short question for one of the cast, and that character answers it on its next turn
-// (apps/api/story). Every signed question, and what became of it, is added to a log beside the saved
-// story: a line there proves by itself that the wallet asked.
-const VISITOR_ASKS = arg("asks", null) !== null || process.env.VISITOR_ASKS === "1";
-const ASKS_LOG = process.env.TERMINAL_ASKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "asks.jsonl") : null);
-
-// The story, kept (apps/api/append-log): every line and passed turn of a chat model's story, with
-// its question, its transaction and its blocks, in a file beside the saved story that only ever
-// grows. Anyone can read it (GET /feed/story) and keep a checked copy (apps/api/scripts/story-backup.cjs).
-const STORY_LOG = process.env.TERMINAL_STORY || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "story.jsonl") : null);
-
-// Readers' picks (READER_PICKS=1 on the server, chat models only, and only where the story has
-// a record): a reader's wallet is dealt ten lines of the record and signs a pick on each one,
-// "good", "not good" or "not sure" (apps/api/picks). Every signed sheet is added to a log
-// beside the record and kept the same way, each entry naming the hash of the one before. Anyone
-// can read it (GET /feed/picks) and keep a checked copy (apps/api/scripts/picks-backup.cjs).
-const READER_PICKS = arg("picks", null) !== null || process.env.READER_PICKS === "1";
-const PICKS_LOG = process.env.TERMINAL_PICKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "picks.jsonl") : null);
-
-// Readers' profiles and characters (READER_CHARACTERS=1 on the server, chat models only): a
-// reader who connects a wallet has a profile (apps/api/profile) with one character of their own, a
-// name they type and three picks from short lists. The wallet signs the profile,
-// and the same signature can send the character into the story. Characters that were sent wait
-// in a line, and each gets a visit of two or three turns: the narrator brings it in, it says a
-// line, and one of the friends welcomes it. Every signed profile and every visit is added to a
-// log beside the saved story, kept like the story's record (each entry names the hash of the
-// one before). Anyone can read it (GET /feed/profiles). Without a place for it the profiles
-// last only until the terminal stops.
-const READER_CHARACTERS = arg("characters", null) !== null || process.env.READER_CHARACTERS === "1";
-// Readers' own terminals (READER_TERMINAL=1 on the server, chat models only; the page is
-// apps/site/terminal/): each reader talks to the model in a conversation of their own, on this chain,
-// beside the story. A few sessions are kept for them and reused (apps/api/chat); their addresses
-// are kept beside the saved story, so a restart uses the same accounts. The conversations
-// themselves last only until the terminal stops.
-const READER_TERMINAL = arg("reader-terminal", null) !== null || process.env.READER_TERMINAL === "1";
-const READER_SESSIONS = process.env.TERMINAL_READER_SESSIONS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "reader-sessions.json") : null);
-// A model on the readers' list (TERMINAL_CHAT_MODELS) can be kept for wallets that hold NEURON
-// ("holders": true; apps/api/wallet-gate). A reader signs in with a wallet (POST /feed/holder) and the
-// terminal asks Solana, through the gate's providers, what the wallet holds of HOLDERS_MINT
-// (NEURON unless set, for trying this out with another token).
-const HOLDERS_MINT = process.env.HOLDERS_MINT || NEURON_MINT;
-// A model or tool kept for NEURON holders is gated by one rule (apps/api/wallet-gate): the amounts, the test
-// day and two Solana providers that tell balances as they change come from GATE_* settings, and
-// GATE_ACCESS_FILE says which models and tools are free and which are gated, read again when it
-// changes (the file shipped in the image unless set). Without two providers the service says so and keeps
-// gated models and tools closed, and serves the free ones; GATE_PROVIDERS names the two.
-const GATE_ACCESS_DEFAULT = path.join(__dirname, "deploy", "gate-access.json");
-const GATE_ACCESS_FILE = process.env.GATE_ACCESS_FILE || (fs.existsSync(GATE_ACCESS_DEFAULT) ? GATE_ACCESS_DEFAULT : null);
-// NEURON's price, from Jupiter's price API, is read once every GATE_PRICE_MINUTES for everyone.
-const HOLDERS_PRICE_URL = process.env.HOLDERS_PRICE_URL || "https://lite-api.jup.ag/price/v3";
-const PROFILES_LOG = process.env.TERMINAL_PROFILES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "profiles.jsonl") : null);
-// Where the site is, for the link a reader shares about their character's visit: the page it
-// opens (GET /feed/share/<wallet>/<n>) names its picture (GET /feed/card/<wallet>/<n>.png, see
-// apps/api/profile) by its whole address, and sends a person on to the reader's profile on the site.
-const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/\/+$/, "");
-
-// The story on Solana (STORY_PAGES=1 on the server, and only where the story has a record):
-// about once an hour the driver posts the record's new entries to Solana as a page, the lines
-// themselves and the record's fingerprint, through the neuron_record program (apps/api/story). It
-// needs a Solana address to send to (PAGES_RPC_URL) and the recorder's key (PAGES_KEY, the key
-// itself, or PAGES_KEYPAIR, a file). Each posted page is noted in a log beside the saved story
-// (GET /feed/pages). A page that can't be sent is tried again later; the story never waits.
-const STORY_PAGES = arg("pages", null) !== null || process.env.STORY_PAGES === "1";
-const PAGES_LOG = process.env.TERMINAL_PAGES || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "pages.jsonl") : null);
-const PAGES = STORY_PAGES
-  ? {
-      url: process.env.PAGES_RPC_URL,
-      key: process.env.PAGES_KEY || process.env.PAGES_KEYPAIR,
-      id: Number(process.env.PAGES_ID || 1),
-      program: process.env.PAGES_PROGRAM,
-      log: PAGES_LOG,
-      priority: Number(process.env.PAGES_PRIORITY || 0),
-    }
-  : null;
-
-// Operators (OPERATORS=1 on the server, and only with a chain that carries on): someone else's
-// neuron-node can follow this chain from here. /sync passes its requests for the chain's
-// genesis files, a snapshot and the blocks on to the node (apps/chain/node/src/sync.rs), and that
-// node re-executes every block on its operator's machine. Every ten minutes it signs a report of
-// the block it has reached and posts it to /feed/operators; each one is compared with our own
-// block and added to a log beside the story, kept like the others, each entry naming the hash
-// of the one before (apps/api/operators). Anyone can read the log (GET /feed/operators) and the
-// list made from it (GET /feed/operators/list). Where no story is saved (a developer's own
-// computer), the log goes beside the chain it is about.
-const OPERATORS = arg("operators", null) !== null || process.env.OPERATORS === "1";
-const OPERATORS_LOG =
-  process.env.TERMINAL_OPERATORS ||
-  (STATE_FILE
-    ? path.join(path.dirname(STATE_FILE), "operators.jsonl")
-    : KEEP_CHAIN
-      ? path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal", "operators.jsonl")
-      : null);
-// The log of reports stops growing here: past it, reports are turned down (the chain goes on).
-// A report is about 800 bytes in the log: ten operators reporting every ten minutes add about
-// 33 MB a month. The hourly cap (apps/api/operators) keeps a flood of new keys to about 23 MB a day,
-// or 130 MB with every report at its largest: a week at least before a flood fills the log.
-const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) * 1024 * 1024;
-// Blocks where an operator alone said a block differs while others got ours, before it is taken
-// off the list (apps/api/operators).
-const OPERATORS_ODD_AFTER = Number(process.env.TERMINAL_OPERATORS_ODD_AFTER || 3);
-if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw new Error(`TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not ${process.env.TERMINAL_OPERATORS_ODD_AFTER}`);
+const laneDataDir = path.join(chainSettings.work, "data");
+const laneAsked = LANE_RULES && LANE_RULES.outside ? new LastAsked(path.join(laneDataDir, "asked.json")) : null;
+const Session = LANE ? LaneSession : StorySession;
 
 const rpcAllowed = allowance();
 
 function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null } = {}) {
-  const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
+  const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...web.origins]);
   const explorer = openExplorer(rpc);
   const notices = LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null;
   const operators = {
     nodeUrl: rpc.url,
     lane: LANE,
-    lists: LANE && LANE_OUTSIDE ? { dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES } : null,
+    lists: laneAsked ? { dataDir: laneDataDir, first: LANE_RULES.outside.keys, chances: LANE_CHANCES } : null,
     startedAt: feed.started,
     lastAsked: laneAsked,
     reports,
@@ -250,10 +84,10 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     allowed: rpcAllowed,
     explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) },
     models: { nodeUrl: rpc.url, lane: LANE, list: models },
-    picks: { file: PICKS_LOG, picks },
+    picks: { file: FILES.picks, picks },
     operators,
-    story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello },
-    profile: { file: PROFILES_LOG, site: SITE_URL, profiles },
+    story: { files: { asks: FILES.asks, story: FILES.story, pages: FEATURES.pages ? FILES.pages : null }, asks, feed, hello },
+    profile: { file: FILES.profiles, site: settings.site, profiles },
     walletGate: { holders: chats && chats.passes },
     chat: { chats, refusedByGate: (e) => e instanceof HolderError },
   });
@@ -274,64 +108,15 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       }
       return undefined;
     }, (m) => console.error(m)));
-  api.ready().then(() => server.listen(FEED_PORT, FEED_HOST), (e) => server.emit("error", e));
+  api.ready().then(() => server.listen(web.port, web.host), (e) => server.emit("error", e));
   return server;
 }
-
-// The story so far (STORY_SO_FAR=1 on the server, chat models only): a chapter's first question
-// begins with the narrator's last line of the chapter before, so the story carries on from
-// where it stopped and doesn't begin again each time. The model's own words, as readers saw
-// them; nothing more is computed for it.
-const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
-
-// The model lane (--lane, MODEL_LANE=1; apps/chain/README.md, "The model lane"): the chat model's
-// chain has the lane, and the story and readers' terminals are lane conversations (lane.cjs).
-// A turn is then one transaction, an Ask, and the node's engine writes the reply into a later
-// block instead of hundreds of Steps. A kept chain without the lane takes it on from its next
-// block and has it for good; the story goes on there with a new chapter, since a session and a
-// conversation are kept in different accounts, and the same going back to a run without --lane.
-// LANE_GPU=1 runs the engine on the graphics card (a neuron-node built with --features gpu).
-// LANE_AUTHORITY is the address of the key that may add models to the chain, and
-// LANE_MAX_POSITIONS how many words one block's answers may hold (4,096 when unset), which no
-// model's context can be longer than. Both are read once, when the lane starts, and can't be set
-// afterwards: without a key no model can be added, and one with a longer context never can.
-// LANE_FROM_SLOT is the block a kept chain takes the lane on from (its next one when unset),
-// which has to be after the chain's tip, and is read once too.
-// The key's owner announces a model and sends its file through this server (apps/api/models).
-// LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
-// (`neuron-node write`), with commas or spaces between them. The node gives them
-// requests and reads each answer again before a block holds it. It writes beside them unless
-// LANE_WRITE_HERE=0, which leaves every answer to them. LANE_INVITE_KEY is the address of the key
-// that changes that list on the running node, with no restart (`neuron-node invite`); the list the
-// node keeps then replaces LANE_OPERATORS, which only starts it. All are read at each start.
-const LANE = arg("lane", null) !== null || process.env.MODEL_LANE === "1";
-const LANE_AUTHORITY = process.env.LANE_AUTHORITY || null;
-const LANE_MAX_POSITIONS = process.env.LANE_MAX_POSITIONS ? Number(process.env.LANE_MAX_POSITIONS) : null;
-const LANE_OPERATORS = operatorKeys(process.env.LANE_OPERATORS);
-const LANE_INVITE_KEY = process.env.LANE_INVITE_KEY ? new PublicKey(process.env.LANE_INVITE_KEY).toBase58() : null;
-const LANE_OUTSIDE = LANE_OPERATORS.length > 0 || LANE_INVITE_KEY !== null;
-const LANE_WRITE_HERE = process.env.LANE_WRITE_HERE !== "0";
-const LANE_FROM_SLOT = laneSlot(process.env.LANE_FROM_SLOT);
-const LANE_CHANCES = 3;
-const LANE_GATE_EVERY_MS = (process.env.LANE_GATE_SECONDS ? Number(process.env.LANE_GATE_SECONDS) : 30) * 1000;
-if (!(LANE_GATE_EVERY_MS >= 1000 && LANE_GATE_EVERY_MS <= 120_000)) throw new Error(`LANE_GATE_SECONDS is how often the node is told which wallets pass, from 1 to 120, not ${process.env.LANE_GATE_SECONDS}`);
-const LANE_GATE_KEY = gateKey(process.env);
-if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
-const laneDataDir = () => path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal", "data");
-// When each writer last asked for work, so the Operators list can tell which were working
-// before a restart (apps/api/operators/reconnecting.ts).
-const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
-// Refused here, before the chain takes it on for good.
-if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {
-  throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
-}
-if (!LANE_WRITE_HERE && !LANE_OUTSIDE) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
-const Session = LANE ? LaneSession : StorySession;
 
 /** A rollup chain with the model placed in its first block, already locked: a fresh one, or
  *  with KEEP_CHAIN the one in TERMINAL_WORK, carrying on. */
 async function bootChatChain(info) {
-  const work = path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal");
+  const { work, storage, postQuantumKeys } = chainSettings;
+  const outside = LANE_RULES && LANE_RULES.outside;
   const node = await startLocalNode({
     work,
     programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"),
@@ -340,17 +125,24 @@ async function bootChatChain(info) {
     blockTimeMs: 50,
     models: [{ path: info.blob }],
     keep: KEEP_CHAIN,
-    storage: KEEP_CHAIN ? STORAGE : null,
-    settlement: SETTLEMENT,
-    postQuantumKeys: POST_QUANTUM_KEYS,
-    lane: LANE ? { gpu: process.env.LANE_GPU === "1", authority: LANE_AUTHORITY, from: LANE_FROM_SLOT, maxPositions: LANE_MAX_POSITIONS, operators: LANE_OUTSIDE ? { keys: LANE_OPERATORS, writeHere: LANE_WRITE_HERE, inviteKey: LANE_INVITE_KEY, gateKey: LANE_GATE_KEY ? LANE_GATE_KEY.publicKey.toBase58() : null, keepPayer: true } : null } : null,
+    storage,
+    settlement: SETTLEMENT && { solana_rpc_url: "${SETTLEMENT_RPC_URL}", chain_id: SETTLEMENT.chainId, sequencer_keypair: sequencerKeyFile(SETTLEMENT.key), every_blocks: SETTLEMENT.everyBlocks },
+    postQuantumKeys,
+    lane: LANE_RULES && { ...LANE_RULES, outside: undefined, operators: outside && { ...outside, keepPayer: true } },
   });
   // On the lane a turn waits on one transaction, so its landing is looked for often.
   const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024, ...(LANE ? { pollMs: 25 } : {}) });
-  const keys = await bootKeys(node, llm, work, [...CAST.map((c) => c.id), NARRATOR.id]);
-  const chatsLlm = LANE && READER_TERMINAL ? await bootChatsKey(node, llm, work, keys) : llm;
+  const keys = await bootKeys(node, llm, work, [...CAST_FILE.characters.map((c) => c.id), CAST_FILE.narrator.id]);
+  const chatsLlm = LANE && FEATURES.readerTerminal ? await bootChatsKey(node, llm, work, keys) : llm;
   if (LANE) await bootLane(node, llm);
   return { node, llm, chatsLlm, keys, model: await ChatModel.at(info, node.program, node.models[0]) };
+}
+
+function sequencerKeyFile(key) {
+  if (key.file) return key.file;
+  const file = path.join(os.tmpdir(), "neuron-sequencer.json");
+  fs.writeFileSync(file, key.text, { mode: 0o600 });
+  return file;
 }
 
 /** On the lane, readers' chats are owned by a key of their own, apart from the story key, so
@@ -382,13 +174,14 @@ async function bootChatsKey(node, llm, work, keys) {
 /** Says what the lane's rules are on this chain, and where they aren't what this run asked for (they
  *  were set when the lane started); and sees to it that the key that adds models can pay for it. */
 async function bootLane(node, llm) {
+  const { authority: LANE_AUTHORITY, maxPositions: LANE_MAX_POSITIONS, outside } = LANE_RULES;
   const rules = await readRules(node.connection);
   if (!rules) return;
   const key = rules.authority ? rules.authority.toBase58() : null;
   console.error(`model lane: since block ${node.laneFrom}; a block's answers hold up to ${rules.maxPositions} words; ${key ? `${key} can add models` : "no key can add models"}`);
   if (LANE_AUTHORITY && LANE_AUTHORITY !== key) console.error(`LANE_AUTHORITY (${LANE_AUTHORITY}) does nothing: this chain's lane has its rules already`);
   if (LANE_MAX_POSITIONS && LANE_MAX_POSITIONS !== rules.maxPositions) console.error(`LANE_MAX_POSITIONS (${LANE_MAX_POSITIONS}) does nothing: this chain's lane has its rules already`);
-  if (LANE_OUTSIDE) console.error(`model lane: operators' machines write answers under ${LANE_OPERATORS.join(", ") || "no key yet"}${LANE_INVITE_KEY ? `, and ${LANE_INVITE_KEY} changes the list` : ""}; this node ${LANE_WRITE_HERE ? "writes beside them" : "writes none itself"}`);
+  if (outside) console.error(`model lane: operators' machines write answers under ${outside.keys.join(", ") || "no key yet"}${outside.inviteKey ? `, and ${outside.inviteKey} changes the list` : ""}; this node ${outside.writeHere ? "writes beside them" : "writes none itself"}`);
   // Not worth stopping the story for: it is tried again at the next start.
   await fundAuthority(llm, rules.authority).catch((e) => console.error(`couldn't put SOL on the key that adds models: ${e.message}`));
 }
@@ -477,13 +270,13 @@ function storyModel() {
   try {
     return chatInfo(MODEL);
   } catch (e) {
-    const steps = [...(MODEL === SMOLLM2 ? ["NEURON_FETCH_SMOLLM2=1 npm run model:fetch"] : []), `npm run model -- convert --hf ${MODEL} --ctx 2048`];
+    const steps = [...(MODEL === "smollm2-360m-instruct" ? ["NEURON_FETCH_SMOLLM2=1 npm run model:fetch"] : []), `npm run model -- convert --hf ${MODEL} --ctx 2048`];
     throw new Error(`The story's model can't be read. ${e.message}\nIf it isn't here yet, get it once with:\n  ${steps.join("\n  ")}`);
   }
 }
 
 async function runChat() {
-  const state = openState({ file: STATE_FILE, model: MODEL });
+  const state = openState({ file: FILES.state, model: MODEL });
   const saved = state.load();
   if (saved) feed.restore(saved);
   // Stopped (a deploy): tell viewers, end the turn being written, save, and go. Registered
@@ -525,7 +318,7 @@ async function runChat() {
     info,
     encode: (text) => enc.encode(text),
     castFile: CAST_FILE,
-    seed: SEED,
+    seed: told.seed,
     chain: () => chain,
     restart: async () => {
       chain.node.stop();
@@ -536,43 +329,43 @@ async function runChat() {
     Session,
     lane: LANE,
     kept: KEEP_CHAIN,
-    turns: TURNS,
-    seasonTurns: SEASON_TURNS,
-    pauseMs: PAUSE_MS,
+    turns: told.turns,
+    seasonTurns: told.seasonTurns,
+    pauseMs: told.pauseMs,
     sleep,
-    soFar: SO_FAR,
-    asks: VISITOR_ASKS ? { file: ASKS_LOG } : null,
-    recordFile: STORY_LOG,
-    pages: PAGES,
+    soFar: told.soFar,
+    asks: FEATURES.asks ? { file: FILES.asks } : null,
+    recordFile: FILES.story,
+    pages: told.pages,
     stopping: () => stopping,
-    debug: Boolean(process.env.STORY_DEBUG),
+    debug: told.debug,
   });
   // Readers' picks, where they're switched on and the story has a record. The lines that can be
   // dealt are the newest of the record, on this chain; the log of signed picks says who has
   // already read which.
-  if (READER_PICKS && !(story.record && PICKS_LOG)) console.error("picks aren't open: the story has no record here (TERMINAL_STATE)");
-  else if (READER_PICKS) {
+  if (FEATURES.picks && !(story.record && FILES.picks)) console.error("picks aren't open: the story has no record here (TERMINAL_STATE)");
+  else if (FEATURES.picks) {
     try {
       picks = openPicks({
-        log: new AppendLog(PICKS_LOG),
-        logged: (add) => fs.existsSync(PICKS_LOG) && eachEntry(PICKS_LOG, add),
-        story: (add, tail) => eachEntry(STORY_LOG, (e, hash) => { if (e.chain === story.chainNo) add(e, hash); }, tail),
+        log: new AppendLog(FILES.picks),
+        logged: (add) => fs.existsSync(FILES.picks) && eachEntry(FILES.picks, add),
+        story: (add, tail) => eachEntry(FILES.story, (e, hash) => { if (e.chain === story.chainNo) add(e, hash); }, tail),
         cast: story.castNames(),
         chain: genesis(),
         saved: story.sameChain ? saved.picks : null,
         onTaken: (wallet, lines) => profiles && profiles.notePicks(wallet, lines),
       });
     } catch (e) {
-      console.error(`picks aren't open: ${PICKS_LOG}: ${e.message}`);
+      console.error(`picks aren't open: ${FILES.picks}: ${e.message}`);
     }
   }
   // Readers' profiles and characters, where they're switched on: who each wallet is, the line
   // of characters sent into the story, and the two steps the page takes.
-  profiles = READER_CHARACTERS
+  profiles = FEATURES.characters
     ? openProfiles({
-        file: PROFILES_LOG,
-        asked: (add) => ASKS_LOG && fs.existsSync(ASKS_LOG) && eachEntry(ASKS_LOG, add),
-        picked: (add) => PICKS_LOG && fs.existsSync(PICKS_LOG) && eachEntry(PICKS_LOG, add),
+        file: FILES.profiles,
+        asked: (add) => FILES.asks && fs.existsSync(FILES.asks) && eachEntry(FILES.asks, add),
+        picked: (add) => FILES.picks && fs.existsSync(FILES.picks) && eachEntry(FILES.picks, add),
         cast: story.castNames(),
         loves: Object.keys(CAST_FILE.topics),
         chain: genesis(),
@@ -580,27 +373,27 @@ async function runChat() {
         chapterAt: () => story.chapterAt,
         turnMs: () => story.turnMs,
         saved: saved && saved.guests,
-        site: SITE_URL,
-        fonts: process.env.NEURON_FONTS || path.join(REPO, "packages", "model", "weights", "fonts"),
+        site: settings.site,
+        fonts: FILES.fonts,
         emit,
       })
     : null;
   // Operators, where they're switched on and the chain carries on (a chain that starts fresh
   // every so often has nothing to follow for long). Their reports go in a log like the others.
-  if (OPERATORS && !(KEEP_CHAIN && OPERATORS_LOG)) console.error("operators' reports aren't taken: that needs --keep-chain, a chain that carries on");
-  else if (OPERATORS) {
+  if (FEATURES.operators && !(KEEP_CHAIN && FILES.operators)) console.error("operators' reports aren't taken: that needs --keep-chain, a chain that carries on");
+  else if (FEATURES.operators) {
     try {
       reports = openReports({
-        log: new AppendLog(OPERATORS_LOG),
-        logged: (add) => fs.existsSync(OPERATORS_LOG) && eachEntry(OPERATORS_LOG, add),
-        file: OPERATORS_LOG,
-        maxBytes: OPERATORS_LOG_MAX,
-        oddAfter: OPERATORS_ODD_AFTER,
+        log: new AppendLog(FILES.operators),
+        logged: (add) => fs.existsSync(FILES.operators) && eachEntry(FILES.operators, add),
+        file: FILES.operators,
+        maxBytes: settings.reports.maxBytes,
+        oddAfter: settings.reports.oddAfter,
         chain: genesis(),
         nodeUrl: () => chain.node.url,
       });
     } catch (e) {
-      console.error(`operators' reports aren't taken: ${OPERATORS_LOG}: ${e.message}`);
+      console.error(`operators' reports aren't taken: ${FILES.operators}: ${e.message}`);
     }
   }
   await story.carryOn({ picks, profiles });
@@ -610,7 +403,7 @@ async function runChat() {
       chain: told.chain,
       // What registering this chain on Solana needs (neuron-node init-settlement).
       genesis: { blockhash: chain.node.genesis.genesis_blockhash, stateRoot: chain.node.genesis.genesis_state_root, time: chain.node.genesis.genesis_time },
-      settlement: SETTLEMENT ? { chainId: SETTLEMENT.chain_id, everyBlocks: SETTLEMENT.every_blocks } : null,
+      settlement: SETTLEMENT ? { chainId: SETTLEMENT.chainId, everyBlocks: SETTLEMENT.everyBlocks } : null,
       program: chain.node.program.toBase58(),
       model: chain.model.address.toBase58(),
       modelName: info.name,
@@ -650,8 +443,8 @@ async function runChat() {
   let modelsApi = null;
   let lendingApi = null;
   let gate = null;
-  if (READER_TERMINAL) {
-    const list = readerModels({ file: process.env.TERMINAL_CHAT_MODELS, model: MODEL, name: info.name });
+  if (FEATURES.readerTerminal) {
+    const list = readerModels({ file: FILES.chatModels, model: MODEL, name: info.name });
     const readers = await openRooms({
       list,
       chain: () => chain,
@@ -662,8 +455,8 @@ async function runChat() {
       chatInfoLater,
       encoderOf: (model) => new Encoder(model),
       encoders: new Map([[MODEL, enc]]),
-      sessionsFile: READER_SESSIONS,
-      nodeCopy: (address) => path.join(path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal"), "data", "models", `${address}.nllm`),
+      sessionsFile: FILES.readerSessions,
+      nodeCopy: (address) => path.join(laneDataDir, "models", `${address}.nllm`),
       liveAddresses: LANE ? async () => new Set((await laneModelsAt(chain.node.url)).map((m) => m.model)) : null,
       log: (m) => console.error(m),
     });
@@ -671,27 +464,25 @@ async function runChat() {
     // Who holds NEURON, asked of Solana when a wallet signs in and again while its pass is in
     // use; only where the list keeps a model for holders.
     gate = await openGate({
-      env: process.env,
-      accessFile: GATE_ACCESS_FILE,
-      mint: HOLDERS_MINT,
-      priceUrl: HOLDERS_PRICE_URL,
-      priceHost: hostOf(HOLDERS_PRICE_URL),
-      stateDir: STATE_FILE ? path.dirname(STATE_FILE) : null,
+      ...settings.gate,
+      accessFile: FILES.gateAccess,
+      priceHost: hostOf(settings.gate.priceUrl),
+      stateDir: FILES.state ? path.dirname(FILES.state) : null,
       chain: genesis,
       models: list,
       log: (m) => console.error(m),
     });
     const { access, gated, holders: passes } = gate;
-    if (LANE_GATE_KEY) {
+    if (LENDING) {
       if (!passes) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
-      lendingApi = new Lending({ dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES, holders: passes, access, chain: genesis, key: LANE_GATE_KEY, log: (m) => console.error(m) });
+      lendingApi = new Lending({ dataDir: laneDataDir, first: LENDING.first, chances: LANE_CHANCES, holders: passes, access, chain: genesis, key: LENDING.key, log: (m) => console.error(m) });
       const tell = () => lendingApi.push(chain.node.url).catch((e) => console.error(`lending: ${e.message}`));
-      setInterval(tell, LANE_GATE_EVERY_MS).unref();
+      setInterval(tell, LENDING.everyMs).unref();
       tell();
-      console.error(`lending: ${LANE_GATE_KEY.publicKey.toBase58()} tells the node every ${LANE_GATE_EVERY_MS / 1000} seconds which linked wallets pass the gate`);
+      console.error(`lending: ${LENDING.key.publicKey.toBase58()} tells the node every ${LENDING.everyMs / 1000} seconds which linked wallets pass the gate`);
     }
     const offered = LANE ? list : list.filter((e) => !e.address);
-    modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir(), "models") });
+    modelsApi = openModelList({ offered, addressOf: (e) => addressOf(e).toBase58(), nodeUrl: () => chain.node.url, lane: LANE, filesDir: path.join(laneDataDir, "models") });
     chats = await readers.start({ passes, gated });
   }
   const status = () => {
@@ -700,13 +491,15 @@ async function runChat() {
   };
 
   const hello = () => story.hello();
-  if (RECORD) emit(hello());
+  if (told.record) emit(hello());
   else feedServer = serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo }, { asks: story.asks, picks, profiles, chats, reports, models: modelsApi, lending: lendingApi });
-  console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` + (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") + (KEEP_CHAIN ? `; one chain, kept in ${process.env.TERMINAL_WORK || "target/terminal"}` + (SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.every_blocks} blocks` : "") : Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : ""));
+  const where = told.record ? `recording to ${told.record}` : `http://${web.host}:${web.port}/feed`;
+  const keeping = KEEP_CHAIN ? `; one chain, kept in ${chainSettings.workNamed}${SETTLEMENT ? `, checkpointed to Solana every ${SETTLEMENT.everyBlocks} blocks` : ""}` : Number.isFinite(told.seasonTurns) ? `; fresh chain every ${told.seasonTurns} turns` : "";
+  console.error(`${info.name} (${info.fingerprint.slice(0, 16)}…) at genesis on ${chain.node.url}; feed ${where}${told.pauseMs ? `; ${told.pauseMs} ms between turns` : ""}${keeping}`);
 
   await story.run();
-  if (RECORD) {
-    const out = path.resolve(REPO, RECORD);
+  if (told.record) {
+    const out = path.resolve(REPO, told.record);
     fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));
     console.error(`recorded ${feed.recorded.length} events to ${out}`);
   }
