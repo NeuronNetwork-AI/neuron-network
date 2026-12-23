@@ -17,7 +17,7 @@
 // does, which is why it is held to the narrower rules in guests.cjs.
 
 const crypto = require("crypto");
-const { plain, blocked } = require("../moderation/index.ts");
+const { undisguise, blocked } = require("../moderation/index.ts");
 const { walletBytes, verifySignature } = require("../signatures/index.ts");
 const { GuestError, NAME_MIN, NAME_MAX, NAME_STEMS, TRAITS, TYPES, aboutOf } = require("./guests.cjs");
 
@@ -59,7 +59,7 @@ function cleanDisplay(raw) {
   if (name.length < DISPLAY_MIN || name.length > DISPLAY_MAX) throw new ProfileError("display", ask);
   if (!/^[A-Za-z0-9]+(?:[ _-][A-Za-z0-9]+)*$/.test(name)) throw new ProfileError("display", "Use letters and numbers, with single spaces, hyphens or underscores between them.");
   // Looked at with the usual stand-ins put back ("neur0n"), as words and run together.
-  const low = plain(name);
+  const low = undisguise(name);
   const joined = low.replace(/[ _-]/g, "");
   if (RESERVED.some((r) => joined.includes(r)) || blocked(low) || blocked(joined) || NAME_STEMS.some((s) => joined.includes(s))) throw new ProfileError("blocked", "That name can't be used here. Try another one.");
   return name;

@@ -4,7 +4,7 @@ const LONGEST_WORD = 20;
 const LONGEST_PIECE = 2;
 
 type Refusal = Readonly<{ ok: false; code: "text" | "blocked"; message: string }>;
-export type CleanText = Readonly<{ ok: true; text: string }> | Refusal;
+type CleanText = Readonly<{ ok: true; text: string }> | Refusal;
 
 const WRONG_LENGTH: Refusal = { ok: false, code: "text", message: `Write a question of ${TEXT_MIN} to ${TEXT_MAX} characters.` };
 const WRONG_CHARACTERS: Refusal = { ok: false, code: "text", message: "Use letters, numbers and simple punctuation only." };
@@ -14,6 +14,8 @@ const SIMPLE_CHARACTERS = /^[A-Za-z0-9 .,!?'-]+$/;
 const TWO_LETTERS = /[A-Za-z]{2}/;
 const LINK = /[A-Za-z0-9]\.[A-Za-z0-9]/;
 const LONG_NUMBER = /\d{5}/;
+const LETTER_RUNS = /[a-z]+/g;
+const SPACE_RUNS = /\s+/g;
 
 const BLOCKED_KINDS = {
   swearing: "fuk fck shit shits shitty bullshit bitch bitches dick dicks cock cocks pussy asshole assholes bastard",
@@ -40,18 +42,18 @@ const joinPieces = (words: string[]): string[] =>
 
 const mayHoldAddress = (text: string): boolean => LINK.test(text) || LONG_NUMBER.test(text) || text.split(" ").some((word) => word.length > LONGEST_WORD);
 
-export function plain(text: string): string {
+export function undisguise(text: string): string {
   return Object.entries(LETTER_FOR_DIGIT).reduce((letters, [digit, letter]) => letters.replaceAll(digit, letter), text.toLowerCase());
 }
 
 export function blocked(text: string): boolean {
-  const words: string[] = plain(text).match(/[a-z]+/g) ?? [];
+  const words: string[] = undisguise(text).match(LETTER_RUNS) ?? [];
   return [...words, ...joinPieces(words)].some(isBlockedWord);
 }
 
 export function cleanText(typed: unknown): CleanText {
   if (typeof typed !== "string") return WRONG_LENGTH;
-  const text = typed.replace(/\s+/g, " ").trim();
+  const text = typed.replace(SPACE_RUNS, " ").trim();
   if (text.length < TEXT_MIN || text.length > TEXT_MAX) return WRONG_LENGTH;
   if (!SIMPLE_CHARACTERS.test(text) || !TWO_LETTERS.test(text)) return WRONG_CHARACTERS;
   if (mayHoldAddress(text) || blocked(text)) return BLOCKED;
