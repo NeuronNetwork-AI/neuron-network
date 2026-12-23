@@ -109,7 +109,7 @@ test("a door, a feature's own files and a package may be loaded", () => {
 
 test("the API server's folder holds only folders, a README, its settings for TypeScript, this check and the server that starts them", () => {
   const loose = fs.readdirSync(path.join(ROOT, HOME), { withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => e.name);
-  assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "package.json", "server.cjs", "tsconfig.json"]);
+  assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "package.json", "server.cjs", "server.ts", "tsconfig.json"]);
 });
 
 test("every folder in the API server has a README, and every feature a door", () => {

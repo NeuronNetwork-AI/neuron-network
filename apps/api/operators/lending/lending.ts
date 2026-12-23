@@ -18,7 +18,7 @@ export type LendingParts = {
   first?: string[];
   chances: number;
   holders: { holding: (wallet: string, maxAgeMs: number) => Promise<{ ok: boolean }> };
-  access: { of: (kind: string, id: string, fallback: string) => string };
+  access: { of: (kind: "tools", id: string, fallback: "gated") => string };
   chain: () => string;
   key: Keypair;
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;

@@ -1,5 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import crypto from "node:crypto";
+import type { ModelFile, ModelOnChain } from "../../../packages/model-client/index.cjs";
 import { keep, readKept } from "./kept-sessions.ts";
 import { messageOf } from "./limits.ts";
 import type { Log } from "./limits.ts";
@@ -22,16 +23,16 @@ type ChainSession = {
 };
 type Made = { genesis: string; session: ChainSession };
 
-export type Llm = { payer: { publicKey: PublicKey } };
+export type Llm = { payer: { publicKey: PublicKey }; fundStepPayer: () => Promise<unknown> };
 type SessionKind = {
   onLane?: boolean;
-  create: (llm: Llm, model: unknown, turn: Prompt) => Promise<ChainSession>;
-  attach: (llm: Llm, model: unknown, address: PublicKey) => Promise<ChainSession>;
+  create: (llm: Llm, model: ModelOnChain, turn: Prompt) => Promise<ChainSession>;
+  attach: (llm: Llm, model: ModelOnChain, address: PublicKey) => Promise<ChainSession>;
 };
 type Chain = { node: { genesis: { genesis_blockhash: string } }; llm: Llm; model: { program: PublicKey; address: PublicKey } };
-export type ModelInfo = ChatFormat & { name: string; vocab: number[][]; max_seq: number; bos: number };
+export type ModelInfo = ChatFormat & ModelFile;
 export type Encoder = { encode: (text: string) => Promise<number[]> };
-type ModelAt = (info: ModelInfo, program: PublicKey, address: PublicKey) => Promise<unknown>;
+type ModelAt = (info: ModelInfo, program: PublicKey, address: PublicKey) => Promise<ModelOnChain>;
 export type ChainParts = { chain: () => Chain; llm?: () => Llm; Session: SessionKind; modelAt: ModelAt };
 type SessionsOf = ChainParts & { info: ModelInfo; enc: Encoder; log: Log; file?: string | null; name?: string; address?: () => PublicKey; system?: string };
 
@@ -48,7 +49,7 @@ class MadeSessions {
   readonly #modelAt: ModelAt;
   readonly #address: () => PublicKey;
   readonly #made = new Map<number, Made>();
-  #model: { genesis: string; found: unknown } | null = null;
+  #model: { genesis: string; found: ModelOnChain } | null = null;
 
   constructor({ chain, llm = () => chain().llm, info, log, file = null, Session, modelAt, address = () => chain().model.address }: SessionsOf) {
     this.#chain = chain;
@@ -65,7 +66,7 @@ class MadeSessions {
     return this.#chain().node.genesis.genesis_blockhash;
   }
 
-  async #modelNow(): Promise<unknown> {
+  async #modelNow(): Promise<ModelOnChain> {
     const genesis = this.#genesis;
     if (this.#model?.genesis !== genesis) this.#model = { genesis, found: await this.#modelAt(this.#info, this.#chain().model.program, this.#address()) };
     return this.#model.found;

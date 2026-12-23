@@ -63,4 +63,4 @@ export type Guests = {
 
 export type NotedAsk = { type: "asked"; id: string; wallet: string; to: string; text: string } | { type: "answered"; id: string; wallet: string; n: number; line: string };
 export type Profiles = { guests: Guests; info: () => Record<string, unknown>; noteAsk: (entry: NotedAsk) => void };
-export type Picks = { addLine: (entry: object, hash: string | null) => void; info: () => Record<string, unknown>; toJSON: () => unknown };
+export type Picks = { addLine(entry: object, hash: string | null): void; info: () => Record<string, unknown>; toJSON: () => unknown };
