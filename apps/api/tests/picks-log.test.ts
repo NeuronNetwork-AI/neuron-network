@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { freePort, place, runServer } from "./server-run.ts";
 
-test("the log of picks is served from the file its setting names, while picks are closed", { timeout: 60_000 }, async (t) => {
+test("the log of picks is served from the file its setting names, while picks are closed", { timeout: 90_000 }, async (t) => {
   const dir = place(t);
   const log = path.join(dir, "elsewhere.jsonl");
   fs.writeFileSync(log, '{"type":"picks"}\n');

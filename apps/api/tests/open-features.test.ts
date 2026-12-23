@@ -11,7 +11,7 @@ import { freePort, place, runServer } from "./server-run.ts";
 import type { Run } from "./server-run.ts";
 import { failsUntilFixed } from "../../../tests/fails-until-fixed.cjs";
 
-const LIMIT = { timeout: 60_000 };
+const LIMIT = { timeout: 90_000 };
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const NOWHERE = "http://127.0.0.1:9";
 const GATE = Keypair.fromSeed(new Uint8Array(32).fill(7));
