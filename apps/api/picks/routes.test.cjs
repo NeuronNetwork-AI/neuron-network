@@ -6,6 +6,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const { createApi } = require("../contract/index.ts");
 const { picksRoutes } = require("./index.ts");
 const { PickError } = require("./refusals.ts");
 
@@ -19,11 +20,9 @@ const failing = (error) => ({ ...answering(), deal: () => { throw error; } });
 
 async function served(t, deps = {}) {
   const costs = [];
-  const picks = picksRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, picks: null, ...deps });
+  const api = createApi({ features: [picksRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, picks: null, ...deps })], log: () => {} });
   const server = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
-    if (picks.takes(req.method, url)) return picks.answer(req, res, url);
-    return res.writeHead(404).end("not a picks route");
+    void api.answer(req, res);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -116,6 +115,7 @@ test("a server where nobody has sent picks says so", async (t) => {
 test("only a GET or a POST of exactly /feed/picks is taken", async (t) => {
   const { call } = await served(t, { picks: answering() });
   for (const [method, at] of [["GET", "/feed/picks/"], ["GET", "/feed/picksx"], ["POST", "/feed/picks/x"], ["PUT", "/feed/picks"], ["DELETE", "/feed/picks"], ["OPTIONS", "/feed/picks"]]) {
-    assert.equal((await call(method, at)).body, "not a picks route", `${method} ${at}`);
+    const { status, body } = await call(method, at);
+    assert.deepEqual([status, body], [404, ""], `${method} ${at}`);
   }
 });
