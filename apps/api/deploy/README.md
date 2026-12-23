@@ -778,7 +778,7 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 ```
 
 - `announce` goes through `/rpc`. The driver passes a transaction on only if that key alone signed it
-  and it does nothing but announce a model or take an announcement back (`apps/api/models/models.cjs`). Handing
+  and it does nothing but announce a model or take an announcement back (`apps/api/models/notices.ts`). Handing
   the key's right to another key isn't passed on.
 - The story's payer keeps the key in SOL for this: 1 SOL whenever it holds under 0.1 at a start.
 - `upload` goes through `/sync/upload/<address>`, with or without `OPERATORS`. The node checks the

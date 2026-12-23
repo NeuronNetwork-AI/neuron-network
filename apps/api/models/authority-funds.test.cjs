@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair, LAMPORTS_PER_SOL, SystemInstruction } = require("@solana/web3.js");
-const { fundAuthority } = require("./index.cjs");
+const { fundAuthority } = require("./index.ts");
 
 const LOW = 0.1 * LAMPORTS_PER_SOL;
 const KEY = Keypair.generate().publicKey;

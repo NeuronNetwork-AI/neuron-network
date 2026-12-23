@@ -6,7 +6,7 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { laneModelsAt, openModelList } = require("./index.cjs");
+const { laneModelsAt, openModelList } = require("./index.ts");
 
 const TINY = { id: "tiny", name: "Tiny", line: "The smallest.", at: "A" };
 const MID = { id: "mid", name: "Mid", line: "In the middle.", at: "B" };

@@ -13,7 +13,7 @@ const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../package
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { createApi } = require("../contract/index.ts");
 const { explorerRoutes, openExplorer } = require("../explorer/index.ts");
-const { fundAuthority, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } = require("./index.cjs");
+const { fundAuthority, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } = require("./index.ts");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");

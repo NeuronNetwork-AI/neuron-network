@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const http = require("http");
 const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } = require("@solana/web3.js");
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
-const { NOTICE_METHODS, readRules, sendNotice } = require("./index.cjs");
+const { NOTICE_METHODS, readRules, sendNotice } = require("./index.ts");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const READ_ONLY = { error: { code: -32601, message: "Method not found: this endpoint is read-only" } };

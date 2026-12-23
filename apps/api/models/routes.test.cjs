@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const http = require("http");
 const { once } = require("node:events");
 const { Keypair } = require("@solana/web3.js");
-const { modelsRoutes } = require("./index.cjs");
+const { modelsRoutes } = require("./index.ts");
 
 const PIECE_MAX_BYTES = 8 * 1024 * 1024;
 const MODEL = Keypair.generate().publicKey.toBase58();
