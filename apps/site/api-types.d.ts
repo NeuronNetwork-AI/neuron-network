@@ -681,7 +681,6 @@ export interface paths {
                                     id: string;
                                     by: string;
                                     text: string;
-                                    again: boolean;
                                 };
                             }[];
                         };

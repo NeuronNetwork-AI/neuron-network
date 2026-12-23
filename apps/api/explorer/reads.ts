@@ -13,7 +13,7 @@ const TENTH_OF_A_MB = 1024 * 1024 / 10;
 const NEVER_CHANGE: ReadonlySet<string> = new Set(["getBlock", "getTransaction", "getGenesisHash"]);
 const READ_ACCOUNTS: ReadonlySet<string> = new Set(["getAccountInfo", "getMultipleAccounts"]);
 
-type Memory = { node: unknown; kept: KeptAnswers; asking: Map<string, Promise<ReadAnswer>>; lineSlots: string | null; readAheadAt: number | null; width: number | null };
+type Memory = { node: unknown; kept: KeptAnswers; asking: Map<string, Promise<ReadAnswer>>; lineKey: string | null; readAheadAt: number | null; width: number | null };
 
 export type ReadsStats = { ready: boolean; hits: number; misses: number; kept: number; megabytes: number };
 type ReadsParts = { ask: Ask; node: () => unknown; info: () => ChainInfo; now: () => number };
@@ -92,12 +92,12 @@ export class Reads {
       info,
       isKept: (call) => memory.kept.has(keyOf(call)),
       widthOfModel: async () => (memory.width ??= await this.#widthOf(info.model)),
-      slotsRead: memory.lineSlots,
+      lineKeyRead: memory.lineKey,
     });
     if (!overview || this.#memoryOfThisNode() !== memory) return;
     for (const { call, json } of overview.changing) memory.kept.keep(keyOf(call), json, until);
     for (const { call, json } of overview.blocks) memory.kept.keep(keyOf(call), json, Infinity);
-    memory.lineSlots = overview.lineSlots;
+    memory.lineKey = overview.lineKey;
     memory.readAheadAt = this.#now();
   }
 
@@ -113,7 +113,7 @@ export class Reads {
   }
 
   #nothingRemembered(node: unknown): Memory {
-    return { node, kept: new KeptAnswers(this.#now), asking: new Map(), lineSlots: null, readAheadAt: null, width: null };
+    return { node, kept: new KeptAnswers(this.#now), asking: new Map(), lineKey: null, readAheadAt: null, width: null };
   }
 
   #memoryOfThisNode(): Memory {

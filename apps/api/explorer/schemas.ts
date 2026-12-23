@@ -64,7 +64,7 @@ const Line = z.strictObject({
   answerSlot: z.number().optional().meta({ description: "The block the line is in, where readers' models can be added" }),
   session: Address,
   promptTx: z.string().nullable(),
-  ask: z.strictObject({ id: z.string(), by: z.string(), text: z.string(), again: z.boolean() }).optional().meta({ description: "The reader's question it answers" }),
+  ask: z.strictObject({ id: z.string(), by: z.string(), text: z.string() }).optional().meta({ description: "The reader's question it answers" }),
 });
 
 const Pages = z.strictObject({

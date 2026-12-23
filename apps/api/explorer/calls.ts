@@ -14,7 +14,7 @@ const NOTICE = "sendTransaction";
 export type PostedCall = { id: unknown; method: unknown; params: unknown; lookup: Call | null };
 
 export function postedCall(posted: unknown, alsoPass: ReadonlySet<string> | undefined): PostedCall {
-  const { id, method, params } = (typeof posted === "object" && posted !== null ? posted : {}) as { id?: unknown; method?: unknown; params?: unknown };
+  const { id, method, params } = (typeof posted === "object" && posted !== null ? posted : { id: posted ? null : posted }) as { id?: unknown; method?: unknown; params?: unknown };
   const passes = typeof method === "string" && (LOOKUPS.has(method) || alsoPass?.has(method));
   return { id, method, params, lookup: passes ? [method, params] : null };
 }

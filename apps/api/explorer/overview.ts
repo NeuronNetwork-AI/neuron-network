@@ -16,8 +16,8 @@ export const OVERVIEW = {
 };
 
 type Found = { call: Call; json: string };
-type Overview = { changing: Found[]; blocks: Found[]; lineSlots: string | null };
-type OverviewParts = { ask: Ask; info: ChainInfo; isKept: (call: Call) => boolean; widthOfModel: () => Promise<number | null>; slotsRead: string | null };
+type Overview = { changing: Found[]; blocks: Found[]; lineKey: string | null };
+type OverviewParts = { ask: Ask; info: ChainInfo; isKept: (call: Call) => boolean; widthOfModel: () => Promise<number | null>; lineKeyRead: string | null };
 
 export type Account = { data?: string[] } | null | undefined;
 type Accounts = { value?: Account[] } | null;
@@ -41,7 +41,7 @@ export function headOf(account: Account): Buffer | null {
   return data ? Buffer.from(data, "base64") : null;
 }
 
-export async function readOverview({ ask, info, isKept, widthOfModel, slotsRead }: OverviewParts): Promise<Overview | null> {
+export async function readOverview({ ask, info, isKept, widthOfModel, lineKeyRead }: OverviewParts): Promise<Overview | null> {
   const sessions = info.cast.map(({ session }) => session);
   const [story] = sessions;
   const slotCall: Call = ["getSlot", [OVERVIEW.slot]];
@@ -67,15 +67,15 @@ export async function readOverview({ ask, info, isKept, widthOfModel, slotsRead 
   };
   const missingBlocks = (slots: number[], detail: object): Call[] => slots.map((block): Call => ["getBlock", [block, detail]]).filter((call) => !isKept(call));
 
-  const slotsOfLine = info.lane ? undefined : info.turns[0]?.slots;
-  const lineSlots = slotsOfLine ? String(slotsOfLine) : null;
-  const lineCalls = slotsOfLine && lineSlots !== slotsRead ? missingBlocks(slotsOf(...slotsOfLine), OVERVIEW.full) : [];
+  const newestLine = info.lane ? undefined : info.turns[0]?.slots;
+  const lineKey = newestLine ? String(newestLine) : null;
+  const lineCalls = newestLine && lineKey !== lineKeyRead ? missingBlocks(slotsOf(...newestLine), OVERVIEW.full) : [];
   const words = await wordsCall();
   const [changing, latest, ofLine] = await Promise.all([
     readAll(ask, [["getBlocks", [oldest, newest]], ...words]),
     readAll(ask, missingBlocks(slotsOf(oldest, newest), OVERVIEW.light)),
     readAll(ask, lineCalls),
   ]);
-  const isLineWhole = lineSlots !== null && ofLine.length === lineCalls.length;
-  return { changing: [...start, ...changing], blocks: [...latest, ...ofLine], lineSlots: isLineWhole ? lineSlots : slotsRead };
+  const isLineWhole = lineKey !== null && ofLine.length === lineCalls.length;
+  return { changing: [...start, ...changing], blocks: [...latest, ...ofLine], lineKey: isLineWhole ? lineKey : lineKeyRead };
 }

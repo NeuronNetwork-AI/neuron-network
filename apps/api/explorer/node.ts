@@ -12,13 +12,13 @@ function readAnswer({ result, error }: NodeAnswer): ReadAnswer {
   return { json: JSON.stringify(result ?? null).replaceAll(ROUNDED_RENT, WHOLE_RENT) };
 }
 
-export function askNode(url: () => string): Ask {
+export function askNode(url: () => string, giveUpAfter = (ms: number): AbortSignal => AbortSignal.timeout(ms)): Ask {
   return async (calls) => {
     const answer = await fetch(url(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(calls.map(([method, params], id) => ({ jsonrpc: "2.0", id, method, params }))),
-      signal: AbortSignal.timeout(NODE_WAIT_MS),
+      signal: giveUpAfter(NODE_WAIT_MS),
     });
     const said = (await answer.json()) as NodeAnswer | NodeAnswer[];
     const byId = new Map([said].flat().map((one) => [one.id, one]));

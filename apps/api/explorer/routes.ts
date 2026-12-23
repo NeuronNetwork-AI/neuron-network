@@ -46,7 +46,10 @@ export function explorerRoutes({ allowed, explorer, info, notices, log }: Explor
     told = true;
     log(`rpc: viewers told apart by ${sourceOf(req)}`);
   };
-  const tellInfo = async (_request: FastifyRequest, reply: FastifyReply) => reply.header("cache-control", "no-cache").send(info());
+  const tellInfo = async (_request: FastifyRequest, reply: FastifyReply) => {
+    const running = info();
+    return reply.header("cache-control", "no-cache").send(running);
+  };
 
   return async (app) => {
     typed(app).post("/rpc", {
