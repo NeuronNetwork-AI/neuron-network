@@ -9,7 +9,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { openPicks } = require("../picks/index.ts");
-const { Transcript, each } = require("../append-log/index.ts");
+const { AppendLog, eachEntry } = require("../append-log/index.ts");
 const { check } = require("./picks-backup.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
@@ -27,8 +27,8 @@ function send(picks, key, marks) {
 test("a copy of the log checks out, or says what's wrong with it", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "picks-copy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const story = new Transcript(path.join(dir, "story.jsonl"));
-  const log = new Transcript(path.join(dir, "picks.jsonl"));
+  const story = new AppendLog(path.join(dir, "story.jsonl"));
+  const log = new AppendLog(path.join(dir, "picks.jsonl"));
   t.mock.method(Math, "random", () => 0);
   const picks = openPicks({ log, logged: () => {}, story: () => {}, cast: [], chain: CHAIN, saved: null, onTaken: () => {} });
   story.add({ type: "start", chain: 2, next: 1 });
@@ -65,8 +65,8 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   assert.deepStrictEqual(problems({ ...last, signature: JSON.parse(raw[0]).signature }), [`entry 2: the signature isn't ${address(b)}'s`]);
   fs.writeFileSync(copy, `${JSON.stringify({ ...JSON.parse(raw[0]), dealt: "2020-01-01T00:00:00.000Z" })}\n${raw[1]}\n`);
   assert.deepStrictEqual(check(copy, story.file).problems, ["entry 2 doesn't follow the entry before it"]);
-  const other = new Transcript(path.join(dir, "other.jsonl"));
+  const other = new AppendLog(path.join(dir, "other.jsonl"));
   other.add({ type: "start", chain: 2, next: 1 });
-  each(story.file, (e) => { if (e.type === "line") other.add({ type: e.type, chain: e.chain, n: e.n, chapter: e.chapter, who: e.who, kind: e.kind, question: e.question, line: e.line, raw: e.raw }); });
+  eachEntry(story.file, (e) => { if (e.type === "line") other.add({ type: e.type, chain: e.chain, n: e.n, chapter: e.chapter, who: e.who, kind: e.kind, question: e.question, line: e.line, raw: e.raw }); });
   assert.strictEqual(check(log.file, other.file).inStory, 0);
 });

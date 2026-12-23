@@ -1,7 +1,7 @@
 "use strict";
 
 const fs = require("fs");
-const { Transcript, each } = require("../append-log/index.ts");
+const { AppendLog, eachEntry } = require("../append-log/index.ts");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { shareVisits } = require("./sharing.cjs");
@@ -32,8 +32,8 @@ function openProfiles({ file, asked, picked, cast, loves, chain, chainNo, chapte
   const readBack = () => {
     try {
       if (file) {
-        record = new Transcript(file);
-        if (fs.existsSync(file)) each(file, (e) => profiles.addLogged(e));
+        record = new AppendLog(file);
+        if (fs.existsSync(file)) eachEntry(file, (e) => profiles.addLogged(e));
       } else log("profiles last only until this stops: there is no place to keep them (TERMINAL_STATE)");
       // What each wallet did before: its questions and its picks, from their own logs.
       asked((e) => profiles.noteAsk(e));

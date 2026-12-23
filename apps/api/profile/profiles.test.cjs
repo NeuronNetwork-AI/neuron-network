@@ -236,7 +236,7 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { Transcript } = require("../append-log/index.ts");
+  const { AppendLog } = require("../append-log/index.ts");
   const { check } = require("../scripts/profiles-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-copy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -250,9 +250,9 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   clock.t += 11 * 60_000;
   save(a, { name: "Zed", character: { ...MIA, name: "Kit", type: "dragon" }, visit: false });
   // The log as the terminal keeps it, and the story those visits were written into.
-  const kept = new Transcript(path.join(dir, "profiles.jsonl"));
+  const kept = new AppendLog(path.join(dir, "profiles.jsonl"));
   for (const e of log) kept.add(e);
-  const story = new Transcript(path.join(dir, "story.jsonl"));
+  const story = new AppendLog(path.join(dir, "story.jsonl"));
   story.add({ type: "start", chain: 2, next: 10 });
   for (const e of log) if (e.type === "visit") for (const l of e.lines) story.add({ chain: 2, type: "line", n: l.n, line: l.line });
   const c = check(kept.file, story.file);
@@ -291,7 +291,7 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   fs.writeFileSync(copy, `${JSON.stringify({ ...JSON.parse(raw[0]), at: "2020-01-01T00:00:00.000Z" })}\n${raw.slice(1).join("\n")}\n`);
   assert.deepStrictEqual(check(copy, story.file).problems, ["entry 2 doesn't follow the entry before it"]);
   // A story that holds another line under a visit's turn number.
-  const other = new Transcript(path.join(dir, "other.jsonl"));
+  const other = new AppendLog(path.join(dir, "other.jsonl"));
   for (const e of log) if (e.type === "visit") for (const l of e.lines) other.add({ chain: 2, type: "line", n: l.n, line: l.n === 14 ? "Something else." : l.line });
   assert.deepStrictEqual(check(kept.file, other.file).problems, ["turn 14 of a character's isn't that line in the story"]);
 });
@@ -300,7 +300,7 @@ test("a copy of the log checks the lines a character said while it stayed in the
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { Transcript } = require("../append-log/index.ts");
+  const { AppendLog } = require("../append-log/index.ts");
   const { check } = require("../scripts/profiles-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-said-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -311,9 +311,9 @@ test("a copy of the log checks the lines a character said while it stayed in the
   visit(10);
   line.noteLine(wallet, { n: 20, who: "Tom", line: "Hello again!" });
   line.noteLine(wallet, { n: 21, who: "Lily", line: "Hi, Tom." });
-  const kept = new Transcript(path.join(dir, "profiles.jsonl"));
+  const kept = new AppendLog(path.join(dir, "profiles.jsonl"));
   for (const e of log) kept.add(e);
-  const story = new Transcript(path.join(dir, "story.jsonl"));
+  const story = new AppendLog(path.join(dir, "story.jsonl"));
   for (const e of log) for (const l of e.type === "visit" ? e.lines : e.type === "said" ? [e] : []) story.add({ chain: 2, type: "line", n: l.n, line: l.line });
   const c = check(kept.file, story.file);
   assert.deepStrictEqual([c.problems, c.visits, c.lines, c.inStory], [[], 1, 4, 4]);

@@ -1,6 +1,6 @@
 "use strict";
 
-const { Transcript } = require("../append-log/index.ts");
+const { AppendLog } = require("../append-log/index.ts");
 const { openAsks } = require("./asks-log.cjs");
 const { openPages } = require("./posting.cjs");
 const { updateLikes, storyPersona, chapterOpening, chatSystem } = require("./characters.cjs");
@@ -23,7 +23,7 @@ const THE_END = /happily ever after|\bthe end\b/i;
 function openRecord(file, log) {
   if (!file) return null;
   try {
-    return new Transcript(file);
+    return new AppendLog(file);
   } catch (e) {
     log(`no record of the story is being kept: ${file}: ${e.message}`);
     return null;

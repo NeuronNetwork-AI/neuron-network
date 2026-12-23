@@ -6,7 +6,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram } = require("@solana/web3.js");
 const pages = require("./pages.cjs");
-const { Transcript, check } = require("../append-log/index.ts");
+const { AppendLog, checkLog } = require("../append-log/index.ts");
 const reading = require("../scripts/pages-check.cjs");
 
 const { Pages, CHUNK, ZERO } = pages;
@@ -21,7 +21,7 @@ function tmp(name = "story.jsonl") {
 function record() {
   const clock = { t: T0 };
   const file = tmp();
-  const t = new Transcript(file, () => clock.t);
+  const t = new AppendLog(file, () => clock.t);
   let n = 97_930;
   const add = {
     start: () => t.add({ chain: 2, type: "start", genesis: "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B", program: "978xckFSj6EpdZwoG6Nr4y129MsqnTL9bGxCR9mubPfM", model: { name: "smollm2-360m-instruct", sha256: "b2cabb8a" }, system: "You write a story.", next: n + 1 }),
@@ -324,7 +324,7 @@ test("the pages on Solana are the whole file, in order, each one linked to the l
   assert.strictEqual(await p.catchUp(), 0);
   r.clock.t = T0 + 3 * pages.HOUR_MS + pages.GRACE_MS;
   assert.strictEqual(await p.catchUp(), 1);
-  assert.strictEqual(hex(solana.state.recordHead), check(r.file).head);
+  assert.strictEqual(hex(solana.state.recordHead), checkLog(r.file).head);
   // The text on Solana is the story, and the chain of pages is the one anyone can work out.
   const lines = solana.pages.flatMap((pg) => pages.parseText(pg.text)).filter((l) => l.type === "line");
   assert.deepStrictEqual(lines.map((l) => l.line), ["The friends went out to play.", "Look at the stars!", "Let us build a castle.", "Woof!", "They all laughed."]);

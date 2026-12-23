@@ -16,26 +16,25 @@
 //    line of that story, under the same turn number.
 
 const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const { verifySignature } = require("../signatures/index.ts");
 const { parseMessage, sheetId } = require("../picks/index.ts");
-const { check: checkChain, each, arg, outFile, copyLog } = require("../append-log/index.ts");
+const { checkLog, eachEntry, copyLog } = require("../append-log/index.ts");
+const { option, fileOption } = require("./options.cjs");
 
-const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
-const OUT = outFile(".config/neuron/picks-backup/picks.jsonl");
-const STORY = path.resolve(arg("story", path.join(os.homedir(), ".config/neuron/story-backup/story.jsonl")).replace(/^~(?=\/)/, os.homedir()));
+const URL_BASE = option("url", "https://neuronnetwork.dev").replace(/\/$/, "");
+const OUT = fileOption("out", ".config/neuron/picks-backup/picks.jsonl");
+const STORY = fileOption("story", ".config/neuron/story-backup/story.jsonl");
 const count = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 
 /** What a copy of the log holds, and anything wrong with it. `story`: a copy of the record of
  *  the story to look the picked lines up in, if there is one. */
 function check(file, story = null) {
-  const chain = checkChain(file);
+  const chain = checkLog(file);
   const out = { problems: [...chain.problems], bytes: chain.bytes, head: chain.head, sheets: 0, wallets: 0, good: 0, notGood: 0, notSure: 0, lines: 0, inStory: null };
   const wallets = new Set();
   const picked = new Map(); // a line's hash in the record -> the turn number the sheets give it
   let i = 0;
-  each(file, (e) => {
+  eachEntry(file, (e) => {
     i += 1;
     if (e.type !== "picks") return;
     const m = parseMessage(e.message);
@@ -55,7 +54,7 @@ function check(file, story = null) {
   out.lines = picked.size;
   if (story && fs.existsSync(story)) {
     out.inStory = 0;
-    each(story, (e, hash) => {
+    eachEntry(story, (e, hash) => {
       if (!picked.has(hash)) return;
       if (e.type === "line" && e.n === picked.get(hash)) out.inStory += 1;
       else out.problems.push(`line ${picked.get(hash)} of the picks is turn ${e.n} in the story (a ${e.type})`);

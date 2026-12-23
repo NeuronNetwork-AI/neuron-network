@@ -7,13 +7,13 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { execFile } = require("child_process");
-const { Transcript } = require("../append-log/index.ts");
+const { AppendLog } = require("../append-log/index.ts");
 
 function recordOf(t, lines) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "story-backup-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "story.jsonl");
-  const record = new Transcript(file);
+  const record = new AppendLog(file);
   for (let n = 1; n <= lines; n++) record.add({ type: "line", n, who: "max", line: `Woof ${n}!` });
   return { file, out: path.join(dir, "copy.jsonl"), head: record.head };
 }
