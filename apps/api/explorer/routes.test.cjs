@@ -293,7 +293,7 @@ test("what is sent to /rpc/info is never read, however long or broken", async (t
   }
 });
 
-test("what the explorer's first page asks for is read ahead, and health can say it is ready", async (t) => {
+test("what the explorer's first page asks for is read ahead, and health can say it is ready", { timeout: 20_000 }, async (t) => {
   const { explorer, asked } = await served(t, { info: () => ({ model: "model", cast: [{ session: "story" }], turns: [] }), answerOf: ({ method }) => ({ result: method === "getSlot" ? 3 : method === "getMultipleAccounts" ? { value: [] } : [] }) });
   while (!explorer.stats().ready) await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual([asked[0], asked.filter((m) => m === "getBlock").length], ["getSlot", 4]);
