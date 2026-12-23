@@ -21,7 +21,8 @@ const RENAMED = /\bcreateRequire\b|=\s*require\s*(?:[;,\n]|$)/;
 const folderOf = (file) => (file.startsWith(`${HOME}/`) && file.split("/").length > 3 ? file.split("/")[2] : null);
 const featureOf = (file) => (AROUND.has(folderOf(file)) ? null : folderOf(file));
 const loadedFeature = (target) => featureOf(target) || (/^apps\/api\/[^/.]+\/?$/.test(target) ? target.split("/")[2] : null);
-const isTest = (file) => /\.test\.cjs$/.test(file);
+const isTest = (file) => /\.test\.(cjs|ts)$/.test(file);
+const isDoor = (target, feature) => target === `${HOME}/${feature}/index.cjs` || target === `${HOME}/${feature}/index.ts`;
 
 function brokenLoads(file, source) {
   const from = featureOf(file);
@@ -29,7 +30,7 @@ function brokenLoads(file, source) {
   for (const m of source.matchAll(LOADS)) {
     const target = path.posix.join(path.posix.dirname(file), m[1]);
     const to = loadedFeature(target);
-    if (to && to !== from && target !== `${HOME}/${to}/index.cjs`) broken.push(`${file} loads ${target}: load ${HOME}/${to}/index.cjs`);
+    if (to && to !== from && !isDoor(target, to)) broken.push(`${file} loads ${target}: load the index file of ${HOME}/${to}`);
     if (from && !isTest(file) && to === null && !PACKAGES.some((p) => target.startsWith(p))) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
     if (SHARED.has(from) && to && to !== from && !SHARED.has(to)) broken.push(`${file} loads ${target}: shared code knows no feature`);
   }
@@ -89,18 +90,26 @@ test("a load written another way is found too", () => {
   assert.deepEqual(brokenLoads("apps/checkup/server.cjs", 'require(path.join(__dirname, "detect.js"))'), []);
 });
 
+test("TypeScript files keep to the doors too", () => {
+  assert.equal(brokenLoads("apps/api/chat/routes.ts", 'import { lend } from "../operators/lending.ts";').length, 1);
+  assert.equal(brokenLoads("apps/api/chat/routes.ts", 'import type { Loan } from "../operators/lending.ts";').length, 1);
+  assert.equal(brokenLoads("apps/api/http/index.ts", 'export { x } from "../operators/index.ts";').length, 1);
+  assert.deepEqual(brokenLoads("apps/api/chat/routes.ts", 'import { sendJson } from "../http/index.ts"; import { Chats } from "./chats.ts";'), []);
+  assert.deepEqual(brokenLoads("apps/api/chat/routes.test.ts", 'import { x } from "../../../tests/fails-until-fixed.cjs";'), []);
+});
+
 test("a door, a feature's own files and a package may be loaded", () => {
   assert.deepEqual(brokenLoads("apps/api/server.cjs", 'require("./operators/index.cjs"); require("../../packages/model-client/index.cjs")'), []);
   assert.deepEqual(brokenLoads("apps/api/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.cjs"); require("fs")'), []);
 });
 
-test("the API server's folder holds only folders, a README, this check and the server that starts them", () => {
+test("the API server's folder holds only folders, a README, its settings for TypeScript, this check and the server that starts them", () => {
   const loose = fs.readdirSync(path.join(ROOT, HOME), { withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => e.name);
-  assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "server.cjs"]);
+  assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "package.json", "server.cjs", "tsconfig.json"]);
 });
 
 test("every folder in the API server has a README, and every feature a door", () => {
   const folders = fs.readdirSync(path.join(ROOT, HOME), { withFileTypes: true }).filter((e) => e.isDirectory());
-  const missing = folders.flatMap((f) => (AROUND.has(f.name) ? ["README.md"] : ["index.cjs", "README.md"]).map((n) => `${HOME}/${f.name}/${n}`)).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  const missing = folders.flatMap((f) => (AROUND.has(f.name) ? [["README.md"]] : [["index.cjs", "index.ts"], ["README.md"]]).filter((names) => names.filter((n) => fs.existsSync(path.join(ROOT, HOME, f.name, n))).length !== 1).map((names) => `${HOME}/${f.name}/${names.join(" or ")}`));
   assert.deepEqual(missing, []);
 });

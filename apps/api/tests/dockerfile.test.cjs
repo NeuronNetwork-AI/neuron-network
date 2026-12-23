@@ -15,9 +15,9 @@ const root = path.join(__dirname, "../../..");
 function loaded(file, seen = new Set()) {
   if (seen.has(file)) return seen;
   seen.add(file);
-  for (const m of fs.readFileSync(path.join(root, file), "utf8").matchAll(/require\("(\.\.?\/[^"]+)"\)/g)) {
+  for (const m of fs.readFileSync(path.join(root, file), "utf8").matchAll(/(?:require\(|\bfrom |\bimport )"(\.\.?\/[^"]+)"/g)) {
     let next = path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]));
-    if (!/\.(cjs|js|json)$/.test(next)) next += fs.existsSync(path.join(root, `${next}.cjs`)) ? ".cjs" : ".js";
+    if (!/\.(cjs|js|json|ts)$/.test(next)) next += fs.existsSync(path.join(root, `${next}.cjs`)) ? ".cjs" : ".js";
     loaded(next, seen);
   }
   return seen;
