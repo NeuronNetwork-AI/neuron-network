@@ -15,7 +15,7 @@ When a marked test goes red with "fixed", take the mark off and keep the test. T
 
 The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what is missing. On GitHub the Checks workflow skips them, and the Terminal workflow builds everything, runs them and fails if one is skipped.
 
-The test that the server picks the build for newer processors (`apps/terminal/tests/start-script.test.cjs`) runs only on Linux with AVX2, because `start.sh` reads `/proc/cpuinfo`.
+The test that the server picks the build for newer processors (`apps/api/tests/start-script.test.cjs`) runs only on Linux with AVX2, because `start.sh` reads `/proc/cpuinfo`.
 
 ## The site's pages
 
@@ -45,4 +45,4 @@ No test builds a Docker image. [`tests/image-layout.cjs`](../tests/image-layout.
 
 `packages/lane-client/lane.test.cjs` attaches a second client while an answer is being written. A small model can finish before that client joins, so the test asks again until it joins in time, ten times at most.
 
-In `apps/terminal/operators/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.
+In `apps/api/operators/work.test.cjs`, the node lists one operator's machine and writes nothing itself, so any answer that lands was written by that machine.

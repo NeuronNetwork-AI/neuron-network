@@ -21,4 +21,4 @@ Tests for the Solana programs and the agent plugin. `anchor test` builds the pro
 
 The last group in `agent_plugin.ts` runs the plugin through Neuron Agent's real plugin loader. It looks for Neuron Agent in `~/neuron-agent` (or `NEURON_AGENT_DIR`) and is skipped when it isn't there.
 
-The rollup's tests are in [`apps/chain/sequencer/tests`](../apps/chain/sequencer/tests) and [`apps/chain/node/tests`](../apps/chain/node/tests). The model's are in [`packages/model/`](../packages/model), and the terminal's in [`apps/terminal/`](../apps/terminal) and [`packages/`](../packages). The [root README](../README.md#tests) lists every suite and how to run it.
+The rollup's tests are in [`apps/chain/sequencer/tests`](../apps/chain/sequencer/tests) and [`apps/chain/node/tests`](../apps/chain/node/tests). The model's are in [`packages/model/`](../packages/model), and the API server's in [`apps/api/`](../apps/api) and [`packages/`](../packages). The [root README](../README.md#tests) lists every suite and how to run it.

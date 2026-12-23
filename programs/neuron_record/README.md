@@ -2,7 +2,7 @@
 
 Keeps the live story on Solana, a page at a time.
 
-The story's driver keeps every line the cast writes in one file that only grows, each entry naming the hash of the one before ([apps/terminal/record/transcript.cjs](../../apps/terminal/record/transcript.cjs)). About once an hour it posts the entries written since the last page as the next **page**: which entries, their turns, the file's fingerprint at the page's last entry, and the lines themselves as text ([apps/terminal/story/pages.cjs](../../apps/terminal/story/pages.cjs)). The program makes the pages one unbroken line:
+The story's driver keeps every line the cast writes in one file that only grows, each entry naming the hash of the one before ([apps/api/record/transcript.cjs](../../apps/api/record/transcript.cjs)). About once an hour it posts the entries written since the last page as the next **page**: which entries, their turns, the file's fingerprint at the page's last entry, and the lines themselves as text ([apps/api/story/pages.cjs](../../apps/api/story/pages.cjs)). The program makes the pages one unbroken line:
 
 - **In order:** a page must be the next number, start at the entry after the last page's last entry, and name the file fingerprint the last page ended on.
 - **The text is checked as it arrives:** it comes as transaction data in pieces of 900 bytes (the last piece is what is left). Each piece must start where the text so far ends, so a piece that lands twice is refused, and each is folded into the page's text hash: 32 zero bytes, then `hash = sha256("neuron-record-text-v1" ‖ hash ‖ piece)` for every piece. The pieces are a fixed size so the hash depends on the text alone.
@@ -38,7 +38,7 @@ What the model was asked, a reader's own question and wallet address, seeds and 
 
 ## What it proves, and what it doesn't
 
-The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node apps/terminal/scripts/pages-check.cjs --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
+The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node apps/api/scripts/pages-check.cjs --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
 
 It is the recorder's account of the story. A page doesn't show that the model wrote those words: re-running the chain's blocks does that. A page that was wrong when it was posted stays wrong: the program has no way to take a closed page back.
 
@@ -50,7 +50,7 @@ Reading the text back therefore needs a node that still has the record's transac
 
 Counted from the real record: its first 160 hours are 160 pages and 4.3 MB of text, which take 5,184 transactions (for each page one to open, one for each 900 bytes, one to close). That is 32 transactions an hour on average and 39 in the busiest hour, and 0.026 SOL in fees for all of them at Solana's base fee, about 0.004 SOL a day. The record's account takes a one-time deposit of 0.0047 SOL.
 
-**Interface note:** the driver reads `StoryRecord` by raw byte offset and builds `PageHeader` by hand. Field order is fixed; a Rust unit test, `apps/terminal/story/pages.test.cjs` and `tests/neuron_record.ts` check the offsets and that the driver's hashes are the program's.
+**Interface note:** the driver reads `StoryRecord` by raw byte offset and builds `PageHeader` by hand. Field order is fixed; a Rust unit test, `apps/api/story/pages.test.cjs` and `tests/neuron_record.ts` check the offsets and that the driver's hashes are the program's.
 
 ## On devnet
 
@@ -64,7 +64,7 @@ Two records are started there, both with the recorder [`HR7bLKbn1kM9B4QsCWJArA5a
 Anyone can read either record back from Solana's public address, with no key and nothing from our servers. This checks every page of the test record and prints the story:
 
 ```bash
-node apps/terminal/scripts/pages-check.cjs --rpc https://api.devnet.solana.com --id 1000 --print
+node apps/api/scripts/pages-check.cjs --rpc https://api.devnet.solana.com --id 1000 --print
 ```
 
 Without `--id 1000` it reads the story's record. That one grows by a page an hour, and the public address answers about one transaction a second, so it takes longer the more pages there are.
@@ -81,4 +81,4 @@ Deploy `target/deploy-v3/neuron_record.so` with `--program-id` set to the progra
 
 ## Tests
 
-`cargo test -p neuron_record --lib` (the header's bytes, both hashes against the driver's values, every field moves the chain, byte layout), `tests/neuron_record.ts` (7 tests, on a local validator: upgrade-authority-only initialize, the hashes the driver expects, the order rules for pages and for text, abandoning a page, admin and recorder changes, and the driver posting a file and reading it back from Solana's history, including a stop in the middle of a page and a copy of the file with one word changed), and `apps/terminal/story/pages.test.cjs` (the driver against the same rules in memory, and the check: from all of the history, from a node that has lost the first pages, and from the file and the account alone).
+`cargo test -p neuron_record --lib` (the header's bytes, both hashes against the driver's values, every field moves the chain, byte layout), `tests/neuron_record.ts` (7 tests, on a local validator: upgrade-authority-only initialize, the hashes the driver expects, the order rules for pages and for text, abandoning a page, admin and recorder changes, and the driver posting a file and reading it back from Solana's history, including a stop in the middle of a page and a copy of the file with one word changed), and `apps/api/story/pages.test.cjs` (the driver against the same rules in memory, and the check: from all of the history, from a node that has lost the first pages, and from the file and the account alone).

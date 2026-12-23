@@ -1,10 +1,10 @@
 // Operators: who runs a copy of the chain, and what each one last reported. An operator's node
 // (`neuron-node follow`, apps/chain/node/src/follow.rs) runs every block again on their own computer,
-// the model's answers as far as it can, and signs a report of the block it has reached. The terminal (apps/terminal/server.cjs,
-// apps/terminal/operators/operators.cjs) checks each signature, compares the report with its own block and keeps
+// the model's answers as far as it can, and signs a report of the block it has reached. The terminal (apps/api/server.cjs,
+// apps/api/operators/operators.cjs) checks each signature, compares the report with its own block and keeps
 // the public log; this page reads the list made from that log. On neuronnetwork.dev it's
 // proxied at /feed/operators/list, on your own computer it's
-// `npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators` (127.0.0.1:4174).
+// `npm run api -- --model smollm2-360m-instruct --keep-chain --operators` (127.0.0.1:4174).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -225,7 +225,7 @@
     ui.counts.hidden = true;
     ui.box.hidden = true;
     if (res && res.status === 404) return say("Reports aren't being collected right now.");
-    if (LOCAL) return say(["Nothing answers at 127.0.0.1:4174. Start it with ", Object.assign(document.createElement("code"), { textContent: "npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators" }), "."]);
+    if (LOCAL) return say(["Nothing answers at 127.0.0.1:4174. Start it with ", Object.assign(document.createElement("code"), { textContent: "npm run api -- --model smollm2-360m-instruct --keep-chain --operators" }), "."]);
     const again = Object.assign(document.createElement("button"), { type: "button", className: "again", textContent: "Try again" });
     again.addEventListener("click", () => {
       say(Object.assign(document.createElement("span"), { className: "wait", textContent: "Loading the list…" }));

@@ -1,9 +1,9 @@
 // A reader's own conversation with the language models on Neuron Network: they type, and the
-// model they chose answers on chain. The conversation is the reader's own (apps/terminal/chat/chats.cjs on the
+// model they chose answers on chain. The conversation is the reader's own (apps/api/chat/chats.cjs on the
 // terminal service): POST /feed/chat sends a message, GET /feed/chat/events streams the
 // conversation. Each browser tab is its own conversation, and a reload picks it up again.
 // A model on the list can be kept for wallets that hold NEURON: the reader connects a wallet
-// and signs a free message (POST /feed/holder, apps/terminal/access/holders.cjs), and the pass that comes back
+// and signs a free message (POST /feed/holder, apps/api/access/holders.cjs), and the pass that comes back
 // goes with each message to that model.
 //
 // The page is laid out the way chat apps are (index.html): a menu on the left with recent
@@ -12,7 +12,7 @@
 // on the right. "Terminal" at the top sets the same conversation the way a terminal does.
 // Under each reply, "On chain" opens what it took on the chain.
 //
-// Locally the terminal runs on 127.0.0.1:4174 (`npm run terminal -- --model
+// Locally the terminal runs on 127.0.0.1:4174 (`npm run api -- --model
 // smollm2-360m-instruct --reader-terminal`).
 (() => {
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);

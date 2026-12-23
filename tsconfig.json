@@ -9,5 +9,6 @@
     "resolveJsonModule": true,
     "strict": true,
     "noImplicitAny": false
-  }
+  },
+  "exclude": ["node_modules", "apps/api"]
 }

@@ -1,8 +1,8 @@
 // Reader picks: a reader connects a Solana wallet, is dealt ten lines of the live story, marks
 // each one "good", "not good" or "not sure", and signs all ten picks at once. Signing a message
-// costs nothing and moves no funds. The terminal (apps/terminal/server.cjs, apps/terminal/picks/picks.cjs) deals the
+// costs nothing and moves no funds. The terminal (apps/api/server.cjs, apps/api/picks/picks.cjs) deals the
 // lines, checks the signature and keeps the public log; on neuronnetwork.dev it's proxied at
-// /feed/picks, on your own computer it's `npm run terminal -- --picks` (127.0.0.1:4174).
+// /feed/picks, on your own computer it's `npm run api -- --picks` (127.0.0.1:4174).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);

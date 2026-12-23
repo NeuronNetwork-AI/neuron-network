@@ -1,0 +1,102 @@
+# The API server's tests again, with everything built, so the ones that start a real server and a
+# real chain run too. checks.yml skips those, because it builds nothing. A pull request runs them
+# when it changes files they read, and a push to main or staging always does.
+name: API
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "packages/lane-client/**"
+      - "packages/model-client/**"
+      - "packages/model/**"
+      - "apps/chain/Cargo.toml"
+      - "apps/chain/Cargo.lock"
+      - "apps/chain/rust-toolchain.toml"
+      - "apps/chain/node/**"
+      - "apps/chain/sequencer/**"
+      - "apps/chain/programs/**"
+      - "apps/site/brand/**"
+      - "apps/site/fonts/**"
+      - "docs/brand/**"
+      - "tests/fails-until-fixed.cjs"
+      - "rust-toolchain.toml"
+      - "scripts/install-solana.sh"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/actions/test-files/**"
+      - ".github/workflows/api.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: The API server's tests, on a real chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CHAT_MODEL: smollm2-360m-instruct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+      - name: Rust toolchains, the repo's and the rollup's
+        run: |
+          for file in rust-toolchain.toml apps/chain/rust-toolchain.toml; do
+            rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$file")" --profile minimal
+          done
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            packages/model
+            apps/chain
+          cache-on-failure: true
+      - uses: ./.github/actions/test-files
+      - name: The node and the model tool
+        run: |
+          (cd apps/chain && cargo build --release --locked -p neuron-node)
+          cargo build --release --locked --manifest-path packages/model/Cargo.toml -p neuron-llm
+      - name: Converted models and the site's typeface
+        id: converted
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            packages/model/weights/*.nllm
+            packages/model/weights/${{ env.CHAT_MODEL }}
+            packages/model/weights/fonts
+          key: converted-${{ hashFiles('packages/model/scripts/fetch.sh', 'packages/model/Cargo.toml', 'packages/model/Cargo.lock', 'packages/model/core/**', 'packages/model/cli/**', 'packages/model/balance/**', '.github/workflows/api.yml') }}
+      - name: Fetch and convert the models
+        if: steps.converted.outputs.cache-hit != 'true'
+        run: |
+          NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 npm run model:fetch
+          packages/model/target/release/neuron-llm convert
+          packages/model/target/release/neuron-llm convert --hf "$CHAT_MODEL" --ctx 2048
+          rm "packages/model/weights/$CHAT_MODEL/model.safetensors"
+      - name: The API server's tests, one file at a time
+        shell: bash
+        run: npm run api:test:all | tee "$RUNNER_TEMP/api.tap"
+      - name: The story replay's tests
+        shell: bash
+        run: node --test --test-reporter=tap packages/model/scripts/replay.test.cjs | tee "$RUNNER_TEMP/replay.tap"
+      - name: No test was skipped
+        run: |
+          if grep -h '# SKIP' "$RUNNER_TEMP/api.tap" "$RUNNER_TEMP/replay.tap"; then
+            echo "::error::These tests were skipped, so something they need is missing."
+            exit 1
+          fi

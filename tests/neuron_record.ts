@@ -10,9 +10,9 @@ import { NeuronRecord } from "../target/types/neuron_record";
 import { confirmedProvider, eventsOf, expectError } from "./helpers";
 
 // The story's driver: what it sends is tested here against the program itself.
-const { pages } = require("../apps/terminal/story/index.cjs");
-const { readBack } = require("../apps/terminal/scripts/pages-check.cjs");
-const { Transcript } = require("../apps/terminal/record/index.cjs");
+const { pages } = require("../apps/api/story/index.cjs");
+const { readBack } = require("../apps/api/scripts/pages-check.cjs");
+const { Transcript } = require("../apps/api/record/index.cjs");
 
 const h = (s: string): Buffer => createHash("sha256").update(s).digest();
 const ZERO = Buffer.alloc(32);

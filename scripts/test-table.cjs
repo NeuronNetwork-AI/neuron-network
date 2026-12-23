@@ -51,10 +51,10 @@ function rust(dir) {
   return { tests: count(list, RUST), ignored: count(list, RUST_IGNORED) };
 }
 
-/** The terminal's tests are the files `npm run terminal:test` names. */
-function terminalTests() {
-  const script = require(path.join(root, "package.json")).scripts["terminal:test"];
-  const patterns = [...script.matchAll(/'([^']+\.test\.cjs)'/g)].map((m) => m[1]);
+/** The API server's tests are the files `npm run api:test` names. */
+function apiTests() {
+  const script = require(path.join(root, "package.json")).scripts["api:test"];
+  const patterns = [...script.matchAll(/'([^']+\.test\.[^']+)'/g)].map((m) => m[1]);
   const list = patterns.flatMap((p) => fs.globSync(p, { cwd: root })).map((f) => path.join(root, f));
   return { tests: count(list, NODE_TEST), ignored: 0 };
 }
@@ -92,7 +92,7 @@ const suites = [
   { name: "The rollup's node", where: "`apps/chain/node/`", ...rust("apps/chain/node"), run: "`npm run chain:test`", push: true },
   { name: "The model's math", where: "`packages/model/core/`", ...rust("packages/model/core"), run: "`npm run model:test`", push: true },
   { name: "The model lane's engine", where: "`packages/model/engine/`", ...rust("packages/model/engine"), run: "`npm run model:test`", push: true },
-  { name: "The terminal's driver", where: "`apps/terminal/`, `packages/`", ...terminalTests(), run: "`npm run terminal:test`", push: true },
+  { name: "The API server", where: "`apps/api/`, `packages/`", ...apiTests(), run: "`npm run api:test`", push: true },
   {
     name: "The story replay",
     where: "`packages/model/scripts/replay.test.cjs`",
