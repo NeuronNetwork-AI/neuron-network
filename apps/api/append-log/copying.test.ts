@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import { Transcript, arg, check, copyLog, outFile } from "./index.ts";
+import { AppendLog, checkLog, copyLog } from "./index.ts";
 
 const LIMIT = { timeout: 5000 };
 
@@ -22,7 +22,10 @@ async function listen(t: TestContext, answer: (res: ServerResponse, from: number
     answer(res, Number(new URL(req.url ?? "", "http://x").searchParams.get("from")), seen.requests);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
 }
 
@@ -35,7 +38,7 @@ function sendPart(res: ServerResponse, file: string, from: number): void {
   res.writeHead(200, { "X-Story-Next": String(from + end), "X-Story-Size": String(all.length) }).end(part.subarray(0, end));
 }
 
-const grow = (log: Transcript, from: number, to: number): void => {
+const grow = (log: AppendLog, from: number, to: number): void => {
   for (let n = from; n <= to; n++) log.add({ type: "line", n, who: "max", line: `Woof number ${n}!` });
 };
 
@@ -44,14 +47,14 @@ async function serve(t: TestContext) {
   const file = path.join(dir, "story.jsonl");
   const out = path.join(dir, "copy", "story.jsonl");
   const { base, seen } = await listen(t, (res, from) => sendPart(res, file, from));
-  return { file, out, seen, copy: () => copyLog({ base, route: "/feed/story", header: "story", out, wait: 1 }) };
+  return { file, out, seen, copy: () => copyLog({ base, route: "/feed/story", header: "story", out, waitMs: 1 }) };
 }
 
 async function answering(t: TestContext, answer: (res: ServerResponse, request: number) => void, have = "") {
   const out = path.join(scratch(t), "story.jsonl");
   if (have) fs.writeFileSync(out, have);
   const { base, seen } = await listen(t, (res, _, request) => answer(res, request));
-  return { out, seen, copy: () => copyLog({ base, route: "/feed/story", header: "story", out, wait: 1 }) };
+  return { out, seen, copy: () => copyLog({ base, route: "/feed/story", header: "story", out, waitMs: 1 }) };
 }
 
 const served = (next: string, size: string, body: string) => (res: ServerResponse) => void res.writeHead(200, { "X-Story-Next": next, "X-Story-Size": size }).end(body);
@@ -59,7 +62,7 @@ const busy = (res: ServerResponse) => void res.writeHead(429).end("{}");
 
 test("a copy is fetched in parts and is the same file", LIMIT, async (t) => {
   const { file, out, seen, copy } = await serve(t);
-  const log = new Transcript(file);
+  const log = new AppendLog(file);
   grow(log, 1, 40);
 
   const result = await copy();
@@ -67,12 +70,12 @@ test("a copy is fetched in parts and is the same file", LIMIT, async (t) => {
   assert.deepEqual(result, { before: 0, have: log.info().bytes });
   assert.ok(seen.requests > 10, "it took many requests");
   assert.ok(fs.readFileSync(out).equals(fs.readFileSync(file)));
-  assert.deepEqual([check(out).problems, check(out).head], [[], log.info().head]);
+  assert.deepEqual([checkLog(out).problems, checkLog(out).head], [[], log.info().head]);
 });
 
 test("later copies fetch only what is new, in one request when nothing is", LIMIT, async (t) => {
   const { file, out, seen, copy } = await serve(t);
-  const log = new Transcript(file);
+  const log = new AppendLog(file);
   grow(log, 1, 5);
   const { have } = await copy();
   seen.requests = 0;
@@ -98,11 +101,11 @@ test("with no log on the server and no copy yet, there is nothing to copy", LIMI
 
 test("shorter logs on the server never shorten the copy", LIMIT, async (t) => {
   const { file, out, copy } = await serve(t);
-  grow(new Transcript(file), 1, 6);
+  grow(new AppendLog(file), 1, 6);
   const { have } = await copy();
   const kept = fs.readFileSync(out);
   fs.writeFileSync(file, "");
-  grow(new Transcript(file), 1, 2);
+  grow(new AppendLog(file), 1, 2);
 
   const result = await copy();
 
@@ -163,21 +166,19 @@ test("refused a seventh time, it gives up", LIMIT, async (t) => {
 
 test("private: a new copy and its folder can be read only by their owner", LIMIT, async (t) => {
   const { file, out, copy } = await serve(t);
-  grow(new Transcript(file), 1, 1);
+  grow(new AppendLog(file), 1, 1);
 
   await copy();
 
   assert.deepEqual([fs.statSync(out).mode & 0o777, fs.statSync(path.dirname(out)).mode & 0o777], [0o600, 0o700]);
 });
 
-test("options come from the command line, or fall back when left out", (t) => {
-  const { argv } = process;
-  t.after(() => (process.argv = argv));
-  process.argv = ["node", "story-backup.cjs", "--out", "~/copies/story.jsonl", "--url"];
+test("silent servers are given up on, and the copy stays", LIMIT, async (t) => {
+  const out = path.join(scratch(t), "story.jsonl");
+  fs.writeFileSync(out, "kept\n");
+  const { base } = await listen(t, () => {});
 
-  assert.equal(arg("out", "x"), "~/copies/story.jsonl");
-  assert.equal(arg("url", "https://example.com"), "https://example.com");
-  assert.equal(outFile("elsewhere.jsonl"), path.join(os.homedir(), "copies", "story.jsonl"));
-  process.argv = ["node", "story-backup.cjs"];
-  assert.equal(outFile("elsewhere.jsonl"), path.join(os.homedir(), "elsewhere.jsonl"));
+  await assert.rejects(copyLog({ base, route: "/feed/story", header: "story", out, timeoutMs: 50 }), { name: "TimeoutError" });
+
+  assert.equal(fs.readFileSync(out, "utf8"), "kept\n");
 });
