@@ -1,21 +1,21 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { gatePlan } = require("../settings.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { gatePlan } from "../settings.ts";
+import type { Env } from "../settings.ts";
 
 const HOUR = 3600_000;
 const TWO = { GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: "https://a/rpc", GATE_ALPHA_WS_URL: "wss://a/ws", GATE_BETA_RPC_URL: "https://b/rpc", GATE_BETA_WS_URL: "wss://b/ws" };
 const DEFAULTS = { minNeuron: 1, minUsd: 50, minFrom: null, testDay: true, testDayMs: 24 * HOUR, priceMs: 600_000 };
 const EMPTY = { GATE_MIN_NEURON: "", GATE_MIN_USD: "", HOLDERS_MIN_USD: "", GATE_MIN_USD_FROM: "", HOLDERS_MIN_USD_FROM: "", GATE_TEST_DAY: "", GATE_TEST_DAY_HOURS: "", GATE_PRICE_MINUTES: "" };
 
-for (const [what, env] of [["not set", {}], ["set to nothing", EMPTY]]) {
+const UNSET: [string, Env][] = [["not set", {}], ["set to nothing", EMPTY]];
+for (const [what, env] of UNSET) {
   test(`a setting that is ${what} has its default`, () => {
     assert.deepEqual(gatePlan({ ...TWO, ...env }), { mode: "watched", rule: DEFAULTS, notes: [], problem: null, providers: [{ name: "alpha", rpc: "https://a/rpc", ws: "wss://a/ws" }, { name: "beta", rpc: "https://b/rpc", ws: "wss://b/ws" }] });
   });
 }
 
-for (const [name, value, field, read] of [
+const ONE_SET: [name: string, value: string, field: string, read: unknown][] = [
   ["GATE_MIN_NEURON", "0.5", "minNeuron", 0.5],
   ["GATE_MIN_USD", "12.5", "minUsd", 12.5],
   ["HOLDERS_MIN_USD", "20", "minUsd", 20],
@@ -24,13 +24,14 @@ for (const [name, value, field, read] of [
   ["GATE_TEST_DAY", "off", "testDay", false],
   ["GATE_TEST_DAY_HOURS", "36", "testDayMs", 36 * HOUR],
   ["GATE_PRICE_MINUTES", "3", "priceMs", 180_000],
-]) {
+];
+for (const [name, value, field, read] of ONE_SET) {
   test(`${name} sets one thing and leaves the rest at their defaults`, () => {
     assert.deepEqual(gatePlan({ [name]: value }).rule, { ...DEFAULTS, [field]: read });
   });
 }
 
-for (const [env, message] of [
+const WRONG: [Env, string][] = [
   [{ GATE_MIN_NEURON: "-1" }, "GATE_MIN_NEURON is a number above zero, not -1"],
   [{ GATE_MIN_USD: "lots" }, "GATE_MIN_USD is a number above zero, not lots"],
   [{ HOLDERS_MIN_USD: "0" }, "HOLDERS_MIN_USD is a number above zero, not 0"],
@@ -39,19 +40,21 @@ for (const [env, message] of [
   [{ GATE_MIN_USD_FROM: "soon" }, "GATE_MIN_USD_FROM is a time such as 2026-12-22T14:00:00Z, not soon"],
   [{ HOLDERS_MIN_USD_FROM: "soon" }, "HOLDERS_MIN_USD_FROM is a time such as 2026-12-22T14:00:00Z, not soon"],
   [{ GATE_TEST_DAY: "ON" }, "GATE_TEST_DAY is on or off, not ON"],
-]) {
+];
+for (const [env, message] of WRONG) {
   test(`a wrong ${Object.keys(env)[0]} stops the start and is named, with its value`, () => {
     assert.throws(() => gatePlan({ ...TWO, ...env }), { message });
   });
 }
 
-for (const [what, env, problem] of [
+const INCOMPLETE: [string, Env, string][] = [
   ["one provider", { ...TWO, GATE_PROVIDERS: "alpha" }, "the gate needs two different Solana providers (GATE_PROVIDERS), and has 1"],
   ["a provider with no RPC address", { ...TWO, GATE_BETA_RPC_URL: "" }, "GATE_BETA_RPC_URL is the address of beta's Solana RPC"],
   ["a provider with no websocket address", { ...TWO, GATE_ALPHA_WS_URL: "" }, "GATE_ALPHA_WS_URL is the address of alpha's Solana websocket"],
   ["a provider with an odd name", { ...TWO, GATE_PROVIDERS: "alpha,b-2" }, "GATE_PROVIDERS names a provider with letters and digits, not b-2"],
   ["helius with no key", { ...TWO, GATE_PROVIDERS: "alpha,helius" }, "the gate's helius provider needs HELIUS_API_KEY"],
-]) {
+];
+for (const [what, env, problem] of INCOMPLETE) {
   test(`with ${what} the gate is closed and says what is missing, or goes by the old RPC when that is set`, () => {
     const closed = gatePlan(env);
     const polled = gatePlan({ ...env, HOLDERS_RPC_URL: "https://old/rpc" });

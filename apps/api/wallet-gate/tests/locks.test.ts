@@ -1,14 +1,13 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { START, MINUTE, DAY, itemAt, newWallet, setup } from "./holders-bench.ts";
+import { LIMITS } from "../limits.ts";
+import { Locks } from "../locks.ts";
+import type { KeptLocks } from "./holders-bench.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { START, MINUTE, DAY, newWallet, setup } = require("./holders-bench.ts");
-const { LIMITS } = require("../limits.ts");
-const { Locks } = require("../locks.ts");
-
-const kept = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const kept = (file: string): KeptLocks => JSON.parse(fs.readFileSync(file, "utf8"));
 
 test("a wallet that sells down to exactly the tokens $50 bought keeps its access after the price drops", async (t) => {
   const { market, clock, start, enters } = setup(t);
@@ -110,7 +109,7 @@ test("the day's prices kept before a restart still hold back a spike after it", 
 test("past the most wallets it keeps a number for, the one that got in first is dropped", async (t) => {
   const { file, start, enters } = setup(t, { limits: { locksMax: 2 } });
   const holders = start();
-  const wallets = [];
+  const wallets: string[] = [];
   for (let i = 0; i < 3; i += 1) wallets.push((await enters(holders, 5000n)).wallet);
 
   assert.deepEqual(kept(file).locks.map(([wallet]) => wallet), wallets.slice(1));
@@ -141,7 +140,7 @@ test("a wallet is still let in when its number can't be written down, and the lo
   assert.match(said.join("\n"), /the locks couldn't be kept in .*holder-locks\.json/);
 });
 
-function randomFrom(seed) {
+function randomFrom(seed: number): () => number {
   let state = seed;
   return () => {
     state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
@@ -152,7 +151,7 @@ function randomFrom(seed) {
 test("whatever the price and the balance, a wallet that qualifies is held to the fewest tokens worth the minimum", (t) => {
   const { file } = setup(t);
   const random = randomFrom(63);
-  const between = (least, most) => least * (most / least) ** random();
+  const between = (least: number, most: number) => least * (most / least) ** random();
   const seen = { in: 0, out: 0 };
 
   for (let i = 0; i < 400; i += 1) {
@@ -162,7 +161,7 @@ test("whatever the price and the balance, a wallet that qualifies is held to the
     const amount = BigInt(Math.floor(((minUsd * between(0.01, 100)) / usd) * 10 ** decimals));
     fs.rmSync(file, { force: true });
     const locks = new Locks({ file, now: () => START, limits: LIMITS, log: assert.fail });
-    const worthOf = (tokens) => (Number(tokens) / 10 ** decimals) * usd;
+    const worthOf = (tokens: bigint) => (Number(tokens) / 10 ** decimals) * usd;
 
     const value = locks.qualify("wallet", amount, { minUsd, price: { usd, decimals } });
 
@@ -171,7 +170,7 @@ test("whatever the price and the balance, a wallet that qualifies is held to the
     assert.equal(value >= minUsd, isIn);
     assert.equal(locks.keeps("wallet", amount), isIn);
     if (!isIn) continue;
-    const least = BigInt(kept(file).locks[0][1]);
+    const least = BigInt(itemAt(kept(file).locks, 0)[1]);
     const rounding = 1 + 1e-9;
     assert.ok(least <= amount && worthOf(least) * rounding >= minUsd && worthOf(least - 1n) < minUsd * rounding, `${least} of ${amount} at ${usd}, for ${minUsd}`);
     assert.equal(locks.keeps("wallet", least), true);

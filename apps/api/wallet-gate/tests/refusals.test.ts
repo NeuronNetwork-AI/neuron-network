@@ -1,12 +1,11 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { Holders, HolderError } from "../index.ts";
+import { CHAIN, DAY, MINUTE, START, anyBalance, newWallet, signIn, signatureOf } from "./holders-bench.ts";
+import type { HoldersOptions } from "../holders.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { Holders, HolderError } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, newWallet, signIn, signatureOf } = require("./holders-bench.ts");
-
-async function refusal(answer) {
+async function refusal(answer: () => Promise<unknown>) {
   try {
     await answer();
   } catch (e) {
@@ -16,7 +15,7 @@ async function refusal(answer) {
   return assert.fail("let in");
 }
 
-function gate(options = {}) {
+function gate(options: Partial<HoldersOptions> = {}) {
   const clock = { t: START };
   const world = { amount: 5n };
   const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async () => world.amount, ...options });
@@ -30,8 +29,8 @@ test("each thing wrong with a sign-in is refused in its own words", async () => 
   const { clock, holders } = gate();
   const keypair = Keypair.generate();
   const message = holders.prepare({ wallet: keypair.publicKey.toBase58() });
-  const post = (text, signer = keypair) => () => holders.signIn({ message: text, signature: signatureOf(signer, text) });
-  const at = (ms) => message.replace(/^Time: .*$/m, `Time: ${new Date(clock.t + ms).toISOString()}`);
+  const post = (text: string, signer = keypair) => () => holders.signIn({ message: text, signature: signatureOf(signer, text) });
+  const at = (ms: number) => message.replace(/^Time: .*$/m, `Time: ${new Date(clock.t + ms).toISOString()}`);
   await holders.signIn({ message, signature: signatureOf(keypair, message) });
 
   assert.deepEqual(await refusal(async () => holders.prepare({ wallet: "me" })), ["wallet", 400, "That isn't a Solana wallet address.", undefined]);
@@ -96,9 +95,9 @@ test("where any amount counts, an empty wallet is told so, at sign-in and while 
 });
 
 test("a wallet whose balance never answered is turned away, whatever went wrong", async () => {
-  const wrong = [async () => Promise.reject(new Error("down")), () => { throw new Error("broken"); }, async () => "5", async () => 5, async () => null, async () => undefined, async () => -1n, async () => ({ amount: "5" }), async () => ({ amount: -1n, slot: 9 })];
+  const wrong: (() => unknown)[] = [async () => Promise.reject(new Error("down")), () => { throw new Error("broken"); }, async () => "5", async () => 5, async () => null, async () => undefined, async () => -1n, async () => ({ amount: "5" }), async () => ({ amount: -1n, slot: 9 })];
 
-  for (const balance of wrong) assert.deepEqual(await refusal(() => signIn(gate({ balance }).holders)), LOOKUP);
+  for (const balance of wrong) assert.deepEqual(await refusal(() => signIn(gate({ balance: anyBalance(balance) }).holders)), LOOKUP);
 });
 
 test("a wallet is turned away while neither provider can be reached and it was never read", async () => {

@@ -1,12 +1,11 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { Holders } from "../index.ts";
+import { CHAIN, DAY, MINUTE, START, newWallet, signIn } from "./holders-bench.ts";
+import type { Limits } from "../limits.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { Holders } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, newWallet, signIn } = require("./holders-bench.ts");
-
-function gate(limits = {}) {
+function gate(limits: Partial<Limits> = {}) {
   const clock = { t: START };
   const world = { lookups: 0 };
   const holders = new Holders({ chain: CHAIN, now: () => clock.t, limits, balance: async () => ((world.lookups += 1), 5n) });
@@ -29,7 +28,7 @@ test("a pass is 24 random bytes, new each time, and stands for a day", async () 
 test("a wallet's sixth pass ends its oldest and leaves its other four", async () => {
   const { clock, holders } = gate();
   const keypair = Keypair.generate();
-  const passes = [];
+  const passes: string[] = [];
   for (let i = 0; i < 6; i += 1) {
     clock.t += 1;
     passes.push((await signIn(holders, keypair)).pass);
@@ -42,7 +41,7 @@ test("a wallet's sixth pass ends its oldest and leaves its other four", async ()
 
 test("past the most passes kept, the oldest of all makes room, whoever has it", async () => {
   const { holders } = gate({ passesMax: 2 });
-  const passes = [];
+  const passes: string[] = [];
   for (let i = 0; i < 3; i += 1) passes.push((await signIn(holders)).pass);
 
   const stands = await Promise.all(passes.map((pass) => holders.check(pass).then(() => true, () => false)));
@@ -67,7 +66,7 @@ test("a balance is read again once it is exactly ten minutes old for a pass, and
   const { clock, world, holders } = gate();
   const keypair = Keypair.generate();
   const { pass } = await signIn(holders, keypair);
-  const counts = [];
+  const counts: number[] = [];
   for (const at of [20_000 - 1, 20_000]) {
     clock.t = START + at;
     await signIn(holders, keypair);

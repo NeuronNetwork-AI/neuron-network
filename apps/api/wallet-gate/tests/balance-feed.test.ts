@@ -1,17 +1,34 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert");
-const { BalanceFeed } = require("../balance-feed.ts");
+import test from "node:test";
+import assert from "node:assert";
+import { BalanceFeed } from "../balance-feed.ts";
+import { handlersOf } from "./fake-provider.ts";
+import { notYet } from "./holders-bench.ts";
+import type { BalanceProvider, Connection, Handlers } from "../balance-feed.ts";
 
 const WALLET = "11111111111111111111111111111112";
 
-function world() {
+type World = { slot: number; amount: bigint };
+type FakeProvider = BalanceProvider & {
+  opened: number;
+  refuse: boolean;
+  conn: Connection | null;
+  handlers: Handlers | null;
+  watched: string[];
+  reads: [string, number | null][];
+  closed: number;
+  slot: (n: number) => void;
+  balance: (wallet: string, amount: bigint, slot: number) => void;
+  drop: () => void;
+};
+type FeedHolders = ConstructorParameters<typeof BalanceFeed>[0]["holders"];
+type Told = [what: string, ...told: unknown[]];
+
+function world(): World {
   return { slot: 100, amount: 5n };
 }
 
-function fakeProvider(name, w) {
-  const p = {
+function fakeProvider(name: string, w: World): FakeProvider {
+  const p: FakeProvider = {
     name,
     opened: 0,
     refuse: false,
@@ -35,30 +52,35 @@ function fakeProvider(name, w) {
       };
       return p.conn;
     },
-    slot: (n) => p.handlers.onSlot(n),
-    balance: (wallet, amount, slot) => p.handlers.onBalance(wallet, amount, slot),
-    drop: () => p.handlers.onClose(),
+    slot: (n) => handlersOf(p).onSlot(n),
+    balance: (wallet, amount, slot) => handlersOf(p).onBalance(wallet, amount, slot),
+    drop: () => handlersOf(p).onClose(),
   };
   return p;
 }
 
-function fakeHolders() {
-  const log = [];
-  const wallets = [];
+function connectionOf({ conn }: FakeProvider): Connection {
+  assert.ok(conn, "the provider hasn't been opened");
+  return conn;
+}
+
+function fakeHolders(): FeedHolders & { log: Told[]; wallets: string[] } {
+  const log: Told[] = [];
+  const wallets: string[] = [];
   return {
     log,
     wallets,
     setWatching: (v) => log.push(["watching", v]),
     observe: (wallet, amount, slot) => log.push(["observe", wallet, amount, slot]),
     setUnknown: (v) => log.push(["unknown", v]),
-    recheck: async () => log.push(["recheck"]),
+    recheck: async () => void log.push(["recheck"]),
     readByAge: () => {},
     trustFeed: () => {},
     watchedWallets: () => wallets,
   };
 }
 
-function feedOf(providers, holders, clock) {
+function feedOf(providers: BalanceProvider[], holders: FeedHolders, clock: { t: number }): BalanceFeed {
   return new BalanceFeed({ providers, holders, now: () => clock.t, log: () => {} });
 }
 
@@ -182,7 +204,7 @@ test("with both providers down nothing is told as low, and when one is back ever
   const tail = holders.log.slice(holders.log.findIndex((e) => e[0] === "unknown") + 1).map((e) => e[0]);
   assert.deepStrictEqual(tail.filter((x) => x === "unknown" || x === "recheck"), ["unknown", "recheck"]);
   assert.deepStrictEqual(holders.log.filter((e) => e[0] === "unknown").map((e) => e[1]), [true, false]);
-  assert.strictEqual(feed.status().providers.find((p) => p.name === "b").up, true);
+  assert.strictEqual(feed.status().providers.find((p) => p.name === "b")?.up, true);
 });
 
 test("the feed says whether a wallet's watching was confirmed by any provider", async () => {
@@ -196,8 +218,8 @@ test("the feed says whether a wallet's watching was confirmed by any provider", 
   const d = fakeProvider("d", w);
   const dark = feedOf([c, d], fakeHolders(), { t: 0 });
   await dark.start();
-  c.conn.watch = () => false;
-  d.conn.watch = async () => false;
+  connectionOf(c).watch = () => false;
+  connectionOf(d).watch = async () => false;
   assert.strictEqual(await dark.watch("11111111111111111111111111111113"), false);
 });
 
@@ -207,10 +229,10 @@ test("a second watch of a wallet still being subscribed waits for the first and 
   const b = fakeProvider("b", w);
   const feed = feedOf([a, b], fakeHolders(), { t: 0 });
   await feed.start();
-  let release;
-  const slow = new Promise((r) => (release = r));
-  a.conn.watch = () => slow;
-  b.conn.watch = () => slow;
+  let release: (isWatched: boolean) => void = notYet;
+  const slow = new Promise<boolean>((r) => (release = r));
+  connectionOf(a).watch = () => slow;
+  connectionOf(b).watch = () => slow;
   const first = feed.watch(WALLET);
   const second = feed.watch(WALLET);
   release(true);

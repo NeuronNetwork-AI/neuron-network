@@ -1,28 +1,27 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders } = require("../index.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Holders } from "../index.ts";
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
+const sign = (kp: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
 
-function setup(t) {
+function setup(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-passes-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "holder-passes.json");
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
-  const said = [];
+  const said: string[] = [];
   const start = (passesFile = file) => new Holders({ chain: () => CHAIN, now: () => clock.t, limits: { passMs: 60_000 }, balance: async () => 1n, passesFile, log: (m) => said.push(m) });
   return { dir, file, clock, said, start };
 }
 
-async function signIn(holders) {
+async function signIn(holders: Holders) {
   const kp = Keypair.generate();
   const wallet = kp.publicKey.toBase58();
   const message = holders.prepare({ wallet });
@@ -30,7 +29,7 @@ async function signIn(holders) {
   return { pass, wallet };
 }
 
-const kept = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const kept = (file: string): unknown[] => JSON.parse(fs.readFileSync(file, "utf8"));
 
 test("a pass stands in the last moment before it runs out, after a restart", async (t) => {
   const { clock, start } = setup(t);

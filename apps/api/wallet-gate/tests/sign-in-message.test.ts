@@ -1,9 +1,7 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { buildSignIn, parseSignIn } = require("../sign-in-message.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { buildSignIn, parseSignIn } from "../sign-in-message.ts";
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 

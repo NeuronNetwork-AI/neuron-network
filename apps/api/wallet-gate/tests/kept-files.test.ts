@@ -1,27 +1,27 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { Holders } from "../index.ts";
+import { CHAIN, DAY, MINUTE, START, scratch, signIn } from "./holders-bench.ts";
+import type { HoldersOptions } from "../holders.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const fs = require("node:fs");
-const path = require("node:path");
-const { Keypair } = require("@solana/web3.js");
-const { Holders } = require("../index.ts");
-const { CHAIN, DAY, MINUTE, START, scratch, signIn } = require("./holders-bench.ts");
-
-const FIXTURES = path.join(__dirname, "fixtures");
-const OLD = JSON.parse(fs.readFileSync(path.join(FIXTURES, "given.json"), "utf8"));
+const FIXTURES = path.join(import.meta.dirname, "fixtures");
+const OLD: { seed: number; pass: string; wallet: string; at: number; firstSeenAt: number } = JSON.parse(fs.readFileSync(path.join(FIXTURES, "given.json"), "utf8"));
 const NAMES = { passesFile: "holder-passes.json", locksFile: "holder-locks.json", seenFile: "wallets-seen.txt" };
 
-function gateIn(dir, { usd = 0.5, amount = 5000n, at = START, ...options } = {}) {
+function gateIn(dir: string, { usd = 0.5, amount = 5000n, at = START, ...options }: Partial<HoldersOptions> & { usd?: number; amount?: bigint; at?: number } = {}) {
   const clock = { t: at };
   const files = Object.fromEntries(Object.entries(NAMES).map(([option, name]) => [option, path.join(dir, name)]));
-  const said = [];
+  const said: string[] = [];
   const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => amount, minUsd: 50, price: async () => ({ usd, decimals: 2 }), testDay: { ms: DAY, minWhole: 1 }, decimals: 2, log: (m) => said.push(m), ...files, ...options });
   return { clock, holders, said };
 }
 
-function withOldFiles(t) {
+function withOldFiles(t: TestContext): string {
   const dir = scratch(t);
   for (const name of Object.values(NAMES)) fs.copyFileSync(path.join(FIXTURES, name), path.join(dir, name));
   return dir;
@@ -62,8 +62,8 @@ test("what is written is what the server before the move wrote, so it could be p
 
   const { pass, wallet, until } = await signIn(holders, keypair);
 
-  const read = (from, name) => fs.readFileSync(path.join(from, name), "utf8");
-  const hashed = (text) => crypto.createHash("sha256").update(text).digest("base64url");
+  const read = (from: string, name: string) => fs.readFileSync(path.join(from, name), "utf8");
+  const hashed = (text: string) => crypto.createHash("sha256").update(text).digest("base64url");
   assert.equal(read(dir, NAMES.passesFile), JSON.stringify([[hashed(pass), { wallet, until }]]));
   assert.equal(read(dir, NAMES.passesFile).replace(hashed(pass), hashed(OLD.pass)), read(FIXTURES, NAMES.passesFile));
   assert.equal(read(dir, NAMES.locksFile), read(FIXTURES, NAMES.locksFile));
@@ -82,12 +82,13 @@ test("a day's prices are kept one for each time the price is due, not one for ea
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, NAMES.locksFile), "utf8")), { locks: [], samples: [[START, 0.5], [START + MINUTE, 0.5]] });
 });
 
-for (const [option, text, line] of [
+const DAMAGED: [keyof typeof NAMES, string, RegExp][] = [
   ["passesFile", "{", /^holders: the passes kept in \S+holder-passes\.json couldn't be read \(.+\); their wallets sign in again$/],
   ["passesFile", "null", /^holders: the passes kept in \S+holder-passes\.json couldn't be read \(.+\); their wallets sign in again$/],
   ["locksFile", "[]", /^holders: the locks kept in \S+holder-locks\.json couldn't be read \(kept\.locks is not iterable\); wallets qualify again$/],
   ["locksFile", '{"locks":[]}', /^holders: the locks kept in \S+holder-locks\.json couldn't be read \(kept\.samples is not iterable\); wallets qualify again$/],
-]) {
+];
+for (const [option, text, line] of DAMAGED) {
   test(`a ${NAMES[option]} that holds ${text} lets nobody in, and one line says so`, (t) => {
     const dir = scratch(t);
     fs.writeFileSync(path.join(dir, NAMES[option]), text);
@@ -96,7 +97,7 @@ for (const [option, text, line] of [
 
     assert.equal(holders.info().passes, 0);
     assert.equal(said.length, 1);
-    assert.match(said[0], line);
+    assert.match(said[0] ?? "", line);
   });
 }
 
@@ -123,5 +124,5 @@ test("a wallet still gets in when the time it first signed in can't be written d
   const { holders, said } = gateIn(path.join(scratch(t), "gone"));
 
   assert.equal(typeof (await signIn(holders)).pass, "string");
-  assert.match(said[0], /^holders: couldn't keep when a wallet first signed in \(ENOENT.+\)$/);
+  assert.match(said[0] ?? "", /^holders: couldn't keep when a wallet first signed in \(ENOENT.+\)$/);
 });

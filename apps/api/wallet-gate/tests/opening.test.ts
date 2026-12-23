@@ -1,22 +1,24 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Server: SocketServer } = require("ws");
-const { openGate, NEURON_MINT } = require("../index.ts");
-const { coveredBy } = require("../token-accounts.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import ws from "ws";
+import { openGate, NEURON_MINT } from "../index.ts";
+import type { GatedModel, GateOptions, GateStatus, Holders, WalletGate } from "../index.ts";
+import type { FeedStatus } from "../balance-feed.ts";
+import { coveredBy } from "../token-accounts.ts";
 
 const WAIT_MS = 10_000;
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
-const MODELS = [{ id: "small" }, { id: "big", holders: true }];
+const MODELS: GatedModel[] = [{ id: "small" }, { id: "big", holders: true }];
 
-async function until(what, holds) {
+async function until(what: string, holds: () => boolean) {
   const from = performance.now();
   while (!holds()) {
     if (performance.now() - from > WAIT_MS) assert.fail(`${what} didn't happen within ${WAIT_MS} ms`);
@@ -24,14 +26,14 @@ async function until(what, holds) {
   }
 }
 
-function scratch(t) {
+function scratch(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-opening-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-async function solana(t) {
-  const world = { amount: "2000000", usd: 0.0001, connections: 0, mint: NEURON_MINT, followed: [] };
+async function solana(t: TestContext) {
+  const world: { amount: string; usd: number; connections: number; mint: string; followed: string[] } = { amount: "2000000", usd: 0.0001, connections: 0, mint: NEURON_MINT, followed: [] };
   const server = http.createServer(async (req, res) => {
     res.setHeader("connection", "close");
     let text = "";
@@ -41,7 +43,7 @@ async function solana(t) {
     const info = { mint, owner, tokenAmount: { amount: mint === world.mint ? world.amount : "0" } };
     return res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot: 7 }, value: [{ pubkey: owner, account: { data: { parsed: { info } } } }] } }));
   });
-  const sockets = new SocketServer({ server });
+  const sockets = new ws.Server({ server });
   sockets.on("connection", (socket) => {
     world.connections += 1;
     socket.on("message", (m) => {
@@ -51,24 +53,41 @@ async function solana(t) {
       if (method === "slotSubscribe") socket.send(JSON.stringify({ method: "slotNotification", params: { result: { slot: 5 } } }));
     });
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     for (const socket of sockets.clients) socket.terminate();
     server.close();
     server.closeAllConnections();
   });
-  return Object.assign(world, { at: `127.0.0.1:${server.address().port}`, sockets });
+  return Object.assign(world, { at: `127.0.0.1:${(server.address() as AddressInfo).port}`, sockets });
 }
 
-const twoProviders = (at) => ({ GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: `http://${at}/a`, GATE_ALPHA_WS_URL: `ws://${at}/a`, GATE_BETA_RPC_URL: `http://${at}/b`, GATE_BETA_WS_URL: `ws://${at}/b` });
+const twoProviders = (at: string) => ({ GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: `http://${at}/a`, GATE_ALPHA_WS_URL: `ws://${at}/a`, GATE_BETA_RPC_URL: `http://${at}/b`, GATE_BETA_WS_URL: `ws://${at}/b` });
 
-async function opened(given = {}) {
-  const lines = [];
+async function opened(given: Partial<GateOptions> = {}) {
+  const lines: string[] = [];
   const gate = await openGate({ env: {}, accessFile: null, mint: NEURON_MINT, priceUrl: "http://127.0.0.1:9/price", priceHost: "prices.example", stateDir: null, chain: () => CHAIN, models: MODELS, log: (m) => lines.push(m), ...given });
   return { gate, lines };
 }
 
-function signIn(holders, wallet = Keypair.generate()) {
+function holdersOf({ holders }: WalletGate): Holders {
+  assert.ok(holders, "there is no gate to sign in to");
+  return holders;
+}
+
+function statusOf(gate: WalletGate): GateStatus {
+  const status = gate.status();
+  assert.ok(status, "there is no gate to tell about");
+  return status;
+}
+
+function connectionsOf(gate: WalletGate): FeedStatus {
+  const { feed } = statusOf(gate);
+  assert.ok(feed, "no feed watches the wallets");
+  return feed;
+}
+
+function signIn(holders: Holders, wallet = Keypair.generate()) {
   const message = holders.prepare({ wallet: wallet.publicKey.toBase58() });
   return holders.signIn({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), wallet.secretKey.slice(0, 32))).toString("base64") }, "1.1.1.1");
 }
@@ -76,7 +95,7 @@ function signIn(holders, wallet = Keypair.generate()) {
 test("with no provider the gated model stays closed to every wallet, and the open one stays open", async () => {
   const { gate, lines } = await opened();
 
-  await assert.rejects(signIn(gate.holders), { code: "lookup", status: 503 });
+  await assert.rejects(signIn(holdersOf(gate)), { code: "lookup", status: 503 });
   assert.deepEqual(MODELS.map(gate.gated), [false, true]);
   assert.deepEqual(lines.slice(0, 2), [
     "wallet gate (closed): the gate needs two different Solana providers (GATE_PROVIDERS), and has 0; no wallet can be checked, so gated models and tools stay closed",
@@ -112,20 +131,20 @@ test("a wallet with one NEURON is let in on its test day, and what the gate keep
   const stateDir = scratch(t);
   const { gate, lines } = await opened({ env: { HOLDERS_RPC_URL: `http://${world.at}/` }, priceUrl: `http://${world.at}/price`, stateDir });
 
-  const { pass, wallet } = await signIn(gate.holders);
-  await gate.holders.reprice();
+  const { pass, wallet } = await signIn(holdersOf(gate));
+  await holdersOf(gate).reprice();
 
-  assert.equal(await gate.holders.check(pass), wallet);
+  assert.equal(await holdersOf(gate).check(pass), wallet);
   assert.deepEqual(fs.readdirSync(stateDir).sort(), ["holder-locks.json", "holder-passes.json", "wallets-seen.txt"]);
   assert.match(fs.readFileSync(path.join(stateDir, "wallets-seen.txt"), "utf8"), new RegExp(`^${wallet} \\d+\n$`));
-  assert.equal(gate.status().feed, null);
-  assert.match(lines.at(-1), /, polled through holders-rpc; gated: big$/);
+  assert.equal(statusOf(gate).feed, null);
+  assert.match(lines.at(-1) ?? "", /, polled through holders-rpc; gated: big$/);
 });
 
 test("the message to sign names this chain", async () => {
   const { gate } = await opened();
 
-  assert.match(gate.holders.prepare({ wallet: Keypair.generate().publicKey.toBase58() }), new RegExp(`^Chain: ${CHAIN}$`, "m"));
+  assert.match(holdersOf(gate).prepare({ wallet: Keypair.generate().publicKey.toBase58() }), new RegExp(`^Chain: ${CHAIN}$`, "m"));
 });
 
 test("another token and a setting under its old name are both said when the gate opens", async () => {
@@ -144,11 +163,11 @@ test("where another token is set, that token is the one looked up, priced and fo
   world.mint = Keypair.generate().publicKey.toBase58();
   const { gate } = await opened({ env: twoProviders(world.at), priceUrl: `http://${world.at}/price`, mint: world.mint });
 
-  const { pass, wallet } = await signIn(gate.holders);
-  await gate.holders.reprice();
+  const { pass, wallet } = await signIn(holdersOf(gate));
+  await holdersOf(gate).reprice();
 
   assert.equal(typeof pass, "string");
-  assert.equal(gate.status().usdPrice, 0.0001);
+  assert.equal(statusOf(gate).usdPrice, 0.0001);
   assert.deepEqual([world.followed.length, coveredBy(wallet, world.mint, world.followed)], [4, true]);
 });
 
@@ -157,27 +176,28 @@ test("without a test day a wallet under the minimum in dollars is turned away", 
   const env = { HOLDERS_RPC_URL: `http://${world.at}/`, GATE_TEST_DAY: "off" };
   const { gate } = await opened({ env, priceUrl: `http://${world.at}/price` });
 
-  await assert.rejects(signIn(gate.holders), { code: "none", status: 403 });
+  await assert.rejects(signIn(holdersOf(gate)), { code: "none", status: 403 });
   world.amount = "500000000000";
-  assert.equal(typeof (await signIn(gate.holders)).pass, "string");
+  assert.equal(typeof (await signIn(holdersOf(gate))).pass, "string");
 });
 
 test("two providers watch a wallet that signs in, and both connections are told in the health check", async (t) => {
   const world = await solana(t);
   const { gate, lines } = await opened({ env: twoProviders(world.at) });
 
-  await signIn(gate.holders);
+  await signIn(holdersOf(gate));
 
-  const { feed, watching } = gate.status();
+  const { watching } = statusOf(gate);
+  const feed = connectionsOf(gate);
   assert.deepEqual([watching, feed.watched, feed.providers.map((p) => [p.name, p.up])], [true, 1, [["alpha", true], ["beta", true]]]);
-  assert.match(lines.at(-1), /, watched through alpha and beta; gated: big$/);
+  assert.match(lines.at(-1) ?? "", /, watched through alpha and beta; gated: big$/);
 });
 
 test("two connections that close are opened again five seconds later", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const world = await solana(t);
   const { gate, lines } = await opened({ env: twoProviders(world.at) });
-  const up = () => gate.status().feed.providers.map((p) => p.up);
+  const up = () => connectionsOf(gate).providers.map((p) => p.up);
   for (const socket of world.sockets.clients) socket.terminate();
   await until("closing both", () => !up().some(Boolean));
 
@@ -198,18 +218,18 @@ test("the price is read again as often as the setting says", async (t) => {
 
   t.mock.timers.tick(3 * 60_000 - 1);
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(gate.status().usdPrice, null);
+  assert.equal(statusOf(gate).usdPrice, null);
   t.mock.timers.tick(1);
 
-  await until("reading the price", () => gate.status().usdPrice === 0.0001);
+  await until("reading the price", () => statusOf(gate).usdPrice === 0.0001);
 });
 
 test("a wallet with a pass that sells is said to no longer pass", async (t) => {
   const world = await solana(t);
   const { gate, lines } = await opened({ env: { HOLDERS_RPC_URL: `http://${world.at}/` }, priceUrl: `http://${world.at}/price` });
-  const { wallet } = await signIn(gate.holders);
+  const { wallet } = await signIn(holdersOf(gate));
 
-  gate.holders.observe(wallet, 0n, 8);
+  holdersOf(gate).observe(wallet, 0n, 8);
 
   assert.equal(lines.at(-1), "gate: a wallet no longer passes");
 });

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import type { BalanceProvider, Handlers, TakenBalance } from "../balance-feed.ts";
 
 export const PLENTY = 1_000_000_000_000n;
@@ -11,6 +12,11 @@ export type FakeProvider = BalanceProvider & {
   handlers: Handlers | null;
   read: () => Promise<TakenBalance>;
 };
+
+export function handlersOf({ handlers }: { handlers: Handlers | null }): Handlers {
+  assert.ok(handlers, "the provider hasn't been opened");
+  return handlers;
+}
 
 export function fakeProvider(name: string): FakeProvider {
   const p: FakeProvider = {

@@ -1,19 +1,18 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Access } from "../access-file.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Access } = require("../access-file.ts");
-
-function scratch(t) {
+function scratch(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-edges-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-function accessFile(t, content) {
+function accessFile(t: TestContext, content?: unknown): string {
   const file = path.join(scratch(t), "access.json");
   if (content !== undefined) fs.writeFileSync(file, JSON.stringify(content));
   return file;

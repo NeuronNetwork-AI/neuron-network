@@ -1,13 +1,13 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { Holders } = require("../index.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { Holders } from "../index.ts";
+import type { Price } from "../token-price.ts";
+import type { Verdict } from "../verdict.ts";
 
 const wallet = Keypair.generate().publicKey.toBase58();
 
-function holding(amount, price, minUsd = 50) {
+function holding(amount: bigint, price: Price, minUsd = 50): Promise<Verdict> {
   const holders = new Holders({ chain: () => "chain", balance: async () => amount, price: async () => price, minUsd, now: () => 0 });
   return holders.holding(wallet, 1);
 }

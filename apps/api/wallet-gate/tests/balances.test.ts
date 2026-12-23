@@ -1,10 +1,8 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Balances } = require("../balances.ts");
-const { MINUTE, START } = require("./holders-bench.ts");
-const { LIMITS } = require("../limits.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Balances } from "../balances.ts";
+import { MINUTE, START } from "./holders-bench.ts";
+import { LIMITS } from "../limits.ts";
 
 const WALLET = "11111111111111111111111111111112";
 

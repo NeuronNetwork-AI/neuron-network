@@ -1,17 +1,18 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { BalanceFeed } from "../balance-feed.ts";
+import { Holders } from "../index.ts";
+import { PLENTY, fakeProvider, handlersOf } from "./fake-provider.ts";
+import { notYet } from "./holders-bench.ts";
+import type { TakenBalance } from "../balance-feed.ts";
+import type { Limits } from "../limits.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { BalanceFeed } = require("../balance-feed.ts");
-const { Holders } = require("../index.ts");
-const { PLENTY, fakeProvider } = require("./fake-provider.ts");
-
-async function signIn(holders, keypair = Keypair.generate()) {
+async function signIn(holders: Holders, keypair = Keypair.generate()) {
   const wallet = keypair.publicKey.toBase58();
   const message = holders.prepare({ wallet });
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
@@ -19,13 +20,13 @@ async function signIn(holders, keypair = Keypair.generate()) {
   return { keypair, wallet, pass };
 }
 
-async function watchedWallet({ bConfirms = true, limits = {} } = {}) {
+async function watchedWallet({ bConfirms = true, limits = {} }: { bConfirms?: boolean; limits?: Partial<Limits> } = {}) {
   const clock = { t: 0 };
-  const changes = [];
-  const lookups = [];
-  const providers = [fakeProvider("a"), fakeProvider("b")];
-  providers[1].confirms = bConfirms;
-  let feed;
+  const changes: boolean[] = [];
+  const lookups: string[] = [];
+  const [a, b] = [fakeProvider("a"), fakeProvider("b")];
+  b.confirms = bConfirms;
+  let feed: BalanceFeed;
   const holders = new Holders({
     chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B",
     now: () => clock.t,
@@ -34,33 +35,33 @@ async function watchedWallet({ bConfirms = true, limits = {} } = {}) {
     onWatch: (wallet) => feed.watch(wallet),
     onChange: (wallet, ok) => changes.push(ok),
   });
-  feed = new BalanceFeed({ providers, holders, now: () => clock.t });
+  feed = new BalanceFeed({ providers: [a, b], holders, now: () => clock.t });
   await feed.start();
   const { keypair, wallet, pass } = await signIn(holders);
-  const [a, b] = providers;
   return { feed, holders, clock, changes, lookups, keypair, wallet, pass, a, b };
 }
+type World = Awaited<ReturnType<typeof watchedWallet>>;
 
 test("both providers telling the same change say it once", async () => {
   const { a, b, wallet, changes } = await watchedWallet();
 
-  a.handlers.onBalance(wallet, 0n, 105);
-  b.handlers.onBalance(wallet, 0n, 105);
+  handlersOf(a).onBalance(wallet, 0n, 105);
+  handlersOf(b).onBalance(wallet, 0n, 105);
 
   assert.deepEqual(changes, [false]);
 });
 
 test("a change told while the read after a reconnect is under way isn't undone by that read", async () => {
   const { feed, holders, a, b, wallet } = await watchedWallet();
-  let answer;
-  let asked;
-  const reading = new Promise((r) => (asked = r));
+  let answer: (told: TakenBalance) => void = notYet;
+  let asked: () => void = notYet;
+  const reading = new Promise<void>((r) => (asked = r));
   a.read = () => new Promise((r) => ((answer = r), asked()));
-  a.handlers.onClose();
+  handlersOf(a).onClose();
   const ticking = feed.tick();
   await reading;
 
-  b.handlers.onBalance(wallet, 0n, 320);
+  handlersOf(b).onBalance(wallet, 0n, 320);
   answer({ amount: PLENTY, slot: 310 });
   await ticking;
 
@@ -72,7 +73,7 @@ test("a read that fails after a reconnect is made again at the next tick", async
   a.read = async () => {
     throw new Error("behind");
   };
-  a.handlers.onClose();
+  handlersOf(a).onClose();
   await feed.tick();
   const before = holders.passing(wallet);
 
@@ -86,7 +87,7 @@ test("a change whose balance couldn't be read is read at the next tick", async (
   const { feed, holders, a, wallet } = await watchedWallet();
   a.read = async () => ({ amount: 0n, slot: 400 });
 
-  a.handlers.onMiss(wallet);
+  handlersOf(a).onMiss(wallet);
   await feed.tick();
 
   assert.equal(holders.passing(wallet), false);
@@ -115,7 +116,7 @@ test("a wallet nobody holds a pass for any more is let go by both providers", as
 });
 
 test("two providers of one company don't start the feed", async () => {
-  const feed = new BalanceFeed({ providers: [fakeProvider("a"), fakeProvider("a")], holders: {} });
+  const feed = new BalanceFeed({ providers: [fakeProvider("a"), fakeProvider("a")], holders: {} as Holders });
 
   await assert.rejects(feed.start(), /two different Solana providers, and has 1/);
 });
@@ -124,8 +125,8 @@ test("a wallet no provider confirms after a reconnect is read again by age", asy
   const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
   a.confirms = false;
   b.confirms = false;
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   await feed.tick();
   const before = lookups.length;
 
@@ -138,8 +139,8 @@ test("a wallet no provider confirms after a reconnect is read again by age", asy
 test("a wallet one provider confirms after a reconnect stays watched and isn't read by age", async () => {
   const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
   a.confirms = false;
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   await feed.tick();
   const before = lookups.length;
 
@@ -154,7 +155,7 @@ test("a wallet is read again by age once the only provider that confirmed it can
   a.open = async () => {
     throw new Error("down");
   };
-  a.handlers.onClose();
+  handlersOf(a).onClose();
   await feed.tick();
   const before = lookups.length;
 
@@ -166,12 +167,12 @@ test("a wallet is read again by age once the only provider that confirmed it can
 
 test("after an outage of both providers, wallets they confirm again aren't read by age", async () => {
   const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
-  const open = [a.open, b.open];
+  const open = [a.open, b.open] as const;
   a.open = b.open = async () => {
     throw new Error("down");
   };
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   await feed.tick();
   [a.open, b.open] = open;
   await feed.tick();
@@ -187,10 +188,10 @@ const settled = () => new Promise((r) => setImmediate(r));
 
 test("a sale between the read after a reconnect and the watch being confirmed is seen", async () => {
   const { feed, holders, a, b, wallet, pass } = await watchedWallet();
-  let confirm;
+  let confirm: (isConfirmed: boolean) => void = notYet;
   a.confirms = b.confirms = new Promise((r) => (confirm = r));
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   await feed.tick();
   const before = holders.passing(wallet);
 
@@ -204,13 +205,13 @@ test("a sale between the read after a reconnect and the watch being confirmed is
 
 test("a wallet whose watch is confirmed late isn't read by age because the other provider is down", async () => {
   const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
-  let confirm;
+  let confirm: (isConfirmed: boolean) => void = notYet;
   a.confirms = new Promise((r) => (confirm = r));
   b.open = async () => {
     throw new Error("down");
   };
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   await feed.tick();
   confirm(true);
   await settled();
@@ -225,11 +226,11 @@ test("a wallet whose watch is confirmed late isn't read by age because the other
 test("a wallet read by age is trusted to the feed again once a provider confirms it", async () => {
   const { feed, holders, clock, lookups, pass, a, b } = await watchedWallet();
   a.confirms = b.confirms = false;
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   await feed.tick();
   a.confirms = true;
-  a.handlers.onClose();
+  handlersOf(a).onClose();
   await feed.tick();
   await settled();
   const before = lookups.length;
@@ -245,7 +246,7 @@ test("a wallet whose pass outlived a restart is watched from the start, so a sal
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const passesFile = path.join(dir, "passes.json");
   const clock = { t: 0 };
-  const lookups = [];
+  const lookups: string[] = [];
   const restarted = () => new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, passesFile, balance: async (wallet) => (lookups.push(wallet), PLENTY) });
   const { wallet, pass } = await signIn(restarted());
   const holders = restarted();
@@ -261,7 +262,7 @@ test("a wallet whose pass outlived a restart is watched from the start, so a sal
   await holders.check(pass);
   const after = lookups.length;
 
-  a.handlers.onBalance(wallet, 0n, 300);
+  handlersOf(a).onBalance(wallet, 0n, 300);
 
   assert.deepEqual([a.watched, b.watched, after], [[wallet], [wallet], before]);
   await assert.rejects(holders.check(pass), { code: "none" });
@@ -271,21 +272,21 @@ test("a connection still being opened isn't opened a second time", async () => {
   const { feed, a } = await watchedWallet();
   const open = a.open;
   let opening = 0;
-  let finish;
+  let finish: () => void = notYet;
   a.open = (handlers) => {
     opening += 1;
     return new Promise((r) => (finish = () => r(open(handlers))));
   };
-  a.handlers.onClose();
+  handlersOf(a).onClose();
   const first = feed.tick();
   await feed.tick();
   finish();
   await first;
 
-  assert.deepEqual([opening, feed.status().providers[0].up], [1, true]);
+  assert.deepEqual([opening, feed.status().providers[0]?.up], [1, true]);
 });
 
-async function lookupsAfterElevenMinutes({ holders, clock, lookups, pass }) {
+async function lookupsAfterElevenMinutes({ holders, clock, lookups, pass }: Pick<World, "holders" | "clock" | "lookups" | "pass">) {
   const before = lookups.length;
   clock.t += 11 * 60_000;
   await holders.check(pass);
@@ -295,16 +296,16 @@ async function lookupsAfterElevenMinutes({ holders, clock, lookups, pass }) {
 test("a wallet that moves its tokens to an account the feed can't watch is read again by age", async () => {
   const world = await watchedWallet();
 
-  world.a.handlers.onBalance(world.wallet, PLENTY, 105, false);
+  handlersOf(world.a).onBalance(world.wallet, PLENTY, 105, false);
 
   assert.equal(await lookupsAfterElevenMinutes(world), 1);
 });
 
 test("an older report still tells that the feed can't watch all of a wallet's accounts", async () => {
   const world = await watchedWallet();
-  world.a.handlers.onBalance(world.wallet, PLENTY, 105, true);
+  handlersOf(world.a).onBalance(world.wallet, PLENTY, 105, true);
 
-  world.b.handlers.onBalance(world.wallet, PLENTY, 104, false);
+  handlersOf(world.b).onBalance(world.wallet, PLENTY, 104, false);
 
   assert.equal(await lookupsAfterElevenMinutes(world), 1);
 });
@@ -313,7 +314,7 @@ test("a read after a reconnect that finds tokens the feed can't watch has the wa
   const world = await watchedWallet();
   world.a.read = async () => ({ amount: PLENTY, slot: 200, covered: false });
 
-  world.a.handlers.onClose();
+  handlersOf(world.a).onClose();
   await world.feed.tick();
   await settled();
 
@@ -322,14 +323,14 @@ test("a read after a reconnect that finds tokens the feed can't watch has the wa
 
 test("a watch confirmed by a connection that has since closed doesn't count", async () => {
   const world = await watchedWallet({ bConfirms: false });
-  let confirm;
+  let confirm: (isConfirmed: boolean) => void = notYet;
   world.a.confirms = new Promise((r) => (confirm = r));
-  world.a.handlers.onClose();
+  handlersOf(world.a).onClose();
   await world.feed.tick();
   world.a.open = async () => {
     throw new Error("down");
   };
-  world.a.handlers.onClose();
+  handlersOf(world.a).onClose();
   await world.feed.tick();
 
   confirm(true);
@@ -342,7 +343,7 @@ test("a wallet let go and signed in again doesn't go by the balance from before"
   const passMs = 12 * 60_000;
   const world = await watchedWallet({ limits: { passMs } });
   world.clock.t = passMs - 5000;
-  world.a.handlers.onBalance(world.wallet, PLENTY, 105, true);
+  handlersOf(world.a).onBalance(world.wallet, PLENTY, 105, true);
   world.clock.t = passMs;
   world.holders.sweep();
   await world.feed.tick();
@@ -355,15 +356,15 @@ test("a wallet let go and signed in again doesn't go by the balance from before"
 test("a provider failing to open while the other is still being asked doesn't end the wait for its answer", async () => {
   const world = await watchedWallet();
   const { feed, holders, a, b } = world;
-  const given = [];
+  const given: string[] = [];
   const readByAge = holders.readByAge.bind(holders);
   holders.readByAge = (w) => (given.push(w), readByAge(w));
-  let confirm;
-  let refuse;
+  let confirm: (isConfirmed: boolean) => void = notYet;
+  let refuse: (reason: Error) => void = notYet;
   a.confirms = new Promise((r) => (confirm = r));
   b.open = () => new Promise((_, reject) => (refuse = reject));
-  a.handlers.onClose();
-  b.handlers.onClose();
+  handlersOf(a).onClose();
+  handlersOf(b).onClose();
   const ticking = feed.tick();
   await settled();
 
@@ -378,9 +379,9 @@ test("a provider failing to open while the other is still being asked doesn't en
 
 test("a replaced connection that still speaks isn't listened to", async () => {
   const { feed, holders, clock, changes, a, b, wallet, pass } = await watchedWallet();
-  const silent = a.handlers;
+  const silent = handlersOf(a);
   clock.t = 30_001;
-  b.handlers.onSlot(200);
+  handlersOf(b).onSlot(200);
   await feed.tick();
   assert.equal(a.opened, 2);
 

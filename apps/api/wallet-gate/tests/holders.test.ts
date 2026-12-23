@@ -1,16 +1,19 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("node:fs");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders, HolderError, NEURON_MINT } = require("../index.ts");
-const { buildSignIn } = require("../sign-in-message.ts");
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Holders, HolderError, NEURON_MINT } from "../index.ts";
+import { buildSignIn } from "../sign-in-message.ts";
+import { anyBalance } from "./holders-bench.ts";
+import type { KeptLocks } from "./holders-bench.ts";
+import type { Limits } from "../limits.ts";
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-const code = async (promise) => {
+const sign = (kp: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
+const code = async (promise: Promise<unknown>) => {
   try {
     await promise;
   } catch (e) {
@@ -20,20 +23,20 @@ const code = async (promise) => {
   return null;
 };
 
-function gate(limits = {}) {
+function gate(limits: Partial<Limits> = {}) {
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
-  const solana = { held: new Map(), asked: 0, down: false };
+  const solana: { held: Map<string, bigint>; asked: number; down: boolean; says?: unknown } = { held: new Map(), asked: 0, down: false };
   const holders = new Holders({
     chain: () => CHAIN,
     limits,
     now: () => clock.t,
-    balance: async (wallet) => {
+    balance: anyBalance(async (wallet) => {
       solana.asked += 1;
       if (solana.down) throw new Error("no answer");
       return "says" in solana ? solana.says : solana.held.get(wallet) || 0n;
-    },
+    }),
   });
-  const signIn = (kp, client = "1.1.1.1", signer = kp) => {
+  const signIn = (kp: Keypair, client = "1.1.1.1", signer = kp) => {
     const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
     return holders.signIn({ message, signature: sign(signer, message) }, client);
   };
@@ -142,16 +145,16 @@ test("while Solana can't be asked, a holder's last answer stands for an hour and
 });
 
 test("lookups that got no answer are counted, and said at most once a minute", async () => {
-  const said = [];
+  const said: string[] = [];
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
-  let answer = async () => Promise.reject(new Error("Solana answered 429"));
+  let answer: () => Promise<bigint> = async () => Promise.reject(new Error("Solana answered 429"));
   const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, log: (m) => said.push(m), balance: () => answer() });
   const wallet = () => Keypair.generate().publicKey.toBase58();
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
   assert.deepStrictEqual([holders.info().asked, holders.info().failed], [2, 2]);
   assert.strictEqual(said.length, 1);
-  assert.match(said[0], /Solana answered 429.*1 of 1 lookups/);
+  assert.match(said[0] ?? "", /Solana answered 429.*1 of 1 lookups/);
   clock.t += 60_000;
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
   assert.strictEqual(said.length, 2);
@@ -219,13 +222,13 @@ test("a pass that has run out is dropped, and one that has not is kept", async (
   assert.strictEqual(holders.info().passes, 0);
 });
 
-function pricedGate({ minUsd = 50, minFrom = null, locksFile = tempFile("holder-locks.json") } = {}) {
-  const kept = () => (fs.existsSync(locksFile) ? JSON.parse(fs.readFileSync(locksFile, "utf8")) : { locks: [], samples: [] });
-  const lockOf = (wallet) => new Map(kept().locks).get(wallet);
+function pricedGate({ minUsd = 50, minFrom = null, locksFile = tempFile("holder-locks.json") }: { minUsd?: number; minFrom?: number | null; locksFile?: string } = {}) {
+  const kept = (): KeptLocks => (fs.existsSync(locksFile) ? JSON.parse(fs.readFileSync(locksFile, "utf8")) : { locks: [], samples: [] });
+  const lockOf = (wallet: string) => new Map(kept().locks).get(wallet);
   const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
-  const solana = { held: new Map() };
+  const solana = { held: new Map<string, bigint>() };
   const market = { usd: 0.0001, asked: 0, down: false };
-  const said = [];
+  const said: string[] = [];
   const restart = () =>
     new Holders({
       chain: () => CHAIN,
@@ -242,19 +245,20 @@ function pricedGate({ minUsd = 50, minFrom = null, locksFile = tempFile("holder-
       log: (m) => said.push(m),
     });
   const holders = restart();
-  const holder = (whole) => {
+  const holder = (whole: number) => {
     const kp = Keypair.generate();
     solana.held.set(kp.publicKey.toBase58(), BigInt(whole) * 1_000_000n);
     return kp;
   };
-  const signIn = (kp) => {
+  const signIn = (kp: Keypair) => {
     const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
-  const refusal = async (promise) => {
+  const refusal = async (promise: Promise<unknown>) => {
     try {
       await promise;
     } catch (e) {
+      assert.ok(e instanceof HolderError, `${e}`);
       return [e.code, e.message];
     }
     return null;
@@ -338,7 +342,7 @@ test("a wallet qualifies on the mean price of the last day, so a short spike doe
     clock.t += 60_000;
   }
   const kp = holder(200_000);
-  assert.strictEqual((await refusal(signIn(kp)))[0], "none");
+  assert.strictEqual((await refusal(signIn(kp)))?.[0], "none");
   assert.deepStrictEqual(kept().locks, []);
   assert.ok(kept().samples.length <= 24 * 60 + 1, "prices older than a day are dropped");
 
@@ -384,7 +388,7 @@ test("a lock and the day's prices survive a restart", async () => {
 test("a kept locks file that can't be read starts with no locks and says so", async () => {
   const file = tempFile("holder-locks.json");
   fs.writeFileSync(file, "not json");
-  const said = [];
+  const said: string[] = [];
   const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), locksFile: file, log: (m) => said.push(m) });
   assert.strictEqual((await holders.holding(Keypair.generate().publicKey.toBase58(), 0)).ok, false);
   assert.match(said.join("\n"), /locks kept .* couldn't be read/);
@@ -402,43 +406,44 @@ test("the price is asked at most once a minute; while it can't be, the last one 
   await signIn(holder(800_000));
   await signIn(holder(900_000));
   assert.strictEqual(said.length, 1);
-  assert.match(said[0], /NEURON's price couldn't be asked \(no answer\); the one from 2 min ago stands/);
+  assert.match(said[0] ?? "", /NEURON's price couldn't be asked \(no answer\); the one from 2 min ago stands/);
 
   clock.t += 60 * 60_000;
   assert.deepStrictEqual(await refusal(signIn(holder(1_000_000))), ["price", "NEURON's price couldn't be checked just now. Try again in a minute."]);
-  assert.strictEqual((await refusal(signIn(Keypair.generate())))[0], "none");
+  assert.strictEqual((await refusal(signIn(Keypair.generate())))?.[0], "none");
 
   const fresh = pricedGate();
   fresh.market.down = true;
-  assert.strictEqual((await fresh.refusal(fresh.signIn(fresh.holder(600_000))))[0], "price");
+  assert.strictEqual((await fresh.refusal(fresh.signIn(fresh.holder(600_000))))?.[0], "price");
 });
 
 test("a minimum is dollars above zero and needs a price; without one any amount counts as before", () => {
   const balance = async () => 1n;
-  assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd: 50 }), /needs a price/);
-  for (const minUsd of [0, -5, "50", Infinity]) assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd, price: async () => ({}) }), /dollars above zero/);
-  assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd: 50, minFrom: "tomorrow", price: async () => ({}) }), /starts at a time/);
+  const withRule = (rule: object) => new Holders({ chain: CHAIN, balance, ...rule });
+  assert.throws(() => withRule({ minUsd: 50 }), /needs a price/);
+  for (const minUsd of [0, -5, "50", Infinity]) assert.throws(() => withRule({ minUsd, price: async () => ({}) }), /dollars above zero/);
+  assert.throws(() => withRule({ minUsd: 50, minFrom: "tomorrow", price: async () => ({}) }), /starts at a time/);
   const plain = new Holders({ chain: CHAIN, balance });
   assert.deepStrictEqual([plain.rule(), plain.info().minUsd], [{}, null]);
 });
 
-function keptGate(passesFile) {
+function keptGate(passesFile: string) {
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
-  const held = new Map();
+  const held = new Map<string, bigint>();
   const start = () => new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async (wallet) => held.get(wallet) || 0n, passesFile });
   const holder = () => {
     const kp = Keypair.generate();
     held.set(kp.publicKey.toBase58(), 1n);
     return kp;
   };
-  const signIn = (holders, kp) => {
+  const signIn = (holders: Holders, kp: Keypair) => {
     const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
   return { clock, start, holder, signIn };
 }
 
-const tempFile = (name) => require("path").join(fs.mkdtempSync(require("path").join(require("os").tmpdir(), "holders-")), name);
+const tempFile = (name: string) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "holders-")), name);
 
 test("a pass given before a restart still stands after it, and the kept file doesn't hold the pass itself", async () => {
   const file = tempFile("holder-passes.json");
@@ -469,7 +474,7 @@ test("a pass that ran out, or one kept by another file, doesn't stand after a re
 test("a kept file that can't be read starts with no passes and says so", async () => {
   const file = tempFile("holder-passes.json");
   fs.writeFileSync(file, "not json");
-  const said = [];
+  const said: string[] = [];
   const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, passesFile: file, log: (m) => said.push(m) });
   assert.strictEqual(holders.info().passes, 0);
   assert.match(said.join("\n"), /couldn't be read/);

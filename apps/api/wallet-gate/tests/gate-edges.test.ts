@@ -1,33 +1,37 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders, NEURON_MINT } = require("../index.ts");
-const { holdersFor } = require("../opening.ts");
-const { gatePlan } = require("../settings.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Holders, NEURON_MINT } from "../index.ts";
+import { holdersFor } from "../opening.ts";
+import { gatePlan } from "../settings.ts";
+import { fakeFetch } from "./fake-fetch.ts";
+import { itemAt, notYet } from "./holders-bench.ts";
+import type { HoldersOptions, SignedIn } from "../holders.ts";
+import type { Fetch } from "../outside.ts";
+import type { GatePlan } from "../settings.ts";
 
 const DAY = 24 * 3600_000;
 const ONE_NEURON = 1_000_000n;
 const PRICE = { usd: 0.0001, decimals: 6 };
 
-function scratch(t) {
+function scratch(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-edges-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-function signIn(holders, keypair) {
+function signIn(holders: Holders, keypair: Keypair): Promise<SignedIn> {
   const message = holders.prepare({ wallet: keypair.publicKey.toBase58() });
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
   return holders.signIn({ message, signature }, "1.1.1.1");
 }
 
-function gate({ balance = async () => ONE_NEURON, seenFile = null, clock = { t: 0 } } = {}) {
+function gate({ balance = async () => ONE_NEURON, seenFile = null, clock = { t: 0 } }: { balance?: HoldersOptions["balance"]; seenFile?: string | null; clock?: { t: number } } = {}) {
   const holders = new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance, price: async () => PRICE });
   return { holders, clock };
 }
@@ -62,7 +66,7 @@ test("a restart during the test day doesn't start the day again", async (t) => {
 });
 
 test("providers named twice in different letter cases count as one", () => {
-  assert.match(gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "Helius, helius," }).problem, /two different Solana providers \(GATE_PROVIDERS\), and has 1/);
+  assert.match(gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "Helius, helius," }).problem ?? "", /two different Solana providers \(GATE_PROVIDERS\), and has 1/);
 });
 
 for (const name of ["GATE_MIN_NEURON", "GATE_TEST_DAY_HOURS", "GATE_PRICE_MINUTES"]) {
@@ -72,9 +76,9 @@ for (const name of ["GATE_MIN_NEURON", "GATE_TEST_DAY_HOURS", "GATE_PRICE_MINUTE
 }
 
 test("a sign-in's own slower read doesn't undo a newer balance a provider told meanwhile", async () => {
-  let answer;
-  let asked;
-  const reading = new Promise((r) => (asked = r));
+  let answer: (amount: bigint) => void = notYet;
+  let asked: () => void = notYet;
+  const reading = new Promise<void>((r) => (asked = r));
   const { holders, clock } = gate({ balance: () => new Promise((r) => ((answer = r), asked())) });
   const wallet = Keypair.generate();
   clock.t = DAY;
@@ -87,14 +91,14 @@ test("a sign-in's own slower read doesn't undo a newer balance a provider told m
   await assert.rejects(signing, { code: "none" });
 });
 
-function laggingRpc(wallet, slot, amount) {
+function laggingRpc(wallet: string, slot: number, amount: bigint): Fetch {
   const account = { account: { data: { parsed: { info: { mint: NEURON_MINT, owner: wallet, tokenAmount: { amount: String(amount) } } } } } };
-  return async () => ({ ok: true, json: async () => ({ result: { context: { slot }, value: [account] } }) });
+  return fakeFetch(async () => ({ ok: true, json: async () => ({ result: { context: { slot }, value: [account] } }) }));
 }
 
-function watchedOverRpc(wallet, rpcSlot, rpcAmount) {
-  const plan = { rule: { minUsd: 50, minFrom: null, testDay: false, priceMs: 600_000 }, providers: [{ name: "a", rpc: "http://rpc.invalid" }] };
-  return holdersFor(plan, { mint: NEURON_MINT, chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
+function watchedOverRpc(wallet: string, rpcSlot: number, rpcAmount: bigint): Holders {
+  const plan: unknown = { rule: { minUsd: 50, minFrom: null, testDay: false, priceMs: 600_000 }, providers: [{ name: "a", rpc: "http://rpc.invalid" }] };
+  return holdersFor(plan as GatePlan, { mint: NEURON_MINT, chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
 }
 
 test("the check after an outage doesn't replace a newer balance with one from an older block", async () => {
@@ -163,8 +167,8 @@ test("a wallet whose pass outlived a restart is read again by age, since nobody 
 });
 
 function answeredLater() {
-  const calls = [];
-  const balance = () => new Promise((resolve, reject) => calls.push({ resolve, reject }));
+  const calls: { resolve: (amount: bigint) => void; reject: (reason: Error) => void }[] = [];
+  const balance = () => new Promise<bigint>((resolve, reject) => calls.push({ resolve, reject }));
   return { calls, balance };
 }
 
@@ -175,12 +179,12 @@ test("a check after an outage that gives no block doesn't undo a newer balance t
   const { holders } = gate({ balance });
   const signing = signIn(holders, keypair);
   await new Promise((r) => setImmediate(r));
-  calls[0].resolve(ONE_NEURON);
+  itemAt(calls, 0).resolve(ONE_NEURON);
   await signing;
   const checking = holders.recheck();
 
   holders.observe(wallet, 0n, 500);
-  calls[1].resolve(ONE_NEURON);
+  itemAt(calls, 1).resolve(ONE_NEURON);
   await checking;
 
   assert.equal(holders.passing(wallet), false);
@@ -193,14 +197,14 @@ test("a lookup that fails goes by a newer balance told meanwhile", async () => {
   const { holders, clock } = gate({ balance });
   const signing = signIn(holders, keypair);
   await new Promise((r) => setImmediate(r));
-  calls[0].resolve(ONE_NEURON);
+  itemAt(calls, 0).resolve(ONE_NEURON);
   const { pass } = await signing;
   clock.t = 11 * 60_000;
   const checking = holders.check(pass);
   await new Promise((r) => setImmediate(r));
 
   holders.observe(wallet, 0n, 500);
-  calls[1].reject(new Error("down"));
+  itemAt(calls, 1).reject(new Error("down"));
 
   await assert.rejects(checking, { code: "none" });
 });

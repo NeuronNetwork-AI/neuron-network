@@ -1,22 +1,23 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders, NEURON_MINT } = require("../index.ts");
-const { ChatRooms } = require("../../chat/index.ts");
-const { Access } = require("../access-file.ts");
-const { holdersFor } = require("../opening.ts");
-const { gatePlan } = require("../settings.ts");
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { HolderError, Holders, NEURON_MINT } from "../index.ts";
+import { ChatRooms } from "../../chat/index.ts";
+import { Access } from "../access-file.ts";
+import { holdersFor } from "../opening.ts";
+import { gatePlan } from "../settings.ts";
+import { fakeFetch } from "./fake-fetch.ts";
+import type { Env } from "../settings.ts";
+import type { TestDay } from "../verdict.ts";
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const DAY = 24 * 3600_000;
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-const NEURON = (whole) => BigInt(Math.round(whole * 1_000_000));
+const sign = (kp: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
+const NEURON = (whole: number) => BigInt(Math.round(whole * 1_000_000));
 
 const ENV = {
   HELIUS_API_KEY: "test-key",
@@ -33,9 +34,9 @@ test("the amounts, the test day and the price check are settings in one place, w
   assert.strictEqual(s.testDay, true);
   assert.strictEqual(s.priceMs, 600_000);
   assert.deepStrictEqual(providers.map((p) => p.name), ["helius", "solanatracker"]);
-  assert.strictEqual(providers[0].rpc, "https://mainnet.helius-rpc.com/?api-key=test-key");
-  assert.strictEqual(providers[0].ws, "wss://mainnet.helius-rpc.com/?api-key=test-key");
-  assert.strictEqual(providers[1].ws, "wss://tracker.example/ws");
+  assert.strictEqual(providers[0]?.rpc, "https://mainnet.helius-rpc.com/?api-key=test-key");
+  assert.strictEqual(providers[0]?.ws, "wss://mainnet.helius-rpc.com/?api-key=test-key");
+  assert.strictEqual(providers[1]?.ws, "wss://tracker.example/ws");
 
   const { rule: o } = gatePlan({ ...ENV, GATE_TEST_DAY: "off", GATE_MIN_USD: "75", GATE_MIN_NEURON: "3", GATE_TEST_DAY_HOURS: "6", GATE_PRICE_MINUTES: "5" });
   assert.strictEqual(o.testDay, false);
@@ -46,22 +47,22 @@ test("the amounts, the test day and the price check are settings in one place, w
 });
 
 test("the feed isn't used with fewer than two providers, or two that are one company", () => {
-  assert.match(gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "helius" }).problem, /two/);
-  assert.match(gatePlan({ HELIUS_API_KEY: "k" }).problem, /two/);
-  assert.match(gatePlan({ ...ENV, GATE_PROVIDERS: "helius,helius" }).problem, /two/);
-  assert.match(gatePlan({ ...ENV, GATE_SOLANATRACKER_WS_URL: "" }).problem, /GATE_SOLANATRACKER_WS_URL/);
-  assert.match(gatePlan({ GATE_PROVIDERS: "helius,solanatracker", GATE_SOLANATRACKER_RPC_URL: "https://t/rpc", GATE_SOLANATRACKER_WS_URL: "wss://t/ws" }).problem, /HELIUS_API_KEY/);
+  assert.match(gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "helius" }).problem ?? "", /two/);
+  assert.match(gatePlan({ HELIUS_API_KEY: "k" }).problem ?? "", /two/);
+  assert.match(gatePlan({ ...ENV, GATE_PROVIDERS: "helius,helius" }).problem ?? "", /two/);
+  assert.match(gatePlan({ ...ENV, GATE_SOLANATRACKER_WS_URL: "" }).problem ?? "", /GATE_SOLANATRACKER_WS_URL/);
+  assert.match(gatePlan({ GATE_PROVIDERS: "helius,solanatracker", GATE_SOLANATRACKER_RPC_URL: "https://t/rpc", GATE_SOLANATRACKER_WS_URL: "wss://t/ws" }).problem ?? "", /HELIUS_API_KEY/);
   assert.throws(() => gatePlan({ ...ENV, GATE_TEST_DAY: "maybe" }), /GATE_TEST_DAY/);
 });
 
 test("a model or tool is free or gated by a file that is read again when it changes, with no release", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
   const file = path.join(dir, "access.json");
-  const put = (v, at) => {
+  const put = (v: unknown, at: number) => {
     fs.writeFileSync(file, typeof v === "string" ? v : JSON.stringify(v));
     fs.utimesSync(file, at, at);
   };
-  const said = [];
+  const said: string[] = [];
   try {
     put({ models: { small: "free", big: "gated" }, tools: { lend: "gated" } }, 1000);
     const access = new Access(file, { log: (m) => said.push(m) });
@@ -88,19 +89,22 @@ test("a model or tool is free or gated by a file that is read again when it chan
   }
 });
 
-function fakeRoom(id, holders) {
-  const sent = [];
-  return { id, name: id, line: "", holders, sent, chats: { has: () => false, info: () => ({ open: 0, waiting: 0, writing: 0, replies: 0, textMax: 1, maxNew: 1 }), sweep() {}, send: async (chat, raw) => (sent.push(raw), { chat: "c1" }) } };
+type Room = ConstructorParameters<typeof ChatRooms>[0][number];
+
+function fakeRoom(id: string, holders: boolean): Room & { sent: unknown[] } {
+  const sent: unknown[] = [];
+  const chats = { has: () => false, info: () => ({ open: 0, waiting: 0, writing: 0, replies: 0, textMax: 1, maxNew: 1 }), sweep() {}, send: async (_chat: string | null, raw: unknown) => (sent.push(raw), { chat: "c1" }) };
+  return { id, name: id, line: "", holders, sent, chats: chats as unknown as Room["chats"] };
 }
 
 test("a free model works with no wallet, a gated one needs a pass, and switching one takes effect on the next message", async () => {
   const small = fakeRoom("small", false);
   const big = fakeRoom("big", true);
   const mode = new Map([["small", "free"], ["big", "gated"]]);
-  const checked = [];
+  const checked: unknown[] = [];
   const passes = {
     rule: () => ({}),
-    check: async (pass) => {
+    check: async (pass: unknown) => {
       checked.push(pass);
       if (pass !== "good") throw Object.assign(new Error("sign in"), { code: "pass", status: 401 });
     },
@@ -120,11 +124,11 @@ test("a free model works with no wallet, a gated one needs a pass, and switching
   assert.deepStrictEqual(rooms.info().models.map((m) => [m.id, m.holders === true]), [["small", true], ["big", false]]);
 });
 
-function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50, locksFile = null } = {}) {
+function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50, locksFile = null }: { testDay?: TestDay | null; minUsd?: number; locksFile?: string | null } = {}) {
   const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
-  const solana = { held: new Map(), asked: 0 };
+  const solana = { held: new Map<string, bigint>(), asked: 0 };
   const market = { usd: 0.0001, asked: 0 };
-  const changes = [];
+  const changes: [wallet: string, ok: boolean][] = [];
   const holders = new Holders({
     chain: () => CHAIN,
     now: () => clock.t,
@@ -144,19 +148,20 @@ function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50, locksFile
     onChange: (wallet, ok) => changes.push([wallet, ok]),
   });
   holders.setWatching(true);
-  const holder = (whole) => {
+  const holder = (whole: number) => {
     const kp = Keypair.generate();
     solana.held.set(kp.publicKey.toBase58(), NEURON(whole));
     return kp;
   };
-  const signIn = (kp) => {
+  const signIn = (kp: Keypair) => {
     const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
-  const refusal = async (promise) => {
+  const refusal = async (promise: Promise<unknown>) => {
     try {
       await promise;
     } catch (e) {
+      assert.ok(e instanceof HolderError, `${e}`);
       return [e.code, e.message];
     }
     return null;
@@ -204,7 +209,7 @@ test("a wallet that drops below the rule loses access at the moment the change i
 
   holders.observe(wallet, NEURON(100), 100);
   assert.strictEqual(holders.passing(wallet), false);
-  assert.strictEqual((await refusal(holders.check(first.pass)))[0], "none");
+  assert.strictEqual((await refusal(holders.check(first.pass)))?.[0], "none");
   assert.deepStrictEqual(changes, [[wallet, false]]);
 
   holders.observe(wallet, 0n, 99);
@@ -258,13 +263,13 @@ test("while Solana can't be reached, a passing wallet keeps its access for as lo
   assert.strictEqual(await holders.check(b.pass), sells.publicKey.toBase58(), "unknown isn't low");
   assert.strictEqual(solana.asked, asked, "nothing is asked of a Solana that can't be reached");
   assert.deepStrictEqual(changes, []);
-  assert.strictEqual((await refusal(signIn(holder(500_000))))[0], "lookup", "a wallet never seen can't be vouched for");
+  assert.strictEqual((await refusal(signIn(holder(500_000))))?.[0], "lookup", "a wallet never seen can't be vouched for");
 
   holders.setUnknown(false);
   await holders.recheck();
   assert.strictEqual(solana.asked, asked + 2);
   assert.strictEqual(await holders.check(a.pass), stays.publicKey.toBase58());
-  assert.strictEqual((await refusal(holders.check(b.pass)))[0], "none");
+  assert.strictEqual((await refusal(holders.check(b.pass)))?.[0], "none");
   assert.deepStrictEqual(changes, [[sells.publicKey.toBase58(), false]]);
 });
 
@@ -275,7 +280,7 @@ test("a wallet's first connect is kept across a restart, so a restart doesn't gi
   const kp = Keypair.generate();
   const make = () =>
     new Holders({ chain: () => CHAIN, now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance: async () => NEURON(1), price: async () => ({ usd: 0.0001, decimals: 6 }) });
-  const signIn = (holders) => {
+  const signIn = (holders: Holders) => {
     const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
@@ -291,19 +296,19 @@ test("a wallet's first connect is kept across a restart, so a restart doesn't gi
 test("with no providers set the terminal is told so and keeps gated models closed, and an old HOLDERS_RPC_URL still works as one provider", () => {
   const none = gatePlan({});
   assert.strictEqual(none.mode, "closed");
-  assert.match(none.problem, /GATE_PROVIDERS/);
+  assert.match(none.problem ?? "", /GATE_PROVIDERS/);
   assert.strictEqual(none.rule.minUsd, 50);
   assert.deepStrictEqual(none.providers, []);
 
   const legacy = gatePlan({ HOLDERS_RPC_URL: "https://rpc.example/x" });
   assert.strictEqual(legacy.mode, "polled");
   assert.deepStrictEqual(legacy.providers, [{ name: "holders-rpc", rpc: "https://rpc.example/x", ws: null }]);
-  assert.match(legacy.problem, /GATE_PROVIDERS/);
+  assert.match(legacy.problem ?? "", /GATE_PROVIDERS/);
 
   const one = gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "helius" });
   assert.strictEqual(one.mode, "closed");
-  assert.match(one.problem, /two/);
-  assert.ok(!one.problem.includes("k)"), "no key in the message");
+  assert.match(one.problem ?? "", /two/);
+  assert.ok(!one.problem?.includes("k)"), "no key in the message");
 
   const both = gatePlan(ENV);
   assert.strictEqual(both.mode, "watched");
@@ -343,7 +348,7 @@ test("the old HOLDERS_MIN_USD and HOLDERS_MIN_USD_FROM still apply while their G
   const old = gatePlan({ HOLDERS_MIN_USD: "20", HOLDERS_MIN_USD_FROM: "2026-12-22T14:00:00Z" });
   assert.strictEqual(old.rule.minUsd, 20);
   assert.strictEqual(old.rule.minFrom, Date.parse("2026-12-22T14:00:00Z"));
-  assert.deepStrictEqual(old.notes.map((n) => n.match(/HOLDERS_MIN_USD(_FROM)?/)[0]), ["HOLDERS_MIN_USD", "HOLDERS_MIN_USD_FROM"]);
+  assert.deepStrictEqual(old.notes.map((n) => n.match(/HOLDERS_MIN_USD(_FROM)?/)?.[0]), ["HOLDERS_MIN_USD", "HOLDERS_MIN_USD_FROM"]);
   assert.ok(old.notes.every((n) => /GATE_MIN_USD/.test(n)));
 
   const mixed = gatePlan({ HOLDERS_MIN_USD: "20", GATE_MIN_USD: "75", GATE_MIN_USD_FROM: "2026-12-30T00:00:00Z", HOLDERS_MIN_USD_FROM: "2026-12-22T14:00:00Z" });
@@ -360,22 +365,23 @@ test("the old HOLDERS_MIN_USD and HOLDERS_MIN_USD_FROM still apply while their G
 });
 
 test("started from a closed or polled plan, the free model answers and the gated one stays shut with a 503 for sign-in", async () => {
-  for (const [mode, env] of [["closed", {}], ["polled", { HOLDERS_RPC_URL: "https://rpc.example/old" }]]) {
+  const plans: [string, Env][] = [["closed", {}], ["polled", { HOLDERS_RPC_URL: "https://rpc.example/old" }]];
+  for (const [mode, env] of plans) {
     const plan = gatePlan(env);
     assert.strictEqual(plan.mode, mode);
-    const fetched = [];
+    const fetched: string[] = [];
     const passes = holdersFor(plan, {
       mint: NEURON_MINT,
       chain: () => CHAIN,
       price: async () => ({ usd: 0.0001, decimals: 6 }),
-      fetch: async (url) => {
+      fetch: fakeFetch(async (url) => {
         fetched.push(url);
         throw new Error("no route");
-      },
+      }),
     });
     const small = fakeRoom("small", false);
     const big = fakeRoom("big", true);
-    const rooms = new ChatRooms([small, big], { live: () => new Set(["small", "big"]), passes, gated: (room) => room.holders });
+    const rooms = new ChatRooms([small, big], { live: () => new Set(["small", "big"]), passes, gated: (room) => room.holders === true });
     assert.deepStrictEqual(await rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "small", pass: null }), { chat: "c1" }, mode);
     assert.deepStrictEqual(small.sent, ["hi"]);
     await assert.rejects(rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "big", pass: null }), { code: "pass", status: 401 });

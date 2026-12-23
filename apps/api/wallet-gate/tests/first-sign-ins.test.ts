@@ -1,16 +1,15 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { FirstSignIns } from "../first-sign-ins.ts";
+import { scratch } from "./holders-bench.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { FirstSignIns } = require("../first-sign-ins.ts");
-const { scratch } = require("./holders-bench.ts");
-
-const setup = (t) => {
+const setup = (t: TestContext) => {
   const file = path.join(scratch(t), "wallets-seen.txt");
-  const said = [];
-  const start = (more) => new FirstSignIns({ file, log: (m) => said.push(m), ...more });
+  const said: string[] = [];
+  const start = (more?: { most: number }) => new FirstSignIns({ file, log: (m) => said.push(m), ...more });
   return { file, said, start };
 };
 

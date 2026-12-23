@@ -1,27 +1,26 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Holders, NEURON_MINT } = require("../index.ts");
-const { BalanceFeed } = require("../balance-feed.ts");
-const { holdersFor } = require("../opening.ts");
-const { gatePlan } = require("../settings.ts");
-const { PLENTY, fakeProvider } = require("./fake-provider.ts");
-const { CHAIN, MINUTE, START, signIn } = require("./holders-bench.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Holders, NEURON_MINT } from "../index.ts";
+import { BalanceFeed } from "../balance-feed.ts";
+import { holdersFor } from "../opening.ts";
+import { gatePlan } from "../settings.ts";
+import { PLENTY, fakeProvider, handlersOf } from "./fake-provider.ts";
+import { CHAIN, MINUTE, START, signIn } from "./holders-bench.ts";
+import { fakeFetch } from "./fake-fetch.ts";
 
 const TWO = { GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: "alpha", GATE_ALPHA_WS_URL: "wss://a", GATE_BETA_RPC_URL: "beta", GATE_BETA_WS_URL: "wss://b", GATE_TEST_DAY: "off" };
 
-function overTwoProviders(answers) {
-  const asked = [];
-  const said = [];
-  const fetch = async (url, { body }) => {
+function overTwoProviders(answers: Record<string, Error | number | string>) {
+  const asked: string[] = [];
+  const said: string[] = [];
+  const fetch = fakeFetch(async (url, { body }) => {
     asked.push(url);
     const [owner] = JSON.parse(body).params;
     const told = answers[url];
     if (told instanceof Error) throw told;
     if (typeof told === "number") return { ok: false, status: told };
     return { ok: true, status: 200, json: async () => ({ result: { value: [{ account: { data: { parsed: { info: { mint: NEURON_MINT, owner, tokenAmount: { amount: told } } } } } }] } }) };
-  };
+  });
   const holders = holdersFor(gatePlan(TWO), { mint: NEURON_MINT, chain: () => CHAIN, price: async () => ({ usd: 1, decimals: 6 }), fetch, log: (m) => said.push(m) });
   return { asked, said, holders };
 }
@@ -80,23 +79,23 @@ test("a feed that fails to take a wallet leaves it read again by age", async () 
 
 test("each thing that goes wrong with a provider is one line in the log, naming the provider and never the wallet", async () => {
   const clock = { t: 0 };
-  const said = [];
+  const said: string[] = [];
   const [a, b] = [fakeProvider("alpha"), fakeProvider("beta")];
-  let feed;
+  let feed: BalanceFeed;
   const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => PLENTY, onWatch: (wallet) => feed.watch(wallet) });
   feed = new BalanceFeed({ providers: [a, b], holders, now: () => clock.t, log: (m) => said.push(m) });
   await feed.start();
   a.confirms = Promise.reject(new Error("no room"));
   await signIn(holders);
-  a.handlers.onSlot(700);
+  handlersOf(a).onSlot(700);
   a.read = async () => Promise.reject(new Error("behind"));
-  a.handlers.onMiss("anyone");
+  handlersOf(a).onMiss("anyone");
   await feed.tick();
   clock.t = 31_000;
-  b.handlers.onSlot(701);
+  handlersOf(b).onSlot(701);
   a.open = async () => Promise.reject(new Error("refused"));
   await feed.tick();
-  b.handlers.onClose();
+  handlersOf(b).onClose();
 
   assert.deepEqual(said, [
     "gate: alpha couldn't watch a wallet (no room)",
