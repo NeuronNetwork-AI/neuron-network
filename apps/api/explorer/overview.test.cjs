@@ -30,7 +30,7 @@ async function round({ newest = 100, head = headOfSession(128), width = WIDTH, t
     lineKeyRead,
   });
   const blocks = (detail) => asked.filter(([method, params]) => method === "getBlock" && params[1] === detail).map(([, [block]]) => block);
-  const words = asked.filter(([method, params]) => method === "getAccountInfo" && params[1].dataSlice.offset === WORDS_AT).map(([, params]) => params[1].dataSlice.length);
+  const words = asked.filter(([method, params]) => method === "getAccountInfo" && params[1] !== OVERVIEW.owner).map(([, params]) => [params[1].dataSlice.offset, params[1].dataSlice.length]);
   return { found, asked, latest: blocks(OVERVIEW.light), ofLine: blocks(OVERVIEW.full), words };
 }
 
@@ -46,7 +46,7 @@ test("a chain younger than 60 blocks is read from its first block", async () => 
 });
 
 for (const [what, given, words] of [
-  ["a head of 64 bytes and a known width", { head: headOfSession(64) }, [10]],
+  ["a head of 64 bytes and a known width", { head: headOfSession(64) }, [[WORDS_AT, 10]]],
   ["a head of 63 bytes", { head: headOfSession(63) }, []],
   ["no head", { head: null }, []],
   ["a model whose width nobody can tell", { width: null }, []],

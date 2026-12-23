@@ -24,7 +24,7 @@ const sessionHead = (n) => {
 
 function setup({ lane = undefined, sessions = [STORY, STORY, STORY, STORY], info = null } = {}) {
   const clock = { t: 1_000_000 };
-  const chain = { tip: 1000, words: 40, node: {}, asked: [], batches: [], down: false, gate: null, turn: [990, 993], slotError: null, head: undefined };
+  const chain = { tip: 1000, words: 40, node: {}, asked: [], batches: [], down: false, gate: null, turn: [990, 993], slotError: null, head: undefined, model: null };
   const said = (value) => ({ json: JSON.stringify(value) });
   const one = ([method, params]) => {
     if (method === "getSlot") return chain.slotError ? { error: chain.slotError } : said(chain.tip);
@@ -32,6 +32,7 @@ function setup({ lane = undefined, sessions = [STORY, STORY, STORY, STORY], info
     if (method === "getBlock") return params[0] > chain.tip ? { error: { code: -32004, message: "Block not available" } } : said({ blockTime: params[0], how: params[1].transactionDetails });
     if (method === "getMultipleAccounts" && chain.head !== undefined) return said({ value: [chain.head === null ? null : { data: [chain.head, "base64"] }] });
     if (method === "getMultipleAccounts") return said({ value: params[0].map(() => ({ data: [sessionHead(chain.words), "base64"] })) });
+    if (method === "getAccountInfo" && params[0] === MODEL && chain.model) return chain.model;
     if (method === "getAccountInfo") return said({ value: { data: [params[0] === MODEL ? modelHead() : "", "base64"] } });
     if (method === "getTransaction") return said(params[0] === "known" ? { slot: 5 } : null);
     return said(method);
@@ -287,6 +288,16 @@ for (const [what, head] of [["isn't there", null], ["is empty", ""], ["is too sh
     await reads.readAhead();
 
     assert.deepEqual([chain.asked.filter((k) => k.includes('"offset":3968')), reads.stats().ready], [[], true]);
+  });
+}
+
+for (const [what, model] of [["isn't there", { json: '{"value":null}' }], ["can't be read", { error: { code: -32005 } }]]) {
+  test(`a round goes on without the words so far when the model's account ${what}`, async () => {
+    const { reads, chain } = setup();
+    chain.model = model;
+    await reads.readAhead();
+
+    assert.deepEqual([chain.asked.filter((k) => k.startsWith("getAccountInfo")).length, reads.stats().ready], [2, true]);
   });
 }
 
