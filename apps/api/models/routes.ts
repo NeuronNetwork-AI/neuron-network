@@ -30,7 +30,7 @@ const PIECE = {
 
 function leaveBodiesUnread(app: FastifyInstance): void {
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser("*", async () => undefined);
+  app.addContentTypeParser("*", (_request, _body, done) => done(null));
 }
 
 export function modelsRoutes({ allowed, nodeUrl, lane, list }: ModelsParts): Feature {
