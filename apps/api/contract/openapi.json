@@ -6608,6 +6608,1583 @@
           }
         }
       }
+    },
+    "/feed/profiles": {
+      "get": {
+        "summary": "The log of signed profiles, and of what their characters said",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "The byte to start at, as X-Profiles-Next gave it"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whole lines, one JSON object each. X-Profiles-Next is where the next read starts, and X-Profiles-Size is the log's length",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "none"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "range"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/profile": {
+      "get": {
+        "summary": "A wallet's profile",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+            },
+            "in": "query",
+            "name": "wallet",
+            "required": true,
+            "description": "A Solana wallet address"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "wallet": {
+                          "type": "string",
+                          "description": "A Solana wallet address"
+                        },
+                        "name": {
+                          "description": "The reader's display name, or null for none",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "since": {
+                          "description": "When the wallet first signed a profile",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "character": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "trait": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "love": {
+                                  "type": "string"
+                                },
+                                "about": {
+                                  "type": "string",
+                                  "description": "The character as a few words"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "trait",
+                                "type",
+                                "love",
+                                "about"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "visits": {
+                          "type": "number",
+                          "description": "Characters of the wallet's that were welcomed"
+                        },
+                        "said": {
+                          "type": "number",
+                          "description": "Lines its characters said"
+                        },
+                        "lines": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "n": {
+                                "type": "number",
+                                "description": "The line's turn in the story"
+                              },
+                              "who": {
+                                "description": "Who said it, or null for the narrator",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "line": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "description": "When its visit ended, or its chapter began",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "n",
+                              "who",
+                              "line",
+                              "at"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "questions": {
+                          "type": "object",
+                          "properties": {
+                            "asked": {
+                              "type": "number"
+                            },
+                            "answered": {
+                              "type": "number"
+                            },
+                            "recent": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "to": {
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "n": {
+                                    "description": "The turn that answered it",
+                                    "type": "number"
+                                  },
+                                  "line": {
+                                    "description": "The answer",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "to",
+                                  "text",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "asked",
+                            "answered",
+                            "recent"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "picks": {
+                          "type": "object",
+                          "properties": {
+                            "sheets": {
+                              "type": "number"
+                            },
+                            "marked": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "sheets",
+                            "marked"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Sheets of picks sent, and the lines marked good or not good in them"
+                        },
+                        "share": {
+                          "description": "The link to the latest visit, and the words a post of it starts with",
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "visit": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "waiting",
+                                    "now",
+                                    "idle"
+                                  ],
+                                  "description": "In line, in the story, or neither"
+                                },
+                                "staying": {
+                                  "description": "Its welcome is over, and it stays in the story",
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                },
+                                "ahead": {
+                                  "description": "Characters ahead of it in line",
+                                  "type": "number"
+                                },
+                                "wait": {
+                                  "description": "Seconds until its turn, or null when that isn't known yet",
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "lines": {
+                                  "description": "The latest lines said by it and to it",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "n": {
+                                        "type": "number",
+                                        "description": "The line's turn in the story"
+                                      },
+                                      "who": {
+                                        "description": "Who said it, or null for the narrator",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "line": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "n",
+                                      "who",
+                                      "line"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "was": {
+                                  "description": "The character that was in the story last",
+                                  "type": "string"
+                                },
+                                "again": {
+                                  "description": "Seconds until it can come back",
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Where the character is, or null without one"
+                        }
+                      },
+                      "required": [
+                        "wallet",
+                        "name",
+                        "since",
+                        "character",
+                        "visits",
+                        "said",
+                        "lines",
+                        "questions",
+                        "picks",
+                        "visit"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The wallet's profile"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "none": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "none",
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The wallet has no profile yet"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "wallet"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "A reader's profile, in two steps",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "wallet": {
+                        "type": "string",
+                        "description": "A Solana wallet address"
+                      },
+                      "name": {
+                        "description": "The reader's display name, or null for none",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "character": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "2 to 12 letters"
+                          },
+                          "trait": {
+                            "type": "string",
+                            "enum": [
+                              "kind",
+                              "shy",
+                              "clever",
+                              "silly",
+                              "sleepy",
+                              "bold",
+                              "happy"
+                            ]
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "girl",
+                              "boy",
+                              "dog",
+                              "cat",
+                              "robot",
+                              "dragon",
+                              "bear"
+                            ]
+                          },
+                          "love": {
+                            "type": "string",
+                            "description": "One of the things the live feed says a character may love"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "trait",
+                          "type",
+                          "love"
+                        ]
+                      },
+                      "visit": {
+                        "description": "Whether to send the character into the story",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "wallet",
+                      "character"
+                    ],
+                    "title": "Send a profile, to get the message to sign"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "message": {
+                        "type": "string",
+                        "description": "The message as it was given"
+                      },
+                      "signature": {
+                        "type": "string",
+                        "description": "The wallet's signature of the message"
+                      }
+                    },
+                    "required": [
+                      "message",
+                      "signature"
+                    ],
+                    "title": "Send the signed message"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sign": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sign"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The message to sign"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "profile": {
+                          "type": "object",
+                          "properties": {
+                            "wallet": {
+                              "type": "string",
+                              "description": "A Solana wallet address"
+                            },
+                            "name": {
+                              "description": "The reader's display name, or null for none",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "since": {
+                              "description": "When the wallet first signed a profile",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "character": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "trait": {
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    },
+                                    "love": {
+                                      "type": "string"
+                                    },
+                                    "about": {
+                                      "type": "string",
+                                      "description": "The character as a few words"
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "trait",
+                                    "type",
+                                    "love",
+                                    "about"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "visits": {
+                              "type": "number",
+                              "description": "Characters of the wallet's that were welcomed"
+                            },
+                            "said": {
+                              "type": "number",
+                              "description": "Lines its characters said"
+                            },
+                            "lines": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "n": {
+                                    "type": "number",
+                                    "description": "The line's turn in the story"
+                                  },
+                                  "who": {
+                                    "description": "Who said it, or null for the narrator",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "line": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "description": "When its visit ended, or its chapter began",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "n",
+                                  "who",
+                                  "line",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "questions": {
+                              "type": "object",
+                              "properties": {
+                                "asked": {
+                                  "type": "number"
+                                },
+                                "answered": {
+                                  "type": "number"
+                                },
+                                "recent": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "to": {
+                                        "type": "string"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      },
+                                      "n": {
+                                        "description": "The turn that answered it",
+                                        "type": "number"
+                                      },
+                                      "line": {
+                                        "description": "The answer",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "to",
+                                      "text",
+                                      "at"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "asked",
+                                "answered",
+                                "recent"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "picks": {
+                              "type": "object",
+                              "properties": {
+                                "sheets": {
+                                  "type": "number"
+                                },
+                                "marked": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "sheets",
+                                "marked"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Sheets of picks sent, and the lines marked good or not good in them"
+                            },
+                            "share": {
+                              "description": "The link to the latest visit, and the words a post of it starts with",
+                              "type": "object",
+                              "properties": {
+                                "path": {
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "text"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "visit": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "waiting",
+                                        "now",
+                                        "idle"
+                                      ],
+                                      "description": "In line, in the story, or neither"
+                                    },
+                                    "staying": {
+                                      "description": "Its welcome is over, and it stays in the story",
+                                      "type": "boolean",
+                                      "enum": [
+                                        true
+                                      ]
+                                    },
+                                    "ahead": {
+                                      "description": "Characters ahead of it in line",
+                                      "type": "number"
+                                    },
+                                    "wait": {
+                                      "description": "Seconds until its turn, or null when that isn't known yet",
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "lines": {
+                                      "description": "The latest lines said by it and to it",
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "n": {
+                                            "type": "number",
+                                            "description": "The line's turn in the story"
+                                          },
+                                          "who": {
+                                            "description": "Who said it, or null for the narrator",
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "line": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "n",
+                                          "who",
+                                          "line"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "was": {
+                                      "description": "The character that was in the story last",
+                                      "type": "string"
+                                    },
+                                    "again": {
+                                      "description": "Seconds until it can come back",
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Where the character is, or null without one"
+                            }
+                          },
+                          "required": [
+                            "wallet",
+                            "name",
+                            "since",
+                            "character",
+                            "visits",
+                            "said",
+                            "lines",
+                            "questions",
+                            "picks",
+                            "visit"
+                          ],
+                          "additionalProperties": false,
+                          "title": "The wallet's profile"
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "id",
+                        "profile"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The profile is saved"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body",
+                        "wallet",
+                        "display",
+                        "name",
+                        "blocked",
+                        "taken",
+                        "sheet",
+                        "same",
+                        "message",
+                        "chain",
+                        "stale",
+                        "signature",
+                        "again"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate",
+                        "busy",
+                        "in",
+                        "wait",
+                        "full"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "down"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/share/{wallet}": {
+      "get": {
+        "summary": "The page that shares a wallet's latest visit",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+            },
+            "in": "path",
+            "name": "wallet",
+            "required": true,
+            "description": "A Solana wallet address"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page whose head a link preview reads, and which sends a person on to the reader's profile",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "To the story, while characters are off"
+          },
+          "404": {
+            "description": "The address names no visit"
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/share/{wallet}/{n}": {
+      "get": {
+        "summary": "The page that shares one visit",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+            },
+            "in": "path",
+            "name": "wallet",
+            "required": true,
+            "description": "A Solana wallet address"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,12}$"
+            },
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "description": "The turn of any line of the visit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page whose head a link preview reads, and which sends a person on to the reader's profile",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "To the story, while characters are off"
+          },
+          "404": {
+            "description": "The address names no visit"
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/card/{wallet}/{n}.png": {
+      "get": {
+        "summary": "The picture of one visit",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+            },
+            "in": "path",
+            "name": "wallet",
+            "required": true,
+            "description": "A Solana wallet address"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,12}$"
+            },
+            "in": "path",
+            "name": "n",
+            "required": true,
+            "description": "The turn of any line of the visit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture of the visit, 1200 by 630",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such visit, or it can't be drawn right now"
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

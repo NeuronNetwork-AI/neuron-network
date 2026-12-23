@@ -1,97 +1,93 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { clientOf, postedObject, sendJson, sendLog } from "../http/index.ts";
+import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import { documented, isTooLong, isUnreadable, logOf, typed } from "../contract/index.ts";
+import type { Feature } from "../contract/index.ts";
+import { clientOf, sendLog } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import type { OpenProfiles } from "./profiles-log.ts";
 import { ProfileError } from "./profiles.ts";
+import { LatestVisit, OneVisit, PageAnswers, PictureAnswers, PostAnswers, ProfileAnswers, ProfilePosted, SHARED_PAGE, SHARED_PICTURE, WalletAddress, WalletAsked } from "./schemas.ts";
 
-type Answer = (req: IncomingMessage, res: ServerResponse, url: string) => unknown;
-type Route = { method: string; path?: string; under?: string; answer: Answer };
-export type ProfileParts = { allowed: Allowed; file: string | null; site: string; profiles: Pick<OpenProfiles, "prepare" | "submit" | "get" | "page" | "card"> | null };
-export type ProfileRoutes = { takes: (method: string, url: string) => boolean; answer: Answer };
-
+const POST_CALLS = 2;
+const PROFILE_CALLS = 1;
+const PAGE_CALLS = 1;
+const PICTURE_CALLS = 2;
 const CLOSED = { error: "closed", message: "The story isn't taking characters right now." };
-const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
-const TOO_MANY_POSTS = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." };
+const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" } as const;
+const TOO_MANY_POSTS = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." } as const;
 const NOT_A_PROFILE = "That isn't a profile this page made. Send it again.";
-const NOT_A_WALLET = { error: "wallet", message: "That isn't a Solana wallet address." };
-const NO_PROFILE = { none: true, message: "That wallet has no profile here yet." };
+const NOT_A_WALLET = { error: "wallet", message: "That isn't a Solana wallet address." } as const;
+const NO_PROFILE = { none: true, message: "That wallet has no profile here yet." } as const;
 
-const WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-// A reader's character's visit, shared (see card.ts). /feed/share/<wallet>/<n> is the link:
-// a page whose head a link preview reads, and which sends a person on to the profile; without
-// <n> it is the wallet's latest visit. /feed/card/<wallet>/<n>.png is the picture of that visit.
-const SHARED = /^\/feed\/share\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(\d{1,12}))?$/;
-const CARD = /^\/feed\/card\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(\d{1,12})\.png$/;
+export type ProfileParts = { allowed: Allowed; file: string | null; site: string; profiles: Pick<OpenProfiles, "prepare" | "submit" | "get" | "page" | "card"> | null };
 
-const serves = ({ path, under }: Route, url: string): boolean => url === path || (under !== undefined && url.startsWith(under));
-const orEmpty500 = (res: ServerResponse, answered: Promise<unknown>): Promise<unknown> => answered.catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
+const pathOf = ({ raw }: FastifyRequest): string => (raw.url ?? "").split("?")[0] ?? "";
+const walletAsked = ({ raw }: FastifyRequest): string => new URLSearchParams((raw.url ?? "").split("?")[1] ?? "").get("wallet") ?? "";
 
-export function profileRoutes({ allowed, file, site, profiles }: ProfileParts): ProfileRoutes {
-  const profilesLog: Answer = (req, res) => sendLog(req, res, { file, name: "Profiles", none: "No profiles have been made here.", allowed });
+function refuse(error: FastifyError | ProfileError, reply: FastifyReply): FastifyReply {
+  if (isTooLong(error)) return reply.code(413).send({ error: "size", message: NOT_A_PROFILE });
+  if (isUnreadable(error)) return reply.code(400).send({ error: "body", message: NOT_A_PROFILE });
+  if (error instanceof ProfileError) return reply.code(error.status).send({ error: error.code, message: error.message, retryIn: error.retryIn });
+  throw error;
+}
 
-  // A reader's profile, in two steps (see profiles.ts): { wallet, name, character, visit } gets
-  // back the message to sign ({ sign }); { message, signature } saves the profile and, if it says
-  // so, sends the character into the story. Limits are per wallet and per viewer; and since a
-  // signature is checked for anything that looks like a profile, every post also counts as two
-  // calls against the viewer's and everyone's allowance (`allowed`).
-  const takeProfile = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!profiles) return sendJson(res, 404, CLOSED);
-    if (!allowed(clientOf(req), 2)) return sendJson(res, 429, TOO_MANY_POSTS);
-    const posted = await postedObject(req);
-    if ("status" in posted) return sendJson(res, posted.status, { error: posted.status === 413 ? "size" : "body", message: NOT_A_PROFILE });
-    const { body } = posted;
-    try {
-      return sendJson(res, 200, body["signature"] !== undefined ? profiles.submit(body, clientOf(req)) : profiles.prepare(body, clientOf(req)));
-    } catch (e) {
-      if (!(e instanceof ProfileError)) throw e;
-      return sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
-    }
+function sendNothing(reply: FastifyReply, status: number, headers: Record<string, string> = {}): void {
+  reply.hijack();
+  reply.raw.writeHead(status, headers).end();
+}
+
+function closedRoutes(site: string): Feature {
+  return async (app) => {
+    const closed = async (_request: FastifyRequest, reply: FastifyReply) => reply.code(404).send(CLOSED);
+    app.route({ method: ["GET", "POST"], url: "/feed/profile", schema: { hide: true }, onRequest: closed, handler: closed });
+    const toTheStory = async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!SHARED_PAGE.test(pathOf(request))) return sendNothing(reply, 404);
+      return sendNothing(reply, 302, { Location: `${site}/story/`, "Cache-Control": "no-store" });
+    };
+    app.get("/feed/share/:wallet", { schema: { hide: true } }, toTheStory);
+    app.get("/feed/share/:wallet/:n", { schema: { hide: true } }, toTheStory);
   };
+}
 
-  // A wallet's profile: its name, its character and where that is (in line, in the story
-  // now, or neither), and what the wallet has done here. A wallet with none is an
-  // ordinary answer (every reader's wallet is one at first), so it isn't a 404, which a
-  // browser writes into its console as an error.
-  const showProfile: Answer = (req, res) => {
-    const wallet = new URLSearchParams((req.url || "").split("?")[1] || "").get("wallet") || "";
-    if (!profiles) return sendJson(res, 404, CLOSED);
-    if (!WALLET.test(wallet)) return sendJson(res, 400, NOT_A_WALLET);
-    if (!allowed(clientOf(req), 1)) return sendJson(res, 429, TOO_MANY);
-    return sendJson(res, 200, profiles.get(wallet) || NO_PROFILE);
-  };
+export function profileRoutes({ allowed, file, site, profiles }: ProfileParts): Feature {
+  const costs = (calls: number) => async (request: FastifyRequest, reply: FastifyReply) => (allowed(clientOf(request.raw), calls) ? undefined : reply.code(429).send(TOO_MANY));
+  const onlyAt = (address: RegExp) => async (request: FastifyRequest, reply: FastifyReply) => (address.test(pathOf(request)) ? undefined : sendNothing(reply, 404));
 
-  const sharedVisit: Answer = (req, res, url) => {
-    const [, wallet, n] = SHARED.exec(url) || [];
-    if (!wallet) return res.writeHead(404).end();
-    // With characters switched off there is no profile to send anyone to: the story itself.
-    if (!profiles) return res.writeHead(302, { Location: `${site}/story/`, "Cache-Control": "no-store" }).end();
-    if (!allowed(clientOf(req), 1)) return sendJson(res, 429, TOO_MANY);
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" });
-    return res.end(profiles.page(wallet, n === undefined ? null : Number(n)));
-  };
+  return async (app) => {
+    typed(app).get("/feed/profiles", { schema: { summary: "The log of signed profiles, and of what their characters said", ...logOf("Profiles") } }, async (request, reply) => {
+      sendLog(request.raw, reply.raw, { file, name: "Profiles", none: "No profiles have been made here.", allowed });
+      reply.hijack();
+    });
 
-  const visitCard = async (req: IncomingMessage, res: ServerResponse, url: string): Promise<unknown> => {
-    const [, wallet, n] = CARD.exec(url) || [];
-    if (!wallet || !profiles) return res.writeHead(404).end();
-    if (!allowed(clientOf(req), 2)) return sendJson(res, 429, TOO_MANY);
-    const png = await profiles.card(wallet, Number(n));
-    if (!png) return res.writeHead(404, { "Cache-Control": "no-store" }).end();
-    // A visit that is over doesn't change, so neither does its picture.
-    res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "Cache-Control": "public, max-age=86400" });
-    return res.end(png);
-  };
+    if (!profiles) return closedRoutes(site)(app, {});
 
-  const routes: Route[] = [
-    { method: "GET", path: "/feed/profiles", answer: profilesLog },
-    { method: "POST", path: "/feed/profile", answer: (req, res) => orEmpty500(res, takeProfile(req, res)) },
-    { method: "GET", path: "/feed/profile", answer: showProfile },
-    { method: "GET", under: "/feed/share/", answer: sharedVisit },
-    { method: "GET", under: "/feed/card/", answer: (req, res, url) => orEmpty500(res, visitCard(req, res, url)) },
-  ];
-  const find = (method: string | undefined, url: string): Route | undefined => routes.find((r) => r.method === method && serves(r, url));
+    typed(app).get("/feed/profile", {
+      schema: { summary: "A wallet's profile", querystring: documented(WalletAsked), response: ProfileAnswers },
+      onRequest: [async (request, reply) => (WalletAddress.safeParse(walletAsked(request)).success ? undefined : reply.code(400).send(NOT_A_WALLET)), costs(PROFILE_CALLS)],
+    }, async (request) => profiles.get(walletAsked(request)) ?? NO_PROFILE);
 
-  return {
-    takes: (method, url) => find(method, url) !== undefined,
-    answer: (req, res, url) => find(req.method, url)?.answer(req, res, url),
+    typed(app).post("/feed/profile", {
+      schema: { summary: "A reader's profile, in two steps", body: documented(ProfilePosted), response: PostAnswers },
+      onRequest: async (request, reply) => (allowed(clientOf(request.raw), POST_CALLS) ? undefined : reply.code(429).send(TOO_MANY_POSTS)),
+      errorHandler: (error, _request, reply) => refuse(error, reply),
+    }, async ({ body, raw }) => (body["signature"] !== undefined ? profiles.submit(body, clientOf(raw)) : profiles.prepare(body, clientOf(raw))));
+
+    const sendPage = (reply: FastifyReply, wallet: string, n: number | null): void => {
+      const page = profiles.page(wallet, n);
+      reply.hijack();
+      reply.raw.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" }).end(page);
+    };
+    const onPage = [onlyAt(SHARED_PAGE), costs(PAGE_CALLS)];
+    typed(app).get("/feed/share/:wallet", { schema: { summary: "The page that shares a wallet's latest visit", params: LatestVisit, response: PageAnswers }, onRequest: onPage }, async ({ params }, reply) => sendPage(reply, params.wallet, null));
+    typed(app).get("/feed/share/:wallet/:n", { schema: { summary: "The page that shares one visit", params: OneVisit, response: PageAnswers }, onRequest: onPage }, async ({ params }, reply) => sendPage(reply, params.wallet, Number(params.n)));
+
+    typed(app).get("/feed/card/:wallet/:n.png", {
+      schema: { summary: "The picture of one visit", params: OneVisit, response: PictureAnswers },
+      onRequest: [onlyAt(SHARED_PICTURE), costs(PICTURE_CALLS)],
+    }, async ({ params }, reply) => {
+      const png = await profiles.card(params.wallet, Number(params.n));
+      if (!png) return sendNothing(reply, 404, { "Cache-Control": "no-store" });
+      reply.hijack();
+      reply.raw.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "Cache-Control": "public, max-age=86400" }).end(png);
+    });
   };
 }

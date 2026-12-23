@@ -40,7 +40,7 @@ const { openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPers
 const { createApi } = require("./contract/index.ts");
 const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
-const { profileRoutes, openProfiles } = require("./profile/index.ts");
+const { openProfiles } = require("./profile/index.ts");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
@@ -253,9 +253,8 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     lending,
   };
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators, story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello } }), log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators, story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello }, profile: { file: PROFILES_LOG, site: SITE_URL, profiles } }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
-  const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -264,8 +263,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (readersProfiles.takes(req.method, url)) {
-        return readersProfiles.answer(req, res, url);
       } else if (readersChat.takes(req.method, url)) {
         return readersChat.answer(req, res, url);
       } else if (access.takes(req.method, url)) {

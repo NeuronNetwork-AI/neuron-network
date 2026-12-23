@@ -54,8 +54,8 @@ type GuestsParts = {
 
 export const NAME_MIN = 2;
 export const NAME_MAX = 12;
-export const TRAITS = ["kind", "shy", "clever", "silly", "sleepy", "bold", "happy"];
-export const TYPES = ["girl", "boy", "dog", "cat", "robot", "dragon", "bear"];
+export const TRAITS = ["kind", "shy", "clever", "silly", "sleepy", "bold", "happy"] as const;
+export const TYPES = ["girl", "boy", "dog", "cat", "robot", "dragon", "bear"] as const;
 // Not names: the story's own words for who speaks, and words a sentence would trip on.
 const RESERVED = new Set("narrator story reader readers guest guests friend friends system user assistant you he she it they we the and me my nobody everyone".split(" "));
 // Found anywhere inside a name. A name is one word, so the worst words are looked for inside
@@ -94,7 +94,7 @@ export function cleanName(raw: unknown, taken: string[] = []): string {
 /** "a shy cat who loves the moon" */
 export const aboutOf = ({ trait, type, love }: Omit<CharacterSheet, "name">): string => `a ${trait} ${type} who loves ${love}`;
 
-const isOneOf = (list: string[], value: unknown): value is string => list.some((one) => one === value);
+const isOneOf = (list: readonly string[], value: unknown): value is string => list.some((one) => one === value);
 
 const waitWords = (secs: number): string => {
   const mins = Math.ceil(secs / 60);
@@ -168,7 +168,7 @@ export class Guests {
   }
 
   /** What the page builds its form from. */
-  options(): { nameMin: number; nameMax: number; traits: string[]; types: string[]; loves: string[]; againSecs: number } {
+  options(): { nameMin: number; nameMax: number; traits: readonly string[]; types: readonly string[]; loves: string[]; againSecs: number } {
     return { nameMin: NAME_MIN, nameMax: NAME_MAX, traits: TRAITS, types: TYPES, loves: this.loves, againSecs: Math.round(this.limits.againMs / 1000) };
   }
 

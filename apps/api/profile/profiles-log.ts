@@ -35,7 +35,7 @@ export type CharacterVisit = {
 };
 export type ReadersProfile = ProfileShown & { share?: SharePost | undefined; visit: CharacterVisit | null };
 export type MessageToSign = { sign: string };
-export type SavedProfile = { ok: true; id: string; profile: ReadersProfile | null };
+export type SavedProfile = { ok: true; id: string; profile: ReadersProfile };
 export type StoryGuests = {
   waiting: () => number;
   listing: () => Listed[];
@@ -122,7 +122,10 @@ export function openProfiles({ file, asked, picked, cast, loves, chain, chainNo,
   };
   const profileOf = (wallet: string): ReadersProfile | null => {
     const p = profiles.get(wallet);
-    if (!p) return null;
+    return p && shown(p);
+  };
+  const shown = (p: ProfileShown): ReadersProfile => {
+    const { wallet } = p;
     return { ...p, share: sharing.post(wallet), visit: p.character ? visitOf(guests.status(wallet)) : null };
   };
 
@@ -153,7 +156,7 @@ export function openProfiles({ file, asked, picked, cast, loves, chain, chainNo,
       guests.leave(entry.wallet, "changed");
     } else if (here) here.guest.by = p.name || null;
     announce();
-    return { ok: true, id: entry.id, profile: profileOf(entry.wallet) };
+    return { ok: true, id: entry.id, profile: shown(profiles.shown(entry.wallet, p)) };
   };
 
   return {

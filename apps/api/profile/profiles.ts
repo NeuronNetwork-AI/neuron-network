@@ -349,8 +349,11 @@ export class Profiles {
   /** A wallet's profile as the pages show it, or null for a wallet that has done nothing here. */
   get(wallet: string): ProfileShown | null {
     const p = this.byWallet.get(wallet);
+    return p || this.acts.has(wallet) ? this.shown(wallet, p) : null;
+  }
+
+  shown(wallet: string, p: Profile | undefined): ProfileShown {
     const a = this.acts.get(wallet);
-    if (!p && !a) return null;
     return {
       wallet,
       name: p ? p.name : null,
