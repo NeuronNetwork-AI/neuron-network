@@ -29,6 +29,7 @@ const echo: Feature = async (app) => {
     return { got: request.body };
   });
   typed(app).get("/feed/card/:id", { schema: { params: z.object({ id: z.string() }), response: { 200: z.object({ id: z.string() }) } } }, async (request) => ({ id: request.params.id }));
+  typed(app).get("/feed/fresh", { schema: { response: { 200: z.strictObject({ now: z.number() }) } } }, async (_request, reply) => reply.header("cache-control", "no-cache").send({ now: 1 }));
 };
 
 const faulty = (thrown: unknown): Feature => async (app) => {
@@ -68,6 +69,20 @@ test("answers are plain JSON that nothing caches, and keep the headers the serve
 
   assert.deepEqual([answer.status, await answer.json()], [200, { got: { a: 1 } }]);
   assert.deepEqual(["content-type", "cache-control", "access-control-allow-origin"].map((name) => answer.headers.get(name)), ["application/json", "no-store", "https://a.page"]);
+});
+
+test("answers that say how long they may be kept are sent that way", async (t) => {
+  const { base } = await served(t);
+
+  const answer = await fetch(`${base}/feed/fresh`);
+
+  assert.deepEqual([answer.headers.get("cache-control"), await answer.json()], ["no-cache", { now: 1 }]);
+});
+
+test("connections stay open after a body that was read whole, even a broken one", async (t) => {
+  const { post } = await served(t);
+
+  for (const body of ["{}", "nope"]) assert.notEqual((await post(body)).headers.get("connection"), "close", body);
 });
 
 test("bodies are read as JSON whatever type the page says it sends", async (t) => {
@@ -189,6 +204,6 @@ test("document lists each route with its answers", async () => {
   const { openapi, paths } = (await documentOf([echo])) as { openapi: string; paths: Record<string, { post: { responses: object } }> };
 
   assert.equal(openapi, "3.1.0");
-  assert.deepEqual(Object.keys(paths), ["/feed/echo", "/feed/card/{id}"]);
+  assert.deepEqual(Object.keys(paths), ["/feed/echo", "/feed/card/{id}", "/feed/fresh"]);
   assert.deepEqual(Object.keys(paths["/feed/echo"]?.post.responses ?? {}), ["200", "400", "413"]);
 });

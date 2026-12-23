@@ -3,7 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
-const { explorerRoutes } = require("./index.ts");
+const { createApi } = require("../contract/index.ts");
+const { explorerRoutes, openExplorer } = require("./index.ts");
 
 const LOOKUPS = [
   "getAccountInfo", "getBalance", "getBlock", "getBlockHeight", "getBlockTime", "getBlocks", "getBlocksWithLimit",
@@ -42,12 +43,10 @@ async function served(t, { answerOf = ({ method }) => ({ result: method }), brok
     clients.push(client);
     return costs.push(calls) > 0;
   };
-  const explorer = explorerRoutes({ allowed, chain: { url: () => nodeUrl, node: () => "node", info }, notices: null, log: (m) => said.push(m), ...deps });
-  const url = await listening(t, (req, res) => {
-    const at = req.url.split("?")[0];
-    if (explorer.takes(req.method, at)) return explorer.answer(req, res, at);
-    return res.writeHead(404).end();
-  });
+  const explorer = openExplorer({ url: () => nodeUrl, node: () => "node", info });
+  const api = createApi({ features: [explorerRoutes({ allowed, explorer, notices: null, log: (m) => said.push(m), ...deps })], log: (m) => said.push(m) });
+  await api.ready();
+  const url = await listening(t, (req, res) => api.answer(req, res));
   const post = async (body, headers) => {
     const r = await fetch(`${url}/rpc`, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
     return { status: r.status, body: await r.json(), cache: r.headers.get("cache-control") };
@@ -168,16 +167,17 @@ test("a caller who hangs up halfway costs nothing, and the next one is answered"
   assert.deepEqual([asked, costs, said.length], [["getSlot"], [1], 1]);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+test("an error nobody expected says something went wrong, is logged, and keeps the server up", async (t) => {
   let calls = 0;
-  const { send } = await served(t, { allowed: () => {
+  const { send, said } = await served(t, { allowed: () => {
     calls += 1;
     if (calls === 1) throw new Error("boom");
     return true;
   } });
   const body = JSON.stringify(call("getSlot"));
   const failed = await send("POST", "/rpc", { body });
-  assert.deepEqual([failed.status, failed.headers["content-type"], failed.text], [500, undefined, ""]);
+  assert.deepEqual([failed.status, JSON.parse(failed.text)], [500, { error: "server", message: "Something went wrong here. Try again in a moment." }]);
+  assert.match(said.at(-1), /^POST \/rpc failed: Error: boom/);
   assert.equal((await send("POST", "/rpc", { body })).status, 200);
 });
 
