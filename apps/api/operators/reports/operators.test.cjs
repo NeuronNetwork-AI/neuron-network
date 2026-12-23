@@ -71,10 +71,10 @@ test("a report from a chain with the model lane says what was done with the answ
   const as = (changes) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, ...changes })}`);
   assert.ok(as({ answers: { checked: false } }));
   for (const bad of [
-    { answers: undefined }, // version 2 without them
-    { v: 1 }, // version 1 with them
-    { answers: { checked: true } }, // run again from where?
-    { answers: { checked: true, from: 999 } }, // before the operator started
+    { answers: undefined },
+    { v: 1 },
+    { answers: { checked: true } },
+    { answers: { checked: true, from: 999 } },
     { answers: { checked: false, from: 1100 } },
     { answers: { checked: "yes", from: 1100 } },
     { answers: { checked: true, from: 1100, extra: 1 } },
@@ -111,15 +111,15 @@ test("a version 3 report says how many answers were seen and how many were run a
   assert.ok(as({ mode: "all", from: 1100, seen: 7, run: 7 }));
   assert.ok(as({ mode: "none", seen: 7, run: 0 }));
   for (const bad of [
-    { mode: "picked", from: 1100, seen: 5, run: 6 }, // more run than seen
-    { mode: "all", from: 1100, seen: 7, run: 3 }, // every answer, but not run
+    { mode: "picked", from: 1100, seen: 5, run: 6 },
+    { mode: "all", from: 1100, seen: 7, run: 3 },
     { mode: "none", seen: 7, run: 1 },
     { mode: "none", from: 1100, seen: 7, run: 0 },
-    { mode: "picked", seen: 7, run: 1 }, // from where?
-    { mode: "picked", from: 999, seen: 7, run: 1 }, // before the operator started
+    { mode: "picked", seen: 7, run: 1 },
+    { mode: "picked", from: 999, seen: 7, run: 1 },
     { mode: "some", from: 1100, seen: 7, run: 1 },
     { mode: "picked", from: 1100, seen: 7.5, run: 1 },
-    { checked: true, from: 1100 }, // version 2's words
+    { checked: true, from: 1100 },
     { mode: "picked", from: 1100, seen: 7, run: 1, extra: 1 },
   ]) {
     assert.strictEqual(as(bad), null, JSON.stringify(bad));
@@ -147,17 +147,17 @@ test("a version 4 report counts the answers of models taken as recorded apart, a
   assert.ok(as(4, { mode: "picked", from: 1100, seen: 7, run: 1, taken: 9, recorded: [small, large] }));
   assert.ok(as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }));
   for (const [v, bad] of [
-    [4, { mode: "all", from: 1100, seen: 7, run: 3, taken: 5, recorded: [large] }], // every answer, but not run
-    [4, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }], // version 4 without the count
+    [4, { mode: "all", from: 1100, seen: 7, run: 3, taken: 5, recorded: [large] }],
+    [4, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }],
     [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: -1, recorded: [large] }],
     [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [] }],
     [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large, large] }],
     [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: ["not an address"] }],
     [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: large }],
     [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: Array.from({ length: 17 }, (_, i) => `${large.slice(0, -2)}${"ABCDEFGHJKLMNPQRS"[i]}a`) }],
-    [4, { mode: "none", seen: 7, run: 0, taken: 5, recorded: [large] }], // taking all as recorded is version 3's `none`
-    [3, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }], // version 3 has no count apart
-    [3, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }], // nor models
+    [4, { mode: "none", seen: 7, run: 0, taken: 5, recorded: [large] }],
+    [3, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }],
+    [3, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }],
   ]) {
     assert.strictEqual(as(v, bad), null, JSON.stringify([v, bad]));
   }

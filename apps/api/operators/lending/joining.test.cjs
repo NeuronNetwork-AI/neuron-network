@@ -22,7 +22,7 @@ function dataDir(t, files) {
   for (const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
   return dir;
 }
-const steps = (dir, first = []) => joining(dir, first, NOON_SECS).map((m) => [m.key, m.step]);
+const steps = (dir, first = []) => joining({ dataDir: dir, first, now: NOON_SECS }).map((m) => [m.key, m.step]);
 
 test("a machine that asked to join and was then linked is joining once, as linked", (t) => {
   const dir = dataDir(t, { "lane-links.json": { [KEY]: linked }, "lane-requests.json": { [KEY]: NOON_SECS } });

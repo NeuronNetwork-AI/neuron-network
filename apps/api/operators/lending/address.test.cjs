@@ -2,13 +2,11 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
 const { isAddress } = require("./address.ts");
 
+const ADDRESS = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 
 test("a key's address is one, and other text and other values aren't", () => {
-  const address = Keypair.generate().publicKey.toBase58();
-
-  assert.equal(isAddress(address), true);
-  for (const other of ["", "nope", `${address} `, `${address}1`, address.slice(1), "0OIl", undefined, null, 7, [address]]) assert.equal(isAddress(other), false, String(other));
+  assert.equal(isAddress(ADDRESS), true);
+  for (const other of ["", "nope", `${ADDRESS} `, `${ADDRESS}1`, "1".repeat(31), "1".repeat(33), "0OIl", undefined, null, 7, [ADDRESS]]) assert.equal(isAddress(other), false, String(other));
 });

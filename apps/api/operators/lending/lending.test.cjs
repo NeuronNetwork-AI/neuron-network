@@ -161,7 +161,7 @@ test("machines joining are the linked ones not let in and the ones that asked, n
   fs.writeFileSync(path.join(dir, LINKS_FILE), JSON.stringify({ [linked]: { wallet, at: 1797000000, letIn: false }, [letIn]: { wallet, at: 1797000000, letIn: true } }));
   fs.writeFileSync(path.join(dir, "lane-requests.json"), JSON.stringify({ [asked]: 1797000000, [listed]: 1797000000 }));
   fs.writeFileSync(path.join(dir, "lane-invited.json"), JSON.stringify({ keys: [letIn, listed], at: 1 }));
-  const rows = joining(dir, [], 1797000100);
+  const rows = joining({ dataDir: dir, first: [], now: 1797000100 });
   assert.deepEqual(rows.map((r) => [r.key, r.step]), [[linked, "linked"], [asked, "asked"]]);
   assert.equal(rows[0].since, new Date(1797000000 * 1000).toISOString());
 });
