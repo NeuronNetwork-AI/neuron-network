@@ -6,7 +6,9 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const { createApi, logOf } = require("../contract/index.ts");
 const { picksRoutes } = require("./index.ts");
+const { PicksAnswers } = require("./schemas.ts");
 const { PickError } = require("./refusals.ts");
 
 const NOT_PICKS = "That isn't a set of picks this page made. Send it again.";
@@ -19,11 +21,10 @@ const failing = (error) => ({ ...answering(), deal: () => { throw error; } });
 
 async function served(t, deps = {}) {
   const costs = [];
-  const picks = picksRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, picks: null, ...deps });
+  const api = createApi({ features: [picksRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, picks: null, ...deps })], log: () => {} });
+  await api.ready();
   const server = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
-    if (picks.takes(req.method, url)) return picks.answer(req, res, url);
-    return res.writeHead(404).end("not a picks route");
+    api.answer(req, res);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -33,6 +34,7 @@ async function served(t, deps = {}) {
   const call = async (method, at, body) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, headers: { "x-real-ip": "9.9.9.9" } });
     const text = await r.text();
+    if (r.status !== 200 && text) (method === "GET" ? logOf("Picks").response : PicksAnswers)[r.status].parse(JSON.parse(text));
     return { status: r.status, headers: r.headers, body: r.headers.get("content-type") === "application/json" ? JSON.parse(text) : text };
   };
   const post = async (body) => {
@@ -87,9 +89,9 @@ test("a reader is told why their picks were turned down, and when to come back",
   assert.deepEqual(await post("{}"), [429, { error: "day", message: "Tomorrow.", retryIn: 60 }]);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+test("an error nobody expected says something went wrong, and keeps the server up", async (t) => {
   const { post } = await served(t, { picks: failing(new Error("boom")) });
-  assert.deepEqual(await post("{}"), [500, ""]);
+  assert.deepEqual(await post("{}"), [500, { error: "server", message: "Something went wrong here. Try again in a moment." }]);
   assert.deepEqual(await post('{"picks":[]}'), [200, { sign: "text" }]);
 });
 
@@ -116,6 +118,23 @@ test("a server where nobody has sent picks says so", async (t) => {
 test("only a GET or a POST of exactly /feed/picks is taken", async (t) => {
   const { call } = await served(t, { picks: answering() });
   for (const [method, at] of [["GET", "/feed/picks/"], ["GET", "/feed/picksx"], ["POST", "/feed/picks/x"], ["PUT", "/feed/picks"], ["DELETE", "/feed/picks"], ["OPTIONS", "/feed/picks"]]) {
-    assert.equal((await call(method, at)).body, "not a picks route", `${method} ${at}`);
+    const { status, body } = await call(method, at);
+    assert.deepEqual([status, body], [404, ""], `${method} ${at}`);
   }
+});
+
+test("a log that can't be read answers that something went wrong", { timeout: 10_000 }, async (t) => {
+  const { call } = await served(t, { file: path.dirname(logFile(t, "")) });
+
+  const { status, body } = await call("GET", "/feed/picks");
+
+  assert.deepEqual([status, body.error], [500, "server"]);
+});
+
+test("a read from past the end of the log is refused", async (t) => {
+  const { call } = await served(t, { file: logFile(t, "{}\n") });
+
+  const { status, body } = await call("GET", "/feed/picks?from=9");
+
+  assert.deepEqual([status, body.error], [416, "range"]);
 });

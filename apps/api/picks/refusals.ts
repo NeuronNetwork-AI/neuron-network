@@ -19,7 +19,7 @@ export type PickErrorCode = keyof typeof REFUSALS;
 
 export class PickError extends Error {
   readonly code: PickErrorCode;
-  readonly status: number;
+  readonly status: (typeof REFUSALS)[PickErrorCode]["status"];
   readonly retryIn: number | undefined;
 
   constructor(code: PickErrorCode, { message = REFUSALS[code].message, retryIn }: { message?: string; retryIn?: number } = {}) {

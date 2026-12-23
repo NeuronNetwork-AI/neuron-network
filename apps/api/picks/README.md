@@ -13,8 +13,8 @@ The page they see is [apps/site/picks](../../site/picks). How to switch it on is
 ```js
 const picks = openPicks({ log, logged, story, cast, chain, saved, onTaken });
 picks.addLine(entry, hash);
-const routes = picksRoutes({ allowed, file, picks });
-if (routes.takes(req.method, url)) return routes.answer(req, res, url);
+const api = createApi({ features: [picksRoutes({ allowed, file, picks })], log });
+api.answer(req, res);
 ```
 
 `picks` is null while picks are closed. The log can still be read then.

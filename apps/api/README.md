@@ -14,6 +14,8 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [picks/](picks/README.md) | Readers' signed picks on the story's lines |
 | [profile/](profile/README.md) | A reader's profile, their character in the story, and the picture of its visit |
 | [story/](story/README.md) | The live story: its turns, readers' questions, its feed, and its pages on Solana |
+| [contract/](contract/README.md) | The routes that have a schema, and the OpenAPI document made from them |
+| [web/](web/README.md) | The one list of features that answer through the contract |
 | [http/](http/README.md) | Reading a request, answering it, and how much each viewer may ask |
 | [signatures/](signatures/README.md) | Whether a wallet signed a message |
 | [words/](words/README.md) | What text people may write |
