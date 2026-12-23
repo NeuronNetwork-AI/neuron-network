@@ -43,6 +43,7 @@ async function openScenario(page: Page, site: string, scenario: Scenario): Promi
     },
     Object.entries(scenario.storage ?? {}),
   );
+  await scenario.prepare?.(page);
   await page.goto(`${site}${scenario.path}`, { waitUntil: "load" });
   await page.waitForTimeout(SETTLE_MS);
   await scenario.act?.(page);

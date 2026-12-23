@@ -10,5 +10,6 @@ export type Scenario = {
   readonly path: string;
   readonly answers: Readonly<Record<string, Answer>>;
   readonly storage?: Readonly<Record<string, string>>;
+  readonly prepare?: (page: Page) => Promise<void>;
   readonly act?: (page: Page) => Promise<void>;
 };

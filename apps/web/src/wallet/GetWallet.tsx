@@ -1,9 +1,4 @@
-const isTouchScreen = () => window.matchMedia("(pointer: coarse)").matches;
-
-function phantomAppLink(): string {
-  const page = encodeURIComponent(location.href);
-  return `https://phantom.app/ul/browse/${page}?ref=${encodeURIComponent(location.origin)}`;
-}
+import { isTouchScreen, PHANTOM_DOWNLOAD, phantomAppLink } from "./phantomAppLink.ts";
 
 export function GetWallet() {
   if (isTouchScreen()) {
@@ -20,7 +15,7 @@ export function GetWallet() {
   return (
     <p>
       This browser has no Solana wallet.{" "}
-      <a href="https://phantom.app/download" rel="noopener">
+      <a href={PHANTOM_DOWNLOAD} rel="noopener">
         Phantom
       </a>{" "}
       is a free one. Install it, then reload this page.

@@ -42,10 +42,10 @@ async function compareAt(browser: Browser, scenario: Scenario, width: number): P
 
 mkdirSync(PICTURES, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
-const checks = (await scenariosOf(process.argv.slice(2))).map((scenario) =>
-  Promise.all(WIDTHS.map((width) => compareAt(browser, scenario, width))),
-);
-const results = (await Promise.all(checks)).flat();
+const results: boolean[] = [];
+for (const scenario of await scenariosOf(process.argv.slice(2))) {
+  results.push(...(await Promise.all(WIDTHS.map((width) => compareAt(browser, scenario, width)))));
+}
 await browser.close();
 servers.forEach((server) => server.close());
 process.exitCode = results.every(Boolean) ? 0 : 1;
