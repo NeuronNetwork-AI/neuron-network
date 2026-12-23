@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { BrandMark } from "./BrandMark.tsx";
+import { CONTRACT_ADDRESS } from "./contractAddress.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { FOOTER_LINKS, HOME, OFFICIAL_LINKS, X_ACCOUNT } from "./links.ts";
-
-const CONTRACT_ADDRESS = "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump";
 
 const neverChanges = () => () => undefined;
 const thisYear = () => String(new Date().getFullYear());

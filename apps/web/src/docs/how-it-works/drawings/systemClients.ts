@@ -1,0 +1,33 @@
+import type { Part } from "../drawing.ts";
+
+export const SYSTEM_CLIENTS: readonly Part[] = [
+  { shape: "text", tone: "tl", x: 16, y: 62, words: "CLIENTS" },
+  { shape: "text", tone: "tl", x: 16, y: 246, words: "PROGRAM" },
+  { shape: "text", tone: "tl", x: 16, y: 414, words: "RUNTIME" },
+  { shape: "text", tone: "tl", x: 16, y: 544, words: "CORE" },
+  { shape: "box", tone: "box", x: 110, y: 24, width: 230, height: 64, radius: 10 },
+  { shape: "text", tone: "t", x: 126, y: 50, words: "neuronnetwork.dev" },
+  { shape: "text", tone: "ts", x: 126, y: 70, words: "story · terminal · explorer" },
+  { shape: "box", tone: "box", x: 410, y: 24, width: 230, height: 64, radius: 10 },
+  { shape: "text", tone: "t", x: 426, y: 50, words: "Story driver" },
+  { shape: "text", tone: "ts", x: 426, y: 70, words: "server.cjs · story + chats" },
+  { shape: "box", tone: "box", x: 710, y: 24, width: 230, height: 64, radius: 10 },
+  { shape: "text", tone: "t", x: 726, y: 50, words: "Story runners" },
+  { shape: "text", tone: "ts", x: 726, y: 70, words: "live.cjs · run-chain.cjs" },
+  { shape: "line", tone: "edge", x1: 525, y1: 88, x2: 525, y2: 100 },
+  { shape: "line", tone: "edge", x1: 825, y1: 88, x2: 825, y2: 100 },
+  { shape: "box", tone: "box--tint", x: 410, y: 100, width: 530, height: 34, radius: 8 },
+  {
+    shape: "text",
+    tone: "ts",
+    x: 426,
+    y: 122,
+    words: "chain.cjs · tokenizer · upload · sessions · Step batches",
+  },
+  { shape: "line", tone: "edge", x1: 410, y1: 56, x2: 344, y2: 56, end: "f1a" },
+  { shape: "text", tone: "ts", x: 375, y: 46, words: "live feed", anchor: "middle" },
+  { shape: "line", tone: "edge", x1: 560, y1: 134, x2: 560, y2: 176, end: "f1a" },
+  { shape: "text", tone: "ts", x: 568, y: 160, words: "upload · start · Step txs" },
+  { shape: "line", tone: "edge", x1: 900, y1: 178, x2: 900, y2: 138, end: "f1a" },
+  { shape: "text", tone: "ts", x: 892, y: 160, words: "reads session", anchor: "end" },
+];

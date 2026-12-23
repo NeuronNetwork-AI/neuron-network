@@ -1,0 +1,33 @@
+.rm__stage {
+  margin-top: var(--space-12);
+}
+@media (min-width: 720px) {
+  .rm__stage {
+    margin-top: var(--space-16);
+  }
+}
+.rm__stagehead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.rm__stagehead h2 {
+  font-size: 28px;
+  letter-spacing: -0.015em;
+}
+.rm__stagehead .hud {
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+
+.rm__track {
+  padding: var(--space-6) 0 var(--space-1);
+  color: var(--color-text-faint);
+}
+
+.rm__track--milestone {
+  color: var(--color-accent);
+}

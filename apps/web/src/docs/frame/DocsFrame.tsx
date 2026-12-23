@@ -13,7 +13,7 @@ import "./ends.css";
 
 type DocsFrameProps = {
   readonly path: string;
-  readonly sections: readonly Section[];
+  readonly sections?: readonly Section[];
   readonly look?: "prose" | "ab" | "hw" | "rm";
   readonly hasCodeBlocks?: boolean;
   readonly children: ReactNode;
@@ -23,11 +23,15 @@ function mainClassOf(look: string, hasCodeBlocks: boolean): string {
   return ["docs__main", look, ...(hasCodeBlocks ? ["has-copy"] : [])].join(" ");
 }
 
+function layoutClassOf(look: string): string {
+  return look === "hw" ? "docs__layout docs__layout--wide wrap" : "docs__layout wrap";
+}
+
 export function DocsFrame(props: DocsFrameProps) {
   const { path, sections, look = "prose", hasCodeBlocks = false, children } = props;
   return (
     <SiteFrame menuPage={headerPageOf(path)} section="Docs">
-      <div className="docs__layout wrap">
+      <div className={layoutClassOf(look)}>
         <aside className="docs__side" aria-label="Docs pages">
           <DocsMenu path={path} />
         </aside>
@@ -35,9 +39,11 @@ export function DocsFrame(props: DocsFrameProps) {
           {children}
           <Pager path={path} />
         </main>
-        <aside className="docs__toc">
-          <OnThisPage sections={sections} />
-        </aside>
+        {sections && (
+          <aside className="docs__toc">
+            <OnThisPage sections={sections} />
+          </aside>
+        )}
       </div>
     </SiteFrame>
   );

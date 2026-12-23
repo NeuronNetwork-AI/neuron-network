@@ -1,0 +1,16 @@
+.hw section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 56px;
+}
+.hw section > p,
+.hw section > ul {
+  max-width: 68ch;
+}
+.hw section > p {
+  color: var(--ink);
+}
+.hw .muted {
+  color: var(--muted);
+}
