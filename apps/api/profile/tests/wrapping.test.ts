@@ -1,10 +1,8 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { wrap, wrapEvenly } from "../wrapping.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { wrap, wrapEvenly } = require("../wrapping.ts");
-
-const TEN_WIDE_LETTERS = { measureText: (text) => ({ width: text.length * 10 }) };
+const TEN_WIDE_LETTERS = { measureText: (text: string) => ({ width: text.length * 10 }) };
 
 test("words wrap between words, and inside one only if it is too wide by itself", () => {
   assert.deepEqual(wrap(TEN_WIDE_LETTERS, "one two three four five", 100), ["one two", "three four", "five"]);

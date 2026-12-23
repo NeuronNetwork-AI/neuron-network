@@ -1,14 +1,15 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadCast } from "../../story/index.ts";
+import { characterFrom, TRAITS, TYPES } from "../character.ts";
+import { ProfileError } from "../refusals.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { characterFrom, TRAITS, TYPES } = require("../character.ts");
-const { topics } = require("../../story/index.ts").loadCast();
-
+const { topics } = loadCast();
 const RULES = { castNames: ["Lily", "Ben", "Max", "Narrator"], loves: Object.keys(topics) };
 const MIA = { name: "mia", trait: "shy", type: "cat", love: "the moon" };
-const named = (name) => characterFrom({ ...MIA, name }, RULES).name;
-const refused = (code, message) => (error) => {
+const named = (name: unknown) => characterFrom({ ...MIA, name }, RULES).name;
+const refused = (code: string, message?: string) => (error: unknown) => {
+  assert.ok(error instanceof ProfileError);
   assert.equal(error.code, code);
   if (message) assert.equal(error.message, message);
   return true;

@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Activity } = require("../activity.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Activity } from "../activity.ts";
 
 const NOW = "2026-12-12T12:00:00.000Z";
 const activity = () => new Activity(() => Date.parse(NOW));

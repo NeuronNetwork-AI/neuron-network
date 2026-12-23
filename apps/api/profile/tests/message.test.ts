@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { buildMessage, parseMessage } = require("../message.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildMessage, parseMessage } from "../message.ts";
 
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
@@ -32,6 +30,6 @@ test("a profile without a display name has no line for one", () => {
 });
 
 test("anything that isn't exactly such a message is nothing", () => {
-  const changed = [["shy", "evil"], ["yes", "maybe"], ["Mia,", "Mia Rose,"], ["Mia,", "mia,"], ["Name: Zed 9", "Name: <b>"], ["12:00:00.000Z", "12:00"], [WALLET, "0OIl"]].map(([from, to]) => TEXT.replace(from, to));
+  const changed = ([["shy", "evil"], ["yes", "maybe"], ["Mia,", "Mia Rose,"], ["Mia,", "mia,"], ["Name: Zed 9", "Name: <b>"], ["12:00:00.000Z", "12:00"], [WALLET, "0OIl"]] as const).map(([from, to]) => TEXT.replace(from, to));
   for (const wrong of [`${TEXT}\n`, ` ${TEXT}`, ...changed, "", null, 7]) assert.equal(parseMessage(wrong), null, String(wrong));
 });

@@ -1,15 +1,19 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { z } from "zod";
+import { createApi, logOf } from "../../contract/index.ts";
+import { profileRoutes } from "../index.ts";
+import type { ProfileParts } from "../index.ts";
+import { ProfileError } from "../refusals.ts";
+import { PageAnswers, PictureAnswers, PostAnswers, ProfileAnswers } from "../schemas.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { createApi, logOf } = require("../../contract/index.ts");
-const { profileRoutes } = require("../index.ts");
-const { ProfileError } = require("../refusals.ts");
-const { PageAnswers, PictureAnswers, PostAnswers, ProfileAnswers } = require("../schemas.ts");
+type Steps = NonNullable<ProfileParts["profiles"]>;
 
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const STRANGER = "8fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
@@ -19,52 +23,57 @@ const TOO_MANY = { error: "rate", message: "Too many requests; try again in a fe
 const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 const CLOSED = { error: "closed", message: "The story isn't taking characters right now." };
 
-const answering = (seen = []) => ({
+const answering = (seen: unknown[] = []) => ({
   prepare: (body, client) => { seen.push(["prepare", body, client]); return { sign: "text" }; },
   submit: (body, client) => { seen.push(["submit", body, client]); return { ok: true }; },
   get: (wallet) => (wallet === WALLET ? { wallet } : null),
   page: (wallet, n) => { seen.push(["page", wallet, n]); return "<p>page</p>"; },
   card: async (wallet, n) => { seen.push(["card", wallet, n]); return n === 40 ? PNG : null; },
-});
+}) as Steps;
 
-function answersOf(method, at) {
+function answersOf(method: string, at: string): Record<number, unknown> {
   if (method === "POST") return PostAnswers;
   if (at.startsWith("/feed/profiles")) return logOf("Profiles").response;
   if (at.startsWith("/feed/share/")) return PageAnswers;
   return at.startsWith("/feed/card/") ? PictureAnswers : ProfileAnswers;
 }
 
-async function served(t, deps = {}) {
-  const costs = [];
+async function served(t: TestContext, deps: Partial<ProfileParts> = {}) {
+  const costs: [string, number][] = [];
   const api = createApi({ features: [profileRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, site: "https://site.test", profiles: null, ...deps })], log: () => {} });
   await api.ready();
   const server = http.createServer((req, res) => api.answer(req, res));
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  const call = async (method, at, body) => {
-    const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, redirect: "manual", headers: { "x-real-ip": "9.9.9.9" } });
+  const call = async (method: string, at: string, body: string | null = null) => {
+    const r = await fetch(`http://127.0.0.1:${port}${at}`, { method, body, redirect: "manual", headers: { "x-real-ip": "9.9.9.9" } });
     const bytes = Buffer.from(await r.arrayBuffer());
-    const read = r.headers.get("content-type") === "application/json" ? JSON.parse(bytes) : bytes.toString();
-    if (r.status >= 400 && bytes.length) answersOf(method, at)[r.status].parse(read);
+    const read = r.headers.get("content-type") === "application/json" ? JSON.parse(bytes.toString()) : bytes.toString();
+    const answer = answersOf(method, at)[r.status];
+    if (r.status >= 400 && bytes.length) {
+      assert.ok(answer instanceof z.ZodType);
+      answer.parse(read);
+    }
     return { status: r.status, headers: r.headers, bytes, body: read };
   };
-  const said = async (...request) => {
+  const said = async (...request: Parameters<typeof call>) => {
     const r = await call(...request);
     return [r.status, r.body];
   };
-  const typed = (at) => new Promise((resolve, reject) => {
-    http.get({ port: server.address().port, path: at, agent: false }, (r) => {
+  const typed = (at: string) => new Promise<number | undefined>((resolve, reject) => {
+    http.get({ port, path: at, agent: false }, (r) => {
       r.resume();
       r.on("end", () => resolve(r.statusCode));
     }).on("error", reject);
   });
-  return { call, said, typed, post: (body) => said("POST", "/feed/profile", body), costs };
+  return { call, said, typed, post: (body: string) => said("POST", "/feed/profile", body), costs };
 }
 
-function logFile(t, text) {
+function logFile(t: TestContext, text: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-profile-routes-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "profiles.jsonl");
@@ -73,7 +82,7 @@ function logFile(t, text) {
 }
 
 test("a post goes to the step its body asks for, and costs two calls", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { post, costs } = await served(t, { profiles: answering(seen) });
   assert.deepEqual(await post('{"wallet":"w"}'), [200, { sign: "text" }]);
   assert.deepEqual(await post('{"message":"m","signature":""}'), [200, { ok: true }]);
@@ -82,7 +91,7 @@ test("a post goes to the step its body asks for, and costs two calls", async (t)
 });
 
 test("a caller past the allowance is turned down before any step runs", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { post } = await served(t, { allowed: () => false, profiles: answering(seen) });
   assert.deepEqual(await post("{}"), [429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." }]);
   assert.deepEqual(seen, []);
@@ -90,7 +99,7 @@ test("a caller past the allowance is turned down before any step runs", async (t
 
 test("a post holds one JSON object of at most 4,096 bytes", async (t) => {
   const { post } = await served(t, { profiles: answering() });
-  const sized = (bytes) => JSON.stringify({ wallet: "x".repeat(bytes - '{"wallet":""}'.length) });
+  const sized = (bytes: number) => JSON.stringify({ wallet: "x".repeat(bytes - '{"wallet":""}'.length) });
   assert.equal((await post(sized(4096)))[0], 200);
   assert.deepEqual(await post(sized(4097)), [413, { error: "size", message: NOT_A_PROFILE }]);
   assert.deepEqual(await post("nope"), [400, { error: "body", message: NOT_A_PROFILE }]);
@@ -127,7 +136,7 @@ test("asking for a profile without a wallet's address costs nothing", async (t) 
 });
 
 test("a shared link opens the page of that visit, or of the latest, for one call", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { call, costs } = await served(t, { profiles: answering(seen) });
   const page = await call("GET", `/feed/share/${WALLET}/40`);
   assert.deepEqual([page.status, page.body, page.headers.get("content-type"), page.headers.get("cache-control")], [200, "<p>page</p>", "text/html; charset=utf-8", "public, max-age=300"]);
@@ -137,7 +146,7 @@ test("a shared link opens the page of that visit, or of the latest, for one call
 });
 
 test("a visit's picture is a PNG that is kept for a day, for two calls", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { call, costs } = await served(t, { profiles: answering(seen) });
   const card = await call("GET", `/feed/card/${WALLET}/40.png`);
   assert.deepEqual([card.status, card.headers.get("content-type"), card.headers.get("content-length"), card.headers.get("cache-control")], [200, "image/png", "6", "public, max-age=86400"]);
@@ -153,7 +162,7 @@ test("a picture that can't be drawn is a 404 nobody keeps, so it can be asked fo
 });
 
 test("an address that names no visit is an empty 404, for free", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { said, costs } = await served(t, { profiles: answering(seen) });
   const wrong = ["/feed/share/", "/feed/share/short", `/feed/share/${WALLET}/`, `/feed/share/${WALLET}/x`, `/feed/share/${WALLET}/${"1".repeat(13)}`, "/feed/card/", `/feed/card/${WALLET}.png`, `/feed/card/${WALLET}/40`, `/feed/card/${WALLET}/40.png/`, `/feed/card/${WALLET}/${"1".repeat(13)}.png`];
   for (const at of wrong) assert.deepEqual(await said("GET", at), [404, ""], at);
@@ -161,7 +170,7 @@ test("an address that names no visit is an empty 404, for free", async (t) => {
 });
 
 test("an address spelled with codes, or one that tries to leave its folder, names no visit", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { typed, costs } = await served(t, { profiles: answering(seen) });
   const coded = `%37${WALLET.slice(1)}`;
   const wrong = [
@@ -174,7 +183,7 @@ test("an address spelled with codes, or one that tries to leave its folder, name
 });
 
 test("a shared visit's address may carry a query, as links do once they are passed on", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { said, typed } = await served(t, { profiles: answering(seen) });
   for (const at of [`/feed/share/${WALLET}/40?utm_source=x`, `/feed/share/${WALLET}?n=2`, `/feed/card/${WALLET}/40.png?v=2&v=3`]) assert.equal(await typed(at), 200, at);
   assert.deepEqual(seen, [["page", WALLET, 40], ["page", WALLET, null], ["card", WALLET, 40]]);
@@ -182,7 +191,7 @@ test("a shared visit's address may carry a query, as links do once they are pass
 });
 
 test("a visit's number is read as a number, up to twelve digits", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { typed } = await served(t, { profiles: answering(seen) });
   await typed(`/feed/share/${WALLET}/0040`);
   await typed(`/feed/share/${WALLET}/999999999999`);
@@ -190,7 +199,7 @@ test("a visit's number is read as a number, up to twelve digits", async (t) => {
 });
 
 test("a caller past the allowance gets no profile, page, picture or log", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { said } = await served(t, { allowed: () => false, profiles: answering(seen), file: logFile(t, "{}\n") });
   for (const at of [`/feed/profile?wallet=${WALLET}`, `/feed/share/${WALLET}/40`, `/feed/card/${WALLET}/40.png`, "/feed/profiles"]) assert.deepEqual(await said("GET", at), [429, TOO_MANY], at);
   assert.deepEqual(seen, []);
@@ -223,6 +232,6 @@ test("a server where nobody has made a profile says so", async (t) => {
 
 test("every other method and address is an empty 404", async (t) => {
   const { said } = await served(t, { profiles: answering() });
-  const others = [["GET", "/feed/profile/"], ["GET", "/feed/profiles/"], ["GET", "/feed/share"], ["GET", "/feed/card"], ["GET", "/feed/shared/x"], ["POST", "/feed/profiles"], ["PUT", "/feed/profile"], ["OPTIONS", "/feed/profile"], ["POST", `/feed/share/${WALLET}`], ["POST", `/feed/card/${WALLET}/40.png`]];
+  const others = [["GET", "/feed/profile/"], ["GET", "/feed/profiles/"], ["GET", "/feed/share"], ["GET", "/feed/card"], ["GET", "/feed/shared/x"], ["POST", "/feed/profiles"], ["PUT", "/feed/profile"], ["OPTIONS", "/feed/profile"], ["POST", `/feed/share/${WALLET}`], ["POST", `/feed/card/${WALLET}/40.png`]] as const;
   for (const [method, at] of others) assert.deepEqual(await said(method, at), [404, ""], `${method} ${at}`);
 });

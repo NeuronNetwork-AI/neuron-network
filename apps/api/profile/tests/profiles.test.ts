@@ -1,33 +1,38 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Guests } from "../guests.ts";
+import { buildMessage } from "../message.ts";
+import { Profiles } from "../profiles.ts";
+import type { SheetInput, SignedInput } from "../profiles.ts";
+import { ProfileError } from "../refusals.ts";
+import { found } from "./found.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Guests } = require("../guests.ts");
-const { buildMessage } = require("../message.ts");
-const { Profiles } = require("../profiles.ts");
+type Reader = { wallet: string; sign: (text: string) => string };
+type Limits = NonNullable<ConstructorParameters<typeof Profiles>[0]["limits"]>;
 
 const START = "2026-12-12T12:00:00.000Z";
 const MINUTE = 60_000;
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const MIA = { name: "Mia", trait: "shy", type: "cat", love: "the moon" };
 const LINES = [{ n: 40, who: null, line: "Mia came to play." }, { n: 41, who: "Mia", line: "Hello!" }, { n: 42, who: "Lily", line: "Welcome!" }];
-const refused = (code, more = {}) => (error) => {
-  assert.deepEqual({ code: error.code, ...Object.fromEntries(Object.keys(more).map((key) => [key, error[key]])) }, { code, ...more });
+const refused = (code: string, more: Partial<Pick<ProfileError, "status" | "message" | "retryIn">> = {}) => (error: unknown) => {
+  assert.ok(error instanceof ProfileError);
+  assert.deepEqual({ code: error.code, ...Object.fromEntries(Object.keys(more).map((key) => [key, Reflect.get(error, key)])) }, { code, ...more });
   return true;
 };
-const reader = () => {
+const reader = (): Reader => {
   const key = Keypair.generate();
   return { wallet: key.publicKey.toBase58(), sign: (text) => Buffer.from(ed25519.sign(Buffer.from(text), key.secretKey.slice(0, 32))).toString("base64") };
 };
 
-function opened(limits = {}) {
+function opened(limits: Limits = {}) {
   const clock = { t: Date.parse(START) };
   const now = () => clock.t;
   const guests = new Guests({ castNames: ["Lily", "Ben"], loves: ["the moon", "stars"], now, onWelcomed: () => {}, onSaid: () => {}, onLeft: () => {} });
   const profiles = new Profiles({ guests, chain: CHAIN, limits, now });
-  const save = (who, wanted = {}, client = "one place") => {
+  const save = (who: Reader, wanted: SheetInput = {}, client = "one place") => {
     const message = profiles.prepare({ wallet: who.wallet, character: MIA, ...wanted }, client);
     const signed = profiles.check({ message, signature: who.sign(message) }, client);
     profiles.apply(signed);
@@ -45,7 +50,7 @@ test("a signed profile holds all that proves the wallet chose it", () => {
   const { id, ...rest } = signed;
   assert.deepEqual(rest, { type: "profile", wallet: who.wallet, name: "Zed", character: MIA, visit: true, chain: CHAIN, message, signature: who.sign(message) });
   assert.match(id, /^[\w-]{12}$/);
-  const { name, since, character, visits, said, lines } = profiles.get(who.wallet);
+  const { name, since, character, visits, said, lines } = found(profiles.get(who.wallet));
   assert.deepEqual({ name, since, character, visits, said, lines }, { name: "Zed", since: START, character: { ...MIA, about: "a shy cat who loves the moon" }, visits: 0, said: 0, lines: [] });
   assert.equal(profiles.options.count, 1);
 });
@@ -53,7 +58,7 @@ test("a signed profile holds all that proves the wallet chose it", () => {
 test("a profile that would be turned down is never given to the wallet to sign", () => {
   const { profiles } = opened();
   const { wallet } = reader();
-  const wrong = [
+  const wrong: [SheetInput, string][] = [
     [{ wallet: "nope", character: MIA }, "wallet"],
     [{ wallet: 7, character: MIA }, "wallet"],
     [{ wallet }, "name"],
@@ -74,7 +79,7 @@ test("a display name belongs to the wallet that took it, whatever the capitals, 
   clock.t += MINUTE;
   save(first, { name: "" });
   save(other, { name: "zed" });
-  assert.deepEqual([profiles.get(first.wallet).name, profiles.get(other.wallet).name], [null, "zed"]);
+  assert.deepEqual([found(profiles.get(first.wallet)).name, profiles.get(other.wallet)?.name], [null, "zed"]);
 });
 
 test("saving the same profile again changes nothing, and is turned down", () => {
@@ -91,7 +96,7 @@ test("a profile needs its own wallet's signature, fresh, once, for this chain", 
   const who = reader();
   const message = profiles.prepare({ wallet: who.wallet, character: MIA, visit: true }, "one place");
   const signature = who.sign(message);
-  const send = (signed) => profiles.check(signed, "one place");
+  const send = (signed: SignedInput) => profiles.check(signed, "one place");
   for (const bad of [reader().sign(message), "", "AAAA", undefined, 7]) assert.throws(() => send({ message, signature: bad }), refused("signature"), String(bad));
   assert.throws(() => send({ message: message.replace("shy", "bold"), signature }), refused("signature"));
   for (const bad of [`${message} `, undefined, 7]) assert.throws(() => send({ message: bad, signature }), refused("message"));
@@ -122,8 +127,8 @@ test("one place can't make profiles without end, and only signed ones count", ()
 test("a visit goes on its wallet's profile, and any turn of it finds it whole", () => {
   const { profiles, save } = opened({ visitsKept: 2, linesKept: 4 });
   const who = reader();
-  const at = (n) => LINES.map((line, i) => ({ ...line, n: n + i }));
-  const visit = (n, name = "Mia") => profiles.noteVisit({ wallet: who.wallet, name, about: `about ${name}`, lines: at(n), ended: START });
+  const at = (n: number) => LINES.map((line, i) => ({ ...line, n: n + i }));
+  const visit = (n: number, name = "Mia") => profiles.noteVisit({ wallet: who.wallet, name, about: `about ${name}`, lines: at(n), ended: START });
   assert.equal(profiles.latestVisit(who.wallet), null);
   visit(10);
   assert.equal(profiles.get(who.wallet), null);
@@ -131,12 +136,12 @@ test("a visit goes on its wallet's profile, and any turn of it finds it whole", 
   visit(40);
   visit(90, "Tom");
   for (const n of [40, 41, 42]) assert.deepEqual(profiles.visitAt(who.wallet, n), { n: 40, name: "Mia", about: "about Mia", lines: at(40) });
-  assert.equal(profiles.latestVisit(who.wallet).n, 90);
+  assert.equal(profiles.latestVisit(who.wallet)?.n, 90);
   assert.deepEqual([profiles.visitAt(who.wallet, 43), profiles.visitAt("nobody", 40)], [null, null]);
   visit(140);
-  assert.deepEqual([profiles.visitAt(who.wallet, 40), profiles.visitAt(who.wallet, 91).n], [null, 90]);
-  const shown = profiles.get(who.wallet);
-  assert.deepEqual([shown.visits, shown.said, shown.lines.map(({ n }) => n), shown.lines[0].at], [3, 2, [92, 140, 141, 142], START]);
+  assert.deepEqual([profiles.visitAt(who.wallet, 40), profiles.visitAt(who.wallet, 91)?.n], [null, 90]);
+  const shown = found(profiles.get(who.wallet));
+  assert.deepEqual([shown.visits, shown.said, shown.lines.map(({ n }) => n), shown.lines[0]?.at], [3, 2, [92, 140, 141, 142], START]);
 });
 
 test("a visit that doesn't say what its character was is shown with the character its wallet has now, if that is still the one", () => {
@@ -145,16 +150,16 @@ test("a visit that doesn't say what its character was is shown with the characte
   save(who);
   profiles.noteVisit({ wallet: who.wallet, name: "Mia", lines: LINES });
   profiles.noteVisit({ wallet: who.wallet, name: "Tom", lines: [{ n: 50, who: "Tom", line: "Hi!" }] });
-  assert.deepEqual([profiles.visitAt(who.wallet, 40).about, profiles.visitAt(who.wallet, 50).about], ["a shy cat who loves the moon", null]);
-  assert.equal(profiles.get(who.wallet).lines[0].at, null);
+  assert.deepEqual([profiles.visitAt(who.wallet, 40)?.about, found(profiles.visitAt(who.wallet, 50)).about], ["a shy cat who loves the moon", null]);
+  assert.equal(profiles.get(who.wallet)?.lines[0]?.at, null);
 });
 
 test("what a wallet did counts for it before it has a profile, so nothing is lost", () => {
   const { profiles, save } = opened();
   const who = reader();
   profiles.activity.noteAsk({ type: "asked", id: "q1", wallet: who.wallet, to: "lily", text: "Why?" });
-  const { questions, name, character, since } = profiles.get(who.wallet);
+  const { questions, name, character, since } = found(profiles.get(who.wallet));
   assert.deepEqual([questions.asked, name, character, since], [1, null, null, null]);
   save(who, { name: "Zed" });
-  assert.deepEqual([profiles.get(who.wallet).name, profiles.get(who.wallet).questions.asked], ["Zed", 1]);
+  assert.deepEqual([profiles.get(who.wallet)?.name, profiles.get(who.wallet)?.questions.asked], ["Zed", 1]);
 });

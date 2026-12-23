@@ -1,17 +1,19 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { DrawJob, StartDrawer } from "../drawer.ts";
+import { Pictures } from "../pictures.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Pictures } = require("../pictures.ts");
+type News = Parameters<StartDrawer>[0];
+type Drawing = { whyNot?: string | null; limits?: NonNullable<ConstructorParameters<typeof Pictures>[0]["limits"]>; answer?: (job: DrawJob, news: News) => void };
 
 const MIA = { name: "Mia", about: "a shy cat who loves the moon", who: "Mia", line: "I love the moon!" };
 const PNG = Buffer.from("a picture");
 
-function drawing({ whyNot = null, limits = {}, answer = ({ id }, news) => news.onDrawn({ id, png: PNG.toString("base64") }) } = {}) {
-  const drawers = [];
-  const jobs = [];
-  const said = [];
-  const startDrawer = (news) => {
+function drawing({ whyNot = null, limits = {}, answer = ({ id }, news) => news.onDrawn({ id, png: PNG.toString("base64") }) }: Drawing = {}) {
+  const drawers: { ready: boolean; stopped: boolean; news: News }[] = [];
+  const jobs: DrawJob[] = [];
+  const said: string[] = [];
+  const startDrawer: StartDrawer = (news) => {
     const drawer = { ready: true, stopped: false, news };
     drawers.push(drawer);
     return {
@@ -57,14 +59,14 @@ test("with twenty-four pictures waiting, one more is turned away", async (t) => 
 test("a picture has eight seconds, then its process is stopped and a new one draws it when it is asked for again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { pictures, drawers, jobs, said } = drawing({ answer: never });
-  let answer = "waiting";
+  let answer: Buffer | string | null = "waiting";
   const asked = pictures.picture("a", MIA).then((png) => { answer = png; });
   t.mock.timers.tick(7999);
   await Promise.resolve();
-  assert.deepEqual([answer, drawers[0].stopped], ["waiting", false]);
+  assert.deepEqual([answer, drawers[0]?.stopped], ["waiting", false]);
   t.mock.timers.tick(1);
   await asked;
-  assert.deepEqual([answer, drawers[0].stopped, said], [null, true, ["a picture wasn't drawn: it took too long"]]);
+  assert.deepEqual([answer, drawers[0]?.stopped, said], [null, true, ["a picture wasn't drawn: it took too long"]]);
   void pictures.picture("a", MIA);
   assert.deepEqual([jobs.length, drawers.length], [2, 2]);
 });
@@ -74,18 +76,23 @@ test("a picture drawn in time leaves its process running", async (t) => {
   const { pictures, drawers, said } = drawing();
   assert.deepEqual(await pictures.picture("a", MIA), PNG);
   t.mock.timers.tick(8000);
-  assert.deepEqual([drawers[0].stopped, said], [false, []]);
+  assert.deepEqual([drawers[0]?.stopped, said], [false, []]);
 });
 
 test("a process that goes away loses only its own pictures, and the next one starts a new process", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { pictures, drawers, jobs, said } = drawing({ answer: never });
   const lost = pictures.picture("a", MIA);
-  drawers[0].ready = false;
+  const [first] = drawers;
+  assert.ok(first);
+  first.ready = false;
   const kept = pictures.picture("b", MIA);
-  drawers[0].news.onGone();
+  first.news.onGone();
   assert.equal(await lost, null);
-  drawers[1].news.onDrawn({ id: jobs[1].id, png: PNG.toString("base64") });
+  const [, second] = drawers;
+  const [, job] = jobs;
+  assert.ok(second && job);
+  second.news.onDrawn({ id: job.id, png: PNG.toString("base64") });
   assert.deepEqual([await kept, drawers.length, said], [PNG, 2, ["a picture wasn't drawn: the drawing process stopped"]]);
 });
 

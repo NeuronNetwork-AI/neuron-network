@@ -1,10 +1,9 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { displayNameFrom } from "../display-name.ts";
+import { ProfileError } from "../refusals.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { displayNameFrom } = require("../display-name.ts");
-
-const refused = (code) => (error) => error.code === code;
+const refused = (code: string) => (error: unknown) => error instanceof ProfileError && error.code === code;
 
 test("a display name is 2 to 20 letters and numbers, with single separators between them", () => {
   for (const [typed, shown] of [["  Zed   the 2nd ", "Zed the 2nd"], ["moon_cat-7", "moon_cat-7"], ["Zo", "Zo"], ["a".repeat(20), "a".repeat(20)]]) assert.equal(displayNameFrom(typed), shown);
