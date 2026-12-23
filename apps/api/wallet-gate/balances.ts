@@ -81,15 +81,14 @@ export class Balances {
     return amount;
   }
 
-  async readAgain(wallet: string): Promise<boolean> {
+  async readAgain(wallet: string, onRead: () => void): Promise<void> {
     this.asked += 1;
     const before = this.known.get(wallet);
     try {
       this.#keepAnswer(wallet, answerOf(await this.#read(wallet)), before);
-      return true;
+      onRead();
     } catch {
       this.failed += 1;
-      return false;
     }
   }
 

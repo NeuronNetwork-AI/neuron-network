@@ -207,7 +207,7 @@ export class BalanceFeed {
   async tick(): Promise<void> {
     this.#letGoOfUnused();
     for (const s of this.#sources) this.#dropIfSilent(s);
-    await Promise.all(this.#sources.map((s) => (s.connection ? this.#readWaiting(s) : this.#open(s))));
+    await Promise.all(this.#sources.map((s) => (s.connection ? (s.toRead.size ? this.#readWaiting(s) : null) : this.#open(s))));
     await this.#tellState();
   }
 

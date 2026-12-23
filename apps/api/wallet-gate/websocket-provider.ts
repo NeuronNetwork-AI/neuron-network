@@ -92,9 +92,9 @@ class SocketConnection implements Connection {
     this.#subscriptionsOf.delete(wallet);
   }
 
-  read(wallet: string, minSlot: number | null): Promise<ReadBalance> {
+  async read(wallet: string, minSlot: number | null): Promise<ReadBalance> {
     const { rpc, mint, fetch } = this.#settings;
-    return readBalance({ rpc, wallet, mint, minSlot, fetch });
+    return await readBalance({ rpc, wallet, mint, minSlot, fetch });
   }
 
   close(): void {

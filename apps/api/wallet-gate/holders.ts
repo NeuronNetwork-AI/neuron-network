@@ -107,7 +107,13 @@ export class Holders {
     this.#signingIn.add(wallet);
     let verdict: Verdict;
     try {
-      if (!(await this.#isWatchTaken(wallet))) this.#balances.readByAge(wallet);
+      let isTaken: unknown;
+      try {
+        isTaken = await this.#onWatch(wallet);
+      } catch {
+        isTaken = false;
+      }
+      if (isTaken === false) this.#balances.readByAge(wallet);
       verdict = await this.holding(wallet, this.#limits.retryMs);
     } finally {
       this.#signingIn.delete(wallet);
@@ -115,14 +121,6 @@ export class Holders {
     if (!verdict.ok) throw new HolderError("none", 403, whyTurnedAway(verdict, { passInUse: false }));
     this.#passed.set(wallet, true);
     return { ...this.#passes.give(wallet), minUsd: verdict.min };
-  }
-
-  async #isWatchTaken(wallet: string): Promise<boolean> {
-    try {
-      return (await this.#onWatch(wallet)) !== false;
-    } catch {
-      return false;
-    }
   }
 
   async check(pass: unknown): Promise<string> {
@@ -201,16 +199,12 @@ export class Holders {
   }
 
   async recheck(): Promise<void> {
-    await Promise.all(
-      [...this.#passed.keys()].map(async (wallet) => {
-        if (await this.#balances.readAgain(wallet)) this.#tellChange(wallet);
-      }),
-    );
+    await Promise.all([...this.#passed.keys()].map((wallet) => this.#balances.readAgain(wallet, () => this.#tellChange(wallet))));
   }
 
   async reprice(): Promise<void> {
     try {
-      await this.#price?.refresh();
+      if (this.#price) await this.#price.refresh();
     } catch {
       return;
     }

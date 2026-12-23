@@ -47,8 +47,13 @@ export class LatestPrice {
     }
   }
 
-  async #ask(): Promise<PriceAt> {
-    const told = await this.#read();
+  #ask(): Promise<PriceAt> {
+    return Promise.resolve()
+      .then(() => this.#read())
+      .then((told) => this.#keep(told));
+  }
+
+  #keep(told: Price): PriceAt {
     if (!told || !(told.usd > 0) || !Number.isInteger(told.decimals)) throw new Error("not a price");
     const price = { at: this.#now(), usd: told.usd, decimals: told.decimals };
     this.#last = price;
