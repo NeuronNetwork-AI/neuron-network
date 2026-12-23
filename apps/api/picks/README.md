@@ -30,7 +30,7 @@ if (routes.takes(req.method, url)) return routes.answer(req, res, url);
 | `POST /feed/picks` with `{ wallet, sheet, picks }` | Gives the message to sign | `PrepareInput`, `MessageToSign` |
 | `POST /feed/picks` with `{ message, signature }` | Takes the signed picks | `SubmitInput`, `TakenSheet` |
 
-Every post costs 5 calls. `OPTIONS /feed/picks` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
+Every post costs 5 calls, or nothing while picks are closed. `OPTIONS /feed/picks` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
 
 ## Why it is so
 
