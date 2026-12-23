@@ -60,7 +60,7 @@ Explorer: decode post-quantum key instructions and show who signed with which ke
 Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library (#52)
 ```
 
-Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
+Say what someone using the site or the chain would notice, not which files moved. Areas already in use: API, API image, Terminal (the chat page), Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
 ## Before pushing
 
@@ -77,7 +77,7 @@ Then run these before every push. They take a few seconds. GitHub runs them too,
 
 ```bash
 npm run typecheck
-npm run terminal:test
+npm run api:test
 npm run sdk:test
 npm run site:test
 npm run model:replay:test
@@ -89,10 +89,10 @@ npm run fmt:check
 
 Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run terminal:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run api:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
 - They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run chain:build-programs` and `npm run model:build-programs`. An old build fails tests the code would pass.
-- The terminal's tests that start a real server are skipped until the node, the model tool and the chat model are built. [terminal.yml](.github/workflows/terminal.yml) has the commands. Then run `npm run terminal:test:all`, which starts one server at a time.
+- The API server's tests that start a real server are skipped until the node, the model tool and the chat model are built. [api.yml](.github/workflows/api.yml) has the commands. Then run `npm run api:test:all`, which starts one server at a time.
 - Fetch the small models once with `npm run model:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:
@@ -105,7 +105,7 @@ Then run the suites your change touches:
 | The bridge | `npm run chain:bridge-e2e` |
 | Settlement on Solana | `npm run chain:settlement-e2e` |
 
-Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `apps/terminal/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/terminal` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
+Each feature of the API server has its own folder in [apps/api](apps/api/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `apps/api/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/api` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 
 ## Keep the README true
 

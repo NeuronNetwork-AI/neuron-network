@@ -1,6 +1,6 @@
-// The live story: renders the story feed from apps/terminal/server.cjs.
+// The live story: renders the story feed from apps/api/server.cjs.
 // Live: on neuronnetwork.dev, the always-on driver on our server (proxied at /feed); on
-// your own computer, `npm run terminal` (127.0.0.1:4174). If neither answers, a recorded
+// your own computer, `npm run api` (127.0.0.1:4174). If neither answers, a recorded
 // real session (recorded.json) is replayed with its original pacing.
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -483,7 +483,7 @@
       setMode(null, "Offline");
       reset();
       castEl.textContent = "";
-      sys(LOCAL ? "No live feed and no recording found (run npm run terminal)." : "The live feed is unavailable right now, and the recording didn't load. This page keeps trying.");
+      sys(LOCAL ? "No live feed and no recording found (run npm run api)." : "The live feed is unavailable right now, and the recording didn't load. This page keeps trying.");
       return;
     }
     const day = new Date(data.recorded).toISOString().slice(0, 10);
@@ -493,7 +493,7 @@
       reset();
       sys(
         LOCAL
-          ? `No live feed on this computer (start npm run terminal). Replaying a session recorded on ${day}.`
+          ? `No live feed on this computer (start npm run api). Replaying a session recorded on ${day}.`
           : `The live feed is unavailable right now, so this is a session recorded on ${day}.`
       );
       let prev = null;

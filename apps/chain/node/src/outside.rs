@@ -13,7 +13,7 @@
 //!
 //! `POST` routes on the RPC address, behind the same token as the RPC when one is set. They sit
 //! under `/sync` with the rest of what another machine asks a chain's node for, and the story's
-//! driver passes them on as they are (apps/terminal/operators/work.cjs). The body is the text the machine's key
+//! driver passes them on as they are (apps/api/operators/work.cjs). The body is the text the machine's key
 //! signed: a heading that says what it is, then a line of JSON ([`Signed`]). The key goes in
 //! `X-Neuron-Key` (base58) and the signature in `X-Neuron-Signature` (base64). They are looked at
 //! in this order, each before anything more is read: the key has to be one this node lists, the

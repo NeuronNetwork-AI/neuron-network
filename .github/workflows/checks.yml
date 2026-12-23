@@ -1,5 +1,5 @@
 # The quick checks, on every push to main or staging and every pull request: types, the
-# terminal's tests, the wallet check-up's tests, the post-quantum key formats, that the README's
+# API server's tests, the wallet check-up's tests, the post-quantum key formats, that the README's
 # tests table matches the code, and that the Rust code is formatted.
 # The Rust suites have their own workflows: programs.yml, model.yml and rollup.yml. The validator
 # suites aren't on GitHub yet (see README.md, "Tests").
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   quick:
-    name: Types, terminal tests, README table
+    name: Types, API tests, README table
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,8 +38,8 @@ jobs:
           mkdir -p target/types
           cp packages/sdk/idl/*.ts target/types/
           npm run typecheck
-      - name: The terminal's tests
-        run: npm run terminal:test
+      - name: The API server's tests
+        run: npm run api:test
       - name: The SDK's and the plugin's tests
         run: npm run sdk:test
       - name: The site's page tests

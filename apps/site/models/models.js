@@ -1,8 +1,8 @@
 // Models: the language models the network runs, and how many lending machines host each. The
-// terminal (apps/terminal/server.cjs, apps/terminal/models/modellist.cjs) lists the models of the team's list that are
+// terminal (apps/api/server.cjs, apps/api/models/modellist.cjs) lists the models of the team's list that are
 // live on the chain, with the node's count of machines that asked for work for each lately. On
 // neuronnetwork.dev it's proxied at /feed/models, on your own computer it's
-// `npm run terminal -- --keep-chain` with readers' terminals open (127.0.0.1:4174).
+// `npm run api -- --keep-chain` with readers' terminals open (127.0.0.1:4174).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);

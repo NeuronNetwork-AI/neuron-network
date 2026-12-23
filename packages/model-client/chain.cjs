@@ -228,7 +228,7 @@ async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPort = nu
   if (keep && fs.existsSync(metaFile) && fs.existsSync(path.join(work, "data", "genesis.json"))) {
     const mismatch = await chainMismatch(work, programSo, models, bigModels, wideModels);
     if (!mismatch) meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
-    else if (settlement) throw new Error(`the chain in ${work} can't carry on: ${mismatch}. It reports to Solana, so a new chain needs registering there (see apps/terminal/deploy/README.md); not starting one here`);
+    else if (settlement) throw new Error(`the chain in ${work} can't carry on: ${mismatch}. It reports to Solana, so a new chain needs registering there (see apps/api/deploy/README.md); not starting one here`);
     else reason = mismatch;
   }
   if (!meta) {

@@ -193,13 +193,13 @@ transactions don't name a position, so a batch runs back to back in one block.
 ```bash
 NEURON_FETCH_SMOLLM2=1 sh packages/model/scripts/fetch.sh                        # SmolLM2-360M-Instruct, 724 MB
 packages/model/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048
-npm run terminal -- --model smollm2-360m-instruct             # live, feed on :4174 for apps/site/story
-npm run terminal -- --model smollm2-360m-instruct --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
-npm run terminal -- --model smollm2-360m-instruct --lane      # the same on the model lane (a new local chain)
+npm run api -- --model smollm2-360m-instruct             # live, feed on :4174 for apps/site/story
+npm run api -- --model smollm2-360m-instruct --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
+npm run api -- --model smollm2-360m-instruct --lane      # the same on the model lane (a new local chain)
 node packages/model/scripts/story-check.cjs                                      # a scripted story on chain, checked against the host
 ```
 
-`apps/terminal/server.cjs` runs Lily, Ben, Max and a narrator on a local rollup node. With a chat model
+`apps/api/server.cjs` runs Lily, Ben, Max and a narrator on a local rollup node. With a chat model
 (SmolLM2) the model is placed in the node's first block, the whole story is one session
 (`packages/model-client/session.cjs`: append a question, run Steps that bring only the accounts each layer reads,
 two blocks' worth in flight without waiting for each other, rewind what the line didn't use), and `neuron-llm encode` is the tokenizer. With
