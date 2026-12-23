@@ -46,3 +46,9 @@
 .home__slot .composer__note {
   display: none;
 }
+@media (--below-laptop) {
+  .home__slot .composer__keys,
+  .home__slot .composer__pick-tag {
+    display: none;
+  }
+}

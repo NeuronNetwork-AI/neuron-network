@@ -44,6 +44,7 @@
   font-weight: 600;
 }
 .hw p {
+  max-width: var(--measure);
   margin: 0;
 }
 .hw code,
@@ -85,13 +86,23 @@
 
 .hw .spec {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
   margin: var(--space-8) 0 var(--space-2);
   background: var(--line);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   overflow: hidden;
+}
+@media (--from-tablet) {
+  .hw .spec {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (--from-desktop) {
+  .hw .spec {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 .hw .spec div {
   background: var(--color-surface);

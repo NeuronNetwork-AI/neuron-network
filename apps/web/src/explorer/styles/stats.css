@@ -4,7 +4,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0 0 var(--space-3);
 }
-@media (--from-tablet) {
+@media (--from-laptop) {
   .stats-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

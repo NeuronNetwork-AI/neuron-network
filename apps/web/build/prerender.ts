@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { createServer } from "vite-plus";
 import type { Plugin, ViteDevServer } from "vite-plus";
-import { SOURCE } from "./places.ts";
+import { PRERENDER_CACHE, SOURCE } from "./places.ts";
 
 const EMPTY_PAGE = '<div id="page"></div>';
 const ENTRY = /<script type="module" src="([^"]+)">/;
@@ -35,6 +35,7 @@ function pageLoader(): Promise<ViteDevServer> {
   return createServer({
     configFile: false,
     root: SOURCE,
+    cacheDir: PRERENDER_CACHE,
     appType: "custom",
     logLevel: "error",
     server: { middlewareMode: true, ws: false },

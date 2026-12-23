@@ -37,6 +37,7 @@
 .prose p,
 .prose li {
   color: var(--color-text-primary);
+  max-width: var(--measure);
 }
 .prose .lead {
   font-size: var(--text-lg);

@@ -1,4 +1,4 @@
-import { Scroller } from "../../page/Scroller.tsx";
+import { DocsTable } from "../frame/DocsTable.tsx";
 import { Heading } from "../frame/Heading.tsx";
 import { ALLOWANCES } from "./sections.ts";
 
@@ -15,27 +15,6 @@ const RULES = [
   ["The Pause button", "Blocks every assistant action until unpaused"],
 ] as const;
 
-function RulesTable() {
-  return (
-    <Scroller tag="table">
-      <thead>
-        <tr>
-          <th>The owner sets</th>
-          <th>Enforced on chain as</th>
-        </tr>
-      </thead>
-      <tbody>
-        {RULES.map(([sets, enforced]) => (
-          <tr key={sets}>
-            <td>{sets}</td>
-            <td>{enforced}</td>
-          </tr>
-        ))}
-      </tbody>
-    </Scroller>
-  );
-}
-
 export function Allowances() {
   return (
     <>
@@ -45,7 +24,7 @@ export function Allowances() {
         program. The assistant signs with a <strong>session key</strong> that can only move money
         through the program, and only inside the owner&apos;s rules:
       </p>
-      <RulesTable />
+      <DocsTable head={["The owner sets", "Enforced on chain as"]} rows={RULES} />
       <ul>
         <li>
           <strong>Session keys never need SOL.</strong> The key only signs; a relayer pays the

@@ -48,6 +48,7 @@
   max-width: 68ch;
 }
 .hw .page__note {
+  max-width: var(--measure);
   margin-top: var(--space-16);
   padding-top: var(--space-4);
   border-top: 1px solid var(--line);

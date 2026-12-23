@@ -25,6 +25,7 @@
   }
   .card__show {
     flex: 1;
+    min-width: 0;
     height: auto;
     min-height: 72px;
   }

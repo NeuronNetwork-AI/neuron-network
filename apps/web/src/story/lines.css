@@ -22,6 +22,7 @@
   padding-top: 0.5em;
 }
 .l__body {
+  max-width: var(--measure);
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }

@@ -79,6 +79,7 @@
   margin-top: var(--space-2);
 }
 .mods__fine {
+  max-width: var(--measure);
   margin-top: var(--space-8);
   font-size: var(--text-sm);
   color: var(--color-text-secondary);

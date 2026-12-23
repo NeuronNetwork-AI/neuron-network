@@ -15,6 +15,7 @@
   gap: 0 var(--space-5);
 }
 .foot a:not(.brand) {
+  min-width: var(--target);
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
