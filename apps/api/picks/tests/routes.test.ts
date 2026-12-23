@@ -1,50 +1,59 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { z } from "zod";
+import { createApi, logOf } from "../../contract/index.ts";
+import { picksRoutes } from "../index.ts";
+import type { PicksParts } from "../index.ts";
+import { PicksAnswers } from "../schemas.ts";
+import { PickError } from "../refusals.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { createApi, logOf } = require("../../contract/index.ts");
-const { picksRoutes } = require("../index.ts");
-const { PicksAnswers } = require("../schemas.ts");
-const { PickError } = require("../refusals.ts");
+type Steps = NonNullable<PicksParts["picks"]>;
 
 const NOT_PICKS = "That isn't a set of picks this page made. Send it again.";
-const answering = (seen = []) => ({
+const answering = (seen: unknown[] = []) => ({
   deal: (body, client) => { seen.push(["deal", body, client]); return { sheet: "s" }; },
   prepare: (body) => { seen.push(["prepare", body]); return { sign: "text" }; },
   submit: (body) => { seen.push(["submit", body]); return { ok: true }; },
-});
-const failing = (error) => ({ ...answering(), deal: () => { throw error; } });
+}) as Steps;
+const failing = (error: Error): Steps => ({ ...answering(), deal: () => { throw error; } });
 
-async function served(t, deps = {}) {
-  const costs = [];
+async function served(t: TestContext, deps: Partial<PicksParts> = {}) {
+  const costs: [string, number][] = [];
   const api = createApi({ features: [picksRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, picks: null, ...deps })], log: () => {} });
   await api.ready();
   const server = http.createServer((req, res) => {
     api.answer(req, res);
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  const call = async (method, at, body) => {
-    const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, headers: { "x-real-ip": "9.9.9.9" } });
+  const call = async (method: string, at: string, body: string | null = null) => {
+    const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${at}`, { method, body, headers: { "x-real-ip": "9.9.9.9" } });
     const text = await r.text();
-    if (r.status !== 200 && text) (method === "GET" ? logOf("Picks").response : PicksAnswers)[r.status].parse(JSON.parse(text));
+    const answers: Record<number, unknown> = method === "GET" ? logOf("Picks").response : PicksAnswers;
+    const answer = answers[r.status];
+    if (r.status !== 200 && text) {
+      assert.ok(answer instanceof z.ZodType);
+      answer.parse(JSON.parse(text));
+    }
     return { status: r.status, headers: r.headers, body: r.headers.get("content-type") === "application/json" ? JSON.parse(text) : text };
   };
-  const post = async (body) => {
+  const post = async (body: string) => {
     const r = await call("POST", "/feed/picks", body);
     return [r.status, r.body];
   };
   return { call, post, costs };
 }
 
-function logFile(t, text) {
+function logFile(t: TestContext, text: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-picks-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "picks.jsonl");
@@ -53,7 +62,7 @@ function logFile(t, text) {
 }
 
 test("a post goes to the step its body asks for, and costs five calls", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { post, costs } = await served(t, { picks: answering(seen) });
   assert.deepEqual(await post('{"wallet":"w"}'), [200, { sheet: "s" }]);
   assert.deepEqual(await post('{"wallet":"w","picks":[]}'), [200, { sign: "text" }]);
@@ -69,7 +78,7 @@ test("a post is turned down for free when picks are closed", async (t) => {
 });
 
 test("a caller past the allowance is turned down before any step runs", async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { post } = await served(t, { allowed: () => false, picks: answering(seen) });
   assert.deepEqual(await post("{}"), [429, { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." }]);
   assert.deepEqual(seen, []);
@@ -77,7 +86,7 @@ test("a caller past the allowance is turned down before any step runs", async (t
 
 test("a post holds one JSON object of at most 4,096 bytes", async (t) => {
   const { post } = await served(t, { picks: answering() });
-  const sized = (bytes) => JSON.stringify({ wallet: "x".repeat(bytes - '{"wallet":""}'.length) });
+  const sized = (bytes: number) => JSON.stringify({ wallet: "x".repeat(bytes - '{"wallet":""}'.length) });
   assert.equal((await post(sized(4096)))[0], 200);
   assert.deepEqual(await post(sized(4097)), [413, { error: "size", message: NOT_PICKS }]);
   assert.deepEqual(await post("nope"), [400, { error: "body", message: NOT_PICKS }]);
@@ -117,7 +126,7 @@ test("a server where nobody has sent picks says so", async (t) => {
 
 test("only a GET or a POST of exactly /feed/picks is taken", async (t) => {
   const { call } = await served(t, { picks: answering() });
-  for (const [method, at] of [["GET", "/feed/picks/"], ["GET", "/feed/picksx"], ["POST", "/feed/picks/x"], ["PUT", "/feed/picks"], ["DELETE", "/feed/picks"], ["OPTIONS", "/feed/picks"]]) {
+  for (const [method, at] of [["GET", "/feed/picks/"], ["GET", "/feed/picksx"], ["POST", "/feed/picks/x"], ["PUT", "/feed/picks"], ["DELETE", "/feed/picks"], ["OPTIONS", "/feed/picks"]] as const) {
     const { status, body } = await call(method, at);
     assert.deepEqual([status, body], [404, ""], `${method} ${at}`);
   }

@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { RecentTimes } = require("../recent-times.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RecentTimes } from "../recent-times.ts";
 
 test("a time counts until the window has passed", () => {
   const times = new RecentTimes(1000);

@@ -1,11 +1,15 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { ed25519 } from "@noble/curves/ed25519";
+import { PublicKey } from "@solana/web3.js";
+import { openPicks, sheetId } from "../index.ts";
+import type { LoggedSheet, OpenPicks, SavedPicks, SignedSheet, StoryEntry, SubmitInput } from "../index.ts";
+import { PickError } from "../refusals.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { PublicKey } = require("@solana/web3.js");
-const { openPicks, sheetId } = require("../index.ts");
+type Opening = { lines?: number; saved?: unknown; entries?: ({ type: "picks" } & SignedSheet)[]; full?: boolean };
+type Reader = { wallet: string; sign: (text: string) => string };
 
 const NOON = Date.parse("2026-12-06T12:00:00.000Z");
 const SECOND = 1000;
@@ -49,58 +53,60 @@ const STALE = { code: "stale", status: 400, message: "That took too long to sign
 const SIGNATURE = { code: "signature", status: 400, message: "The signature doesn't match the wallet.", retryIn: undefined };
 const AGAIN = { code: "again", status: 400, message: "Those picks were already sent.", retryIn: undefined };
 const DOWN = { code: "down", status: 503, message: "Your picks couldn't be saved just now. Send them again in a minute.", retryIn: undefined };
-const day = (when, retryIn) => ({ code: "day", status: 429, message: `You've read a lot of lines today. You can read more in ${when}.`, retryIn });
+const day = (when: string, retryIn: number) => ({ code: "day", status: 429, message: `You've read a lot of lines today. You can read more in ${when}.`, retryIn });
 
-const hashOf = (n) => crypto.createHash("sha256").update(`entry ${n}`).digest("hex");
-const lineOf = (n) => ({ type: "line", n, chapter: 1, who: "lily", kind: "speech", question: "What now?", line: `Line ${n}.`, raw: `Line ${n}.` });
-const refusal = (step) => {
+const hashOf = (n: number) => crypto.createHash("sha256").update(`entry ${n}`).digest("hex");
+const lineOf = (n: number): StoryEntry => ({ type: "line", n, chapter: 1, who: "lily", kind: "speech", question: "What now?", line: `Line ${n}.`, raw: `Line ${n}.` });
+const refusal = (step: () => unknown) => {
   try {
     step();
-  } catch ({ code, status, message, retryIn }) {
+  } catch (error) {
+    assert.ok(error instanceof PickError);
+    const { code, status, message, retryIn } = error;
     return { code, status, message, retryIn };
   }
   return null;
 };
 
-function reader(seed) {
+function reader(seed: number): Reader {
   const key = crypto.createHash("sha256").update(`reader ${seed}`).digest();
   return holder(new Uint8Array(key));
 }
-function holder(key) {
+function holder(key: Uint8Array): Reader {
   const wallet = new PublicKey(ed25519.getPublicKey(key)).toBase58();
-  return { wallet, sign: (text) => Buffer.from(ed25519.sign(Buffer.from(text), key)).toString("base64") };
+  return { wallet, sign: (text: string) => Buffer.from(ed25519.sign(Buffer.from(text), key)).toString("base64") };
 }
 const LILY = holder(new Uint8Array(32).fill(7));
 const BEN = holder(new Uint8Array(32).fill(8));
 
-function opened(t, { lines = 40, saved = null, entries = [], full = false } = {}) {
+function opened(t: TestContext, { lines = 40, saved = null, entries = [], full = false }: Opening = {}) {
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ["Date"], now: NOON });
   t.mock.method(Math, "random", () => 0);
   const disk = { full };
   const picks = openPicks({
     log: { add: (entry) => !disk.full && entries.push(entry) > 0, info: () => ({ bytes: 0, head: null }) },
-    logged: (add) => [...entries].forEach(add),
+    logged: (add) => ([...entries] as LoggedSheet[]).forEach(add),
     story: (add) => {
       for (let n = 1; n <= lines; n++) add(lineOf(n), hashOf(n));
     },
     cast: [{ id: "lily", name: "Lily" }],
     chain: CHAIN,
-    saved,
+    saved: saved as SavedPicks | null,
     onTaken: () => {},
   });
-  return { picks, entries, disk, at: (ms) => t.mock.timers.setTime(NOON + ms) };
+  return { picks, entries, disk, at: (ms: number) => t.mock.timers.setTime(NOON + ms) };
 }
 
-function asked(picks, who, marks = MIXED, client = "a") {
+function asked(picks: OpenPicks, who: Reader, marks = MIXED, client = "a") {
   const { sheet } = picks.deal({ wallet: who.wallet }, client);
   return picks.prepare({ wallet: who.wallet, sheet, picks: marks }).sign;
 }
-function signed(picks, who, marks = MIXED, client = "a") {
+function signed(picks: OpenPicks, who: Reader, marks = MIXED, client = "a") {
   const message = asked(picks, who, marks, client);
   return { message, signature: who.sign(message) };
 }
-const resigned = (who, message) => ({ message, signature: who.sign(message) });
+const resigned = (who: Reader, message: string) => ({ message, signature: who.sign(message) });
 
 test("the wallet is asked to sign exactly this text", (t) => {
   const { picks } = opened(t);
@@ -145,7 +151,7 @@ test("a sheet saved by an earlier run can still be signed and sent", (t) => {
 });
 
 test("a saved sheet is dropped when a line of it is gone or it isn't the sheet it says", (t) => {
-  const dropped = [
+  const dropped: [string, unknown][] = [
     ["nothing saved", undefined],
     ["a run that saved no sheets", {}],
     ["no sheet", { open: [null] }],
@@ -233,6 +239,7 @@ test("picks sent just before a restart can't be sent again, however long the log
   const body = signed(before.picks, LILY);
   before.picks.submit(body);
   const [newest] = before.entries;
+  assert.ok(newest);
   const older = Array.from({ length: 20_000 }, (_, i) => ({ ...newest, at: "2026-12-01T00:00:00.000Z", signature: `older ${i}` }));
   const { picks } = opened(t, { entries: [...older, { ...newest, at: "2026-12-06T12:00:00.000Z" }] });
   assert.deepEqual(refusal(() => picks.submit(body)), AGAIN);
@@ -241,7 +248,7 @@ test("picks sent just before a restart can't be sent again, however long the log
 test("picks are refused for the sheet first, then for what they are, then for marking nothing", (t) => {
   const { picks } = opened(t);
   const { sheet } = picks.deal({ wallet: LILY.wallet }, "a");
-  const prepared = (marks, of = sheet) => refusal(() => picks.prepare({ wallet: LILY.wallet, sheet: of, picks: marks }));
+  const prepared = (marks: unknown, of: string | null = sheet) => refusal(() => picks.prepare({ wallet: LILY.wallet, sheet: of, picks: marks }));
   assert.deepEqual(prepared("great", "another"), SHEET);
   assert.deepEqual(prepared(UNSURE, null), SHEET);
   for (const marks of [null, "good", {}, [], MIXED.slice(1), [...MIXED, "good"], [...MIXED.slice(1), "great"], [...UNSURE.slice(1), null], [...UNSURE.slice(1), ["good"]]]) assert.deepEqual(prepared(marks), PICKS);
@@ -254,7 +261,7 @@ test("signed picks are refused for the text, the chain, the time, the signature,
   const sent = signed(picks, LILY);
   const old = "T11:54:59.999Z";
   const onChain = sent.message.replace(CHAIN, OTHER_CHAIN);
-  const sending = (body) => refusal(() => picks.submit(body));
+  const sending = (body: SubmitInput) => refusal(() => picks.submit(body));
 
   assert.deepEqual(sending({ message: `${onChain} `, signature: "x" }), MESSAGE);
   assert.deepEqual(sending({ message: undefined, signature: sent.signature }), MESSAGE);
