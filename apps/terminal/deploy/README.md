@@ -862,41 +862,6 @@ node, the story waited while the process was stopped and went on when it came ba
 `neuron-node replay` of the chain agreed with every answer. Not tried: two computers, a graphics
 card through the driver, or the service itself.
 
-### Private chats
-
-A reader can turn on Private on their terminal. Their message is then never written on the chain:
-two operators' machines from a list the team keeps write the answer, the reader gets it back with
-a receipt, and nobody else is sent it ([apps/terminal/private](../../apps/terminal/private/README.md)).
-Off unless `PRIVATE_CHATS=1`, and it needs readers' terminals, the lane and operators' machines
-(`READER_TERMINAL=1`, `MODEL_LANE=1`, and `LANE_OPERATORS` or `LANE_INVITE_KEY`): the service
-refuses to start with it otherwise.
-
-- `PRIVATE_MACHINES` is a file the team keeps, `{ "machines": ["ADDRESS", ...] }`, with the keys
-  of the machines approved to answer private messages. The file is read again when it changes, so a key added or taken off counts from the next
-  message, with no restart. A file that can't be read closes private messages until it is fixed,
-  and the log says why.
-- A message goes to two approved machines that asked for work in the last minute holding the
-  model, picked at random. Each gets the same question with the same seed, over the calls it
-  already makes to `/sync/work`: the driver answers its next take with the question instead of
-  passing it on, holds its takes while it writes, drops its words, and keeps its answer. None of
-  them reaches the node. The two answers have to be the same, to the byte, or the reader gets an
-  error. A machine has 30 seconds to ask for work and 90 more to answer.
-- The answer goes back only in the answer to the reader's request. The question and the answer
-  travel in request bodies, never in an address, and nothing in the driver logs or keeps them.
-  What the machines do with them is their operators' word: nothing checks yet that a machine
-  runs software that keeps nothing.
-- Each answer's receipt (its salted fingerprint, the model and the two machines) is kept in
-  `PRIVATE_RECEIPTS`, a log that only grows, beside the story (`private-receipts.jsonl`). The salt
-  is given only to the reader. Anyone they show the salt, the message and the answer to can check
-  them against the receipt with `POST /feed/private/check`. The receipt isn't on the chain yet.
-- A reader may send 20 private messages an hour, and four are answered at once, everyone's.
-  Models kept for holders aren't offered privately.
-- The site has to pass `/feed/private`, `/feed/private/check` and `/feed/private/receipt`
-  through (`deploy/site/Caddyfile`), so deploy the site with it.
-
-Tried only in the tests, with machines that answer as `neuron-node write` does. Not tried with
-`neuron-node write` itself, or on the service.
-
 ## Operators
 
 Set `OPERATORS=1` on the service and anyone can run a copy of the chain that follows this one

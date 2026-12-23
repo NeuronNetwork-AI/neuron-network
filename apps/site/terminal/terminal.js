@@ -12,12 +12,6 @@
 // on the right. "Terminal" at the top sets the same conversation the way a terminal does.
 // Under each reply, "On chain" opens what it took on the chain.
 //
-// Where the terminal has private answers on (GET /feed/private, apps/terminal/private), a
-// Private switch under the box sends the next messages there instead (POST /feed/private):
-// each is answered on its own, by two machines the team approved, and isn't written on the
-// chain. Its answer comes back with a receipt the reader can copy, to prove the answer later.
-// Nothing of a private message is kept in this browser.
-//
 // Locally the terminal runs on 127.0.0.1:4174 (`npm run terminal -- --model
 // smollm2-360m-instruct --reader-terminal`).
 (() => {
@@ -83,10 +77,6 @@
   const modelsCount = $("[data-models-count]");
   const blocksShow = $("[data-blocks]");
   const blockNo = $("[data-block-no]");
-  const privateBtn = $("[data-private]");
-  const noteEl = $("[data-note]");
-  const PUBLIC_NOTE = noteEl.textContent;
-  const PRIVATE_NOTE = "Private: this message and its answer aren't written on the chain. Two machines the team approved write the answer, and you get a receipt for it.";
 
   const keep = (area) => ({
     get: (k) => { try { return area().getItem(k); } catch (_) { return null; } },
@@ -101,8 +91,6 @@
   let events = null; // the EventSource for `chat`
   let open = false; // the terminal answered and takes messages
   let busy = false; // a message is on its way or being answered
-  let privateOpen = false; // the terminal answers private messages (GET /feed/private)
-  let privateOn = false; // the reader turned Private on: the next messages go there
   let textMax = Number(input.maxLength) || 500;
   const turns = new Map(); // turn number -> its lines on screen
   let models = []; // the models offered for a new chat: { id, name, line, holders?, minUsd?, minFrom? }
@@ -199,8 +187,7 @@
   /** The conversation's name at the top: its first message. */
   function setTitle() {
     const r = chat ? recents().find((x) => x.id === chat) : null;
-    // A private message never names the page: the title is a message on chain.
-    const first = [...pane.querySelectorAll(".m--you")].find((m) => !m.classList.contains("m--private"));
+    const first = pane.querySelector(".m--you");
     const text = app.classList.contains("is-home") ? "" : (r && r.title) || (first ? first.textContent : "");
     titleEl.textContent = text;
     titleEl.hidden = !text;
@@ -635,76 +622,6 @@
       t.turn = body.turn;
       turns.set(body.turn, t);
     }
-  }
-
-  // ---- private messages -------------------------------------------------------------------
-  function setPrivate(on) {
-    privateOn = on && privateOpen;
-    privateBtn.setAttribute("aria-checked", String(privateOn));
-    noteEl.textContent = privateOn ? PRIVATE_NOTE : PUBLIC_NOTE;
-    update();
-  }
-  privateBtn.addEventListener("click", () => setPrivate(!privateOn));
-  async function checkPrivate() {
-    try {
-      const r = await fetch(`${FEED}/private`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
-      const body = await r.json().catch(() => ({}));
-      privateOpen = r.ok && body.open === true;
-    } catch (_) {
-      privateOpen = false;
-    }
-    privateBtn.hidden = !privateOpen;
-    if (!privateOpen && privateOn) setPrivate(false);
-  }
-  /** What the reader keeps to prove a private answer later: the receipt, its salt, the message
-   *  and the answer (POST /feed/private/check takes it as it is). */
-  const proofOf = (text, body) => JSON.stringify({ receipt: body.receipt.id, salt: body.salt, prompt: text, answer: body.reply, tokens: body.tokens, model: body.receipt.model, machines: body.receipt.machines });
-  async function sendPrivate(text) {
-    const to = chosen();
-    busy = true;
-    update();
-    const t = turnLines(text, to && to.id);
-    t.you.classList.add("m--private");
-    setTitle();
-    working(t, "Two approved machines are writing the answer");
-    let r;
-    let body = {};
-    try {
-      r = await fetch(`${FEED}/private`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, model: to ? to.id : null }), signal: AbortSignal.timeout?.(180_000) });
-      body = await r.json().catch(() => ({}));
-    } catch (_) {
-      r = null;
-    }
-    busy = false;
-    done(t);
-    if (!r || !r.ok) {
-      t.body.remove();
-      error(r ? body.message || "The terminal didn't take that message. Send it again." : "The terminal can't be reached. Check your connection and send it again.");
-      if (r && r.status === 404) checkPrivate();
-      update();
-      return;
-    }
-    grow(() => {
-      t.body.textContent = (body.reply || "").trim() || "(no reply)";
-      t.acts.textContent = "";
-      const keepIt = el("button", "m__chain");
-      keepIt.type = "button";
-      keepIt.title = "Copy the receipt, to prove this answer later";
-      const said = el("span", "", "Copy the receipt");
-      keepIt.append(icon("lock", "ok"), el("b", "", "Private, not on chain"), said);
-      keepIt.addEventListener("click", () => {
-        const shown = (words) => {
-          said.textContent = words;
-          setTimeout(() => (said.textContent = "Copy the receipt"), 1500);
-        };
-        if (!navigator.clipboard) return shown("Couldn't copy it");
-        navigator.clipboard.writeText(proofOf(text, body)).then(() => shown("Receipt copied"), () => shown("Couldn't copy it"));
-      });
-      t.acts.append(actButton("copy", "Copy the reply", (b) => copy(t.body.textContent, b)), keepIt);
-      if (!body.receipt.recorded) t.acts.append(el("span", "m__cut", "Its receipt couldn't be kept, so it can't be checked later"));
-      t.acts.hidden = false;
-    });
-    update();
   }
 
   // ---- the model --------------------------------------------------------------------------
@@ -1400,7 +1317,6 @@
     input.placeholder = !open && checked ? "Not open right now"
       : busy ? "The model is answering…"
       : open && checked && !models.length ? "No model is running right now"
-      : privateOn ? "Ask privately. It isn't written on the chain"
       : home ? "Ask anything, or type / for a command"
       : "Reply, or type / for a command";
     for (const b of $$("[data-pick]")) {
@@ -1409,7 +1325,6 @@
     }
     slash.disabled = !open;
     for (const b of $$("[data-ideas] button")) b.disabled = !open || busy;
-    privateBtn.disabled = busy;
     const n = input.value.length;
     count.textContent = n > textMax - 100 ? `${n}/${textMax}` : "";
     count.classList.toggle("is-over", n > textMax);
@@ -1423,9 +1338,8 @@
     if (!open || !text) return;
     closeCmds();
     tell("");
-    const isCommand = text.startsWith("/");
-    if (isCommand || !privateOn) remember(text);
-    if (isCommand) {
+    remember(text);
+    if (text.startsWith("/")) {
       input.value = "";
       fit();
       command(text);
@@ -1436,8 +1350,7 @@
     if (text.length > textMax) return tell(`A message can be up to ${textMax} characters.`, true);
     input.value = "";
     fit();
-    if (privateOn) sendPrivate(text);
-    else sendMessage(text);
+    sendMessage(text);
   });
   input.addEventListener("input", () => {
     if (hintKept) tell("");
@@ -1593,7 +1506,6 @@
         setOpen(true);
         if (body.textMax) textMax = body.textMax;
         showModels(body.models || []);
-        await checkPrivate();
       } else if (r.status === 404) setOpen(false, "closed");
       else setOpen(open);
     } catch (_) {

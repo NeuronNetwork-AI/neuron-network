@@ -433,35 +433,6 @@ class ChatRooms {
     return room;
   }
 
-  /**
-   * What a private question to model `id` needs (apps/terminal/private): the model's address,
-   * vocabulary size and BOS token, the most positions a conversation holds, how a message becomes
-   * the tokens the model reads (the system message, then the message as a turn), and how tokens
-   * read as words. Null for a model that isn't offered now, one kept for holders, or a room that
-   * can't say where its model is.
-   */
-  wording(id) {
-    const room = this.rooms.find((r) => r.id === id);
-    if (!room || !room.address || !this.isLive(room) || this.gated(room)) return null;
-    const b = room.chats.backend;
-    return {
-      id: room.id,
-      name: room.name,
-      address: room.address(),
-      vocab: b.vocabSize,
-      bos: b.bos,
-      maxSeq: b.maxSeq,
-      prompt: async (text) => [...b.systemIds, ...(await b.turnIds(text))],
-      words: (tokens) => new TextDecoder("utf-8").decode(Buffer.concat(tokens.map((t) => b.piece(t)))),
-    };
-  }
-
-  /** As wording, for the model at `address`. */
-  wordingAt(address) {
-    const room = this.rooms.find((r) => r.address && r.chats && r.address() === address);
-    return room ? this.wording(room.id) : null;
-  }
-
   watch(id, write) {
     const room = this.roomOf(id);
     return room ? room.chats.watch(id, write) : null;
@@ -518,8 +489,6 @@ function chainBackend({ chain, llm = () => chain().llm, info, enc, file = null, 
     model: { name },
     lane: Session.onLane === true,
     maxSeq: info.max_seq,
-    vocabSize: info.vocab.length,
-    bos: info.bos,
     systemIds: null,
     /** Reattaches the sessions a run before this one made on the same chain. */
     async init() {

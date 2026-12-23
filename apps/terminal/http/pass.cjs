@@ -14,9 +14,8 @@ function refuse(req, res, status, error, message) {
 }
 
 /** Sends `req` to `target` on the node with `headers`, and its body too when it is a POST. The
- *  node's answer goes back as it comes, and `answered`, if given, is told its status. `body`, if
- *  given, is the POST's body already read from `req`, and is sent in its place. */
-function pass(req, res, target, headers, answered, body = null) {
+ *  node's answer goes back as it comes, and `answered`, if given, is told its status. */
+function pass(req, res, target, headers, answered) {
   const up = http.request(target, { method: req.method, headers }, (r) => {
     if (answered) answered(r.statusCode);
     const type = r.headers["content-type"];
@@ -29,8 +28,7 @@ function pass(req, res, target, headers, answered, body = null) {
   });
   up.on("error", () => refuse(req, res, 502, "down", "The chain isn't answering right now"));
   res.on("close", () => up.destroy());
-  if (body !== null) up.end(body);
-  else if (req.method === "POST") req.pipe(up);
+  if (req.method === "POST") req.pipe(up);
   else up.end();
 }
 
