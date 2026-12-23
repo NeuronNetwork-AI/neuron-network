@@ -8,7 +8,6 @@ const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { NOTICE_METHODS, readRules, sendNotice } = require("./index.ts");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
-const READ_ONLY = { error: { code: -32601, message: "Method not found: this endpoint is read-only" } };
 const BASE64 = { encoding: "base64" };
 const BLOCKHASH = Keypair.generate().publicKey.toBase58();
 const KEY = Keypair.generate();
@@ -97,7 +96,7 @@ for (const [what, chain] of [["without the account", { rules: null }], ["where a
   test(`a chain ${what} has no rules, and takes no notice`, async (t) => {
     const { connection, sent } = await chainWith(t, chain);
     assert.equal(await readRules(connection), null);
-    assert.deepEqual([await sendNotice(connection, [signed([announcement()]).toString("base64"), BASE64]), sent], [READ_ONLY, []]);
+    assert.deepEqual([await sendNotice(connection, [signed([announcement()]).toString("base64"), BASE64]), sent], [null, []]);
   });
 }
 
@@ -130,20 +129,20 @@ const NOT_NOTICES = [
 for (const [what, make] of NOT_NOTICES) {
   test(`${what} isn't a notice, and never reaches the node`, async (t) => {
     const { connection, sent } = await chainWith(t);
-    assert.deepEqual([await sendNotice(connection, [make().toString("base64"), BASE64]), sent], [READ_ONLY, []]);
+    assert.deepEqual([await sendNotice(connection, [make().toString("base64"), BASE64]), sent], [null, []]);
   });
 }
 
 test("where no key adds models, nobody's announcement is a notice", async (t) => {
   const { connection, sent } = await chainWith(t, { rules: rulesHeld({ authority: null }) });
-  assert.deepEqual([await sendNotice(connection, [signed([announcement()]).toString("base64"), BASE64]), sent], [READ_ONLY, []]);
+  assert.deepEqual([await sendNotice(connection, [signed([announcement()]).toString("base64"), BASE64]), sent], [null, []]);
 });
 
 const TEXT = signed([announcement()]).toString("base64");
 for (const [what, params] of [["no params", undefined], ["null", null], ["words", "sent"], ["an empty list", []], ["a number", [7, BASE64]], ["no options", [TEXT]], ["null options", [TEXT, null]], ["another encoding", [TEXT, { encoding: "base58" }]], ["no encoding", [TEXT, {}]], ["over 1800 characters", [TEXT.padEnd(1801, "="), BASE64]]]) {
-  test(`a sendTransaction with ${what} is refused without asking the chain`, async (t) => {
+  test(`a sendTransaction with ${what} is no notice, and the chain isn't asked`, async (t) => {
     const { connection, sent, looked } = await chainWith(t);
-    assert.deepEqual([await sendNotice(connection, params), sent, looked], [READ_ONLY, [], []]);
+    assert.deepEqual([await sendNotice(connection, params), sent, looked], [null, [], []]);
   });
 }
 
