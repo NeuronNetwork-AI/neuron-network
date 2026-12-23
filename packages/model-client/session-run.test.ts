@@ -1,10 +1,9 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { DONE } = require("./session.cjs");
-const { turnOn } = require("./step-chain.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { DONE } from "./session.cjs";
+import { turnOn } from "./step-chain.ts";
+import type { Story } from "./step-chain.ts";
 
 const LIMIT = { timeout: 20_000 };
 const SOON = { timeoutMs: 8_000 };
@@ -12,8 +11,8 @@ const PROMPT = [...Buffer.from("Hi, Lily. ")];
 const REPLY = [...Buffer.from("Hello, Ben!")];
 const MIB = 1 << 20;
 
-async function heard(story) {
-  const told = [];
+async function heard(story: Story) {
+  const told: string[] = [];
   const turn = await story.run({ onTokens: (tokens) => told.push(story.text(tokens)), ...SOON });
   return { ...turn, told, said: story.text(turn.tokens) };
 }
@@ -39,14 +38,14 @@ test("a turn stops at the most words it was given", LIMIT, async (t) => {
 
 test("a turn is told to be writing only once its prompt has been read", LIMIT, async (t) => {
   const { story } = await turnOn(t, { prompt: PROMPT, reply: REPLY });
-  const progress = [];
+  const progress: boolean[] = [];
 
   await story.run({ onProgress: ({ writing }) => progress.push(writing), ...SOON });
 
   assert.deepEqual([progress[0], progress.at(-1)], [false, true]);
 });
 
-const TROUBLES = [
+const TROUBLES: [what: string, unitsOf: (step: number) => number | null][] = [
   ["the node refuses", (n) => (n === 3 ? null : 8)],
   ["does less than planned", (n) => (n === 3 ? 1 : 8)],
   ["lands without doing anything", (n) => (n === 3 ? 0 : 8)],

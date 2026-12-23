@@ -1,9 +1,11 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair, SystemProgram, Transaction } from "@solana/web3.js";
+import { found } from "../../tests/shared/found.ts";
+import { Llm } from "./chain.cjs";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair, SystemProgram, Transaction } = require("@solana/web3.js");
-const { Llm } = require("./chain.cjs");
+type Status = { confirmationStatus: string; err: object | null } | null | undefined;
+type Sending = { statusOf?: (signature: string) => Status; onSend?: (sends: number) => void; settings?: { concurrency?: number; sendsPerSecond?: number } };
 
 const LIMIT = { timeout: 10_000 };
 const QUICK = { resendMs: 40, timeoutMs: 8_000 };
@@ -13,27 +15,27 @@ const LANDED = { confirmationStatus: "confirmed", err: null };
 const landedAtOnce = () => LANDED;
 const never = () => null;
 
-function sender({ statusOf = landedAtOnce, onSend = () => {}, settings = {} } = {}) {
+function sender({ statusOf = landedAtOnce, onSend = () => {}, settings = {} }: Sending = {}) {
   const payer = Keypair.generate();
-  const sent = [];
+  const sent: { lamports: number; recentBlockhash: string | undefined }[] = [];
   const connection = {
     getLatestBlockhash: async () => ({ blockhash: address().toBase58() }),
-    sendRawTransaction: async (wire) => {
+    sendRawTransaction: async (wire: Buffer) => {
       const { recentBlockhash, instructions } = Transaction.from(wire);
-      const lamports = Number(instructions[0].data.readBigUInt64LE(4));
+      const lamports = Number(found(instructions[0]).data.readBigUInt64LE(4));
       sent.push({ lamports, recentBlockhash });
       onSend(sent.length);
       return `signature ${sent.length}`;
     },
-    getSignatureStatuses: async (signatures) => ({ value: signatures.map((signature) => statusOf(signature)) }),
+    getSignatureStatuses: async (signatures: string[]) => ({ value: signatures.map((signature) => statusOf(signature)) }),
   };
   const llm = new Llm(connection, payer, address(), {}, { pollMs: 5, ...settings });
-  const pay = (lamports) => () => [[SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports })]];
+  const pay = (lamports: number) => () => [[SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports })]];
   return { llm, sent, pay };
 }
 
-function failingOn(attempt, message) {
-  return (n) => {
+function failingOn(attempt: number, message: string) {
+  return (n: number) => {
     if (n === attempt) throw new Error(message);
   };
 }
@@ -52,7 +54,7 @@ test("a dropped transaction is signed again with a new blockhash, and one that l
 
   assert.deepEqual(signatures, ["signature 1", "signature 3"]);
   assert.deepEqual(sent.map(({ lamports }) => lamports), [1, 2, 2]);
-  assert.notEqual(sent[2].recentBlockhash, sent[1].recentBlockhash);
+  assert.notEqual(found(sent[2]).recentBlockhash, found(sent[1]).recentBlockhash);
 });
 
 test("a transaction only one block has seen is waited for until it is confirmed", LIMIT, async () => {
@@ -81,7 +83,7 @@ test("a transaction turned away by a rate limit is sent again", LIMIT, async () 
 
 test("a transaction that can't be sent again still counts when its first try lands late", LIMIT, async () => {
   let tries = 0;
-  const onSend = (n) => {
+  const onSend = (n: number) => {
     tries = n;
     if (n > 1) throw new Error("429 Too Many Requests");
   };

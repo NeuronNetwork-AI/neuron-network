@@ -1,11 +1,17 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair, SystemInstruction, Transaction } from "@solana/web3.js";
+import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { found } from "../../tests/shared/found.ts";
+import pq from "./pq.cjs";
+import { Llm } from "./chain.cjs";
+import { ChatModel, StorySession } from "./session.cjs";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair, SystemInstruction, Transaction } = require("@solana/web3.js");
-const pq = require("./pq.cjs");
-const { Llm } = require("./chain.cjs");
-const { ChatModel, StorySession } = require("./session.cjs");
+type Setup = { info?: object; keys?: Map<string, object>; statusOf?: (signature: string) => object };
+type Turn = { prompt?: number[]; sampling?: object; cosigners?: Keypair[] };
+type Sent = Pick<Transaction, "instructions" | "signatures"> & { wire: Buffer };
+type CreateTurn = Parameters<typeof StorySession.create>[2];
+type Accounts = { story: StorySession; model: ChatModel; payer: Keypair };
 
 const LIMIT = { timeout: 10_000 };
 const MODEL = { max_seq: 256, part_layers: 2, head_len: 1_000, kv_parts: [2_000, 2_000, 3_000], parts: [1], vocab: [] };
@@ -16,24 +22,24 @@ const APPEND = "08";
 const REWIND = "0a";
 const CLOSE = "06";
 
-async function chainOf({ info = {}, keys = new Map(), statusOf = () => LANDED } = {}) {
+async function chainOf({ info = {}, keys = new Map(), statusOf = () => LANDED }: Setup = {}) {
   const [payer, program, address] = [Keypair.generate(), Keypair.generate().publicKey, Keypair.generate().publicKey];
-  const sent = [];
+  const sent: Sent[] = [];
   const connection = {
-    getMinimumBalanceForRentExemption: async (space) => space * 10,
+    getMinimumBalanceForRentExemption: async (space: number) => space * 10,
     getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58() }),
-    getSignatureStatuses: async (signatures) => ({ value: signatures.map(statusOf) }),
-    sendRawTransaction: async (wire) => {
+    getSignatureStatuses: async (signatures: string[]) => ({ value: signatures.map((signature) => statusOf(signature)) }),
+    sendRawTransaction: async (wire: Buffer) => {
       sent.push({ wire, ...Transaction.from(wire) });
       return `signature ${sent.length}`;
     },
   };
   const llm = new Llm(connection, payer, program, {}, { pollMs: 5, pq: keys, maxTxBytes: 64 * 1024 });
   const model = await ChatModel.at({ ...MODEL, ...info }, program, address);
-  return { payer, program, sent, llm, model, create: (turn) => StorySession.create(llm, model, { ...TURN, ...turn }) };
+  return { payer, program, sent, llm, model, create: (turn: Turn = {}) => StorySession.create(llm, model, { ...TURN, ...turn } as CreateTurn) };
 }
 
-async function startedOn(setup) {
+async function startedOn(setup: Setup = {}) {
   const chain = await chainOf(setup);
   const story = await chain.create();
   chain.sent.length = 0;
@@ -46,17 +52,18 @@ async function speakerWithKey() {
   return { speaker, keys: new Map([[speaker.publicKey.toBase58(), pq.PqKey.generate()]]) };
 }
 
-const instructionOf = ({ instructions }) => instructions[0].data.toString("hex");
-const signersOf = ({ signatures }) => signatures.map(({ publicKey }) => publicKey.toBase58()).sort();
-const addressesOf = (...signers) => signers.map((signer) => (signer.publicKey ?? signer).toBase58()).sort();
-const quantumSignersOf = ({ wire }) => pq.attestationsOf(wire).attestations.map(({ signer }) => signer.toBase58());
+const firstOf = (sent: Sent | undefined) => found(found(sent).instructions[0]);
+const instructionOf = (sent: Sent | undefined) => firstOf(sent).data.toString("hex");
+const signersOf = (sent: Sent | undefined) => found(sent).signatures.map(({ publicKey }) => publicKey.toBase58()).sort();
+const addressesOf = (...signers: (Keypair | PublicKey)[]) => signers.map((signer) => ("publicKey" in signer ? signer.publicKey : signer).toBase58()).sort();
+const quantumSignersOf = (sent: Sent | undefined) => pq.attestationsOf(found(sent).wire).attestations.map(({ signer }) => signer.toBase58());
 
-function accountsOf({ instructions }, { story, model, payer }) {
-  const names = new Map([[story.session, "session"], [model.address, "model"], [payer.publicKey, "payer"], ...story.kv.map((key, j) => [key, `cache ${j}`])].map(([key, name]) => [key.toBase58(), name]));
-  return instructions[0].keys.map(({ pubkey, isWritable }) => `${names.get(pubkey.toBase58())}${isWritable ? ", written" : ""}`);
+function accountsOf(sent: Sent | undefined, { story, model, payer }: Accounts) {
+  const names = new Map<string, string>([[story.session, "session"], [model.address, "model"], [payer.publicKey, "payer"], ...story.kv.map((key: PublicKey, j: number): [PublicKey, string] => [key, `cache ${j}`])].map(([key, name]) => [key.toBase58(), name]));
+  return firstOf(sent).keys.map(({ pubkey, isWritable }) => `${names.get(pubkey.toBase58())}${isWritable ? ", written" : ""}`);
 }
 
-const madeWithSeed = (instruction) => {
+const madeWithSeed = (instruction: TransactionInstruction) => {
   const { basePubkey, seed, space, lamports, programId, newAccountPubkey } = SystemInstruction.decodeCreateWithSeed(instruction);
   return { base: basePubkey.toBase58(), seed, space, lamports, owner: programId.toBase58(), address: newAccountPubkey.toBase58() };
 };
@@ -66,7 +73,7 @@ test("a new session's account has room for its owner and its state, and belongs 
 
   const story = await create();
 
-  const { newAccountPubkey, space, lamports, programId } = SystemInstruction.decodeCreateAccount(sent[0].instructions[0]);
+  const { newAccountPubkey, space, lamports, programId } = SystemInstruction.decodeCreateAccount(firstOf(sent[0]));
   assert.deepEqual([space, lamports], [1_032, 10_320]);
   assert.deepEqual([newAccountPubkey.toBase58(), programId.toBase58()], [story.session.toBase58(), program.toBase58()]);
 });
@@ -78,7 +85,7 @@ test("a new session's cache parts are made two to a transaction, at the addresse
 
   const base = story.session.toBase58();
   const owner = program.toBase58();
-  const [first, second, third] = story.kv.map((key) => key.toBase58());
+  const [first, second, third] = story.kv.map((key: PublicKey) => key.toBase58());
   assert.deepEqual(sent.slice(1, -1).map(({ instructions }) => instructions.map(madeWithSeed)), [
     [
       { base, seed: "kv0", space: 2_048, lamports: 20_480, owner, address: first },

@@ -1,9 +1,14 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair, Transaction } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
+import { found } from "../../tests/shared/found.ts";
+import { Llm } from "./chain.cjs";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair, Transaction } = require("@solana/web3.js");
-const { Llm } = require("./chain.cjs");
+type ModelAccount = { owner: PublicKey; lamports: number; data: Buffer };
+type Made = { held?: Buffer; locked?: boolean; authority?: PublicKey; magic?: string; length?: number; owner?: PublicKey };
+type Uploading = { isDropped?: (write: number) => boolean; sha256?: string };
+type Options = { onProgress?: (done: number, total: number) => void };
 
 const LIMIT = { timeout: 15_000 };
 const HEADER = 96;
@@ -16,7 +21,7 @@ const OTHER_FINGERPRINT = "cd".repeat(32);
 const BLOB = Buffer.concat(["a", "b", "c"].map((letter) => Buffer.alloc(CHUNK, letter)));
 const [payer, program] = [Keypair.generate(), Keypair.generate().publicKey];
 
-function modelAccount({ held = Buffer.alloc(BLOB.length), locked = false, authority = payer.publicKey, magic = "NMDL", length = BLOB.length, owner = program } = {}) {
+function modelAccount({ held = Buffer.alloc(BLOB.length), locked = false, authority = payer.publicKey, magic = "NMDL", length = BLOB.length, owner = program }: Made = {}): ModelAccount {
   const header = Buffer.alloc(HEADER);
   header.write(magic, 0, "latin1");
   header.writeUInt32LE(locked ? LOCKED : 0, 4);
@@ -26,36 +31,37 @@ function modelAccount({ held = Buffer.alloc(BLOB.length), locked = false, author
   return { owner, lamports: 7, data: Buffer.concat([header, held]) };
 }
 
-function upload(account, { isDropped = () => false, sha256 = FINGERPRINT } = {}) {
-  const written = [];
-  const run = (data) => {
+function upload(account: ModelAccount | null, { isDropped = () => false, sha256 = FINGERPRINT }: Uploading = {}) {
+  const written: number[] = [];
+  const run = (data: Buffer) => {
+    const held = found(account).data;
     if (data[0] === FINALIZE) {
-      account.data.writeUInt32LE(LOCKED, 4);
-      account.data.write(FINGERPRINT, 48, "hex");
+      held.writeUInt32LE(LOCKED, 4);
+      held.write(FINGERPRINT, 48, "hex");
     }
     if (data[0] !== WRITE) return;
     const at = data.readUInt32LE(1);
     written.push(at);
-    if (!isDropped(written.length)) data.copy(account.data, HEADER + at, 5);
+    if (!isDropped(written.length)) data.copy(held, HEADER + at, 5);
   };
   const connection = {
     getAccountInfo: async () => account,
     getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58() }),
-    getSignatureStatuses: async (signatures) => ({ value: signatures.map(() => ({ confirmationStatus: "confirmed", err: null })) }),
-    sendRawTransaction: async (wire) => {
-      run(Transaction.from(wire).instructions[0].data);
+    getSignatureStatuses: async (signatures: string[]) => ({ value: signatures.map(() => ({ confirmationStatus: "confirmed", err: null })) }),
+    sendRawTransaction: async (wire: Buffer) => {
+      run(found(Transaction.from(wire).instructions[0]).data);
       return "a signature";
     },
   };
   const llm = new Llm(connection, payer, program, { sha256 }, { pollMs: 5 });
   const model = Keypair.generate().publicKey;
-  return { written, name: model.toBase58(), resume: (options) => llm.uploadModel(BLOB, { resume: model.toBase58(), ...options }) };
+  return { written, name: model.toBase58(), resume: (options: Options = {}) => llm.uploadModel(BLOB, { resume: model.toBase58(), ...options }) };
 }
 
 test("an upload that was cut off writes only what the chain doesn't hold, then locks the model", LIMIT, async () => {
   const account = modelAccount({ held: Buffer.concat([BLOB.subarray(0, CHUNK), Buffer.alloc(CHUNK), BLOB.subarray(2 * CHUNK)]) });
   const { written, resume } = upload(account);
-  const progress = [];
+  const progress: [done: number, total: number][] = [];
 
   const { hash, writes } = await resume({ onProgress: (done, total) => progress.push([done, total]) });
 
@@ -95,7 +101,7 @@ test("a model whose bytes on the chain have another fingerprint once locked is r
   await assert.rejects(resume(), { message: `model hash ${FINGERPRINT} != ${OTHER_FINGERPRINT}` });
 });
 
-const NOT_OURS = [
+const NOT_OURS: [what: string, account: () => ModelAccount | null, says: string][] = [
   ["is gone", () => null, "is not a model account of this program"],
   ["belongs to another program", () => modelAccount({ owner: Keypair.generate().publicKey }), "is not a model account of this program"],
   ["was never started", () => modelAccount({ magic: "\0\0\0\0" }), "is not initialized"],

@@ -10,4 +10,4 @@ A JavaScript client for `neuron_llm`, the language model's program. It works the
 
 It reads the built node, the model's tool and the weights from this repository, so it can't be installed on its own. An app that asks the chain's models a question uses [lane-client](../lane-client/README.md) instead.
 
-Tests: `npm run api:test` runs `*.test.cjs`, apart from two that run by themselves. `node packages/model-client/pq.test.cjs` needs nothing built, and `node packages/model-client/pq.chain.test.cjs` needs a built `neuron-node`.
+Tests: `npm run api:test` runs `*.test.cjs` and `*.test.ts`, apart from two that run by themselves. `node packages/model-client/pq.test.cjs` needs nothing built, and `node packages/model-client/pq.chain.test.cjs` needs a built `neuron-node`.
