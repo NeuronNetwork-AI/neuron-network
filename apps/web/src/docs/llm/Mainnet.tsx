@@ -1,5 +1,6 @@
 import { CodeBlock } from "../frame/CodeBlock.tsx";
 import { Heading } from "../frame/Heading.tsx";
+import { explorerAddressOf, LLM_PROGRAM, MODEL_ACCOUNT, STORY_ACCOUNT } from "../solanaAccounts.ts";
 import { DEPLOY_PROGRAM } from "./samples.ts";
 import { MAINNET } from "./sections.ts";
 
@@ -9,16 +10,16 @@ export function Mainnet() {
       <Heading section={MAINNET} />
       <p>
         Since 2026-12-15 the same build runs on Solana&apos;s main network, at the same address,{" "}
-        <a href="https://explorer.solana.com/address/BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt">
+        <a href={explorerAddressOf(LLM_PROGRAM)}>
           <code>BfH35VV5…5yMt</code>
         </a>
         . It&apos;s the file devnet runs, byte for byte (153,552 bytes, SHA-256{" "}
         <code>026661549f…42078</code>). The model is locked in{" "}
-        <a href="https://explorer.solana.com/address/HR7EHFd9nk7gT7WFhUKYPeTpknajyHk4rw23ow3nxd8b">
+        <a href={explorerAddressOf(MODEL_ACCOUNT)}>
           <code>HR7EHFd9…xd8b</code>
         </a>{" "}
         (SHA-256 <code>9a1efbc0…e439c</code>, uploaded and locked in 328 transactions), and session{" "}
-        <a href="https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx">
+        <a href={explorerAddressOf(STORY_ACCOUNT)}>
           <code>FXKxzetR…agkx</code>
         </a>{" "}
         wrote 123 tokens in 39 seconds and 276 transactions, identical to the host&apos;s integer

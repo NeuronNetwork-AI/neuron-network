@@ -83,6 +83,6 @@ The old page stays in `apps/site` until this folder is what goes live, so a chan
 
 ## Not yet
 
-- Models, a reader's profile, the docs' overview, Quickstart, Allowances and receipts, and the 404 page have moved. The other pages are the old ones.
+- Models, Reader picks, a reader's profile, the 404 page and every docs page except the programs reference have moved. The other pages are the old ones.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go.
