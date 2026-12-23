@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { DONE } from "../../../packages/lane-client/lane.cjs";
+import { DONE } from "../../../packages/lane-client/lane.ts";
 import type { Chain, SessionMaker, SessionState, StorySession } from "./ports.ts";
 
 async function stateOf(session: StorySession): Promise<SessionState | null> {

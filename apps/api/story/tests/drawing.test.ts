@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DONE } from "../../../../packages/lane-client/lane.cjs";
+import { DONE } from "../../../../packages/lane-client/lane.ts";
 import { drawLine } from "../drawing.ts";
 import type { DrawParts } from "../drawing.ts";
 import type { StoryEvent } from "../events.ts";

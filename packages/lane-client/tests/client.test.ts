@@ -1,15 +1,18 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert");
-const http = require("http");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const bs58 = require("bs58");
-const WebSocketServer = require("ws").Server;
-const { Keypair, Transaction } = require("@solana/web3.js");
-const { NeuronLane, Tokenizer, LaneError } = require("../index.cjs");
+import test from "node:test";
+import assert from "node:assert";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import bs58 from "bs58";
+import WebSocket from "ws";
+import { Keypair, Transaction } from "@solana/web3.js";
+import { NeuronLane, Tokenizer, LaneError } from "../index.ts";
+import type { LaneAnswer } from "../index.ts";
+import { levelsAddress } from "../lane.ts";
+import type { Level } from "../lane.ts";
+import { found } from "../../../tests/shared/found.ts";
 
 const MODEL = Keypair.generate().publicKey.toBase58();
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{60,100}$/;
@@ -18,7 +21,7 @@ function tokenizerFile() {
   const pieces = ["<unk>", "<s>", "</s>"];
   for (let i = 0; i < 256; i++) pieces.push(`<0x${i.toString(16).toUpperCase().padStart(2, "0")}>`);
   pieces.push(" ", "h", "e", "l", "o", "w", "r", "d", "hi", "ho");
-  const parts = [Buffer.alloc(4)];
+  const parts: Buffer[] = [Buffer.alloc(4)];
   pieces.forEach((p, i) => {
     const b = Buffer.from(p);
     const head = Buffer.alloc(8);
@@ -28,36 +31,40 @@ function tokenizerFile() {
   });
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lane-tok-")), "tokenizer.bin");
   fs.writeFileSync(file, Buffer.concat(parts));
-  return { file, id: (p) => pieces.indexOf(p) };
+  return { file, id: (p: string) => pieces.indexOf(p) };
 }
 
-async function listenWithSocketAfter(server) {
+async function listenWithSocketAfter(server: http.Server) {
   for (let tries = 0; tries < 20; tries++) {
-    await new Promise((r) => server.listen(0, "127.0.0.1", r));
-    const port = server.address().port;
-    const wss = port < 65535 ? new WebSocketServer({ host: "127.0.0.1", port: port + 1 }) : null;
-    if (wss && (await new Promise((r) => wss.once("listening", () => r(true)).once("error", () => r(false))))) return { port, wss };
-    await new Promise((r) => server.close(r));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    const wss = port < 65535 ? new WebSocket.Server({ host: "127.0.0.1", port: port + 1 }) : null;
+    if (wss && (await new Promise<boolean>((r) => wss.once("listening", () => r(true)).once("error", () => r(false))))) return { port, wss };
+    await new Promise<unknown>((r) => server.close(r));
   }
   throw new Error("no free port with a free port after it");
 }
 
-async function standIn({ sendError = null, answer = ["hi", "ho"], level = null } = {}) {
+type Told = { sendError?: string | null; answer?: string[]; level?: Level | null };
+type Held = { tokens: number[]; waits: number; slot: number };
+type Seen = { sent: (number | undefined)[][]; opens: { data: Buffer; keys: string[] }[] };
+
+async function standIn({ sendError = null, answer = ["hi", "ho"], level = null }: Told = {}) {
   const tok = tokenizerFile();
   const answerIds = answer.map(tok.id);
-  const seen = { sent: [], opens: [] };
-  const sockets = [];
-  let conversation = null;
+  const seen: Seen = { sent: [], opens: [] };
+  const sockets: WebSocket[] = [];
+  let conversation: Held | null = null;
   let promptLen = 0;
-  const event = (ws, value) => ws.send(JSON.stringify({ jsonrpc: "2.0", method: "laneNotification", params: { subscription: 5, result: { value } } }));
+  const event = (ws: WebSocket, value: object) => ws.send(JSON.stringify({ jsonrpc: "2.0", method: "laneNotification", params: { subscription: 5, result: { value } } }));
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       const { id, method, params } = JSON.parse(body);
       const ctx = { slot: 20 };
-      let result = null;
-      let error = null;
+      let result: unknown = null;
+      let error: object | null = null;
       if (method === "getLaneModels") {
         result = { context: ctx, value: { fromSlot: 0, live: [{ model: MODEL, readPrice: 10, writePrice: 20, vocab: 271, bos: 1, context: 64, liveSlot: 0 }], announced: [], authority: null } };
       } else if (method === "getLatestBlockhash") {
@@ -73,9 +80,9 @@ async function standIn({ sendError = null, answer = ["hi", "ho"], level = null }
           if (add) {
             promptLen = (conversation ? conversation.tokens.length : 0) + (add.data.length - 1) / 4;
             conversation = { tokens: new Array(promptLen).fill(1), waits: 0, slot: 10 + seen.sent.length };
-            sockets.forEach((ws) => answerIds.forEach((t, index) => event(ws, { kind: "token", requestSlot: conversation.slot, index, token: t, onChain: false })));
+            sockets.forEach((ws) => answerIds.forEach((t, index) => event(ws, { kind: "token", requestSlot: found(conversation).slot, index, token: t, onChain: false })));
           }
-          result = bs58.encode(tx.signature);
+          result = bs58.encode(found(tx.signature));
           if (tx.instructions.some((i) => i.data[0] === 6)) conversation = null;
         }
       } else if (method === "getSignatureStatuses") {
@@ -111,9 +118,9 @@ async function standIn({ sendError = null, answer = ["hi", "ho"], level = null }
     async stop() {
       lane.close();
       sockets.forEach((s) => s.terminate());
-      await new Promise((r) => wss.close(r));
+      await new Promise<unknown>((r) => wss.close(r));
       server.closeAllConnections();
-      await new Promise((r) => server.close(r));
+      await new Promise<unknown>((r) => server.close(r));
     },
   };
 }
@@ -132,16 +139,16 @@ test("a question is answered: the words stream, then the whole answer comes with
   const c = await standIn();
   try {
     const conversation = await c.lane.open(MODEL);
-    const streamed = [];
+    const streamed: string[] = [];
     const answer = await conversation.ask("hello world", { maxNew: 8, onText: (t) => streamed.push(t) });
     assert.strictEqual(answer.text, "hiho");
     assert.strictEqual(streamed.join(""), "hiho");
     assert.ok(streamed.length >= 1);
     assert.strictEqual(answer.conversation, conversation.address);
-    assert.match(answer.conversation, /^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+    assert.match(found(answer.conversation), /^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
     assert.strictEqual(answer.slot, 14);
-    assert.match(answer.askSignature, SIGNATURE);
-    assert.strictEqual(answer.signature, undefined);
+    assert.match(found(answer.askSignature), SIGNATURE);
+    assert.strictEqual((answer as LaneAnswer & { signature?: string }).signature, undefined);
     assert.strictEqual(answer.ended, "turn");
     assert.deepStrictEqual(c.seen.sent[0], [0, 1, 2]);
     await conversation.ask("hello", { maxNew: 8 });
@@ -158,7 +165,7 @@ test("ending a conversation closes it and says what came back", async () => {
     await conversation.ask("hello", { maxNew: 4 });
     const ended = await conversation.end();
     assert.strictEqual(ended.returnedLamports, 2_000_000);
-    assert.match(ended.signature, SIGNATURE);
+    assert.match(found(ended.signature), SIGNATURE);
     assert.deepStrictEqual(c.seen.sent.at(-1), [6]);
   } finally {
     await c.stop();
@@ -179,7 +186,7 @@ test("a question longer than the model holds is refused before anything is sent"
   const c = await standIn();
   try {
     const conversation = await c.lane.open(MODEL);
-    await assert.rejects(conversation.ask("hello ".repeat(200), { maxNew: 4 }), (e) => e.code === "question-too-long" && /holds 64 words/.test(e.message));
+    await assert.rejects(conversation.ask("hello ".repeat(200), { maxNew: 4 }), (e: LaneError) => e.code === "question-too-long" && /holds 64 words/.test(e.message));
     assert.strictEqual(c.seen.sent.length, 0);
   } finally {
     await c.stop();
@@ -190,7 +197,7 @@ test("a question that fits, with an answer asked for that does not, is refused b
   const c = await standIn();
   try {
     const conversation = await c.lane.open(MODEL);
-    await assert.rejects(conversation.ask("hello", { maxNew: 60 }), (e) => e.code === "question-too-long" && /up to 60 words/.test(e.message) && /holds 64 words/.test(e.message));
+    await assert.rejects(conversation.ask("hello", { maxNew: 60 }), (e: LaneError) => e.code === "question-too-long" && /up to 60 words/.test(e.message) && /holds 64 words/.test(e.message));
     assert.strictEqual(c.seen.sent.length, 0);
     const answer = await conversation.ask("hello", { maxNew: 40 });
     assert.strictEqual(answer.text, "hiho");
@@ -203,7 +210,7 @@ test("a wallet without funds is told so", async () => {
   const c = await standIn({ sendError: "Transaction simulation failed: Attempt to debit an account but found no record of a prior credit." });
   try {
     const conversation = await c.lane.open(MODEL);
-    await assert.rejects(conversation.ask("hello", { maxNew: 4 }), (e) => e.code === "not-enough-funds" && /has not enough SOL/.test(e.message));
+    await assert.rejects(conversation.ask("hello", { maxNew: 4 }), (e: LaneError) => e.code === "not-enough-funds" && /has not enough SOL/.test(e.message));
   } finally {
     await c.stop();
   }
@@ -212,21 +219,20 @@ test("a wallet without funds is told so", async () => {
 test("a chain that does not answer is named in words", async () => {
   const lane = new NeuronLane({ rpc: "http://127.0.0.1:1", wallet: Keypair.generate() });
   try {
-    await assert.rejects(lane.models(), (e) => e.code === "chain-unreachable" && /http:\/\/127\.0\.0\.1:1/.test(e.message));
+    await assert.rejects(lane.models(), (e: LaneError) => e.code === "chain-unreachable" && /http:\/\/127\.0\.0\.1:1/.test(e.message));
   } finally {
     lane.close();
   }
 });
 
 test("an app's level goes on every conversation it opens, with the chain's levels account", async () => {
-  const { levelsAddress } = require("../lane.cjs");
-  for (const level of [0, 1]) {
+  for (const level of [0, 1] as const) {
     const c = await standIn({ level });
     try {
       for (const n of [1, 2]) {
         const conversation = await c.lane.open(MODEL);
         await conversation.ask("hello", { maxNew: 4 });
-        const open = c.seen.opens.at(-1);
+        const open = found(c.seen.opens.at(-1));
         assert.strictEqual(open.data.length, 1 + 36 + 1, `open ${n}`);
         assert.strictEqual(open.data.at(-1), level);
         assert.strictEqual(open.keys.length, 5);
@@ -244,15 +250,15 @@ test("an app with no level opens as before: no level byte and no levels account"
   try {
     const conversation = await c.lane.open(MODEL);
     await conversation.ask("hello", { maxNew: 4 });
-    assert.strictEqual(c.seen.opens[0].data.length, 1 + 36);
-    assert.strictEqual(c.seen.opens[0].keys.length, 4);
+    assert.strictEqual(found(c.seen.opens[0]).data.length, 1 + 36);
+    assert.strictEqual(found(c.seen.opens[0]).keys.length, 4);
   } finally {
     await c.stop();
   }
 });
 
 test("a level that is not 0 or 1 is refused when the app starts, and a chain that has no levels yet is explained", async () => {
-  for (const level of [2, -1, "1", 0.5]) assert.throws(() => new NeuronLane({ rpc: "http://127.0.0.1:1", wallet: Keypair.generate(), level }), (e) => e instanceof LaneError && /level is 0 or 1/.test(e.message), String(level));
+  for (const level of [2, -1, "1", 0.5]) assert.throws(() => new NeuronLane({ rpc: "http://127.0.0.1:1", wallet: Keypair.generate(), level: level as Level }), (e: unknown) => e instanceof LaneError && /level is 0 or 1/.test(e.message), String(level));
   const early = "Transaction simulation failed: Error processing Instruction 0: custom program error: 0x0 Logs: [Program log: Model lane: wrong length for this instruction (this chain doesn't take a level in Open yet)]";
   const c = await standIn({ level: 1, sendError: early });
   try {

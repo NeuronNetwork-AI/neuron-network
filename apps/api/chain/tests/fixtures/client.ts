@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import type { Connection } from "@solana/web3.js";
-import { PROGRAM_ID } from "../../../../../packages/lane-client/lane.cjs";
+import { PROGRAM_ID } from "../../../../../packages/lane-client/lane.ts";
 import * as modelClient from "../../../../../packages/model-client/index.cjs";
 import type { ChatModel, LocalNode, ModelFile, NodeOptions } from "../../../../../packages/model-client/index.cjs";
 

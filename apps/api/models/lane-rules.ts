@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import type { Connection } from "@solana/web3.js";
-import { PROGRAM_ID } from "../../../packages/lane-client/lane.cjs";
+import { PROGRAM_ID } from "../../../packages/lane-client/lane.ts";
 
 const RULES_ADDRESS = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const MARK = "NLRU";

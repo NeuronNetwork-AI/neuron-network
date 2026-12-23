@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { found } from "../../../../tests/shared/found.ts";
-import { DONE } from "../../../../packages/lane-client/lane.cjs";
+import { DONE } from "../../../../packages/lane-client/lane.ts";
 import { address } from "./fixtures/world.ts";
 import type { Chain, SessionMaker, SessionState, StorySession } from "../ports.ts";
 import { reattach, tokensFor } from "../session.ts";

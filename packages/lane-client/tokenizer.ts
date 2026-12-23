@@ -1,11 +1,17 @@
-"use strict";
-
-const fs = require("fs");
+import fs from "node:fs";
 
 const BYTE_PIECE = /^<0x([0-9A-F]{2})>$/;
 
-class Tokenizer {
-  constructor(info) {
+export type TokenizerInfo = { bos: number; vocab: ArrayLike<number>[]; tok_pieces: ArrayLike<number>[]; tok_scores: number[] };
+
+export class Tokenizer {
+  readonly bos: number;
+  readonly vocab: Buffer[];
+  readonly pieces: Buffer[];
+  readonly scores: number[];
+  readonly index: Map<string, number>;
+
+  constructor(info: TokenizerInfo) {
     this.bos = info.bos;
     this.vocab = info.vocab.map((b) => Buffer.from(b));
     this.pieces = info.tok_pieces.map((b) => Buffer.from(b));
@@ -13,10 +19,10 @@ class Tokenizer {
     this.index = new Map(this.pieces.map((p, i) => [p.toString("latin1"), i]));
   }
 
-  static fromFile(file) {
+  static fromFile(file: string): Tokenizer {
     const bytes = fs.readFileSync(file);
-    const pieces = [];
-    const scores = [];
+    const pieces: number[][] = [];
+    const scores: number[] = [];
     for (let at = 4; at + 8 <= bytes.length; ) {
       scores.push(bytes.readFloatLE(at));
       const len = bytes.readInt32LE(at + 4);
@@ -26,17 +32,17 @@ class Tokenizer {
     }
     const vocab = pieces.map((p) => {
       const m = BYTE_PIECE.exec(Buffer.from(p).toString("latin1"));
-      return m ? [parseInt(m[1], 16)] : p;
+      return m ? [parseInt(m[1]!, 16)] : p;
     });
     return new Tokenizer({ bos: 1, vocab, tok_pieces: pieces, tok_scores: scores });
   }
 
-  lookup(buf) {
+  lookup(buf: Buffer): number {
     const id = this.index.get(buf.toString("latin1"));
     return id === undefined ? -1 : id;
   }
 
-  encode(text, bos = true) {
+  encode(text: string, bos = true): number[] {
     const tokens = bos ? [this.bos] : [];
     if (text.length) tokens.push(this.lookup(Buffer.from(" ")));
     for (const ch of text) {
@@ -50,9 +56,9 @@ class Tokenizer {
       let bestId = -1;
       let bestAt = -1;
       for (let i = 0; i + 1 < tokens.length; i++) {
-        const id = this.lookup(Buffer.concat([this.pieces[tokens[i]], this.pieces[tokens[i + 1]]]));
-        if (id >= 0 && this.scores[id] > best) {
-          best = this.scores[id];
+        const id = this.lookup(Buffer.concat([this.pieces[tokens[i]!]!, this.pieces[tokens[i + 1]!]!]));
+        if (id >= 0 && this.scores[id]! > best) {
+          best = this.scores[id]!;
           bestId = id;
           bestAt = i;
         }
@@ -63,13 +69,13 @@ class Tokenizer {
     return tokens;
   }
 
-  piece(prev, tok) {
+  piece(prev: number | undefined, tok: number): Buffer {
     const b = this.vocab[tok] || Buffer.alloc(0);
     return prev === this.bos && b[0] === 0x20 ? b.subarray(1) : b;
   }
 
-  decode(tokens, prev = this.bos) {
-    const parts = [];
+  decode(tokens: readonly number[], prev: number | undefined = this.bos): string {
+    const parts: Buffer[] = [];
     for (const t of tokens) {
       parts.push(this.piece(prev, t));
       prev = t;
@@ -77,5 +83,3 @@ class Tokenizer {
     return Buffer.concat(parts).toString("utf8");
   }
 }
-
-module.exports = { Tokenizer };

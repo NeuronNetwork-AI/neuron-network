@@ -1,26 +1,31 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import bs58 from "bs58";
+import { Keypair, Transaction, SystemProgram } from "@solana/web3.js";
+import type { Connection } from "@solana/web3.js";
+import { Sender } from "../sender.ts";
+import type { TransactionBuilder } from "../sender.ts";
+import { found } from "../../../tests/shared/found.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const bs58 = require("bs58");
-const { Keypair, Transaction, SystemProgram } = require("@solana/web3.js");
-const { Sender } = require("../sender.cjs");
+type Status = { confirmationStatus: string; err: unknown } | null;
 
 const payer = Keypair.generate();
 const CONFIRMED = { confirmationStatus: "confirmed", err: null };
 
-const refuseWith = (reason) => {
+const refuseWith = (reason: string | undefined) => {
   if (reason) throw new Error(reason);
 };
-const nextStatus = (statuses) => {
-  const next = statuses.length ? statuses.shift() : CONFIRMED;
+const nextStatus = (statuses: (Status | Error)[]): Status => {
+  const next = statuses.length ? (statuses.shift() as Status | Error) : CONFIRMED;
   if (next instanceof Error) throw next;
   return next;
 };
 
-function fakeChain({ sendErrors = [], statuses = [] } = {}) {
-  const sent = [];
-  const events = [];
+type Told = { sendErrors?: string[]; statuses?: (Status | Error)[] };
+
+function fakeChain({ sendErrors = [], statuses = [] }: Told = {}) {
+  const sent: Transaction[] = [];
+  const events: string[] = [];
   let blockhashes = 0;
   return {
     sent,
@@ -29,13 +34,13 @@ function fakeChain({ sendErrors = [], statuses = [] } = {}) {
       blockhashes += 1;
       return { blockhash: bs58.encode(Buffer.alloc(32, blockhashes)) };
     },
-    async sendRawTransaction(wire) {
+    async sendRawTransaction(wire: Buffer) {
       sent.push(Transaction.from(wire));
       events.push("send");
       refuseWith(sendErrors.shift());
       return `sig${sent.length}`;
     },
-    async getSignatureStatuses([signature]) {
+    async getSignatureStatuses([signature]: string[]) {
       const next = nextStatus(statuses);
       events.push(`${signature}:${next ? next.confirmationStatus : "none"}`);
       return { value: [next] };
@@ -43,8 +48,8 @@ function fakeChain({ sendErrors = [], statuses = [] } = {}) {
   };
 }
 
-const transfer = () => [[SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports: 1 })]];
-const senderFor = (chain, options) => new Sender(chain, payer, { pollMs: 1, timeoutMs: 2000, ...options });
+const transfer: TransactionBuilder = () => [[SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports: 1 })]];
+const senderFor = (chain: ReturnType<typeof fakeChain>, options?: { timeoutMs?: number }) => new Sender(chain as unknown as Connection, payer, { pollMs: 1, timeoutMs: 2000, ...options });
 
 for (const refusal of ["fetch failed", "429 Too Many Requests", "Blockhash not found", "503 Service Unavailable"]) {
   test(`a send refused with "${refusal}" is signed again on a newer blockhash and sent`, async () => {
@@ -53,7 +58,7 @@ for (const refusal of ["fetch failed", "429 Too Many Requests", "Blockhash not f
     const signature = await senderFor(chain).sendOne(transfer, "ask");
 
     assert.equal(signature, "sig2");
-    assert.notEqual(chain.sent[1].recentBlockhash, chain.sent[0].recentBlockhash);
+    assert.notEqual(found(chain.sent[1]).recentBlockhash, found(chain.sent[0]).recentBlockhash);
   });
 }
 
@@ -120,10 +125,10 @@ test("a failed transaction stops the ones after it from being sent", async () =>
 test("a second signer the transaction needs signs it too", async () => {
   const chain = fakeChain();
   const other = Keypair.generate();
-  const fromOther = () => [[SystemProgram.transfer({ fromPubkey: other.publicKey, toPubkey: payer.publicKey, lamports: 1 })], [other]];
+  const fromOther: TransactionBuilder = () => [[SystemProgram.transfer({ fromPubkey: other.publicKey, toPubkey: payer.publicKey, lamports: 1 })], [other]];
 
   await senderFor(chain).sendOne(fromOther, "close");
 
-  assert.equal(chain.sent[0].verifySignatures(), true);
-  assert.deepEqual(chain.sent[0].signatures.map((s) => s.publicKey.toBase58()), [payer.publicKey.toBase58(), other.publicKey.toBase58()]);
+  assert.equal(found(chain.sent[0]).verifySignatures(), true);
+  assert.deepEqual(found(chain.sent[0]).signatures.map((s) => s.publicKey.toBase58()), [payer.publicKey.toBase58(), other.publicKey.toBase58()]);
 });

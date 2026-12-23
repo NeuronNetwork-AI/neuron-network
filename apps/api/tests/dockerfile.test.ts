@@ -23,7 +23,7 @@ const isCopied = (f: string) => copied.some((c) => path.matchesGlob(f, c) || f.s
 
 test("the server's image holds every file the terminal loads", () => {
   const files = [...loaded("apps/api/server.ts")];
-  assert.ok(files.includes("apps/api/web/index.ts") && files.includes("packages/lane-client/lane.cjs"), files.join(" "));
+  assert.ok(files.includes("apps/api/web/index.ts") && files.includes("packages/lane-client/lane.ts"), files.join(" "));
   assert.deepStrictEqual(files.filter((f) => !isCopied(f)), []);
 });
 

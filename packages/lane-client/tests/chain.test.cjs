@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { startLocalNode, CHAIN, REPO } = require("../../model-client/index.cjs");
-const { NeuronLane, Tokenizer } = require("../index.cjs");
+const { NeuronLane, Tokenizer } = require("../index.ts");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");

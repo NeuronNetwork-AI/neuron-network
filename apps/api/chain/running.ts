@@ -1,5 +1,5 @@
 import path from "node:path";
-import { LaneSession } from "../../../packages/lane-client/lane.cjs";
+import { LaneSession } from "../../../packages/lane-client/lane.ts";
 import * as modelClient from "../../../packages/model-client/index.cjs";
 import type { ChatModel, ModelFile } from "../../../packages/model-client/index.cjs";
 import type { ChainSettings } from "../settings/index.ts";
@@ -18,7 +18,7 @@ type ChainGiven = { settings: ChainSettings; model: ModelFile; voices: readonly 
 export type ChainStarted = { node: Node; llm: Llm; chatsLlm: Llm; keys: StoryKeys | null; model: ChatModel };
 
 export const dataDirOf = ({ work }: Pick<ChainSettings, "work">): string => path.join(work, "data");
-export const sessionsOf = ({ lane }: Pick<ChainSettings, "lane">): typeof modelClient.StorySession => (lane ? LaneSession : modelClient.StorySession);
+export const sessionsOf = ({ lane }: Pick<ChainSettings, "lane">): typeof modelClient.StorySession => (lane ? (LaneSession as unknown as typeof modelClient.StorySession) : modelClient.StorySession);
 
 async function start({ settings, model, voices, hasReaders, log = console.error, client = modelClient }: ChainGiven): Promise<ChainStarted> {
   const { work, lane } = settings;

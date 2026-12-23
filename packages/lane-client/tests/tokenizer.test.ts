@@ -1,12 +1,11 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Tokenizer } = require("../tokenizer.cjs");
-const { failsUntilFixed } = require("../../../tests/shared/fails-until-fixed.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Tokenizer } from "../tokenizer.ts";
+import { failsUntilFixed } from "../../../tests/shared/fails-until-fixed.ts";
 
 const BYTES = Array.from({ length: 256 }, (_, i) => `<0x${i.toString(16).toUpperCase().padStart(2, "0")}>`);
 const WORDS = [" ", "h", "i", "hi", " h"];
@@ -16,14 +15,14 @@ const I = 261;
 const HI = 262;
 const SPACE_H = 263;
 
-function entry(score, piece, length = Buffer.byteLength(piece)) {
+function entry(score: number, piece: string, length = Buffer.byteLength(piece)) {
   const head = Buffer.alloc(8);
   head.writeFloatLE(score, 0);
   head.writeInt32LE(length, 4);
   return Buffer.concat([head, Buffer.from(piece)]);
 }
 
-function fileOf(t, ...entries) {
+function fileOf(t: TestContext, ...entries: Buffer[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenizer-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "tokenizer.bin");
@@ -31,7 +30,7 @@ function fileOf(t, ...entries) {
   return file;
 }
 
-function tokenizer(t, scores = {}) {
+function tokenizer(t: TestContext, scores: Record<string, number> = {}) {
   const pieces = ["<unk>", "<s>", "</s>", ...BYTES, ...WORDS];
   return Tokenizer.fromFile(fileOf(t, ...pieces.map((p) => entry(scores[p] ?? -1000, p))));
 }
@@ -90,13 +89,13 @@ test("a file with a negative piece length is refused", (t) => {
   assert.throws(() => Tokenizer.fromFile(file), /is not a llama2\.c tokenizer file/);
 });
 
-test("a file cut inside an entry's score and length is refused", failsUntilFixed("tokenizer.cjs loads a cut file and drops the cut entry without a word", (t) => {
+test("a file cut inside an entry's score and length is refused", failsUntilFixed("tokenizer.ts loads a cut file and drops the cut entry without a word", (t: TestContext) => {
   const file = fileOf(t, entry(0, "hi"), entry(0, "ho").subarray(0, 5));
 
   assert.throws(() => Tokenizer.fromFile(file), /is not a llama2\.c tokenizer file/);
 }));
 
-test("a file with no pieces in it is refused", failsUntilFixed("tokenizer.cjs loads an empty vocabulary and fails later, on the first question", (t) => {
+test("a file with no pieces in it is refused", failsUntilFixed("tokenizer.ts loads an empty vocabulary and fails later, on the first question", (t: TestContext) => {
   const file = fileOf(t);
 
   assert.throws(() => Tokenizer.fromFile(file), /is not a llama2\.c tokenizer file/);

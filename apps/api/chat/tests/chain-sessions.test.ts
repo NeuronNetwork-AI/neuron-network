@@ -10,7 +10,7 @@ import { chainSessions } from "../chain-sessions.ts";
 import type { Llm, ModelInfo } from "../chain-sessions.ts";
 import { fakeChain, modelAtAddress, modelInfo, newPayer } from "./fake-chain.ts";
 import { readerSessionsFile } from "../kept-sessions.ts";
-import lane from "../../../../packages/lane-client/lane.cjs";
+import * as lane from "../../../../packages/lane-client/lane.ts";
 import story from "../../../../packages/model-client/index.cjs";
 
 const SMOL = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";

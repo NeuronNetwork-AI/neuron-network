@@ -1,7 +1,7 @@
 import test from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { DONE } from "../../../../packages/lane-client/lane.cjs";
+import { DONE } from "../../../../packages/lane-client/lane.ts";
 import { found } from "../../../../tests/shared/found.ts";
 import { CHAT_MAX_NEW, drawLine } from "../drawing.ts";
 import type { DrawParts } from "../drawing.ts";

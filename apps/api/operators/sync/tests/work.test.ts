@@ -10,7 +10,7 @@ import { Keypair } from "@solana/web3.js";
 import type { PublicKey } from "@solana/web3.js";
 import * as modelClient from "../../../../../packages/model-client/index.cjs";
 import type { LocalNode, ModelFile, NodeOptions } from "../../../../../packages/model-client/index.cjs";
-import * as laneClient from "../../../../../packages/lane-client/lane.cjs";
+import * as laneClient from "../../../../../packages/lane-client/lane.ts";
 import { pass } from "../../../http/index.ts";
 import { operatorKeys } from "../../lending/operator-keys.ts";
 import { passWork, WORK } from "../work-calls.ts";

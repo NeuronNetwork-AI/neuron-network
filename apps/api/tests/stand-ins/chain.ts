@@ -1,10 +1,14 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const { Keypair, PublicKey, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const client = require("../../../packages/model-client/index.cjs");
-const lane = require("../../../packages/lane-client/lane.cjs");
+import fs from "node:fs";
+import path from "node:path";
+import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import { PROGRAM_ID } from "../../../../packages/lane-client/lane.ts";
+import { pq as realPq } from "../../../../packages/model-client/index.cjs";
+import type { NodeOptions } from "../../../../packages/model-client/index.cjs";
 
-type Key = { publicKey: { toBase58(): string } };
+type Key = { publicKey: PublicKey };
+type Turn = { prompt: number[]; sampling: object; cosigners?: Key[] };
+type Listener = { onTokens?: (tokens: number[]) => void; onProgress?: (progress: { sent: number; writing: boolean }) => void };
+type LlmGiven = { maxTxBytes: number; pollMs?: number; pq?: Map<string, unknown>; stepPayer?: Key };
 type Kept = { genesis: string; payer: number[]; program: string; model: string; slot: number; registered: Record<string, string>; sessions: Record<string, { tokens: number[]; nPrompt: number; done: number }> };
 
 const { STAND_INS_TRACE = "", STAND_INS_BREAK = "", STAND_INS_NODE_URL = "http://127.0.0.1:9", STAND_INS_STOP_MS = "20", STAND_INS_ANSWER_MS = "0" } = process.env;
@@ -20,12 +24,12 @@ let kept: Kept;
 let asked = 0;
 let saveKept = (): void => {};
 
-client.chatInfo = (name: string, options?: object) => {
+export const chatInfo = (name: string, options?: object) => {
   trace("read the model", name, options ?? null);
   breakAt("the model");
   return { name, bos: 1, fingerprint: "ab".repeat(16), blob_len: 9, max_seq: 100_000, blob: `/weights/${name}.nllm`, vocab: Array.from({ length: 256 }, (_, i) => [i]), parts: [1, 1] };
 };
-client.Encoder = class {
+export class Encoder {
   constructor(name: string) {
     trace("open the tokenizer", name);
   }
@@ -35,7 +39,7 @@ client.Encoder = class {
   close(): void {
     trace("close the tokenizer");
   }
-};
+}
 
 function carriedOn(work: string, keep: boolean): boolean {
   const file = path.join(work, "stand-in.json");
@@ -59,7 +63,7 @@ function laneRules({ authority, maxPositions }: { authority: string | null; maxP
   return data;
 }
 
-client.startLocalNode = async ({ work, keep, postQuantumKeys, lane: laneAsked, ...options }: any) => {
+export const startLocalNode = async ({ work, keep, postQuantumKeys, lane: laneAsked, ...options }: NodeOptions) => {
   trace("start the node", { work, keep, postQuantumKeys, lane: laneAsked, ...options, sequencerKey: options.settlement ? fs.readFileSync(options.settlement.sequencer_keypair, "utf8") : undefined });
   breakAt("the node");
   const fresh = !carriedOn(work, keep);
@@ -69,7 +73,7 @@ client.startLocalNode = async ({ work, keep, postQuantumKeys, lane: laneAsked, .
   const connection = {
     getSlot: async () => ++kept.slot,
     getBalance: async () => (process.env["STAND_INS_RICH"] ? 1000 * LAMPORTS_PER_SOL : 0),
-    getAccountInfo: async () => (laneAsked ? { owner: lane.PROGRAM_ID, data: laneRules(laneAsked) } : null),
+    getAccountInfo: async () => (laneAsked ? { owner: PROGRAM_ID, data: laneRules(laneAsked) } : null),
   };
   return {
     fresh,
@@ -96,7 +100,7 @@ client.startLocalNode = async ({ work, keep, postQuantumKeys, lane: laneAsked, .
   };
 };
 
-client.Llm = class {
+export class Llm {
   connection: unknown;
   payer: Key;
   stepPayer: Key;
@@ -104,7 +108,7 @@ client.Llm = class {
   maxTxBytes: number;
   pollMs: number | undefined;
   pq: Map<string, unknown>;
-  constructor(connection: unknown, payer: Key, _program: unknown, info: unknown, options: any) {
+  constructor(connection: unknown, payer: Key, _program: unknown, info: unknown, options: LlmGiven) {
     [this.connection, this.payer, this.info] = [connection, payer, info];
     [this.maxTxBytes, this.pollMs, this.pq, this.stepPayer] = [options.maxTxBytes, options.pollMs, options.pq ?? new Map(), options.stepPayer ?? payer];
     trace("write under a key", payer.publicKey.toBase58(), { maxTxBytes: options.maxTxBytes, pollMs: options.pollMs ?? null, stepPayer: this.stepPayer.publicKey.toBase58(), signsWith: this.pq.size });
@@ -124,22 +128,25 @@ client.Llm = class {
     breakAt(what);
     for (const build of builders) for (const { keys, data } of build()[0]) trace("send", what, options, keys.map(({ pubkey }) => pubkey.toBase58()), data.toString("hex"));
   }
-};
+}
 
-client.pq.isActive = async () => {
-  trace("look for the post-quantum program");
-  return true;
-};
-client.pq.readRecord = async (_connection: unknown, owner: { toBase58(): string }) => {
-  const hash = kept.registered[owner.toBase58()];
-  return hash ? { keyHash: Buffer.from(hash, "hex"), required: true } : null;
+export const pq = {
+  ...realPq,
+  isActive: async () => {
+    trace("look for the post-quantum program");
+    return true;
+  },
+  readRecord: async (_connection: unknown, owner: PublicKey) => {
+    const hash = kept.registered[owner.toBase58()];
+    return hash ? { keyHash: Buffer.from(hash, "hex"), required: true } : null;
+  },
 };
 
 class StandInSession {
   lastTx = "tx-made";
   model: unknown;
-  session: typeof PublicKey;
-  constructor(model: unknown, session: typeof PublicKey) {
+  session: PublicKey;
+  constructor(model: unknown, session: PublicKey) {
     this.model = model;
     this.session = session;
   }
@@ -148,14 +155,14 @@ class StandInSession {
     if (!at) throw new Error("there is no such session");
     return at;
   }
-  static async create(llm: { payer: Key }, model: unknown, { prompt, sampling, cosigners }: any): Promise<StandInSession> {
+  static async create(llm: { payer: Key }, model: unknown, { prompt, sampling, cosigners }: Turn): Promise<StandInSession> {
     const made = new this(model, Keypair.generate().publicKey);
-    trace("open a session", llm.payer.publicKey.toBase58(), { kind: this.name, sampling, cosigners: (cosigners ?? []).map((k: Key) => k.publicKey.toBase58()) });
+    trace("open a session", llm.payer.publicKey.toBase58(), { kind: this.name, sampling, cosigners: (cosigners ?? []).map((k) => k.publicKey.toBase58()) });
     kept.sessions[made.session.toBase58()] = { tokens: [], nPrompt: 0, done: 1 };
     await made.append(prompt, 0, cosigners);
     return made;
   }
-  static async attach(_llm: unknown, model: unknown, session: typeof PublicKey): Promise<StandInSession> {
+  static async attach(_llm: unknown, model: unknown, session: PublicKey): Promise<StandInSession> {
     trace("go on with a session", session.toBase58());
     return new this(model, session);
   }
@@ -184,7 +191,7 @@ class StandInSession {
   async read() {
     return { ...this.at, tokens: [...this.at.tokens] };
   }
-  async run({ onTokens, onProgress }: any) {
+  async run({ onTokens, onProgress }: Listener) {
     await wait(Number(STAND_INS_ANSWER_MS));
     const question = this.text(this.at.tokens).split("user\n").pop()?.split("<|im_end|>")[0] ?? "";
     const words = [...String(this.at.nPrompt)].map((digit) => `${"bcdfghjklm"[Number(digit)]}ay`).join(" ");
@@ -200,5 +207,5 @@ class StandInSession {
     return Buffer.from(tokens).toString("utf8");
   }
 }
-client.StorySession = class StorySession extends StandInSession {};
-lane.LaneSession = class LaneSession extends StandInSession {};
+export class StorySession extends StandInSession {}
+export class LaneSession extends StandInSession {}

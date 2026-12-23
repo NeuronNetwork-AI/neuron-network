@@ -1,13 +1,12 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { LaneError, explain } = require("../errors.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { LaneError, explain } from "../errors.ts";
+import type { LaneErrorCode } from "../errors.ts";
 
 const WHERE = { rpc: "http://chain.example:8899", wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU" };
-const explained = (message, cause) => explain(new Error(message, cause ? { cause } : undefined), WHERE);
+const explained = (message: string, cause?: Error) => explain(new Error(message, cause ? { cause } : undefined), WHERE);
 
-const CODES = [
+const CODES: [what: string, message: string, code: LaneErrorCode][] = [
   ["a wallet with too little SOL for the fee", "Transaction simulation failed: insufficient funds for fee", "not-enough-funds"],
   ["a wallet short of lamports", "Transfer: insufficient lamports 5, need 10", "not-enough-funds"],
   ["a wallet that never held anything", "Attempt to debit an account but found no record of a prior credit.", "not-enough-funds"],

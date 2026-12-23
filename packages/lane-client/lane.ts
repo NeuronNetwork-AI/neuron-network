@@ -15,65 +15,81 @@
 //
 // A conversation's sampling and seed are set when it opens, and its random state carries on
 // from answer to answer: `restart` keeps them (it starts the words over, not the dice).
-"use strict";
+import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import type { AccountMeta, Connection, Signer } from "@solana/web3.js";
+import crypto from "node:crypto";
+import type { TransactionBuilder } from "./sender.ts";
 
-const { PublicKey, SystemProgram, TransactionInstruction } = require("@solana/web3.js");
-
-const PROGRAM_ID = new PublicKey("NeuronLane111111111111111111111111111111111");
+export const PROGRAM_ID = new PublicKey("NeuronLane111111111111111111111111111111111");
 // As a session's `done` (model-client DONE), so a caller reads either the same way.
-const DONE = { running: 0, ended: 1, full: 2, limit: 3 };
-const ENDED = { turn: DONE.ended, full: DONE.full, limit: DONE.limit };
+export const DONE = { running: 0, ended: 1, full: 2, limit: 3 } as const;
+export type Done = (typeof DONE)[keyof typeof DONE];
+const ENDED: Partial<Record<string, Done>> = { turn: DONE.ended, full: DONE.full, limit: DONE.limit };
 // No more than this for an Ask's fee: the price is the chain's, and the conversation pays.
 const MAX_FEE = 0xffff_ffff_ffff_ffffn;
 // How often a running turn reads the conversation when no event has said the answer landed.
 const POLL_MS = 500;
 
-const u32 = (v) => {
+export type Level = 0 | 1;
+export type ConversationId = bigint | number | string;
+export type Sampling = { temp?: number; minP?: number; repeat?: number; repeatWindow?: number; seed?: bigint | number };
+export type LaneModel = { readonly address: PublicKey; readonly info: { readonly max_seq: number }; readonly vocab: readonly Uint8Array[] };
+export type LaneSender = { readonly connection: Connection; readonly payer: { readonly publicKey: PublicKey }; sendAll(builders: readonly TransactionBuilder[], what: string): Promise<string[]> };
+export type LaneTurn = { prompt: number[]; maxNew: number; cosigners?: Signer[] };
+export type LaneOpening = LaneTurn & { sampling?: Sampling; capacity?: number; id?: ConversationId | null; level?: Level | null };
+export type LaneState = { tokens: number[]; nPrompt: number; done: Done; maxSeq: number; waiting: boolean; request: { slot: number } | null; lastAnswerSlot: number; balance: number; lamports: number };
+export type LaneListener = { onTokens?: ((tokens: number[]) => void) | undefined; onProgress?: ((progress: { sent: number; writing: boolean }) => void) | undefined; timeoutMs?: number | undefined };
+export type LaneWritten = { tokens: number[]; nTokens: number; done: Done; sent: number; replans: number; slots: [first: number, last: number]; ms: number; early: number };
+export type LaneEvent = { kind: "token"; requestSlot: number; index: number; token: number } | { kind: "answer" | "expired"; requestSlot: number };
+type LaneMessage = { id?: number; result?: unknown; method?: string; params?: { subscription: number; result: { value: LaneEvent } } };
+type ConversationAccount = Pick<LaneState, "tokens" | "request" | "lastAnswerSlot" | "balance" | "lamports"> & { capacity: number; status: string; lastEnded: string };
+
+const u32 = (v: number): Buffer => {
   const b = Buffer.alloc(4);
   b.writeUInt32LE(v >>> 0);
   return b;
 };
-const u64 = (v) => {
+const u64 = (v: ConversationId): Buffer => {
   const b = Buffer.alloc(8);
   b.writeBigUInt64LE(BigInt(v));
   return b;
 };
 
 /** Where `owner`'s conversation `id` is. */
-function conversationAddress(owner, id) {
+export function conversationAddress(owner: PublicKey, id: ConversationId): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from("conversation"), owner.toBuffer(), u64(id)], PROGRAM_ID)[0];
 }
 
 /** Where a model's terms (its prices, context, vocabulary) are. */
-function modelTermsAddress(model) {
+export function modelTermsAddress(model: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from("model"), model.toBuffer()], PROGRAM_ID)[0];
 }
 
 /** Where the chain's levels account is: an Open that names a level carries it. */
-function levelsAddress() {
+export function levelsAddress(): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from("levels")], PROGRAM_ID)[0];
 }
 
 /** A level is 0 (a secret share of the answers is checked again) or 1 (every one is). */
-function checkedLevel(level) {
+function checkedLevel(level: Level | null | undefined): Level | null {
   if (level === undefined || level === null) return null;
   if (level !== 0 && level !== 1) throw new Error(`level is 0 or 1, not ${level}`);
   return level;
 }
 
 /** Sampling as a session takes it ({ temp, minP, repeat, repeatWindow }), in the lane's 16.16. */
-function samplingQ16(s = {}) {
+function samplingQ16(s: Sampling = {}): Required<Record<"temp" | "minP" | "repeat" | "repeatWindow", number>> {
   return {
     temp: Math.round((s.temp ?? 1) * 65536),
     minP: Math.round((s.minP ?? 0.1) * 65536),
     // The repetition penalty (1.0 or less: none) and how many recent positions it covers.
-    repeat: s.repeat > 1 ? Math.round(s.repeat * 65536) : 0,
-    repeatWindow: s.repeat > 1 ? (s.repeatWindow ?? 64) : 0,
+    repeat: s.repeat! > 1 ? Math.round(s.repeat! * 65536) : 0,
+    repeatWindow: s.repeat! > 1 ? (s.repeatWindow ?? 64) : 0,
   };
 }
 
-const instructions = {
-  open(owner, model, id, capacity, sampling, seed, level = null) {
+export const instructions = {
+  open(owner: PublicKey, model: PublicKey, id: ConversationId, capacity: number, sampling: Sampling, seed: bigint | number, level: Level | null = null): TransactionInstruction {
     const q = samplingQ16(sampling);
     level = checkedLevel(level);
     const keys = [
@@ -87,23 +103,23 @@ const instructions = {
     if (level !== null) data.push(Buffer.from([level]));
     return new TransactionInstruction({ programId: PROGRAM_ID, keys, data: Buffer.concat(data) });
   },
-  add(owner, conversation, tokens) {
+  add(owner: PublicKey, conversation: PublicKey, tokens: number[]): TransactionInstruction {
     return new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, false), data: Buffer.concat([Buffer.from([1]), ...tokens.map(u32)]) });
   },
-  ask(owner, conversation, model, maxNew, maxFee = MAX_FEE) {
+  ask(owner: PublicKey, conversation: PublicKey, model: PublicKey, maxNew: number, maxFee: bigint | number = MAX_FEE): TransactionInstruction {
     return new TransactionInstruction({
       programId: PROGRAM_ID,
       keys: [...own(owner, conversation, true), { pubkey: modelTermsAddress(model), isSigner: false, isWritable: false }, { pubkey: SystemProgram.programId, isSigner: false, isWritable: false }],
       data: Buffer.concat([Buffer.from([2]), u32(maxNew), u64(maxFee)]),
     });
   },
-  cancel: (owner, conversation) => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, false), data: Buffer.from([3]) }),
-  rewind: (owner, conversation, keep) => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, false), data: Buffer.concat([Buffer.from([4]), u32(keep)]) }),
-  withdraw: (owner, conversation, lamports) => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, true), data: Buffer.concat([Buffer.from([5]), u64(lamports)]) }),
-  close: (owner, conversation) => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, true), data: Buffer.from([6]) }),
+  cancel: (owner: PublicKey, conversation: PublicKey): TransactionInstruction => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, false), data: Buffer.from([3]) }),
+  rewind: (owner: PublicKey, conversation: PublicKey, keep: number): TransactionInstruction => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, false), data: Buffer.concat([Buffer.from([4]), u32(keep)]) }),
+  withdraw: (owner: PublicKey, conversation: PublicKey, lamports: bigint | number): TransactionInstruction => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, true), data: Buffer.concat([Buffer.from([5]), u64(lamports)]) }),
+  close: (owner: PublicKey, conversation: PublicKey): TransactionInstruction => new TransactionInstruction({ programId: PROGRAM_ID, keys: own(owner, conversation, true), data: Buffer.from([6]) }),
 };
 
-function own(owner, conversation, ownerWritable) {
+function own(owner: PublicKey, conversation: PublicKey, ownerWritable: boolean): AccountMeta[] {
   return [
     { pubkey: conversation, isSigner: false, isWritable: true },
     { pubkey: owner, isSigner: true, isWritable: ownerWritable },
@@ -116,14 +132,25 @@ function own(owner, conversation, ownerWritable) {
  * again. Events only carry words early: whatever is missed while it's down, the conversation
  * has once the answer lands.
  */
-class LaneEvents {
-  static for(connection) {
-    const url = connection._rpcWsEndpoint || wsUrl(connection.rpcEndpoint);
+export class LaneEvents {
+  static open = new Map<string, LaneEvents>();
+
+  readonly url: string;
+  ws: WebSocket | null;
+  ready: Promise<WebSocket> | null;
+  next: number;
+  readonly calls: Map<number, (result: unknown) => void>;
+  readonly handlers: Map<string, Set<(event: LaneEvent) => void>>;
+  readonly subs: Map<unknown, string>;
+  closed: boolean;
+
+  static for(connection: Pick<Connection, "rpcEndpoint">): LaneEvents {
+    const url = (connection as { _rpcWsEndpoint?: string })._rpcWsEndpoint || wsUrl(connection.rpcEndpoint);
     if (!LaneEvents.open.has(url)) LaneEvents.open.set(url, new LaneEvents(url));
-    return LaneEvents.open.get(url);
+    return LaneEvents.open.get(url)!;
   }
 
-  constructor(url) {
+  constructor(url: string) {
     this.url = url;
     this.ws = null;
     this.ready = null;
@@ -134,7 +161,7 @@ class LaneEvents {
     this.closed = false;
   }
 
-  connect() {
+  connect(): Promise<WebSocket> {
     if (this.ready) return this.ready;
     this.ready = new Promise((resolve, reject) => {
       const ws = new WebSocket(this.url);
@@ -156,15 +183,15 @@ class LaneEvents {
     return this.ready;
   }
 
-  receive(text) {
-    let m;
+  receive(text: string): void {
+    let m: LaneMessage;
     try {
       m = JSON.parse(text);
     } catch (_) {
       return;
     }
     if (m.id !== undefined && this.calls.has(m.id)) {
-      const done = this.calls.get(m.id);
+      const done = this.calls.get(m.id)!;
       this.calls.delete(m.id);
       done(m.result === undefined ? null : m.result);
       return;
@@ -175,7 +202,7 @@ class LaneEvents {
     if (handlers) for (const h of handlers) h(m.params.result.value);
   }
 
-  async call(method, params) {
+  async call(method: string, params: unknown[]): Promise<unknown> {
     const ws = await this.connect();
     const id = this.next++;
     return new Promise((resolve) => {
@@ -184,18 +211,18 @@ class LaneEvents {
     });
   }
 
-  async subscribeOnce(conversation) {
+  async subscribeOnce(conversation: string): Promise<void> {
     const id = await this.call("laneSubscribe", [conversation]);
     if (id === null) throw new Error(`lane: ${this.url} didn't take laneSubscribe (a chain without the model lane?)`);
     this.subs.set(id, conversation);
   }
 
-  async resubscribe() {
+  async resubscribe(): Promise<void> {
     for (const conversation of this.handlers.keys()) await this.subscribeOnce(conversation);
   }
 
   /** Calls `handler(value)` with each of `conversation`'s events; returns a function that stops it. */
-  async subscribe(conversation, handler) {
+  async subscribe(conversation: PublicKey, handler: (event: LaneEvent) => void): Promise<() => boolean> {
     const key = conversation.toBase58();
     let set = this.handlers.get(key);
     if (!set) {
@@ -207,31 +234,44 @@ class LaneEvents {
     return () => set.delete(handler);
   }
 
-  close() {
+  close(): void {
     this.closed = true;
     LaneEvents.open.delete(this.url);
     if (this.ws) this.ws.close();
   }
 }
-LaneEvents.open = new Map();
 
-function wsUrl(http) {
+function wsUrl(http: string): string {
   const u = new URL(http);
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
   if (u.port) u.port = String(Number(u.port) + 1);
   return u.toString();
 }
 
-class LaneSession {
+export class LaneSession {
+  // What apps/api/chat checks to tell a lane conversation from a Step session.
+  static readonly onLane = true;
+
+  readonly llm: LaneSender;
+  readonly model: LaneModel;
+  readonly session: PublicKey;
+  capacity: number | null;
+  asked: { from: number; tx: string | null; slot: number | null } | null;
+  lastTx: string | null;
+  heard: LaneEvent[];
+  wake: (() => void) | null;
+  stop?: () => boolean;
+  closeTx?: string;
+
   /**
    * Opens a conversation of the payer's for `model` and asks it about `prompt` (token ids, BOS
    * first): Open, Add and Ask in one transaction. `model` is a model-client ChatModel (or anything
    * with `address`, `info.max_seq` and `vocab`). `capacity`: the words it may hold (the model's
    * `max_seq` by default). `id` picks which of the payer's conversations it is (any u64).
    */
-  static async create(llm, model, { prompt, maxNew, sampling = {}, cosigners = [], capacity = model.info.max_seq, id = null, level = null }) {
+  static async create(llm: LaneSender, model: LaneModel, { prompt, maxNew, sampling = {}, cosigners = [], capacity = model.info.max_seq, id = null, level = null }: LaneOpening): Promise<LaneSession> {
     const owner = llm.payer.publicKey;
-    id = id === null ? BigInt.asUintN(64, BigInt(`0x${require("crypto").randomBytes(8).toString("hex")}`)) : BigInt(id);
+    id = id === null ? BigInt.asUintN(64, BigInt(`0x${crypto.randomBytes(8).toString("hex")}`)) : BigInt(id);
     const s = new LaneSession(llm, model, conversationAddress(owner, id));
     s.capacity = capacity;
     await s.listen();
@@ -241,13 +281,13 @@ class LaneSession {
   }
 
   /** The conversation at `address` (the payer's). */
-  static async attach(llm, model, address) {
+  static async attach(llm: LaneSender, model: LaneModel, address: PublicKey): Promise<LaneSession> {
     const s = new LaneSession(llm, model, address);
     await s.listen();
     return s;
   }
 
-  constructor(llm, model, conversation) {
+  constructor(llm: LaneSender, model: LaneModel, conversation: PublicKey) {
     this.llm = llm;
     this.model = model;
     this.session = conversation; // the name StorySession uses, so callers read either alike
@@ -258,11 +298,11 @@ class LaneSession {
     this.wake = null;
   }
 
-  get owner() {
+  get owner(): PublicKey {
     return this.llm.payer.publicKey;
   }
 
-  async listen() {
+  async listen(): Promise<void> {
     if (this.stop) return;
     this.stop = await LaneEvents.for(this.llm.connection).subscribe(this.session, (ev) => {
       this.heard.push(ev);
@@ -273,12 +313,12 @@ class LaneSession {
 
   /** Sends `ixs` and then an Ask, in one transaction. `held`: the conversation's words after
    *  `ixs`, where the reply will start. The Ask asks for `maxNew` words, or what room is left. */
-  async ask(ixs, held, maxNew, cosigners) {
+  async ask(ixs: TransactionInstruction[], held: number, maxNew: number, cosigners: Signer[]): Promise<string> {
     const room = (this.capacity ?? (await this.read()).maxSeq) - held;
     if (room <= 0) throw new Error(`lane: the conversation is full (${held} of ${this.capacity} words)`);
     ixs.push(instructions.ask(this.owner, this.session, this.model.address, Math.min(maxNew, room)));
     this.heard.length = 0;
-    const [sig] = await this.llm.sendAll([() => [ixs, cosigners]], "ask");
+    const sig = (await this.llm.sendAll([() => [ixs, cosigners]], "ask"))[0]!;
     const status = (await this.llm.connection.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
     let slot = status ? status.slot : null;
     if (slot === null) {
@@ -293,7 +333,7 @@ class LaneSession {
 
   /** Starts the conversation over from `prompt` (BOS first), whatever it held, and asks. A
    *  request still waiting is cancelled first. Sampling stays as it opened. */
-  async restart({ prompt, maxNew, cosigners = [] }) {
+  async restart({ prompt, maxNew, cosigners = [] }: LaneTurn): Promise<string> {
     const st = await this.read();
     const ixs = [];
     if (st.waiting) ixs.push(instructions.cancel(this.owner, this.session));
@@ -302,35 +342,35 @@ class LaneSession {
   }
 
   /** Adds `tokens` after the last answer and asks for up to `maxNew` more. */
-  async append(tokens, maxNew, cosigners = []) {
+  async append(tokens: number[], maxNew: number, cosigners: Signer[] = []): Promise<string> {
     const st = await this.read();
     if (st.waiting) throw new Error("lane: the conversation is still waiting on an answer");
     return this.ask([instructions.add(this.owner, this.session, tokens)], st.tokens.length + tokens.length, maxNew, cosigners);
   }
 
   /** Keeps the conversation's first `n` words. */
-  async rewind(n) {
-    const [sig] = await this.llm.sendAll([() => [[instructions.rewind(this.owner, this.session, n)], []]], "rewind");
+  async rewind(n: number): Promise<string> {
+    const sig = (await this.llm.sendAll([() => [[instructions.rewind(this.owner, this.session, n)], []]], "rewind"))[0]!;
     return sig;
   }
 
   /** Closes the conversation: its rent, balance and any fee held go back to the payer. */
-  async close() {
+  async close(): Promise<void> {
     if (this.stop) this.stop();
-    [this.closeTx] = await this.llm.sendAll([() => [[instructions.close(this.owner, this.session)], []]], "close conversation");
+    this.closeTx = (await this.llm.sendAll([() => [[instructions.close(this.owner, this.session)], []]], "close conversation"))[0]!;
   }
 
   /** The conversation as a session reads (`tokens`, `nPrompt`, `done`, `maxSeq`), and as the
    *  lane has it (`waiting`, `request`, `lastAnswerSlot`, `balance`). Throws if there is none. */
-  async read() {
-    const { value: c } = await rpc(this.llm.connection, "getConversation", [this.session.toBase58()]);
+  async read(): Promise<LaneState> {
+    const { value: c } = await rpc<{ value: ConversationAccount | null }>(this.llm.connection, "getConversation", [this.session.toBase58()]);
     if (!c) throw new Error(`lane: no conversation at ${this.session.toBase58()}`);
     this.capacity = c.capacity;
     const waiting = c.status === "waiting";
     const answered = this.asked && this.asked.slot !== null && c.lastAnswerSlot >= this.asked.slot;
     return {
       tokens: c.tokens,
-      nPrompt: !waiting && answered ? this.asked.from : c.tokens.length,
+      nPrompt: !waiting && answered ? this.asked!.from : c.tokens.length,
       done: waiting ? DONE.running : ENDED[c.lastEnded] ?? DONE.ended,
       maxSeq: c.capacity,
       waiting,
@@ -348,17 +388,17 @@ class LaneSession {
    * and how many of its words came early, as they were written (`early`).
    * A request that expired, or was cancelled, throws.
    */
-  async run({ onTokens, onProgress, timeoutMs = 900_000 } = {}) {
+  async run({ onTokens, onProgress, timeoutMs = 900_000 }: LaneListener = {}): Promise<LaneWritten> {
     const t0 = Date.now();
     let st = await this.read();
     if (!this.asked || (st.waiting && st.request && st.request.slot !== this.asked.slot)) {
       // Attached to a conversation already waiting (a restart): its request is the one to wait for.
       if (!st.waiting) throw new Error("lane: nothing asked");
-      this.asked = { from: st.tokens.length, tx: null, slot: st.request.slot };
+      this.asked = { from: st.tokens.length, tx: null, slot: st.request!.slot };
     }
-    const { from, slot } = this.asked;
+    const { from, slot } = this.asked as { from: number; slot: number };
     let seen = 0;
-    const pass = (tokens) => {
+    const pass = (tokens: number[]): void => {
       if (tokens.length && onTokens) onTokens(tokens);
       seen += tokens.length;
     };
@@ -380,8 +420,8 @@ class LaneSession {
         check = false;
       }
       if (Date.now() - t0 > timeoutMs) throw new Error("lane: the answer timed out");
-      let timer;
-      check = await new Promise((resolve) => {
+      let timer: NodeJS.Timeout | undefined;
+      check = await new Promise<boolean>((resolve) => {
         this.wake = () => resolve(false);
         timer = setTimeout(() => resolve(true), POLL_MS);
       });
@@ -397,19 +437,14 @@ class LaneSession {
   }
 
   /** Text of `tokens`. */
-  text(tokens) {
+  text(tokens: number[]): string {
     return Buffer.concat(tokens.map((t) => this.model.vocab[t] || Buffer.alloc(0))).toString("utf8");
   }
 }
 
-async function rpc(connection, method, params) {
+export async function rpc<Result>(connection: Pick<Connection, "rpcEndpoint">, method: string, params: unknown[]): Promise<Result> {
   const res = await fetch(connection.rpcEndpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  const body = await res.json();
+  const body = (await res.json()) as { result: Result; error?: { message: string } };
   if (body.error) throw new Error(`${method}: ${body.error.message}`);
   return body.result;
 }
-
-// What apps/api/chat checks to tell a lane conversation from a Step session.
-LaneSession.onLane = true;
-
-module.exports = { LaneSession, LaneEvents, instructions, conversationAddress, modelTermsAddress, levelsAddress, PROGRAM_ID, DONE, rpc };

@@ -208,7 +208,7 @@ the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.js
 
 With `--lane` (or `MODEL_LANE=1`) the node's chain has the model lane
 ([apps/chain/README.md](../../apps/chain/README.md#the-model-lane)), and the story and readers' terminals are
-lane conversations (`packages/lane-client/lane.cjs`, which has the same calls as `packages/model-client/session.cjs`'s session). A line is then
+lane conversations (`packages/lane-client/lane.ts`, which has the same calls as `packages/model-client/session.cjs`'s session). A line is then
 one transaction, an Ask, and the node's engine writes the answer into a later block, streaming
 its words over `laneSubscribe` meanwhile. With SmolLM2-360M on an M4 Pro, a line took 0.1 to 0.4
 seconds in one transaction (283 to 966 Step transactions and 0.9 to 5.8 seconds on the Step path),

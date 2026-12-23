@@ -113,7 +113,7 @@ test("TypeScript files keep to the doors too", () => {
 
 test("a door, a feature's own files and a package may be loaded", () => {
   assert.deepEqual(brokenLoads("apps/api/server.cjs", 'require("./operators/index.cjs"); require("../../packages/model-client/index.cjs")'), []);
-  assert.deepEqual(brokenLoads("apps/api/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.cjs"); require("fs")'), []);
+  assert.deepEqual(brokenLoads("apps/api/operators/routes.cjs", 'require("./work.cjs"); require("../http/index.cjs"); require("../../../packages/lane-client/lane.ts"); require("fs")'), []);
 });
 
 test("the API server's folder holds only folders, a README, its settings for TypeScript and the server that starts them", () => {

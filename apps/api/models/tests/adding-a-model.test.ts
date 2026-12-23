@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import * as modelClient from "../../../../packages/model-client/index.cjs";
 import type { LocalNode, ModelFile, NodeLane, NodeOptions } from "../../../../packages/model-client/index.cjs";
-import { PROGRAM_ID } from "../../../../packages/lane-client/lane.cjs";
+import { PROGRAM_ID } from "../../../../packages/lane-client/lane.ts";
 import { createApi } from "../../contract/index.ts";
 import { explorerRoutes, openExplorer } from "../../explorer/index.ts";
 import type { ExplorerParts } from "../../explorer/index.ts";

@@ -730,7 +730,7 @@ Qwen3-4B-Instruct-2507 joined it at block 4,050,115. `LANE_FROM_SLOT` isn't need
 stays unset. What follows is how a chain takes it on. **Don't set `MODEL_LANE` on a chain to try
 it out, it can't be undone.** With `MODEL_LANE=1` (or `--lane`) the kept chain itself takes the model lane on
 from the block `LANE_FROM_SLOT` names (its next block when unset), and has it for good: same genesis, same registration on Solana, all its history. The story and readers'
-terminals become lane conversations (`packages/lane-client/lane.cjs`;
+terminals become lane conversations (`packages/lane-client/lane.ts`;
 [packages/model/README.md](../../../packages/model/README.md#agent-terminal)), and the story starts a new chapter. Unset
 later, the story goes back to the one-step path on the same chain.
 
