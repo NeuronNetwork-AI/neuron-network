@@ -1,7 +1,7 @@
 "use strict";
 
 const http = require("http");
-const { sendJson, clientOf } = require("../http/index.cjs");
+const { sendJson, clientOf } = require("../http/index.ts");
 
 // What an operator downloads: /sync and the routes under it are passed on to the node as they
 // are asked (apps/chain/node/src/sync.rs has what each one gives), and nothing else is: the chain's

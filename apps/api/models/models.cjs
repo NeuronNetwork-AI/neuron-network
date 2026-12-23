@@ -16,7 +16,7 @@
 
 const { PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
-const { pass, refuse } = require("../http/index.cjs");
+const { pass, refuse } = require("../http/index.ts");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 // The lane program's instructions (apps/chain/sequencer/src/lane.rs): the tag, and the data's length.

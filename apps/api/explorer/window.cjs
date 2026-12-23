@@ -1,6 +1,6 @@
 "use strict";
 
-const { clientOf } = require("../http/index.cjs");
+const { clientOf } = require("../http/index.ts");
 const { Reads } = require("./reads.cjs");
 
 // The public explorer reads the characters' chain through this. Only lookups pass; anything

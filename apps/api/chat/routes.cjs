@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf, postedObject } = require("../http/index.cjs");
+const { sendJson, clientOf, postedObject } = require("../http/index.ts");
 const { ChatError } = require("./chats.cjs");
 
 const PING_MS = 15_000;

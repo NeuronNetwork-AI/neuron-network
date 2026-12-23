@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.cjs");
+const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.ts");
 const { OperatorError } = require("./operators.cjs");
 const { writers, joinStatus } = require("./writers.cjs");
 const { withReconnecting } = require("./reconnecting.cjs");

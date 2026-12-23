@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.cjs");
+const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.ts");
 const { PickError } = require("./picks.cjs");
 
 const CLOSED = { error: "closed", message: "Picks aren't open right now." };

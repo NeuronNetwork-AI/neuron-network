@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf } = require("../http/index.cjs");
+const { sendJson, clientOf } = require("../http/index.ts");
 const { passUpload, UPLOAD } = require("./models.cjs");
 
 const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
