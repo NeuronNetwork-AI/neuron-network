@@ -6,14 +6,17 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const { createApi, logOf } = require("../contract/index.ts");
 const { profileRoutes } = require("./index.ts");
 const { ProfileError } = require("./profiles.ts");
+const { PageAnswers, PictureAnswers, PostAnswers, ProfileAnswers } = require("./schemas.ts");
 
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const STRANGER = "8fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
 const PNG = Buffer.from([137, 80, 78, 71, 0, 255]);
 const NOT_A_PROFILE = "That isn't a profile this page made. Send it again.";
 const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
+const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 const CLOSED = { error: "closed", message: "The story isn't taking characters right now." };
 
 const answering = (seen = []) => ({
@@ -24,14 +27,18 @@ const answering = (seen = []) => ({
   card: async (wallet, n) => { seen.push(["card", wallet, n]); return n === 40 ? PNG : null; },
 });
 
+function answersOf(method, at) {
+  if (method === "POST") return PostAnswers;
+  if (at.startsWith("/feed/profiles")) return logOf("Profiles").response;
+  if (at.startsWith("/feed/share/")) return PageAnswers;
+  return at.startsWith("/feed/card/") ? PictureAnswers : ProfileAnswers;
+}
+
 async function served(t, deps = {}) {
   const costs = [];
-  const routes = profileRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, site: "https://site.test", profiles: null, ...deps });
-  const server = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
-    if (routes.takes(req.method, url)) return routes.answer(req, res, url);
-    return res.writeHead(404).end("not a profile route");
-  });
+  const api = createApi({ features: [profileRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, site: "https://site.test", profiles: null, ...deps })], log: () => {} });
+  await api.ready();
+  const server = http.createServer((req, res) => api.answer(req, res));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
@@ -40,7 +47,9 @@ async function served(t, deps = {}) {
   const call = async (method, at, body) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, redirect: "manual", headers: { "x-real-ip": "9.9.9.9" } });
     const bytes = Buffer.from(await r.arrayBuffer());
-    return { status: r.status, headers: r.headers, bytes, body: r.headers.get("content-type") === "application/json" ? JSON.parse(bytes) : bytes.toString() };
+    const read = r.headers.get("content-type") === "application/json" ? JSON.parse(bytes) : bytes.toString();
+    if (r.status >= 400 && bytes.length) answersOf(method, at)[r.status].parse(read);
+    return { status: r.status, headers: r.headers, bytes, body: read };
   };
   const said = async (...request) => {
     const r = await call(...request);
@@ -94,11 +103,11 @@ test("a reader is told why their profile was turned down, and when to come back"
   assert.deepEqual(await post("{}"), [429, { error: "wait", message: "In a minute.", retryIn: 60 }]);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+test("an error nobody expected says something went wrong, and keeps the server up", async (t) => {
   const boom = () => { throw new Error("boom"); };
-  const { post, said } = await served(t, { profiles: { ...answering(), prepare: boom, card: async () => boom() } });
-  assert.deepEqual(await post("{}"), [500, ""]);
-  assert.deepEqual(await said("GET", `/feed/card/${WALLET}/40.png`), [500, ""]);
+  const { post, said } = await served(t, { profiles: { ...answering(), prepare: boom, get: boom, page: boom, card: async () => boom() } });
+  assert.deepEqual(await post("{}"), [500, FAILED]);
+  for (const at of [`/feed/profile?wallet=${WALLET}`, `/feed/share/${WALLET}`, `/feed/share/${WALLET}/40`, `/feed/card/${WALLET}/40.png`]) assert.deepEqual(await said("GET", at), [500, FAILED], at);
   assert.deepEqual(await post('{"signature":"s"}'), [200, { ok: true }]);
 });
 
@@ -194,6 +203,7 @@ test("while characters are off, profiles are closed and a shared link goes to th
   assert.deepEqual(await said("GET", `/feed/card/${WALLET}/40.png`), [404, ""]);
   const shared = await call("GET", `/feed/share/${WALLET}/40`);
   assert.deepEqual([shared.status, shared.headers.get("location"), shared.headers.get("cache-control")], [302, "https://site.test/story/", "no-store"]);
+  for (const at of ["/feed/share/short", `/feed/share/${WALLET}/x`, "/feed/card/short/40.png"]) assert.deepEqual(await said("GET", at), [404, ""], at);
   assert.deepEqual(costs, []);
 });
 
@@ -211,8 +221,8 @@ test("a server where nobody has made a profile says so", async (t) => {
   assert.deepEqual(costs, []);
 });
 
-test("every other method and address is left to the rest of the server", async (t) => {
+test("every other method and address is an empty 404", async (t) => {
   const { said } = await served(t, { profiles: answering() });
   const others = [["GET", "/feed/profile/"], ["GET", "/feed/profiles/"], ["GET", "/feed/share"], ["GET", "/feed/card"], ["GET", "/feed/shared/x"], ["POST", "/feed/profiles"], ["PUT", "/feed/profile"], ["OPTIONS", "/feed/profile"], ["POST", `/feed/share/${WALLET}`], ["POST", `/feed/card/${WALLET}/40.png`]];
-  for (const [method, at] of others) assert.deepEqual(await said(method, at), [404, "not a profile route"], `${method} ${at}`);
+  for (const [method, at] of others) assert.deepEqual(await said(method, at), [404, ""], `${method} ${at}`);
 });
