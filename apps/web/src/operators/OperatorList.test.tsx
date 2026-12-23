@@ -73,7 +73,7 @@ test.for([
 ] as const)("%s says on one's own machine how to start the server", async ([, given]) => {
   openWith(given);
 
-  const command = "npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators";
+  const command = "npm run api -- --model smollm2-360m-instruct --keep-chain --operators";
   expect(await panel().findByText(command)).toBeTruthy();
 });
 

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vite-plus/test";
 import { WALLET_ADDRESS } from "../testing/fakeWallet.ts";
@@ -98,7 +98,7 @@ test("markup in a profile's name is shown as text", async () => {
   openTheirs({ name: HOSTILE });
 
   expect(await screen.findByRole("heading", { name: HOSTILE })).toBeTruthy();
-  expect(document.title).toBe(`${HOSTILE} · Neuron Network`);
+  await waitFor(() => expect(document.title).toBe(`${HOSTILE} · Neuron Network`));
   expect(images()).toHaveLength(0);
 });
 

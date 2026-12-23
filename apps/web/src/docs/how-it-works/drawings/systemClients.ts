@@ -10,7 +10,7 @@ export const SYSTEM_CLIENTS: readonly Part[] = [
   { shape: "text", tone: "ts", x: 126, y: 70, words: "story · terminal · explorer" },
   { shape: "box", tone: "box", x: 410, y: 24, width: 230, height: 64, radius: 10 },
   { shape: "text", tone: "t", x: 426, y: 50, words: "Story driver" },
-  { shape: "text", tone: "ts", x: 426, y: 70, words: "server.cjs · story + chats" },
+  { shape: "text", tone: "ts", x: 426, y: 70, words: "server.ts · story + chats" },
   { shape: "box", tone: "box", x: 710, y: 24, width: 230, height: 64, radius: 10 },
   { shape: "text", tone: "t", x: 726, y: 50, words: "Story runners" },
   { shape: "text", tone: "ts", x: 726, y: 70, words: "live.cjs · run-chain.cjs" },

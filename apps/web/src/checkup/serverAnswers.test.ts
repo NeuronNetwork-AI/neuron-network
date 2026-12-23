@@ -1,11 +1,7 @@
-import { createRequire } from "node:module";
-import path from "node:path";
 import { expect, test, vi } from "vite-plus/test";
 import { isRecord } from "../server/records.ts";
 import { FIXTURES, fixture } from "./oldCode.testing.ts";
 import { parseReport } from "./parseReport.ts";
-
-const server = path.resolve(import.meta.dirname, "../../../checkup/server.cjs");
 
 function resultOf(method: string, address: unknown, program: unknown): unknown {
   const found = FIXTURES.map((name) => fixture(name)).find(({ wallet }) => wallet === address);
@@ -23,7 +19,7 @@ async function scanned(wallet: string): Promise<unknown> {
     const result = resultOf(method, params[0], params[1]?.programId);
     return new Response(JSON.stringify({ result }));
   });
-  const loaded: unknown = createRequire(import.meta.url)(server);
+  const loaded: unknown = require("../../../checkup/server.cjs");
   if (!isRecord(loaded)) throw new Error("the server changed");
   const scan = Object(loaded).scan;
   return JSON.parse(JSON.stringify(await scan(wallet)));

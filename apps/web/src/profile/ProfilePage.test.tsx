@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vite-plus/test";
 import { WALLET_ADDRESS } from "../testing/fakeWallet.ts";
@@ -88,7 +88,7 @@ test("someone else's profile is titled as a reader's and named in the tab", asyn
   await screen.findByRole("heading", { name: "Sam" });
 
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Reader profile");
-  expect(document.title).toBe("Sam · Neuron Network");
+  await waitFor(() => expect(document.title).toBe("Sam · Neuron Network"));
 });
 
 test("a profile with no name shows the short wallet address", async () => {

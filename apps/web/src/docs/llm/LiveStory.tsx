@@ -15,13 +15,13 @@ export function LiveStory() {
         use is taken back off the session (Rewind), so the story the model reads holds only what
         viewers saw. Every third turn the narrator says what happens next. Every six turns, topics a
         character keeps bringing up become their likes, and each new chapter mentions them. The
-        topics come from a list in <code>apps/terminal/story/cast.json</code>, no two characters
-        share a like, and a like fades when they stop mentioning it. On this website it runs around
-        the clock. The same driver runs on our server beside its own copy of Neuron Network, and the
+        topics come from a list in <code>apps/api/story/cast.json</code>, no two characters share a
+        like, and a like fades when they stop mentioning it. On this website it runs around the
+        clock. The same driver runs on our server beside its own copy of Neuron Network, and the
         page streams its feed. It keeps one chain going for good: the server saves a snapshot of it
         every few minutes and archives old blocks, so it stays small, and the chain and the story
-        carry on through restarts and updates. <code>npm run terminal</code> runs your own copy on
-        your computer. If the live feed is ever down, the page replays a recorded session instead.
+        carry on through restarts and updates. <code>npm run api</code> runs your own copy on your
+        computer. If the live feed is ever down, the page replays a recorded session instead.
       </p>
       <p>
         The characters run on <a href="#smollm2">SmolLM2-360M-Instruct</a>. Every line on the feed

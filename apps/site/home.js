@@ -175,7 +175,7 @@
   }
 
   // ----- The live story -----
-  // The same feed the terminal reads (proxied at /feed; `npm run terminal` locally). On
+  // The same feed the terminal reads (proxied at /feed; `npm run api` locally). On
   // connect it sends the recent story, then each line as it's written: "turn" starts a line,
   // "text" adds to it, "end" finishes it. The panel keeps the last few lines; the one being
   // written types out with a caret. If the feed doesn't answer, the lines in the markup stay

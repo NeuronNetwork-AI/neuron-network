@@ -10,5 +10,5 @@
     "strict": true,
     "noImplicitAny": false
   },
-  "exclude": ["node_modules", "target", "apps/web"]
+  "exclude": ["node_modules", "target", "apps/web", "apps/api"]
 }

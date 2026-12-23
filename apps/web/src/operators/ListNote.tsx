@@ -1,7 +1,7 @@
 import { useServices } from "../page/services.ts";
 import type { ListState } from "./listState.ts";
 
-const LOCAL_START = "npm run terminal -- --model smollm2-360m-instruct --keep-chain --operators";
+const LOCAL_START = "npm run api -- --model smollm2-360m-instruct --keep-chain --operators";
 
 type ListNoteProps = {
   readonly list: ListState;

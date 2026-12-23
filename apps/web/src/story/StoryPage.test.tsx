@@ -131,7 +131,7 @@ describe("without a live feed", () => {
     await replaying(() => new Response("<html>"));
 
     expect(label()).toBe("Offline");
-    expect(textOf(".log")).toBe("No live feed and no recording found (run npm run terminal).");
+    expect(textOf(".log")).toBe("No live feed and no recording found (run npm run api).");
   });
 
   test("goes back to the feed once it answers", async () => {

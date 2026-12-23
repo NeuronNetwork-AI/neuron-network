@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { isRecord } from "../server/records.ts";
 
@@ -22,7 +21,6 @@ export type OldDetect = {
   readonly readPermissions: (accounts: unknown, wallet: string) => unknown;
 };
 
-const load = createRequire(import.meta.url);
 const APPS = path.resolve(import.meta.dirname, "../../..");
 
 function hasEvery(value: unknown, names: readonly string[]): boolean {
@@ -39,13 +37,13 @@ function isOldDetect(value: unknown): value is OldDetect {
 }
 
 export function oldFix(): OldFix {
-  const loaded: unknown = load(path.join(APPS, "site/checkup/fix.js"));
+  const loaded: unknown = require("../../../site/checkup/fix.js");
   if (!isOldFix(loaded)) throw new Error("the old fix.js has changed");
   return loaded;
 }
 
 export function oldDetect(): OldDetect {
-  const loaded: unknown = load(path.join(APPS, "site/checkup/detect.js"));
+  const loaded: unknown = require("../../../site/checkup/detect.js");
   if (!isOldDetect(loaded)) throw new Error("the old detect.js has changed");
   return loaded;
 }

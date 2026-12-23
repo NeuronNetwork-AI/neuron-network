@@ -17,3 +17,6 @@ license = "Apache-2.0"
 [profile.test]
 opt-level = 3
 debug = false
+
+[profile.test.package.neuron-node]
+opt-level = 1

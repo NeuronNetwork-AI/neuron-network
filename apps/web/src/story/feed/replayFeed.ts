@@ -35,14 +35,14 @@ function showOffline({ room, server }: Link): void {
   room.story.change({ cast: [] });
   room.say(
     server.isLocal
-      ? "No live feed and no recording found (run npm run terminal)."
+      ? "No live feed and no recording found (run npm run api)."
       : "The live feed is unavailable right now, and the recording didn't load. This page keeps trying.",
   );
 }
 
 function introFor({ server }: Link, day: string): string {
   return server.isLocal
-    ? `No live feed on this computer (start npm run terminal). Replaying a session recorded on ${day}.`
+    ? `No live feed on this computer (start npm run api). Replaying a session recorded on ${day}.`
     : `The live feed is unavailable right now, so this is a session recorded on ${day}.`;
 }
 
