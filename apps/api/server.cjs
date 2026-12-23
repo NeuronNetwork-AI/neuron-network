@@ -30,14 +30,12 @@
 // and report what they find (see OPERATORS).
 
 const fs = require("fs");
-const http = require("http");
 const path = require("path");
 const { REPO, chatInfo, chatInfoLater, Encoder, ChatModel, pq } = require("../../packages/model-client/index.cjs");
-const { allowance, guarded, stopTaking } = require("./http/index.ts");
+const { allowance, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
 const { openFeed, openState, openStory, hostOf, loadCast } = require("./story/index.ts");
-const { createApi } = require("./contract/index.ts");
-const { everyFeature } = require("./web/index.ts");
+const { serveWeb } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
 const { openProfiles } = require("./profile/index.ts");
 const { openRooms, readerModels } = require("./chat/index.ts");
@@ -62,10 +60,7 @@ const laneDataDir = dataDirOf(chainSettings);
 const laneAsked = LANE_RULES && LANE_RULES.outside ? new LastAsked(path.join(laneDataDir, "asked.json")) : null;
 const Session = sessionsOf(chainSettings);
 
-const rpcAllowed = allowance();
-
 function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null } = {}) {
-  const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...web.origins]);
   const explorer = openExplorer(rpc);
   const notices = LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null;
   const operators = {
@@ -77,8 +72,8 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     reports,
     lending,
   };
-  const features = everyFeature({
-    allowed: rpcAllowed,
+  const parts = {
+    allowed: allowance(),
     explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) },
     models: { nodeUrl: rpc.url, lane: LANE, list: models },
     picks: { file: FILES.picks, picks },
@@ -87,26 +82,8 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     profile: { file: FILES.profiles, site: settings.site, profiles },
     walletGate: { holders: chats && chats.passes },
     chat: { chats, refusedByGate: (e) => e instanceof HolderError },
-  });
-  const api = createApi({ features, log: (m) => console.error(m) });
-  const server = http
-    .createServer(guarded((req, res) => {
-      const origin = req.headers.origin;
-      if (origin && allow.has(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
-      const url = (req.url || "").split("?")[0];
-      if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
-        res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
-        res.end();
-      } else if (url === "/health" || url === "/feed/health") {
-        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
-        res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));
-      } else {
-        return api.answer(req, res);
-      }
-      return undefined;
-    }, (m) => console.error(m)));
-  api.ready().then(() => server.listen(web.port, web.host), (e) => server.emit("error", e));
-  return server;
+  };
+  return serveWeb({ ...web, parts, health: () => ({ ...status(), reads: explorer.stats() }) });
 }
 
 function moveToChain({ picks, profiles, reports }, nextChain) {
@@ -348,4 +325,3 @@ if (require.main === module) {
   });
 }
 
-module.exports = { serveFeed, moveToChain };
