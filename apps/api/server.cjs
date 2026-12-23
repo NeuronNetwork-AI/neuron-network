@@ -44,7 +44,7 @@ const { profileRoutes, openProfiles } = require("./profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
-const { explorerRoutes } = require("./explorer/index.ts");
+const { openExplorer } = require("./explorer/index.ts");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.cjs");
 const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.cjs");
 
@@ -240,7 +240,8 @@ const rpcAllowed = allowance();
 
 function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null } = {}) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
-  const explorer = explorerRoutes({ allowed: rpcAllowed, chain: rpc, notices: LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null });
+  const explorer = openExplorer(rpc);
+  const notices = LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null;
   const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
   const operators = operatorsRoutes({
     allowed: rpcAllowed,
@@ -254,7 +255,7 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
   });
   const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, picks: { file: PICKS_LOG, picks } }), log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, notices }, picks: { file: PICKS_LOG, picks } }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
@@ -265,8 +266,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (explorer.takes(req.method, url)) {
-        return explorer.answer(req, res, url);
       } else if (story.takes(req.method, url)) {
         return story.answer(req, res, url);
       } else if (readersProfiles.takes(req.method, url)) {

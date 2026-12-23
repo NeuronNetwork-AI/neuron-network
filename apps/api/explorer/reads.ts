@@ -1,3 +1,5 @@
+import type { ChainInfo } from "./schemas.ts";
+
 export const MOMENT_MS = 1_000;
 export const HOLD_MS = 10_000;
 export const KEEP_BYTES = 24 * 1024 * 1024;
@@ -9,7 +11,6 @@ export type Call = [method: string, params: unknown];
 export type NodeCall = { jsonrpc: "2.0"; id: number; method: string; params: unknown };
 export type NodeAnswer = { id: unknown; result?: unknown; error?: unknown };
 export type ReadAnswer = { json: string } | { error: unknown };
-export type ChainInfo = { model: string; parts?: string[]; cast: { session: string }[]; turns: { slots?: [number, number] }[]; lane?: unknown };
 export type ReadsStats = { ready: boolean; hits: number; misses: number; kept: number; megabytes: number };
 export type ReadsParts = {
   ask: (calls: NodeCall[]) => Promise<(NodeAnswer | undefined)[]>;

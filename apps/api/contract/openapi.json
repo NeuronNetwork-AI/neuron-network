@@ -639,6 +639,1134 @@
           }
         }
       }
+    },
+    "/rpc": {
+      "post": {
+        "summary": "Lookups on the chain, passed on to its node. Each costs a call, or a fifth of one when the answer is remembered",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "jsonrpc": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "description": "The call's own id, given back as it came, or null"
+                      },
+                      "method": {
+                        "type": "string",
+                        "description": "A lookup, such as getAccountInfo, getBlock or getTransaction. Anything else is answered with the error -32601"
+                      },
+                      "params": {
+                        "description": "What the lookup takes, as Solana's JSON-RPC names it"
+                      }
+                    },
+                    "required": [
+                      "method"
+                    ],
+                    "title": "One call"
+                  },
+                  {
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "jsonrpc": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "description": "The call's own id, given back as it came, or null"
+                        },
+                        "method": {
+                          "type": "string",
+                          "description": "A lookup, such as getAccountInfo, getBlock or getTransaction. Anything else is answered with the error -32601"
+                        },
+                        "params": {
+                          "description": "What the lookup takes, as Solana's JSON-RPC names it"
+                        }
+                      },
+                      "required": [
+                        "method"
+                      ],
+                      "title": "One call"
+                    },
+                    "title": "Up to 25 calls"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "jsonrpc": {
+                              "type": "string",
+                              "enum": [
+                                "2.0"
+                              ]
+                            },
+                            "id": {
+                              "description": "The call's own id, given back as it came, or null"
+                            },
+                            "result": {
+                              "description": "The node's answer, as it gave it"
+                            }
+                          },
+                          "required": [
+                            "jsonrpc",
+                            "id",
+                            "result"
+                          ],
+                          "additionalProperties": false,
+                          "title": "The node's answer"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "jsonrpc": {
+                              "type": "string",
+                              "enum": [
+                                "2.0"
+                              ]
+                            },
+                            "id": {
+                              "description": "The call's own id, given back as it came, or null"
+                            },
+                            "error": {
+                              "type": "object",
+                              "properties": {
+                                "code": {
+                                  "type": "number"
+                                },
+                                "message": {
+                                  "type": "string"
+                                },
+                                "data": {}
+                              },
+                              "required": [
+                                "code",
+                                "message"
+                              ],
+                              "additionalProperties": false,
+                              "description": "The node's own error, -32601 for a call that isn't a lookup, or -32603 when the node left the call out"
+                            }
+                          },
+                          "required": [
+                            "jsonrpc",
+                            "id",
+                            "error"
+                          ],
+                          "additionalProperties": false,
+                          "title": "Why a call has no result"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "jsonrpc": {
+                                "type": "string",
+                                "enum": [
+                                  "2.0"
+                                ]
+                              },
+                              "id": {
+                                "description": "The call's own id, given back as it came, or null"
+                              },
+                              "result": {
+                                "description": "The node's answer, as it gave it"
+                              }
+                            },
+                            "required": [
+                              "jsonrpc",
+                              "id",
+                              "result"
+                            ],
+                            "additionalProperties": false,
+                            "title": "The node's answer"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "jsonrpc": {
+                                "type": "string",
+                                "enum": [
+                                  "2.0"
+                                ]
+                              },
+                              "id": {
+                                "description": "The call's own id, given back as it came, or null"
+                              },
+                              "error": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "number"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "data": {}
+                                },
+                                "required": [
+                                  "code",
+                                  "message"
+                                ],
+                                "additionalProperties": false,
+                                "description": "The node's own error, -32601 for a call that isn't a lookup, or -32603 when the node left the call out"
+                              }
+                            },
+                            "required": [
+                              "jsonrpc",
+                              "id",
+                              "error"
+                            ],
+                            "additionalProperties": false,
+                            "title": "Why a call has no result"
+                          }
+                        ]
+                      },
+                      "title": "An answer for each call, in the calls' order"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "enum": [
+                        "2.0"
+                      ]
+                    },
+                    "id": {
+                      "description": "The call's own id, given back as it came, or null"
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            -32700,
+                            -32600
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "jsonrpc",
+                    "id",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "enum": [
+                        "2.0"
+                      ]
+                    },
+                    "id": {
+                      "description": "The call's own id, given back as it came, or null"
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            -32600
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "jsonrpc",
+                    "id",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "enum": [
+                        "2.0"
+                      ]
+                    },
+                    "id": {
+                      "description": "The call's own id, given back as it came, or null"
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            429
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "jsonrpc",
+                    "id",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "enum": [
+                        "2.0"
+                      ]
+                    },
+                    "id": {
+                      "description": "The call's own id, given back as it came, or null"
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "number",
+                          "enum": [
+                            -32000
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "jsonrpc",
+                    "id",
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rpc/info": {
+      "get": {
+        "summary": "What runs here: the program, the model, each character's session and the latest lines. Any method gets the same answer",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "chain": {
+                      "type": "number",
+                      "description": "Which chain this is, counted from 1"
+                    },
+                    "genesis": {
+                      "type": "object",
+                      "properties": {
+                        "blockhash": {
+                          "type": "string"
+                        },
+                        "stateRoot": {
+                          "type": "string"
+                        },
+                        "time": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "blockhash",
+                        "stateRoot",
+                        "time"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "settlement": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "chainId": {
+                              "type": "number"
+                            },
+                            "everyBlocks": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "chainId",
+                            "everyBlocks"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "program": {
+                      "type": "string",
+                      "description": "An account's address on this chain"
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "An account's address on this chain"
+                    },
+                    "modelName": {
+                      "type": "string"
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "An account's address on this chain"
+                      },
+                      "description": "The accounts that hold the rest of a big model"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "description": "The model's fingerprint"
+                    },
+                    "session": {
+                      "description": "The story's session or conversation",
+                      "type": "string"
+                    },
+                    "lane": {
+                      "description": "There where models can be added to the chain",
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "cacheParts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "An account's address on this chain"
+                      }
+                    },
+                    "now": {
+                      "description": "The line being written",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "n": {
+                              "type": "number"
+                            },
+                            "who": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "n",
+                            "who",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "turnsOnChain": {
+                      "type": "number"
+                    },
+                    "cast": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "handle": {
+                            "type": "string"
+                          },
+                          "session": {
+                            "type": "string",
+                            "description": "An account's address on this chain"
+                          },
+                          "signer": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "An account's address on this chain"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lines": {
+                            "type": "number",
+                            "description": "Lines said since the server started"
+                          },
+                          "linesOnChain": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "handle",
+                          "session",
+                          "lines",
+                          "linesOnChain"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "keys": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "program": {
+                              "type": "string",
+                              "description": "An account's address on this chain"
+                            },
+                            "scheme": {
+                              "type": "string",
+                              "enum": [
+                                "ML-DSA-44"
+                              ]
+                            },
+                            "from": {
+                              "type": "number"
+                            },
+                            "story": {
+                              "type": "string",
+                              "description": "An account's address on this chain"
+                            },
+                            "steps": {
+                              "type": "string",
+                              "description": "An account's address on this chain"
+                            }
+                          },
+                          "required": [
+                            "program",
+                            "scheme",
+                            "from",
+                            "story",
+                            "steps"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "asks": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "max": {
+                              "type": "number"
+                            },
+                            "waiting": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "max",
+                            "waiting"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "record": {
+                      "description": "The story's record",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "bytes": {
+                              "type": "number"
+                            },
+                            "head": {
+                              "description": "The hash of the last entry",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "bytes",
+                            "head"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pages": {
+                      "description": "The story's pages on Solana",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "program": {
+                              "type": "string"
+                            },
+                            "record": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "number"
+                            },
+                            "posted": {
+                              "type": "number"
+                            },
+                            "last": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "page": {
+                                      "type": "number"
+                                    },
+                                    "entries": {
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    },
+                                    "turns": {
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
+                                    },
+                                    "lines": {
+                                      "type": "number"
+                                    },
+                                    "bytes": {
+                                      "type": "number"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "page",
+                                    "entries",
+                                    "turns",
+                                    "lines",
+                                    "bytes",
+                                    "at"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "problem": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "program",
+                            "record",
+                            "id",
+                            "posted",
+                            "last",
+                            "problem"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "picks": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "size": {
+                              "type": "number"
+                            },
+                            "sheets": {
+                              "type": "number"
+                            },
+                            "picks": {
+                              "type": "number"
+                            },
+                            "wallets": {
+                              "type": "number"
+                            },
+                            "record": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "bytes": {
+                                      "type": "number"
+                                    },
+                                    "head": {
+                                      "description": "The hash of the last entry",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "bytes",
+                                    "head"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "size",
+                            "sheets",
+                            "picks",
+                            "wallets",
+                            "record"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "guests": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "profiles": {
+                              "type": "number"
+                            },
+                            "waiting": {
+                              "type": "number"
+                            },
+                            "staying": {
+                              "type": "number"
+                            },
+                            "sent": {
+                              "type": "number"
+                            },
+                            "pictures": {
+                              "type": "boolean"
+                            },
+                            "record": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "bytes": {
+                                      "type": "number"
+                                    },
+                                    "head": {
+                                      "description": "The hash of the last entry",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "bytes",
+                                    "head"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "profiles",
+                            "waiting",
+                            "staying",
+                            "sent",
+                            "pictures",
+                            "record"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "operators": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "operators": {
+                              "type": "number"
+                            },
+                            "active": {
+                              "type": "number"
+                            },
+                            "reports": {
+                              "type": "number"
+                            },
+                            "record": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "bytes": {
+                                      "type": "number"
+                                    },
+                                    "head": {
+                                      "description": "The hash of the last entry",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "bytes",
+                                    "head"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "operators",
+                            "active",
+                            "reports",
+                            "record"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "turns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "n": {
+                            "type": "number"
+                          },
+                          "who": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "string"
+                          },
+                          "tokens": {
+                            "type": "number"
+                          },
+                          "stepTxs": {
+                            "type": "number"
+                          },
+                          "slots": {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "description": "The first and last block that wrote the line"
+                          },
+                          "answerSlot": {
+                            "description": "The block the line is in, where readers' models can be added",
+                            "type": "number"
+                          },
+                          "session": {
+                            "type": "string",
+                            "description": "An account's address on this chain"
+                          },
+                          "promptTx": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ask": {
+                            "description": "The reader's question it answers",
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "by": {
+                                "type": "string"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "again": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "by",
+                              "text",
+                              "again"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "n",
+                          "who",
+                          "name",
+                          "line",
+                          "tokens",
+                          "stepTxs",
+                          "slots",
+                          "session",
+                          "promptTx"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The latest lines, newest first"
+                    }
+                  },
+                  "required": [
+                    "chain",
+                    "program",
+                    "model",
+                    "modelName",
+                    "parts",
+                    "sha256",
+                    "turnsOnChain",
+                    "cast",
+                    "turns"
+                  ],
+                  "additionalProperties": false,
+                  "title": "What runs here"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

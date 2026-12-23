@@ -17,7 +17,8 @@ const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../packages/model-client/index.cjs");
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
-const { explorerRoutes } = require("../explorer/index.ts");
+const { createApi } = require("../contract/index.ts");
+const { explorerRoutes, openExplorer } = require("../explorer/index.ts");
 const { modelsRoutes, NOTICE_METHODS } = require("./index.cjs");
 const { readRules, isNotice, sendNotice, fundAuthority, UPLOAD, RULES } = require("./models.cjs");
 
@@ -73,19 +74,21 @@ test("only a model's address under /sync/upload/ is passed on", () => {
   for (const url of ["/sync/upload/", `/sync/upload/${address}/..`, `/sync/upload/..%2f${address}`, `/sync/uploads/${address}`, `/x/sync/upload/${address}`, "/sync/blocks"]) assert.ok(!UPLOAD.test(url), url);
 });
 
-function serve(node) {
+async function serve(node) {
   const seen = { sent: 0, pieces: 0 };
   const allowed = () => true;
   const send = (params) => {
     seen.sent += 1;
     return sendNotice(node().connection, params);
   };
-  const explorer = explorerRoutes({ allowed, chain: { url: () => node().url, node, info: () => ({ model: null, parts: [] }) }, notices: { methods: NOTICE_METHODS, send } });
+  const explorer = openExplorer({ url: () => node().url, node, info: () => ({ model: null, parts: [] }) });
+  const api = createApi({ features: [explorerRoutes({ allowed, explorer, notices: { methods: NOTICE_METHODS, send } })], log: () => {} });
+  await api.ready();
   const models = modelsRoutes({ allowed, nodeUrl: () => node().url, lane: true, list: null });
   const server = http.createServer((req, res) => {
     const at = req.url.split("?")[0];
-    if (explorer.takes(req.method, at)) return explorer.answer(req, res, at);
-    if (at === "/") return explorer.answer(req, res, "/rpc");
+    if (at === "/") req.url = "/rpc";
+    if (at === "/" || at.startsWith("/rpc")) return api.answer(req, res);
     if (req.method === "POST") seen.pieces += 1;
     return models.answer(req, res, at);
   });
