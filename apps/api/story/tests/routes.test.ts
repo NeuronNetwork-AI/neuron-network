@@ -13,7 +13,7 @@ import { stopTaking } from "../../http/index.ts";
 import { createApi, logOf } from "../../contract/index.ts";
 import { openFeed, storyRoutes } from "../index.ts";
 import type { StoryParts } from "../index.ts";
-import { found } from "./fixtures/found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 import { openAsks } from "../asks/log.ts";
 import { AskError } from "../asks/refusals.ts";
 import { AskAnswers } from "../schemas.ts";

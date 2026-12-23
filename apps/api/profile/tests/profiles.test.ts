@@ -7,7 +7,7 @@ import { buildMessage } from "../message.ts";
 import { Profiles } from "../profiles.ts";
 import type { SheetInput, SignedInput } from "../profiles.ts";
 import { ProfileError } from "../refusals.ts";
-import { found } from "./found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 type Reader = { wallet: string; sign: (text: string) => string };
 type Limits = NonNullable<ConstructorParameters<typeof Profiles>[0]["limits"]>;

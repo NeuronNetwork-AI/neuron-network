@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { ReaderPick } from "../index.ts";
 import { StoryLines } from "../story-lines.ts";
 import type { StoryLine } from "../story-lines.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }];
 const FIRST_TEN = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
@@ -92,7 +93,7 @@ test("the model's exact words are shown only where they say more than the line",
   const exactOf = (raw: string) => {
     const lines = new StoryLines(CAST);
     lines.add(lineOf(1, { line: "A kite!", raw }), "1");
-    return lines.shown(["1"])[0]?.exact;
+    return found(lines.shown(["1"])[0]).exact;
   };
   for (const raw of ["A kite!", '"A kite"', "“A kite.”", " A kite "]) assert.equal(exactOf(raw), undefined, raw);
   assert.equal(exactOf('"A kite!" says Max.'), '"A kite!" says Max.');

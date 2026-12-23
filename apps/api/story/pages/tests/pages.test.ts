@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Keypair, PublicKey, Transaction, ComputeBudgetProgram } from "@solana/web3.js";
-import { found } from "../../tests/fixtures/found.ts";
+import { found } from "../../../../../tests/shared/found.ts";
 import { connectionTo, FakeSolana } from "../../tests/fixtures/solana.ts";
 import { GRACE_MS, HOUR_MS, MAX_TEXT_LEN, cutPage, pageOfRange } from "../cutting.ts";
 import { CHUNK, ZERO, textHash, nextHead } from "../hashes.ts";

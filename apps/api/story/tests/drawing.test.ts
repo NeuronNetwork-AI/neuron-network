@@ -5,7 +5,7 @@ import { drawLine } from "../drawing.ts";
 import type { DrawParts } from "../drawing.ts";
 import type { StoryEvent } from "../events.ts";
 import type { Listener } from "../ports.ts";
-import { found } from "./fixtures/found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 const VOCAB = ['"Look', " at", " the", ' kite!"', " Ben"].map((word) => Buffer.from(word));
 const WHO = { id: "ben", name: "Ben" };

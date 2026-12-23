@@ -5,7 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { Keypair } from "@solana/web3.js";
 import type { Picks } from "../ports.ts";
-import { found } from "./fixtures/found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 import { INFO, address, ask, entriesOf, keypair, place, told, world } from "./fixtures/world.ts";
 
 const LIMIT = { timeout: 20_000 };

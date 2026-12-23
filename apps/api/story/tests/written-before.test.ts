@@ -6,7 +6,7 @@ import { Keypair } from "@solana/web3.js";
 import { checkLog } from "../../append-log/index.ts";
 import { check } from "../../scripts/asks-backup.ts";
 import { openFeed, openState, pages } from "../index.ts";
-import { found } from "./fixtures/found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 import { connectionTo, FakeSolana } from "./fixtures/solana.ts";
 import { tellIt } from "./fixtures/telling-it-again.ts";
 import { INFO, place } from "./fixtures/world.ts";

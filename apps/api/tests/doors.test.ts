@@ -24,6 +24,8 @@ const isTest = (file: string) => /\.test\.(cjs|cts|mts|ts)$/.test(file);
 const isMisplaced = (file: string) => (isTest(file) && !/\/tests\/[^/]+$/.test(file)) || /(?<!\/tests)\/fixtures\//.test(file);
 const isDoor = (target: string, feature: string) => target === `${HOME}/${feature}/index.cjs` || target === `${HOME}/${feature}/index.ts`;
 
+const isTestHelper = (file: string, target: string) => file.includes("/tests/") && target.startsWith("tests/shared/");
+
 function brokenLoads(file: string, source: string): string[] {
   const from = featureOf(file);
   const broken: string[] = [];
@@ -31,7 +33,7 @@ function brokenLoads(file: string, source: string): string[] {
     const target = path.posix.join(path.posix.dirname(file), loaded);
     const to = loadedFeature(target);
     if (to && to !== from && !isDoor(target, to)) broken.push(`${file} loads ${target}: load the index file of ${HOME}/${to}`);
-    if (from && !isTest(file) && to === null && !PACKAGES.some((p) => target.startsWith(p))) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
+    if (from && !isTest(file) && to === null && !isTestHelper(file, target) && !PACKAGES.some((p) => target.startsWith(p))) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
     if (from && SHARED.has(from) && to && to !== from && !SHARED.has(to)) broken.push(`${file} loads ${target}: shared code knows no feature`);
   }
   for (const [call, argument = ""] of source.matchAll(CALLS)) {
@@ -70,6 +72,13 @@ test("reaching past a door is found, from another feature and from outside", () 
   assert.equal(brokenLoads("scripts/a.mjs", 'import "../apps/api/operators/work.cjs"').length, 1);
   assert.equal(brokenLoads("packages/model/scripts/a.cjs", "require(`../../../apps/api/operators/work.cjs`)").length, 1);
   assert.equal(brokenLoads("packages/model/scripts/a.cjs", 'require.resolve("../../../apps/api/operators/work.cjs")').length, 1);
+});
+
+test("the helpers every suite shares are for a feature's tests folder, not for its code", () => {
+  const load = (depth: string) => `import { found } from "${depth}tests/shared/found.ts";`;
+  assert.deepEqual(brokenLoads("apps/api/story/tests/fixtures/sheets.ts", load("../../../../../")), []);
+  assert.equal(brokenLoads("apps/api/story/sheets.ts", load("../../../")).length, 1);
+  assert.equal(brokenLoads("apps/api/story/tests/fixtures/sheets.ts", 'import { x } from "../../../../../tests/unit/plugin_store.ts";').length, 1);
 });
 
 test("a load written another way is found too", () => {

@@ -1,5 +1,5 @@
 import { loadCast } from "../../cast.ts";
-import { found } from "./found.ts";
+import { found } from "../../../../../tests/shared/found.ts";
 
 type Sheet = ReturnType<typeof sheet>;
 type Given = [lines?: string[], likes?: string[]];

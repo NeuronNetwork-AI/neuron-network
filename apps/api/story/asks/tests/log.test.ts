@@ -8,7 +8,7 @@ import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import type { StoryEvent } from "../../events.ts";
 import type { NotedAsk } from "../../ports.ts";
-import { found } from "../../tests/fixtures/found.ts";
+import { found } from "../../../../../tests/shared/found.ts";
 import { openAsks } from "../log.ts";
 import type { AsksParts } from "../log.ts";
 import { check } from "../../../scripts/asks-backup.ts";

@@ -13,7 +13,7 @@ import type { SavedGuests, StoryLine } from "../guests.ts";
 import type { OpenProfiles } from "../profiles-log.ts";
 import type { SheetInput } from "../profiles.ts";
 import { ProfileError } from "../refusals.ts";
-import { found } from "./found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 type Sources = Parameters<typeof openProfiles>[0];
 type PicksNoted = Parameters<Parameters<Sources["picked"]>[0]>[0];

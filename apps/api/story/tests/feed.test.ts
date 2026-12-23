@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { StoryEvent } from "../events.ts";
 import type { Feed } from "../feed.ts";
 import { openFeed } from "../index.ts";
-import { found } from "./fixtures/found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 const event = (fields: object) => fields as StoryEvent;
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { momentOf, postWords, previewWords } from "../moment.ts";
-import { found } from "./found.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
 const CAME = { n: 40, who: null, line: "Mia came to play." };
 const WELCOMED = { n: 42, who: "Lily", line: "Welcome, Mia!" };

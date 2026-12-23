@@ -5,7 +5,7 @@ import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { AppendLog } from "../../../append-log/index.ts";
 import { place } from "../../tests/fixtures/world.ts";
-import { found } from "../../tests/fixtures/found.ts";
+import { found } from "../../../../../tests/shared/found.ts";
 import { connectionTo, FakeSolana } from "../../tests/fixtures/solana.ts";
 import { HOUR_MS } from "../cutting.ts";
 import { ZERO } from "../hashes.ts";
