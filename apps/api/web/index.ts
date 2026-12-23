@@ -12,9 +12,11 @@ import { profileRoutes } from "../profile/index.ts";
 import type { ProfileParts } from "../profile/index.ts";
 import { storyRoutes } from "../story/index.ts";
 import type { StoryParts } from "../story/index.ts";
+import { walletGateRoutes } from "../wallet-gate/index.ts";
+import type { WalletGateParts } from "../wallet-gate/index.ts";
 
-export type WebParts = { allowed: Allowed; explorer: Omit<ExplorerParts, "allowed">; models: Omit<ModelsParts, "allowed">; picks: Omit<PicksParts, "allowed">; operators: Omit<OperatorsParts, "allowed">; story: Omit<StoryParts, "allowed">; profile: Omit<ProfileParts, "allowed"> };
+export type WebParts = { allowed: Allowed; explorer: Omit<ExplorerParts, "allowed">; models: Omit<ModelsParts, "allowed">; picks: Omit<PicksParts, "allowed">; operators: Omit<OperatorsParts, "allowed">; story: Omit<StoryParts, "allowed">; profile: Omit<ProfileParts, "allowed">; walletGate: Omit<WalletGateParts, "allowed"> };
 
-export function everyFeature({ allowed, explorer, models, picks, operators, story, profile }: WebParts): Feature[] {
-  return [picksRoutes({ allowed, ...picks }), explorerRoutes({ allowed, ...explorer }), modelsRoutes({ allowed, ...models }), operatorsRoutes({ allowed, ...operators }), storyRoutes({ allowed, ...story }), profileRoutes({ allowed, ...profile })];
+export function everyFeature({ allowed, explorer, models, picks, operators, story, profile, walletGate }: WebParts): Feature[] {
+  return [picksRoutes({ allowed, ...picks }), explorerRoutes({ allowed, ...explorer }), modelsRoutes({ allowed, ...models }), operatorsRoutes({ allowed, ...operators }), storyRoutes({ allowed, ...story }), profileRoutes({ allowed, ...profile }), walletGateRoutes({ allowed, ...walletGate })];
 }

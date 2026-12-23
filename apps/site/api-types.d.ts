@@ -5354,6 +5354,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feed/holder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A holder's sign-in, in two steps */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    } | {
+                        /** @description A Solana wallet address */
+                        wallet: string;
+                    } | {
+                        /** @description The message as it was given */
+                        message: string;
+                        /** @description The wallet's signature of the message, in base64 */
+                        signature: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            sign: string;
+                        } | {
+                            /** @description What to send with each message to a gated model */
+                            pass: string;
+                            /** @description A Solana wallet address */
+                            wallet: string;
+                            /** @description When the pass runs out, in milliseconds since 1970 */
+                            until: number;
+                            /** @description The dollars of NEURON the wallet was asked to hold, or null when it was judged by the tokens it holds */
+                            minUsd: number | null;
+                        } | {
+                            /** @enum {boolean} */
+                            none: true;
+                            /** @description What the wallet holds and what is needed, for the reader */
+                            message: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body" | "wallet" | "message" | "chain" | "stale" | "signature" | "again";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "closed";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "lookup" | "busy" | "price";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {

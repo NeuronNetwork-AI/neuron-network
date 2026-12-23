@@ -1,60 +1,45 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { type Allowed, clientOf, postedObject, sendJson } from "../http/index.ts";
+import type { FastifyError, FastifyReply } from "fastify";
+import { documented, isTooLong, isUnreadable, typed } from "../contract/index.ts";
+import type { Feature } from "../contract/index.ts";
+import { type Allowed, clientOf } from "../http/index.ts";
 import { HolderError } from "./holder-error.ts";
-import type { SignedIn } from "./holders.ts";
+import type { Holders } from "./holders.ts";
+import { SignInAnswers, SignInPosted } from "./schemas.ts";
 
 const PATH = "/feed/holder";
-const HOLDERS_CLOSED = { error: "closed", message: "No model here is kept for holders right now." };
-const TOO_MANY = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 };
+const CLOSED = { error: "closed", message: "No model here is kept for holders right now." };
+const TOO_MANY = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 } as const;
 const NOT_OURS = "That isn't a sign-in this page made. Try again.";
 const CALLS_PER_SIGN_IN = 5;
 
-export type HolderPost = { wallet?: unknown; message?: unknown; signature?: unknown };
-export type MessageToSign = { sign: string };
-export type HoldsTooLittle = { none: true; message: string; retryIn?: number | undefined };
-export type HolderAnswer = MessageToSign | SignedIn | HoldsTooLittle;
-export type HolderRefusal = { error: string; message: string; retryIn?: number | undefined };
+export type WalletGateParts = { allowed: Allowed; holders: Pick<Holders, "prepare" | "signIn"> | null };
 
-type Signer = {
-  prepare(body: HolderPost): string;
-  signIn(body: HolderPost, client: string): Promise<SignedIn>;
-};
-type Answer = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+function refuse(error: FastifyError | HolderError, reply: FastifyReply): FastifyReply {
+  if (isTooLong(error)) return reply.code(413).send({ error: "size", message: NOT_OURS });
+  if (isUnreadable(error)) return reply.code(400).send({ error: "body", message: NOT_OURS });
+  if (error instanceof HolderError) return reply.code(error.status).send({ error: error.code, message: error.message, retryIn: error.retryIn });
+  throw error;
+}
 
-export type AccessRoutes = {
-  takes: (method: string | undefined, url: string) => boolean;
-  answer: (req: IncomingMessage, res: ServerResponse, url: string) => Promise<void>;
-};
+function holdsTooLittle(error: unknown): { none: true; message: string } {
+  if (error instanceof HolderError && error.code === "none") return { none: true, message: error.message };
+  throw error;
+}
 
-const reply = (res: ServerResponse, status: number, body: HolderAnswer | HolderRefusal): void => sendJson(res, status, body);
-
-export function accessRoutes({ allowed, holders }: { allowed: Allowed; holders: Signer | null }): AccessRoutes {
-  const signIn: Answer = async (req, res) => {
-    if (!holders) return reply(res, 404, HOLDERS_CLOSED);
-    if (!allowed(clientOf(req), CALLS_PER_SIGN_IN)) return reply(res, 429, TOO_MANY);
-    const posted = await postedObject(req);
-    if (!("body" in posted)) return reply(res, posted.status, { error: posted.status === 413 ? "size" : "body", message: NOT_OURS });
-    const body: HolderPost = posted.body;
-    try {
-      return reply(res, 200, body.signature !== undefined ? await holders.signIn(body, clientOf(req)) : { sign: holders.prepare(body) });
-    } catch (e) {
-      if (!(e instanceof HolderError)) throw e;
-      if (e.code === "none") return reply(res, 200, { none: true, message: e.message, retryIn: e.retryIn });
-      return reply(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
+export function walletGateRoutes({ allowed, holders }: WalletGateParts): Feature {
+  return async (app) => {
+    if (!holders) {
+      app.post(PATH, { schema: { hide: true }, onRequest: async (_request, reply) => reply.code(404).send(CLOSED) }, async () => CLOSED);
+      return;
     }
-  };
 
-  const takes: AccessRoutes["takes"] = (method, url) => method === "POST" && url === PATH;
-
-  return {
-    takes,
-    answer: async (req, res, url) => {
-      if (!takes(req.method, url)) throw new Error("the wallet gate has no route for this request");
-      try {
-        await signIn(req, res);
-      } catch {
-        if (!res.headersSent) res.writeHead(500).end();
-      }
-    },
+    typed(app).post(PATH, {
+      schema: { summary: "A holder's sign-in, in two steps", body: documented(SignInPosted), response: SignInAnswers },
+      onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), CALLS_PER_SIGN_IN) ? undefined : reply.code(429).send(TOO_MANY)),
+      errorHandler: (error, _request, reply) => refuse(error, reply),
+    }, async ({ body, raw }) => {
+      if (body["signature"] === undefined) return { sign: holders.prepare(body) };
+      return holders.signIn(body, clientOf(raw)).catch(holdsTooLittle);
+    });
   };
 }

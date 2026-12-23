@@ -8,8 +8,7 @@ The page readers see is [apps/site/terminal](../../site/terminal). The rule and 
 
 ```js
 const gate = await openGate({ env, accessFile, mint, priceUrl, priceHost, stateDir, chain, models, log });
-const access = accessRoutes({ allowed, holders: gate.holders });
-if (access.takes(req.method, url)) return access.answer(req, res, url);
+const feature = walletGateRoutes({ allowed, holders: gate.holders });
 ```
 
 `openGate` gives back:
@@ -21,7 +20,16 @@ if (access.takes(req.method, url)) return access.answer(req, res, url);
 | `holders` | Signs wallets in and checks their passes, or `null` when nothing can be gated |
 | `status()` | The gate's part of `/feed/health` |
 
-A refusal is a `HolderError`, with the `status`, `code` and words to send. `POST /feed/holder` gives a wallet the message to sign, then gives a holder a pass.
+A refusal is a `HolderError`, with the `status`, `code` and words to send.
+
+## Routes
+
+| Route | What it does | Calls |
+|---|---|---|
+| `POST /feed/holder` with `{ wallet }` | Gives the message to sign | 5 |
+| `POST /feed/holder` with `{ message, signature }` | Gives a holder a pass, or says what the wallet holds and what it needs | 5 |
+
+While `holders` is `null`, it answers 404 `closed` and costs nothing. Every answer and refusal is in the [contract](../contract/README.md).
 
 ## Why it is so
 

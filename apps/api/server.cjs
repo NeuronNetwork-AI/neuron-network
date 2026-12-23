@@ -42,7 +42,7 @@ const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
 const { openProfiles } = require("./profile/index.ts");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
-const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
+const { openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
 const { openExplorer } = require("./explorer/index.ts");
 const { openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.ts");
@@ -260,9 +260,9 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     operators,
     story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello },
     profile: { file: PROFILES_LOG, site: SITE_URL, profiles },
+    walletGate: { holders: chats && chats.passes },
   });
   const api = createApi({ features, log: (m) => console.error(m) });
-  const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -273,8 +273,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
         res.end();
       } else if (readersChat.takes(req.method, url)) {
         return readersChat.answer(req, res, url);
-      } else if (access.takes(req.method, url)) {
-        return access.answer(req, res, url);
       } else if (url === "/health" || url === "/feed/health") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));
