@@ -5792,6 +5792,822 @@
           }
         }
       }
+    },
+    "/feed/ask": {
+      "get": {
+        "summary": "The log of readers' signed questions and their answers",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "The byte to start at, as X-Asks-Next gave it"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whole lines, one JSON object each. X-Asks-Next is where the next read starts, and X-Asks-Size is the log's length",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "none"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "range"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "A reader's question, in two steps",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "wallet": {
+                        "type": "string",
+                        "description": "A Solana wallet address"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "The id or the name of who the question is for"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "The question, 3 to 100 characters"
+                      }
+                    },
+                    "required": [
+                      "wallet",
+                      "to",
+                      "text"
+                    ],
+                    "title": "Write a question, to get the message to sign"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "message": {
+                        "type": "string",
+                        "description": "The message as it was given"
+                      },
+                      "signature": {
+                        "type": "string",
+                        "description": "The wallet's signature of the message, in base64"
+                      }
+                    },
+                    "required": [
+                      "message",
+                      "signature"
+                    ],
+                    "title": "Send the signed message"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sign": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sign"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The message to sign"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ok": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string",
+                          "description": "The id of who will answer"
+                        },
+                        "ahead": {
+                          "type": "number",
+                          "description": "Questions waiting before this one"
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "id",
+                        "to",
+                        "ahead"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The question is in line"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body",
+                        "wallet",
+                        "to",
+                        "text",
+                        "blocked",
+                        "message",
+                        "chain",
+                        "stale",
+                        "signature",
+                        "again"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "busy",
+                        "wait",
+                        "rate",
+                        "full"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/story": {
+      "get": {
+        "summary": "The record of the story: every line and passed turn",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "The byte to start at, as X-Story-Next gave it"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whole lines, one JSON object each. X-Story-Next is where the next read starts, and X-Story-Size is the log's length",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "none"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "range"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/pages": {
+      "get": {
+        "summary": "The pages of the story posted to Solana from here",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "The byte to start at, as X-Pages-Next gave it"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whole lines, one JSON object each. X-Pages-Next is where the next read starts, and X-Pages-Size is the log's length",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "none"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "range"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed": {
+      "get": {
+        "summary": "The live story",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "last",
+            "required": false,
+            "description": "The id of the last event seen, for a page that can't send Last-Event-ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events, one JSON object each: who tells the story, the recent events, then each new one as it happens. The stream stays open",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

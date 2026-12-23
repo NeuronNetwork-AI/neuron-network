@@ -3,7 +3,7 @@ import path from "node:path";
 import { QUESTION_MAX_CHARS } from "../moderation/index.ts";
 import { Asks } from "./asks.ts";
 import type { Askable, PrepareInput, SavedAsks, SubmitInput, WaitingAsk } from "./asks.ts";
-import type { StoryEvent } from "./feed.ts";
+import type { StoryEvent } from "./events.ts";
 import type { NotedAsk } from "./ports.ts";
 
 export type AsksInfo = { max: number; waiting: number };

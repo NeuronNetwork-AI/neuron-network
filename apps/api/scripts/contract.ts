@@ -24,6 +24,7 @@ const EVERYTHING_OPEN: WebParts = {
     reports: { file: "", take: unused, list: unused, pending: unused },
     lending: { prepareLink: unused, mine: unused },
   },
+  story: { files: { asks: null, story: null, pages: null }, asks: { prepare: unused, submit: unused }, feed: { follow: unused, keepOpen: () => {} }, hello: unused },
 };
 
 export async function contractFiles(): Promise<{ at: URL; text: string }[]> {

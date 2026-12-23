@@ -7,6 +7,7 @@ import { chapterOpening, chatSystem, storyPersona, updateLikes } from "./charact
 import type { CastFile, LineKind } from "./characters.ts";
 import { CHAT_MAX_NEW, drawLine } from "./drawing.ts";
 import type { Drawn } from "./drawing.ts";
+import type { CastShown, HelloEvent, ModelShown } from "./events.ts";
 import type { Feed } from "./feed.ts";
 import type { Pages, PagesInfo } from "./pages.ts";
 import { planTurn } from "./plan.ts";
@@ -178,7 +179,7 @@ export class Story {
     this.log(this.session ? `the story session ${address} carries on` : `the story session ${address} can't carry on: starting a new one`);
   }
 
-  hello(): object {
+  hello(): HelloEvent {
     return {
       type: "hello",
       run: this.feed.run,
@@ -258,7 +259,7 @@ export class Story {
     return this.#signersOf(voice)[0]?.publicKey.toBase58() ?? null;
   }
 
-  #modelInfo(): object {
+  #modelInfo(): ModelShown {
     const { info, kept } = this.given;
     const { model, node } = this.chain();
     return {
@@ -275,9 +276,9 @@ export class Story {
     };
   }
 
-  #castInfo(): object[] {
+  #castInfo(): CastShown[] {
     const { cast, narrator } = this.voices;
-    const shown = (voice: Voice, persona: string | null): object => ({ id: voice.id, name: voice.name, handle: voice.handle, color: voice.color, persona, session: this.#sessionAddress(), signer: this.#signerOf(voice), lines: voice.spoken || 0, tokens: voice.tokens, traits: voice.likes });
+    const shown = (voice: Voice, persona: string | null): CastShown => ({ id: voice.id, name: voice.name, handle: voice.handle, color: voice.color, persona, session: this.#sessionAddress(), signer: this.#signerOf(voice), lines: voice.spoken || 0, tokens: voice.tokens, traits: voice.likes });
     return [...cast.map((voice) => shown(voice, storyPersona(voice))), shown(narrator, null)];
   }
 

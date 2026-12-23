@@ -36,7 +36,7 @@ const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
-const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.ts");
+const { openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.ts");
 const { createApi } = require("./contract/index.ts");
 const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
@@ -252,9 +252,8 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     reports,
     lending,
   };
-  const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators }), log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators, story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello } }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
@@ -265,8 +264,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (story.takes(req.method, url)) {
-        return story.answer(req, res, url);
       } else if (readersProfiles.takes(req.method, url)) {
         return readersProfiles.answer(req, res, url);
       } else if (readersChat.takes(req.method, url)) {

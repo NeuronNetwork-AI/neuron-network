@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { StoryEvent } from "./events.ts";
 
 const BACKLOG_MAX = 600;
 const PING_MS = 15_000;
 
-export type StoryEvent = { type: string; [field: string]: unknown };
 export type SentEvent = StoryEvent & { t: number; seq?: number };
 type KeptEvent = StoryEvent & { t: number; seq: number };
 export type FeedPlace = { run: string; started: number; seq: number; backlog: KeptEvent[] };
@@ -58,6 +58,7 @@ export function openFeed({ recording = false }: { recording?: boolean } = {}): F
       toAll(asMessage(live));
     },
     follow: (req, res, hello) => {
+      const teller = hello();
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache, no-transform",
@@ -68,7 +69,7 @@ export function openFeed({ recording = false }: { recording?: boolean } = {}): F
       const last = lastSeen(req);
       const oldest = at.backlog[0]?.seq ?? at.seq + 1;
       const resume = last > 0 && last >= oldest - 1 && last <= at.seq;
-      res.write(asMessage({ ...hello(), resume }));
+      res.write(asMessage({ ...teller, resume }));
       for (const event of at.backlog) if (!resume || event.seq > last) res.write(asNumberedMessage(event));
       clients.add(res);
       req.on("close", () => clients.delete(res));

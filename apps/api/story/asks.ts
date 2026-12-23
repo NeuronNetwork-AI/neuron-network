@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { QUESTION_MAX_CHARS, checkQuestion } from "../moderation/index.ts";
 import { verifySignature, walletBytes } from "../signatures/index.ts";
+import { AskError } from "./refusals.ts";
+
+export { AskError } from "./refusals.ts";
 
 const HEADER = "Neuron Network: a question for the live story";
 const FOOTER = "Signing this costs nothing and moves no funds. The question is public.";
@@ -18,7 +21,6 @@ const LIMITS = {
   tries: 2,
 };
 
-export type AskErrorCode = "again" | "blocked" | "busy" | "chain" | "full" | "message" | "rate" | "signature" | "stale" | "text" | "to" | "wait" | "wallet";
 export type AskMessage = { to: string; text: string; wallet: string; chain: string; time: string };
 export type Askable = { id: string; name: string };
 export type WaitingAsk = { id: string; wallet: string; to: string; text: string; time: string; message: string; signature: string; tries: number };
@@ -26,22 +28,8 @@ export type SavedAsks = { pending: WaitingAsk[]; lastByWallet: [wallet: string, 
 export type PrepareInput = { wallet?: unknown; to?: unknown; text?: unknown };
 export type SubmitInput = { message?: unknown; signature?: unknown };
 
-export class AskError extends Error {
-  readonly code: AskErrorCode;
-  readonly status: 400 | 429;
-  readonly retryIn: number | undefined;
-
-  constructor(code: AskErrorCode, message: string, { status = 400, retryIn }: { status?: 400 | 429; retryIn?: number } = {}) {
-    super(message);
-    this.code = code;
-    this.status = status;
-    this.retryIn = retryIn;
-  }
-}
-
 const notOurs = (): AskError => new AskError("message", "That isn't a question this page made. Send it again.");
 const nobodyToAsk = (): AskError => new AskError("to", "Pick who the question is for.");
-const tooMany = (code: AskErrorCode, message: string): AskError => new AskError(code, message, { status: 429 });
 
 function cleanQuestion(typed: unknown): string {
   const question = checkQuestion(typed);
@@ -154,20 +142,20 @@ export class Asks {
 
   #checkLimits(wallet: string, client: string): number[] {
     const now = this.#now();
-    if (this.#pending.some((ask) => ask.wallet === wallet)) throw tooMany("busy", "Your last question is still waiting for its answer.");
+    if (this.#pending.some((ask) => ask.wallet === wallet)) throw new AskError("busy", "Your last question is still waiting for its answer.");
     const last = this.#lastByWallet.get(wallet);
     if (last && now - last < this.#limits.walletEveryMs) throw this.#tooSoon(now - last);
     const recent = (this.#byClient.get(client) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
     this.#byClient.set(client, recent);
-    if (recent.length >= this.#limits.clientPer10Min) throw tooMany("rate", "That's a lot of questions from one place. Try again in a few minutes.");
-    if (this.#pending.length >= this.#limits.waitingMax) throw tooMany("full", "A lot of questions are waiting. Try again in a few minutes.");
+    if (recent.length >= this.#limits.clientPer10Min) throw new AskError("rate", "That's a lot of questions from one place. Try again in a few minutes.");
+    if (this.#pending.length >= this.#limits.waitingMax) throw new AskError("full", "A lot of questions are waiting. Try again in a few minutes.");
     return recent;
   }
 
   #tooSoon(sinceLastMs: number): AskError {
     const retryIn = Math.ceil((this.#limits.walletEveryMs - sinceLastMs) / 1000);
     const minutes = Math.ceil(retryIn / 60);
-    return new AskError("wait", `You can ask again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`, { status: 429, retryIn });
+    return new AskError("wait", `You can ask again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`, retryIn);
   }
 
   #remember({ wallet, signature }: WaitingAsk, now: number): void {
