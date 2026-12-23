@@ -7,7 +7,7 @@ Commands a person runs, never the server: they copy and check what the live serv
 `story-backup.ts`, `asks-backup.ts`, `picks-backup.ts` and `profiles-backup.ts` each bring a copy of one log up to date and check it. They ask the live site unless `--url` names another place, and write to `~/.config/neuron/` unless `--out` names a file.
 
 - A backup never shortens or replaces its copy. If the server's log is shorter than the copy, nothing is fetched and it says so: the copy is then the only record of the rest.
-- It checks the whole copy each time and ends with code 1 if anything is wrong. For picks and profiles, `--story` with a copy of the story checks them against its lines too.
+- It checks the whole copy each time and ends with code 1 if anything is wrong. Picks and profiles are also checked against the copy of the story, when there is one in the usual place. `--story` names another copy.
 - The questions' log has no hashes from one entry to the next. Its backup checks the signatures, but doesn't prove that no entry is missing.
 - The story often moves on while it is copied. The fingerprints are then compared the next time.
 

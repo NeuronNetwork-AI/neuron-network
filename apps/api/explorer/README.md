@@ -12,7 +12,7 @@ When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in 
 - A node that restarts may go back to its last snapshot and write other blocks under the same numbers, so everything remembered is forgotten.
 - A call whose `params` or `id` is nested more than 100 deep is refused before it is turned into text, with its whole batch.
 - An account that pays no rent says so with the largest number there is. JavaScript rounds it up to one that a Rust client can't read, so it is put back.
-- `neuron-node write` asks for `getLaneModels`, and `neuron-node check-answer` for `getAnswerProof` and `getBlockHeaders`. People run older copies of both, so their answers can't change.
+- `neuron-node write` asks for `getLaneModels`, and `neuron-node check-answer` for `getAnswerProof` and `getBlockHeaders`. People run older copies of both, so no field of those answers may go or change.
 
 ## Must not
 
