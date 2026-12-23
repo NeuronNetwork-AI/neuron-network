@@ -69,6 +69,14 @@ test("a picture has eight seconds, then its process is stopped and a new one dra
   assert.deepEqual([jobs.length, drawers.length], [2, 2]);
 });
 
+test("a picture drawn in time leaves its process running", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { pictures, drawers, said } = drawing();
+  assert.deepEqual(await pictures.picture("a", MIA), PNG);
+  t.mock.timers.tick(8000);
+  assert.deepEqual([drawers[0].stopped, said], [false, []]);
+});
+
 test("a process that goes away loses only its own pictures, and the next one starts a new process", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { pictures, drawers, jobs, said } = drawing({ answer: never });

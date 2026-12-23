@@ -166,6 +166,19 @@ test("a damaged entry of the log is passed over, and what follows it is read", (
   assert.deepEqual(again.said.filter((line) => line.includes("couldn't be read")), []);
 });
 
+test("a damaged entry of the picks' log is passed over, and the picks after it count", (t) => {
+  const picked = (add) => [
+    null,
+    { type: "picks", wallet: "a" },
+    { type: "picks", wallet: "b", lines: null },
+    { type: "picks", wallet: "c", lines: [null, { pick: "good" }] },
+    { type: "picks", wallet: "d", lines: [{ pick: "good" }] },
+  ].forEach(add);
+  const { profiles, said } = opened(t, { picked });
+  assert.deepEqual(["a", "b", "c", "d"].map((wallet) => profiles.get(wallet)?.picks), [{ sheets: 1, marked: 0 }, { sheets: 1, marked: 0 }, { sheets: 1, marked: 1 }, { sheets: 1, marked: 1 }]);
+  assert.deepEqual(said.filter((line) => line.includes("couldn't be read")), []);
+});
+
 test("the pages are told again when a character that was arriving stays", (t) => {
   const { profiles, events } = opened(t);
   save(profiles, reader(), { character: sheet("Mia") });
@@ -187,6 +200,15 @@ test("characters welcomed before characters stayed come back, if they are still 
   const again = opened(t, { dir: path.dirname(file), saved });
   assert.deepEqual(again.profiles.guests.listing().map((r) => r.name), ["Mia"]);
   assert.ok(again.said.includes("readers' characters stay in the story now: Mia came back"));
+});
+
+test("a character that left the story doesn't come back after a restart", (t) => {
+  const { profiles, file } = opened(t);
+  const who = reader();
+  save(profiles, who, { character: sheet("Mia") });
+  const saved = { pending: [], present: [], done: [{ wallet: who.wallet, name: "Mia", ended: CHAPTER }] };
+  const again = opened(t, { dir: path.dirname(file), saved });
+  assert.deepEqual(again.profiles.guests.listing(), []);
 });
 
 test("the line and the characters in the story come back after a restart", (t) => {
