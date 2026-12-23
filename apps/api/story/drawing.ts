@@ -1,11 +1,12 @@
 import type { Keypair } from "@solana/web3.js";
 import { DONE } from "../../../packages/lane-client/lane.cjs";
 import { blocked } from "../moderation/index.ts";
-import { chatLine, isEcho } from "./characters.ts";
 import type { Feed } from "./feed.ts";
 import type { Plan } from "./plan.ts";
 import type { Answer, Listener, StorySession } from "./ports.ts";
 import { tokensFor } from "./session.ts";
+import { isEcho } from "./words/echo.ts";
+import { chatLine } from "./words/line.ts";
 
 export const CHAT_MAX_NEW = 40;
 const DRAWS = 3;

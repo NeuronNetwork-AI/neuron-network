@@ -1,24 +1,26 @@
 import type { Keypair } from "@solana/web3.js";
-import { AppendLog } from "../append-log/index.ts";
-import { openAsks } from "./asks-log.ts";
-import type { AsksInfo, OpenAsks } from "./asks-log.ts";
-import type { Askable } from "./asks.ts";
-import { chapterOpening, chatSystem, storyPersona, updateLikes } from "./characters.ts";
-import type { CastFile, LineKind } from "./characters.ts";
+import type { AppendLog } from "../append-log/index.ts";
+import type { Askable } from "./asks/line.ts";
+import { openAsks } from "./asks/log.ts";
+import type { AsksInfo, OpenAsks } from "./asks/log.ts";
+import type { CastFile } from "./cast.ts";
 import { CHAT_MAX_NEW, drawLine } from "./drawing.ts";
 import type { Drawn } from "./drawing.ts";
 import type { CastShown, HelloEvent, ModelShown } from "./events.ts";
 import type { Feed } from "./feed.ts";
-import type { Pages, PagesInfo } from "./pages.ts";
+import { updateLikes } from "./likes.ts";
+import type { PagesSettings } from "./pages/opening.ts";
+import type { Pages, PagesInfo } from "./pages/posting.ts";
 import { planTurn } from "./plan.ts";
 import type { AskInTurn, Plan } from "./plan.ts";
 import type { Chain, Guests, ModelInfo, Picks, Profiles, SessionMaker, StorySession } from "./ports.ts";
-import { openPages } from "./posting.ts";
-import type { PagesSettings } from "./posting.ts";
+import { openRecord, startPages } from "./record.ts";
 import type { SavedStory, State, ToldLine } from "./saved.ts";
 import { reattach } from "./session.ts";
 import { castVoices, guestVoices, restoreVoices, savedVoices, trimLines } from "./voices.ts";
 import type { GuestVoices, StoryVoices, Voice } from "./voices.ts";
+import type { LineKind } from "./words/line.ts";
+import { chapterOpening, chatSystem, storyPersona } from "./words/prompts.ts";
 
 const CHAT_SAMPLING = { temp: 1.0, minP: 0.1, repeat: 1.25, repeatWindow: 64 };
 const CHAPTER_TURNS = 16;
@@ -77,33 +79,9 @@ export type StoryInfo = {
   turns: RecentTurn[];
 };
 
-function openRecord(file: string | null, log: Log): AppendLog | null {
-  if (!file) return null;
-  try {
-    return new AppendLog(file);
-  } catch (error) {
-    log(`no record of the story is being kept: ${file}: ${(error as Error).message}`);
-    return null;
-  }
-}
-
-function startPages(settings: PagesSettings | null, record: AppendLog | null, log: Log): Pages | null {
-  if (!settings) return null;
-  if (!record) {
-    log("the story's pages aren't being posted: the story has no record here (TERMINAL_STATE)");
-    return null;
-  }
-  try {
-    return openPages({ ...settings, file: record.file, say: log });
-  } catch (error) {
-    log(`the story's pages aren't being posted: ${(error as Error).message}`);
-    return null;
-  }
-}
-
 const forever = (): Promise<never> => new Promise(() => {});
 
-export class Story {
+class Story {
   readonly given: Given;
   readonly feed: Feed;
   readonly log: Log;
@@ -365,10 +343,14 @@ export class Story {
     }
     this.failures = 0;
     this.chapterTurn += 1;
-    if (told.line) await this.#tell(plan, told);
+    if (told.line) this.#tell(plan, told);
     else this.#pass(plan, told);
     this.next = n + 1;
     this.save();
+    if (told.line) {
+      await this.#moveOn(plan, told);
+      this.save();
+    }
     if (this.given.pauseMs) await this.given.sleep(this.given.pauseMs);
     const took = Date.now() - began;
     this.turnMs = this.turnMs ? this.turnMs * 0.8 + took * 0.2 : took;
@@ -452,12 +434,15 @@ export class Story {
     this.#growLikes(n);
   }
 
-  async #tell(plan: Plan, told: Told): Promise<void> {
+  #tell(plan: Plan, told: Told): void {
     this.#count(plan, told);
     this.#answerReaders(plan, told);
     this.#publish(plan, told);
     this.#growLikes(plan.n);
     if (plan.narrate) this.lastNarration = told.line;
+  }
+
+  async #moveOn(plan: Plan, told: Told): Promise<void> {
     await this.#endChapterIfDue(plan, told);
     if (this.lines.length > LINES_MAX) this.lines.splice(0, this.lines.length - LINES_KEPT);
     trimLines([...this.voices.all, ...this.guestVoices.all()]);
@@ -505,7 +490,9 @@ export class Story {
   }
 }
 
-export async function openStory({ log = (line) => console.error(line), ...given }: StoryGiven & { log?: Log }): Promise<Story> {
+export type LiveStory = Pick<Story, "asks" | "record" | "sameChain" | "chainNo" | "chapterAt" | "turnMs" | "castNames" | "carryOn" | "hello" | "info" | "save" | "leaveTurn" | "run">;
+
+export async function openStory({ log = (line) => console.error(line), ...given }: StoryGiven & { log?: Log }): Promise<LiveStory> {
   const voices = castVoices(given.castFile);
   const system = chatSystem(voices.cast);
   const systemIds = [given.info.bos, ...(await given.encode(`system\n${system}`))];

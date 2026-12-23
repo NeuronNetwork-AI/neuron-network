@@ -1,4 +1,4 @@
-import type { CastFile, Character, Speaker } from "./characters.ts";
+import type { CastFile, Character, Speaker } from "./cast.ts";
 import type { Guest } from "./ports.ts";
 
 const GUEST_VOICES_MAX = 200;

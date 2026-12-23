@@ -1,8 +1,8 @@
-import type { WaitingAsk } from "./asks.ts";
-import { chapterAsk, guestAnswered, guestArrives, guestSays, guestTalks, readerAsk, turnAsk } from "./characters.ts";
-import type { LineKind } from "./characters.ts";
+import type { WaitingAsk } from "./asks/line.ts";
 import type { Guest, Guests, Welcome, WelcomeStep } from "./ports.ts";
 import type { CastVoice, GuestVoice, Voice } from "./voices.ts";
+import type { LineKind } from "./words/line.ts";
+import { chapterAsk, guestAnswered, guestArrives, guestSays, guestTalks, readerAsk, turnAsk } from "./words/prompts.ts";
 
 const NARRATOR_EVERY = 3;
 

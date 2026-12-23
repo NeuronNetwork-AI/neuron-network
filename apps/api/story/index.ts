@@ -1,9 +1,13 @@
-export { parseMessage } from "./asks.ts";
-export { chapterOpening, isEcho, loadCast, storyIntro, storyPersona, updateLikes } from "./characters.ts";
+export { parseMessage } from "./asks/message.ts";
+export { loadCast } from "./cast.ts";
 export { openFeed } from "./feed.ts";
-export * as pages from "./pages.ts";
-export { hostOf } from "./pages.ts";
+export { updateLikes } from "./likes.ts";
+export * as pages from "./pages/index.ts";
+export { hostOf } from "./pages/opening.ts";
 export { storyRoutes } from "./routes.ts";
 export type { StoryParts } from "./routes.ts";
 export { openState } from "./saved.ts";
 export { openStory } from "./telling.ts";
+export type { LiveStory } from "./telling.ts";
+export { isEcho } from "./words/echo.ts";
+export { chapterOpening, storyIntro, storyPersona } from "./words/prompts.ts";

@@ -1,7 +1,22 @@
-import { Connection, PublicKey } from "@solana/web3.js";
-import { PROGRAM_ID, Pages, hostOf, loadKey } from "./pages.ts";
+import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import fs from "node:fs";
+import { Pages } from "./posting.ts";
+import { PROGRAM_ID } from "./program.ts";
 
 export type PagesSettings = { url: string | undefined; key: string | undefined; id: number; program: string | undefined; log: string | null; priority: number };
+
+export function loadKey(value: string): Keypair {
+  const text = value.trim().startsWith("[") ? value : fs.readFileSync(value, "utf8");
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(text)));
+}
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "(an address that isn't a URL)";
+  }
+}
 
 export function openPages({ file, url, key, id, program, log, priority, say = (line) => console.error(line) }: PagesSettings & { file: string; say?: (line: string) => void }): Pages {
   if (!url || !key) throw new Error("PAGES_RPC_URL and the recorder's key (PAGES_KEY or PAGES_KEYPAIR) have to be set");

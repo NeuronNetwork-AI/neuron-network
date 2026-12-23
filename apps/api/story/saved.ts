@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { SavedAsks } from "./asks.ts";
+import type { SavedAsks } from "./asks/line.ts";
 import type { FeedPlace } from "./feed.ts";
 import type { SavedVoice } from "./voices.ts";
 

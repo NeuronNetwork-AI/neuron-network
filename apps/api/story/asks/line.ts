@@ -1,12 +1,9 @@
 import { createHash } from "node:crypto";
-import { QUESTION_MAX_CHARS, checkQuestion } from "../moderation/index.ts";
-import { verifySignature, walletBytes } from "../signatures/index.ts";
+import { checkQuestion } from "../../moderation/index.ts";
+import { verifySignature, walletBytes } from "../../signatures/index.ts";
+import { buildMessage, parseMessage } from "./message.ts";
 import { AskError } from "./refusals.ts";
 
-export { AskError } from "./refusals.ts";
-
-const HEADER = "Neuron Network: a question for the live story";
-const FOOTER = "Signing this costs nothing and moves no funds. The question is public.";
 const ANYWHERE = "?";
 const RATE_WINDOW_MS = 600_000;
 const SIGNATURES_MAX = 5000;
@@ -21,7 +18,6 @@ const LIMITS = {
   tries: 2,
 };
 
-export type AskMessage = { to: string; text: string; wallet: string; chain: string; time: string };
 export type Askable = { id: string; name: string };
 export type WaitingAsk = { id: string; wallet: string; to: string; text: string; time: string; message: string; signature: string; tries: number };
 export type SavedAsks = { pending: WaitingAsk[]; lastByWallet: [wallet: string, at: number][] };
@@ -35,19 +31,6 @@ function cleanQuestion(typed: unknown): string {
   const question = checkQuestion(typed);
   if (!question.ok) throw new AskError(question.code, question.message);
   return question.text;
-}
-
-export function buildMessage({ to, text, wallet, chain, time }: AskMessage): string {
-  return `${HEADER}\n\nTo: ${to}\nQuestion: ${text}\n\nWallet: ${wallet}\nChain: ${chain}\nTime: ${time}\n\n${FOOTER}`;
-}
-
-const MESSAGE = new RegExp(`^${HEADER}\\n\\nTo: ([A-Za-z]{1,24})\\nQuestion: ([^\\n]{1,${QUESTION_MAX_CHARS}})\\n\\nWallet: ([1-9A-HJ-NP-Za-km-z]{32,44})\\nChain: ([1-9A-HJ-NP-Za-km-z]{32,44})\\nTime: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z)\\n\\n${FOOTER.replace(/\./g, "\\.")}$`);
-
-export function parseMessage(message: unknown): AskMessage | null {
-  const found = typeof message === "string" ? MESSAGE.exec(message) : null;
-  if (!found) return null;
-  const [, to = "", text = "", wallet = "", chain = "", time = ""] = found;
-  return { to, text, wallet, chain, time };
 }
 
 const idOf = (signature: string): string => createHash("sha256").update(signature).digest("base64url").slice(0, 12);

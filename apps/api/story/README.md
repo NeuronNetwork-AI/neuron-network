@@ -15,7 +15,7 @@ const saved = state.load();
 if (saved) feed.restore(saved);
 const story = await openStory({ state, saved, feed, info, encode, castFile, seed, chain, restart, onNewChain, Session, lane, kept, turns, seasonTurns, pauseMs, sleep, soFar, asks, recordFile, pages, stopping, debug });
 await story.carryOn({ picks, profiles });
-const routes = storyRoutes({ allowed, files: { asks, story, pages }, asks: story.asks, feed, hello: () => story.hello() });
+const feature = storyRoutes({ allowed, files: { asks, story, pages }, asks: story.asks, feed, hello: () => story.hello() });
 await story.run();
 ```
 
@@ -42,26 +42,29 @@ Four scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/as
 
 `OPTIONS /feed/ask` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
 
-## Files
+## Parts
 
-| File | Its job |
+| Where | Its job |
 |---|---|
-| `routes.ts` | Which route does what |
-| `telling.ts` | The story itself: its turns, chapters, restarts and new chains |
-| `plan.ts` | Who speaks next, to whom, and what the model is asked |
-| `drawing.ts` | Draws one line, up to three times |
-| `session.ts` | Picks up the model's session after a restart |
-| `voices.ts` | The cast and the readers' characters as speakers |
-| `characters.ts` | The words of each question, what counts as a line, and what the cast likes |
-| `asks.ts` | Checks a signed question, and keeps the line of them |
-| `asks-log.ts` | Joins the line of questions to its log and the feed |
-| `feed.ts` | Sends events to viewers, and holds the last 600 |
-| `saved.ts` | The file a restart goes on from |
-| `pages.ts` | Cuts the record into pages and posts them. [pages-post.ts](../scripts/pages-post.ts) runs it by hand |
-| `ports.ts` | What the story asks of the chain, picks and profiles |
-| `posting.ts` | Starts posting pages from the settings |
+| [telling.ts](telling.ts) | The story itself: its turns, chapters, restarts and new chains. `plan.ts` picks who speaks, and `drawing.ts` draws the line |
+| [words/](words) | What the model is asked, what counts as a line in its answer, and what counts as an echo |
+| [asks/](asks) | Readers' questions: the message a wallet signs, the line they wait in, and their log |
+| [pages/](pages) | The story on Solana: the text of a page, where one ends, the program's instructions, and the posting |
+| [routes.ts](routes.ts), [schemas.ts](schemas.ts) | The addresses, as they stand in the [contract](../contract/README.md) |
+| [feed.ts](feed.ts), [events.ts](events.ts) | The live feed, which holds the last 600 events, and the type of every event |
+| [saved.ts](saved.ts), [session.ts](session.ts) | What a restart goes on from: the saved file, and the model's session |
+| [ports.ts](ports.ts) | What the story asks of the chain, picks and profiles |
 
-The cast is [cast.json](cast.json). Run the tests with `node --test 'apps/api/story/*.test.cjs'`.
+## Why it is so
+
+- A turn is saved as soon as its line is told, before the chain is asked anything more. A crash after that goes on with the next turn, so no line is told or posted twice.
+- An answer that copies its question or a recent line is drawn again, three times at most. A small model that sees itself copying copies more.
+- Words the line doesn't use are taken back from the model's session, so the model reads only what viewers saw.
+- A page says where the last one ended, and the program refuses one that doesn't follow. After a send that went wrong, the record on Solana says where to go on.
+- Pages are sent without a websocket. A node's websocket can go quiet, and the wait has to end.
+- The live feed opens for every method, but the contract names only `GET`.
+
+The cast is [cast.json](cast.json). Run the tests with `node --test 'apps/api/story/**/*.test.{cjs,ts}'`.
 
 ## Must not
 

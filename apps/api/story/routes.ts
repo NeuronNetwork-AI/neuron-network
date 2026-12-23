@@ -4,9 +4,9 @@ import { documented, isTooLong, isUnreadable, logOf, typed } from "../contract/i
 import type { Feature } from "../contract/index.ts";
 import { clientOf, sendLog } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
-import type { OpenAsks } from "./asks-log.ts";
+import type { OpenAsks } from "./asks/log.ts";
+import { AskError } from "./asks/refusals.ts";
 import type { Feed } from "./feed.ts";
-import { AskError } from "./refusals.ts";
 import { AskAnswers, AskPosted, LiveFeed } from "./schemas.ts";
 
 const CLOSED = { error: "closed", message: "Questions aren't open right now." };
