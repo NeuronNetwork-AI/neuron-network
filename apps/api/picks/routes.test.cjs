@@ -6,8 +6,9 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const { createApi } = require("../contract/index.ts");
+const { createApi, logOf } = require("../contract/index.ts");
 const { picksRoutes } = require("./index.ts");
+const { PicksAnswers } = require("./schemas.ts");
 const { PickError } = require("./refusals.ts");
 
 const NOT_PICKS = "That isn't a set of picks this page made. Send it again.";
@@ -33,6 +34,7 @@ async function served(t, deps = {}) {
   const call = async (method, at, body) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, headers: { "x-real-ip": "9.9.9.9" } });
     const text = await r.text();
+    if (r.status !== 200 && text) (method === "GET" ? logOf("Picks").response : PicksAnswers)[r.status].parse(JSON.parse(text));
     return { status: r.status, headers: r.headers, body: r.headers.get("content-type") === "application/json" ? JSON.parse(text) : text };
   };
   const post = async (body) => {
@@ -119,4 +121,20 @@ test("only a GET or a POST of exactly /feed/picks is taken", async (t) => {
     const { status, body } = await call(method, at);
     assert.deepEqual([status, body], [404, ""], `${method} ${at}`);
   }
+});
+
+test("a log that can't be read answers that something went wrong", { timeout: 10_000 }, async (t) => {
+  const { call } = await served(t, { file: path.dirname(logFile(t, "")) });
+
+  const { status, body } = await call("GET", "/feed/picks");
+
+  assert.deepEqual([status, body.error], [500, "server"]);
+});
+
+test("a read from past the end of the log is refused", async (t) => {
+  const { call } = await served(t, { file: logFile(t, "{}\n") });
+
+  const { status, body } = await call("GET", "/feed/picks?from=9");
+
+  assert.deepEqual([status, body.error], [416, "range"]);
 });

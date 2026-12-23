@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { TestContext } from "node:test";
@@ -22,6 +23,7 @@ const echo: Feature = async (app) => {
     if (request.body["misread"]) return { got: JSON.parse("half an answ") };
     return { got: request.body };
   });
+  typed(app).get("/feed/card/:id", { schema: { params: z.object({ id: z.string() }), response: { 200: z.object({ id: z.string() }) } } }, async (request) => ({ id: request.params.id }));
 };
 
 async function served(t: TestContext) {
@@ -103,6 +105,26 @@ test("mistakes inside a feature are never blamed on the caller, even when they l
   assert.equal(said.length, 1);
 });
 
+test("callers that hang up part way through a body aren't logged as our failure", async (t) => {
+  const { base, post, said } = await served(t);
+  const { port } = new URL(base);
+
+  const caller = net.connect(Number(port), "127.0.0.1");
+  await new Promise<void>((sent) => caller.write('POST /feed/echo HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n{"a":', () => sent()));
+  await post("{}");
+  await new Promise<void>((closed) => caller.on("close", () => closed()).destroy());
+
+  assert.equal((await post("{}")).status, 200);
+  assert.deepEqual(said, []);
+});
+
+test("parts of an address may be spelled with codes only where the route has a parameter", async (t) => {
+  const { base } = await served(t);
+
+  assert.deepEqual(await (await fetch(`${base}/feed/card/a%62c`)).json(), { id: "abc" });
+  assert.equal((await fetch(`${base}/feed/c%61rd/abc`)).status, 404);
+});
+
 test("broken features stop the server from starting", async () => {
   const broken: Feature = async () => {
     throw new Error("a feature that can't load");
@@ -115,6 +137,6 @@ test("document lists each route with its answers", async () => {
   const { openapi, paths } = (await documentOf([echo])) as { openapi: string; paths: Record<string, { post: { responses: object } }> };
 
   assert.equal(openapi, "3.1.0");
-  assert.deepEqual(Object.keys(paths), ["/feed/echo"]);
+  assert.deepEqual(Object.keys(paths), ["/feed/echo", "/feed/card/{id}"]);
   assert.deepEqual(Object.keys(paths["/feed/echo"]?.post.responses ?? {}), ["200", "400", "413"]);
 });
