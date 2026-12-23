@@ -223,3 +223,12 @@ test("a holder is told until when the pass is good, and the dollars that were as
     assert.deepEqual([status, typeof pass, rest], [200, "string", { wallet: wallet.publicKey.toBase58(), until: Date.parse("2026-12-22T14:00:00.000Z"), minUsd }]);
   }
 });
+
+test("sign-ins are counted for each viewer alone", async (t) => {
+  const viewers = [];
+  const { call } = await served(t, { holders: { signIn: async (_body, viewer) => { viewers.push(viewer); return {}; } } });
+
+  await call({ signature: "" });
+
+  assert.deepEqual(viewers, ["10.0.0.1"]);
+});
