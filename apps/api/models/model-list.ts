@@ -1,12 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { laneModelsAt, machinesAt } from "./lane-node.ts";
+import type { ModelList } from "./schemas.ts";
 
 const KEPT_MS = 5000;
 
 type Offered = { id: string; name: string; line: string };
-type ListedModel = Offered & { address: string; hosts: number | null; bytes: number | null };
-export type ModelList = { window: number | null; models: ListedModel[] };
 
 type ListOptions<Entry extends Offered> = {
   offered: Entry[];

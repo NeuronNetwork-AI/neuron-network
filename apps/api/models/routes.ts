@@ -1,35 +1,60 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { clientOf, sendJson } from "../http/index.ts";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { typed } from "../contract/index.ts";
+import type { Feature } from "../contract/index.ts";
+import { clientOf, pass } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
-import type { ModelList } from "./model-list.ts";
-import { isUpload, passUpload } from "./uploads.ts";
+import { ListAnswers, PieceAnswers, PieceBytes, PieceHeaders, PiecePlace, UploadAnswers, UploadedModel } from "./schemas.ts";
+import type { ModelList } from "./schemas.ts";
+import { askedOfNode } from "./uploads.ts";
 
 const LIST_CALLS = 2;
 const UPLOAD_CALLS = 5;
-const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
-const NOT_OPEN = { error: "closed", message: "The terminal isn't open right now." };
-const NO_LANE = { error: "lane", message: "This chain doesn't have the model lane." };
-const NODE_SILENT = { error: "node", message: "The node didn't answer; try again in a moment." };
+const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" } as const;
+const NOT_OPEN = { error: "closed", message: "The terminal isn't open right now." } as const;
+const NO_LANE = { error: "lane", message: "This chain doesn't have the model lane." } as const;
+const NODE_SILENT = { error: "node", message: "The node didn't answer; try again in a moment." } as const;
 
 export type ModelsParts = { allowed: Allowed; nodeUrl: () => string; lane: boolean; list: (() => Promise<ModelList>) | null };
 
-export function modelsRoutes({ allowed, nodeUrl, lane, list }: ModelsParts) {
-  const offered = (req: IncomingMessage, res: ServerResponse) => {
-    if (!list) return sendJson(res, 404, NOT_OPEN);
-    if (!allowed(clientOf(req), LIST_CALLS)) return sendJson(res, 429, TOO_MANY);
-    return list().then((models) => sendJson(res, 200, models), () => sendJson(res, 502, NODE_SILENT));
+const LIST = { summary: "The models live on the chain, with their machines and file sizes. Costs 2 calls", response: ListAnswers };
+const PROGRESS = { summary: "How much of an announced model's file the node has. Costs 5 calls", params: UploadedModel, response: UploadAnswers };
+const PIECE = {
+  summary: "The next piece of a model's file, from the key that adds models. Costs 5 calls",
+  consumes: ["application/octet-stream"],
+  params: UploadedModel,
+  querystring: PiecePlace,
+  headers: PieceHeaders,
+  body: PieceBytes,
+  response: PieceAnswers,
+};
+
+function leaveBodiesUnread(app: FastifyInstance): void {
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser("*", async () => undefined);
+}
+
+export function modelsRoutes({ allowed, nodeUrl, lane, list }: ModelsParts): Feature {
+  const passUpload = async ({ raw }: FastifyRequest, reply: FastifyReply) => {
+    if (!lane) return reply.code(404).send(NO_LANE);
+    if (!allowed(clientOf(raw), UPLOAD_CALLS)) return reply.code(429).send(TOO_MANY);
+    const node = nodeUrl();
+    const asked = askedOfNode(raw);
+    if (asked.refused) return reply.code(asked.refused.status).send({ error: asked.refused.error, message: asked.refused.message });
+    pass(raw, reply.raw, new URL(asked.path, node), asked.headers);
+    return reply.hijack();
   };
 
-  const upload = (req: IncomingMessage, res: ServerResponse) => {
-    if (!lane) return sendJson(res, 404, NO_LANE);
-    if (!allowed(clientOf(req), UPLOAD_CALLS)) return sendJson(res, 429, TOO_MANY);
-    return passUpload(req, res, nodeUrl());
-  };
+  return async (app) => {
+    leaveBodiesUnread(app);
 
-  const isList = (method: string, address: string) => method === "GET" && address === "/feed/models";
+    typed(app).get("/feed/models", { schema: LIST }, async ({ raw }, reply) => {
+      if (!list) return reply.code(404).send(NOT_OPEN);
+      if (!allowed(clientOf(raw), LIST_CALLS)) return reply.code(429).send(TOO_MANY);
+      const listed = await list().catch(() => null);
+      return listed ?? reply.code(502).send(NODE_SILENT);
+    });
 
-  return {
-    takes: (method: string, address: string) => isList(method, address) || ((method === "GET" || method === "POST") && isUpload(address)),
-    answer: (req: IncomingMessage, res: ServerResponse, address: string) => (isList(req.method ?? "", address) ? offered(req, res) : upload(req, res)),
+    app.get("/sync/upload/:model", { schema: PROGRESS }, passUpload);
+    app.post("/sync/upload/:model", { schema: PIECE }, passUpload);
   };
 }

@@ -10,27 +10,23 @@ The page readers see is [apps/site/models](../../site/models). How to add a mode
 
 ```js
 const list = openModelList({ offered, addressOf, nodeUrl, lane, filesDir });
-const models = modelsRoutes({ allowed, nodeUrl, lane, list });
-if (models.takes(req.method, url)) return models.answer(req, res, url);
+const features = everyFeature({ allowed, models: { nodeUrl, lane, list }, explorer, picks });
+if (isUpload(req.method, url)) return api.answer(req, res);
 ```
 
-Ask it before [operators](../operators/README.md), which answers every other address under `/sync/`.
+`isUpload` is asked before [operators](../operators/README.md), which answers every other address under `/sync/`, one that names no model included.
 
 ## Routes
 
-| Route | What it does |
-|---|---|
-| `GET /feed/models` | The models live on the chain, with their machines and file sizes |
-| `GET /sync/upload/<model>` | How much of an announced model's file the node has |
-| `POST /sync/upload/<model>?at=<offset>` | Takes the next piece of it |
+`GET /feed/models`, and `/sync/upload/<model>` by GET and POST, are described in [openapi.json](../contract/openapi.json), from the schemas in [schemas.ts](schemas.ts).
 
-A request for the list costs 2 calls, and one for an upload costs 5.
+An upload's answers are mostly the node's own, passed on as they are. A test compares its refusals with `upload.rs`, so a new one there goes into `schemas.ts` too.
 
 ## Why it is so
 
 - The node takes nothing from the public, and `/rpc` only looks things up. The one exception is here, so the key that adds models never has to be on the server.
 - `neuron-node model announce` sends a notice: a transaction that announces a model or takes an announcement back. It is passed on only when the key the lane's rules name signed it alone, and it does nothing else. A notice is about 400 bytes, so a text over 1,800 characters isn't one.
-- `neuron-node model upload` sends the file in pieces of up to 8 MB. Each is passed on while it arrives, so none is held in memory. The node checks that the same key signed a piece before it reads any of it, in `apps/chain/node/src/upload.rs`.
+- `neuron-node model upload` sends the file in pieces of up to 8 MB. Each is passed on while it arrives, so none is held in memory. That is why these routes leave the body unread, and don't use the reader and the limit the contract has for the others. The node checks that the same key signed a piece before it reads any of it, in `apps/chain/node/src/upload.rs`.
 - The numbers of a notice are those of the lane program, in `apps/chain/sequencer/src/lane.rs`, and the size of a piece is `MAX_PIECE` in `upload.rs`. Change them together.
 - The key pays for its notices itself: a fee of 5,000 lamports and 0.0018 SOL of rent each. The story's payer gives it 1 SOL when it holds under 0.1, once at each start.
 - A model nobody hosts has 0 machines. `null` means that the node couldn't count them, and the list is still given.

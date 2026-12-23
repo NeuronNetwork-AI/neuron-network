@@ -14,6 +14,7 @@ const unused = (): never => {
 const EVERYTHING_OPEN: WebParts = {
   allowed: unused,
   explorer: { explorer: { answer: unused, cost: unused }, info: unused, notices: null, log: unused },
+  models: { nodeUrl: unused, lane: true, list: unused },
   picks: { file: null, picks: { deal: unused, prepare: unused, submit: unused } },
   operators: {
     nodeUrl: unused,
