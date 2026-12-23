@@ -1,20 +1,19 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { checkLog } = require("../../append-log/index.ts");
-const { check } = require("../../scripts/asks-backup.ts");
-const { openFeed, openState, pages } = require("../index.ts");
-const { FakeSolana } = require("./fixtures/solana.ts");
-const { tellIt } = require("./fixtures/telling-it-again.ts");
-const { INFO, place } = require("./fixtures/world.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { checkLog } from "../../append-log/index.ts";
+import { check } from "../../scripts/asks-backup.ts";
+import { openFeed, openState, pages } from "../index.ts";
+import { found } from "./fixtures/found.ts";
+import { connectionTo, FakeSolana } from "./fixtures/solana.ts";
+import { tellIt } from "./fixtures/telling-it-again.ts";
+import { INFO, place } from "./fixtures/world.ts";
 
 const LIMIT = { timeout: 30_000 };
-const BEFORE = path.join(__dirname, "fixtures", "written-by-the-first-version");
-const before = (name) => fs.readFileSync(path.join(BEFORE, name), "utf8");
+const BEFORE = path.join(import.meta.dirname, "fixtures", "written-by-the-first-version");
+const before = (name: string) => fs.readFileSync(path.join(BEFORE, name), "utf8");
 const DAY_AFTER = Date.parse("2026-12-07T00:00:00.000Z");
 const RECORDER = Keypair.fromSeed(new Uint8Array(32).fill(5));
 
@@ -34,10 +33,10 @@ test("a story saved by the first version in the middle of a turn is still read, 
   fs.writeFileSync(file, before("stopped.json"));
   const feed = openFeed();
 
-  const saved = openState({ file, model: INFO.name }).load();
+  const saved = found(openState({ file, model: INFO.name }).load());
   feed.restore(saved);
 
-  assert.deepEqual([saved.n, saved.chapter, saved.asks.pending.length], [15, 2, 1]);
+  assert.deepEqual([saved.n, saved.chapter, saved.asks?.pending.length], [15, 2, 1]);
   assert.deepEqual([feed.run, feed.toJSON().seq], [saved.run, saved.seq]);
 });
 
@@ -47,10 +46,10 @@ test("the first version's record and its log of questions still check out", () =
 });
 
 test("the first version's record is posted to Solana in the same transactions, byte for byte, with and without a fee for going first", LIMIT, async (t) => {
-  for (const [priority, posted, noted] of [[0, "posted.json", "pages.jsonl"], [1000, "posted-first.json", "pages-first.jsonl"]]) {
+  for (const [priority, posted, noted] of [[0, "posted.json", "pages.jsonl"], [1000, "posted-first.json", "pages-first.jsonl"]] as const) {
     const solana = new FakeSolana(RECORDER);
     const log = path.join(place(t), "pages.jsonl");
-    const poster = new pages.Pages({ file: path.join(BEFORE, "story.jsonl"), connection: solana, recorder: RECORDER, log, priority, now: () => DAY_AFTER, say: () => {}, pause: async () => {} });
+    const poster = new pages.Pages({ file: path.join(BEFORE, "story.jsonl"), connection: connectionTo(solana), recorder: RECORDER, log, priority, now: () => DAY_AFTER, say: () => {}, pause: async () => {} });
 
     await poster.catchUp();
 

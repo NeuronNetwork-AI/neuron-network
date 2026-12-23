@@ -1,24 +1,29 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { openAsks } = require("../log.ts");
-const { check } = require("../../../scripts/asks-backup.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import type { StoryEvent } from "../../events.ts";
+import type { NotedAsk } from "../../ports.ts";
+import { found } from "../../tests/fixtures/found.ts";
+import { openAsks } from "../log.ts";
+import type { AsksParts } from "../log.ts";
+import { check } from "../../../scripts/asks-backup.ts";
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }];
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
+const sign = (kp: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
 
-function opened(t, more = {}) {
+function opened(t: TestContext, more: Partial<AsksParts> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-asks-log-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "deep", "asks.jsonl");
-  const [noted, events, said] = [[], [], []];
+  const noted: NotedAsk[] = [];
+  const events: StoryEvent[] = [];
+  const said: string[] = [];
   const asks = openAsks({ file, cast: CAST, chain: CHAIN, saved: null, onNoted: (e) => noted.push(e), emit: (e) => events.push(e), log: (m) => said.push(m), ...more });
   const entries = () => fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const ask = (to = "lily", kp = Keypair.generate()) => {
@@ -43,7 +48,7 @@ test("a signed question joins the line, the log, the feed and its wallet's profi
 test("an answered question leaves the line, and the log says who answered and where", (t) => {
   const { asks, ask, entries, noted } = opened(t);
   const { wallet, given } = ask();
-  asks.answered(asks.pick(["lily"]), { n: 9, who: "lily", line: "A kite!", promptTx: "tx", slots: [3, 4] });
+  asks.answered(found(asks.pick(["lily"])), { n: 9, who: "lily", line: "A kite!", promptTx: "tx", slots: [3, 4] });
   const { at, ...entry } = entries()[1];
   assert.deepEqual(entry, { type: "answered", id: given.id, wallet, n: 9, who: "lily", line: "A kite!", promptTx: "tx", slots: [3, 4], chain: CHAIN });
   assert.deepEqual(noted[1], { type: "answered", id: given.id, wallet, n: 9, line: "A kite!" });
@@ -53,9 +58,9 @@ test("an answered question leaves the line, and the log says who answered and wh
 test("a question that got no line has one more turn, then it is let go and logged", (t) => {
   const { asks, ask, entries } = opened(t);
   const { wallet, given } = ask();
-  assert.equal(asks.passed(asks.pick(["lily"]), 5), true);
+  assert.equal(asks.passed(found(asks.pick(["lily"])), 5), true);
   assert.equal(entries().length, 1);
-  assert.equal(asks.passed(asks.pick(["lily"]), 6), false);
+  assert.equal(asks.passed(found(asks.pick(["lily"])), 6), false);
   const { at, ...entry } = entries()[1];
   assert.deepEqual(entry, { type: "unanswered", id: given.id, wallet, n: 6 });
   assert.equal(asks.info().waiting, 0);
@@ -65,7 +70,7 @@ test("questions that waited come back after a restart, and a new chain takes onl
   const first = opened(t);
   const { given } = first.ask();
   const saved = JSON.parse(JSON.stringify(first.asks));
-  assert.equal(opened(t, { saved }).asks.pick(["lily"]).id, given.id);
+  assert.equal(opened(t, { saved }).asks.pick(["lily"])?.id, given.id);
   const { asks } = opened(t);
   asks.reset("978xckFSj6EpdZwoG6Nr4y129MsqnTL9bGxCR9mubPfM");
   const { sign: message } = asks.prepare({ wallet: Keypair.generate().publicKey.toBase58(), to: "lily", text: "What is it?" }, "1.1.1.1");
@@ -77,6 +82,6 @@ test("a log that can't be written is said, and the question is still taken", (t)
   fs.mkdirSync(file, { recursive: true });
   const { ask, said } = opened(t, { file });
   assert.equal(ask().given.ok, true);
-  assert.match(said[0], /^couldn't add to .*asks\.jsonl: /);
+  assert.match(said[0] ?? "", /^couldn't add to .*asks\.jsonl: /);
   assert.equal(opened(t, { file: null }).ask().given.ok, true);
 });

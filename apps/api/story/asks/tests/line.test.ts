@@ -1,18 +1,17 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Asks } = require("../line.ts");
-const { buildMessage, parseMessage } = require("../message.ts");
-const { AskError } = require("../refusals.ts");
-const { verifySignature } = require("../../../signatures/index.ts");
+import test from "node:test";
+import assert from "node:assert";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Asks } from "../line.ts";
+import { buildMessage, parseMessage } from "../message.ts";
+import { AskError } from "../refusals.ts";
+import { check } from "../../../scripts/asks-backup.ts";
+import { verifySignature } from "../../../signatures/index.ts";
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-const code = (fn) => {
+const sign = (kp: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
+const code = (fn: () => unknown) => {
   try {
     fn();
   } catch (e) {
@@ -21,10 +20,10 @@ const code = (fn) => {
   }
   return null;
 };
-function line(limits = {}) {
+function line(limits: NonNullable<ConstructorParameters<typeof Asks>[0]["limits"]> = {}) {
   const clock = { t: Date.parse("2026-12-04T12:00:00.000Z") };
   const asks = new Asks({ cast: CAST, chain: CHAIN, limits, now: () => clock.t });
-  const ask = (kp, to, text, client = "1.1.1.1") => {
+  const ask = (kp: Keypair, to: string, text: string, client = "1.1.1.1") => {
     const message = asks.prepare({ wallet: kp.publicKey.toBase58(), to, text }, client);
     return asks.submit({ message, signature: sign(kp, message) }, client);
   };
@@ -62,11 +61,11 @@ test("a signed question joins the line, oldest first for whoever may speak", () 
   assert.strictEqual(q1.wallet, a.publicKey.toBase58());
   assert.strictEqual(asks.waiting, 3);
   assert.strictEqual(asks.pick(["ben", "max"]), null);
-  assert.strictEqual(asks.pick(["ben", "lily"]).id, q1.id);
-  assert.strictEqual(asks.pick(["narrator"]).id, q2.id);
+  assert.strictEqual(asks.pick(["ben", "lily"])?.id, q1.id);
+  assert.strictEqual(asks.pick(["narrator"])?.id, q2.id);
   assert.strictEqual(asks.ahead(q3.id), 2);
   asks.answered(q1.id);
-  assert.strictEqual(asks.pick(["lily"]).id, q3.id);
+  assert.strictEqual(asks.pick(["lily"])?.id, q3.id);
   assert.strictEqual(asks.ahead(q1.id), -1);
 });
 
@@ -95,10 +94,11 @@ test("a question that can't be asked is a 400 that says why, to sign and once si
   const { asks, clock } = line();
   const kp = Keypair.generate();
   const wallet = kp.publicKey.toBase58();
-  const refused = (fn) => {
+  const refused = (fn: () => unknown) => {
     try {
       fn();
     } catch (e) {
+      assert.ok(e instanceof AskError);
       return [e instanceof AskError, e.status, e.code, e.message];
     }
     return null;
@@ -106,10 +106,10 @@ test("a question that can't be asked is a 400 that says why, to sign and once si
   const LENGTH = [true, 400, "text", "Write a question of 3 to 100 characters."];
   const LETTERS = [true, 400, "text", "Use letters, numbers and simple punctuation only."];
   const BLOCKED = [true, 400, "blocked", "That question can't go into the story. Try another one."];
-  for (const [text, answer] of [["hi", LENGTH], ["a".repeat(101), LENGTH], [42, LENGTH], ["hi @lily", LETTERS], ["go to site.com now", BLOCKED], ["is there a token", BLOCKED]]) {
+  for (const [text, answer] of [["hi", LENGTH], ["a".repeat(101), LENGTH], [42, LENGTH], ["hi @lily", LETTERS], ["go to site.com now", BLOCKED], ["is there a token", BLOCKED]] as const) {
     assert.deepStrictEqual(refused(() => asks.prepare({ wallet, to: "lily", text })), answer, String(text));
   }
-  for (const [text, answer] of [["hi", LENGTH], ["hi @lily", LETTERS], ["is there a token", BLOCKED]]) {
+  for (const [text, answer] of [["hi", LENGTH], ["hi @lily", LETTERS], ["is there a token", BLOCKED]] as const) {
     const message = buildMessage({ to: "Lily", text, wallet, chain: CHAIN, time: new Date(clock.t).toISOString() });
     assert.deepStrictEqual(refused(() => asks.submit({ message, signature: sign(kp, message) })), answer, text);
   }
@@ -175,7 +175,7 @@ test("an empty turn gives the question one more go, then lets it go", () => {
   const { asks, ask } = line();
   const q = ask(Keypair.generate(), "ben", "What are you building?");
   assert.strictEqual(asks.passed(q.id), true);
-  assert.strictEqual(asks.pick(["ben"]).id, q.id);
+  assert.strictEqual(asks.pick(["ben"])?.id, q.id);
   assert.strictEqual(asks.passed(q.id), false);
   assert.strictEqual(asks.waiting, 0);
 });
@@ -187,7 +187,7 @@ test("the line survives a restart on the same chain, and not on another", () => 
   const saved = JSON.parse(JSON.stringify(asks));
   const again = new Asks({ cast: CAST, chain: CHAIN, now: () => clock.t });
   again.restore(saved);
-  assert.strictEqual(again.pick(["lily"]).id, q.id);
+  assert.strictEqual(again.pick(["lily"])?.id, q.id);
   assert.strictEqual(code(() => again.submit({ message: q.message, signature: q.signature })), "again");
   assert.strictEqual(code(() => again.prepare({ wallet: kp.publicKey.toBase58(), to: "lily", text: "And the moon?" })), "busy");
   const other = new Asks({ cast: CAST, chain: Keypair.generate().publicKey.toBase58(), now: () => clock.t });
@@ -196,7 +196,6 @@ test("the line survives a restart on the same chain, and not on another", () => 
 });
 
 test("a copy of the log checks out, and a changed line doesn't", () => {
-  const { check } = require("../../../scripts/asks-backup.ts");
   const { ask } = line();
   const kp = Keypair.generate();
   const q = ask(kp, "lily", "What is your favourite star?");
@@ -207,6 +206,6 @@ test("a copy of the log checks out, and a changed line doesn't", () => {
   const other = Keypair.generate().publicKey.toBase58();
   assert.strictEqual(check(JSON.stringify({ ...asked, wallet: other }) + "\n").problems.length, 1);
   const swapped = { ...asked, text: "Do you like the moon?", message: q.message.replace("What is your favourite star?", "Do you like the moon?") };
-  assert.match(check(JSON.stringify(swapped) + "\n").problems[0], /signature/);
-  assert.match(check(JSON.stringify(answered) + "\n").problems[0], /isn't in the log/);
+  assert.match(check(JSON.stringify(swapped) + "\n").problems[0] ?? "", /signature/);
+  assert.match(check(JSON.stringify(answered) + "\n").problems[0] ?? "", /isn't in the log/);
 });

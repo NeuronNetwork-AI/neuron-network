@@ -1,17 +1,23 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { StoryEvent } from "../events.ts";
+import type { Feed } from "../feed.ts";
+import { openFeed } from "../index.ts";
+import { found } from "./fixtures/found.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { openFeed } = require("../index.ts");
+const event = (fields: object) => fields as StoryEvent;
 
-function viewer(feed, { url = "/feed", headers = {} } = {}) {
-  const sent = [];
+function viewer(feed: Feed, { url = "/feed", headers = {} }: { url?: string; headers?: Record<string, string> } = {}) {
+  const sent: unknown[] = [];
   let left = () => {};
-  feed.follow({ url, headers, on: (_, fn) => { left = fn; } }, { writeHead: (...head) => sent.push(head), write: (text) => sent.push(text) }, () => ({ type: "hello" }));
-  const events = () => sent.filter((x) => typeof x === "string" && x.includes("data: ")).map((x) => JSON.parse(x.split("data: ")[1]));
+  const req = { url, headers, on: (_: string, fn: () => void) => { left = fn; } } as unknown as IncomingMessage;
+  const res = { writeHead: (...head: unknown[]) => sent.push(head), write: (text: string) => sent.push(text) } as unknown as ServerResponse;
+  feed.follow(req, res, () => ({ type: "hello" }));
+  const events = () => sent.flatMap((x) => (typeof x === "string" && x.includes("data: ") ? [JSON.parse(found(x.split("data: ")[1]))] : []));
   return { sent, events, leave: () => left(), lines: () => events().slice(1).map((e) => e.seq) };
 }
-const talk = (feed, n) => { for (let i = 0; i < n; i++) feed.emit({ type: "text", i }); };
+const talk = (feed: Feed, n: number) => { for (let i = 0; i < n; i++) feed.emit(event({ type: "text", i })); };
 
 test("a new viewer gets the hello, the recent events and then each one as it happens", () => {
   const feed = openFeed();
@@ -22,7 +28,7 @@ test("a new viewer gets the hello, the recent events and then each one as it hap
   assert.equal(v.sent[1], "retry: 3000\n\n");
   assert.deepEqual(v.events()[0], { type: "hello", resume: false });
   assert.deepEqual(v.lines(), [1, 2, 3]);
-  assert.match(v.sent.at(-1), /^id: 3\ndata: \{"type":"text","i":0,"t":\d+,"seq":3\}\n\n$/);
+  assert.match(String(v.sent.at(-1)), /^id: 3\ndata: \{"type":"text","i":0,"t":\d+,"seq":3\}\n\n$/);
 });
 
 test("a viewer who comes back gets only what they missed, by header or by address", () => {
@@ -49,8 +55,8 @@ test("a viewer who missed more than the feed still holds, or names an event to c
 test("how a line is going has no id and isn't kept for later viewers", () => {
   const feed = openFeed();
   const v = viewer(feed);
-  feed.emitLive({ type: "work", n: 1 });
-  assert.match(v.sent.at(-1), /^data: \{"type":"work","n":1,"t":\d+\}\n\n$/);
+  feed.emitLive(event({ type: "work", n: 1 }));
+  assert.match(String(v.sent.at(-1)), /^data: \{"type":"work","n":1,"t":\d+\}\n\n$/);
   assert.deepEqual(viewer(feed).lines(), []);
 });
 
@@ -78,7 +84,7 @@ test("a feed brought back goes on from the same run and number", () => {
 test("a feed being recorded keeps every event, and any other keeps none", () => {
   const recording = openFeed({ recording: true });
   talk(recording, 1);
-  recording.emitLive({ type: "work" });
+  recording.emitLive(event({ type: "work" }));
   assert.deepEqual(recording.recorded.map((e) => e.type), ["text", "work"]);
   const plain = openFeed();
   talk(plain, 1);

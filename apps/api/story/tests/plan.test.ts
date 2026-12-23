@@ -1,18 +1,21 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { WaitingAsk } from "../asks/line.ts";
+import { planTurn } from "../plan.ts";
+import type { Plan, PlanParts } from "../plan.ts";
+import type { Guest, Welcome, WelcomeStep } from "../ports.ts";
+import type { CastVoice, GuestVoice, Voice } from "../voices.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { planTurn } = require("../plan.ts");
-
-const friend = (id, spokeAt) => ({ id, name: id[0].toUpperCase() + id.slice(1), likes: [], spokeAt });
+const voice = <Kind extends Voice>(fields: Partial<Kind>) => fields as Kind;
+const friend = (id: string, spokeAt: number) => voice<CastVoice>({ id, name: id.charAt(0).toUpperCase() + id.slice(1), likes: [], spokeAt });
 const [lily, ben, max] = [friend("lily", 4), friend("ben", 2), friend("max", 3)];
-const narrator = { id: "narrator", name: "Narrator" };
+const narrator = voice<Voice>({ id: "narrator", name: "Narrator" });
 const MIA = { wallet: "w1", name: "Mia", about: "a shy cat who loves the moon", type: "cat", trait: "shy", love: "the moon", by: "Ann" };
-const mia = { id: "guest", name: "Mia", guest: MIA };
-const story = ({ visit = null, playing = [] } = {}) => ({ turn: () => visit, playing: () => playing.map((guest) => ({ guest })) });
-const waiting = (to) => ({ pick: (ids) => (ids.includes(to) ? { id: "q", wallet: "w2", to, text: "Why?" } : null) });
-const plan = (more) => planTurn({ n: 5, seed: 6, starts: false, chapter: 1, chapterTurn: 1, opening: null, sofar: null, last: lily, cast: [lily, ben, max], narrator, narration: ["What happens next?", "Then what?"], nextNarration: () => 1, asks: null, guests: null, voiceFor: () => mia, ...more });
-const short = ({ who, to, question }) => [who.name, to.name, question];
+const mia = voice<GuestVoice>({ id: "guest", name: "Mia", guest: MIA });
+const story = ({ visit = null, playing = [] }: { visit?: Welcome | null; playing?: Guest[] } = {}) => ({ turn: () => visit, playing: () => playing.map((guest) => ({ guest })) });
+const waiting = (to: string) => ({ pick: (ids: string[]) => (ids.includes(to) ? ({ id: "q", wallet: "w2", to, text: "Why?" } as WaitingAsk) : null) });
+const plan = (more: Partial<PlanParts> = {}) => planTurn({ n: 5, seed: 6, starts: false, chapter: 1, chapterTurn: 1, opening: null, sofar: null, last: lily, cast: [lily, ben, max], narrator, narration: ["What happens next?", "Then what?"], nextNarration: () => 1, asks: null, guests: null, voiceFor: () => mia, ...more });
+const short = ({ who, to, question }: Plan) => [who.name, to.name, question];
 
 test("whoever has waited longest speaks, to whoever spoke last", () => {
   assert.deepEqual(short(plan()), ["Ben", "Lily", "What does Ben say to Lily?"]);
@@ -33,7 +36,7 @@ test("a reader's question goes before the longest wait, but never to who just sp
 });
 
 test("a reader's character is brought in, speaks, and is welcomed by a friend, before any question", () => {
-  const at = (step) => plan({ asks: waiting("max"), guests: story({ visit: { step, guest: MIA } }) });
+  const at = (step: WelcomeStep) => plan({ asks: waiting("max"), guests: story({ visit: { step, guest: MIA } }) });
   assert.deepEqual([at("arrives").who, at("arrives").question.slice(0, 27)], [narrator, "A new friend comes to play:"]);
   assert.deepEqual(short(at("speaks")), ["Mia", "Lily", "Mia says hello to Lily. What does Mia say about the moon?"]);
   assert.deepEqual(short(at("answered")), ["Ben", "Mia", "What does Ben say to welcome Mia?"]);
@@ -43,7 +46,7 @@ test("a reader's character is brought in, speaks, and is welcomed by a friend, b
 
 test("a reader's character that stayed takes turns like a friend, and is spoken to", () => {
   const p = plan({ guests: story({ playing: [MIA] }) });
-  assert.deepEqual([...short(p), p.name, p.guest.step], ["Mia", "Lily", "What does Mia the cat say to Lily?", "Mia", "in"]);
+  assert.deepEqual([...short(p), p.name, p.guest?.step], ["Mia", "Lily", "What does Mia the cat say to Lily?", "Mia", "in"]);
   assert.deepEqual(short(plan({ last: mia, guests: story({ playing: [MIA] }) })), ["Ben", "Mia", "What does Ben say to Mia?"]);
   assert.equal(p.checked, true);
   assert.equal(plan().checked, false);

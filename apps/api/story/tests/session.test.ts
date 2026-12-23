@@ -1,14 +1,15 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DONE } from "../../../../packages/lane-client/lane.cjs";
+import { address } from "./fixtures/world.ts";
+import type { Chain, SessionMaker } from "../ports.ts";
+import { reattach } from "../session.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { DONE } = require("../../../../packages/lane-client/lane.cjs");
-const { address } = require("./fixtures/world.ts");
-const { reattach } = require("../session.ts");
-
-function attached(tokens) {
+function attached(tokens: number[]) {
   const session = { closed: 0, read: async () => ({ tokens, done: DONE.ended, nPrompt: 0 }), close: async () => { session.closed += 1; } };
-  return { session, back: (systemIds) => reattach({ attach: async () => session }, { llm: {}, model: {} }, address().toBase58(), systemIds) };
+  const Session = { attach: async () => session } as unknown as SessionMaker;
+  const chain = { llm: {}, model: {} } as Chain;
+  return { session, back: (systemIds: number[]) => reattach(Session, chain, address().toBase58(), systemIds) };
 }
 
 test("a session that starts with the story's setup is used again", async () => {

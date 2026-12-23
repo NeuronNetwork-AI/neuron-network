@@ -1,13 +1,7 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { loadCast } = require("../cast.ts");
-const { topicsIn, updateLikes } = require("../likes.ts");
-
-const cf = loadCast();
-const sheet = (id, lines = [], likes = []) => ({ ...cf.characters.find((c) => c.id === id), lines, likes });
-const cast = (lily, ben, max) => [sheet("lily", ...lily), sheet("ben", ...ben), sheet("max", ...max)];
+import test from "node:test";
+import assert from "node:assert/strict";
+import { topicsIn, updateLikes } from "../likes.ts";
+import { cast, castFile as cf } from "./fixtures/sheets.ts";
 
 test("topics are found by their word forms, once per line", () => {
   assert.deepEqual(topicsIn("Look at the kites! My kite is red.", cf.topicOf), ["kites"]);

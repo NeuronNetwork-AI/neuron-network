@@ -1,14 +1,12 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair, PublicKey } = require("@solana/web3.js");
-const { openPages } = require("../opening.ts");
-const { recordPda, PROGRAM_ID } = require("../program.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import { openPages } from "../opening.ts";
+import { recordPda, PROGRAM_ID } from "../program.ts";
 
 const NOWHERE = "http://127.0.0.1:9/?key=secret";
 const kp = Keypair.generate();
-const settings = (more) => ({ file: "/nonexistent", url: NOWHERE, key: JSON.stringify([...kp.secretKey]), id: 7, program: undefined, log: null, priority: 5, ...more });
+const settings = (more: Partial<Parameters<typeof openPages>[0]>) => ({ file: "/nonexistent", url: NOWHERE, key: JSON.stringify([...kp.secretKey]), id: 7, program: undefined, log: null, priority: 5, ...more });
 
 test("posting needs a Solana address and the recorder's key", () => {
   for (const missing of [{ url: undefined }, { key: undefined }]) {
@@ -17,7 +15,7 @@ test("posting needs a Solana address and the recorder's key", () => {
 });
 
 test("posting says where the pages go, without the key in the address", (t) => {
-  const said = [];
+  const said: string[] = [];
   const pages = openPages(settings({ say: (m) => said.push(m) }));
   t.after(() => pages.stop());
   const record = recordPda(7).toBase58();

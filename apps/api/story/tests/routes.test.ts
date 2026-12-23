@@ -1,19 +1,24 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { z } from "zod";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { stopTaking } from "../../http/index.ts";
+import { createApi, logOf } from "../../contract/index.ts";
+import { openFeed, storyRoutes } from "../index.ts";
+import type { StoryParts } from "../index.ts";
+import { found } from "./fixtures/found.ts";
+import { openAsks } from "../asks/log.ts";
+import { AskError } from "../asks/refusals.ts";
+import { AskAnswers } from "../schemas.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { stopTaking } = require("../../http/index.ts");
-const { createApi, logOf } = require("../../contract/index.ts");
-const { openFeed, storyRoutes } = require("../index.ts");
-const { openAsks } = require("../asks/log.ts");
-const { AskError } = require("../asks/refusals.ts");
-const { AskAnswers } = require("../schemas.ts");
+type Steps = NonNullable<StoryParts["asks"]>;
 
 const LIMIT = { timeout: 20_000 };
 const LOGS = [
@@ -24,38 +29,44 @@ const LOGS = [
 const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 const NO_FILES = { asks: null, story: null, pages: null };
 
-const answering = (seen = []) => ({
+const answering = (seen: unknown[] = []) => ({
   prepare: (body, client) => { seen.push(["prepare", body, client]); return { sign: "text" }; },
   submit: (body, client) => { seen.push(["submit", body, client]); return { ok: true }; },
-});
-const quietFeed = { keepOpen: () => {}, follow: (req, res, hello) => res.writeHead(200).end(JSON.stringify(hello())) };
+}) as Steps;
+const quietFeed: StoryParts["feed"] = { keepOpen: () => {}, follow: (_req, res, hello) => res.writeHead(200).end(JSON.stringify(hello())) };
 
-async function served(t, deps = {}) {
-  const costs = [];
-  const said = [];
+async function served(t: TestContext, deps: Partial<StoryParts> = {}) {
+  const costs: [string, number][] = [];
+  const said: string[] = [];
   const story = storyRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, files: NO_FILES, asks: null, feed: quietFeed, hello: () => ({ type: "hello" }), ...deps });
   const api = createApi({ features: [story], log: (line) => said.push(line) });
   await api.ready();
   const server = http.createServer((req, res) => api.answer(req, res));
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  const call = async (method, at, body, headers = { "x-real-ip": "9.9.9.9" }) => {
-    const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, headers });
+  const call = async (method: string, at: string, body: string | null = null, headers: Record<string, string> = { "x-real-ip": "9.9.9.9" }) => {
+    const r = await fetch(`http://127.0.0.1:${port}${at}`, { method, body, headers });
     const text = await r.text();
-    if (r.status !== 200 && text) (method === "POST" && at === "/feed/ask" ? AskAnswers : logOf("Asks").response)[r.status].parse(JSON.parse(text));
+    const answers: Record<number, unknown> = method === "POST" && at === "/feed/ask" ? AskAnswers : logOf("Asks").response;
+    const answer = answers[r.status];
+    if (r.status !== 200 && text) {
+      assert.ok(answer instanceof z.ZodType);
+      answer.parse(JSON.parse(text));
+    }
     return { status: r.status, headers: r.headers, body: r.headers.get("content-type") === "application/json" ? JSON.parse(text) : text };
   };
-  const answered = async (...request) => {
+  const answered = async (...request: Parameters<typeof call>) => {
     const r = await call(...request);
     return [r.status, r.body];
   };
-  return { call, said: answered, ask: (body) => answered("POST", "/feed/ask", body), logged: said, costs, server, port: server.address().port };
+  return { call, said: answered, ask: (body: string) => answered("POST", "/feed/ask", body), logged: said, costs, server, port };
 }
 
-function logFile(t, text) {
+function logFile(t: TestContext, text: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-story-routes-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "log.jsonl");
@@ -64,7 +75,7 @@ function logFile(t, text) {
 }
 
 test("a question goes to the step its body asks for, and costs nothing of the allowance", LIMIT, async (t) => {
-  const seen = [];
+  const seen: unknown[] = [];
   const { ask, costs } = await served(t, { allowed: () => false, asks: answering(seen) });
   assert.deepEqual(await ask('{"wallet":"w"}'), [200, { sign: "text" }]);
   assert.deepEqual(await ask('{"message":"m","signature":""}'), [200, { ok: true }]);
@@ -80,7 +91,7 @@ test("while questions are off, a post is told so and the log can still be read",
 
 test("a question is one JSON object of at most 4,096 bytes", LIMIT, async (t) => {
   const { ask } = await served(t, { asks: answering() });
-  const sized = (bytes) => JSON.stringify({ wallet: "x".repeat(bytes - '{"wallet":""}'.length) });
+  const sized = (bytes: number) => JSON.stringify({ wallet: "x".repeat(bytes - '{"wallet":""}'.length) });
   const NOT_ONE = [400, { error: "body", message: "That isn't a question this page made. Send it again." }];
   assert.equal((await ask(sized(4096)))[0], 200);
   assert.deepEqual(await ask(sized(4097)), [413, { error: "size", message: "That's too long to be a question." }]);
@@ -123,7 +134,7 @@ for (const { at, key, name, none } of LOGS) {
 test("the feed answers any method with who the story says it is, and the logs only GET", LIMIT, async (t) => {
   const { said, costs } = await served(t);
   for (const method of ["GET", "POST", "DELETE"]) assert.deepEqual(await said(method, "/feed"), [200, '{"type":"hello"}']);
-  for (const [method, at] of [["PUT", "/feed/ask"], ["POST", "/feed/story"], ["POST", "/feed/pages"], ["GET", "/feed/"], ["GET", "/feed/asks"]]) {
+  for (const [method, at] of [["PUT", "/feed/ask"], ["POST", "/feed/story"], ["POST", "/feed/pages"], ["GET", "/feed/"], ["GET", "/feed/asks"]] as const) {
     assert.deepEqual(await said(method, at), [404, ""], `${method} ${at}`);
   }
   assert.deepEqual(costs, []);
@@ -131,20 +142,20 @@ test("the feed answers any method with who the story says it is, and the logs on
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
-const reader = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
-const signedBy = (kp, message) => JSON.stringify({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), kp.secretKey.slice(0, 32))).toString("base64") });
-const messageOf = ({ kp = reader(1), to = "Lily", text = "What is it?", chain = CHAIN, time = "2026-12-06T12:00:00.000Z" } = {}) =>
+const reader = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(n));
+const signedBy = (kp: Keypair, message: string) => JSON.stringify({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), kp.secretKey.slice(0, 32))).toString("base64") });
+const messageOf = ({ kp = reader(1), to = "Lily", text = "What is it?", chain = CHAIN, time = "2026-12-06T12:00:00.000Z" }: { kp?: Keypair; to?: string; text?: string; chain?: string; time?: string } = {}) =>
   `Neuron Network: a question for the live story\n\nTo: ${to}\nQuestion: ${text}\n\nWallet: ${kp.publicKey.toBase58()}\nChain: ${chain}\nTime: ${time}\n\nSigning this costs nothing and moves no funds. The question is public.`;
 
-async function openForQuestions(t) {
+async function openForQuestions(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const asks = openAsks({ file: null, cast: [{ id: "lily", name: "Lily" }, { id: "narrator", name: "Narrator" }], chain: CHAIN, saved: null, onNoted: () => {}, emit: () => {} });
   const { call } = await served(t, { asks });
-  const post = async (body, from = "9.9.9.9") => {
+  const post = async (body: string | object, from = "9.9.9.9") => {
     const { status, body: said } = await call("POST", "/feed/ask", typeof body === "string" ? body : JSON.stringify(body), { "x-real-ip": from });
     return [status, said];
   };
-  return { asks, post, askFrom: (n, from) => post(signedBy(reader(n), messageOf({ kp: reader(n) })), from) };
+  return { asks, post, askFrom: (n: number, from?: string) => post(signedBy(reader(n), messageOf({ kp: reader(n) })), from) };
 }
 
 test("a reader signs exactly this text, and learns how many questions are ahead of theirs", LIMIT, async (t) => {
@@ -162,7 +173,7 @@ test("each question that can't be taken is refused with its own code and words",
   const { post } = await openForQuestions(t);
   const wallet = reader(1).publicKey.toBase58();
   const message = messageOf();
-  const refused = (code, words) => [400, { error: code, message: words }];
+  const refused = (code: string, words: string) => [400, { error: code, message: words }];
   const LENGTH = refused("text", "Write a question of 3 to 100 characters.");
   const NOT_OURS = refused("message", "That isn't a question this page made. Send it again.");
 
@@ -181,7 +192,7 @@ test("each question that can't be taken is refused with its own code and words",
   for (const time of ["2026-12-06T11:54:59.999Z", "2026-12-06T12:01:00.001Z"]) {
     assert.deepEqual(await post(signedBy(reader(1), messageOf({ time }))), refused("stale", "That took too long to sign. Send it again."), time);
   }
-  for (const [kp, time] of [[reader(3), "2026-12-06T11:55:00.000Z"], [reader(4), "2026-12-06T12:01:00.000Z"]]) {
+  for (const [kp, time] of [[reader(3), "2026-12-06T11:55:00.000Z"], [reader(4), "2026-12-06T12:01:00.000Z"]] as const) {
     assert.equal((await post(signedBy(kp, messageOf({ kp, time }))))[0], 200, time);
   }
 });
@@ -193,7 +204,7 @@ test("a reader who asks too much is refused with its own code and words, and tol
   await askFrom(1);
   assert.deepEqual(await askFrom(1), [400, { error: "again", message: "That question was already sent." }]);
   assert.deepEqual(await again(), [429, { error: "busy", message: "Your last question is still waiting for its answer." }]);
-  asks.answered(asks.pick(["lily"]), { n: 1, who: "lily", line: "A kite!" });
+  asks.answered(found(asks.pick(["lily"])), { n: 1, who: "lily", line: "A kite!" });
   assert.deepEqual(await again(), [429, { error: "wait", message: "You can ask again in 3 minutes.", retryIn: 180 }]);
   t.mock.timers.setTime(NOW + 120_001);
   assert.deepEqual(await again(), [429, { error: "wait", message: "You can ask again in a minute.", retryIn: 60 }]);
@@ -204,14 +215,14 @@ test("a reader who asks too much is refused with its own code and words, and tol
   assert.deepEqual(await askFrom(32, "2.2.2.2"), [429, { error: "full", message: "A lot of questions are waiting. Try again in a few minutes." }]);
 });
 
-function watch(t, port, { method = "GET", at = "/feed", headers = {} } = {}) {
+function watch(t: TestContext, port: number, { method = "GET", at = "/feed", headers = {} }: { method?: string; at?: string; headers?: Record<string, string> } = {}) {
   let text = "";
   const req = http.request({ port, path: at, method, headers, agent: false });
   t.after(() => req.destroy());
-  const opened = new Promise((resolve, reject) => req.on("response", resolve).on("error", reject));
-  const ended = opened.then((res) => new Promise((resolve) => res.on("data", (part) => { text += part; }).on("end", () => resolve("ended")).on("error", () => resolve("cut"))));
+  const opened = new Promise<http.IncomingMessage>((resolve, reject) => req.on("response", resolve).on("error", reject));
+  const ended = opened.then((res) => new Promise<string>((resolve) => res.on("data", (part) => { text += part; }).on("end", () => resolve("ended")).on("error", () => resolve("cut"))));
   req.end();
-  const until = async (words) => {
+  const until = async (words: string) => {
     while (!text.includes(words)) await new Promise((resolve) => setTimeout(resolve, 5));
     return text;
   };
@@ -247,7 +258,7 @@ test("the live feed opens for every method, whatever is posted to it", LIMIT, as
   }
   const posted = await fetch(`http://127.0.0.1:${port}/feed`, { method: "POST", body: "x".repeat(9000), signal: t.signal });
   assert.equal(posted.status, 200);
-  await posted.body.cancel();
+  await posted.body?.cancel();
 });
 
 test("a viewer is told something went wrong, and not left waiting, when the story can't say who tells it", LIMIT, async (t) => {

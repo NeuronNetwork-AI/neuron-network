@@ -1,23 +1,21 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const path = require("path");
-const { place } = require("./fixtures/world.ts");
-const { openRecord, startPages } = require("../record.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { place } from "./fixtures/world.ts";
+import { openRecord, startPages } from "../record.ts";
 
 const SETTINGS = { url: "http://node.test", key: undefined, id: 1, program: undefined, log: null, priority: 0 };
 
 test("a record that can't be opened is said, and the story goes on without one", (t) => {
-  const said = [];
+  const said: string[] = [];
   assert.equal(openRecord(place(t), (line) => said.push(line)), null);
   assert.equal(said.length, 1);
-  assert.match(said[0], /^no record of the story is being kept: /);
+  assert.match(said[0] ?? "", /^no record of the story is being kept: /);
 });
 
 test("pages that can't be posted are said, and the story goes on without them", (t) => {
-  const said = [];
-  const log = (line) => said.push(line);
+  const said: string[] = [];
+  const log = (line: string) => said.push(line);
   const record = openRecord(path.join(place(t), "story.jsonl"), log);
   assert.equal(startPages(SETTINGS, null, log), null);
   assert.equal(startPages(SETTINGS, record, log), null);

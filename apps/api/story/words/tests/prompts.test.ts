@@ -1,13 +1,10 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { Guest } from "../../ports.ts";
+import { cast, castFile as cf, sheet } from "../../tests/fixtures/sheets.ts";
+import { storyPersona, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks } from "../prompts.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { loadCast } = require("../../cast.ts");
-const { storyPersona, chapterOpening, chatSystem, chapterAsk, turnAsk, readerAsk, guestArrives, guestSays, guestAnswered, guestTalks } = require("../prompts.ts");
-
-const cf = loadCast();
-const sheet = (id, lines = [], likes = []) => ({ ...cf.characters.find((c) => c.id === id), lines, likes });
-const cast = (lily, ben, max) => [sheet("lily", ...lily), sheet("ben", ...ben), sheet("max", ...max)];
+const guest = (fields: Partial<Guest>) => fields as Guest;
 
 test("sheets render as story sentences", () => {
   const lily = sheet("lily", [], ["kites", "the sea"]);
@@ -57,7 +54,7 @@ test("a reader's question becomes the turn's prompt, to a character or to the na
 });
 
 test("the questions the model is asked name the character and what it is", () => {
-  const g = { name: "Mia", type: "cat", love: "the moon", about: "a shy cat who loves the moon" };
+  const g = guest({ name: "Mia", type: "cat", love: "the moon", about: "a shy cat who loves the moon" });
   assert.equal(guestArrives(g), "A new friend comes to play: Mia, a shy cat who loves the moon. What does Mia the cat do? Describe what they do, not what they say.");
   assert.equal(guestSays(g, { name: "Lily" }), "Mia says hello to Lily. What does Mia say about the moon?");
   assert.equal(guestSays(g, { name: "Ben" }, true), "Mia, a shy cat who loves the moon, is playing with the friends. Mia says hello to Ben. What does Mia say about the moon?");
@@ -65,11 +62,11 @@ test("the questions the model is asked name the character and what it is", () =>
 });
 
 test("the questions for a character in the story say who it is", () => {
-  const g = { name: "Mia", trait: "shy", type: "cat", love: "the moon", about: "a shy cat who loves the moon" };
+  const g = guest({ name: "Mia", trait: "shy", type: "cat", love: "the moon", about: "a shy cat who loves the moon" });
   assert.equal(guestTalks(g, { name: "Ben" }), "What does Mia the cat say to Ben?");
   const cast = [{ name: "Lily", likes: ["kites"] }, { name: "Ben", likes: [] }, { name: "Max", likes: [] }];
   assert.equal(chapterAsk(cast, "One sunny day,", null, [g]), "The story begins: One sunny day, the three friends went out to play with Mia the shy cat. (Lily keeps talking about kites, and Mia about the moon.) What happens first?");
-  const leo = { name: "Leo", trait: "happy", type: "girl", love: "towers" };
+  const leo = guest({ name: "Leo", trait: "happy", type: "girl", love: "towers" });
   assert.equal(chapterAsk([{ name: "Lily", likes: [] }, { name: "Ben", likes: [] }], "Later,", "They waved.", [g, leo]), "The story so far: They waved. The story goes on: Later, the two friends went out to play again with Mia the shy cat and Leo the happy girl. (Mia keeps talking about the moon, and Leo about towers.) What happens next?");
   assert.equal(chapterAsk(cast, "One sunny day,"), "The story begins: One sunny day, the three friends went out to play. (Lily keeps talking about kites.) What happens first?");
 });

@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { isEcho } = require("../echo.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isEcho } from "../echo.ts";
 
 test("echoes are caught; short replies may repeat", () => {
   assert.ok(isEcho("I like smart and I can talk about stars!", ["I like smart and I can talk about stars too!"]));

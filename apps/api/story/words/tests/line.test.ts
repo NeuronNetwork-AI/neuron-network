@@ -1,11 +1,10 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { chatLine } = require("../line.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chatLine } from "../line.ts";
+import type { LineKind } from "../line.ts";
 
 test("a speech is the words in the first quotes, at most two sentences; the rest of the reply is let go", () => {
-  const keep = (raw, kind, name, ended) => {
+  const keep = (raw: string, kind: LineKind, name: string, ended: boolean) => {
     const r = chatLine(raw, kind, name, ended);
     return [r.line, raw.slice(0, r.keep)];
   };
