@@ -27,9 +27,9 @@ export class LatestPrice {
     return this.#last;
   }
 
-  async current(): Promise<Price> {
+  current(): Promise<Price> {
     const last = this.#last;
-    return last && this.#now() - last.at < this.#limits.priceMs ? last : this.refresh();
+    return last && this.#now() - last.at < this.#limits.priceMs ? Promise.resolve(last) : this.refresh();
   }
 
   async refresh(): Promise<Price> {
