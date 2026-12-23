@@ -1,21 +1,20 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { startDriver, skipWithout, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
+import type { RunningDriver } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
-let dir;
-let accessFile;
-let driver;
+let dir: string;
+let accessFile: string;
+let driver: RunningDriver;
 let edits = 0;
 
-function setAccess(models) {
+function setAccess(models: Record<string, string>): void {
   fs.writeFileSync(accessFile, JSON.stringify({ models }));
   edits += 1;
   fs.utimesSync(accessFile, edits, edits);
@@ -35,18 +34,19 @@ test.after(async () => {
 });
 
 let viewers = 0;
-async function post(route, body) {
+async function post(route: string, body: object) {
   viewers += 1;
   const r = await fetch(driver.url + route, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": `10.2.0.${viewers}` }, body: JSON.stringify(body) });
-  return { status: r.status, body: await r.json() };
+  return { status: r.status, body: (await r.json()) as { sign: string; chat: string; error: string } };
 }
-const offered = async () => (await (await fetch(`${driver.url}/feed/chat`)).json()).models;
+const offered = async () => ((await (await fetch(`${driver.url}/feed/chat`)).json()) as { models: { id: string; holders?: boolean }[] }).models;
 
 test("a model the access file gates is marked and turns away a message with no pass, and freeing it takes the next message", { skip, timeout: 30_000 }, async () => {
-  const [{ id }] = await offered();
+  const id = (await offered())[0]?.id;
+  assert.ok(id);
   setAccess({ [id]: "gated" });
 
-  const marked = (await offered())[0].holders;
+  const marked = (await offered())[0]?.holders;
   const shut = await post("/feed/chat", { text: "hello", model: id });
   setAccess({ [id]: "free" });
   const open = await post("/feed/chat", { text: "hello", model: id });

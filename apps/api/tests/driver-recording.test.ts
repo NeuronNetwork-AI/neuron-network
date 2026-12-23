@@ -1,11 +1,9 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 
@@ -19,6 +17,6 @@ test("a story on a real chain writes a turn, and its recording ends cleanly", { 
   const code = await driver.exited;
 
   assert.equal(code, 0, driver.output.text);
-  const written = JSON.parse(fs.readFileSync(record, "utf8")).events.filter((e) => e.type === "end" || e.type === "pass");
+  const written = JSON.parse(fs.readFileSync(record, "utf8")).events.filter((e: { type: string }) => e.type === "end" || e.type === "pass");
   assert.equal(written.length, 1);
 });

@@ -1,16 +1,16 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
+import type { Settings } from "./driver-start.ts";
 
 const [, ...needs] = CHAT_DRIVER_NEEDS;
 
-async function configTheDriverWrites(t, settings) {
+async function configTheDriverWrites(t: TestContext, settings: Settings) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-lane-config-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const fakeNode = path.join(dir, "neuron-node");
@@ -18,7 +18,7 @@ async function configTheDriverWrites(t, settings) {
   const work = path.join(dir, "work");
   const driver = runDriver(["--lane", "--model", CHAT_MODEL, "--port", "0"], { ...settings, NEURON_NODE_BIN: fakeNode, TERMINAL_WORK: work });
   await driver.exited;
-  const read = (file) => JSON.parse(fs.readFileSync(path.join(work, file), "utf8"));
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.join(work, file), "utf8"));
   return { config: read("config.json"), storyKey: Keypair.fromSecretKey(Uint8Array.from(read("payer.json"))).publicKey.toBase58() };
 }
 

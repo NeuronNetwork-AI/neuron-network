@@ -1,11 +1,9 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-
-const ROOT = path.join(__dirname, "../../..");
+const ROOT = path.join(import.meta.dirname, "../../..");
 const HOME = "apps/api";
 const SOURCE = /\.(cjs|mjs|js|cts|mts|ts|tsx)$/;
 const AROUND = new Set(["tests", "scripts", "deploy"]);
@@ -18,35 +16,35 @@ const CALLS = new RegExp(String.raw`\b(?:require|require\.resolve|import)${GAP}\
 const PLAIN = /^(["'`])[^"'`$]*\1\s*\)/;
 const RENAMED = /\bcreateRequire\b|=\s*require\s*(?:[;,\n]|$)/;
 
-const folderOf = (file) => (file.startsWith(`${HOME}/`) && file.split("/").length > 3 ? file.split("/")[2] : null);
-const featureOf = (file) => (AROUND.has(folderOf(file)) ? null : folderOf(file));
-const loadedFeature = (target) => featureOf(target) || (/^apps\/api\/[^/.]+\/?$/.test(target) ? target.split("/")[2] : null);
-const isTest = (file) => /\.test\.(cjs|cts|mts|ts)$/.test(file);
-const isMisplaced = (file) => (isTest(file) && !/\/tests\/[^/]+$/.test(file)) || /(?<!\/tests)\/fixtures\//.test(file);
-const isDoor = (target, feature) => target === `${HOME}/${feature}/index.cjs` || target === `${HOME}/${feature}/index.ts`;
+const folderOf = (file: string): string | null => (file.startsWith(`${HOME}/`) && file.split("/").length > 3 ? file.split("/")[2] ?? null : null);
+const featureOf = (file: string): string | null => (AROUND.has(folderOf(file) ?? "") ? null : folderOf(file));
+const loadedFeature = (target: string): string | null => featureOf(target) || (/^apps\/api\/[^/.]+\/?$/.test(target) ? target.split("/")[2] ?? null : null);
+const isTest = (file: string) => /\.test\.(cjs|cts|mts|ts)$/.test(file);
+const isMisplaced = (file: string) => (isTest(file) && !/\/tests\/[^/]+$/.test(file)) || /(?<!\/tests)\/fixtures\//.test(file);
+const isDoor = (target: string, feature: string) => target === `${HOME}/${feature}/index.cjs` || target === `${HOME}/${feature}/index.ts`;
 
-function brokenLoads(file, source) {
+function brokenLoads(file: string, source: string): string[] {
   const from = featureOf(file);
-  const broken = [];
-  for (const m of source.matchAll(LOADS)) {
-    const target = path.posix.join(path.posix.dirname(file), m[1]);
+  const broken: string[] = [];
+  for (const [, loaded = ""] of source.matchAll(LOADS)) {
+    const target = path.posix.join(path.posix.dirname(file), loaded);
     const to = loadedFeature(target);
     if (to && to !== from && !isDoor(target, to)) broken.push(`${file} loads ${target}: load the index file of ${HOME}/${to}`);
     if (from && !isTest(file) && to === null && !PACKAGES.some((p) => target.startsWith(p))) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
-    if (SHARED.has(from) && to && to !== from && !SHARED.has(to)) broken.push(`${file} loads ${target}: shared code knows no feature`);
+    if (from && SHARED.has(from) && to && to !== from && !SHARED.has(to)) broken.push(`${file} loads ${target}: shared code knows no feature`);
   }
-  for (const [call, argument] of source.matchAll(CALLS)) {
+  for (const [call, argument = ""] of source.matchAll(CALLS)) {
     if (!PLAIN.test(argument) && (file.startsWith(`${HOME}/`) || /\bapi["'`\/]/.test(argument))) broken.push(`${file} has ${call.trim()}: name the file in one plain string`);
   }
   if (RENAMED.test(source)) broken.push(`${file} gives require another name: load with require itself`);
   return broken;
 }
 
-function sources(dir = "") {
+function sources(dir = ""): string[] {
   return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
     const at = path.posix.join(dir, e.name);
     if (e.isDirectory()) return (SKIPPED.has(e.name) && !folderOf(`${at}/file`)) || e.name.startsWith(".") ? [] : sources(at);
-    return SOURCE.test(e.name) && at !== `${HOME}/tests/doors.test.cjs` ? [at] : [];
+    return SOURCE.test(e.name) && at !== `${HOME}/tests/doors.test.ts` ? [at] : [];
   });
 }
 
@@ -115,7 +113,7 @@ test("the API server's folder holds only folders, a README, its settings for Typ
 
 test("every test is in the tests folder of the code it tests, with its fixtures", () => {
   const files = fs.readdirSync(path.join(ROOT, HOME), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(ROOT, path.join(e.parentPath, e.name)));
-  assert.ok(files.includes(`${HOME}/picks/tests/picks.test.cjs`));
+  assert.ok(["cjs", "ts"].some((ending) => files.includes(`${HOME}/picks/tests/picks.test.${ending}`)));
   assert.deepEqual(files.filter(isMisplaced), []);
 });
 
@@ -124,12 +122,12 @@ test("a test or a fixture beside the code is found, and one in a tests folder is
   for (const file of ["picks/tests/a.test.cjs", "story/pages/tests/a.test.ts", "story/tests/fixtures/before/told.json", "tests/a.test.ts", "wallet-gate/latest-price.ts"]) assert.ok(!isMisplaced(`${HOME}/${file}`), file);
 });
 
-function loadsOf(file) {
+function loadsOf(file: string): string[] {
   const source = fs.readFileSync(path.join(ROOT, file), "utf8");
-  return [...source.matchAll(LOADS)].map((m) => path.posix.join(path.posix.dirname(file), m[1]));
+  return [...source.matchAll(LOADS)].map(([, loaded = ""]) => path.posix.join(path.posix.dirname(file), loaded));
 }
 
-function onlyForTests(files, loads) {
+function onlyForTests(files: string[], loads: (file: string) => string[]): string[] {
   const used = new Set(files.filter((file) => !file.includes("/tests/")).flatMap(loads));
   const tested = new Set(files.filter((file) => file.includes("/tests/")).flatMap(loads));
   return files.filter((file) => featureOf(file) && !file.includes("/tests/") && tested.has(file) && !used.has(file));
@@ -140,8 +138,8 @@ test("a helper that only tests load is in a tests folder too", () => {
 });
 
 test("a helper beside the code is found, and code that a test loads isn't taken for one", () => {
-  const loads = { "apps/api/chat/index.ts": ["apps/api/chat/chats.ts"], "apps/api/chat/chats.ts": [], "apps/api/chat/fake.ts": [], "apps/api/chat/tests/a.test.ts": ["apps/api/chat/fake.ts", "apps/api/chat/chats.ts"] };
-  assert.deepEqual(onlyForTests(Object.keys(loads), (file) => loads[file]), ["apps/api/chat/fake.ts"]);
+  const loads: Record<string, string[]> = { "apps/api/chat/index.ts": ["apps/api/chat/chats.ts"], "apps/api/chat/chats.ts": [], "apps/api/chat/fake.ts": [], "apps/api/chat/tests/a.test.ts": ["apps/api/chat/fake.ts", "apps/api/chat/chats.ts"] };
+  assert.deepEqual(onlyForTests(Object.keys(loads), (file) => loads[file] ?? []), ["apps/api/chat/fake.ts"]);
 });
 
 test("the server's own code is TypeScript, but for the one line that starts it by its old name", () => {

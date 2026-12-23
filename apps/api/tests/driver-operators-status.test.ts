@@ -1,30 +1,29 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { startDriver, skipWithout, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
+import type { RunningDriver } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 const address = () => Keypair.generate().publicKey.toBase58();
 const listed = address();
-let driver;
-let genesis;
+let driver: RunningDriver;
+let genesis: string;
 test.before(async () => {
   if (skip) return;
   driver = await startDriver({ args: ["--lane"], settings: { LANE_OPERATORS: listed, LANE_INVITE_KEY: address() } });
-  genesis = (await (await fetch(`${driver.url}/rpc/info`)).json()).genesis.blockhash;
+  genesis = ((await (await fetch(`${driver.url}/rpc/info`)).json()) as { genesis: { blockhash: string } }).genesis.blockhash;
 }, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
-async function status(query) {
+async function status(query: string): Promise<[code: number, body: { state?: string; error?: string }]> {
   const r = await fetch(`${driver.url}/feed/operators/status${query}`);
-  return [r.status, await r.json()];
+  return [r.status, (await r.json()) as { state?: string; error?: string }];
 }
-const stateOf = async (key) => (await status(`?key=${key}`))[1].state;
+const stateOf = async (key: string) => (await status(`?key=${key}`))[1].state;
 
-async function join(machine, from, signer = machine) {
+async function join(machine: Keypair, from: string, signer = machine): Promise<number> {
   const body = `Neuron Network: a machine asks to be invited to write\n${JSON.stringify({ v: 1, genesis, at: Math.floor(Date.now() / 1000), call: {} })}`;
   const signature = Buffer.from(ed25519.sign(Buffer.from(body), signer.secretKey.slice(0, 32))).toString("base64");
   const headers = { "x-real-ip": from, "x-neuron-key": machine.publicKey.toBase58(), "x-neuron-signature": signature };
@@ -59,7 +58,7 @@ test("a request to join signed by another key leaves the machine not known", { s
   assert.equal(await stateOf(machine.publicKey.toBase58()), "unknown");
 });
 
-const MALFORMED = [
+const MALFORMED: [what: string, query: string][] = [
   ["no key at all", ""],
   ["an empty key", "?key="],
   ["words", "?key=not-a-key"],
@@ -77,7 +76,7 @@ for (const [what, query] of MALFORMED) {
 }
 
 test("one address may send five requests to join an hour, and another address still may", { skip }, async () => {
-  const answered = [];
+  const answered: number[] = [];
   for (let i = 0; i < 6; i++) answered.push(await join(Keypair.generate(), "10.1.0.3"));
   const elsewhere = await join(Keypair.generate(), "10.1.0.4");
 
@@ -87,7 +86,7 @@ test("one address may send five requests to join an hour, and another address st
 
 test("requests to join that the node refuses use none of an address's five", { skip }, async () => {
   const machine = Keypair.generate();
-  const refused = [];
+  const refused: number[] = [];
   for (let i = 0; i < 6; i++) refused.push(await join(machine, "10.1.0.5", Keypair.generate()));
 
   const taken = await join(machine, "10.1.0.5");

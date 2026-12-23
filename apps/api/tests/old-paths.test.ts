@@ -1,34 +1,33 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { execFileSync } = require("child_process");
-
-const ROOT = path.join(__dirname, "../../..");
+const ROOT = path.join(import.meta.dirname, "../../..");
 const DOCKERFILE = "deploy/terminal/Dockerfile";
-const SELF = "apps/api/tests/old-paths.test.cjs";
+const SELF = "apps/api/tests/old-paths.test.ts";
 const MAY_NAME_THE_OLD_FOLDER = [DOCKERFILE, "apps/api/deploy/README.md", SELF];
 const OLD_NAMES = /apps\/terminal\b|npm run terminal\b|\bterminal:test\b/;
 const HELD = ["apps/api", "packages/model/scripts"];
 
 const dockerfile = () => fs.readFileSync(path.join(ROOT, DOCKERFILE), "utf8").replaceAll("\\\n", "").split("\n");
 
-function imageWithItsLinks(t) {
+function imageWithItsLinks(t: TestContext): string {
   const app = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-image-"));
   t.after(() => fs.rmSync(app, { recursive: true, force: true }));
   for (const dir of HELD) fs.cpSync(path.join(ROOT, dir), path.join(app, dir), { recursive: true });
   const links = dockerfile().filter((line) => line.startsWith("RUN mkdir deploy llm"));
   assert.equal(links.length, 1);
-  execFileSync("sh", ["-c", links[0].slice("RUN ".length)], { cwd: app });
+  execFileSync("sh", ["-c", (links[0] ?? "").slice("RUN ".length)], { cwd: app });
   return fs.realpathSync(app);
 }
 
 test("a setting or start command that names an old folder still finds the server's files", (t) => {
   const app = imageWithItsLinks(t);
-  const found = (file) => (fs.existsSync(path.join(app, file)) ? path.relative(app, fs.realpathSync(path.join(app, file))) : "nothing");
+  const found = (file: string) => (fs.existsSync(path.join(app, file)) ? path.relative(app, fs.realpathSync(path.join(app, file))) : "nothing");
 
   assert.equal(found("apps/terminal/server.cjs"), "apps/api/server.cjs");
   assert.equal(found("apps/terminal/deploy/start.sh"), "apps/api/deploy/start.sh");

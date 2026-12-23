@@ -1,18 +1,16 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
 
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("fs");
-const path = require("path");
-
-const root = path.join(__dirname, "../../..");
+const root = path.join(import.meta.dirname, "../../..");
 
 /** The repo's own files `file` loads, and theirs, as paths from the repo root. */
-function loaded(file, seen = new Set()) {
+function loaded(file: string, seen = new Set<string>()): Set<string> {
   if (seen.has(file)) return seen;
   seen.add(file);
-  for (const m of fs.readFileSync(path.join(root, file), "utf8").matchAll(/(?:require\(|\bfrom |\bimport )"(\.\.?\/[^"]+)"/g)) {
-    let next = path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1]));
+  for (const [, target = ""] of fs.readFileSync(path.join(root, file), "utf8").matchAll(/(?:require\(|\bfrom |\bimport )"(\.\.?\/[^"]+)"/g)) {
+    let next = path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
     if (!/\.(cjs|js|json|ts)$/.test(next)) next += fs.existsSync(path.join(root, `${next}.cjs`)) ? ".cjs" : ".js";
     loaded(next, seen);
   }
@@ -21,7 +19,7 @@ function loaded(file, seen = new Set()) {
 
 const lines = fs.readFileSync(path.join(root, "deploy/terminal/Dockerfile"), "utf8").replaceAll("\\\n", "").split("\n");
 const copied = lines.filter((line) => line.startsWith("COPY ")).flatMap((line) => line.split(/\s+/).slice(1));
-const isCopied = (f) => copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`));
+const isCopied = (f: string) => copied.some((c) => path.matchesGlob(f, c) || f.startsWith(`${c}/`));
 
 test("the server's image holds every file the terminal loads", () => {
   const files = [...loaded("apps/api/server.cjs")];
@@ -30,7 +28,7 @@ test("the server's image holds every file the terminal loads", () => {
 });
 
 test("every script the image links at its old path is one it holds", () => {
-  const linked = lines.filter((line) => line.includes("ln -s")).flatMap((line) => [...line.matchAll(/ \.\.\/(\S+\.cjs)/g)].map(([, file]) => file));
+  const linked = lines.filter((line) => line.includes("ln -s")).flatMap((line) => [...line.matchAll(/ \.\.\/(\S+\.cjs)/g)].map(([, file = ""]) => file));
   assert.ok(linked.includes("apps/api/server.cjs"));
   assert.deepStrictEqual(linked.filter((f) => !fs.existsSync(path.join(root, f)) || !isCopied(f)), []);
 });

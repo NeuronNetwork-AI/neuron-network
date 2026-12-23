@@ -1,13 +1,13 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runDriver } from "./driver-start.ts";
+import type { Settings } from "./driver-start.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { runDriver } = require("./driver-start.ts");
-
-async function refusal(t, settings, args = []) {
+async function refusal(t: TestContext, settings: Settings, args: string[] = []) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-settings-"));
   t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const driver = runDriver(["--port", "0", ...args], { TERMINAL_WORK: work, NEURON_NODE_BIN: path.join(work, "no-node"), ...settings });
@@ -17,7 +17,7 @@ async function refusal(t, settings, args = []) {
   return { code, message };
 }
 
-const REFUSED = [
+const REFUSED: [what: string, settings: Settings, message: RegExp][] = [
   ["a lane start slot of zero", { LANE_FROM_SLOT: "0" }, /LANE_FROM_SLOT is the block the lane starts at/],
   ["a lane start slot that isn't a number", { LANE_FROM_SLOT: "soon" }, /LANE_FROM_SLOT is the block the lane starts at.*not soon/],
   ["a longest answer of zero words", { LANE_MAX_POSITIONS: "0" }, /LANE_MAX_POSITIONS is how many words/],
@@ -41,7 +41,7 @@ for (const [what, settings, message] of REFUSED) {
 }
 
 const NEXT_CHECK = { LANE_WRITE_HERE: "0" };
-const ACCEPTED = [
+const ACCEPTED: [what: string, settings: Settings][] = [
   ["a longest answer of exactly 1,048,576 words", { LANE_MAX_POSITIONS: "1048576" }],
   ["a lane start slot of one", { LANE_FROM_SLOT: "1" }],
 ];

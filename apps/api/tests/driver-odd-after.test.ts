@@ -1,15 +1,14 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 
-async function refusal(t, value) {
+async function refusal(t: TestContext, value: string) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-odd-after-"));
   const driver = runDriver(["--model", CHAT_MODEL, "--port", "0", "--pause-ms", "600000"], { TERMINAL_WORK: work, TERMINAL_OPERATORS_ODD_AFTER: value });
   t.after(async () => {
@@ -17,7 +16,7 @@ async function refusal(t, value) {
     await driver.exited;
     fs.rmSync(work, { recursive: true, force: true });
   });
-  const serving = new Promise((resolve) => driver.child.stderr.on("data", () => driver.output.text.includes("; feed http://") && resolve("started")));
+  const serving = new Promise<string>((resolve) => driver.child.stderr?.on("data", () => driver.output.text.includes("; feed http://") && resolve("started")));
   return { code: await Promise.race([driver.exited, serving]), said: driver.output.text };
 }
 

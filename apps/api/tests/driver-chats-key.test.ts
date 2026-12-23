@@ -1,17 +1,17 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { Keypair } = require("@solana/web3.js");
-const { startDriver, runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { startDriver, runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
+import type { Settings } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 const FLAGS = ["--lane", "--reader-terminal", "--keep-chain"];
 const settings = () => ({ LANE_OPERATORS: Keypair.generate().publicKey.toBase58() });
-const addressIn = (file) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(file, "utf8")))).publicKey.toBase58();
+const addressIn = (file: string) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(file, "utf8")))).publicKey.toBase58();
 
 test("readers' chats get a key of their own, and only the story's key is kept on the node's cards", { skip, timeout: 90_000 }, async (t) => {
   const driver = await startDriver({ args: FLAGS, settings: settings() });
@@ -27,14 +27,14 @@ test("readers' chats get a key of their own, and only the story's key is kept on
   assert.ok(driver.output.text.includes(`readers' chats are written under ${addressIn(chats)}`), driver.output.text);
 });
 
-async function run(t, work, env) {
+async function run(t: TestContext, work: string, env: Settings) {
   const driver = runDriver([...FLAGS, "--model", CHAT_MODEL, "--port", "0", "--pause-ms", "600000"], { TERMINAL_WORK: work, ...env });
   const stop = async () => {
     driver.child.kill("SIGTERM");
     await driver.exited;
   };
   t.after(stop);
-  const serving = new Promise((resolve) => driver.child.stderr.on("data", () => driver.output.text.includes("; feed http://") && resolve("started")));
+  const serving = new Promise<string>((resolve) => driver.child.stderr?.on("data", () => driver.output.text.includes("; feed http://") && resolve("started")));
   return { code: await Promise.race([driver.exited, serving]), said: driver.output.text, stop };
 }
 

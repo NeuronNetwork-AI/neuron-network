@@ -1,30 +1,29 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { startDriver, skipWithout, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
+import type { RunningDriver } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 const address = () => Keypair.generate().publicKey.toBase58();
 const listed = address();
 const linked = address();
-let driver;
+let driver: RunningDriver;
 test.before(async () => {
   if (skip) return;
   driver = await startDriver({ args: ["--lane", "--reader-terminal", "--keep-chain"], settings: { OPERATORS: "1", LANE_OPERATORS: listed, LANE_INVITE_KEY: address() } });
 }, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
-const keepLinks = (text) => fs.writeFileSync(path.join(driver.work, "data", "lane-links.json"), text);
+const keepLinks = (text: string) => fs.writeFileSync(path.join(driver.work, "data", "lane-links.json"), text);
 
 const askForList = () => fetch(`${driver.url}/feed/operators/list`).catch((e) => assert.fail(`the server didn't answer: ${e.cause?.message}`));
 
 async function operatorsList() {
   const r = await askForList();
-  const body = await r.json();
+  const body = (await r.json()) as { writers?: { key: string }[]; pending?: { key: string; step: string }[] };
   return { status: r.status, writers: body.writers?.map((w) => w.key), joining: body.pending?.map((p) => [p.key, p.step]) };
 }
 

@@ -1,23 +1,22 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { spawnSync } = require("child_process");
-
-const ROOT = path.join(__dirname, "../../..");
+const ROOT = path.join(import.meta.dirname, "../../..");
 const CONFIG = path.join(ROOT, "apps/api/tsconfig.json");
 const TSC = path.join(ROOT, "node_modules/typescript/bin/tsc");
-const MISTAKES = {
+const MISTAKES: Record<string, [text: string, code: string]> = {
   "wrong-type.ts": ['export const calls: number = "five";', "TS2322"],
   "no-type.ts": ["export const cost = (calls) => calls;", "TS7006"],
   "maybe-missing.ts": ["export const first = (list: string[]): string => list[0];", "TS2322"],
   "needs-a-build.ts": ["export enum State { Open }", "TS1294"],
 };
 
-function errorsIn(t, files) {
+function errorsIn(t: TestContext, files: Record<string, string>): string[] {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-types-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
@@ -44,8 +43,8 @@ test("typecheck, the command GitHub runs, reads the server's own config", () => 
 
 test("api:test runs the server's TypeScript tests too", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  const patternsOf = (script) => [...script.matchAll(/'([^']+)'/g)].map(([, pattern]) => pattern);
-  const runs = (script, file) => patternsOf(script).some((pattern) => path.matchesGlob(file, pattern));
+  const patternsOf = (script: string) => [...script.matchAll(/'([^']+)'/g)].map(([, pattern = ""]) => pattern);
+  const runs = (script: string, file: string) => patternsOf(script).some((pattern) => path.matchesGlob(file, pattern));
 
   for (const name of ["api:test", "api:test:all"]) {
     assert.ok(runs(scripts[name], "apps/api/signatures/tests/signatures.test.ts"), name);

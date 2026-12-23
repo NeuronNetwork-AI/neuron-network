@@ -1,26 +1,27 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { startDriver, skipWithout, CHAT_DRIVER_NEEDS } from "./driver-start.ts";
+import type { RunningDriver } from "./driver-start.ts";
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
+type Health = { status: string; run: string; turn: number; chain: number; clients: number; reads: object };
+
 const WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
-let driver;
+let driver: RunningDriver;
 test.before(async () => {
   if (!skip) driver = await startDriver();
 }, { timeout: 90_000 });
 test.after(() => driver && driver.stop());
 
-async function said(route, init) {
+async function said(route: string, init?: RequestInit) {
   const r = await fetch(driver.url + route, { redirect: "manual", ...init });
   const text = await r.text();
   return [r.status, text ? JSON.parse(text).error : null];
 }
 const posting = (body = "{}") => ({ method: "POST", headers: { "content-type": "application/json" }, body });
-const health = async () => (await fetch(`${driver.url}/feed/health`)).json();
+const health = async () => (await (await fetch(`${driver.url}/feed/health`)).json()) as Health;
 
-async function clientsOnceTheyAre(wanted) {
+async function clientsOnceTheyAre(wanted: number): Promise<number> {
   let clients = (await health()).clients;
   for (let tries = 0; clients !== wanted && tries < 100; tries++) {
     await new Promise((r) => setTimeout(r, 20));
@@ -29,7 +30,7 @@ async function clientsOnceTheyAre(wanted) {
   return clients;
 }
 
-const OFF = [
+const OFF: [what: string, route: string, init: RequestInit | undefined, reason: string][] = [
   ["a reader's question", "/feed/ask", posting(), "closed"],
   ["a reader's picks", "/feed/picks", posting(), "closed"],
   ["a reader's profile", "/feed/profile", posting(), "closed"],
