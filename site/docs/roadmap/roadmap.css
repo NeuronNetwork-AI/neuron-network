@@ -2,10 +2,12 @@
    out like a spec sheet, JetBrains Mono for the small labels. Three states and one marker for
    each, the same as the homepage's strip (home.css .progress): a green check for done, orange
    for the one step being built now (the only orange on the page), a hollow ring for what's
-   next. One filled pink button, at the end. */
+   next. One filled pink button, at the end. It's a page of the docs (docs/roadmap/), so the docs
+   layout (docs.css) gives it the menu on the left and its column. */
 
-.rm { max-width: 880px; margin: 0 auto; padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16) max(var(--space-4), env(safe-area-inset-right, 0px)); }
-@media (min-width: 720px) { .rm { padding-top: var(--space-16); padding-bottom: var(--space-24); } }
+.rm { min-width: 0; }
+.rm__head { margin-top: 0; }
+.rm h2 .anchor { display: none; }
 
 .hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
 
@@ -22,6 +24,26 @@
 
 /* Next has two lines of work, each in its own order. */
 .rm__track { padding: var(--space-6) 0 var(--space-1); color: var(--color-text-faint); }
+
+/* Done opens with the first milestone, the proof of concept: its label in green, the colour of
+   the done checks. */
+.rm__track--milestone { color: var(--color-accent); }
+
+/* A done step folds: closed, a one-line summary of what it proved; pressed open, the full story
+   in its place. The chevron sits on the title line and turns when open. */
+.rm__fold > summary { display: grid; gap: var(--space-2); list-style: none; cursor: pointer; border-radius: var(--radius-sm); }
+.rm__fold > summary::-webkit-details-marker { display: none; }
+.rm__fold > summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 4px; }
+.rm__fold h3 { display: flex; align-items: center; gap: var(--space-2); }
+.rm__fold h3::after { content: ""; width: 8px; height: 8px; margin-top: -3px; border-right: 1.5px solid var(--color-text-faint); border-bottom: 1.5px solid var(--color-text-faint); transform: rotate(45deg); transition: transform 180ms ease-out, margin 180ms ease-out; }
+.rm__fold[open] h3::after { margin-top: 3px; transform: rotate(-135deg); }
+.rm__fold > summary:hover h3 { color: var(--color-text-primary); }
+.rm__fold > summary:hover h3::after { border-color: var(--color-text-secondary); }
+.rm__short { max-width: 38em; font-size: 16px; line-height: 1.55; color: var(--color-text-secondary); }
+.rm__fold[open] .rm__short { display: none; }
+.rm__long { display: grid; gap: var(--space-2); animation: rm-open 200ms ease-out; }
+@keyframes rm-open { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .rm__long { animation: none; } .rm__fold h3::after { transition: none; } }
 
 /* ----- A step: its marker, what it is, and when (done steps only) ----- */
 .rm__list { margin: 0; padding: 0; list-style: none; }

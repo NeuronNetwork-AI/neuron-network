@@ -80,6 +80,16 @@
 	@cli path /cli /cli/*
 	redir @cli /terminal/ permanent
 
+	# Three pages moved into the docs on 2026-12-22, each in a folder of its own so the address
+	# has no ".html": the roadmap, What runs where (it was About) and How it works (it was
+	# Architecture). Old links and bookmarks land on the new address.
+	@roadmap path /roadmap /roadmap/ /roadmap/index.html /docs/roadmap.html
+	redir @roadmap /docs/roadmap/ permanent
+	@about path /about /about/ /about/index.html
+	redir @about /docs/what-runs-where/ permanent
+	@architecture path /architecture /architecture/ /architecture/index.html
+	redir @architecture /docs/how-it-works/ permanent
+
 	# One canonical host.
 	@www host www.neuronnetwork.dev
 	redir @www https://neuronnetwork.dev{uri} permanent

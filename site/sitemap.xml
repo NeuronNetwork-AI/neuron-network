@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://neuronnetwork.dev/</loc></url>
-  <url><loc>https://neuronnetwork.dev/architecture/</loc></url>
+  <url><loc>https://neuronnetwork.dev/docs/how-it-works/</loc></url>
   <url><loc>https://neuronnetwork.dev/story/</loc></url>
   <url><loc>https://neuronnetwork.dev/terminal/</loc></url>
   <url><loc>https://neuronnetwork.dev/models/</loc></url>
   <url><loc>https://neuronnetwork.dev/picks/</loc></url>
   <url><loc>https://neuronnetwork.dev/checkup/</loc></url>
-  <url><loc>https://neuronnetwork.dev/roadmap/</loc></url>
-  <url><loc>https://neuronnetwork.dev/about/</loc></url>
+  <url><loc>https://neuronnetwork.dev/docs/roadmap/</loc></url>
+  <url><loc>https://neuronnetwork.dev/docs/what-runs-where/</loc></url>
   <url><loc>https://neuronnetwork.dev/operators/</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/</loc></url>
   <url><loc>https://neuronnetwork.dev/docs/quickstart.html</loc></url>

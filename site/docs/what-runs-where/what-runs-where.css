@@ -1,9 +1,9 @@
-/* About, in the Roadmap's style (roadmap/roadmap.css): one reading column, sections ruled like a
-   spec sheet, JetBrains Mono for the small labels and the addresses. Addresses are shown whole,
-   so they can be checked by eye, and wrap anywhere on a phone. */
+/* What runs where, in the Roadmap's style (../roadmap/roadmap.css): sections ruled like a spec
+   sheet, JetBrains Mono for the small labels and the addresses. Addresses are shown whole, so
+   they can be checked by eye, and wrap anywhere on a phone. It's a page of the docs, so the docs
+   layout (../docs.css) gives it the menu on the left and its column. */
 
-.ab { max-width: 880px; margin: 0 auto; padding: var(--space-12) max(var(--space-4), env(safe-area-inset-left, 0px)) var(--space-16) max(var(--space-4), env(safe-area-inset-right, 0px)); }
-@media (min-width: 720px) { .ab { padding-top: var(--space-16); padding-bottom: var(--space-24); } }
+.ab { min-width: 0; }
 
 .hud { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); }
 

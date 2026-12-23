@@ -79,9 +79,8 @@ b, strong { font-weight: 700; }
 @media (min-width: 720px) { .card { padding: var(--space-8); } }
 
 /* Site header: the same on every page (Jakob). Logo top-left goes home; the main links run
-   in order of importance with the one action last (serial position); six links and one
-   action (Hick); a menu button at 1,040px and under: the six links start to wrap beside the
-   logo and a page's name at 1,010px (measured on the live story and roadmap pages). */
+   in order of importance with the one action last (serial position); eight links and one
+   action; a menu button at 1,160px and under (the fold below says why). */
 .site-header { display: block; min-height: 65px; } /* chrome.js placeholder: same height, no layout shift */
 .nav { position: sticky; top: 0; z-index: 50; background: var(--color-background); border-bottom: 1px solid var(--color-border); }
 .nav__in { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 64px; }
@@ -93,15 +92,16 @@ b, strong { font-weight: 700; }
 .brand--small .brand__mark { height: 24px; }
 .nav__toggle { display: none; width: var(--target); height: var(--target); align-items: center; justify-content: center; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: transparent; color: var(--color-text-primary); cursor: pointer; }
 .nav__toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.nav__menu { display: flex; align-items: center; gap: var(--space-6); }
+.nav__menu { display: flex; align-items: center; gap: var(--space-5); }
 .nav__menu a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--target); color: var(--color-text-secondary); text-decoration: none; font-weight: 500; font-size: 15px; border-bottom: 2px solid transparent; transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
 .nav__menu a:not(.btn):hover { color: var(--color-text-primary); }
 .nav__menu a[aria-current] { color: var(--color-text-primary); border-bottom-color: var(--color-primary); }
-/* Below 1,061px the menu folds into its button: under that, a page's section name beside the
-   logo and the six links don't fit on one line. Measured 2026-12-16: the longest, "How it works"
-   on architecture/, fits down to 1,030px; the 30px spare is for a connected wallet's address on
-   the button and wider system fonts. Keep the two folds below at the same width. */
-@media (max-width: 1060px) {
+/* Below 1,161px the menu folds into its button: under that, a page's section name beside the
+   logo and the eight links don't fit on one line. Measured 2026-12-22 with Roadmap beside Docs:
+   the longest, "Operators" on operators/, fits down to 1,128px, and above 1,160px the header's
+   column stops growing (.wrap), so 32px stay spare for a connected wallet's address on the
+   button and wider system fonts. Keep the two folds below at the same width. */
+@media (max-width: 1160px) {
   .nav__toggle { display: inline-flex; }
   .nav__menu { display: none; position: absolute; left: 0; right: 0; top: 100%; flex-direction: column; align-items: stretch; gap: 0;
     padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-4) max(var(--space-4), env(safe-area-inset-left, 0px));
@@ -123,7 +123,7 @@ b, strong { font-weight: 700; }
 .nav__menu .nav__pop a { display: inline; min-height: 0; border: 0; color: var(--color-primary); font-size: inherit; font-weight: 500; text-decoration: underline; }
 .nav__choice { justify-content: flex-start; gap: var(--space-2); width: 100%; }
 .nav__choice img { width: 20px; height: 20px; border-radius: var(--radius-sm); }
-@media (max-width: 1060px) {
+@media (max-width: 1160px) {
   .nav__wallet { flex-direction: column; }
   .nav__pop { position: static; width: auto; margin-top: var(--space-3); padding: 0; background: transparent; border: 0; font-size: 15px; }
   .nav__menu .nav__choice { margin-top: 0; }

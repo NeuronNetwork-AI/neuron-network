@@ -17,12 +17,13 @@
   // Clean URLs: the homepage is "./" (or "../", "/"), never index.html.
   const home = root || "./";
 
-  // Order of importance, the one action (Connect) last (serial position); six links (Hick's law).
+  // Order of importance, the one action (Connect) last (serial position).
   // The order is the user's (2026-12-16): the live story, a reader's own terminal (terminal/),
   // where they talk to the model themselves, the explorer, the operators (operators/), the people
-  // who run a node of the chain, then the wallet check-up (checkup/) and the docs. The pages that
-  // explain, How it works (architecture/) and the Roadmap (roadmap/), sit in the docs' own menu
-  // and the footer, and light up Docs here; the proof stays on the landing page (#proof).
+  // who run a node of the chain, then the wallet check-up (checkup/), the docs and the Roadmap
+  // (docs/roadmap/), which lights up itself, not Docs. The pages that explain, What runs where
+  // (docs/what-runs-where/) and How it works (docs/how-it-works/), sit in the docs' own menu
+  // and light up Docs; the proof stays on the landing page (#proof).
   const LINKS = [
     ["story", "Live story", "story/"],
     ["terminal", "Terminal", "terminal/"],
@@ -31,6 +32,7 @@
     ["operators", "Operators", "operators/"],
     ["checkup", "Check-up", "checkup/"],
     ["docs", "Docs", "docs/"],
+    ["roadmap", "Roadmap", "docs/roadmap/"],
   ];
   const FOOT_LINKS = [
     ["Live story", "story/"],
@@ -44,16 +46,16 @@
     // A Solana wallet checked for fake lookalike addresses and open permissions.
     ["Check-up", "checkup/"],
     ["Docs", "docs/"],
-    // The architecture page, also first in the docs' own menu with the Roadmap (one more link
-    // here and the footer no longer fits on one line).
-    ["How it works", "architecture/"],
+    // How it works, also in the docs' own menu (one more link here and the footer no longer
+    // fits on one line).
+    ["How it works", "docs/how-it-works/"],
     // Third-party notices: SmolLM2 (Apache-2.0), the Llama 2 tokenizer (stories15M) and the MIT model weights.
     ["Notices", "licenses/NOTICE.txt"],
     ["X", "https://x.com/NeuronNetworkAI"],
   ];
   // NEURON's contract address (the user, 2026-12-16), in every footer so a reader or an AI
-  // agent can tell it from the coins that copy the name, with a link to the About page (what
-  // runs where, and every official link). index.html carries it inline too.
+  // agent can tell it from the coins that copy the name, with a link to What runs where
+  // (docs/what-runs-where/: what runs where, and every official link). index.html carries it inline too.
   const CA = "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump";
   const mark = `<img class="brand__mark" src="${root}brand/neuron-mark.png" width="215" height="202" alt="">`;
   // The wallet this reader last connected here, so the button shows it from the first paint
@@ -96,12 +98,12 @@
               : `<a href="${root}${href}">${label}</a>`).join("\n            ")}
           </nav>
           <p>&copy; ${new Date().getFullYear()} Neuron Network · In development</p>
-          <p class="foot__ca">NEURON contract address <code>${CA}</code> <button type="button" class="copy" data-ca="${CA}">Copy</button> <a href="${root}about/">Official links</a></p>
+          <p class="foot__ca">NEURON contract address <code>${CA}</code> <button type="button" class="copy" data-ca="${CA}">Copy</button> <a href="${root}docs/what-runs-where/">Official links</a></p>
         </div>
       </footer>`;
   }
 
-  // Copy buttons for the contract address (footer, and the About page). home.js does the same
+  // Copy buttons for the contract address (footer, and What runs where). home.js does the same
   // on the landing page.
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ca]");

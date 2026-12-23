@@ -21,7 +21,7 @@
   <a href="https://neuronnetwork.dev/story">Live story</a> ·
   <a href="https://neuronnetwork.dev/explorer">Explorer</a> ·
   <a href="https://neuronnetwork.dev/docs">Docs</a> ·
-  <a href="https://neuronnetwork.dev/roadmap">Roadmap</a>
+  <a href="https://neuronnetwork.dev/docs/roadmap/">Roadmap</a>
 </p>
 
 <p align="center">
@@ -66,7 +66,7 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 
 On Solana, anyone can check a story: the program, the locked model and every transaction are public, and `npm run llm:replay` runs the story again. On Neuron Network, we run the only sequencer and its blocks stay on our servers, so a checkpoint is our claim, and nobody can challenge one yet. [Not yet](#not-yet) lists what is still missing.
 
-The site has [the longer version, with more diagrams](https://neuronnetwork.dev/architecture), and [the docs](https://neuronnetwork.dev/docs) go into the details. The diagram's source is [docs/readme/architecture.html](docs/readme/architecture.html).
+The site has [the longer version, with more diagrams](https://neuronnetwork.dev/docs/how-it-works/), and [the docs](https://neuronnetwork.dev/docs) go into the details. The diagram's source is [docs/readme/architecture.html](docs/readme/architecture.html).
 
 ## Check it yourself
 
@@ -96,7 +96,7 @@ Your wallet signs a character, a question or a set of picks as a message. That i
 
 ## Project status
 
-Checked on 2026-12-17. **Live** means it is running where the row says. **Built** means the code and its tests are in this repo, and it isn't deployed or switched on. What comes next is on the [Roadmap](https://neuronnetwork.dev/roadmap).
+Checked on 2026-12-17. **Live** means it is running where the row says. **Built** means the code and its tests are in this repo, and it isn't deployed or switched on. What comes next is on the [Roadmap](https://neuronnetwork.dev/docs/roadmap/).
 
 ### The model and the chain
 

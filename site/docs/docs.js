@@ -1,14 +1,17 @@
 // Neuron docs shell: sidebar, "on this page", prev/next, copy buttons.
 // Pages are plain HTML; this file is the single source for navigation.
 (() => {
-  // The first group's pages live outside docs/ and keep their own layout; they're listed here so
-  // the docs are where every page that explains can be found (the user, 2026-12-16). The pager
-  // (previous and next) only walks the docs' own pages.
+  // The Roadmap comes first, as its own group, then the pages that explain what runs where and
+  // how it works. Each of those three is a folder of its own (docs/roadmap/), so its address
+  // has no ".html"; they keep their own look inside the docs column. The pager (previous and
+  // next) walks every page in this order. Every href is relative to the docs' root.
   const PAGES = [
+    { group: "Roadmap", items: [
+      ["What's done and what's next", "roadmap/"],
+    ]},
     { group: "About Neuron Network", items: [
-      ["What runs where", "../about/"],
-      ["How it works", "../architecture/"],
-      ["Roadmap", "../roadmap/"],
+      ["What runs where", "what-runs-where/"],
+      ["How it works", "how-it-works/"],
     ]},
     { group: "Get started", items: [
       ["Overview", "./"],
@@ -32,23 +35,31 @@
     ]},
   ];
 
-  const file = location.pathname.split("/").pop();
-  const here = !file || file === "index.html" ? "./" : file;
-  const flat = PAGES.flatMap((g) => g.items).filter(([, href]) => !href.startsWith("../"));
-  const idx = flat.findIndex(([, href]) => href === here);
+  // The docs' root is the folder this script is in, so a page in docs/ and one in docs/roadmap/
+  // build the same links. A folder's address and its index.html are the same page.
+  const script = document.currentScript || document.querySelector('script[src$="docs.js"]');
+  const docsRoot = new URL("./", script ? script.src : location.href);
+  const samePage = (path) => path.replace(/\/index\.html$/, "/");
+  const here = samePage(location.pathname);
+  const menu = PAGES.map(({ group, items }) => ({
+    group,
+    items: items.map(([label, href]) => [label, new URL(href, docsRoot).pathname]),
+  }));
+  const flat = menu.flatMap((g) => g.items);
+  const idx = flat.findIndex(([, path]) => samePage(path) === here);
+  const current = idx >= 0 ? flat[idx][1] : null;
 
   // The site header and footer come from ../chrome.js, shared with every other page.
 
   const side = document.querySelector("[data-docs-nav]");
   if (side) {
     side.setAttribute("aria-label", "Docs pages");
-    const groups = PAGES.map((g) => `
+    const groups = menu.map((g) => `
       <p class="docs__group">${g.group}</p>
-      <ul>${g.items.map(([label, href]) => `<li><a href="${href}"${href === here ? ' aria-current="page"' : ""}>${label}</a></li>`).join("")}</ul>`).join("");
-    const current = idx >= 0 ? flat[idx][0] : "Menu";
+      <ul>${g.items.map(([label, path]) => `<li><a href="${path}"${path === current ? ' aria-current="page"' : ""}>${label}</a></li>`).join("")}</ul>`).join("");
     side.innerHTML = `
       <details class="docs__menu" open>
-        <summary>${current}</summary>
+        <summary>${idx >= 0 ? flat[idx][0] : "Menu"}</summary>
         <nav aria-label="Docs">${groups}</nav>
       </details>`;
     // Collapsed by default on small screens.

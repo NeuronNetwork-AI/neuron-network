@@ -530,6 +530,8 @@ html:not(.no-characters) [data-when="watch"], html.no-characters [data-when="joi
 .journey__cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); margin-top: var(--space-2); }
 .journey__down { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target); font: 500 12px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-text-secondary); text-decoration: none; }
 .journey__down:hover { color: var(--color-text-primary); }
+/* The link to the roadmap: its words underlined, the arrow not. */
+.journey__downtext { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .journey__steps { position: absolute; top: 50%; translate: 0 -50%; max-width: 30rem; opacity: 0; visibility: hidden; }
 .journey__poster { display: none; }
 .zoom__canvas { touch-action: pan-y; cursor: grab; }
@@ -584,7 +586,6 @@ html:not(.no-characters) [data-when="watch"], html.no-characters [data-when="joi
   .journey .zoom__stage { display: block; min-height: 40vh; }
 }
 @media (max-width: 999px), (max-height: 699px) { .journey .zoom__pin { align-items: stretch; } .journey .zoom__stage { align-self: stretch; } }
-@media (max-width: 999px), (max-height: 699px) { .journey__down { display: none; } }
 #hero-title:focus { outline: none; }
 .zoom__hud { transition: opacity 180ms ease; }
 .zoom__hud.is-swapping { opacity: 0; }
