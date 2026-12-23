@@ -8,7 +8,6 @@ const ANNOUNCE = { tag: 7, bytes: 65, accounts: 4 };
 const RETRACT = { tag: 8, bytes: 1, accounts: 3 };
 const TEXT_MAX_CHARS = 1800;
 const SEND_MS = 10_000;
-const READ_ONLY = { code: -32601, message: "Method not found: this endpoint is read-only" };
 
 export const NOTICE_METHODS: ReadonlySet<string> = new Set(["getLatestBlockhash", "isBlockhashValid"]);
 
@@ -32,10 +31,10 @@ function wireOf(params: unknown): Buffer | null {
   return Buffer.from(text, "base64");
 }
 
-export async function sendNotice(connection: Connection, params: unknown): Promise<object> {
+export async function sendNotice(connection: Connection, params: unknown): Promise<object | null> {
   const wire = wireOf(params);
   const authority = wire && (await readRules(connection))?.authority;
-  if (!authority || !isNotice(wire, authority)) return { error: READ_ONLY };
+  if (!authority || !isNotice(wire, authority)) return null;
   const { result, error } = await callNode<string>(connection.rpcEndpoint, "sendTransaction", [wire.toString("base64"), { encoding: "base64", preflightCommitment: "processed" }], SEND_MS);
   return error ? { error } : { result };
 }

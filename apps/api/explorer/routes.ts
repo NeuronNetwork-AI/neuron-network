@@ -10,13 +10,13 @@ import type { PostedCall } from "./calls.ts";
 import type { Explorer } from "./explorer.ts";
 import { MAX_CALLS } from "./lookup.ts";
 import type { ReadAnswer } from "./lookup.ts";
-import { REFUSALS, rpcError } from "./refusals.ts";
+import { READ_ONLY, REFUSALS, rpcError } from "./refusals.ts";
 import { ChainInfo, RpcAnswers, RpcPosted } from "./schemas.ts";
 
 const BODY_MAX_BYTES = 64 * 1024;
 const NOTICE_CALLS = 10;
 
-type Notices = { methods: ReadonlySet<string>; send: (params: unknown) => Promise<object> };
+type Notices = { methods: ReadonlySet<string>; send: (params: unknown) => Promise<object | null> };
 export type ExplorerParts = { allowed: Allowed; explorer: Pick<Explorer, "answer" | "cost">; info: () => ChainInfo; notices: Notices | null; log: (line: string) => void };
 
 const sourceOf = ({ headers }: IncomingMessage): string => VIEWER_HEADERS.find((name) => headers[name]) ?? "socket";
@@ -26,7 +26,7 @@ const refuse = (reply: FastifyReply, why: keyof typeof REFUSALS, id: unknown = n
 async function noticeAnswer(notices: Notices, { id, params }: PostedCall) {
   const { code, message } = REFUSALS.silent;
   const answer = await notices.send(params).catch(() => ({ error: { code, message } }));
-  return { jsonrpc: "2.0", id: id ?? null, ...answer };
+  return answer ? { jsonrpc: "2.0", id: id ?? null, ...answer } : rpcError(id, READ_ONLY);
 }
 
 const RPC = {
