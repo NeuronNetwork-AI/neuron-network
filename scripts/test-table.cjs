@@ -97,8 +97,8 @@ const suites = [
   { name: "The API server", where: "`apps/api/`, `packages/`", ...apiTests(), run: "`npm run api:test`", push: true },
   {
     name: "The story replay",
-    where: "`packages/model/scripts/replay.test.cjs`",
-    ...{ tests: count([path.join(root, "packages/model/scripts/replay.test.cjs")], NODE_TEST), ignored: 0 },
+    where: "`packages/model/scripts/replay.test.ts`",
+    ...{ tests: count([path.join(root, "packages/model/scripts/replay.test.ts")], NODE_TEST), ignored: 0 },
     run: "`npm run model:replay:test`",
     push: true,
   },

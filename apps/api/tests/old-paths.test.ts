@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
 import { oldPathImage } from "./old-path-image.ts";
 
@@ -40,6 +40,19 @@ test("a setting or start command that names an old folder still finds the server
   for (const script of ["asks-backup", "picks-backup", "profiles-backup", "story-backup", "pages-check"]) {
     for (const folder of ["llm", "apps/api/scripts", "apps/terminal/scripts"]) assert.equal(found(`${folder}/${script}.cjs`), `apps/api/scripts/${script}.ts`);
   }
+  for (const script of ["close", "live", "replay", "run-chain", "story-check"]) {
+    for (const folder of ["llm", "packages/model/scripts"]) assert.equal(found(`${folder}/${script}.cjs`), `packages/model/scripts/${script}.ts`);
+  }
+});
+
+test("the commands the site's docs show still start the model's scripts", () => {
+  const page = fs.readFileSync(path.join(ROOT, "apps/site/docs/llm.html"), "utf8");
+  const shown = [...new Set([...page.matchAll(/\bnode (packages\/model\/\S+)/g)].map(([, script = ""]) => script))];
+  const says = (script: string, ...args: string[]) => spawnSync(process.execPath, [script, ...args], { cwd: ROOT, encoding: "utf8" }).stderr;
+
+  assert.deepEqual(shown.sort(), ["packages/model/scripts/run-chain.cjs", "packages/model/scripts/story-check.cjs"]);
+  assert.match(says("packages/model/scripts/run-chain.cjs", "--keypair", "/no-such-key.json"), /no-such-key\.json/);
+  assert.match(says("packages/model/scripts/story-check.cjs", "--pq-upgrade", "--turns", "1"), /--pq-upgrade needs --turns 2 or more/);
 });
 
 test("the server, its start script and a backup script still run from the old folder", { timeout: 60_000 }, async (t) => {

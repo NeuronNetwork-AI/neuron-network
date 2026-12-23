@@ -42,7 +42,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 |---|---|
 | `/app/llm/terminal.cjs`, `/app/apps/api/server.cjs` | `/app/apps/api/server.ts` |
 | `/app/llm/asks-backup.cjs`, `picks-backup.cjs`, `profiles-backup.cjs`, `story-backup.cjs` and `pages-check.cjs` | The same names with `.ts`, in `/app/apps/api/scripts/`. The names with `.cjs` are linked there too |
-| `/app/llm/close.cjs`, `live.cjs`, `replay.cjs`, `run-chain.cjs` and `story-check.cjs` | The same names in `/app/packages/model/scripts/` |
+| `/app/llm/close.cjs`, `live.cjs`, `replay.cjs`, `run-chain.cjs` and `story-check.cjs`, and the same names in `/app/packages/model/scripts/` | `close.ts`, `live.ts`, `replay.ts`, `run-chain.ts` and `story-check.ts` in `/app/packages/model/scripts/` |
 | `/app/llm/target/` | `/app/packages/model/target/` |
 | `/app/rollup/` | `/app/apps/chain/` |
 | `/app/deploy/terminal/` | `/app/apps/api/deploy/` |
@@ -193,7 +193,7 @@ The keys live with the chain, on the volume. A required key that's lost can't be
 - A voice that loses its post-quantum key file just gets a new pair of keys (it owns nothing).
   The driver logs it and keeps the old files beside the new ones, named `*.lost-<time>`.
 
-To rehearse on your machine, `node packages/model/scripts/story-check.cjs --pq-upgrade --turns 3` starts a chain
+To rehearse on your machine, `node packages/model/scripts/story-check.ts --pq-upgrade --turns 3` starts a chain
 without the keys, switches them on mid-story and checks every signature it reads back.
 
 ## Questions from readers

@@ -64,7 +64,7 @@ test("reaching past a door is found, from another feature and from outside", () 
   assert.equal(brokenLoads("apps/api/chat/routes.cjs", 'require("../operators/lending.cjs")').length, 1);
   assert.equal(brokenLoads("packages/model/scripts/a.cjs", 'require("../../../apps/api/operators/work.cjs")').length, 1);
   assert.equal(brokenLoads("scripts/a.ts", 'import { x } from "../apps/api/operators/work.cjs"').length, 1);
-  assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../../../packages/model/scripts/replay.cjs")').length, 1);
+  assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../../../packages/model/scripts/replay.ts")').length, 1);
   assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../../checkup/server.cjs")').length, 1);
   assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../loose.cjs")').length, 1);
   assert.equal(brokenLoads("apps/api/http/index.cjs", 'require("../operators/index.cjs")').length, 1);

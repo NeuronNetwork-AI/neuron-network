@@ -204,7 +204,7 @@ The block's budget stays 48M requested compute units, and a transaction still na
 
 The program's side is instruction `11`, StepInPlace (`programs/neuron_llm`, the rollup build). The layers it will read are in the transaction without being among the instruction's accounts: a client names them on the Compute Budget instruction, which ignores its accounts. The program reads each one's header with `sol_infer_account_read`, checks it against the model's own table of parts, and passes its address to the layer call. A part that isn't the model's is refused (`sequencer/tests/llm.rs`, `llm_in_place_parts_are_checked`).
 
-Measured with SmolLM2-1.7B-Instruct on a local chain (an M4 Pro laptop, `node packages/model/scripts/story-check.cjs --model smollm2-1.7b-instruct`):
+Measured with SmolLM2-1.7B-Instruct on a local chain (an M4 Pro laptop, `node packages/model/scripts/story-check.ts --model smollm2-1.7b-instruct`):
 
 | | |
 |---|---|

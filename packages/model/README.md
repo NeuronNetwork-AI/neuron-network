@@ -56,7 +56,7 @@ call reads in place. It runs on a local chain. The live chain doesn't have that 
 ```bash
 NEURON_FETCH_SMOLLM2_1_7B=1 sh packages/model/scripts/fetch.sh                             # 3.4 GB, pinned by sha256
 packages/model/target/release/neuron-llm convert --hf smollm2-1.7b-instruct --ctx 2048   # 1.72 GB on chain
-node packages/model/scripts/story-check.cjs --model smollm2-1.7b-instruct                  # a local chain, every reply checked against the host
+node packages/model/scripts/story-check.ts --model smollm2-1.7b-instruct                  # a local chain, every reply checked against the host
 packages/model/target/release/neuron-llm eval --hf smollm2-1.7b-instruct --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 17 minutes
 ```
 
@@ -114,7 +114,7 @@ as well as big ones for that (`[upgrades] wide_models = true`, see
 ```bash
 NEURON_FETCH_QWEN3_1_7B=1 sh packages/model/scripts/fetch.sh                  # 4.1 GB, pinned by sha256
 packages/model/target/release/neuron-llm convert --hf qwen3-1.7b --ctx 2048   # 1.73 GB on chain
-node packages/model/scripts/story-check.cjs --model qwen3-1.7b                # a local chain, every reply checked against the host
+node packages/model/scripts/story-check.ts --model qwen3-1.7b                # a local chain, every reply checked against the host
 packages/model/target/release/neuron-llm eval --hf qwen3-1.7b --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 20 minutes
 ```
 
@@ -153,7 +153,7 @@ have up to 128 (it was 64).
 ```bash
 NEURON_FETCH_QWEN3_4B=1 sh packages/model/scripts/fetch.sh                    # 8.1 GB, pinned by sha256
 packages/model/target/release/neuron-llm convert --hf qwen3-4b-instruct-2507 --ctx 2048   # 4.04 GB on chain
-node packages/model/scripts/story-check.cjs --model qwen3-4b-instruct-2507    # a local chain, every reply checked against the host
+node packages/model/scripts/story-check.ts --model qwen3-4b-instruct-2507    # a local chain, every reply checked against the host
 packages/model/target/release/neuron-llm eval --hf qwen3-4b-instruct-2507 --ctx 2048 --general wikitext2-test.txt --no-float --kernel ref   # its scorecard, about 45 minutes
 ```
 
@@ -183,7 +183,7 @@ npm run model:build-programs
 npm run model:live -- --prompt "Once upon a time" --per-block 34  # or --greedy, --seed N, --tokens 256
 ```
 
-`live.cjs` starts a throwaway `neuron-node` (generated keys, the program at genesis) in
+`live.ts` starts a throwaway `neuron-node` (generated keys, the program at genesis) in
 `apps/chain/target/llm-live`, uploads and finalizes the model, starts a session, and sends a
 batch of Step transactions on every block while printing tokens as they land. Step
 transactions don't name a position, so a batch runs back to back in one block.
@@ -196,7 +196,7 @@ packages/model/target/release/neuron-llm convert --hf smollm2-360m-instruct --ct
 npm run api                                              # live, feed on :4174 for apps/site/story
 npm run api -- --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
 npm run api -- --lane                                    # the same on the model lane (a new local chain)
-node packages/model/scripts/story-check.cjs                                      # a scripted story on chain, checked against the host
+node packages/model/scripts/story-check.ts                                      # a scripted story on chain, checked against the host
 ```
 
 `npm run api` runs Lily, Ben, Max and a narrator on a local rollup node, with SmolLM2-360M-Instruct unless
@@ -223,7 +223,7 @@ It is read once, when the lane starts, and without it no model can ever be added
 
 ```bash
 BUILD=1 sh packages/model/scripts/deploy.sh devnet                   # keys: ~/.config/neuron/devnet-deployer.json, neuron_llm-program.json
-node packages/model/scripts/run-chain.cjs --cluster devnet --greedy   # uploads + locks the model once (packages/model/weights/devnet-state.json), verified story
+node packages/model/scripts/run-chain.ts --cluster devnet --greedy   # uploads + locks the model once (packages/model/weights/devnet-state.json), verified story
 ```
 
 Devnet and mainnet take a deploy or an upgrade only in the newer program format (sBPFv3), so
@@ -266,14 +266,14 @@ address. The model is locked in `HR7EHFd9…xd8b` and its first story is `FXKxze
 checked against the host as it ran and replayed from the chain afterwards (below). The upgrade
 authority was the mainnet deployer `3aiys8pV…Ls3L` until 2026-12-16, when it was removed
 (transaction `5nNBEYmm…RXLF`), so nobody can upgrade the program any more, `deploy.sh` included; a
-change on mainnet would need a new address. `run-chain.cjs` keeps the addresses in `packages/model/weights/mainnet-beta-state.json` (not in
+change on mainnet would need a new address. `run-chain.ts` keeps the addresses in `packages/model/weights/mainnet-beta-state.json` (not in
 git). Before it went up, the same deploy, upload and story ran on a 4.4.2 local validator with
 mainnet's features (`--clone-feature-set --url mainnet-beta`). The deploy was done by hand in
 the three steps `deploy.sh` now takes, then the model and a story:
 
 ```bash
 SO=<the file> YES=1 RPC_URL=<rpc> sh packages/model/scripts/deploy.sh mainnet-beta   # what deploy.sh does now
-node packages/model/scripts/run-chain.cjs --cluster mainnet-beta --url <rpc> --greedy --tokens 128 --priority 20000 --concurrency 2 --rate 4
+node packages/model/scripts/run-chain.ts --cluster mainnet-beta --url <rpc> --greedy --tokens 128 --priority 20000 --concurrency 2 --rate 4
 ```
 
 The first try went in one step (`solana program deploy --use-rpc`) through an RPC provider.
@@ -305,8 +305,8 @@ npm run model:replay -- --quick    # the accounts only: a few seconds
 npm run model:replay -- --session <address> [--cluster devnet|mainnet-beta|localnet] [--url <rpc>]
 ```
 
-`packages/model/scripts/replay.cjs` checks a story the model wrote on Solana, using the chain and this repository
-and nothing else. It needs Rust and Node: no `npm ci`, and no weights from `packages/model/scripts/fetch.sh`,
+`packages/model/scripts/replay.ts` checks a story the model wrote on Solana, using the chain and this repository
+and nothing else. It needs Rust and Node 22.18 or newer: no `npm ci`, and no weights from `packages/model/scripts/fetch.sh`,
 because the model's bytes come from the model account. It reads:
 
 - every transaction on the story's address: StartSession (the prompt, and how words are
@@ -356,15 +356,15 @@ What to know before relying on it:
   the first story. The tests in `apps/chain/sequencer/tests/llm.rs` are what compare the program's
   bytecode with this code, unit by unit.
 - It replays a story started with StartSession and written with Step, on a model kept in one
-  account: what `run-chain.cjs` writes. The live story's sessions on Neuron Network
+  account: what `run-chain.ts` writes. The live story's sessions on Neuron Network
   (StartSessionWith, Append, a model in parts) aren't covered, and it says so if pointed at one.
 
 ```bash
-node packages/model/scripts/close.cjs <account> --cluster devnet         # dry run: what it is, its deposit, its authority
-node packages/model/scripts/close.cjs <account> --cluster devnet --yes   # close it; the deposit goes to the keypair (or --to)
+node packages/model/scripts/close.ts <account> --cluster devnet         # dry run: what it is, its deposit, its authority
+node packages/model/scripts/close.ts <account> --cluster devnet --yes   # close it; the deposit goes to the keypair (or --to)
 ```
 
-`close.cjs` closes a session, or a model whose upload was never finished, and returns the
+`close.ts` closes a session, or a model whose upload was never finished, and returns the
 rent deposit. A finalized model can't be closed. Accounts recorded in
 `packages/model/weights/<cluster>-state.json` (the locked model, the verified sessions the site links to)
 need `--force`.
