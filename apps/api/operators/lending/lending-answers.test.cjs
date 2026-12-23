@@ -108,7 +108,7 @@ for (const [what, key, state] of [["the node lists", WRITING, "invited"], ["that
   });
 }
 
-for (const query of ["", "?key=", "?key=nope", `?key=nope&key=${WRITING}`, `?Key=${WRITING}`, `?key=${WRITING}%20`, `?key=${WRITING}x`]) {
+for (const query of ["", "?key=", "?key=nope", `?key=nope&key=${WRITING}`, `?Key=${WRITING}`, `?key=${WRITING}%20`, `?key=${WRITING}0`]) {
   test(`a status asked with ${JSON.stringify(query.replace(WRITING, "ADDRESS"))} isn't a machine's address, and still costs two calls`, async (t) => {
     const { ask, costs } = await lendingServer(t);
 
