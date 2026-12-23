@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { randomInt } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -10,6 +11,8 @@ const HOME = path.join(import.meta.dirname, "..");
 const STAND_INS = path.join(import.meta.dirname, "stand-ins.cts");
 const LIMIT_MS = 30_000;
 const KILLED = "SIGKILL";
+const BELOW_HANDED_OUT_PORTS = { from: 20_000, to: 32_000 };
+const PORT_TRIES = 20;
 
 export type Step = [step: string, ...given: unknown[]];
 export type Run = {
@@ -29,13 +32,20 @@ export function place(t: Pick<TestContext, "after">): string {
   return dir;
 }
 
-export function freePort(): Promise<number> {
+function isFree(port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const server = net.createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
-    });
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
   });
+}
+
+export async function freePort(): Promise<number> {
+  for (let tries = 0; tries < PORT_TRIES; tries++) {
+    const port = randomInt(BELOW_HANDED_OUT_PORTS.from, BELOW_HANDED_OUT_PORTS.to);
+    if (await isFree(port)) return port;
+  }
+  throw new Error(`no free port in ${PORT_TRIES} tries`);
 }
 
 function stepsIn(file: string): Step[] {
