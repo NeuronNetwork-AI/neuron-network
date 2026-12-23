@@ -23,9 +23,9 @@ function refuse(error: FastifyError | PickError, reply: FastifyReply): FastifyRe
 
 export function picksRoutes({ allowed, file, picks }: PicksParts): Feature {
   return async (app) => {
-    typed(app).get("/feed/picks", { schema: { summary: "The log of readers' signed picks", ...logOf("Picks") } }, (request, reply) => {
-      reply.hijack();
+    typed(app).get("/feed/picks", { schema: { summary: "The log of readers' signed picks", ...logOf("Picks") } }, async (request, reply) => {
       sendLog(request.raw, reply.raw, { file, name: "Picks", none: "No picks have been sent here.", allowed });
+      reply.hijack();
     });
 
     if (!picks) {

@@ -29,8 +29,8 @@ function emptyNotFound(res: ServerResponse): void {
 }
 
 function isSpelledAsTheRoute(request: FastifyRequest): boolean {
-  const route = request.routeOptions.url ?? "";
-  return /[:*]/.test(route) || pathOf(request.raw) === route;
+  const given = pathOf(request.raw).split("/");
+  return (request.routeOptions.url ?? "").split("/").every((part, i) => part.startsWith(":") || part === "*" || part === given[i]);
 }
 
 function onlyKnownAddresses(app: FastifyInstance): void {
@@ -40,6 +40,8 @@ function onlyKnownAddresses(app: FastifyInstance): void {
     return emptyNotFound(reply.raw);
   });
 }
+
+const hungUp = (req: IncomingMessage): boolean => req.destroyed && !req.complete;
 
 function parsed(body: Buffer): unknown {
   try {
@@ -77,6 +79,7 @@ export function createApi({ features, log }: { features: Feature[]; log: (line: 
   readAnyBodyAsJson(app);
   answerPlainJson(app);
   app.setErrorHandler((error, request, reply) => {
+    if (hungUp(request.raw)) return reply.hijack();
     log(`${request.method} ${pathOf(request.raw)} failed: ${error instanceof Error && error.stack ? error.stack : error}`);
     return reply.code(500).send(FAILED);
   });
