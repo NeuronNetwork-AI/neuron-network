@@ -1,11 +1,12 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } = require("@solana/web3.js");
-const { PROGRAM_ID } = require("../../../../packages/lane-client/lane.cjs");
-const { NOTICE_METHODS, readRules, sendNotice } = require("../index.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import type { AccountMeta } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { PROGRAM_ID } from "../../../../packages/lane-client/lane.cjs";
+import { NOTICE_METHODS, readRules, sendNotice } from "../index.ts";
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const BASE64 = { encoding: "base64" };
@@ -14,9 +15,9 @@ const KEY = Keypair.generate();
 const OTHER = Keypair.generate();
 const ANNOUNCED = Buffer.concat([Buffer.from([7]), Buffer.alloc(64, 1)]);
 
-const meta = (pubkey, isSigner, isWritable) => ({ pubkey, isSigner, isWritable });
+const meta = (pubkey: PublicKey, isSigner: boolean, isWritable: boolean): AccountMeta => ({ pubkey, isSigner, isWritable });
 const system = meta(SystemProgram.programId, false, false);
-function instruction({ authority = KEY, data = ANNOUNCED, more = [system], programId = PROGRAM_ID } = {}) {
+function instruction({ authority = KEY, data = ANNOUNCED, more = [system], programId = PROGRAM_ID }: { authority?: Keypair; data?: Buffer; more?: AccountMeta[]; programId?: PublicKey } = {}): TransactionInstruction {
   const keys = [meta(Keypair.generate().publicKey, false, true), meta(authority.publicKey, true, true), meta(RULES, false, false), ...more];
   return new TransactionInstruction({ programId, keys, data });
 }
@@ -24,18 +25,18 @@ const announcement = () => instruction();
 const retraction = () => instruction({ data: Buffer.from([8]), more: [] });
 const payment = () => SystemProgram.transfer({ fromPubkey: KEY.publicKey, toPubkey: OTHER.publicKey, lamports: 1 });
 
-function signed(instructions, signers = [KEY]) {
+function signed(instructions: TransactionInstruction[], signers: [Keypair, ...Keypair[]] = [KEY]): Buffer {
   const tx = new Transaction({ feePayer: signers[0].publicKey, recentBlockhash: BLOCKHASH }).add(...instructions);
   tx.sign(...signers);
   return tx.serialize();
 }
-function forged() {
+function forged(): Buffer {
   const wire = Buffer.from(signed([announcement()]));
-  wire[10] ^= 1;
+  wire.writeUInt8(wire.readUInt8(10) ^ 1, 10);
   return wire;
 }
 
-function rulesHeld({ authority = KEY.publicKey, bytes = 72, mark = "NLRU" } = {}) {
+function rulesHeld({ authority = KEY.publicKey, bytes = 72, mark = "NLRU" }: { authority?: PublicKey | null; bytes?: number; mark?: string } = {}): Buffer {
   const data = Buffer.alloc(bytes);
   data.write(mark);
   data.writeBigUInt64LE(150n, 8);
@@ -44,13 +45,14 @@ function rulesHeld({ authority = KEY.publicKey, bytes = 72, mark = "NLRU" } = {}
   return data;
 }
 
-async function chainWith(t, { rules = rulesHeld(), owner = PROGRAM_ID, sending = { result: "signature" } } = {}) {
-  const sent = [];
-  const looked = [];
+type Given = { rules?: Buffer | null; owner?: PublicKey; sending?: { result: string } | { error: object } | ((res: http.ServerResponse) => unknown) };
+async function chainWith(t: TestContext, { rules = rulesHeld(), owner = PROGRAM_ID, sending = { result: "signature" } }: Given = {}) {
+  const sent: { method: string; params: unknown[]; type: string | undefined }[] = [];
+  const looked: unknown[][] = [];
   const node = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
-    const { id, method, params } = JSON.parse(body);
+    const { id, method, params }: { id: unknown; method: string; params: [string, { commitment?: string }] } = JSON.parse(body);
     if (method === "getAccountInfo") {
       looked.push([params[0], params[1].commitment]);
       const value = rules && { data: [rules.toString("base64"), "base64"], owner: owner.toBase58(), lamports: 1, executable: false, rentEpoch: 0, space: rules.length };
@@ -59,40 +61,40 @@ async function chainWith(t, { rules = rulesHeld(), owner = PROGRAM_ID, sending =
     sent.push({ method, params, type: req.headers["content-type"] });
     return typeof sending === "function" ? sending(res) : res.end(JSON.stringify({ jsonrpc: "2.0", id, ...sending }));
   });
-  await new Promise((resolve) => node.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => node.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     node.close();
     node.closeAllConnections();
   });
-  return { connection: new Connection(`http://127.0.0.1:${node.address().port}`), sent, looked };
+  return { connection: new Connection(`http://127.0.0.1:${(node.address() as AddressInfo).port}`), sent, looked };
 }
 
-function clockRunsOut(t) {
-  const waited = [];
-  let latest;
-  t.mock.method(AbortSignal, "timeout", (ms) => {
+function clockRunsOut(t: TestContext) {
+  const waited: number[] = [];
+  let latest: AbortController | undefined;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
     waited.push(ms);
     latest = new AbortController();
     return latest.signal;
   });
-  return { waited, whenAsked: () => latest.abort(new DOMException("too late", "TimeoutError")) };
+  return { waited, whenAsked: () => latest?.abort(new DOMException("too late", "TimeoutError")) };
 }
 
 test("the lane's rules are read as the chain has them now", async (t) => {
   const { connection, looked } = await chainWith(t);
-  const { expirySlots, maxPositions, authority } = await readRules(connection);
-  assert.deepEqual([expirySlots, maxPositions, authority.toBase58()], [150, 2048, KEY.publicKey.toBase58()]);
+  const { expirySlots, maxPositions, authority } = (await readRules(connection)) ?? {};
+  assert.deepEqual([expirySlots, maxPositions, authority?.toBase58()], [150, 2048, KEY.publicKey.toBase58()]);
   assert.deepEqual(looked, [[RULES.toBase58(), "processed"]]);
 });
 
-for (const [what, held] of [["whose key is all zeros", rulesHeld({ authority: null })], ["too short to name one", rulesHeld({ bytes: 63 })], ["of the shortest length", rulesHeld({ bytes: 32 })]]) {
+for (const [what, held] of [["whose key is all zeros", rulesHeld({ authority: null })], ["too short to name one", rulesHeld({ bytes: 63 })], ["of the shortest length", rulesHeld({ bytes: 32 })]] as const) {
   test(`rules ${what} say that no key adds models`, async (t) => {
     const { connection } = await chainWith(t, { rules: held });
     assert.deepEqual(await readRules(connection), { expirySlots: 150, maxPositions: 2048, authority: null });
   });
 }
 
-for (const [what, chain] of [["without the account", { rules: null }], ["where another program holds it", { owner: SystemProgram.programId }], ["where it is under 32 bytes", { rules: rulesHeld({ bytes: 31 }) }], ["where it holds something else", { rules: rulesHeld({ mark: "NLXX" }) }]]) {
+for (const [what, chain] of [["without the account", { rules: null }], ["where another program holds it", { owner: SystemProgram.programId }], ["where it is under 32 bytes", { rules: rulesHeld({ bytes: 31 }) }], ["where it holds something else", { rules: rulesHeld({ mark: "NLXX" }) }]] as const) {
   test(`a chain ${what} has no rules, and takes no notice`, async (t) => {
     const { connection, sent } = await chainWith(t, chain);
     assert.equal(await readRules(connection), null);
@@ -100,7 +102,7 @@ for (const [what, chain] of [["without the account", { rules: null }], ["where a
   });
 }
 
-for (const [what, make] of [["an announcement", announcement], ["the taking back of one", retraction]]) {
+for (const [what, make] of [["an announcement", announcement], ["the taking back of one", retraction]] as const) {
   test(`${what} signed by the key that adds models is passed on, checked against the newest block`, async (t) => {
     const { connection, sent } = await chainWith(t);
     const text = signed([make()]).toString("base64");
@@ -109,7 +111,7 @@ for (const [what, make] of [["an announcement", announcement], ["the taking back
   });
 }
 
-const NOT_NOTICES = [
+const NOT_NOTICES: [string, () => Buffer][] = [
   ["one from another key", () => signed([instruction({ authority: OTHER })], [OTHER])],
   ["one somebody else pays for", () => signed([announcement()], [OTHER, KEY])],
   ["a payment by the key", () => signed([payment()])],
@@ -149,7 +151,7 @@ for (const [what, params] of [["no params", undefined], ["null", null], ["words"
 test("a notice of exactly 1800 characters is still read", async (t) => {
   const { connection, sent } = await chainWith(t);
   assert.deepEqual(await sendNotice(connection, [TEXT.padEnd(1800, "="), BASE64]), { result: "signature" });
-  assert.equal(sent[0].params[0], TEXT);
+  assert.equal(sent[0]?.params[0], TEXT);
 });
 
 test("what the chain turns down is told as the chain tells it", async (t) => {

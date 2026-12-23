@@ -1,20 +1,25 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import * as modelClient from "../../../../packages/model-client/index.cjs";
+import type { LocalNode, ModelFile, NodeLane, NodeOptions } from "../../../../packages/model-client/index.cjs";
+import { PROGRAM_ID } from "../../../../packages/lane-client/lane.cjs";
+import { createApi } from "../../contract/index.ts";
+import { explorerRoutes, openExplorer } from "../../explorer/index.ts";
+import type { ExplorerParts } from "../../explorer/index.ts";
+import { UploadProgress } from "../schemas.ts";
+import { fundAuthority, laneModelsAt, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } from "../index.ts";
 
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { execFile } = require("child_process");
-const { promisify } = require("util");
-const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../../packages/model-client/index.cjs");
-const { PROGRAM_ID } = require("../../../../packages/lane-client/lane.cjs");
-const { createApi } = require("../../contract/index.ts");
-const { explorerRoutes, openExplorer } = require("../../explorer/index.ts");
-const { UploadProgress } = require("../schemas.ts");
-const { fundAuthority, laneModelsAt, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } = require("../index.ts");
+type NodeGiven = Partial<Omit<NodeOptions, "lane">> & { lane: Partial<NodeLane> };
+type WholeClient = Omit<typeof modelClient, "startLocalNode"> & { loadInfo: (maxSeq: number) => ModelFile; startLocalNode: (given: NodeGiven) => Promise<LocalNode> };
+const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = modelClient as WholeClient;
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
@@ -22,43 +27,50 @@ const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
 const BLOB = path.join(REPO, "packages/model/weights/stories260K.nllm");
 const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "packages/model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
 
-const meta = (pubkey, isSigner, isWritable) => ({ pubkey, isSigner, isWritable });
-function announcement(authority) {
+const meta = (pubkey: PublicKey, isSigner: boolean, isWritable: boolean) => ({ pubkey, isSigner, isWritable });
+function announcement(authority: PublicKey): TransactionInstruction {
   const keys = [meta(Keypair.generate().publicKey, false, true), meta(authority, true, true), meta(RULES, false, false), meta(SystemProgram.programId, false, false)];
   return new TransactionInstruction({ programId: PROGRAM_ID, keys, data: Buffer.concat([Buffer.from([7]), Buffer.alloc(64, 1)]) });
 }
-function signed(ixs, signers, blockhash) {
+function signed(ixs: TransactionInstruction[], signers: [Keypair, ...Keypair[]], blockhash: string): Buffer {
   const tx = new Transaction({ feePayer: signers[0].publicKey, recentBlockhash: blockhash }).add(...ixs);
   tx.sign(...signers);
   return tx.serialize();
 }
 
-async function serve(node) {
+function addressIn(text: string): string {
+  const [, address] = /^address\s+(\S+)$/m.exec(text) ?? [];
+  assert.ok(address);
+  return address;
+}
+
+async function serve(node: () => LocalNode): Promise<{ server: http.Server; seen: { sent: number; pieces: number }; url: string }> {
   const seen = { sent: 0, pieces: 0 };
   const allowed = () => true;
-  const send = (params) => {
+  const send = (params: unknown) => {
     seen.sent += 1;
     return sendNotice(node().connection, params);
   };
-  const info = () => ({ model: null, parts: [] });
+  const noStory: unknown = { model: null, parts: [] };
+  const info = () => noStory as ReturnType<ExplorerParts["info"]>;
   const explorer = openExplorer({ url: () => node().url, node, info });
   const features = [explorerRoutes({ allowed, explorer, info, notices: { methods: NOTICE_METHODS, send }, log: () => {} }), modelsRoutes({ allowed, nodeUrl: () => node().url, lane: true, list: null })];
   const api = createApi({ features, log: () => {} });
   await api.ready();
   const server = http.createServer((req, res) => {
-    const at = req.url.split("?")[0];
+    const [at = ""] = (req.url ?? "").split("?");
     if (at === "/") req.url = "/rpc";
     if (req.method === "POST" && at.startsWith("/sync/")) seen.pieces += 1;
     return api.answer(req, res);
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })));
 }
 
 test("a model is added from outside by the key that adds models, and by nobody else", { skip: missing.length ? `missing ${missing.join(", ")}` : false, timeout: 180_000 }, async () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-models-js-"));
   const key = Keypair.generate();
   const other = Keypair.generate();
-  const file = (name, k) => {
+  const file = (name: string, k: Keypair) => {
     fs.writeFileSync(path.join(work, name), JSON.stringify([...k.secretKey]));
     return path.join(work, name);
   };
@@ -68,8 +80,8 @@ test("a model is added from outside by the key that adds models, and by nobody e
     const keyFile = file("key.json", key);
     const otherFile = file("other.json", other);
     const rules = await readRules(node.connection);
-    assert.strictEqual(rules.maxPositions, 2048);
-    assert.ok(rules.authority.equals(key.publicKey));
+    assert.strictEqual(rules?.maxPositions, 2048);
+    assert.ok(rules.authority?.equals(key.publicKey));
 
     const llm = new Llm(node.connection, node.payer, node.program, loadInfo(256), { pollMs: 25 });
     assert.strictEqual(await fundAuthority(llm, key.publicKey), LAMPORTS_PER_SOL);
@@ -83,15 +95,15 @@ test("a model is added from outside by the key that adds models, and by nobody e
     const options = { encoding: "base64" };
     for (const params of [[pay.toString("base64"), options], [], null, ["", options], [7, options], [pay.toString("base64")]]) assert.strictEqual(await sendNotice(node.connection, params), null);
 
-    const wrong = await sendNotice(node.connection, [signed([announcement(key.publicKey)], [key], blockhash).toString("base64"), options]);
+    const wrong = (await sendNotice(node.connection, [signed([announcement(key.publicKey)], [key], blockhash).toString("base64"), options])) as { error?: { message?: string } } | null;
     assert.ok(wrong?.error?.message, JSON.stringify(wrong));
 
     const second = path.join(work, "second.nllm");
     const blob = fs.readFileSync(BLOB);
-    for (let i = blob.length >> 2; i < (blob.length * 3) / 4; i += 97) blob[i] ^= 4;
+    for (let i = blob.length >> 2; i < (blob.length * 3) / 4; i += 97) blob.writeUInt8(blob.readUInt8(i) ^ 4, i);
     fs.writeFileSync(second, blob);
-    const cli = async (...args) => (await promisify(execFile)(NODE_BIN, ["model", ...args], { env: { ...process.env, RUST_LOG: "warn" } })).stdout;
-    const address = /^address\s+(\S+)$/m.exec(await cli("show", second))[1];
+    const cli = async (...args: string[]) => (await promisify(execFile)(NODE_BIN, ["model", ...args], { env: { ...process.env, RUST_LOG: "warn" } })).stdout;
+    const address = addressIn(await cli("show", second));
 
     await assert.rejects(cli("upload", second, "--authority", keyFile, "--to", url), /announce/i);
     const from = (await node.connection.getSlot()) + 10;
@@ -113,16 +125,16 @@ test("a model is added from outside by the key that adds models, and by nobody e
     }
 
     const third = path.join(work, "third.nllm");
-    blob[blob.length >> 1] ^= 4;
+    blob.writeUInt8(blob.readUInt8(blob.length >> 1) ^ 4, blob.length >> 1);
     fs.writeFileSync(third, blob);
-    const later = /^address\s+(\S+)$/m.exec(await cli("announce", third, "--from-slot", String((await node.connection.getSlot()) + 5_000), "--authority", keyFile, "--rpc", url))[1];
+    const later = addressIn(await cli("announce", third, "--from-slot", String((await node.connection.getSlot()) + 5_000), "--authority", keyFile, "--rpc", url));
     const record = () => node.connection.getAccountInfo(new PublicKey(later), "processed");
     assert.ok(await record());
     await cli("retract", later, "--authority", keyFile, "--rpc", url);
     assert.strictEqual(await record(), null);
     assert.strictEqual(seen.sent, 3);
 
-    const at = (q, body) => fetch(`${url}/sync/upload/${address}${q}`, { method: "POST", body });
+    const at = (q: string, body: NonNullable<RequestInit["body"]>) => fetch(`${url}/sync/upload/${address}${q}`, { method: "POST", body });
     assert.strictEqual((await at("", "x")).status, 400);
     assert.strictEqual((await at("?at=0", Buffer.alloc(8 * 1024 * 1024 + 1))).status, 413);
   } finally {

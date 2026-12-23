@@ -1,48 +1,51 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { readerModels } = require("../../chat/index.ts");
-const { laneModelsAt, openModelList } = require("../index.ts");
-const { ListAnswers } = require("../schemas.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { readerModels } from "../../chat/index.ts";
+import { laneModelsAt, openModelList } from "../index.ts";
+import { ListAnswers } from "../schemas.ts";
 
 const TINY = { id: "tiny", name: "Tiny", line: "The smallest.", at: "A" };
 const MID = { id: "mid", name: "Mid", line: "In the middle.", at: "B" };
 const BIG = { id: "big", name: "Big", line: "The largest.", at: "C" };
-const live = (...addresses) => ({ result: { value: { live: addresses.map((model) => ({ model })) } } });
-const hosts = (value) => ({ result: { withinSecs: 300, value } });
+
+type Said = { result: unknown } | { error: unknown } | ((res: http.ServerResponse) => unknown);
+const live = (...addresses: string[]): Said => ({ result: { value: { live: addresses.map((model) => ({ model })) } } });
+const hosts = (value: Record<string, number>): Said => ({ result: { withinSecs: 300, value } });
 const NO_COUNTS = { error: { message: "unknown method" } };
 
-async function nodeWith(t, answers) {
-  const asked = [];
+async function nodeWith(t: TestContext, answers: Record<string, Said>) {
+  const asked: string[] = [];
   const node = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
-    const { method } = JSON.parse(body);
+    const { method }: { method: string } = JSON.parse(body);
     asked.push(method);
     const answer = answers[method];
     return typeof answer === "function" ? answer(res) : res.end(JSON.stringify(answer));
   });
-  await new Promise((resolve) => node.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => node.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     node.close();
     node.closeAllConnections();
   });
-  return { url: `http://127.0.0.1:${node.address().port}`, asked };
+  return { url: `http://127.0.0.1:${(node.address() as AddressInfo).port}`, asked };
 }
 
-function filesHolding(t, files) {
+function filesHolding(t: TestContext, files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-model-files-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
   return dir;
 }
 
-async function opened(t, { offered = [TINY, MID, BIG], lane = true, getLaneModels = live("A", "B", "C"), getLaneHosts = hosts({}), files = {} } = {}) {
+type Given = { offered?: (typeof TINY)[]; lane?: boolean; getLaneModels?: Said; getLaneHosts?: Said; files?: Record<string, string> };
+async function opened(t: TestContext, { offered = [TINY, MID, BIG], lane = true, getLaneModels = live("A", "B", "C"), getLaneHosts = hosts({}), files = {} }: Given = {}) {
   const answers = { getLaneModels, getLaneHosts };
   const { url, asked } = await nodeWith(t, answers);
   const clock = { t: 1_000_000 };
@@ -50,15 +53,15 @@ async function opened(t, { offered = [TINY, MID, BIG], lane = true, getLaneModel
   return { list, asked, clock, answers };
 }
 
-function clockRunsOut(t) {
-  const waited = [];
-  let latest;
-  t.mock.method(AbortSignal, "timeout", (ms) => {
+function clockRunsOut(t: TestContext) {
+  const waited: number[] = [];
+  let latest: AbortController | undefined;
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
     waited.push(ms);
     latest = new AbortController();
     return latest.signal;
   });
-  return { waited, whenAsked: () => latest.abort(new DOMException("too late", "TimeoutError")) };
+  return { waited, whenAsked: () => latest?.abort(new DOMException("too late", "TimeoutError")) };
 }
 
 test("each live model comes with its name, its line, its address, its machines and the size of the node's file", async (t) => {
@@ -97,7 +100,7 @@ test("a chain without the lane lists every model and asks the node nothing", asy
   assert.deepEqual(asked, []);
 });
 
-for (const [what, getLaneHosts] of [["says it can't", NO_COUNTS], ["cuts off", (res) => res.destroy()], ["answers something else", (res) => res.end("<h1>")]]) {
+for (const [what, getLaneHosts] of [["says it can't", NO_COUNTS], ["cuts off", (res: http.ServerResponse) => res.destroy()], ["answers something else", (res: http.ServerResponse) => res.end("<h1>")]] as const) {
   test(`a node that ${what} when asked for machines still gives the list, with no count`, async (t) => {
     const { list } = await opened(t, { getLaneHosts });
     const { window, models } = await list();
