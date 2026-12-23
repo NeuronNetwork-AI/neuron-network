@@ -1,0 +1,68 @@
+.pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-16);
+}
+.pager a {
+  display: block;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  color: var(--text);
+  font-weight: 500;
+  background: var(--surface);
+  transition: border-color var(--fast) var(--ease);
+}
+.pager a:hover {
+  border-color: var(--brand);
+}
+.pager a span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.pager__next {
+  text-align: right;
+  grid-column: 2;
+}
+
+.cards {
+  display: grid;
+  gap: var(--space-3);
+}
+@media (min-width: 720px) {
+  .cards--3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (min-width: 1000px) {
+  .cards--3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.cards--docs {
+  margin-top: var(--space-4);
+}
+.cards--docs .card {
+  display: block;
+  padding: var(--space-5);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color var(--fast) var(--ease);
+}
+.cards--docs .card:hover {
+  border-color: var(--brand);
+}
+.cards--docs .card h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 700;
+}
+.cards--docs .card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}

@@ -1,0 +1,18 @@
+.lost {
+  min-height: calc(100vh - 65px - 120px);
+  display: grid;
+  align-content: center;
+  gap: var(--space-5);
+  justify-items: start;
+  padding-block: var(--space-16);
+}
+.lost p {
+  color: var(--color-text-secondary);
+  max-width: 34em;
+  font-size: 19px;
+}
+.lost__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
