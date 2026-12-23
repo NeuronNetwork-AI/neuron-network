@@ -41,7 +41,7 @@ const { createApi } = require("./contract/index.ts");
 const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
 const { openProfiles } = require("./profile/index.ts");
-const { chatRoutes, openRooms, readerModels } = require("./chat/index.ts");
+const { openRooms, readerModels } = require("./chat/index.ts");
 const { openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
 const { openExplorer } = require("./explorer/index.ts");
@@ -251,7 +251,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     reports,
     lending,
   };
-  const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
   const features = everyFeature({
     allowed: rpcAllowed,
     explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) },
@@ -261,6 +260,7 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello },
     profile: { file: PROFILES_LOG, site: SITE_URL, profiles },
     walletGate: { holders: chats && chats.passes },
+    chat: { chats, refusedByGate: (e) => e instanceof HolderError },
   });
   const api = createApi({ features, log: (m) => console.error(m) });
   const server = http
@@ -271,8 +271,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (readersChat.takes(req.method, url)) {
-        return readersChat.answer(req, res, url);
       } else if (url === "/health" || url === "/feed/health") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));

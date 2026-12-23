@@ -1,86 +1,94 @@
+import type { FastifyError, FastifyReply } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { clientOf, postedObject, sendJson } from "../http/index.ts";
+import { documented, isTooLong, isUnreadable, typed } from "../contract/index.ts";
+import type { Feature } from "../contract/index.ts";
+import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
-import { ChatError } from "./chats.ts";
-import type { ChatEvent, ChatRooms } from "./chats.ts";
+import type { ChatRooms } from "./chats.ts";
+import { ChatError, REFUSALS } from "./refusals.ts";
+import { ChatStateAnswers, MessagePosted, SentAnswers, StreamAnswers, StreamAsked } from "./schemas.ts";
+import type { ChatEvent } from "./schemas.ts";
 
 const PING_MS = 15_000;
-const READ_CALLS = 1;
+const STATE_CALLS = 1;
 const SEND_CALLS = 2;
 const STREAM_CALLS = 2;
 const CLOSED = { error: "closed", message: "The terminal isn't open right now." };
-const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
-const TOO_MANY_POSTS = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 };
+const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" } as const;
+const TOO_MANY_POSTS = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds.", retryIn: 10 } as const;
 const TOO_LONG = { error: "size", message: "That message is too long to send." };
 const NOT_A_MESSAGE = { error: "body", message: "That isn't a message this page made. Send it again." };
-const GONE: ChatEvent = { type: "gone", message: "That conversation has ended." };
+const GONE: ChatEvent = { type: "gone", message: REFUSALS.gone.message };
 const STREAM_HEADERS = { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" };
+const STREAM_START = "retry: 3000\n\n";
+const PING = ": ping\n\n";
 
-type Refusal = Error & { code: string; status: number; retryIn: number | undefined };
-type ChatRoutesParts = { allowed: Allowed; chats: Pick<ChatRooms, "info" | "send" | "watch"> | null; refusedByGate: (error: unknown) => error is Refusal };
-type Answer = (req: IncomingMessage, res: ServerResponse) => unknown;
+type GateRefusal = Error & { code: string; status: number; retryIn: number | undefined };
+export type ChatParts = { allowed: Allowed; chats: Pick<ChatRooms, "info" | "send" | "watch"> | null; refusedByGate: (error: unknown) => error is GateRefusal };
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
-const askedChat = (req: IncomingMessage): string => new URLSearchParams((req.url ?? "").split("?")[1] ?? "").get("chat") ?? "";
+const askedChat = ({ url }: IncomingMessage): string => new URLSearchParams((url ?? "").split("?")[1] ?? "").get("chat") ?? "";
 
-export function chatRoutes({ allowed, chats, refusedByGate }: ChatRoutesParts) {
+function closedRoutes(): Feature {
+  return async (app) => {
+    const closed = { schema: { hide: true }, onRequest: async (_request: unknown, reply: FastifyReply) => reply.code(404).send(CLOSED) };
+    app.get("/feed/chat", closed, async () => CLOSED);
+    app.post("/feed/chat", closed, async () => CLOSED);
+    app.get("/feed/chat/events", closed, async () => CLOSED);
+  };
+}
+
+function tellOn(res: ServerResponse): (event: ChatEvent) => void {
+  return (event) => {
+    if (!res.headersSent) {
+      res.writeHead(200, STREAM_HEADERS);
+      res.write(STREAM_START);
+    }
+    res.write(`data: ${JSON.stringify(event)}\n\n`);
+    if (event.type === "closed" || event.type === "gone") res.end();
+  };
+}
+
+function untilTheyLeave(req: IncomingMessage, res: ServerResponse, stop: () => void): void {
+  const ping = setInterval(() => res.write(PING), PING_MS);
+  req.on("close", () => {
+    stop();
+    clearInterval(ping);
+  });
+}
+
+export function chatRoutes({ allowed, chats, refusedByGate }: ChatParts): Feature {
   if (!refusedByGate) throw new Error("chat: the routes need refusedByGate, to tell a gate's refusal from a fault");
+  if (!chats) return closedRoutes();
 
-  const howBusy: Answer = (req, res) => {
-    if (!chats) return sendJson(res, 404, CLOSED);
-    if (!allowed(clientOf(req), READ_CALLS)) return sendJson(res, 429, TOO_MANY);
-    return sendJson(res, 200, Object.assign({ open: true }, chats.info()));
+  const refuse = (error: FastifyError | Error, reply: FastifyReply): FastifyReply => {
+    if (isTooLong(error)) return reply.code(413).send(TOO_LONG);
+    if (isUnreadable(error)) return reply.code(400).send(NOT_A_MESSAGE);
+    if (error instanceof ChatError || refusedByGate(error)) return reply.code(error.status).send({ error: error.code, message: error.message, retryIn: error.retryIn });
+    throw error;
   };
 
-  const takeMessage = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!chats) return sendJson(res, 404, CLOSED);
-    if (!allowed(clientOf(req), SEND_CALLS)) return sendJson(res, 429, TOO_MANY_POSTS);
-    const posted = await postedObject(req);
-    if (!("body" in posted)) return sendJson(res, posted.status, posted.status === 413 ? TOO_LONG : NOT_A_MESSAGE);
-    const { chat, text, model, pass } = posted.body;
-    try {
-      return sendJson(res, 200, await chats.send(chat ?? null, text, clientOf(req), textOrNull(model), textOrNull(pass)));
-    } catch (error) {
-      if (!(error instanceof ChatError) && !refusedByGate(error)) throw error;
-      return sendJson(res, error.status, { error: error.code, message: error.message, retryIn: error.retryIn });
-    }
-  };
+  return async (app) => {
+    typed(app).get("/feed/chat", {
+      schema: { summary: "How busy the terminal is, and which models readers can choose", response: ChatStateAnswers },
+      onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), STATE_CALLS) ? undefined : reply.code(429).send(TOO_MANY)),
+    }, async () => chats.info());
 
-  const streamEvents: Answer = (req, res) => {
-    if (!chats) return sendJson(res, 404, CLOSED);
-    if (!allowed(clientOf(req), STREAM_CALLS)) return sendJson(res, 429, TOO_MANY);
-    res.writeHead(200, STREAM_HEADERS);
-    res.write("retry: 3000\n\n");
-    const send = (event: ChatEvent): void => void res.write(`data: ${JSON.stringify(event)}\n\n`);
-    const stop = chats.watch(askedChat(req), (event) => {
-      send(event);
-      if (event.type === "closed") res.end();
+    typed(app).post("/feed/chat", {
+      schema: { summary: "A reader's message to a model, written on the chain where anyone can read it", body: documented(MessagePosted), response: SentAnswers },
+      onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), SEND_CALLS) ? undefined : reply.code(429).send(TOO_MANY_POSTS)),
+      errorHandler: (error, _request, reply) => refuse(error, reply),
+    }, async ({ body, raw }) => chats.send(body["chat"] ?? null, body["text"], clientOf(raw), textOrNull(body["model"]), textOrNull(body["pass"])));
+
+    typed(app).get("/feed/chat/events", {
+      schema: { summary: "A conversation as it happens", querystring: StreamAsked, response: StreamAnswers },
+      onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), STREAM_CALLS) ? undefined : reply.code(429).send(TOO_MANY)),
+    }, async ({ raw }, reply) => {
+      const tell = tellOn(reply.raw);
+      const stop = chats.watch(askedChat(raw), tell);
+      reply.hijack();
+      if (stop) untilTheyLeave(raw, reply.raw, stop);
+      else tell(GONE);
     });
-    if (!stop) {
-      send(GONE);
-      return res.end();
-    }
-    const ping = setInterval(() => res.write(": ping\n\n"), PING_MS);
-    return req.on("close", () => {
-      stop();
-      clearInterval(ping);
-    });
-  };
-
-  const answerMessage: Answer = (req, res) =>
-    takeMessage(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(500).end();
-    });
-
-  const routes = [
-    { method: "GET", path: "/feed/chat", answer: howBusy },
-    { method: "POST", path: "/feed/chat", answer: answerMessage },
-    { method: "GET", path: "/feed/chat/events", answer: streamEvents },
-  ];
-  const find = (method: string | undefined, url: string) => routes.find((route) => route.method === method && route.path === url);
-
-  return {
-    takes: (method: string | undefined, url: string): boolean => find(method, url) !== undefined,
-    answer: (req: IncomingMessage, res: ServerResponse, url: string): unknown => find(req.method, url)?.answer(req, res),
   };
 }

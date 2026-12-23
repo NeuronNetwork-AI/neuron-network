@@ -1,3 +1,5 @@
+import { chatRoutes } from "../chat/index.ts";
+import type { ChatParts } from "../chat/index.ts";
 import type { Feature } from "../contract/index.ts";
 import { explorerRoutes } from "../explorer/index.ts";
 import type { ExplorerParts } from "../explorer/index.ts";
@@ -15,8 +17,8 @@ import type { StoryParts } from "../story/index.ts";
 import { walletGateRoutes } from "../wallet-gate/index.ts";
 import type { WalletGateParts } from "../wallet-gate/index.ts";
 
-export type WebParts = { allowed: Allowed; explorer: Omit<ExplorerParts, "allowed">; models: Omit<ModelsParts, "allowed">; picks: Omit<PicksParts, "allowed">; operators: Omit<OperatorsParts, "allowed">; story: Omit<StoryParts, "allowed">; profile: Omit<ProfileParts, "allowed">; walletGate: Omit<WalletGateParts, "allowed"> };
+export type WebParts = { allowed: Allowed; explorer: Omit<ExplorerParts, "allowed">; models: Omit<ModelsParts, "allowed">; picks: Omit<PicksParts, "allowed">; operators: Omit<OperatorsParts, "allowed">; story: Omit<StoryParts, "allowed">; profile: Omit<ProfileParts, "allowed">; walletGate: Omit<WalletGateParts, "allowed">; chat: Omit<ChatParts, "allowed"> };
 
-export function everyFeature({ allowed, explorer, models, picks, operators, story, profile, walletGate }: WebParts): Feature[] {
-  return [picksRoutes({ allowed, ...picks }), explorerRoutes({ allowed, ...explorer }), modelsRoutes({ allowed, ...models }), operatorsRoutes({ allowed, ...operators }), storyRoutes({ allowed, ...story }), profileRoutes({ allowed, ...profile }), walletGateRoutes({ allowed, ...walletGate })];
+export function everyFeature({ allowed, explorer, models, picks, operators, story, profile, walletGate, chat }: WebParts): Feature[] {
+  return [picksRoutes({ allowed, ...picks }), explorerRoutes({ allowed, ...explorer }), modelsRoutes({ allowed, ...models }), operatorsRoutes({ allowed, ...operators }), storyRoutes({ allowed, ...story }), profileRoutes({ allowed, ...profile }), walletGateRoutes({ allowed, ...walletGate }), chatRoutes({ allowed, ...chat })];
 }

@@ -12,23 +12,20 @@ The page they see is [apps/site/terminal](../../site/terminal). How to switch it
 const list = readerModels({ file, model, name });
 const readers = await openRooms({ list, chain, llm, Session, modelAt, chatInfo, chatInfoLater, encoderOf, encoders, sessionsFile, nodeCopy, liveAddresses, log });
 const chats = await readers.start({ passes, gated });
-const routes = chatRoutes({ allowed, chats, refusedByGate });
-if (routes.takes(req.method, url)) return routes.answer(req, res, url);
+const features = everyFeature({ allowed, chat: { chats, refusedByGate }, explorer, picks });
 ```
 
 `chats` is null while the terminal is closed. `liveAddresses` is null on a chain without the model lane. `refusedByGate(error)` says if an error is the wallet gate turning a reader away.
 
 ## Routes
 
-| Route | What it does |
-|---|---|
-| `GET /feed/chat` | Says how busy the terminal is and which models are offered. Costs 1 call |
-| `POST /feed/chat` with `{ text, chat?, model?, pass? }` | Sends a message. Without `chat` it opens a conversation. Costs 2 calls |
-| `GET /feed/chat/events?chat=<id>` | Streams the conversation as Server-Sent Events. Costs 2 calls |
+`GET` and `POST /feed/chat` and `GET /feed/chat/events` are described in [openapi.json](../contract/openapi.json), from the schemas in [schemas.ts](schemas.ts).
+
+Asking how the terminal stands costs 1 call, and a message or a stream costs 2. Nothing is counted while the terminal is closed.
 
 A gated model needs a good `pass` with every message. `POST /feed/holder`, where a wallet gets its pass, is answered in [wallet-gate](../wallet-gate/README.md). `OPTIONS /feed/chat` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
 
-The stream starts with `retry: 3000` and `hello`, which holds the conversation so far. It is pinged every 15 seconds. It ends after `closed`, or after `gone` when there is no such conversation.
+The stream starts with `retry: 3000`, so a page that drops comes back after three seconds, and its `hello` holds everything it missed. It is pinged every 15 seconds.
 
 ## Why it is so
 

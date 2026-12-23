@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { PublicKey } from "@solana/web3.js";
 import { blocked } from "../moderation/index.ts";
+import { ChatError, TooLongForModel } from "./refusals.ts";
+import type { ChatCounts, ChatEvent, ChatState, Hello, OfferedModel, ReplyFacts, Sent } from "./schemas.ts";
 
 export const LIMITS = {
   textMax: 500,
@@ -28,70 +30,30 @@ const SEED_BYTES = 6;
 const CHAT_ID_BYTES = 12;
 const SAMPLING = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 };
 const NOT_FINISHED = "The chain didn't finish this reply. Send your message again.";
-const CROWDED = "Too many people are talking to the model right now. Try again in a minute.";
-const CROWDED_RETRY_S = 60;
 
 const SYSTEM = "You are a helpful AI assistant named SmolLM, trained by Hugging Face. Keep your answers short and clear.";
 const QWEN_SYSTEM = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant. Keep your answers short and clear.";
 const systemFor = (name: string): string => (/^qwen/i.test(name) ? QWEN_SYSTEM : SYSTEM);
 
-type Ended = "ended" | "full" | "limit";
-const ENDED = new Map<number, Ended>([[1, "ended"], [2, "full"], [3, "limit"]]);
-
-type ChatErrorCode = "text" | "blocked" | "model" | "long" | "gone" | "busy" | "stopped" | "rate" | "many" | "full";
-
-export class ChatError extends Error {
-  readonly code: ChatErrorCode;
-  readonly status: number;
-  readonly retryIn: number | undefined;
-
-  constructor(code: ChatErrorCode, status: number, message: string, retryIn?: number) {
-    super(message);
-    this.code = code;
-    this.status = status;
-    this.retryIn = retryIn;
-  }
-}
+const ENDED = new Map<number, ReplyFacts["ended"]>([[1, "ended"], [2, "full"], [3, "limit"]]);
 
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const CHAT_FORMAT_MARKS = /<\||\|>/;
 
 export function cleanMessage(raw: unknown, textMax: number = LIMITS.textMax): string {
-  if (typeof raw !== "string") throw new ChatError("text", 400, "Type a message first.");
-  if (CONTROL_CHARACTERS.test(raw)) throw new ChatError("text", 400, "That message has characters that can't be sent. Type it again.");
+  if (typeof raw !== "string") throw new ChatError("text");
+  if (CONTROL_CHARACTERS.test(raw)) throw new ChatError("text", { message: "That message has characters that can't be sent. Type it again." });
   const text = raw.replace(/\s+/g, " ").trim();
-  if (!text) throw new ChatError("text", 400, "Type a message first.");
-  if (text.length > textMax) throw new ChatError("text", 400, `A message can be up to ${textMax} characters. That one is ${text.length}.`);
-  if (CHAT_FORMAT_MARKS.test(text)) throw new ChatError("text", 400, "A message can't contain <| or |>.");
-  if (blocked(text)) throw new ChatError("blocked", 400, "That can't be written on the chain. Try saying it another way.");
+  if (!text) throw new ChatError("text");
+  if (text.length > textMax) throw new ChatError("text", { message: `A message can be up to ${textMax} characters. That one is ${text.length}.` });
+  if (CHAT_FORMAT_MARKS.test(text)) throw new ChatError("text", { message: "A message can't contain <| or |>." });
+  if (blocked(text)) throw new ChatError("blocked");
   return text;
 }
 
-type Stats = { tokens: number; steps: number; slots: [number, number]; ms: number; ended: Ended; session: string; promptTx: string | null; answerSlot?: number };
-type Turn = { n: number; text: string; ids: number[]; replyIds: number[]; reply: string; stats: Stats };
-type TurnState = "waiting" | "starting" | "reading" | "writing";
+type Turn = { n: number; text: string; ids: number[]; replyIds: number[]; reply: string; stats: ReplyFacts };
+type TurnState = NonNullable<Hello["now"]>["state"];
 type TurnNow = { n: number; text: string; state: TurnState; ahead: number; told: boolean; reply: string; session: string | null; promptTx: string | null; sent: number };
-type Hello = {
-  type: "hello";
-  chat: string;
-  model: { name: string };
-  textMax: number;
-  turns: (Stats & { turn: number; text: string; reply: string })[];
-  now: (Pick<TurnNow, "text" | "state" | "ahead" | "reply" | "session" | "promptTx" | "sent"> & { turn: number }) | null;
-  waiting: number;
-};
-export type ChatEvent =
-  | Hello
-  | { type: "you"; turn: number; text: string }
-  | { type: "waiting"; turn: number; ahead: number }
-  | { type: "starting"; turn: number }
-  | { type: "start"; turn: number; session: string; promptTx: string | null; kept: number | null; of: number | null }
-  | { type: "work"; turn: number; sent: number; writing: boolean; lane: true | undefined }
-  | { type: "text"; turn: number; text: string }
-  | (Stats & { type: "end"; turn: number; reply: string })
-  | { type: "error"; turn: number; message: string }
-  | { type: "closed"; message: string }
-  | { type: "gone"; message: string };
 type Hear = (event: ChatEvent) => void;
 
 type Slot = { i: number; owner: Chat | null; busy: boolean; used: number; fails: number };
@@ -118,8 +80,6 @@ export type Backend = {
   run: (slot: SlotId, hear: RunHear) => Promise<Written>;
 };
 
-export type ChatsInfo = { open: number; waiting: number; writing: number; replies: number; textMax: number; maxNew: number };
-type Sent = { chat: string; turn: number; ahead: number };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const withinTheHour = (times: number[], now: number): number[] => times.filter((sentAt) => sentAt > now - HOUR_MS);
@@ -145,7 +105,7 @@ export class Chats {
     this.#slots = Array.from({ length: this.#limits.slots }, (_, i) => ({ i, owner: null, busy: false, used: 0, fails: 0 }));
   }
 
-  info(): ChatsInfo {
+  info(): ChatCounts {
     return { open: this.chats.size, waiting: this.#queue.length, writing: this.#running, replies: this.#served, textMax: this.#limits.textMax, maxNew: this.#limits.maxNew };
   }
 
@@ -156,17 +116,17 @@ export class Chats {
   send(id: unknown, raw: unknown, client: string): Sent {
     const text = cleanMessage(raw, this.#limits.textMax);
     const known = id === null || id === undefined ? null : this.#chatOf(id);
-    if (known === undefined) throw new ChatError("gone", 404, "That conversation has ended.");
+    if (known === undefined) throw new ChatError("gone");
     if (known) {
       known.client = client;
-      if (known.now) throw new ChatError("busy", 409, "Wait for the answer to your last message.");
+      if (known.now) throw new ChatError("busy");
     }
     const t = this.#now();
     const times = withinTheHour(this.#sent.get(client) ?? [], t);
     if (times.length >= this.#limits.perClientHour) {
-      throw new ChatError("rate", 429, `That's ${this.#limits.perClientHour} messages in an hour, the most one reader can send. Try again later.`, Math.ceil(((times[0] ?? t) + HOUR_MS - t) / 1000));
+      throw new ChatError("rate", { message: `That's ${this.#limits.perClientHour} messages in an hour, the most one reader can send. Try again later.`, retryIn: Math.ceil(((times[0] ?? t) + HOUR_MS - t) / 1000) });
     }
-    if (this.#queue.length >= this.#limits.queueMax) throw new ChatError("full", 503, CROWDED, CROWDED_RETRY_S);
+    if (this.#queue.length >= this.#limits.queueMax) throw new ChatError("full");
     const chat = known ?? this.#open(client);
     times.push(t);
     this.#sent.set(client, times);
@@ -188,10 +148,10 @@ export class Chats {
       this.#close(chat, "You opened another conversation, so this one ended.");
       mine.splice(mine.indexOf(chat), 1);
     }
-    if (mine.length >= this.#limits.perClientChats) throw new ChatError("many", 429, "You have too many conversations open. Wait for an answer to finish.");
+    if (mine.length >= this.#limits.perClientChats) throw new ChatError("many");
     if (this.chats.size >= this.#limits.maxChats) {
       const [oldest] = [...this.chats.values()].filter((chat) => !chat.now).sort((a, b) => a.last - b.last);
-      if (!oldest) throw new ChatError("full", 503, CROWDED, CROWDED_RETRY_S);
+      if (!oldest) throw new ChatError("full");
       this.#close(oldest, "This conversation ended to make room for new ones.");
     }
     const id = crypto.randomBytes(CHAT_ID_BYTES).toString("base64url");
@@ -295,7 +255,7 @@ export class Chats {
     const turns = chat.turns.slice();
     const held = (): number => backend.systemIds.length + turns.reduce((sum, turn) => sum + turn.ids.length + turn.replyIds.length, 0);
     while (turns.length && !fits(held())) turns.shift();
-    if (!fits(held())) throw new ChatError("long", 400, "That message is too long for the model to answer.");
+    if (!fits(held())) throw new TooLongForModel();
     const prompt = [...backend.systemIds, ...turns.flatMap((turn) => [...turn.ids, ...turn.replyIds]), ...ids];
     return { asked: backend.start(slot, prompt, maxNew), kept: turns.length };
   }
@@ -338,16 +298,17 @@ export class Chats {
       });
       say(decoder.decode());
       chat.pos = out.nTokens;
-      const stats: Stats = { tokens: out.tokens.length, steps: out.sent, slots: out.slots, ms: out.ms, ended: ENDED.get(out.done) ?? "ended", session, promptTx: tx, ...(backend.lane ? { answerSlot: out.slots[1] } : {}) };
+      const stats: ReplyFacts = { tokens: out.tokens.length, steps: out.sent, slots: out.slots, ms: out.ms, ended: ENDED.get(out.done) ?? "ended", session, promptTx: tx, ...(backend.lane ? { answerSlot: out.slots[1] } : {}) };
       chat.turns.push({ n: turn.n, text: turn.text, ids, replyIds: out.tokens, reply: turn.reply, stats });
       if (chat.turns.length > this.#limits.keepTurns) chat.turns.shift();
       this.#served += 1;
       slot.fails = 0;
       this.#emit(chat, { type: "end", turn: turn.n, reply: turn.reply, ...stats });
     } catch (error) {
-      if (!(error instanceof ChatError)) this.#log(`chats: a reply failed: ${messageOf(error)}`);
+      const isTooLong = error instanceof TooLongForModel;
+      if (!isTooLong) this.#log(`chats: a reply failed: ${messageOf(error)}`);
       if (slot) this.#giveUp(chat, slot);
-      this.#emit(chat, { type: "error", turn: turn.n, message: error instanceof ChatError ? error.message : NOT_FINISHED });
+      this.#emit(chat, { type: "error", turn: turn.n, message: isTooLong ? error.message : NOT_FINISHED });
     } finally {
       if (slot) slot.busy = false;
       Object.assign(chat, { now: null, last: this.#now() });
@@ -370,7 +331,6 @@ export type Passes = { check: (pass: unknown) => Promise<unknown>; rule?: () => 
 export type Room = { id: string; name: string; line: string; holders?: boolean; chats: Chats | null };
 type OpenRoom = Room & { chats: Chats };
 const isOpen = (room: Room): room is OpenRoom => room.chats !== null;
-type OfferedModel = HoldersRule & { id: string; name: string; line: string; holders?: true };
 
 export class ChatRooms {
   readonly passes: Passes | null;
@@ -403,7 +363,7 @@ export class ChatRooms {
     return this.#liveRooms().map((room) => ({ id: room.id, name: room.name, line: room.line, ...(this.#gated(room) ? { holders: true, ...rule } : {}) }));
   }
 
-  info(): ChatsInfo & { models: OfferedModel[] } {
+  info(): ChatState {
     const all = this.#openRooms().map((room) => room.chats.info());
     const sum = (count: "open" | "waiting" | "writing" | "replies"): number => all.reduce((total, info) => total + info[count], 0);
     const most = (limit: "textMax" | "maxNew"): number => Math.max(0, ...all.map((info) => info[limit])) || LIMITS[limit];
@@ -418,7 +378,7 @@ export class ChatRooms {
     const room = this.#roomFor(id, model);
     if (this.#gated(room)) {
       await this.passes?.check(pass);
-      if (!this.#isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+      if (!this.#isLive(room)) throw new ChatError("stopped", { message: `${room.name} has stopped running on the chain. Choose another model.` });
     }
     return room.chats.send(id, raw, client);
   }
@@ -426,20 +386,20 @@ export class ChatRooms {
   #roomFor(id: unknown, model: string | null): OpenRoom {
     if (id !== null && id !== undefined) {
       const room = this.#roomOf(id);
-      if (!room) throw new ChatError("gone", 404, "That conversation has ended.");
-      if (!this.#isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain, so this conversation can't go on. Start a new one with another model.`);
+      if (!room) throw new ChatError("gone");
+      if (!this.#isLive(room)) throw new ChatError("stopped", { message: `${room.name} has stopped running on the chain, so this conversation can't go on. Start a new one with another model.` });
       return room;
     }
     if (model === null) {
       const [only, ...others] = this.#liveRooms();
-      if (others.length) throw new ChatError("model", 400, "Choose a model first.");
-      if (!only) throw new ChatError("stopped", 409, "No model is running on the chain right now. Try again later.");
+      if (others.length) throw new ChatError("model");
+      if (!only) throw new ChatError("stopped");
       return only;
     }
     const room = this.#rooms.find((listed) => listed.id === model);
-    if (!room) throw new ChatError("model", 400, "That model isn't offered here.");
-    if (!isOpen(room)) throw new ChatError("stopped", 409, `${room.name} is still being opened here. Try again in a minute, or choose another model.`);
-    if (!this.#isLive(room)) throw new ChatError("stopped", 409, `${room.name} has stopped running on the chain. Choose another model.`);
+    if (!room) throw new ChatError("model", { message: "That model isn't offered here." });
+    if (!isOpen(room)) throw new ChatError("stopped", { message: `${room.name} is still being opened here. Try again in a minute, or choose another model.` });
+    if (!this.#isLive(room)) throw new ChatError("stopped", { message: `${room.name} has stopped running on the chain. Choose another model.` });
     return room;
   }
 

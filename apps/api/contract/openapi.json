@@ -9488,6 +9488,1222 @@
           }
         }
       }
+    },
+    "/feed/chat": {
+      "get": {
+        "summary": "How busy the terminal is, and which models readers can choose",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "number",
+                      "description": "Conversations open now"
+                    },
+                    "waiting": {
+                      "type": "number",
+                      "description": "Messages waiting in line"
+                    },
+                    "writing": {
+                      "type": "number",
+                      "description": "Replies being written"
+                    },
+                    "replies": {
+                      "type": "number",
+                      "description": "Replies finished since the server started"
+                    },
+                    "textMax": {
+                      "type": "number",
+                      "description": "The most characters in a message"
+                    },
+                    "maxNew": {
+                      "type": "number",
+                      "description": "The most word pieces in a reply"
+                    },
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "string",
+                            "description": "What the model is good at"
+                          },
+                          "holders": {
+                            "description": "There when each message needs a pass from POST /feed/holder",
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
+                          "minUsd": {
+                            "description": "The least a wallet holds, in dollars",
+                            "type": "number"
+                          },
+                          "minFrom": {
+                            "description": "When that minimum starts, or null when it already applies",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "line"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The models that take messages now"
+                    }
+                  },
+                  "required": [
+                    "open",
+                    "waiting",
+                    "writing",
+                    "replies",
+                    "textMax",
+                    "maxNew",
+                    "models"
+                  ],
+                  "additionalProperties": false,
+                  "title": "How the terminal stands"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "A reader's message to a model, written on the chain where anyone can read it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "description": "Up to 500 characters"
+                  },
+                  "chat": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "The conversation's id. Whoever has it can continue the conversation"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "model": {
+                    "description": "The id of the model for a new conversation. Needed when several are offered",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pass": {
+                    "description": "The pass from POST /feed/holder, for a model kept for holders",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "title": "Send a message, in a new conversation when chat is left out"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "chat": {
+                      "type": "string",
+                      "description": "The conversation's id. Whoever has it can continue the conversation"
+                    },
+                    "turn": {
+                      "type": "number",
+                      "description": "The message's number in the conversation, from 1"
+                    },
+                    "ahead": {
+                      "type": "number",
+                      "description": "How many messages are in line before it"
+                    }
+                  },
+                  "required": [
+                    "chat",
+                    "turn",
+                    "ahead"
+                  ],
+                  "additionalProperties": false,
+                  "title": "The message is in line"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body",
+                        "text",
+                        "blocked",
+                        "model"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "pass"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "none"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed",
+                        "gone"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "busy",
+                        "stopped"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate",
+                        "many"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "full",
+                        "lookup",
+                        "busy",
+                        "price"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/chat/events": {
+      "get": {
+        "summary": "A conversation as it happens",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "chat",
+            "required": false,
+            "description": "The conversation's id, as POST /feed/chat gave it"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events. Each data line holds one of these: a hello with the conversation so far, then each thing as it happens. The stream ends after closed or gone",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "hello"
+                          ]
+                        },
+                        "chat": {
+                          "type": "string",
+                          "description": "The conversation's id. Whoever has it can continue the conversation"
+                        },
+                        "model": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "textMax": {
+                          "type": "number"
+                        },
+                        "turns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "turn": {
+                                "type": "number",
+                                "description": "The message's number in the conversation, from 1"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "reply": {
+                                "type": "string"
+                              },
+                              "tokens": {
+                                "type": "number",
+                                "description": "Word pieces in the reply"
+                              },
+                              "steps": {
+                                "type": "number",
+                                "description": "Transactions sent for the reply"
+                              },
+                              "slots": {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "description": "The first and last block of the reply"
+                              },
+                              "ms": {
+                                "type": "number"
+                              },
+                              "ended": {
+                                "type": "string",
+                                "enum": [
+                                  "ended",
+                                  "full",
+                                  "limit"
+                                ],
+                                "description": "Whether the model ended it, the conversation was full, or the reply reached its limit"
+                              },
+                              "session": {
+                                "type": "string",
+                                "description": "The address on the chain that holds the conversation's words"
+                              },
+                              "promptTx": {
+                                "description": "The transaction that carried the message",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "answerSlot": {
+                                "description": "On the model lane, the block the answer is in",
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "turn",
+                              "text",
+                              "reply",
+                              "tokens",
+                              "steps",
+                              "slots",
+                              "ms",
+                              "ended",
+                              "session",
+                              "promptTx"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The latest messages that were answered"
+                        },
+                        "now": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "turn": {
+                                  "type": "number",
+                                  "description": "The message's number in the conversation, from 1"
+                                },
+                                "text": {
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "waiting",
+                                    "starting",
+                                    "reading",
+                                    "writing"
+                                  ]
+                                },
+                                "ahead": {
+                                  "type": "number",
+                                  "description": "How many messages are in line before it"
+                                },
+                                "reply": {
+                                  "type": "string",
+                                  "description": "The reply so far"
+                                },
+                                "session": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "description": "The address on the chain that holds the conversation's words"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "promptTx": {
+                                  "description": "The transaction that carried the message",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sent": {
+                                  "type": "number",
+                                  "description": "Transactions sent for the reply so far"
+                                }
+                              },
+                              "required": [
+                                "turn",
+                                "text",
+                                "state",
+                                "ahead",
+                                "reply",
+                                "session",
+                                "promptTx",
+                                "sent"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The message being answered"
+                        },
+                        "waiting": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "chat",
+                        "model",
+                        "textMax",
+                        "turns",
+                        "now",
+                        "waiting"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "you"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "waiting"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "ahead": {
+                          "type": "number",
+                          "description": "How many messages are in line before it"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "ahead"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "starting"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "start"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "session": {
+                          "type": "string",
+                          "description": "The address on the chain that holds the conversation's words"
+                        },
+                        "promptTx": {
+                          "description": "The transaction that carried the message",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "kept": {
+                          "description": "How many earlier turns the model was given again, or null when it still had them",
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "of": {
+                          "description": "How many there were",
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "session",
+                        "promptTx",
+                        "kept",
+                        "of"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "work"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "sent": {
+                          "type": "number",
+                          "description": "Transactions sent for the reply so far"
+                        },
+                        "writing": {
+                          "type": "boolean"
+                        },
+                        "lane": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "sent",
+                        "writing"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "text"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "The next words of the reply"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "end"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "reply": {
+                          "type": "string"
+                        },
+                        "tokens": {
+                          "type": "number",
+                          "description": "Word pieces in the reply"
+                        },
+                        "steps": {
+                          "type": "number",
+                          "description": "Transactions sent for the reply"
+                        },
+                        "slots": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "The first and last block of the reply"
+                        },
+                        "ms": {
+                          "type": "number"
+                        },
+                        "ended": {
+                          "type": "string",
+                          "enum": [
+                            "ended",
+                            "full",
+                            "limit"
+                          ],
+                          "description": "Whether the model ended it, the conversation was full, or the reply reached its limit"
+                        },
+                        "session": {
+                          "type": "string",
+                          "description": "The address on the chain that holds the conversation's words"
+                        },
+                        "promptTx": {
+                          "description": "The transaction that carried the message",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "answerSlot": {
+                          "description": "On the model lane, the block the answer is in",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "reply",
+                        "tokens",
+                        "steps",
+                        "slots",
+                        "ms",
+                        "ended",
+                        "session",
+                        "promptTx"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "error"
+                          ]
+                        },
+                        "turn": {
+                          "type": "number",
+                          "description": "The message's number in the conversation, from 1"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "turn",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "closed"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "gone"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
