@@ -1,19 +1,12 @@
 import { isCount, isText, parseEach } from "../../server/parseFields.ts";
+import { parseListIfAny, parseName } from "../../idl/names.ts";
 import { isRecord } from "../../server/records.ts";
 import type { Account, Field, Idl, Instruction, ProgramError, TypeDefinition } from "./idl.ts";
 import { parseTypeName } from "./parseTypeName.ts";
 
-function parseListIfAny<Item>(list: unknown, parse: (item: unknown) => Item | null): Item[] | null {
-  return list === undefined ? [] : parseEach(list, parse);
-}
-
 function parseDocs(docs: unknown): string | null {
   const lines = parseListIfAny(docs, (line) => (isText(line) ? line : null));
   return lines && lines.join(" ");
-}
-
-function parseName(item: unknown): string | null {
-  return isRecord(item) && isText(item["name"]) ? item["name"] : null;
 }
 
 function parseField(field: unknown): Field | null {

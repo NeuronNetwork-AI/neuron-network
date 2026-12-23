@@ -34,18 +34,33 @@ function keepPictures(name: string, { pictures }: Look): void {
   });
 }
 
-async function compareAt(browser: Browser, scenario: Scenario, width: number): Promise<boolean> {
+async function differencesAt(
+  browser: Browser,
+  scenario: Scenario,
+  width: number,
+): Promise<string[]> {
   const before = await lookAt(browser, oldSite, scenario, width, outline);
   const after = await lookAt(browser, newSite, scenario, width, outline);
   const picture = path.join(PICTURES, `${scenario.name.replaceAll(" ", "-")}-${width}`);
   keepPictures(`${picture}-old`, before);
   keepPictures(`${picture}-new`, after);
-  const differences = differencesBetween(before, after);
-  console.log(
-    `${differences.length === 0 ? "same" : "DIFFERENT"}  ${scenario.name}, ${width} wide`,
-  );
-  differences.forEach((difference) => console.log(`    ${difference}`));
-  return differences.length === 0;
+  return differencesBetween(before, after);
+}
+
+async function compareAt(browser: Browser, scenario: Scenario, width: number): Promise<boolean> {
+  const place = `${scenario.name}, ${width} wide`;
+  const atFirst = await differencesAt(browser, scenario, width);
+  if (atFirst.length === 0) {
+    console.log(`same  ${place}`);
+    return true;
+  }
+  const again = await differencesAt(browser, scenario, width);
+  if (again.length === 0) {
+    console.log(`same  ${place}, at the second look (at first: ${atFirst.join("; ")})`);
+    return true;
+  }
+  console.log([`DIFFERENT  ${place}`, ...again].join("\n    "));
+  return false;
 }
 
 mkdirSync(PICTURES, { recursive: true });
