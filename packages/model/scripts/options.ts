@@ -18,7 +18,7 @@ export function nextArg<Fallback>(name: string, fallback: Fallback): string | Fa
 export const messageOf = (e: unknown): unknown => (e instanceof Error && e.message) || e;
 
 export function found<Found>(value: Found | null | undefined): Found {
-  assert.ok(value);
+  assert.ok(value !== null && value !== undefined);
   return value;
 }
 
