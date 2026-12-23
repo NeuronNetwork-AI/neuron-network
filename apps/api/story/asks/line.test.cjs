@@ -1,10 +1,13 @@
-// node --test apps/api/story/asks.test.cjs
+"use strict";
+
 const test = require("node:test");
 const assert = require("node:assert");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Asks, AskError, buildMessage, parseMessage } = require("./asks.ts");
-const { verifySignature } = require("../signatures/index.ts");
+const { Asks } = require("./line.ts");
+const { buildMessage, parseMessage } = require("./message.ts");
+const { AskError } = require("./refusals.ts");
+const { verifySignature } = require("../../signatures/index.ts");
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
@@ -75,17 +78,14 @@ test("what's turned down at the door", () => {
   assert.strictEqual(code(() => asks.prepare({ wallet, to: "bob", text: "Hello there" })), "to");
   assert.strictEqual(code(() => asks.prepare({ wallet, to: "lily", text: "is there a token" })), "blocked");
   const message = asks.prepare({ wallet, to: "lily", text: "Hello there, Lily!" });
-  // Someone else's signature, a changed question, another chain, a made-up message.
   assert.strictEqual(code(() => asks.submit({ message, signature: sign(Keypair.generate(), message) })), "signature");
   const changed = message.replace("Hello there, Lily!", "Hello there, Ben!");
   assert.strictEqual(code(() => asks.submit({ message: changed, signature: sign(kp, message) })), "signature");
   const elsewhere = message.replace(CHAIN, Keypair.generate().publicKey.toBase58());
   assert.strictEqual(code(() => asks.submit({ message: elsewhere, signature: sign(kp, elsewhere) })), "chain");
   assert.strictEqual(code(() => asks.submit({ message: "Question: hi", signature: sign(kp, "Question: hi") })), "message");
-  // A question the wallet did sign, but that says something blocked.
   const rude = message.replace("Hello there, Lily!", "what the fuck");
   assert.strictEqual(code(() => asks.submit({ message: rude, signature: sign(kp, rude) })), "blocked");
-  // Signed too long ago.
   clock.t += 6 * 60_000;
   assert.strictEqual(code(() => asks.submit({ message, signature: sign(kp, message) })), "stale");
   assert.strictEqual(asks.waiting, 0);
@@ -124,7 +124,6 @@ test("one question at a time per wallet, then a wait; a signature works once", (
   asks.answered(first.id);
   assert.strictEqual(code(() => ask(kp, "max", "And to swim?")), "wait");
   clock.t += 3 * 60_000 + 1;
-  // The old signature is spent even now that the wallet may ask again.
   assert.strictEqual(code(() => asks.submit({ message: first.message, signature: first.signature })), "again");
   assert.ok(ask(kp, "max", "And to swim?"));
 });
@@ -184,7 +183,7 @@ test("the line survives a restart on the same chain, and not on another", () => 
 });
 
 test("a copy of the log checks out, and a changed line doesn't", () => {
-  const { check } = require("../scripts/asks-backup.cjs");
+  const { check } = require("../../scripts/asks-backup.cjs");
   const { ask } = line();
   const kp = Keypair.generate();
   const q = ask(kp, "lily", "What is your favourite star?");
@@ -192,8 +191,6 @@ test("a copy of the log checks out, and a changed line doesn't", () => {
   const answered = { at: "2026-12-04T12:00:10.000Z", type: "answered", id: q.id, wallet: q.wallet, n: 5, who: "lily", line: "The North Star." };
   const log = [asked, answered].map((e) => JSON.stringify(e)).join("\n") + "\n";
   assert.deepStrictEqual(check(log), { problems: [], lines: 2, questions: 1, wallets: 1, answered: 1 });
-  // Another wallet's name on the question, another question under the same signature, an
-  // answer to nothing.
   const other = Keypair.generate().publicKey.toBase58();
   assert.strictEqual(check(JSON.stringify({ ...asked, wallet: other }) + "\n").problems.length, 1);
   const swapped = { ...asked, text: "Do you like the moon?", message: q.message.replace("What is your favourite star?", "Do you like the moon?") };

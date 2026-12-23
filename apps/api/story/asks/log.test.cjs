@@ -7,8 +7,8 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { openAsks } = require("./asks-log.ts");
-const { check } = require("../scripts/asks-backup.cjs");
+const { openAsks } = require("./log.ts");
+const { check } = require("../../scripts/asks-backup.cjs");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }];

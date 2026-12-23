@@ -195,6 +195,24 @@ test("a stop in the middle of a turn saves that turn to be written again, and a 
   assert.equal(state.load().n, 3);
 });
 
+test("a line that was told is not told again, nor its reader answered twice, when the chain goes away right after it", LIMIT, async (t) => {
+  const dir = place(t);
+  const w = world();
+  const { story, state } = await told(dir, w, { turns: 4, log: (line) => { if (/^ +2 /.test(line)) w.sessions.clear(); } });
+  ask(story, "ben");
+  ask(story, "lily");
+  ask(story, "max");
+  await assert.rejects(story.run());
+  assert.equal(state.load().n, 3);
+
+  const again = await told(dir, w, { turns: 4 });
+  await again.story.run();
+
+  assert.deepEqual(entriesOf(dir).filter((e) => e.type === "line").map((e) => e.n), [1, 2, 3, 4]);
+  const answered = entriesOf(dir, "asks.jsonl").filter((e) => e.type === "answered").map((e) => e.id);
+  assert.equal(new Set(answered).size, answered.length);
+});
+
 test("a chapter ends after 16 turns, and the next one begins from its last narration when that is on", LIMIT, async (t) => {
   for (const soFar of [true, false]) {
     const w = world();

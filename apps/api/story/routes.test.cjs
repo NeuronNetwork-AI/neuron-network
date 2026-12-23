@@ -11,8 +11,8 @@ const { ed25519 } = require("@noble/curves/ed25519");
 const { stopTaking } = require("../http/index.ts");
 const { createApi, logOf } = require("../contract/index.ts");
 const { openFeed, storyRoutes } = require("./index.ts");
-const { openAsks } = require("./asks-log.ts");
-const { AskError } = require("./refusals.ts");
+const { openAsks } = require("./asks/log.ts");
+const { AskError } = require("./asks/refusals.ts");
 const { AskAnswers } = require("./schemas.ts");
 
 const LIMIT = { timeout: 20_000 };
