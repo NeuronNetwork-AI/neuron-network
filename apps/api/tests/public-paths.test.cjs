@@ -23,6 +23,6 @@ test("the site passes on every address the terminal answers for readers and oper
   const served = [...inCode, ...inContract];
 
   assert.ok(served.includes("/feed/operators/mine"), served.join(" "));
-  for (const url of ["/feed/picks", "/rpc", "/rpc/info"]) assert.ok(inContract.includes(url), inContract.join(" "));
+  for (const url of ["/feed/picks", "/feed/models", "/rpc", "/rpc/info", "/sync/upload/{model}"]) assert.ok(inContract.includes(url), inContract.join(" "));
   assert.deepEqual(served.filter((url) => !isPassedOn(url)), []);
 });

@@ -14,6 +14,10 @@ const HANDED_ON = [
   { at: "/feed/operators/list", error: "closed" },
   { at: "/feed/operators/link", error: "lend" },
   { at: "/sync/genesis.json", error: "closed" },
+  { at: "/sync/upload/short", error: "closed" },
+  { at: `/sync/upload/%34${MODEL.slice(1)}`, error: "closed" },
+  { at: `/sync/upload/${MODEL}`, error: "lane" },
+  { method: "POST", at: `/sync/upload/${MODEL}?at=0`, error: "lane" },
   { at: "/feed/ask", error: "none" },
   { method: "POST", at: "/feed/ask", error: "closed" },
   { at: "/feed/story", error: "none" },
@@ -43,7 +47,6 @@ test("the server hands each feature its addresses, and keeps a model's upload fr
     const answer = await fetch(url + at, { method });
     assert.deepEqual([at, answer.status, (await answer.json()).error], [at, 404, error]);
   }
-  assert.equal((await (await fetch(`${url}/sync/upload/${MODEL}`)).json()).error, "lane");
   assert.equal(await (await fetch(`${url}/nothing-here`)).text(), "");
 });
 

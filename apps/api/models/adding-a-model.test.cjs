@@ -13,6 +13,7 @@ const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../package
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
 const { createApi } = require("../contract/index.ts");
 const { explorerRoutes, openExplorer } = require("../explorer/index.ts");
+const { UploadProgress } = require("./schemas.ts");
 const { fundAuthority, modelsRoutes, NOTICE_METHODS, readRules, sendNotice } = require("./index.ts");
 
 const RULES = PublicKey.findProgramAddressSync([Buffer.from("rules")], PROGRAM_ID)[0];
@@ -45,15 +46,14 @@ async function serve(node) {
   };
   const info = () => ({ model: null, parts: [] });
   const explorer = openExplorer({ url: () => node().url, node, info });
-  const api = createApi({ features: [explorerRoutes({ allowed, explorer, info, notices: { methods: NOTICE_METHODS, send }, log: () => {} })], log: () => {} });
+  const features = [explorerRoutes({ allowed, explorer, info, notices: { methods: NOTICE_METHODS, send }, log: () => {} }), modelsRoutes({ allowed, nodeUrl: () => node().url, lane: true, list: null })];
+  const api = createApi({ features, log: () => {} });
   await api.ready();
-  const models = modelsRoutes({ allowed, nodeUrl: () => node().url, lane: true, list: null });
   const server = http.createServer((req, res) => {
     const at = req.url.split("?")[0];
     if (at === "/") req.url = "/rpc";
-    if (at === "/" || at.startsWith("/rpc")) return api.answer(req, res);
-    if (req.method === "POST") seen.pieces += 1;
-    return models.answer(req, res, at);
+    if (req.method === "POST" && at.startsWith("/sync/")) seen.pieces += 1;
+    return api.answer(req, res);
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}` })));
 }
@@ -113,6 +113,7 @@ test("a model is added from outside by the key that adds models, and by nobody e
     const before = seen.pieces;
     await cli("upload", second, "--authority", keyFile, "--to", url);
     assert.ok(seen.pieces > before);
+    assert.strictEqual(UploadProgress.parse(await (await fetch(`${url}/sync/upload/${address}`)).json()).model, address);
 
     for (const t0 = Date.now(); ; await new Promise((r) => setTimeout(r, 100))) {
       const r = await fetch(node.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLaneModels", params: [] }) });

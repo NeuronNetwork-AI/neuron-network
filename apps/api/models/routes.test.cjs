@@ -5,7 +5,9 @@ const assert = require("node:assert/strict");
 const http = require("http");
 const { once } = require("node:events");
 const { Keypair } = require("@solana/web3.js");
-const { modelsRoutes } = require("./index.ts");
+const { createApi } = require("../contract/index.ts");
+const { isUpload, modelsRoutes } = require("./index.ts");
+const { ListAnswers, PieceAnswers, UploadAnswers } = require("./schemas.ts");
 
 const PIECE_MAX_BYTES = 8 * 1024 * 1024;
 const MODEL = Keypair.generate().publicKey.toBase58();
@@ -44,7 +46,9 @@ async function served(t, { node, ...deps } = {}) {
   const said = [];
   const nodeUrl = typeof node === "string" ? node : await listening(t, node ?? answeredBy(asked));
   const parts = { allowed: (client, calls) => costs.push(calls) > 0, nodeUrl: () => nodeUrl, lane: true, list: async () => LIST, ...deps };
-  const url = await opened(t, parts, (line) => said.push(line));
+  const api = createApi({ features: [modelsRoutes(parts)], log: (line) => said.push(line) });
+  await api.ready();
+  const url = await listening(t, (req, res) => api.answer(req, res));
   const open = (method, at, headers, agent) => http.request(url + at, { method, headers, agent });
   const call = async (method, at, { body, headers, agent } = {}) => {
     const req = open(method, at, headers, agent);
@@ -60,27 +64,17 @@ async function served(t, { node, ...deps } = {}) {
   return { open, call, asked, costs, said };
 }
 
-async function opened(t, parts, log) {
-  const { guarded } = require("../http/index.ts");
-  const models = modelsRoutes(parts);
-  return listening(t, guarded((req, res) => {
-    const at = req.url.split("?")[0];
-    if (models.takes(req.method, at)) return models.answer(req, res, at);
-    return res.writeHead(404).end();
-  }, log));
-}
-
 const piece = (body) => ({ body, headers: { "content-length": Buffer.byteLength(body) } });
 const PIECE = piece("piece");
 const PIECE_AT = `${UPLOAD}?at=0`;
 
 const ROUTES = [
-  { method: "GET", at: "/feed/models", cost: 2, status: 200, answer: LIST, closed: NOT_OPEN },
-  { method: "GET", at: UPLOAD, cost: 5, status: 202, answer: NODE_ANSWER, closed: NO_LANE },
-  { method: "POST", at: PIECE_AT, sent: PIECE, cost: 5, status: 202, answer: NODE_ANSWER, closed: NO_LANE },
+  { method: "GET", at: "/feed/models", cost: 2, status: 200, answer: LIST, closed: NOT_OPEN, answers: ListAnswers },
+  { method: "GET", at: UPLOAD, cost: 5, status: 202, answer: NODE_ANSWER, closed: NO_LANE, answers: UploadAnswers },
+  { method: "POST", at: PIECE_AT, sent: PIECE, cost: 5, status: 202, answer: NODE_ANSWER, closed: NO_LANE, answers: PieceAnswers },
 ];
 
-for (const { method, at, sent, cost, status, answer, closed } of ROUTES) {
+for (const { method, at, sent, cost, status, answer, closed, answers } of ROUTES) {
   const name = `${method} ${at.replace(MODEL, "<model>").split("?")[0]}`;
 
   test(`${name} answers when open, costs ${cost}, and is never cached`, async (t) => {
@@ -93,13 +87,13 @@ for (const { method, at, sent, cost, status, answer, closed } of ROUTES) {
   test(`${name} says when it is closed, at no cost`, async (t) => {
     const { call, costs, asked } = await served(t, { lane: false, list: null });
     const shut = await call(method, at, sent);
-    assert.deepEqual([shut.status, shut.body, shut.cache, costs, asked], [404, closed, "no-store", [], []]);
+    assert.deepEqual([shut.status, answers[404].parse(shut.body), shut.cache, costs, asked], [404, closed, "no-store", [], []]);
   });
 
   test(`${name} is turned away past the allowance, and the node isn't asked`, async (t) => {
     const { call, asked } = await served(t, { allowed: () => false });
     const over = await call(method, at, sent);
-    assert.deepEqual([over.status, over.body, asked], [429, TOO_MANY, []]);
+    assert.deepEqual([over.status, answers[429].parse(over.body), asked], [429, TOO_MANY, []]);
   });
 }
 
@@ -115,7 +109,7 @@ test("the viewer's own address is the one counted", async (t) => {
 test("a list the node didn't answer for is an error the page can tell", async (t) => {
   const { call, said } = await served(t, { list: () => Promise.reject(new Error("no answer")) });
   const answer = await call("GET", "/feed/models");
-  assert.deepEqual([answer.status, answer.body, said], [502, NODE_SILENT, []]);
+  assert.deepEqual([answer.status, ListAnswers[502].parse(answer.body), said], [502, NODE_SILENT, []]);
 });
 
 test("the list and a model's upload stand apart: one can be open without the other", async (t) => {
@@ -167,7 +161,7 @@ for (const [what, at, sent, status, refusal] of REFUSED_PIECES) {
   test(`a piece ${what} never reaches the node, and still costs 5`, async (t) => {
     const { call, asked, costs } = await served(t);
     const refused = await call("POST", UPLOAD + at, sent);
-    assert.deepEqual([refused.status, refused.body, refused.cache, asked, costs], [status, refusal, "no-store", [], [5]]);
+    assert.deepEqual([refused.status, PieceAnswers[status].parse(refused.body), refused.cache, asked, costs], [status, refusal, "no-store", [], [5]]);
   });
 }
 
@@ -233,26 +227,48 @@ for (const [what, node] of BROKEN_NODES) {
   test(`a piece for a node ${what} says the chain isn't answering`, async (t) => {
     const { call, said } = await served(t, { node });
     const answer = await call("POST", PIECE_AT, PIECE);
-    assert.deepEqual([answer.status, answer.body, answer.cache, said], [502, NODE_DOWN, "no-store", []]);
+    assert.deepEqual([answer.status, PieceAnswers[502].parse(answer.body), answer.cache, said], [502, NODE_DOWN, "no-store", []]);
   });
 }
 
-for (const { method, at, sent } of ROUTES) {
+for (const { method, at, sent, answers } of ROUTES) {
   test(`${method} ${at.replace(MODEL, "<model>")} says so when something breaks that nobody expected, and logs it without the query`, async (t) => {
     const broken = () => {
       throw new Error("broken");
     };
     const { call, said } = await served(t, { allowed: broken });
     const answer = await call(method, at, sent);
-    assert.deepEqual([answer.status, answer.body], [500, FAILED]);
+    assert.deepEqual([answer.status, answers[500].parse(answer.body)], [500, FAILED]);
     assert.equal(said.length, 1);
     assert.ok(said[0].startsWith(`${method} ${at.split("?")[0]} failed: Error: broken`), said[0]);
   });
 }
 
-const ELSEWHERE = [["PUT", UPLOAD], ["DELETE", UPLOAD], ["HEAD", UPLOAD], ["OPTIONS", UPLOAD], ["GET", "/sync/upload/"], ["GET", "/sync/upload/short"], ["GET", `/sync/upload/${"1".repeat(45)}`], ["GET", `/sync/upload/${"1".repeat(31)}`], ["GET", `/sync/upload/${"0".repeat(40)}`], ["GET", `${UPLOAD}/`], ["GET", `${UPLOAD}/x`], ["GET", `/sync/upload/%31${MODEL.slice(1)}`], ["GET", `/sync/%75pload/${MODEL}`], ["GET", `/x${UPLOAD}`], ["GET", `/sync/upload/..%2f${MODEL}`], ["GET", `/sync/uploads/${MODEL}`], ["GET", "/sync/blocks"]];
-test("other methods, and addresses that name no model, are left to others", () => {
-  const { takes } = modelsRoutes({});
-  for (const [method, url] of [...ELSEWHERE, ["POST", "/feed/models"], ["HEAD", "/feed/models"], ["GET", "/feed/models/"]]) assert.equal(takes(method, url), false, `${method} ${url}`);
-  for (const method of ["GET", "POST"]) assert.equal(takes(method, UPLOAD), true, method);
+const ELSEWHERE = [["PUT", UPLOAD], ["DELETE", UPLOAD], ["HEAD", UPLOAD], ["OPTIONS", UPLOAD], ["GET", `${UPLOAD}/`], ["GET", `${UPLOAD}/x`], ["GET", `/sync/%75pload/${MODEL}`], ["GET", `/x${UPLOAD}`], ["GET", `/sync/uploads/${MODEL}`], ["GET", "/sync/blocks"], ["POST", "/feed/models"], ["HEAD", "/feed/models"], ["GET", "/feed/models/"]];
+test("other methods and other addresses are nobody's here, and cost nothing", async (t) => {
+  const { call, asked, costs } = await served(t);
+  for (const [method, at] of ELSEWHERE) {
+    const { status, body } = await call(method, at);
+    assert.deepEqual([method, at, status, body], [method, at, 404, ""]);
+    assert.equal(isUpload(method, at), false, `${method} ${at}`);
+  }
+  assert.deepEqual([asked, costs], [[], []]);
+});
+
+const NO_MODELS = ["", "short", "1".repeat(31), "1".repeat(45), "0".repeat(40), `%31${MODEL.slice(1)}`, `..%2f${MODEL}`];
+for (const name of NO_MODELS) {
+  test(`/sync/upload/${name.replace(MODEL.slice(1), "<rest>").replace(MODEL, "<model>")} is no model's, so the server leaves it to operators, and here it never reaches the node`, async (t) => {
+    const { call, asked } = await served(t);
+    const at = `/sync/upload/${name}`;
+    for (const method of ["GET", "POST"]) {
+      assert.equal(isUpload(method, at), false);
+      const { status, body } = await call(method, `${at}?at=0`, method === "POST" ? PIECE : {});
+      assert.deepEqual([status, UploadAnswers[404].parse(body)], [404, { error: "none", message: "There is no such model to send." }]);
+    }
+    assert.deepEqual(asked, []);
+  });
+}
+
+test("the server hands over an upload by GET and by POST", () => {
+  assert.deepEqual(["GET", "POST"].map((method) => isUpload(method, UPLOAD)), [true, true]);
 });
