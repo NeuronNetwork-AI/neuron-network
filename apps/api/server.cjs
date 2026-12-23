@@ -35,7 +35,7 @@ const path = require("path");
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
-const { Transcript, each } = require("./record/index.cjs");
+const { Transcript, each } = require("./append-log/index.ts");
 const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.cjs");
 const { picksRoutes, openPicks } = require("./picks/index.ts");
 const { profileRoutes, openProfiles } = require("./profile/index.cjs");
@@ -138,7 +138,7 @@ const STATE_FILE = process.env.TERMINAL_STATE || null;
 const VISITOR_ASKS = arg("asks", null) !== null || process.env.VISITOR_ASKS === "1";
 const ASKS_LOG = process.env.TERMINAL_ASKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "asks.jsonl") : null);
 
-// The story, kept (transcript.cjs): every line and passed turn of a chat model's story, with
+// The story, kept (apps/api/append-log): every line and passed turn of a chat model's story, with
 // its question, its transaction and its blocks, in a file beside the saved story that only ever
 // grows. Anyone can read it (GET /feed/story) and keep a checked copy (apps/api/scripts/story-backup.cjs).
 const STORY_LOG = process.env.TERMINAL_STORY || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "story.jsonl") : null);

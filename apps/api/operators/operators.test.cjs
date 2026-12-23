@@ -7,7 +7,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Operators, OperatorError, parseReport, HEADING } = require("./operators.cjs");
-const { Transcript, each, check } = require("../record/index.cjs");
+const { Transcript, each, check } = require("../append-log/index.ts");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");

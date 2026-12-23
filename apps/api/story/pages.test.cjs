@@ -6,7 +6,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram } = require("@solana/web3.js");
 const pages = require("./pages.cjs");
-const { Transcript, check } = require("../record/index.cjs");
+const { Transcript, check } = require("../append-log/index.ts");
 const reading = require("../scripts/pages-check.cjs");
 
 const { Pages, CHUNK, ZERO } = pages;

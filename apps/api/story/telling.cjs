@@ -1,6 +1,6 @@
 "use strict";
 
-const { Transcript } = require("../record/index.cjs");
+const { Transcript } = require("../append-log/index.ts");
 const { openAsks } = require("./asks-log.cjs");
 const { openPages } = require("./posting.cjs");
 const { updateLikes, storyPersona, chapterOpening, chatSystem } = require("./characters.cjs");

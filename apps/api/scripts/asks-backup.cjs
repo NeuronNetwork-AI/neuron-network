@@ -12,7 +12,7 @@
 const fs = require("fs");
 const { parseMessage } = require("../story/index.cjs");
 const { verifySignature } = require("../signatures/index.ts");
-const { arg, outFile, copyLog } = require("../record/index.cjs");
+const { arg, outFile, copyLog } = require("../append-log/index.ts");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
 const OUT = outFile(".config/neuron/asks-backup/asks.jsonl");

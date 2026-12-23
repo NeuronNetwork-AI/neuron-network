@@ -2,14 +2,14 @@
 //
 //   node apps/api/scripts/story-backup.cjs [--url https://neuronnetwork.dev] [--out ~/.config/neuron/story-backup/story.jsonl]
 //
-// The terminal serves the record at /feed/story (sendLog in apps/api/http; transcript.cjs says
+// The terminal serves the record at /feed/story (sendLog in apps/api/http; apps/api/append-log says
 // what it is). It only grows, so the copy is brought up to date by fetching what comes after
 // its own size; it is never shortened or replaced. If the server's record is shorter than the
 // copy, nothing is fetched and this says so: the copy is then the only record of the rest.
 // Afterwards the whole copy is read: every entry must follow the one before it. Where the
 // copy is as long as the server's record, its fingerprint must be the server's too.
 
-const { check, arg, outFile, copyLog } = require("../record/index.cjs");
+const { check, arg, outFile, copyLog } = require("../append-log/index.ts");
 
 const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
 const OUT = outFile(".config/neuron/story-backup/story.jsonl");

@@ -236,7 +236,7 @@ test("a copy of the log checks out, or says what's wrong with it", (t) => {
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { Transcript } = require("../record/index.cjs");
+  const { Transcript } = require("../append-log/index.ts");
   const { check } = require("../scripts/profiles-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-copy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -300,7 +300,7 @@ test("a copy of the log checks the lines a character said while it stayed in the
   const fs = require("fs");
   const os = require("os");
   const path = require("path");
-  const { Transcript } = require("../record/index.cjs");
+  const { Transcript } = require("../append-log/index.ts");
   const { check } = require("../scripts/profiles-backup.cjs");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "profiles-said-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -9,7 +9,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { openPicks } = require("../picks/index.ts");
-const { Transcript, each } = require("../record/index.cjs");
+const { Transcript, each } = require("../append-log/index.ts");
 const { check } = require("./picks-backup.cjs");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";

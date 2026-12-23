@@ -1,7 +1,7 @@
 "use strict";
 
 const fs = require("fs");
-const { Transcript, each } = require("../record/index.cjs");
+const { Transcript, each } = require("../append-log/index.ts");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError } = require("./profiles.cjs");
 const { shareVisits } = require("./sharing.cjs");
