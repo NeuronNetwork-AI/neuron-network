@@ -87,8 +87,8 @@ export class Sessions {
     slot.owner = null;
     slot.fails += 1;
     if (slot.fails < FAILS_BEFORE_NEW) return;
-    this.#backend.forget(slot);
     slot.fails = 0;
+    this.#backend.forget(slot);
   }
 
   letGo(conversation: Conversation): void {

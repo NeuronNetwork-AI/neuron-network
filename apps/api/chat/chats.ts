@@ -94,14 +94,11 @@ export class Chats {
   }
 
   #makeRoomFor(client: string): void {
-    const theirs = [...this.#open.values()].filter((conversation) => conversation.client === client).sort(longestLeftFirst);
-    for (const conversation of theirs) {
-      if (theirs.length < this.#limits.perClientChats) break;
-      if (conversation.now) continue;
-      this.#close(conversation, "You opened another conversation, so this one ended.");
-      theirs.splice(theirs.indexOf(conversation), 1);
-    }
-    if (theirs.length >= this.#limits.perClientChats) throw new ChatError("many");
+    const theirs = [...this.#open.values()].filter((conversation) => conversation.client === client);
+    const tooMany = Math.max(0, theirs.length - this.#limits.perClientChats + 1);
+    const ending = theirs.filter(({ now }) => !now).sort(longestLeftFirst).slice(0, tooMany);
+    if (ending.length < tooMany) throw new ChatError("many");
+    for (const conversation of ending) this.#close(conversation, "You opened another conversation, so this one ended.");
   }
 
   watch(id: string, hear: Hear): (() => void) | null {

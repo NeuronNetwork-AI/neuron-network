@@ -38,6 +38,14 @@ function factsOf({ tokens, sent, slots, ms, done }: Written, { session, tx }: As
   return { tokens: tokens.length, steps: sent, slots, ms, ended: ENDED.get(done) ?? "ended", session, promptTx: tx, ...(isOnLane ? { answerSlot: slots[1] } : {}) };
 }
 
+function giveUp(slot: Slot, { sessions, log }: ReplyParts): void {
+  try {
+    sessions.giveUp(slot);
+  } catch (error) {
+    log(`chats: a session that fails couldn't be let go: ${messageOf(error)}`);
+  }
+}
+
 export async function writeReply(conversation: Conversation, turn: TurnNow, parts: ReplyParts): Promise<boolean> {
   const { backend, sessions, limits, now, log } = parts;
   let slot: Slot | null = null;
@@ -61,7 +69,7 @@ export async function writeReply(conversation: Conversation, turn: TurnNow, part
   } catch (error) {
     const isTooLong = error instanceof TooLongForModel;
     if (!isTooLong) log(`chats: a reply failed: ${messageOf(error)}`);
-    if (slot) sessions.giveUp(slot);
+    if (slot) giveUp(slot, parts);
     conversation.tell({ type: "error", turn: turn.n, message: isTooLong ? error.message : NOT_FINISHED });
     return false;
   } finally {
