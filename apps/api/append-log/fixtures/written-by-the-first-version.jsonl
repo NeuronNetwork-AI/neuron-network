@@ -1,0 +1,6 @@
+{"at":"2026-12-04T12:00:01.000Z","type":"start","chain":1,"system":"A story about Lily, Ben and Max.","prev":null}
+{"at":"2026-12-04T12:00:02.000Z","type":"line","n":1,"who":"lily","line":"The café was “open” 🌧 in the \"rain\".","prev":"6f27f592b72b30b1e68545e8f092493c6453419b194f1dbd13d0ddd424eb379e"}
+{"at":"2026-12-04T12:00:03.000Z","type":"pass","n":2,"who":"ben","prev":"8faf57847ce8e5fefe5eb9d63d3eca8bc420d0a3ff8ee91055cc169b37ec3409"}
+{"at":"2026-12-04T12:00:04.000Z","type":"picks","lines":[{"n":1,"pick":"good"}],"message":"Neuron Network\nsheet: 1","prev":"60ae9392484d5801090dacc4ca0bccc378a84c73a6c6d9b27384ae1ddf886dd0"}
+{"at":"2020-01-01T00:00:00.000Z","type":"visit","prev":"7de62937bd07c0a28f6a496b35e15f19d4354543629b6a29c52ba2e6252b881a","lines":[]}
+{"at":"2026-12-04T12:00:06.000Z","type":"line","n":3,"who":"max","line":"Woof!","prev":"a729f4f6f4411e73acb96f33f3df8f0482f1db9af405cbe53a06bc4784534683"}
