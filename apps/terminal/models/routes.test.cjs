@@ -42,6 +42,7 @@ async function served(t, deps = {}) {
       const req = http.request(url + at, { method, headers }, async (res) => {
         let text = "";
         for await (const c of res) text += c;
+        req.destroy();
         resolve({ status: res.statusCode, body: text.startsWith("{") ? JSON.parse(text) : text, cache: res.headers["cache-control"] });
       });
       req.on("error", reject);

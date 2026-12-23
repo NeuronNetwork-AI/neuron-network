@@ -60,6 +60,17 @@ class FakeNode {
     const text = String(v ?? "");
     this.replaceChildren(...(text ? [text] : []));
   }
+  get innerText() { return this.textContent; }
+  set outerHTML(html) {
+    const holder = this.doc.createElement("div");
+    holder.innerHTML = html;
+    this.parentElement.splice(this.self, [...holder.childNodes]);
+    this.parentElement = null;
+  }
+  get previousElementSibling() {
+    const siblings = this.parentElement?.children ?? [];
+    return siblings[siblings.indexOf(this.self) - 1] ?? null;
+  }
   get innerHTML() { return this.markup; }
   set innerHTML(html) {
     this.markup = String(html);

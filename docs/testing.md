@@ -13,11 +13,19 @@ When a marked test goes red with "fixed", take the mark off and keep the test. T
 
 ## Tests that skip themselves
 
-The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what is missing, which is what happens on GitHub.
+The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what is missing. On GitHub the Checks workflow skips them, and the Terminal workflow builds everything, runs them and fails if one is skipped.
+
+The test that the server picks the build for newer processors (`apps/terminal/tests/start-script.test.cjs`) runs only on Linux with AVX2, because `start.sh` reads `/proc/cpuinfo`.
 
 ## The site's pages
 
 The page scripts run in a small fake browser under [`tests/site/`](../tests/site): `parse-html.cjs` reads the real page, `fake-node.cjs` is an element, `selectors.cjs` finds elements and `fake-timers.cjs` runs timers when a test says so. Asking the fake for something it doesn't have is an error, so a page that starts using a new browser feature fails loudly until the fake has it.
+
+`site-links.cjs` follows every link in the HTML the way a browser would and reports the ones that lead nowhere. Links that a page's script makes aren't followed.
+
+## The images
+
+No test builds a Docker image. [`tests/image-layout.cjs`](../tests/image-layout.cjs) copies the files a Dockerfile's last stage names into a temporary folder. The tests then run the Dockerfile's own link step there, and start the programs from it, with stand-ins for what has to be compiled.
 
 ## Settlement end to end
 
