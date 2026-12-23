@@ -1,5 +1,5 @@
 // End-to-end check of a story session for a chat model: a local neuron-node with the model
-// placed at genesis, a scripted story appended turn by turn (packages/model-client/session.cjs), and the same
+// placed at genesis, a scripted story appended turn by turn (packages/model-client/session.ts), and the same
 // script run on the host by `neuron-llm chat`. Every reply must match, token for token.
 //
 //   node packages/model/scripts/story-check.cjs [--model smollm2-360m-instruct] [--turns 3] [--max-new 24] [--stepper] [--pq | --pq-upgrade]
@@ -25,7 +25,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { Keypair, SystemProgram, Transaction } = require("@solana/web3.js");
-const { startLocalNode, Llm, CHAIN, CLI, chatInfo, Encoder, ChatModel, StorySession, pq } = require("../../model-client/index.cjs");
+const { startLocalNode, Llm, CHAIN, CLI, chatInfo, Encoder, ChatModel, StorySession, pq } = require("../../model-client/index.ts");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);

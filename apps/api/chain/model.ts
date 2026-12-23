@@ -1,5 +1,5 @@
-import { chatInfo } from "../../../packages/model-client/index.cjs";
-import type { ModelFile } from "../../../packages/model-client/index.cjs";
+import { chatInfo } from "../../../packages/model-client/index.ts";
+import type { ModelFile } from "../../../packages/model-client/index.ts";
 
 const FETCHED = "smollm2-360m-instruct";
 const FETCH = "NEURON_FETCH_SMOLLM2=1 npm run model:fetch";

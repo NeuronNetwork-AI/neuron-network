@@ -1,6 +1,6 @@
 import { Transaction } from "@solana/web3.js";
 import type { Connection, PublicKey } from "@solana/web3.js";
-import { PROGRAM_ID } from "../../../packages/lane-client/lane.cjs";
+import { PROGRAM_ID } from "../../../packages/lane-client/lane.ts";
 import { callNode } from "./lane-node.ts";
 import { readRules } from "./lane-rules.ts";
 

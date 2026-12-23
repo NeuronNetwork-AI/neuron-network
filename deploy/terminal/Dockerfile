@@ -75,7 +75,7 @@ RUN mkdir deploy llm \
       ln -s "$script.ts" "apps/api/scripts/$script.cjs" && ln -s "../apps/api/scripts/$script.ts" "llm/$script.cjs" || exit 1; \
     done \
  && ln -s ../packages/model/scripts/close.cjs ../packages/model/scripts/live.cjs ../packages/model/scripts/replay.cjs ../packages/model/scripts/run-chain.cjs ../packages/model/scripts/story-check.cjs llm/
-COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
+COPY packages/lane-client/index.ts packages/lane-client/client.ts packages/lane-client/lane.ts packages/lane-client/sender.ts packages/lane-client/tokenizer.ts packages/lane-client/errors.ts packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/api/profile/picture-files.ts): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.
 COPY apps/site/brand/neuron-mark.png apps/site/brand/neuron-mark.png
