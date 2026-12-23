@@ -192,7 +192,7 @@ mod tests {
         assert_ne!(text_hash(b"abc"), hashv(&[b"abc"]).to_bytes());
     }
 
-    /// The same vectors are in apps/api/story/pages.test.cjs: the driver and the program must agree.
+    /// The same vectors are in apps/api/story/pages/pages.test.cjs: the driver and the program must agree.
     #[test]
     fn hashes_match_the_drivers() {
         let text: Vec<u8> = (0..2_000u32).map(|i| (i % 251) as u8).collect();

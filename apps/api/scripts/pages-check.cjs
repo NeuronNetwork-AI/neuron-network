@@ -3,7 +3,7 @@
 //   node apps/api/scripts/pages-check.cjs --rpc <Solana RPC URL> [--id 1] [--program <address>]
 //       [--record story.jsonl] [--out pages.txt] [--print]
 //
-// The driver posts the story to Solana a page at a time (pages.cjs, programs/neuron_record).
+// The driver posts the story to Solana a page at a time (apps/api/story, programs/neuron_record).
 // This needs nothing from our servers: it lists every transaction that touched the record's
 // account, reads the pages' headers and text out of them, and works out again what the
 // program worked out, the hash of each page's text and the chain of pages. They must end on
@@ -22,8 +22,9 @@
 
 const fs = require("fs");
 const { PublicKey, Connection, Transaction } = require("@solana/web3.js");
-const { pages } = require("../story/index.cjs");
+const { pages } = require("../story/index.ts");
 const { option } = require("./options.cjs");
+const { finish } = require("./finish.ts");
 
 const { ZERO } = pages;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -303,10 +304,10 @@ async function main() {
 
 if (require.main === module) {
   main().then(
-    (code) => pages.finish(code),
+    (code) => finish(code),
     (e) => {
       console.error(e.message || e);
-      pages.finish(1);
+      finish(1);
     },
   );
 }

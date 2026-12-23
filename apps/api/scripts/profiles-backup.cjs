@@ -21,7 +21,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const { verifySignature } = require("../signatures/index.ts");
-const { parseMessage } = require("../profile/index.cjs");
+const { parseMessage } = require("../profile/index.ts");
 const { checkLog, eachEntry, copyLog } = require("../append-log/index.ts");
 const { option, fileOption } = require("./options.cjs");
 

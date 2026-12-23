@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { openFeed } = require("./index.cjs");
+const { openFeed } = require("./index.ts");
 
 function viewer(feed, { url = "/feed", headers = {} } = {}) {
   const sent = [];

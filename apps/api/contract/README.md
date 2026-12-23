@@ -25,7 +25,7 @@ in API POST /feed/picks removed the required property `message` from the respons
 
 A new code in a refusal counts as a break too, because a page may handle only the codes it knows. A field that may be missing can be taken away without the check failing, so read the change to `openapi.json` in every review.
 
-Only `picks`, `explorer` and `operators` are in the document so far. The live feed's events, and what each request that `/rpc` and `/sync` pass on to the node takes and gives, aren't described in it.
+Only `picks`, `explorer`, `operators`, `story` and `profile` are in the document so far. The live feed's events have [types of their own](../story/events.ts), and what each request that `/rpc` and `/sync` pass on to the node takes and gives isn't described in it.
 
 ## Why it is so
 

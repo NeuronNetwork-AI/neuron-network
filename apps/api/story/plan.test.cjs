@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { planTurn } = require("./plan.cjs");
+const { planTurn } = require("./plan.ts");
 
 const friend = (id, spokeAt) => ({ id, name: id[0].toUpperCase() + id.slice(1), likes: [], spokeAt });
 const [lily, ben, max] = [friend("lily", 4), friend("ben", 2), friend("max", 3)];

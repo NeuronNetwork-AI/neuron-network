@@ -10,7 +10,7 @@
 // the question and who it's for, and carry that wallet's signature.
 
 const fs = require("fs");
-const { parseMessage } = require("../story/index.cjs");
+const { parseMessage } = require("../story/index.ts");
 const { verifySignature } = require("../signatures/index.ts");
 const { copyLog } = require("../append-log/index.ts");
 const { option, fileOption } = require("./options.cjs");

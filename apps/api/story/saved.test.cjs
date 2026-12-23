@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { openState } = require("./index.cjs");
+const { openState } = require("./index.ts");
 
 const MODEL = "a-model";
 function place(t, text) {

@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { castVoices, restoreVoices, trimLines, guestVoices } = require("./voices.cjs");
+const { castVoices, restoreVoices, trimLines, guestVoices } = require("./voices.ts");
 
 const visitor = (wallet, name = "Milo") => ({ wallet, name });
 const numbered = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
@@ -57,4 +57,11 @@ test("on the same chain a friend's count on the chain carries on", () => {
   restoreVoices(all, [{ id: "lily", likes: [], lines: [], spoken: 9, tokens: 30, chainLines: 4 }], { sameChain: true });
 
   assert.equal(cast[0].chainLines, 4);
+});
+
+test("a reader's new display name goes with the character's next line", () => {
+  const guests = guestVoices(() => true);
+  guests.voiceFor({ ...visitor("w1"), by: "Ann" });
+
+  assert.equal(guests.voiceFor({ ...visitor("w1"), by: "Anna" }).guest.by, "Anna");
 });

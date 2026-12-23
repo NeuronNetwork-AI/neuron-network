@@ -8,7 +8,7 @@
 // the speaker's session with the story so far plus a cue (`Lily said, "`), then streams Step
 // transactions until the model closes the quote. Every few turns the narrator continues the
 // story instead. Personalities build up from what each character actually says: topics they
-// keep bringing up become their likes (apps/api/story/characters.cjs, cast and topics in apps/api/story/cast.json).
+// keep bringing up become their likes (apps/api/story, cast and topics in apps/api/story/cast.json).
 //
 // The feed is Server-Sent Events on http://127.0.0.1:4174/feed (CORS for the local site).
 // Beside it, /rpc is a read-only window onto the chain the characters write on, so the
@@ -24,7 +24,7 @@
 // carry ids, so a viewer who reconnects resumes where they left off. A failed turn restarts the
 // node (or, without --keep-chain, starts a fresh chain) instead of the process. With a chat
 // model and TERMINAL_STATE set (a file on a volume), the story survives restarts too: see
-// apps/api/story/saved.cjs. Beside that file the terminal keeps the whole story, line by line, for anyone to
+// apps/api/story. Beside that file the terminal keeps the whole story, line by line, for anyone to
 // read at /feed/story (see STORY_LOG), and readers can be dealt ten of its lines and sign their
 // picks on them (see READER_PICKS). Other people's copies of the chain can follow it from here
 // and report what they find (see OPERATORS).
@@ -36,11 +36,11 @@ const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
-const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.cjs");
+const { openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.ts");
 const { createApi } = require("./contract/index.ts");
 const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
-const { profileRoutes, openProfiles } = require("./profile/index.cjs");
+const { openProfiles } = require("./profile/index.ts");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
@@ -135,7 +135,7 @@ const STATE_FILE = process.env.TERMINAL_STATE || null;
 
 // Questions from readers (VISITOR_ASKS=1 on the server, chat models only): a reader's wallet
 // signs a short question for one of the cast, and that character answers it on its next turn
-// (asks.cjs). Every signed question, and what became of it, is added to a log beside the saved
+// (apps/api/story). Every signed question, and what became of it, is added to a log beside the saved
 // story: a line there proves by itself that the wallet asked.
 const VISITOR_ASKS = arg("asks", null) !== null || process.env.VISITOR_ASKS === "1";
 const ASKS_LOG = process.env.TERMINAL_ASKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "asks.jsonl") : null);
@@ -192,7 +192,7 @@ const SITE_URL = (process.env.SITE_URL || "https://neuronnetwork.dev").replace(/
 
 // The story on Solana (STORY_PAGES=1 on the server, and only where the story has a record):
 // about once an hour the driver posts the record's new entries to Solana as a page, the lines
-// themselves and the record's fingerprint, through the neuron_record program (pages.cjs). It
+// themselves and the record's fingerprint, through the neuron_record program (apps/api/story). It
 // needs a Solana address to send to (PAGES_RPC_URL) and the recorder's key (PAGES_KEY, the key
 // itself, or PAGES_KEYPAIR, a file). Each posted page is noted in a log beside the saved story
 // (GET /feed/pages). A page that can't be sent is tried again later; the story never waits.
@@ -252,11 +252,9 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     reports,
     lending,
   };
-  const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators }), log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators, story: { files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello }, profile: { file: PROFILES_LOG, site: SITE_URL, profiles } }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
-  const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
     .createServer(guarded((req, res) => {
       const origin = req.headers.origin;
@@ -265,10 +263,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (story.takes(req.method, url)) {
-        return story.answer(req, res, url);
-      } else if (readersProfiles.takes(req.method, url)) {
-        return readersProfiles.answer(req, res, url);
       } else if (readersChat.takes(req.method, url)) {
         return readersChat.answer(req, res, url);
       } else if (access.takes(req.method, url)) {
@@ -455,7 +449,7 @@ async function main() {
     emit({ type: "chapter", chapter, opening });
   };
   // Personalities: every six turns, topics a character keeps bringing up become their likes,
-  // distinct from everyone else's (apps/api/story/characters.cjs).
+  // distinct from everyone else's (apps/api/story).
   const growLikes = (n) => {
     if (n % 6 !== 0) return;
     const changed = updateLikes(cast, CAST_FILE.topicOf);
