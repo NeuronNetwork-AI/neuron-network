@@ -20,28 +20,27 @@
 
 const crypto = require("crypto");
 const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const { verifySignature } = require("../signatures/index.ts");
 const { parseMessage } = require("../profile/index.cjs");
-const { check: checkChain, each, arg, outFile, copyLog } = require("../record/index.cjs");
+const { checkLog, eachEntry, copyLog } = require("../append-log/index.ts");
+const { option, fileOption } = require("./options.cjs");
 
-const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
-const OUT = outFile(".config/neuron/profiles-backup/profiles.jsonl");
-const STORY = path.resolve(arg("story", path.join(os.homedir(), ".config/neuron/story-backup/story.jsonl")).replace(/^~(?=\/)/, os.homedir()));
+const URL_BASE = option("url", "https://neuronnetwork.dev").replace(/\/$/, "");
+const OUT = fileOption("out", ".config/neuron/profiles-backup/profiles.jsonl");
+const STORY = fileOption("story", ".config/neuron/story-backup/story.jsonl");
 const count = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 const idOf = (signature) => crypto.createHash("sha256").update(String(signature)).digest("base64url").slice(0, 12);
 
 /** What a copy of the log holds, and anything wrong with it. `story`: a copy of the record of
  *  the story to look the visits' lines up in, if there is one. */
 function check(file, story = null) {
-  const chain = checkChain(file);
+  const chain = checkLog(file);
   const out = { problems: [...chain.problems], bytes: chain.bytes, head: chain.head, signed: 0, wallets: 0, named: 0, visits: 0, lines: 0, inStory: null };
   const characters = new Map(); // wallet -> the names of the characters it has signed
   const names = new Map(); // wallet -> the display name it signed last
   const said = new Map(); // a turn's number -> the line a visit holds for it
   let i = 0;
-  each(file, (e) => {
+  eachEntry(file, (e) => {
     i += 1;
     if (e.type === "profile") {
       const m = parseMessage(e.message);
@@ -71,7 +70,7 @@ function check(file, story = null) {
   if (story && fs.existsSync(story)) {
     const found = new Set();
     const other = new Set();
-    each(story, (e) => {
+    eachEntry(story, (e) => {
       if (!said.has(e.n)) return;
       if (e.type === "line" && e.line === said.get(e.n)) found.add(e.n);
       else other.add(e.n);

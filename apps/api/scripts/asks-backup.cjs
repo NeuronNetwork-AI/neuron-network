@@ -12,10 +12,11 @@
 const fs = require("fs");
 const { parseMessage } = require("../story/index.cjs");
 const { verifySignature } = require("../signatures/index.ts");
-const { arg, outFile, copyLog } = require("../record/index.cjs");
+const { copyLog } = require("../append-log/index.ts");
+const { option, fileOption } = require("./options.cjs");
 
-const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
-const OUT = outFile(".config/neuron/asks-backup/asks.jsonl");
+const URL_BASE = option("url", "https://neuronnetwork.dev").replace(/\/$/, "");
+const OUT = fileOption("out", ".config/neuron/asks-backup/asks.jsonl");
 
 /** Problems found in a copy of the log, and what it holds. */
 function check(text) {

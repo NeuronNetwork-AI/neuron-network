@@ -9,7 +9,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { openPicks, sheetId } = require("./index.ts");
-const { Transcript, each } = require("../record/index.cjs");
+const { AppendLog, eachEntry } = require("../append-log/index.ts");
 
 const MINUTE = 60_000;
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
@@ -91,13 +91,13 @@ test("after a restart the log's picks count, its readers get other lines, and an
 test("after a restart a real log still holds a reader's day, and picks from another chain mark no line here", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "picks-log-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const log = new Transcript(path.join(dir, "picks.jsonl"));
+  const log = new AppendLog(path.join(dir, "picks.jsonl"));
   const before = opened(t, { lines: 200, log });
   const [busy, moved] = [reader(), reader()];
   for (let i = 0; i < 20; i++) before.picks.submit(signed(before.picks, busy, `place ${i}`));
-  each(log.file, (entry) => { if (entry.lines[0].n === 1) log.add({ ...entry, chain: busy.wallet, wallet: moved.wallet, signature: "other" }); });
+  eachEntry(log.file, (entry) => { if (entry.lines[0].n === 1) log.add({ ...entry, chain: busy.wallet, wallet: moved.wallet, signature: "other" }); });
   t.mock.timers.reset();
-  const { picks } = opened(t, { lines: 200, log, logged: (add) => each(log.file, add) });
+  const { picks } = opened(t, { lines: 200, log, logged: (add) => eachEntry(log.file, add) });
   assert.deepEqual(picks.info(), { size: 10, sheets: 21, picks: 210, wallets: 2 });
   assert.throws(() => picks.deal({ wallet: busy.wallet }, "a"), code("day", 429));
   assert.equal(picks.deal({ wallet: moved.wallet }, "a").lines[0].n, 1);

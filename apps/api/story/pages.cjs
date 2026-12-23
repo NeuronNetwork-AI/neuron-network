@@ -1,7 +1,7 @@
 // The story on Solana, a page an hour.
 //
 // The driver keeps the whole story in one file that only grows, each entry naming the sha256
-// of the one before (transcript.cjs). This posts that file to Solana as pages, through the
+// of the one before (apps/api/append-log). This posts that file to Solana as pages, through the
 // `neuron_record` program (programs/neuron_record): about once an hour, the entries written
 // since the last page become the next one.
 //
@@ -166,7 +166,7 @@ const nextHead = (prev, header, hash) => sha256(PAGE_DOMAIN, prev, headerBytes(h
  * Calls `fn({ entry, hash, index, end })` for each whole line of the record at `file`, from
  * where `cursor` ({ index, offset }: that entry starts at that byte) points, until `fn`
  * returns false or the file ends. Every line of the file is an entry and has a number, from
- * 0, whether or not it reads as JSON (`entry` is then null): what `check` in transcript.cjs
+ * 0, whether or not it reads as JSON (`entry` is then null): what `checkLog` in append-log
  * counts. `hash` is the sha256 of the line's bytes and `end` the byte after its line break.
  */
 function readEntries(file, cursor, fn) {

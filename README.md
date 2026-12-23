@@ -124,7 +124,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
-| The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/api/record](apps/api/record/README.md) |
+| The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/api/append-log](apps/api/append-log/README.md) |
 | Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [apps/api/story](apps/api/story/README.md) |
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/api/picks](apps/api/picks/README.md), [apps/site/picks](apps/site/picks) |
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/api/profile](apps/api/profile/README.md) |
@@ -211,10 +211,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The rollup's node | `apps/chain/node/` | 621 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 891 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 905 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 86 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **2711** | | |
+| **All** | | **2725** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

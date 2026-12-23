@@ -35,7 +35,7 @@ const path = require("path");
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
-const { Transcript, each } = require("./record/index.cjs");
+const { AppendLog, eachEntry } = require("./append-log/index.ts");
 const { storyRoutes, openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.cjs");
 const { picksRoutes, openPicks } = require("./picks/index.ts");
 const { profileRoutes, openProfiles } = require("./profile/index.cjs");
@@ -138,7 +138,7 @@ const STATE_FILE = process.env.TERMINAL_STATE || null;
 const VISITOR_ASKS = arg("asks", null) !== null || process.env.VISITOR_ASKS === "1";
 const ASKS_LOG = process.env.TERMINAL_ASKS || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "asks.jsonl") : null);
 
-// The story, kept (transcript.cjs): every line and passed turn of a chat model's story, with
+// The story, kept (apps/api/append-log): every line and passed turn of a chat model's story, with
 // its question, its transaction and its blocks, in a file beside the saved story that only ever
 // grows. Anyone can read it (GET /feed/story) and keep a checked copy (apps/api/scripts/story-backup.cjs).
 const STORY_LOG = process.env.TERMINAL_STORY || (STATE_FILE ? path.join(path.dirname(STATE_FILE), "story.jsonl") : null);
@@ -832,9 +832,9 @@ async function runChat() {
   else if (READER_PICKS) {
     try {
       picks = openPicks({
-        log: new Transcript(PICKS_LOG),
-        logged: (add) => fs.existsSync(PICKS_LOG) && each(PICKS_LOG, add),
-        story: (add, tail) => each(STORY_LOG, (e, hash) => { if (e.chain === story.chainNo) add(e, hash); }, tail),
+        log: new AppendLog(PICKS_LOG),
+        logged: (add) => fs.existsSync(PICKS_LOG) && eachEntry(PICKS_LOG, add),
+        story: (add, tail) => eachEntry(STORY_LOG, (e, hash) => { if (e.chain === story.chainNo) add(e, hash); }, tail),
         cast: story.castNames(),
         chain: genesis(),
         saved: story.sameChain ? saved.picks : null,
@@ -849,8 +849,8 @@ async function runChat() {
   profiles = READER_CHARACTERS
     ? openProfiles({
         file: PROFILES_LOG,
-        asked: (add) => ASKS_LOG && fs.existsSync(ASKS_LOG) && each(ASKS_LOG, add),
-        picked: (add) => PICKS_LOG && fs.existsSync(PICKS_LOG) && each(PICKS_LOG, add),
+        asked: (add) => ASKS_LOG && fs.existsSync(ASKS_LOG) && eachEntry(ASKS_LOG, add),
+        picked: (add) => PICKS_LOG && fs.existsSync(PICKS_LOG) && eachEntry(PICKS_LOG, add),
         cast: story.castNames(),
         loves: Object.keys(CAST_FILE.topics),
         chain: genesis(),
@@ -869,8 +869,8 @@ async function runChat() {
   else if (OPERATORS) {
     try {
       reports = openReports({
-        log: new Transcript(OPERATORS_LOG),
-        logged: (add) => fs.existsSync(OPERATORS_LOG) && each(OPERATORS_LOG, add),
+        log: new AppendLog(OPERATORS_LOG),
+        logged: (add) => fs.existsSync(OPERATORS_LOG) && eachEntry(OPERATORS_LOG, add),
         file: OPERATORS_LOG,
         maxBytes: OPERATORS_LOG_MAX,
         oddAfter: OPERATORS_ODD_AFTER,

@@ -17,7 +17,7 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [http/](http/README.md) | Reading a request, answering it, and how much each viewer may ask |
 | [signatures/](signatures/README.md) | Whether a wallet signed a message |
 | [words/](words/README.md) | What text people may write |
-| [record/](record/README.md) | A log that only grows, where each entry names the one before |
+| [append-log/](append-log/README.md) | A log that can only grow, where each entry names the one before |
 | [tests/](tests/README.md) | Starts the whole server, or checks how its features are connected |
 | [scripts/](scripts/README.md) | Copies and checks what the live server keeps |
 | [deploy/](deploy/README.md) | How the live server is built, started and set up. Its Dockerfile is still in [the root's deploy/](../../deploy/README.md) |

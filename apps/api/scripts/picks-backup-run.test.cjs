@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { openPicks } = require("../picks/index.ts");
-const { Transcript } = require("../record/index.cjs");
+const { AppendLog } = require("../append-log/index.ts");
 const { folder, reader, serveLog, downUrl, backup } = require("./served-log.cjs");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
@@ -13,8 +13,8 @@ const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 function pickServer(t) {
   const dir = folder(t);
   const [log, story, copy] = ["server.jsonl", "story.jsonl", "copy.jsonl"].map((name) => path.join(dir, name));
-  const record = new Transcript(log);
-  const told = new Transcript(story);
+  const record = new AppendLog(log);
+  const told = new AppendLog(story);
   const picks = openPicks({
     log: record,
     logged: () => {},

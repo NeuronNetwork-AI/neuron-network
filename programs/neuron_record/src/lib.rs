@@ -1,7 +1,7 @@
 //! Neuron record: the live story, kept on Solana a page at a time.
 //!
 //! The story's driver keeps every line the cast writes in one file that only grows, each
-//! entry naming the hash of the one before (apps/api/record/transcript.cjs). About once an hour it posts
+//! entry naming the hash of the one before (apps/api/append-log). About once an hour it posts
 //! the next run of entries here as a page: which entries, the turns they hold, the hash of
 //! the file up to there, and the lines themselves, sent as transaction data in pieces and
 //! hashed as they arrive.

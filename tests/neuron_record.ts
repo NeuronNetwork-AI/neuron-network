@@ -12,7 +12,7 @@ import { confirmedProvider, eventsOf, expectError } from "./helpers";
 // The story's driver: what it sends is tested here against the program itself.
 const { pages } = require("../apps/api/story/index.cjs");
 const { readBack } = require("../apps/api/scripts/pages-check.cjs");
-const { Transcript } = require("../apps/api/record/index.cjs");
+const { AppendLog } = require("../apps/api/append-log/index.ts");
 
 const h = (s: string): Buffer => createHash("sha256").update(s).digest();
 const ZERO = Buffer.alloc(32);
@@ -302,7 +302,7 @@ describe("neuron_record", () => {
     // Three hours of story, kept the way the driver keeps it.
     const clock = { t: Date.parse("2026-12-06T00:49:41.000Z") };
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "neuron-record-")), "story.jsonl");
-    const t = new Transcript(file, () => clock.t);
+    const t = new AppendLog(file, () => clock.t);
     t.add({ chain: 2, type: "start", genesis: "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B", program: "978xckFSj6EpdZwoG6Nr4y129MsqnTL9bGxCR9mubPfM", model: { name: "smollm2-360m-instruct", sha256: "b2cabb8a" }, next: 97_931 });
     let n = 97_930;
     const cast = ["narrator", "lily", "ben", "max"];

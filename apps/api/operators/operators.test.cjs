@@ -7,7 +7,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Operators, OperatorError, parseReport, HEADING } = require("./operators.cjs");
-const { Transcript, each, check } = require("../record/index.cjs");
+const { AppendLog, eachEntry, checkLog } = require("../append-log/index.ts");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
@@ -365,7 +365,7 @@ test("the log is enough to bring the list back, and each line checks by itself",
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "operators-"));
   const file = path.join(dir, "operators.jsonl");
   const { operators, clock } = setup();
-  const log = new Transcript(file, () => clock.t);
+  const log = new AppendLog(file, () => clock.t);
   const keys = [Keypair.generate(), Keypair.generate()];
   const logged = async (kp, slot, client) => {
     const entry = await operators.take(report(kp, clock, slot), client);
@@ -382,16 +382,16 @@ test("the log is enough to bring the list back, and each line checks by itself",
   assert.deepStrictEqual(operators.list().list.map((f) => f.key), [keys[0].publicKey.toBase58()]);
 
   // Every entry names the one before it.
-  assert.strictEqual(check(file).entries, 4);
+  assert.strictEqual(checkLog(file).entries, 4);
   // A terminal that starts with this log has the same list, and won't take a logged report again.
   const again = setup().operators;
   again.now = () => clock.t;
-  each(file, (e) => again.addLogged(e));
+  eachEntry(file, (e) => again.addLogged(e));
   assert.deepStrictEqual(again.list().list, operators.list().list);
   await assert.rejects(again.take(report(keys[0], { t: clock.t }, 5000)), code("again"));
   // A line by itself: the message, the signature and the key in the message.
   const { verifySignature } = require("../signatures/index.ts");
-  each(file, (e) => assert.ok(verifySignature(e.message, e.signature, parseReport(e.message).key)));
+  eachEntry(file, (e) => assert.ok(verifySignature(e.message, e.signature, parseReport(e.message).key)));
 
   // On a new chain the old chain's operators are off the list; their reports stay in the log.
   again.reset("FufvACgv838yuZbvuF3NtLRG4Wp8WZbSfQVL5XkJSnba");

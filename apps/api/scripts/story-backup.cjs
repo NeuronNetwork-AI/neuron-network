@@ -2,24 +2,25 @@
 //
 //   node apps/api/scripts/story-backup.cjs [--url https://neuronnetwork.dev] [--out ~/.config/neuron/story-backup/story.jsonl]
 //
-// The terminal serves the record at /feed/story (sendLog in apps/api/http; transcript.cjs says
+// The terminal serves the record at /feed/story (sendLog in apps/api/http; apps/api/append-log says
 // what it is). It only grows, so the copy is brought up to date by fetching what comes after
 // its own size; it is never shortened or replaced. If the server's record is shorter than the
 // copy, nothing is fetched and this says so: the copy is then the only record of the rest.
 // Afterwards the whole copy is read: every entry must follow the one before it. Where the
 // copy is as long as the server's record, its fingerprint must be the server's too.
 
-const { check, arg, outFile, copyLog } = require("../record/index.cjs");
+const { checkLog, copyLog } = require("../append-log/index.ts");
+const { option, fileOption } = require("./options.cjs");
 
-const URL_BASE = arg("url", "https://neuronnetwork.dev").replace(/\/$/, "");
-const OUT = outFile(".config/neuron/story-backup/story.jsonl");
+const URL_BASE = option("url", "https://neuronnetwork.dev").replace(/\/$/, "");
+const OUT = fileOption("out", ".config/neuron/story-backup/story.jsonl");
 const count = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 
 async function main() {
   const { before, have, shorter, none } = await copyLog({ base: URL_BASE, route: "/feed/story", header: "story", out: OUT });
   if (none) return console.error("the server has no record of the story yet");
   if (shorter) console.error(`the server's record is shorter than the copy (${shorter} The copy has ${have} bytes). Nothing was fetched: ${OUT} is now the only record of the rest.`);
-  const c = check(OUT);
+  const c = checkLog(OUT);
   // The server's own fingerprint, if the story hasn't moved on since the copy was made (it
   // writes a line every few seconds, so often it has, and the next run will tell).
   let live = null;

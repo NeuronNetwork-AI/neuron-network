@@ -23,6 +23,7 @@
 const fs = require("fs");
 const { PublicKey, Connection, Transaction } = require("@solana/web3.js");
 const { pages } = require("../story/index.cjs");
+const { option } = require("./options.cjs");
 
 const { ZERO } = pages;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -255,16 +256,11 @@ async function readBack({ rpcUrl, id = 1, programId = pages.PROGRAM_ID, file = n
   return { record, state, transactions: signatures.length, ...checked };
 }
 
-function arg(name, fallback) {
-  const i = process.argv.indexOf(`--${name}`);
-  return i < 0 || process.argv[i + 1] === undefined ? fallback : process.argv[i + 1];
-}
-
 async function main() {
-  const rpcUrl = arg("rpc", null);
+  const rpcUrl = option("rpc", null);
   if (!rpcUrl) throw new Error("usage: node apps/api/scripts/pages-check.cjs --rpc <Solana RPC URL> [--id 1] [--program <address>] [--record story.jsonl] [--out pages.txt] [--print]");
-  const file = arg("record", null);
-  const r = await readBack({ rpcUrl, id: Number(arg("id", 1)), programId: new PublicKey(arg("program", pages.PROGRAM_ID.toBase58())), file });
+  const file = option("record", null);
+  const r = await readBack({ rpcUrl, id: Number(option("id", 1)), programId: new PublicKey(option("program", pages.PROGRAM_ID.toBase58())), file });
   const count = (n, word) => `${n.toLocaleString("en-US")} ${word === "entry" && n !== 1 ? "entries" : word + (n === 1 ? "" : "s")}`;
   const lines = r.pages.reduce((n, p) => n + p.header.lines, 0);
   const turns = r.pages.filter((p) => p.header.lastTurn);
@@ -290,7 +286,7 @@ async function main() {
     else console.log(`the account's fingerprint ${head} covers every page, and it can't be worked out again from here: that takes a node with all of Solana's history, or a copy of the story's file (--record)`);
   }
   for (const p of r.problems) console.error(`  ${p}`);
-  const out = arg("out", null);
+  const out = option("out", null);
   if (out) fs.writeFileSync(out, Buffer.concat(r.pages.map((p) => p.text)));
   if (process.argv.includes("--print")) {
     for (const p of r.pages) {
