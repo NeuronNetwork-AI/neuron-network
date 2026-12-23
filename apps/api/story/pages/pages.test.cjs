@@ -7,7 +7,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram } = require("@solana/web3.js");
-const { FakeSolana } = require("../fixtures/solana.cjs");
+const { FakeSolana } = require("../fixtures/solana.ts");
 const { GRACE_MS, HOUR_MS, MAX_TEXT_LEN, cutPage, pageOfRange } = require("./cutting.ts");
 const { CHUNK, ZERO, textHash, nextHead } = require("./hashes.ts");
 const { headerBytes, parseHeader } = require("./header.ts");
@@ -17,7 +17,7 @@ const { PROGRAM_ID, RECORD_LEN, decodeIx, disc, ix, parseRecord, recordPda } = r
 const { readEntries, seek } = require("./record-file.ts");
 const { parseText, textLine } = require("./text.ts");
 const { AppendLog, checkLog } = require("../../append-log/index.ts");
-const reading = require("../../scripts/pages-check.cjs");
+const reading = require("../../scripts/pages-check.ts");
 
 const T0 = Date.parse("2026-12-06T00:49:41.000Z");
 const hex = (b) => Buffer.from(b).toString("hex");

@@ -8,7 +8,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { AppendLog, eachEntry } = require("../../append-log/index.ts");
 const { openReports } = require("../index.ts");
-const { address, CALLER, dataDirWith, served } = require("../fixtures/served.cjs");
+const { address, CALLER, dataDirWith, served } = require("../fixtures/served.ts");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const HEADING = "Neuron Network: an operator's report";

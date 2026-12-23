@@ -33,7 +33,7 @@ async function serve(t, file, info) {
 
 function backup(url, out) {
   return new Promise((resolve) => {
-    execFile(process.execPath, [path.join(__dirname, "story-backup.cjs"), "--url", url, "--out", out], (error, stdout, stderr) => resolve({ code: error ? error.code : 0, said: stdout + stderr }));
+    execFile(process.execPath, [path.join(__dirname, "story-backup.ts"), "--url", url, "--out", out], (error, stdout, stderr) => resolve({ code: error ? error.code : 0, said: stdout + stderr }));
   });
 }
 const sameAs = (record) => () => ({ bytes: fs.statSync(record.file).size, head: record.head });

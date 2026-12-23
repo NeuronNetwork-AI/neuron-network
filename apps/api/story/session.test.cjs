@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DONE } = require("../../../packages/lane-client/lane.cjs");
-const { address } = require("./fixtures/world.cjs");
+const { address } = require("./fixtures/world.ts");
 const { reattach } = require("./session.ts");
 
 function attached(tokens) {

@@ -1,6 +1,6 @@
 # Contract
 
-Answers the routes that have a schema, and writes the OpenAPI document from those schemas. The other routes are still answered by their feature, in `apps/api/server.cjs`.
+Answers the routes that have a schema, and writes the OpenAPI document from those schemas. The [web server](../web/README.md) hands it every request but its own few.
 
 ## Use it
 

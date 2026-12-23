@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { served } = require("../fixtures/served.cjs");
+const { served } = require("../fixtures/served.ts");
 const { Lending } = require("./lending.ts");
 const { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./node-files.ts");
 

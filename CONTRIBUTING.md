@@ -105,7 +105,7 @@ Then run the suites your change touches:
 | The bridge | `npm run chain:bridge-e2e` |
 | Settlement on Solana | `npm run chain:settlement-e2e` |
 
-Each feature of the API server has its own folder in [apps/api](apps/api/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its index file. `apps/api/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/api` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
+Each feature of the API server has its own folder in [apps/api](apps/api/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its index file. `apps/api/server.ts` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/api` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 
 ## Keep the README true
 

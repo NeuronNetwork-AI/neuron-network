@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { z } = require("zod");
-const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.cjs");
+const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 let driver;

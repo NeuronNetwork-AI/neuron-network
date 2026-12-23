@@ -11,7 +11,7 @@ import { confirmedProvider, eventsOf, expectError } from "./helpers";
 
 // The story's driver: what it sends is tested here against the program itself.
 const { pages } = require("../apps/api/story/index.ts");
-const { readBack } = require("../apps/api/scripts/pages-check.cjs");
+const { readBack } = require("../apps/api/scripts/pages-check.ts");
 const { AppendLog } = require("../apps/api/append-log/index.ts");
 
 const h = (s: string): Buffer => createHash("sha256").update(s).digest();

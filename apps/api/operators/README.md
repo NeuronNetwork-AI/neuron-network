@@ -16,7 +16,7 @@ Each part has its own `routes.ts`. [routes.ts](routes.ts) here joins them, and a
 
 ## Use it
 
-The [contract](../contract/README.md) answers its routes. `apps/api/server.cjs` and the list of features in [apps/api/web](../web/README.md) load only [index.ts](index.ts):
+The [contract](../contract/README.md) answers its routes. `apps/api/server.ts` and the list of features in [apps/api/web](../web/README.md) load only [index.ts](index.ts):
 
 ```ts
 const operators = operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending });

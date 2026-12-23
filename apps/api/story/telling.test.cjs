@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { z } = require("zod");
-const { INFO, address, ask, entriesOf, keypair, place, told, world } = require("./fixtures/world.cjs");
+const { INFO, address, ask, entriesOf, keypair, place, told, world } = require("./fixtures/world.ts");
 
 const LIMIT = { timeout: 20_000 };
 

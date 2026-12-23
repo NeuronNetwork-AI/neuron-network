@@ -38,13 +38,13 @@ What the model was asked, a reader's own question and wallet address, seeds and 
 
 ## What it proves, and what it doesn't
 
-The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node apps/api/scripts/pages-check.cjs --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
+The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node apps/api/scripts/pages-check.ts --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
 
 It is the recorder's account of the story. A page doesn't show that the model wrote those words: re-running the chain's blocks does that. A page that was wrong when it was posted stays wrong: the program has no way to take a closed page back.
 
 The text is in Solana's transaction history, which archive nodes keep; the network's validators don't promise to keep old transactions for ever. What stays in the account for good is `head`, which the whole text can be checked against. A test network's history is not kept the way the main network's is.
 
-Reading the text back therefore needs a node that still has the record's transactions. From a node that has lost the early ones, `pages-check.cjs` says so, reads and checks the pages it can, and stops with exit code 2. With `--record` it then checks the account another way, which needs no history at all: the file, cut into pages the way the driver cuts it, must give the account's `head`. The program only folds a page into `head` after hashing the text it was sent, so the same `head` means the same pages, word for word. A local test validator keeps only a few minutes of transactions, so this is what a check against one usually comes to.
+Reading the text back therefore needs a node that still has the record's transactions. From a node that has lost the early ones, `pages-check.ts` says so, reads and checks the pages it can, and stops with exit code 2. With `--record` it then checks the account another way, which needs no history at all: the file, cut into pages the way the driver cuts it, must give the account's `head`. The program only folds a page into `head` after hashing the text it was sent, so the same `head` means the same pages, word for word. A local test validator keeps only a few minutes of transactions, so this is what a check against one usually comes to.
 
 ## Cost
 
@@ -64,7 +64,7 @@ Two records are started there, both with the recorder [`HR7bLKbn1kM9B4QsCWJArA5a
 Anyone can read either record back from Solana's public address, with no key and nothing from our servers. This checks every page of the test record and prints the story:
 
 ```bash
-node apps/api/scripts/pages-check.cjs --rpc https://api.devnet.solana.com --id 1000 --print
+node apps/api/scripts/pages-check.ts --rpc https://api.devnet.solana.com --id 1000 --print
 ```
 
 Without `--id 1000` it reads the story's record. That one grows by a page an hour, and the public address answers about one transaction a second, so it takes longer the more pages there are.

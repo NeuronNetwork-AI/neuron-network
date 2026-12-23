@@ -409,7 +409,7 @@ async function rpc(connection, method, params) {
   return body.result;
 }
 
-// What chain-sessions.ts and server.cjs check to tell a lane conversation from a Step session.
+// What apps/api/chat checks to tell a lane conversation from a Step session.
 LaneSession.onLane = true;
 
 module.exports = { LaneSession, LaneEvents, instructions, conversationAddress, modelTermsAddress, levelsAddress, PROGRAM_ID, DONE, rpc };

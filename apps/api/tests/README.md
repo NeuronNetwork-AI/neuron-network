@@ -1,5 +1,7 @@
 # Tests of the whole server
 
-Tests that start [server.cjs](../server.cjs), call how it connects its features, or check that its image and the site's addresses hold what it needs. A test of one feature stays in that feature's folder.
+Tests that start [server.ts](../server.ts), or check that its image and the site's addresses hold what it needs. A test of one feature stays in that feature's folder.
 
-`driver-start.cjs` starts the server on a chain of its own. Those tests need a built `neuron-node`, `neuron-llm`, the model's program and the weights, and are skipped without them. `npm run api:test` runs everything here.
+`server-run.ts` starts the server with stand-ins for the chain and the model, from `stand-ins.cts`. Those tests need nothing built, and see each step of a start, a failure and a stop: `start-up.test.ts` and `connected.test.ts`.
+
+`driver-start.ts` starts the server on a chain of its own. Those tests need a built `neuron-node`, `neuron-llm`, the model's program and the weights, and are skipped without them. `npm run api:test` runs everything here.

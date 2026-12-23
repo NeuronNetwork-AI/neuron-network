@@ -1,7 +1,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { pages } from "../story/index.ts";
 import { finish } from "./finish.ts";
-import { option } from "./options.cjs";
+import { option } from "./options.ts";
 
 const POST = "node apps/api/scripts/pages-post.ts";
 const POST_USAGE = `usage: ${POST} --record story.jsonl --rpc <Solana RPC URL> --key <recorder keypair> [--id 1] [--program <address>] [--log pages.jsonl] [--max-pages N]\n       ${POST} init --rpc <URL> --admin <keypair> --recorder <address>`;

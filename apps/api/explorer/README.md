@@ -6,7 +6,7 @@ The page readers see is [apps/site/explorer](../../site/explorer). How the windo
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.ts](index.ts):
+`apps/api/server.ts` loads only [index.ts](index.ts):
 
 ```js
 const explorer = openExplorer({ url, node, info });
@@ -19,7 +19,7 @@ const features = everyFeature({ allowed, explorer: { explorer, info, notices, lo
 
 `POST /rpc` and `/rpc/info` are described in [openapi.json](../contract/openapi.json), from the schemas in [schemas.ts](schemas.ts).
 
-`/rpc/info` is free. A refused call costs 1, like a lookup. One answered from memory costs a fifth, and a notice costs 10. `OPTIONS /rpc` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
+`/rpc/info` is free. A refused call costs 1, like a lookup. One answered from memory costs a fifth, and a notice costs 10. `OPTIONS /rpc` is answered in [apps/api/web](../web/README.md), with the other addresses that pages post to.
 
 When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `overview.ts` with them. A test compares the two.
 
