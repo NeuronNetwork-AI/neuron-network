@@ -1,10 +1,11 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const { createApi } = require("../../contract/index.ts");
-const { everyFeature } = require("../index.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { createApi } from "../../contract/index.ts";
+import { everyFeature } from "../index.ts";
+import type { WebParts } from "../index.ts";
 
 const MODEL = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const NOTHING_HERE = { error: "none", message: "There is nothing here to follow." };
@@ -13,37 +14,37 @@ const NO_LANE = { error: "lane", message: "This chain doesn't have the model lan
 const NO_REPORTS_YET = { file: null, take: () => ({}), list: () => [], pending: () => [] };
 const NO_BODY = "";
 
-async function listening(t, answer) {
+async function listening(t: TestContext, answer: http.RequestListener): Promise<number> {
   const server = http.createServer(answer);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  return server.address().port;
+  return (server.address() as AddressInfo).port;
 }
 
-async function served(t, { lane = true, operators = true } = {}) {
-  const passedOn = [];
-  const costs = [];
+async function served(t: TestContext, { lane = true, operators = true } = {}) {
+  const passedOn: string[] = [];
+  const costs: number[] = [];
   const node = await listening(t, (req, res) => {
     passedOn.push(`${req.method} ${req.url}`);
     req.resume().on("end", () => res.end("{}"));
   });
   const nodeUrl = () => `http://127.0.0.1:${node}`;
   const features = everyFeature({
-    allowed: (_client, calls) => costs.push(calls) > 0,
+    allowed: (_client: string, calls: number) => costs.push(calls) > 0,
     explorer: { explorer: { answer: async () => [], cost: () => 0 }, info: () => ({}), notices: null, log: () => {} },
     models: { nodeUrl, lane, list: null },
     picks: { file: null, picks: null },
     operators: { nodeUrl, lane, lists: null, startedAt: 0, lastAsked: null, reports: operators ? NO_REPORTS_YET : null, lending: null, log: () => {} },
     story: { files: { asks: null, story: null, pages: null }, asks: null, feed: { follow: () => {}, keepOpen: () => {} }, hello: () => ({}) },
     chat: { chats: null, refusedByGate: () => false },
-  });
+  } as unknown as WebParts);
   const api = createApi({ features, log: () => {} });
   await api.ready();
   const port = await listening(t, (req, res) => api.answer(req, res));
-  const ask = (method, path, body = "") => new Promise((resolve, reject) => {
+  const ask = (method: string, path: string, body = "") => new Promise<[status: number | undefined, body: unknown]>((resolve, reject) => {
     http.request({ host: "127.0.0.1", port, method, path, headers: { "content-length": Buffer.byteLength(body) }, signal: AbortSignal.timeout(20_000) }, async (res) => {
       let text = "";
       for await (const c of res) text += c;
