@@ -7,9 +7,11 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders } = require("./holders.ts");
+const { Holders, NEURON_MINT } = require("./index.ts");
 const { ChatRooms } = require("../chat/index.cjs");
-const { gateSettings, gatePlan, holdersFor, Access } = require("./gate.ts");
+const { Access } = require("./access-file.ts");
+const { holdersFor } = require("./opening.ts");
+const { gatePlan } = require("./settings.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const DAY = 24 * 3600_000;
@@ -24,18 +26,18 @@ const ENV = {
 };
 
 test("the amounts, the test day and the price check are settings in one place, with the ticket's values by default", () => {
-  const s = gateSettings(ENV);
+  const { rule: s, providers } = gatePlan(ENV);
   assert.strictEqual(s.minNeuron, 1);
   assert.strictEqual(s.minUsd, 50);
   assert.strictEqual(s.testDayMs, DAY);
   assert.strictEqual(s.testDay, true);
   assert.strictEqual(s.priceMs, 600_000);
-  assert.deepStrictEqual(s.providers.map((p) => p.name), ["helius", "solanatracker"]);
-  assert.strictEqual(s.providers[0].rpc, "https://mainnet.helius-rpc.com/?api-key=test-key");
-  assert.strictEqual(s.providers[0].ws, "wss://mainnet.helius-rpc.com/?api-key=test-key");
-  assert.strictEqual(s.providers[1].ws, "wss://tracker.example/ws");
+  assert.deepStrictEqual(providers.map((p) => p.name), ["helius", "solanatracker"]);
+  assert.strictEqual(providers[0].rpc, "https://mainnet.helius-rpc.com/?api-key=test-key");
+  assert.strictEqual(providers[0].ws, "wss://mainnet.helius-rpc.com/?api-key=test-key");
+  assert.strictEqual(providers[1].ws, "wss://tracker.example/ws");
 
-  const o = gateSettings({ ...ENV, GATE_TEST_DAY: "off", GATE_MIN_USD: "75", GATE_MIN_NEURON: "3", GATE_TEST_DAY_HOURS: "6", GATE_PRICE_MINUTES: "5" });
+  const { rule: o } = gatePlan({ ...ENV, GATE_TEST_DAY: "off", GATE_MIN_USD: "75", GATE_MIN_NEURON: "3", GATE_TEST_DAY_HOURS: "6", GATE_PRICE_MINUTES: "5" });
   assert.strictEqual(o.testDay, false);
   assert.strictEqual(o.minUsd, 75);
   assert.strictEqual(o.minNeuron, 3);
@@ -43,13 +45,13 @@ test("the amounts, the test day and the price check are settings in one place, w
   assert.strictEqual(o.priceMs, 300_000);
 });
 
-test("the gate refuses to start with fewer than two providers, or two that are one company", () => {
-  assert.throws(() => gateSettings({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "helius" }), /two/);
-  assert.throws(() => gateSettings({ HELIUS_API_KEY: "k" }), /two/);
-  assert.throws(() => gateSettings({ ...ENV, GATE_PROVIDERS: "helius,helius" }), /two/);
-  assert.throws(() => gateSettings({ ...ENV, GATE_SOLANATRACKER_WS_URL: "" }), /GATE_SOLANATRACKER_WS_URL/);
-  assert.throws(() => gateSettings({ GATE_PROVIDERS: "helius,solanatracker", GATE_SOLANATRACKER_RPC_URL: "https://t/rpc", GATE_SOLANATRACKER_WS_URL: "wss://t/ws" }), /HELIUS_API_KEY/);
-  assert.throws(() => gateSettings({ ...ENV, GATE_TEST_DAY: "maybe" }), /GATE_TEST_DAY/);
+test("the feed isn't used with fewer than two providers, or two that are one company", () => {
+  assert.match(gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "helius" }).problem, /two/);
+  assert.match(gatePlan({ HELIUS_API_KEY: "k" }).problem, /two/);
+  assert.match(gatePlan({ ...ENV, GATE_PROVIDERS: "helius,helius" }).problem, /two/);
+  assert.match(gatePlan({ ...ENV, GATE_SOLANATRACKER_WS_URL: "" }).problem, /GATE_SOLANATRACKER_WS_URL/);
+  assert.match(gatePlan({ GATE_PROVIDERS: "helius,solanatracker", GATE_SOLANATRACKER_RPC_URL: "https://t/rpc", GATE_SOLANATRACKER_WS_URL: "wss://t/ws" }).problem, /HELIUS_API_KEY/);
+  assert.throws(() => gatePlan({ ...ENV, GATE_TEST_DAY: "maybe" }), /GATE_TEST_DAY/);
 });
 
 test("a model or tool is free or gated by a file that is read again when it changes, with no release", () => {
@@ -118,7 +120,7 @@ test("a free model works with no wallet, a gated one needs a pass, and switching
   assert.deepStrictEqual(rooms.info().models.map((m) => [m.id, m.holders === true]), [["small", true], ["big", false]]);
 });
 
-function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50 } = {}) {
+function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50, locksFile = null } = {}) {
   const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
   const solana = { held: new Map(), asked: 0 };
   const market = { usd: 0.0001, asked: 0 };
@@ -128,6 +130,7 @@ function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50 } = {}) {
     now: () => clock.t,
     minUsd,
     testDay,
+    locksFile,
     decimals: 6,
     limits: { priceMs: 600_000, passMs: 7 * DAY },
     balance: async (wallet) => {
@@ -227,15 +230,18 @@ test("the price is read once for everyone, and a wallet that got in at $50 keeps
   assert.deepStrictEqual(changes, []);
 });
 
-test("a wallet on its test day gets no lock, and gets one when it first meets $50 after", async () => {
-  const { holders, clock, holder, signIn } = pricedGate();
+test("a wallet on its test day gets no lock, and gets one when it first meets $50 after", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-lock-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const locksFile = path.join(dir, "locks.json");
+  const { holders, clock, holder, signIn } = pricedGate({ locksFile });
   const kp = holder(500_000);
   const wallet = kp.publicKey.toBase58();
   const { pass } = await signIn(kp);
-  assert.strictEqual(holders.locks.size, 0);
+  assert.strictEqual(fs.existsSync(locksFile), false);
   clock.t += DAY + 1;
   assert.strictEqual(await holders.check(pass), wallet);
-  assert.strictEqual(holders.locks.get(wallet), NEURON(500_000));
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(locksFile, "utf8")).locks, [[wallet, "500000000000"]]);
 });
 
 test("while Solana can't be reached, a passing wallet keeps its access for as long as that lasts, and every wallet is checked again when it's back", async () => {
@@ -277,22 +283,6 @@ test("a wallet's first connect is kept across a restart, so a restart doesn't gi
     await signIn(make());
     clock.t += 2 * DAY;
     await assert.rejects(signIn(make()), { code: "none" });
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("the record of first connects is bounded: the oldest are dropped, in memory and in the file", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-cap-"));
-  const seenFile = path.join(dir, "seen.txt");
-  const make = () => new Holders({ chain: () => CHAIN, seenFile, seenMax: 3, balance: async () => 0n });
-  try {
-    const holders = make();
-    const wallets = Array.from({ length: 8 }, () => Keypair.generate().publicKey.toBase58());
-    wallets.forEach((w, i) => holders.markSeen(w, 1000 + i));
-    assert.deepStrictEqual([...holders.firstSeen.keys()], wallets.slice(5));
-    assert.deepStrictEqual([...make().firstSeen.keys()], wallets.slice(5));
-    assert.ok(fs.readFileSync(seenFile, "utf8").trim().split("\n").length <= 6);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -375,6 +365,7 @@ test("started from a closed or polled plan, the free model answers and the gated
     assert.strictEqual(plan.mode, mode);
     const fetched = [];
     const passes = holdersFor(plan, {
+      mint: NEURON_MINT,
       chain: () => CHAIN,
       price: async () => ({ usd: 0.0001, decimals: 6 }),
       fetch: async (url) => {

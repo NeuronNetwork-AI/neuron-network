@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { gatePlan, gateSettings } = require("./gate.ts");
+const { gatePlan } = require("./settings.ts");
 
 const HOUR = 3600_000;
 const TWO = { GATE_PROVIDERS: "alpha,beta", GATE_ALPHA_RPC_URL: "https://a/rpc", GATE_ALPHA_WS_URL: "wss://a/ws", GATE_BETA_RPC_URL: "https://b/rpc", GATE_BETA_WS_URL: "wss://b/ws" };
@@ -66,8 +66,8 @@ test("helius's own addresses stand over the ones made from its key, and with bot
   const rpc = "https://h/rpc";
   const ws = "wss://h/ws";
 
-  assert.deepEqual(gateSettings({ ...env, HELIUS_API_KEY: "k", GATE_HELIUS_RPC_URL: rpc }).providers[0], { name: "helius", rpc, ws: "wss://mainnet.helius-rpc.com/?api-key=k" });
-  assert.deepEqual(gateSettings({ ...env, GATE_HELIUS_RPC_URL: rpc, GATE_HELIUS_WS_URL: ws }).providers.map((p) => [p.name, p.rpc]), [["helius", rpc], ["alpha", "https://a/rpc"]]);
+  assert.deepEqual(gatePlan({ ...env, HELIUS_API_KEY: "k", GATE_HELIUS_RPC_URL: rpc }).providers[0], { name: "helius", rpc, ws: "wss://mainnet.helius-rpc.com/?api-key=k" });
+  assert.deepEqual(gatePlan({ ...env, GATE_HELIUS_RPC_URL: rpc, GATE_HELIUS_WS_URL: ws }).providers.map((p) => [p.name, p.rpc]), [["helius", rpc], ["alpha", "https://a/rpc"]]);
 });
 
 test("a setting under its old name is said with the name to use", () => {

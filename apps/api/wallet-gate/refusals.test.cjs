@@ -157,7 +157,7 @@ test("a wallet with plenty is turned away when no price was ever read, whatever 
 test("the last price stands for the price's age and an hour more, and at that moment stops", async (t) => {
   const { clock, market, held, start } = setup(t);
   const holders = start();
-  await holders.priceNow();
+  await holders.reprice();
   market.down = true;
   const wallet = newWallet();
   held.set(wallet, 5000n);

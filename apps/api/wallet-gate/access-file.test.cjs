@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { Access } = require("./gate.ts");
+const { Access } = require("./access-file.ts");
 
 function scratch(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-edges-"));

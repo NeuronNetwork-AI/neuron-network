@@ -31,8 +31,7 @@ test("looking at a wallet's machines does not start that wallet's test day", asy
   const l = new Lending({ dataDir: dir, first: [], chances: 3, holders, access: { of: () => "gated" }, chain: () => "c", key: Keypair.generate(), log: () => {} });
   const rows = await l.mine(wallet);
   assert.equal(rows.length, 1);
-  assert.equal(holders.firstSeen.size, 0);
-  assert.equal(holders.testDayOf(wallet), false);
+  assert.equal("testDay" in (await holders.holding(wallet, 0)), false);
   assert.equal(fs.existsSync(seenFile), false);
 });
 

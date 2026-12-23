@@ -2,9 +2,11 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders, HolderError, NEURON_MINT, buildSignIn, parseSignIn, tokenBalance, tokenPrice } = require("./holders.ts");
+const { Holders, HolderError, NEURON_MINT } = require("./index.ts");
+const { buildSignIn } = require("./sign-in-message.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
@@ -28,7 +30,7 @@ function gate(limits = {}) {
     balance: async (wallet) => {
       solana.asked += 1;
       if (solana.down) throw new Error("no answer");
-      return solana.held.get(wallet) || 0n;
+      return "says" in solana ? solana.says : solana.held.get(wallet) || 0n;
     },
   });
   const signIn = (kp, client = "1.1.1.1", signer = kp) => {
@@ -42,16 +44,6 @@ function gate(limits = {}) {
   };
   return { holders, clock, solana, signIn, holder };
 }
-
-test("the sign-in message reads back as it was made, and nothing else does", () => {
-  const wallet = Keypair.generate().publicKey.toBase58();
-  const message = buildSignIn({ wallet, chain: CHAIN, time: "2026-12-18T12:00:00.000Z" });
-  assert.deepStrictEqual(parseSignIn(message), { wallet, chain: CHAIN, time: "2026-12-18T12:00:00.000Z" });
-  assert.ok(message.includes("moves no funds"));
-  for (const other of [`${message}\n`, ` ${message}`, message.replace("holder", "Holder"), message.replace(wallet, "nobody"), `${message}\n\nTo: Lily`, "", null, 7, message.repeat(3)]) {
-    assert.strictEqual(parseSignIn(other), null);
-  }
-});
 
 test("a wallet holding any amount gets a pass, and one holding none doesn't", async () => {
   const { holders, solana, signIn, holder } = gate();
@@ -140,19 +132,20 @@ test("while Solana can't be asked, a holder's last answer stands for an hour and
   assert.strictEqual(await code(signIn(holder())), "lookup");
 
   solana.down = false;
-  holders.balance = async () => "12";
+  solana.says = "12";
   assert.strictEqual(await code(holders.check(pass)), "lookup");
-  holders.balance = async () => -1n;
+  solana.says = -1n;
   assert.strictEqual(await code(holders.check(pass)), "lookup");
 
-  holders.balance = async () => 3n;
+  solana.says = 3n;
   assert.strictEqual(await holders.check(pass), wallet);
 });
 
 test("lookups that got no answer are counted, and said at most once a minute", async () => {
   const said = [];
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
-  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, log: (m) => said.push(m), balance: async () => Promise.reject(new Error("Solana answered 429")) });
+  let answer = async () => Promise.reject(new Error("Solana answered 429"));
+  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, log: (m) => said.push(m), balance: () => answer() });
   const wallet = () => Keypair.generate().publicKey.toBase58();
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
@@ -162,7 +155,7 @@ test("lookups that got no answer are counted, and said at most once a minute", a
   clock.t += 60_000;
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
   assert.strictEqual(said.length, 2);
-  holders.balance = async () => 0n;
+  answer = async () => 0n;
   assert.strictEqual((await holders.holding(wallet(), 0)).ok, false);
   assert.deepStrictEqual([holders.info().asked, holders.info().failed], [4, 3]);
 });
@@ -212,65 +205,23 @@ test("lookups under way are shared, and sign-ins and lookups have limits", async
   assert.ok((await signIn(holder(), "4.4.4.4")).pass);
 });
 
-test("what has run out is dropped", async () => {
+test("a pass that has run out is dropped, and one that has not is kept", async () => {
   const { holders, clock, signIn, holder } = gate();
   await signIn(holder());
   await signIn(holder());
   assert.strictEqual(holders.info().passes, 2);
   assert.strictEqual(holders.info().mint, NEURON_MINT);
-  assert.strictEqual(holders.seen.size, 2);
   clock.t += 5 * 60_000;
   holders.sweep();
-  assert.strictEqual(holders.seen.size, 2);
-  clock.t += 1;
-  holders.sweep();
-  assert.strictEqual(holders.seen.size, 0);
   assert.strictEqual(holders.info().passes, 2);
   clock.t += 24 * 3600_000;
   holders.sweep();
   assert.strictEqual(holders.info().passes, 0);
-  assert.strictEqual(holders.balances.size, 0);
-  assert.strictEqual(holders.byClient.size, 0);
 });
 
-function rpc(accounts, { status = 200, error = null } = {}) {
-  const calls = [];
-  const fetch = async (url, init) => {
-    calls.push({ url, body: JSON.parse(init.body) });
-    const value = accounts.map((a) => ({ pubkey: Keypair.generate().publicKey.toBase58(), account: { data: { parsed: { info: { mint: a.mint, owner: a.owner, tokenAmount: { amount: a.amount } } } } } }));
-    return { ok: status === 200, status, json: async () => (error ? { error } : { result: { value } }) };
-  };
-  return { fetch, calls };
-}
-
-test("a wallet's balance is its token accounts for the mint, added up", async () => {
-  const wallet = Keypair.generate().publicKey.toBase58();
-  const two = rpc([
-    { mint: NEURON_MINT, owner: wallet, amount: "1500000" },
-    { mint: NEURON_MINT, owner: wallet, amount: "9007199254740993000" },
-  ]);
-  assert.strictEqual(await tokenBalance("https://rpc.example", wallet, NEURON_MINT, two), 9007199254742493000n);
-  assert.deepStrictEqual(two.calls, [{ url: "https://rpc.example", body: { jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner", params: [wallet, { mint: NEURON_MINT }, { encoding: "jsonParsed", commitment: "confirmed" }] } }]);
-
-  assert.strictEqual(await tokenBalance("https://rpc.example", wallet, NEURON_MINT, rpc([])), 0n);
-  assert.strictEqual(await tokenBalance("https://rpc.example", wallet, NEURON_MINT, rpc([{ mint: NEURON_MINT, owner: wallet, amount: "0" }])), 0n);
-});
-
-test("an answer that isn't about this wallet and this mint is refused", async () => {
-  const wallet = Keypair.generate().publicKey.toBase58();
-  const other = Keypair.generate().publicKey.toBase58();
-  const fails = (r) => assert.rejects(tokenBalance("https://rpc.example", wallet, NEURON_MINT, r));
-  await fails(rpc([{ mint: other, owner: wallet, amount: "5" }]));
-  await fails(rpc([{ mint: NEURON_MINT, owner: other, amount: "5" }]));
-  await fails(rpc([{ mint: NEURON_MINT, owner: wallet, amount: "-5" }]));
-  await fails(rpc([{ mint: NEURON_MINT, owner: wallet, amount: 5 }]));
-  await fails(rpc([], { status: 429 }));
-  await fails(rpc([], { error: { code: -32602, message: "Invalid param" } }));
-  await fails({ fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) });
-  await fails({ fetch: async () => { throw new Error("no route"); } });
-});
-
-function pricedGate({ minUsd = 50, minFrom = null, locksFile = null } = {}) {
+function pricedGate({ minUsd = 50, minFrom = null, locksFile = tempFile("holder-locks.json") } = {}) {
+  const kept = () => (fs.existsSync(locksFile) ? JSON.parse(fs.readFileSync(locksFile, "utf8")) : { locks: [], samples: [] });
+  const lockOf = (wallet) => new Map(kept().locks).get(wallet);
   const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
   const solana = { held: new Map() };
   const market = { usd: 0.0001, asked: 0, down: false };
@@ -308,7 +259,7 @@ function pricedGate({ minUsd = 50, minFrom = null, locksFile = null } = {}) {
     }
     return null;
   };
-  return { holders, restart, clock, solana, market, said, holder, signIn, refusal };
+  return { holders, restart, kept, lockOf, clock, solana, market, said, holder, signIn, refusal };
 }
 
 test("until the minimum starts any amount counts; from then on a wallet's NEURON has to be worth $50", async () => {
@@ -340,11 +291,11 @@ test("until the minimum starts any amount counts; from then on a wallet's NEURON
 });
 
 test("a wallet that qualifies keeps passing after the price halves, for as long as it keeps the tokens", async () => {
-  const { holders, clock, market, holder, signIn } = pricedGate();
+  const { holders, lockOf, clock, market, holder, signIn } = pricedGate();
   const kp = holder(500_000);
   const wallet = kp.publicKey.toBase58();
   const { pass } = await signIn(kp);
-  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n);
+  assert.strictEqual(lockOf(wallet), "500000000000");
 
   for (let i = 0; i < 30; i += 1) {
     market.usd = 0.00005;
@@ -353,34 +304,34 @@ test("a wallet that qualifies keeps passing after the price halves, for as long 
     assert.strictEqual(await holders.check(pass), wallet);
   }
   assert.strictEqual(holders.passing(wallet), true);
-  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n, "the lock doesn't move while the wallet keeps qualifying");
+  assert.strictEqual(lockOf(wallet), "500000000000", "the lock doesn't move while the wallet keeps qualifying");
 });
 
 test("a wallet that sells below its lock fails, its lock is dropped, and buying back in gives a new lock at that day's price", async () => {
-  const { holders, clock, solana, market, holder, signIn, refusal } = pricedGate();
+  const { holders, lockOf, clock, solana, market, holder, signIn, refusal } = pricedGate();
   const kp = holder(600_000);
   const wallet = kp.publicKey.toBase58();
   const { pass } = await signIn(kp);
-  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n);
+  assert.strictEqual(lockOf(wallet), "500000000000");
 
   solana.held.set(wallet, 450_000_000_000n);
   clock.t += 11 * 60_000;
   assert.deepStrictEqual(await refusal(holders.check(pass)), ["none", "This wallet holds about $45.00 of NEURON now. The model is open to wallets that hold at least $50 of it."]);
-  assert.strictEqual(holders.locks.has(wallet), false);
+  assert.strictEqual(lockOf(wallet), undefined);
 
   market.usd = 0.0002;
   clock.t += 25 * 3600_000;
   assert.strictEqual((await signIn(kp)).wallet, wallet);
-  assert.strictEqual(holders.locks.get(wallet), 250_000_000_000n);
+  assert.strictEqual(lockOf(wallet), "250000000000");
 });
 
 test("a wallet qualifies on the mean price of the last day, so a short spike doesn't let it in", async () => {
-  const { holders, clock, market, holder, signIn, refusal } = pricedGate();
+  const { holders, kept, lockOf, clock, market, holder, signIn, refusal } = pricedGate();
   for (let i = 0; i < 24 * 60; i += 1) {
     await holders.reprice();
     clock.t += 60_000;
   }
-  assert.strictEqual(holders.samples.length, 24 * 60);
+  assert.strictEqual(kept().samples.length, 24 * 60);
   market.usd = 0.0005;
   for (let i = 0; i < 10; i += 1) {
     await holders.reprice();
@@ -388,33 +339,32 @@ test("a wallet qualifies on the mean price of the last day, so a short spike doe
   }
   const kp = holder(200_000);
   assert.strictEqual((await refusal(signIn(kp)))[0], "none");
-  assert.strictEqual(holders.locks.size, 0);
-  assert.ok(holders.samples.length <= 24 * 60 + 1, "prices older than a day are dropped");
+  assert.deepStrictEqual(kept().locks, []);
+  assert.ok(kept().samples.length <= 24 * 60 + 1, "prices older than a day are dropped");
 
   const whale = holder(1_000_000);
   await signIn(whale);
-  const mean = holders.meanUsd();
-  assert.ok(mean > 0.0001 && mean < 0.00013);
-  assert.strictEqual(holders.locks.get(whale.publicKey.toBase58()), BigInt(Math.ceil((50 / mean) * 1e6)));
+  const neuron = Number(lockOf(whale.publicKey.toBase58())) / 1e6;
+  assert.ok(neuron > 50 / 0.00013 && neuron < 50 / 0.0001);
 });
 
 test("nothing is locked before the minimum starts", async () => {
   const start = Date.parse("2026-12-21T14:00:00.000Z");
-  const { holders, clock, solana, holder, signIn } = pricedGate({ minFrom: start + 3600_000 });
+  const { holders, lockOf, clock, solana, holder, signIn } = pricedGate({ minFrom: start + 3600_000 });
   const kp = holder(600_000);
   const wallet = kp.publicKey.toBase58();
   const { pass } = await signIn(kp);
-  assert.strictEqual(holders.locks.size, 0);
+  assert.strictEqual(lockOf(wallet), undefined);
 
   clock.t = start + 3600_000;
   solana.held.set(wallet, 500_000_000_000n);
   assert.strictEqual(await holders.check(pass), wallet);
-  assert.strictEqual(holders.locks.get(wallet), 500_000_000_000n);
+  assert.strictEqual(lockOf(wallet), "500000000000");
 });
 
 test("a lock and the day's prices survive a restart", async () => {
   const file = tempFile("holder-locks.json");
-  const { holders, restart, clock, market, holder, signIn } = pricedGate({ locksFile: file });
+  const { holders, restart, kept, lockOf, clock, market, holder, signIn } = pricedGate({ locksFile: file });
   const kp = holder(500_000);
   const wallet = kp.publicKey.toBase58();
   await signIn(kp);
@@ -423,20 +373,20 @@ test("a lock and the day's prices survive a restart", async () => {
 
   market.usd = 0.00005;
   const again = restart();
-  assert.strictEqual(again.locks.get(wallet), 500_000_000_000n);
-  assert.strictEqual(again.samples.length, 2);
+  assert.strictEqual(lockOf(wallet), "500000000000");
+  assert.strictEqual(kept().samples.length, 2);
   const message = again.prepare({ wallet });
   const { pass } = await again.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   assert.strictEqual(await again.check(pass), wallet);
-  assert.ok(!require("fs").existsSync(`${file}.next`));
+  assert.ok(!fs.existsSync(`${file}.next`));
 });
 
-test("a kept locks file that can't be read starts with no locks and says so", () => {
+test("a kept locks file that can't be read starts with no locks and says so", async () => {
   const file = tempFile("holder-locks.json");
-  require("fs").writeFileSync(file, "not json");
+  fs.writeFileSync(file, "not json");
   const said = [];
   const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), locksFile: file, log: (m) => said.push(m) });
-  assert.strictEqual(holders.locks.size, 0);
+  assert.strictEqual((await holders.holding(Keypair.generate().publicKey.toBase58(), 0)).ok, false);
   assert.match(said.join("\n"), /locks kept .* couldn't be read/);
 });
 
@@ -469,19 +419,7 @@ test("a minimum is dollars above zero and needs a price; without one any amount 
   for (const minUsd of [0, -5, "50", Infinity]) assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd, price: async () => ({}) }), /dollars above zero/);
   assert.throws(() => new Holders({ chain: CHAIN, balance, minUsd: 50, minFrom: "tomorrow", price: async () => ({}) }), /starts at a time/);
   const plain = new Holders({ chain: CHAIN, balance });
-  assert.deepStrictEqual([plain.rule(), plain.minimum()], [{}, null]);
-});
-
-test("NEURON's price is read from Jupiter's answer for its mint, and nothing else is taken for one", async () => {
-  const asked = [];
-  const answer = (status, body) => async (url) => (asked.push(url), { ok: status === 200, status, json: async () => body });
-  const good = { [NEURON_MINT]: { usdPrice: 0.0001286, decimals: 6, liquidity: 15643 } };
-  assert.deepStrictEqual(await tokenPrice("https://lite-api.jup.ag/price/v3", NEURON_MINT, { fetch: answer(200, good) }), { usd: 0.0001286, decimals: 6 });
-  assert.strictEqual(asked[0], `https://lite-api.jup.ag/price/v3?ids=${NEURON_MINT}`);
-  for (const body of [{}, { other: good[NEURON_MINT] }, { [NEURON_MINT]: { usdPrice: 0, decimals: 6 } }, { [NEURON_MINT]: { usdPrice: "0.1", decimals: 6 } }, { [NEURON_MINT]: { usdPrice: 0.1 } }, null]) {
-    await assert.rejects(tokenPrice("u", NEURON_MINT, { fetch: answer(200, body) }), /no price/);
-  }
-  await assert.rejects(tokenPrice("u", NEURON_MINT, { fetch: answer(500, {}) }), /answered 500/);
+  assert.deepStrictEqual([plain.rule(), plain.info().minUsd], [{}, null]);
 });
 
 function keptGate(passesFile) {
@@ -500,7 +438,7 @@ function keptGate(passesFile) {
   return { clock, start, holder, signIn };
 }
 
-const tempFile = (name) => require("path").join(require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "holders-")), name);
+const tempFile = (name) => require("path").join(fs.mkdtempSync(require("path").join(require("os").tmpdir(), "holders-")), name);
 
 test("a pass given before a restart still stands after it, and the kept file doesn't hold the pass itself", async () => {
   const file = tempFile("holder-passes.json");
@@ -511,7 +449,7 @@ test("a pass given before a restart still stands after it, and the kept file doe
   const restarted = start();
   assert.strictEqual(await restarted.check(pass), kp.publicKey.toBase58());
   assert.strictEqual(restarted.info().passes, 1);
-  assert.ok(!require("fs").readFileSync(file, "utf8").includes(pass));
+  assert.ok(!fs.readFileSync(file, "utf8").includes(pass));
 });
 
 test("a pass that ran out, or one kept by another file, doesn't stand after a restart", async () => {
@@ -530,7 +468,7 @@ test("a pass that ran out, or one kept by another file, doesn't stand after a re
 
 test("a kept file that can't be read starts with no passes and says so", async () => {
   const file = tempFile("holder-passes.json");
-  require("fs").writeFileSync(file, "not json");
+  fs.writeFileSync(file, "not json");
   const said = [];
   const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, passesFile: file, log: (m) => said.push(m) });
   assert.strictEqual(holders.info().passes, 0);

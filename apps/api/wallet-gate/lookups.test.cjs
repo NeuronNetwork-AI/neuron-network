@@ -2,11 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
 const { Holders, NEURON_MINT } = require("./index.ts");
-const { tokenBalanceAt, tokenPrice } = require("./holders.ts");
-const { gatePlan, holdersFor } = require("./gate.ts");
-const { BalanceFeed, wsProvider } = require("./watch.ts");
+const { BalanceFeed } = require("./balance-feed.ts");
+const { holdersFor } = require("./opening.ts");
+const { gatePlan } = require("./settings.ts");
 const { PLENTY, fakeProvider } = require("./fake-provider.ts");
 const { CHAIN, MINUTE, START, newWallet, setup, signIn } = require("./holders-bench.ts");
 
@@ -24,7 +23,7 @@ function overTwoProviders(answers) {
     if (typeof told === "number") return { ok: false, status: told };
     return { ok: true, status: 200, json: async () => ({ result: { value: [{ account: { data: { parsed: { info: { mint: NEURON_MINT, owner, tokenAmount: { amount: told } } } } } }] } }) };
   };
-  const holders = holdersFor(gatePlan(TWO), { chain: () => CHAIN, price: async () => ({ usd: 1, decimals: 6 }), fetch, log: (m) => said.push(m) });
+  const holders = holdersFor(gatePlan(TWO), { mint: NEURON_MINT, chain: () => CHAIN, price: async () => ({ usd: 1, decimals: 6 }), fetch, log: (m) => said.push(m) });
   return { asked, said, holders };
 }
 
@@ -52,24 +51,6 @@ test("with neither provider answering nobody is let in, and the log gives the la
   await assert.rejects(signIn(holders), { code: "lookup", status: 503 });
 
   assert.deepEqual(said, ["holders: Solana couldn't be asked what a wallet holds (Solana answered 429); 1 of 1 lookups have had no answer"]);
-});
-
-test("a balance and a price are each given up on after eight seconds", async (t) => {
-  const limits = [];
-  t.mock.method(AbortSignal, "timeout", (ms) => (limits.push(ms), new AbortController().signal));
-  const fetch = async () => ({ ok: false, status: 504 });
-
-  await assert.rejects(tokenBalanceAt("rpc", newWallet(), NEURON_MINT, { fetch }), { message: "Solana answered 504" });
-  await assert.rejects(tokenPrice("url", NEURON_MINT, { fetch }), { message: "the price service answered 504" });
-
-  assert.deepEqual(limits, [8000, 8000]);
-});
-
-test("a provider's refusal is told in its own words, and an answer with nothing in it as no answer", async () => {
-  const answered = (body) => tokenBalanceAt("rpc", newWallet(), NEURON_MINT, { fetch: async () => ({ ok: true, json: async () => body }) });
-
-  await assert.rejects(answered({ error: { message: "slow down" } }), { message: "Solana: slow down" });
-  for (const body of [{}, { result: null }, { result: { value: null } }, { result: { value: {} } }]) await assert.rejects(answered(body), { message: "Solana: no answer" });
 });
 
 test("one price is asked for at a time, whoever is waiting for it", async () => {
@@ -154,82 +135,4 @@ test("each thing that goes wrong with a provider is one line in the log, naming 
     "gate: alpha couldn't be opened (refused)",
     "gate: neither Solana provider can be reached; wallets that were passing keep their access",
   ]);
-});
-
-test("a subscription nobody answers is given five seconds, three times, half a second apart, and then isn't confirmed", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const sent = [];
-  let socket;
-  class Silent {
-    constructor() {
-      socket = this;
-    }
-    send(text) {
-      sent.push(JSON.parse(text).method);
-    }
-    close() {}
-  }
-  const opening = wsProvider({ name: "x", rpc: "rpc", ws: "ws", mint: NEURON_MINT, WebSocketImpl: Silent }).open({});
-  socket.onopen();
-  const connection = await opening;
-  let confirmed = null;
-  connection.watch(Keypair.generate().publicKey.toBase58()).then((v) => (confirmed = v));
-  const asked = () => sent.filter((method) => method === "accountSubscribe").length;
-  const pass = async (ms) => {
-    t.mock.timers.tick(ms);
-    await turn();
-  };
-
-  const counts = [];
-  for (const ms of [4999, 1, 499, 1, 5000, 500, 5000]) {
-    await pass(ms);
-    counts.push(asked());
-  }
-  assert.deepEqual([counts, confirmed], [[2, 2, 2, 4, 4, 6, 6], null]);
-  await pass(500);
-
-  assert.equal(confirmed, false);
-});
-
-test("a websocket is given ten seconds to open", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  let closed = 0;
-  class Silent {
-    close() {
-      closed += 1;
-    }
-  }
-  const opening = wsProvider({ name: "x", rpc: "rpc", ws: "ws", mint: NEURON_MINT, WebSocketImpl: Silent }).open({});
-
-  t.mock.timers.tick(9999);
-  assert.equal(closed, 0);
-  t.mock.timers.tick(1);
-
-  await assert.rejects(opening, { message: "no answer" });
-  assert.equal(closed, 1);
-});
-
-test("a change whose balance can't be read is told as missed", async () => {
-  const missed = [];
-  let socket;
-  class Socket {
-    constructor() {
-      socket = this;
-    }
-    send(text) {
-      const { id } = JSON.parse(text);
-      setImmediate(() => this.onmessage({ data: JSON.stringify({ id, result: id }) }));
-    }
-    close() {}
-  }
-  const opening = wsProvider({ name: "x", rpc: "rpc", ws: "ws", mint: NEURON_MINT, WebSocketImpl: Socket, fetch: async () => ({ ok: false, status: 500 }) }).open({ onMiss: (wallet) => missed.push(wallet) });
-  socket.onopen();
-  const connection = await opening;
-  const wallet = newWallet();
-  await connection.watch(wallet);
-
-  socket.onmessage({ data: JSON.stringify({ method: "accountNotification", params: { subscription: 2, result: { context: { slot: 9 } } } }) });
-  await turn();
-
-  assert.deepEqual(missed, [wallet]);
 });

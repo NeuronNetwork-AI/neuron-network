@@ -10,7 +10,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Server: SocketServer } = require("ws");
 const { openGate, NEURON_MINT } = require("./index.ts");
-const { coveredBy } = require("./watch.ts");
+const { coveredBy } = require("./token-accounts.ts");
 
 const WAIT_MS = 10_000;
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";

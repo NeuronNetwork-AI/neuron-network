@@ -7,20 +7,19 @@ const { ed25519 } = require("@noble/curves/ed25519");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { Holders } = require("./holders.ts");
-const { BalanceFeed } = require("./watch.ts");
+const { BalanceFeed } = require("./balance-feed.ts");
+const { Holders } = require("./index.ts");
 const { PLENTY, fakeProvider } = require("./fake-provider.ts");
 
-async function signIn(holders) {
-  const keypair = Keypair.generate();
+async function signIn(holders, keypair = Keypair.generate()) {
   const wallet = keypair.publicKey.toBase58();
   const message = holders.prepare({ wallet });
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
   const { pass } = await holders.signIn({ message, signature }, "1.1.1.1");
-  return { wallet, pass };
+  return { keypair, wallet, pass };
 }
 
-async function watchedWallet({ bConfirms = true } = {}) {
+async function watchedWallet({ bConfirms = true, limits = {} } = {}) {
   const clock = { t: 0 };
   const changes = [];
   const lookups = [];
@@ -30,15 +29,16 @@ async function watchedWallet({ bConfirms = true } = {}) {
   const holders = new Holders({
     chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B",
     now: () => clock.t,
+    limits,
     balance: async (wallet) => (lookups.push(wallet), PLENTY),
     onWatch: (wallet) => feed.watch(wallet),
     onChange: (wallet, ok) => changes.push(ok),
   });
-  feed = new BalanceFeed({ providers, holders, now: () => clock.t, staleMs: 30_000 });
+  feed = new BalanceFeed({ providers, holders, now: () => clock.t });
   await feed.start();
-  const { wallet, pass } = await signIn(holders);
+  const { keypair, wallet, pass } = await signIn(holders);
   const [a, b] = providers;
-  return { feed, holders, clock, changes, lookups, wallet, pass, a, b };
+  return { feed, holders, clock, changes, lookups, keypair, wallet, pass, a, b };
 }
 
 test("both providers telling the same change say it once", async () => {
@@ -339,18 +339,22 @@ test("a watch confirmed by a connection that has since closed doesn't count", as
 });
 
 test("a wallet let go and signed in again doesn't go by the balance from before", async () => {
-  const world = await watchedWallet();
+  const passMs = 12 * 60_000;
+  const world = await watchedWallet({ limits: { passMs } });
+  world.clock.t = passMs - 5000;
   world.a.handlers.onBalance(world.wallet, PLENTY, 105, true);
-  world.holders.passes.clear();
+  world.clock.t = passMs;
+  world.holders.sweep();
   await world.feed.tick();
-  await world.feed.watch(world.wallet);
-  const { pass } = world.holders.grant(world.wallet);
+  const { pass } = await signIn(world.holders, world.keypair);
+  assert.equal(world.lookups.length, 1);
 
   assert.equal(await lookupsAfterElevenMinutes({ ...world, pass }), 1);
 });
 
 test("a provider failing to open while the other is still being asked doesn't end the wait for its answer", async () => {
-  const { feed, holders, a, b, wallet } = await watchedWallet();
+  const world = await watchedWallet();
+  const { feed, holders, a, b } = world;
   const given = [];
   const readByAge = holders.readByAge.bind(holders);
   holders.readByAge = (w) => (given.push(w), readByAge(w));
@@ -369,5 +373,33 @@ test("a provider failing to open while the other is still being asked doesn't en
   confirm(true);
   await settled();
 
-  assert.deepEqual([whileAsked, given, holders.isTold(wallet)], [[], [], true]);
+  assert.deepEqual([whileAsked, given, await lookupsAfterElevenMinutes(world)], [[], [], 0]);
+});
+
+test("a replaced connection that still speaks isn't listened to", async () => {
+  const { feed, holders, clock, changes, a, b, wallet, pass } = await watchedWallet();
+  const silent = a.handlers;
+  clock.t = 30_001;
+  b.handlers.onSlot(200);
+  await feed.tick();
+  assert.equal(a.opened, 2);
+
+  silent.onBalance(wallet, 0n, 900, true);
+  silent.onSlot(900);
+  silent.onClose();
+
+  assert.deepEqual([await holders.check(pass), changes, feed.status().lastSlot, feed.status().providers.map((p) => p.up)], [wallet, [], 200, [true, true]]);
+});
+
+test("a wallet whose sign-in failed is let go by both providers at the next tick", async () => {
+  const { feed, holders, a, b, wallet } = await watchedWallet();
+  const other = Keypair.generate();
+  const message = holders.prepare({ wallet: other.publicKey.toBase58() });
+  holders.setUnknown(true);
+  const signature = Buffer.from(ed25519.sign(Buffer.from(message), other.secretKey.slice(0, 32))).toString("base64");
+  await assert.rejects(holders.signIn({ message, signature }), { code: "lookup" });
+
+  await feed.tick();
+
+  assert.deepEqual([holders.watchedWallets(), a.unwatched, b.unwatched], [[wallet], [other.publicKey.toBase58()], [other.publicKey.toBase58()]]);
 });

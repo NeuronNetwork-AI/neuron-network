@@ -1,4 +1,4 @@
-import type { BalanceProvider, Handlers, Read } from "./watch.ts";
+import type { BalanceProvider, Handlers, TakenBalance } from "./balance-feed.ts";
 
 export const PLENTY = 1_000_000_000_000n;
 
@@ -9,7 +9,7 @@ export type FakeProvider = BalanceProvider & {
   reads: [string, number | null][];
   confirms: unknown;
   handlers: Handlers | null;
-  read: () => Promise<Read>;
+  read: () => Promise<TakenBalance>;
 };
 
 export function fakeProvider(name: string): FakeProvider {

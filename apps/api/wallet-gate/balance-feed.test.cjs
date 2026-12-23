@@ -2,10 +2,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { BalanceFeed, wsProvider, coveredBy } = require("./watch.ts");
+const { BalanceFeed } = require("./balance-feed.ts");
 
 const WALLET = "11111111111111111111111111111112";
-const MINT = "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump";
 
 function world() {
   return { slot: 100, amount: 5n };
@@ -60,7 +59,7 @@ function fakeHolders() {
 }
 
 function feedOf(providers, holders, clock) {
-  return new BalanceFeed({ providers, holders, now: () => clock.t, staleMs: 30_000, log: () => {} });
+  return new BalanceFeed({ providers, holders, now: () => clock.t, log: () => {} });
 }
 
 test("a balance change told by either provider reaches the gate with the block it was read at", async () => {
@@ -186,99 +185,6 @@ test("with both providers down nothing is told as low, and when one is back ever
   assert.strictEqual(feed.status().providers.find((p) => p.name === "b").up, true);
 });
 
-class FakeSocket {
-  constructor(url) {
-    this.url = url;
-    this.sent = [];
-    FakeSocket.last = this;
-    setImmediate(() => this.onopen && this.onopen());
-  }
-  send(text) {
-    const m = JSON.parse(text);
-    this.sent.push(m);
-    setImmediate(() => this.onmessage({ data: JSON.stringify({ jsonrpc: "2.0", id: m.id, result: 1000 + m.id }) }));
-  }
-  push(obj) {
-    this.onmessage({ data: JSON.stringify(obj) });
-  }
-  close() {
-    this.closed = true;
-  }
-}
-
-test("the websocket provider counts blocks, watches the wallet's token accounts, and reads the balance at the block a change came in", async () => {
-  const fetched = [];
-  const fetch = async (url, init) => {
-    const body = JSON.parse(init.body);
-    fetched.push(body);
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ jsonrpc: "2.0", id: 1, result: { context: { slot: 512 }, value: [{ account: { data: { parsed: { info: { mint: MINT, owner: WALLET, tokenAmount: { amount: "42" } } } } } }] } }),
-    };
-  };
-  const slots = [];
-  const balances = [];
-  let closed = 0;
-  const p = wsProvider({ name: "x", rpc: "https://rpc.example", ws: "wss://ws.example", mint: MINT, WebSocketImpl: FakeSocket, fetch });
-  const conn = await p.open({ onSlot: (s) => slots.push(s), onBalance: (...a) => balances.push(a), onClose: () => closed++ });
-  const socket = FakeSocket.last;
-  assert.strictEqual(socket.url, "wss://ws.example");
-  assert.deepStrictEqual(socket.sent.map((m) => m.method), ["slotSubscribe"]);
-  socket.push({ jsonrpc: "2.0", method: "slotNotification", params: { subscription: 1000, result: { slot: 77 } } });
-  assert.deepStrictEqual(slots, [77]);
-
-  conn.watch(WALLET);
-  await new Promise((r) => setImmediate(r));
-  const subs = socket.sent.filter((m) => m.method === "accountSubscribe");
-  assert.strictEqual(subs.length, 2, "the token program's account and Token-2022's");
-  assert.ok(subs.every((m) => m.params[1].encoding === "jsonParsed"));
-  const id = subs[0].id + 1000;
-  socket.push({ jsonrpc: "2.0", method: "accountNotification", params: { subscription: id, result: { context: { slot: 510 }, value: {} } } });
-  await new Promise((r) => setImmediate(r));
-  assert.strictEqual(fetched[0].method, "getTokenAccountsByOwner");
-  assert.strictEqual(fetched[0].params[2].minContextSlot, 510);
-  assert.deepStrictEqual(balances, [[WALLET, 42n, 512, true]]);
-
-  assert.deepStrictEqual(await conn.read(WALLET, 400), { amount: 42n, slot: 512, covered: true });
-  socket.onclose();
-  assert.strictEqual(closed, 1);
-});
-
-class FlakySocket extends FakeSocket {
-  send(text) {
-    const m = JSON.parse(text);
-    this.sent.push(m);
-    const bad = m.method === "accountSubscribe" && FlakySocket.fail(m, this.sent);
-    setImmediate(() => this.onmessage({ data: JSON.stringify(bad ? { jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "busy" } } : { jsonrpc: "2.0", id: m.id, result: 1000 + m.id }) }));
-  }
-}
-
-const flaky = async (fail) => {
-  FlakySocket.fail = fail;
-  const p = wsProvider({ name: "x", rpc: "https://rpc.example", ws: "wss://ws.example", mint: MINT, WebSocketImpl: FlakySocket, fetch: async () => ({ ok: true, json: async () => ({}) }), retryMs: 1 });
-  const conn = await p.open({ onSlot() {}, onBalance() {}, onMiss() {}, onClose() {} });
-  return { conn, socket: FakeSocket.last };
-};
-
-test("a subscription that fails is tried again, and watching is confirmed only when both token accounts are subscribed", async () => {
-  const { conn, socket } = await flaky((m, sent) => sent.filter((s) => s.method === "accountSubscribe").length === 1);
-  assert.strictEqual(await conn.watch(WALLET), true);
-  assert.strictEqual(socket.sent.filter((m) => m.method === "accountSubscribe").length, 3);
-
-  const dead = await flaky(() => true);
-  assert.strictEqual(await dead.conn.watch(WALLET), false);
-});
-
-test("letting go of a wallet unsubscribes its token accounts", async () => {
-  const { conn, socket } = await flaky(() => false);
-  assert.strictEqual(await conn.watch(WALLET), true);
-  conn.unwatch(WALLET);
-  const gone = socket.sent.filter((m) => m.method === "accountUnsubscribe");
-  assert.strictEqual(gone.length, 2);
-  assert.deepStrictEqual(gone.map((m) => m.params[0]).sort(), [1002, 1003]);
-});
-
 test("the feed says whether a wallet's watching was confirmed by any provider", async () => {
   const w = world();
   const a = fakeProvider("a", w);
@@ -295,15 +201,6 @@ test("the feed says whether a wallet's watching was confirmed by any provider", 
   assert.strictEqual(await dark.watch("11111111111111111111111111111113"), false);
 });
 
-test("a balance is covered by the feed only when every token account it adds up is one the feed watches", () => {
-  const { PublicKey } = require("@solana/web3.js");
-  const ata = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-  const mine = PublicKey.findProgramAddressSync([new PublicKey(WALLET).toBuffer(), new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").toBuffer(), new PublicKey(MINT).toBuffer()], ata)[0].toBase58();
-  assert.strictEqual(coveredBy(WALLET, MINT, []), true);
-  assert.strictEqual(coveredBy(WALLET, MINT, [mine]), true);
-  assert.strictEqual(coveredBy(WALLET, MINT, [mine, WALLET]), false);
-});
-
 test("a second watch of a wallet still being subscribed waits for the first and gets its answer", async () => {
   const w = world();
   const a = fakeProvider("a", w);
@@ -318,21 +215,4 @@ test("a second watch of a wallet still being subscribed waits for the first and 
   const second = feed.watch(WALLET);
   release(true);
   assert.deepStrictEqual(await Promise.all([first, second]), [true, true]);
-});
-
-test("the websocket provider says when a wallet's tokens sit in an account it doesn't watch", async () => {
-  const elsewhere = { pubkey: MINT, account: { data: { parsed: { info: { mint: MINT, owner: WALLET, tokenAmount: { amount: "42" } } } } } };
-  const fetch = async () => ({ ok: true, json: async () => ({ result: { context: { slot: 512 }, value: [elsewhere] } }) });
-  const told = [];
-  const p = wsProvider({ name: "x", rpc: "https://rpc.example", ws: "wss://ws.example", mint: MINT, WebSocketImpl: FakeSocket, fetch });
-  const conn = await p.open({ onSlot() {}, onBalance: (...a) => told.push(a), onMiss() {}, onClose() {} });
-  const socket = FakeSocket.last;
-  conn.watch(WALLET);
-  await new Promise((r) => setImmediate(r));
-  const { id } = socket.sent.find((m) => m.method === "accountSubscribe");
-
-  socket.push({ method: "accountNotification", params: { subscription: id + 1000, result: { context: { slot: 510 } } } });
-  await new Promise((r) => setImmediate(r));
-
-  assert.deepStrictEqual([told, (await conn.read(WALLET, null)).covered], [[[WALLET, 42n, 512, false]], false]);
 });

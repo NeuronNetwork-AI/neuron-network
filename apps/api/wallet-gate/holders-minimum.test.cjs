@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
-const { Holders } = require("./holders.ts");
+const { Holders } = require("./index.ts");
 
 const wallet = Keypair.generate().publicKey.toBase58();
 

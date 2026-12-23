@@ -7,8 +7,9 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Holders, NEURON_MINT } = require("./holders.ts");
-const { gatePlan, gateSettings, holdersFor } = require("./gate.ts");
+const { Holders, NEURON_MINT } = require("./index.ts");
+const { holdersFor } = require("./opening.ts");
+const { gatePlan } = require("./settings.ts");
 
 const DAY = 24 * 3600_000;
 const ONE_NEURON = 1_000_000n;
@@ -61,7 +62,7 @@ test("a restart during the test day doesn't start the day again", async (t) => {
 });
 
 test("providers named twice in different letter cases count as one", () => {
-  assert.throws(() => gateSettings({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "Helius, helius," }), /two different Solana providers \(GATE_PROVIDERS\), and has 1/);
+  assert.match(gatePlan({ HELIUS_API_KEY: "k", GATE_PROVIDERS: "Helius, helius," }).problem, /two different Solana providers \(GATE_PROVIDERS\), and has 1/);
 });
 
 for (const name of ["GATE_MIN_NEURON", "GATE_TEST_DAY_HOURS", "GATE_PRICE_MINUTES"]) {
@@ -93,7 +94,7 @@ function laggingRpc(wallet, slot, amount) {
 
 function watchedOverRpc(wallet, rpcSlot, rpcAmount) {
   const plan = { rule: { minUsd: 50, minFrom: null, testDay: false, priceMs: 600_000 }, providers: [{ name: "a", rpc: "http://rpc.invalid" }] };
-  return holdersFor(plan, { chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
+  return holdersFor(plan, { mint: NEURON_MINT, chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
 }
 
 test("the check after an outage doesn't replace a newer balance with one from an older block", async () => {
