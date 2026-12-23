@@ -10,6 +10,7 @@ const { isUpload, modelsRoutes } = require("./index.ts");
 const { ListAnswers, PieceAnswers, UploadAnswers } = require("./schemas.ts");
 
 const PIECE_MAX_BYTES = 8 * 1024 * 1024;
+const ANSWER_MS = 20_000;
 const MODEL = Keypair.generate().publicKey.toBase58();
 const UPLOAD = `/sync/upload/${MODEL}`;
 const LIST = { window: 300, models: [{ id: "tiny", name: "Tiny", line: "The smallest.", address: MODEL, hosts: 1, bytes: 5 }] };
@@ -49,7 +50,7 @@ async function served(t, { node, ...deps } = {}) {
   const api = createApi({ features: [modelsRoutes(parts)], log: (line) => said.push(line) });
   await api.ready();
   const url = await listening(t, (req, res) => api.answer(req, res));
-  const open = (method, at, headers, agent) => http.request(url + at, { method, headers, agent });
+  const open = (method, at, headers, agent) => http.request(url + at, { method, headers, agent, signal: AbortSignal.timeout(ANSWER_MS) });
   const call = async (method, at, { body, headers, agent } = {}) => {
     const req = open(method, at, headers, agent);
     const sent = once(req, "finish");
