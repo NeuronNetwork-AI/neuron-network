@@ -490,7 +490,7 @@ class Story {
   }
 }
 
-export type LiveStory = Pick<Story, "asks" | "record" | "sameChain" | "chainNo" | "chapterAt" | "turnMs" | "castNames" | "carryOn" | "hello" | "info" | "save" | "leaveTurn" | "run">;
+type LiveStory = Pick<Story, "asks" | "record" | "sameChain" | "chainNo" | "chapterAt" | "turnMs" | "castNames" | "carryOn" | "hello" | "info" | "save" | "leaveTurn" | "run">;
 
 export async function openStory({ log = (line) => console.error(line), ...given }: StoryGiven & { log?: Log }): Promise<LiveStory> {
   const voices = castVoices(given.castFile);

@@ -8,6 +8,5 @@ export { storyRoutes } from "./routes.ts";
 export type { StoryParts } from "./routes.ts";
 export { openState } from "./saved.ts";
 export { openStory } from "./telling.ts";
-export type { LiveStory } from "./telling.ts";
 export { isEcho } from "./words/echo.ts";
 export { chapterOpening, storyIntro, storyPersona } from "./words/prompts.ts";

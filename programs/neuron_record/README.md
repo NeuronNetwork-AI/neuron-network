@@ -50,7 +50,7 @@ Reading the text back therefore needs a node that still has the record's transac
 
 Counted from the real record: its first 160 hours are 160 pages and 4.3 MB of text, which take 5,184 transactions (for each page one to open, one for each 900 bytes, one to close). That is 32 transactions an hour on average and 39 in the busiest hour, and 0.026 SOL in fees for all of them at Solana's base fee, about 0.004 SOL a day. The record's account takes a one-time deposit of 0.0047 SOL.
 
-**Interface note:** the driver reads `StoryRecord` by raw byte offset and builds `PageHeader` by hand. Field order is fixed; a Rust unit test, `apps/api/story/pages.test.cjs` and `tests/neuron_record.ts` check the offsets and that the driver's hashes are the program's.
+**Interface note:** the driver reads `StoryRecord` by raw byte offset and builds `PageHeader` by hand. Field order is fixed; a Rust unit test, `apps/api/story/pages/pages.test.cjs` and `tests/neuron_record.ts` check the offsets and that the driver's hashes are the program's.
 
 ## On devnet
 
@@ -81,4 +81,4 @@ Deploy `target/deploy-v3/neuron_record.so` with `--program-id` set to the progra
 
 ## Tests
 
-`cargo test -p neuron_record --lib` (the header's bytes, both hashes against the driver's values, every field moves the chain, byte layout), `tests/neuron_record.ts` (7 tests, on a local validator: upgrade-authority-only initialize, the hashes the driver expects, the order rules for pages and for text, abandoning a page, admin and recorder changes, and the driver posting a file and reading it back from Solana's history, including a stop in the middle of a page and a copy of the file with one word changed), and `apps/api/story/pages.test.cjs` (the driver against the same rules in memory, and the check: from all of the history, from a node that has lost the first pages, and from the file and the account alone).
+`cargo test -p neuron_record --lib` (the header's bytes, both hashes against the driver's values, every field moves the chain, byte layout), `tests/neuron_record.ts` (7 tests, on a local validator: upgrade-authority-only initialize, the hashes the driver expects, the order rules for pages and for text, abandoning a page, admin and recorder changes, and the driver posting a file and reading it back from Solana's history, including a stop in the middle of a page and a copy of the file with one word changed), and `apps/api/story/pages/pages.test.cjs` (the driver against the same rules in memory, and the check: from all of the history, from a node that has lost the first pages, and from the file and the account alone).

@@ -4,7 +4,7 @@ import { blocked } from "../moderation/index.ts";
 import type { Feed } from "./feed.ts";
 import type { Plan } from "./plan.ts";
 import type { Answer, Listener, StorySession } from "./ports.ts";
-import { tokensFor } from "./session.ts";
+import { bytesOf, tokensFor } from "./session.ts";
 import { isEcho } from "./words/echo.ts";
 import { chatLine } from "./words/line.ts";
 
@@ -35,7 +35,7 @@ function listener({ feed, session, plan, lane }: DrawParts, sentBefore: number, 
       feed.emitLive({ type: "work", n, phase: writing ? "writing" : "reading", txs: sentBefore + sent, again, lane: lane || undefined });
     },
     onTokens: (tokens) => {
-      raw += decoder.decode(Buffer.concat(tokens.map((token) => session.model.vocab[token] ?? new Uint8Array())), { stream: true });
+      raw += decoder.decode(Buffer.concat(tokens.map((token) => bytesOf(session, token))), { stream: true });
       const { line } = chatLine(raw, kind, who.name, false);
       if (line.length <= shown.length || !line.startsWith(shown)) return;
       feed.emit({ type: "text", n, text: line.slice(shown.length) });

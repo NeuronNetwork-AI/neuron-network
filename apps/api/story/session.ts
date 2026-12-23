@@ -26,12 +26,18 @@ export async function reattach(Session: SessionMaker, chain: Chain, address: str
   return session;
 }
 
+export function bytesOf(session: StorySession, token: number): Uint8Array {
+  const bytes = session.model.vocab[token];
+  if (!bytes) throw new Error(`the model has no token ${token}`);
+  return bytes;
+}
+
 export function tokensFor(session: StorySession, tokens: number[], chars: number): number {
   const wanted = Buffer.byteLength(session.text(tokens).slice(0, chars));
   let bytes = 0;
   for (const [taken, token] of tokens.entries()) {
     if (bytes >= wanted) return taken;
-    bytes += session.model.vocab[token]?.length ?? 0;
+    bytes += bytesOf(session, token).length;
   }
   return tokens.length;
 }
