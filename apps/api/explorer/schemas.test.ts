@@ -37,7 +37,7 @@ const LIVE_STORY: ChainInfo = {
   picks: { size: 10, sheets: 1, picks: 9, wallets: 1, record: LOG },
   guests: { profiles: 1, waiting: 0, staying: 0, sent: 1, pictures: true, record: LOG },
   operators: { operators: 1, active: 1, reports: 3, record: LOG },
-  turns: [{ n: 1, who: "mia", name: "Mia", line: "Hello.", tokens: 3, stepTxs: 1, slots: [5, 6], answerSlot: 6, session: "story", promptTx: "tx", ask: { id: "ask", by: "wallet", text: "Why?", again: false } }],
+  turns: [{ n: 1, who: "mia", name: "Mia", line: "Hello.", tokens: 3, stepTxs: 1, slots: [5, 6], answerSlot: 6, session: "story", promptTx: "tx", ask: { id: "ask", by: "wallet", text: "Why?" } }],
 };
 
 async function listening(t: TestContext, server: http.Server): Promise<string> {
@@ -58,7 +58,7 @@ async function answerOf(req: http.IncomingMessage): Promise<string> {
 
 async function callerOf(t: TestContext, { allowed = () => true, nodeUp = true, info = () => LIVE_STORY }: { allowed?: () => boolean; nodeUp?: boolean; info?: () => ChainInfo } = {}) {
   const node = await listening(t, http.createServer(async (req, res) => (nodeUp ? res.end(await answerOf(req)) : res.destroy())));
-  const explorer = openExplorer({ url: () => node, node: () => "node", info });
+  const explorer = openExplorer({ url: () => node, node: () => "node", info }, { now: Date.now, later: () => {} });
   const api = createApi({ features: [explorerRoutes({ allowed, explorer, info, notices: null, log: () => {} })], log: () => {} });
   await api.ready();
   const base = await listening(t, http.createServer((req, res) => api.answer(req, res)));

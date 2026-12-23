@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const http = require("http");
 const { askNode } = require("./node.ts");
 
-async function nodeSaying(t, answerTo) {
+async function nodeSaying(t, answerTo, giveUpAfter) {
   const asked = [];
   const node = http.createServer(async (req, res) => {
     let body = "";
@@ -18,7 +18,7 @@ async function nodeSaying(t, answerTo) {
     node.close();
     node.closeAllConnections();
   });
-  return { asked, ask: askNode(() => `http://127.0.0.1:${node.address().port}`) };
+  return { asked, ask: askNode(() => `http://127.0.0.1:${node.address().port}`, giveUpAfter) };
 }
 
 test("calls go to the node in one request, each under its place", async (t) => {
@@ -39,4 +39,17 @@ test("a node that answers without a list is understood", async (t) => {
   const { ask } = await nodeSaying(t, () => ({ id: 0, result: null }));
 
   assert.deepEqual(await ask([["getTransaction", ["not yet"]]]), [{ json: "null" }]);
+});
+
+test("a node gets ten seconds to answer, then it is given up on", async (t) => {
+  const waits = [];
+  const patience = new AbortController();
+  const giveUpAfter = (ms) => {
+    waits.push(ms);
+    return patience.signal;
+  };
+  const { ask } = await nodeSaying(t, () => patience.abort(new Error("too slow")), giveUpAfter);
+
+  await assert.rejects(ask([["getSlot", []]]), /too slow/);
+  assert.deepEqual(waits, [10_000]);
 });

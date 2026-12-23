@@ -28,8 +28,7 @@ async function listening(t, answer) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function served(t, { answerOf = ({ method }) => ({ result: method }), broken = null, ...deps } = {}) {
-  const info = () => INFO;
+async function served(t, { answerOf = ({ method }) => ({ result: method }), broken = null, info = () => INFO, ...deps } = {}) {
   const asked = [];
   const costs = [];
   const clients = [];
@@ -137,11 +136,11 @@ for (const [what, body, status, words] of TURNED_AWAY) {
   });
 }
 
-for (const body of ["null", "7", '"getSlot"', "{}", '[["getSlot"]]']) {
-  test(`${body} is JSON but no call, so it is refused for 1`, async (t) => {
+for (const [body, id] of [["null", null], ["7", null], ['"getSlot"', null], ["{}", null], ['[["getSlot"]]', null], ["0", 0], ["false", false], ['""', ""]]) {
+  test(`${body} is JSON but no call, so it is refused for 1, under the id ${JSON.stringify(id)}`, async (t) => {
     const { post, costs } = await served(t);
     const answer = await post(body);
-    assert.deepEqual([answer.status, [].concat(answer.body), costs], [200, [refusal(-32601, READ_ONLY)], [1]]);
+    assert.deepEqual([answer.status, [].concat(answer.body), costs], [200, [refusal(-32601, READ_ONLY, id)], [1]]);
   });
 }
 
@@ -213,18 +212,6 @@ for (const [what, broken] of BROKEN_NODES) {
   });
 }
 
-test("a node gets ten seconds to answer, then the reader is told it isn't answering", async (t) => {
-  const waits = [];
-  const patience = new AbortController();
-  t.mock.method(AbortSignal, "timeout", (ms) => {
-    waits.push(ms);
-    return patience.signal;
-  });
-  const { post } = await served(t, { broken: () => patience.abort(new DOMException("too slow", "TimeoutError")) });
-  assert.deepEqual(await post(call("getSlot")), { status: 502, body: SILENT, cache: "no-store" });
-  assert.deepEqual([...new Set(waits)], [10_000]);
-});
-
 test("a call the node leaves out of its answer says so, and the calls beside it are answered", async (t) => {
   const { post } = await served(t, { broken: (res, calls) => res.end(JSON.stringify(calls.slice(1).map((c) => ({ id: c.id, result: c.method })))) });
   assert.deepEqual((await post([call("getSlot", [], "a"), call("getVersion", [], "b")])).body, [
@@ -264,6 +251,20 @@ test("a viewer is counted by the address the site passes on, and the log says on
   await post(call("getSlot"), { "x-forwarded-for": "10.0.0.3, 10.0.0.4" });
   assert.deepEqual(clients, ["10.0.0.1", "10.0.0.3"]);
   assert.deepEqual(said, ["rpc: viewers told apart by x-real-ip"]);
+});
+
+test("a server that can't say what runs here answers the standard 500, which nothing keeps", async (t) => {
+  const { send } = await served(t, { info: () => { throw new Error("the chain is starting"); } });
+  for (const method of ["GET", "PUT"]) {
+    const { status, headers, text } = await send(method, "/rpc/info");
+    assert.deepEqual([status, headers["cache-control"], JSON.parse(text).error], [500, "no-store", "server"], method);
+  }
+});
+
+test("the log says so when viewers are told apart by the second header only", async (t) => {
+  const { post, said } = await served(t);
+  await post(call("getSlot"), { "x-forwarded-for": "10.0.0.3" });
+  assert.deepEqual(said, ["rpc: viewers told apart by x-forwarded-for"]);
 });
 
 test("a viewer the site passes no address on for is counted by the connection, and the log says so", async (t) => {
