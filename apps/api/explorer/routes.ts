@@ -7,7 +7,7 @@ import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import { answerText, isNotice, postedCall } from "./calls.ts";
 import type { Explorer } from "./explorer.ts";
-import type { ReadAnswer } from "./reads.ts";
+import type { ReadAnswer } from "./node.ts";
 import { REFUSALS, refuse } from "./refusals.ts";
 import { ChainInfo, MAX_CALLS, RpcAnswers, RpcPosted } from "./schemas.ts";
 

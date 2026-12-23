@@ -24,7 +24,7 @@ const features = everyFeature({ allowed, explorer: { explorer, notices }, picks 
 
 A refused call costs 1, like a lookup. One answered from memory costs a fifth, and a notice costs 10. `OPTIONS /rpc` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
 
-When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `reads.ts` with them. A test compares the two.
+When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `overview.ts` with them. A test compares the two.
 
 ## Why it is so
 

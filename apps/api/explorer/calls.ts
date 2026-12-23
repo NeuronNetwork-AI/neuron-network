@@ -1,4 +1,4 @@
-import type { Call, ReadAnswer } from "./reads.ts";
+import type { Call, ReadAnswer } from "./node.ts";
 import { rpcError } from "./refusals.ts";
 
 const LOOKUPS: ReadonlySet<unknown> = new Set([

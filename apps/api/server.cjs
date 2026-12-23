@@ -14,7 +14,7 @@
 // Beside it, /rpc is a read-only window onto the chain the characters write on, so the
 // explorer can show their transactions (lookups only: no sending, no faucet; size- and
 // rate-limited), and /rpc/info names the program, the model and each character's session. What
-// the explorer's first page asks for is read ahead and answered from memory (apps/api/explorer/reads.ts).
+// the explorer's first page asks for is read ahead and answered from memory (apps/api/explorer).
 //
 // Always-on (apps/api/deploy): `--host ::` serves the feed on the private network (the site
 // proxies it at neuronnetwork.dev/feed), `--pause-ms` paces turns for reading, and
