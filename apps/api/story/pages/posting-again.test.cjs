@@ -5,8 +5,8 @@ const assert = require("node:assert/strict");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { AppendLog } = require("../../append-log/index.ts");
-const { place } = require("../fixtures/world.cjs");
-const { FakeSolana } = require("../fixtures/solana.cjs");
+const { place } = require("../fixtures/world.ts");
+const { FakeSolana } = require("../fixtures/solana.ts");
 const { Pages } = require("./posting.ts");
 const { PROGRAM_ID, decodeIx, disc, ix } = require("./program.ts");
 

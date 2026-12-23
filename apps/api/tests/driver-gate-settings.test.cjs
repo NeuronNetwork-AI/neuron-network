@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.cjs");
+const { runDriver, skipWithout, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 

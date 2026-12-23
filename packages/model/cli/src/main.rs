@@ -299,7 +299,7 @@ const EVAL_PROMPTS: [&str; 8] = [
     "Ben was sad because",
 ];
 const EVAL_SEEDS: [u64; 3] = [1, 2, 3];
-// The live terminal's settings (apps/api/server.cjs).
+// The live terminal's settings (apps/api/server.ts).
 const EVAL_TEMP: f64 = 0.8;
 const EVAL_MIN_P: f64 = 0.1;
 

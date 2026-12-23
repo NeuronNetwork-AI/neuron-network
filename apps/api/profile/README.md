@@ -8,7 +8,7 @@ A reader signs their profile with their wallet, and the same signature can send 
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.ts](index.ts):
+`apps/api/server.ts` loads only [index.ts](index.ts):
 
 ```js
 const profiles = openProfiles({ file, asked, picked, cast, loves, chain, chainNo, chapterAt, turnMs, saved, site, fonts, emit });
@@ -19,7 +19,7 @@ api.answer(req, res);
 
 `profiles` is null while characters are off. The log can still be read then, and a shared link goes to the story.
 
-[apps/api/scripts/profiles-backup.cjs](../scripts/profiles-backup.cjs) uses `parseMessage` to check a copy of the log.
+[apps/api/scripts/profiles-backup.ts](../scripts/profiles-backup.ts) uses `parseMessage` to check a copy of the log.
 
 ## Routes
 
@@ -32,7 +32,7 @@ api.answer(req, res);
 | `GET /feed/share/<wallet>[/<n>]` | The page a shared link opens. `n` is the turn of any line of the visit, and without it the page shows the latest | 1 |
 | `GET /feed/card/<wallet>/<n>.png` | The picture of that visit | 2 |
 
-`OPTIONS /feed/profile` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
+`OPTIONS /feed/profile` is answered in [apps/api/web](../web/README.md), with the other addresses that pages post to.
 
 ## What the story asks
 

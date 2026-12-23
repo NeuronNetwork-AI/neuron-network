@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const { place } = require("./fixtures/world.cjs");
+const { place } = require("./fixtures/world.ts");
 const { openRecord, startPages } = require("./record.ts");
 
 const SETTINGS = { url: "http://node.test", key: undefined, id: 1, program: undefined, log: null, priority: 0 };

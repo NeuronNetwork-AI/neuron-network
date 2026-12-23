@@ -59,7 +59,7 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 | `neuron_llm` | The program. It writes a model into accounts and locks it with its SHA-256, opens a session account for each story, and moves the session on one `Step` transaction at a time | [apps/chain/programs/neuron_llm](apps/chain/programs/neuron_llm) |
 | Sequencer | Runs Solana transactions on Anza's `solana-svm`, the engine inside Solana's validator, and adds the `sol_infer` calls: a matrix product, an attention head, a whole layer, and the step that picks the next word | [apps/chain/sequencer](apps/chain/sequencer) |
 | `neuron-node` | Makes blocks (every 400 ms by default; the live chain makes about two a second), answers Solana's JSON-RPC, keeps every block and snapshots, and can replay the chain from its first block | [apps/chain/node](apps/chain/node) |
-| Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [apps/api/server.cjs](apps/api/server.cjs) |
+| Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [apps/api/server.ts](apps/api/server.ts) |
 | `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
 | `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
 | neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
@@ -105,7 +105,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15 (program locked since 2026-12-16), and on devnet | [packages/model/](packages/model/README.md), [neuron_llm](apps/chain/programs/neuron_llm) |
 | Neuron Network | A rollup with one sequencer, built on Anza's `solana-svm`, with `sol_infer` calls for the model's math | **Live** as a test network on our servers since 2026-11-23 | [apps/chain/](apps/chain/README.md) |
 | Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Live: the live chain runs 4.4.2 since 2026-12-16 | [apps/chain/](apps/chain/README.md) |
-| The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [apps/api/server.cjs](apps/api/server.cjs), [its deploy guide](apps/api/deploy/README.md) |
+| The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [apps/api/server.ts](apps/api/server.ts), [its deploy guide](apps/api/deploy/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [apps/chain/node](apps/chain/node) |
 | The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [apps/api/story](apps/api/story/README.md) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built. Local chain only | [apps/chain/](apps/chain/README.md#big-models), [packages/model/](packages/model/README.md#a-model-in-the-billions) |
@@ -180,7 +180,7 @@ npm run site                      # the site at http://localhost:4173
 npm run chain:node                # a local Neuron Network node, RPC at http://127.0.0.1:8999
 npm run model:live -- --prompt "Once upon a time"  # a story from a throwaway local node
 npm run model:replay              # the first story on Solana, read from devnet and run again here
-npm run api -- --model smollm2-360m-instruct  # the characters, locally (see packages/model/README.md first)
+npm run api                       # the characters, locally, once their model is here (see packages/model/README.md#agent-terminal)
 ```
 
 After changing a program, `npm run sync-idl` refreshes the interface files in `packages/sdk/idl` and `apps/site/explorer/idl`. `anchor test` does that by itself.
@@ -211,10 +211,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The rollup's node | `apps/chain/node/` | 621 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1416 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1496 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 86 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **3236** | | |
+| **All** | | **3316** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

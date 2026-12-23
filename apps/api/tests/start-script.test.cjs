@@ -16,7 +16,7 @@ function folderWith(t, server) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, "apps/api/deploy"), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(dir, "apps/api/deploy/start.sh"));
-  fs.writeFileSync(path.join(dir, "apps/api/server.cjs"), server);
+  fs.writeFileSync(path.join(dir, "apps/api/server.ts"), server);
   return dir;
 }
 

@@ -7,7 +7,7 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { LastAsked, Lending } = require("../index.ts");
-const { address, CALLER, dataDirWith, served } = require("../fixtures/served.cjs");
+const { address, CALLER, dataDirWith, served } = require("../fixtures/served.ts");
 
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const [WALLET, OTHER, WRITING, SHARED, LINKED, ASKED, GONE] = Array.from({ length: 7 }, address);

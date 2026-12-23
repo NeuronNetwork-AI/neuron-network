@@ -18,7 +18,7 @@ export type LendingParts = {
   first?: string[];
   chances: number;
   holders: { holding: (wallet: string, maxAgeMs: number) => Promise<{ ok: boolean }> };
-  access: { of: (kind: string, id: string, fallback: string) => string };
+  access: { of: (kind: "tools", id: string, fallback: "gated") => string };
   chain: () => string;
   key: Keypair;
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;
@@ -73,6 +73,14 @@ export class Lending {
       log(`lending: the node couldn't be told which wallets pass (${wordsOf(e)})`);
       return false;
     }
+  }
+
+  keepTelling({ nodeUrl, everyMs }: { nodeUrl: () => string; everyMs: number }): void {
+    const { key, log } = this.#parts;
+    const tell = (): unknown => this.push(nodeUrl()).catch((error: unknown) => log(`lending: ${wordsOf(error)}`));
+    setInterval(tell, everyMs).unref();
+    tell();
+    log(`lending: ${key.publicKey.toBase58()} tells the node every ${everyMs / 1000} seconds which linked wallets pass the gate`);
   }
 
   prepareLink({ wallet, machine }: { wallet: string; machine: string }): LinkToSign {

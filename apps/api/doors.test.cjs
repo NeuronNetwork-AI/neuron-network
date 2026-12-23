@@ -10,7 +10,7 @@ const HOME = "apps/api";
 const SOURCE = /\.(cjs|mjs|js|cts|mts|ts|tsx)$/;
 const AROUND = new Set(["tests", "scripts", "deploy"]);
 const SHARED = new Set(["contract", "http", "signatures", "moderation", "append-log"]);
-const PACKAGES = ["packages/lane-client/"];
+const PACKAGES = ["packages/lane-client/", "packages/model-client/"];
 const SKIPPED = new Set(["node_modules", "target", ".git", "dist", "weights"]);
 const GAP = String.raw`(?:\s|\/\*[^*]*\*\/)*`;
 const LOADS = new RegExp(String.raw`(?:\b(?:require|require\.resolve|import)${GAP}\(${GAP}|\bfrom${GAP}|\bimport${GAP})["'\x60](\.\.?\/[^"'\x60]+)["'\x60]`, "g");
@@ -58,7 +58,7 @@ test("reaching past a door is found, from another feature and from outside", () 
   assert.equal(brokenLoads("apps/api/chat/routes.cjs", 'require("../operators/lending.cjs")').length, 1);
   assert.equal(brokenLoads("packages/model/scripts/a.cjs", 'require("../../../apps/api/operators/work.cjs")').length, 1);
   assert.equal(brokenLoads("scripts/a.ts", 'import { x } from "../apps/api/operators/work.cjs"').length, 1);
-  assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../../../packages/model-client/index.cjs")').length, 1);
+  assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../../../packages/model/scripts/replay.cjs")').length, 1);
   assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../../checkup/server.cjs")').length, 1);
   assert.equal(brokenLoads("apps/api/operators/work.cjs", 'require("../loose.cjs")').length, 1);
   assert.equal(brokenLoads("apps/api/http/index.cjs", 'require("../operators/index.cjs")').length, 1);
@@ -109,7 +109,12 @@ test("a door, a feature's own files and a package may be loaded", () => {
 
 test("the API server's folder holds only folders, a README, its settings for TypeScript, this check and the server that starts them", () => {
   const loose = fs.readdirSync(path.join(ROOT, HOME), { withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => e.name);
-  assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "package.json", "server.cjs", "tsconfig.json"]);
+  assert.deepEqual(loose.sort(), ["README.md", "doors.test.cjs", "package.json", "server.cjs", "server.ts", "tsconfig.json"]);
+});
+
+test("the server's own code is TypeScript, but for the one line that starts it by its old name", () => {
+  const others = sources(HOME).filter((file) => /\.(cjs|mjs|js)$/.test(file) && !isTest(file) && !file.startsWith(`${HOME}/node_modules/`));
+  assert.deepEqual(others, [`${HOME}/server.cjs`]);
 });
 
 test("every folder in the API server has a README, and every feature a door", () => {

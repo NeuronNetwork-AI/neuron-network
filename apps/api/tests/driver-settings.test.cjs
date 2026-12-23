@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { runDriver } = require("./driver-start.cjs");
+const { runDriver } = require("./driver-start.ts");
 
 async function refusal(t, settings, args = []) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-settings-"));
@@ -23,7 +23,7 @@ const REFUSED = [
   ["a longest answer of zero words", { LANE_MAX_POSITIONS: "0" }, /LANE_MAX_POSITIONS is how many words/],
   ["a longest answer one past 1,048,576", { LANE_MAX_POSITIONS: "1048577" }, /LANE_MAX_POSITIONS is how many words/],
   ["a longest answer that isn't a whole number", { LANE_MAX_POSITIONS: "4096.5" }, /LANE_MAX_POSITIONS is how many words/],
-  ["an operator's key that isn't a key", { LANE_OPERATORS: "someone" }, /LANE_OPERATORS lists operators' keys, and "someone" isn't a key/],
+  ["an operator's key that isn't a key", { LANE_OPERATORS: "someone" }, /LANE_OPERATORS lists operators' keys, and number 1 in the list isn't a key/],
   ["leaving every answer to machines with none let in", { LANE_WRITE_HERE: "0" }, /LANE_WRITE_HERE=0 .*neither LANE_OPERATORS nor LANE_INVITE_KEY/],
   ["less than a second between the gate's words", { LANE_GATE_SECONDS: "0.9" }, /LANE_GATE_SECONDS is how often .*from 1 to 120, not 0\.9/],
   ["more than 120 seconds between the gate's words", { LANE_GATE_SECONDS: "121" }, /LANE_GATE_SECONDS is how often .*from 1 to 120, not 121/],
@@ -39,13 +39,6 @@ for (const [what, settings, message] of REFUSED) {
     assert.match(r.message, message);
   });
 }
-
-test("the driver refuses the model lane for a model that can't chat", async (t) => {
-  const r = await refusal(t, {}, ["--lane", "--model", "stories260K"]);
-
-  assert.equal(r.code, 1);
-  assert.match(r.message, /--lane is for a chat model .*not stories260K/);
-});
 
 const NEXT_CHECK = { LANE_WRITE_HERE: "0" };
 const ACCEPTED = [

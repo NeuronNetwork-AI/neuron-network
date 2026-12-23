@@ -28,4 +28,4 @@ if (!body) return sendJson(res, status, { error: "body", message: "..." });
 ## Must not
 
 - Know any feature, its routes or its rules.
-- Keep a count of its own. `apps/api/server.cjs` makes one with `allowance`, and every feature gets that one as `allowed`.
+- Keep a count of its own. `apps/api/server.ts` makes one with `allowance`, and every feature gets that one as `allowed`.

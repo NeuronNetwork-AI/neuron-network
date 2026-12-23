@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { openPicks } = require("../picks/index.ts");
 const { AppendLog } = require("../append-log/index.ts");
-const { folder, reader, serveLog, downUrl, backup } = require("./served-log.cjs");
+const { folder, reader, serveLog, downUrl, backup } = require("./served-log.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 
@@ -36,7 +36,7 @@ function pickServer(t) {
     const { sign } = picks.prepare({ wallet: who.wallet, sheet: dealt.sheet, picks: dealt.lines.map(() => "good") });
     picks.submit({ message: sign, signature: who.sign(sign) });
   };
-  const run = (url) => backup("picks-backup.cjs", ["--url", url, "--out", copy, "--story", story]);
+  const run = (url) => backup("picks-backup.ts", ["--url", url, "--out", copy, "--story", story]);
   const serve = () => serveLog(t, { file: log, name: "Picks", info: { picks: { record: record.info() } } });
   return { log, copy, record, sendSheet, run, serve };
 }

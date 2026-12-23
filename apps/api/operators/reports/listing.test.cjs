@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { CHAIN, MINUTE, operator, setup, twoListed } = require("./operators-bench.cjs");
+const { CHAIN, MINUTE, operator, setup, twoListed } = require("./operators-bench.ts");
 
 const OTHER_CHAIN = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
 

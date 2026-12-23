@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { operator, setup, twoListed } = require("./operators-bench.cjs");
+const { operator, setup, twoListed } = require("./operators-bench.ts");
 const { failsUntilFixed } = require("../../../../tests/fails-until-fixed.cjs");
 
 test("by default an operator stays listed after two blocks as the odd one out and is off after the third", async () => {

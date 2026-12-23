@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { keypair, place, told, world } = require("./fixtures/world.cjs");
+const { keypair, place, told, world } = require("./fixtures/world.ts");
 
 const LIMIT = { timeout: 30_000 };
 const MIA = { wallet: keypair().publicKey.toBase58(), by: "Ann", name: "Mia", trait: "shy", type: "cat", love: "the moon", about: "a shy cat who loves the moon" };

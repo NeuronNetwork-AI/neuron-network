@@ -6,11 +6,11 @@ const fs = require("fs");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { checkLog } = require("../append-log/index.ts");
-const { check } = require("../scripts/asks-backup.cjs");
+const { check } = require("../scripts/asks-backup.ts");
 const { openFeed, openState, pages } = require("./index.ts");
-const { FakeSolana } = require("./fixtures/solana.cjs");
-const { tellIt } = require("./fixtures/telling-it-again.cjs");
-const { INFO, place } = require("./fixtures/world.cjs");
+const { FakeSolana } = require("./fixtures/solana.ts");
+const { tellIt } = require("./fixtures/telling-it-again.ts");
+const { INFO, place } = require("./fixtures/world.ts");
 
 const LIMIT = { timeout: 30_000 };
 const BEFORE = path.join(__dirname, "fixtures", "written-by-the-first-version");

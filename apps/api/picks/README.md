@@ -8,7 +8,7 @@ The page they see is [apps/site/picks](../../site/picks). How to switch it on is
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.ts](index.ts):
+`apps/api/server.ts` loads only [index.ts](index.ts):
 
 ```js
 const picks = openPicks({ log, logged, story, cast, chain, saved, onTaken });
@@ -19,7 +19,7 @@ api.answer(req, res);
 
 `picks` is null while picks are closed. The log can still be read then.
 
-[apps/api/scripts/picks-backup.cjs](../scripts/picks-backup.cjs) uses `parseMessage` and `sheetId` to check a copy of the log.
+[apps/api/scripts/picks-backup.ts](../scripts/picks-backup.ts) uses `parseMessage` and `sheetId` to check a copy of the log.
 
 ## Routes
 
@@ -30,7 +30,7 @@ api.answer(req, res);
 | `POST /feed/picks` with `{ wallet, sheet, picks }` | Gives the message to sign | `PrepareInput`, `MessageToSign` |
 | `POST /feed/picks` with `{ message, signature }` | Takes the signed picks | `SubmitInput`, `TakenSheet` |
 
-Every post costs 5 calls, or nothing while picks are closed. `OPTIONS /feed/picks` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
+Every post costs 5 calls, or nothing while picks are closed. `OPTIONS /feed/picks` is answered in [apps/api/web](../web/README.md), with the other addresses that pages post to.
 
 ## Why it is so
 

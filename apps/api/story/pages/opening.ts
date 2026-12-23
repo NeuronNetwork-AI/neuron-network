@@ -5,9 +5,25 @@ import { PROGRAM_ID } from "./program.ts";
 
 export type PagesSettings = { url: string | undefined; key: string | undefined; id: number; program: string | undefined; log: string | null; priority: number };
 
-export function loadKey(value: string): Keypair {
-  const text = value.trim().startsWith("[") ? value : fs.readFileSync(value, "utf8");
-  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(text)));
+const RECORDER_KEY = "The recorder's key (PAGES_KEY or PAGES_KEYPAIR)";
+
+function textOf(value: string, setting: string): string {
+  if (value.trim().startsWith("[")) return value;
+  try {
+    return fs.readFileSync(value, "utf8");
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    throw new Error(`${setting} is neither a keypair's JSON nor a file that can be read${code ? ` (${code})` : ""}`);
+  }
+}
+
+export function loadKey(value: string, setting: string): Keypair {
+  const text = textOf(value, setting);
+  try {
+    return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(text)));
+  } catch {
+    throw new Error(`${setting} doesn't hold a keypair's JSON, a list of 64 numbers`);
+  }
 }
 
 export function hostOf(url: string): string {
@@ -23,7 +39,7 @@ export function openPages({ file, url, key, id, program, log, priority, say = (l
   const pages = new Pages({
     file,
     connection: new Connection(url, "confirmed"),
-    recorder: loadKey(key),
+    recorder: loadKey(key, RECORDER_KEY),
     id,
     programId: new PublicKey(program || PROGRAM_ID.toBase58()),
     log,

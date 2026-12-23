@@ -22,7 +22,7 @@
     "model:build-programs": "cargo build-sbf --manifest-path apps/chain/programs/neuron_llm/Cargo.toml --sbf-out-dir apps/chain/target/deploy && cargo build-sbf --manifest-path apps/chain/programs/neuron_llm/Cargo.toml --features sol-infer --sbf-out-dir apps/chain/target/deploy/rollup-variant && cp apps/chain/target/deploy/rollup-variant/neuron_llm.so apps/chain/target/deploy/neuron_llm_rollup.so",
     "model:test": "cargo test --release --manifest-path packages/model/Cargo.toml && (cd apps/chain && cargo test --release -p neuron-sequencer --test llm -- --nocapture --test-threads=1)",
     "model:live": "(cd apps/chain && cargo build --release -p neuron-node) && cargo build --release --manifest-path packages/model/Cargo.toml && node packages/model/scripts/live.cjs",
-    "api": "(cd apps/chain && cargo build --release -p neuron-node) && cargo build --release --manifest-path packages/model/Cargo.toml && node apps/api/server.cjs",
+    "api": "(cd apps/chain && cargo build --release -p neuron-node) && cargo build --release --manifest-path packages/model/Cargo.toml && node apps/api/server.ts",
     "api:test": "node --test 'apps/api/**/*.test.{cjs,ts}' 'packages/lane-client/*.test.cjs' 'packages/model-client/!(pq|pq.chain).test.cjs'",
     "api:test:all": "node --test --test-concurrency=1 --test-reporter=tap 'apps/api/**/*.test.{cjs,ts}' 'packages/lane-client/*.test.cjs' 'packages/model-client/!(pq|pq.chain).test.cjs'",
     "api:contract": "node apps/api/scripts/contract.ts",

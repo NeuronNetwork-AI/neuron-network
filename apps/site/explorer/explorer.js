@@ -84,7 +84,7 @@
   const LOCAL_VALIDATOR = "http://127.0.0.1:8899";
   const DEVNET = "https://api.devnet.solana.com";
   // The chain the characters write on, through the terminal server's read-only window
-  // (apps/api/server.cjs /rpc): proxied at /rpc on the site, or the local driver.
+  // (apps/api/explorer, /rpc): proxied at /rpc on the site, or the local driver.
   const ON_LOCALHOST = ["localhost", "127.0.0.1", ""].includes(location.hostname);
   const LIVE = ON_LOCALHOST ? "http://127.0.0.1:4174/rpc" : `${location.origin}/rpc`;
   // ?network=live or ?network=devnet picks the network for this visit (the terminal links here).
@@ -1003,7 +1003,7 @@
       const q = text.indexOf('"');
       text = q < 0 ? "" : text.slice(q + 1).split('"')[0];
     }
-    // Cut where the terminal cuts (cutSpeech in apps/api/server.cjs): a character's line ends at
+    // Cut where the server cut a small model's text: a character's line ends at
     // the closing quote or the first line break, whichever comes first.
     const end = c.id === "narrator" ? text.indexOf("\n") : text.search(/["\n]/);
     return { c, written: dv.getUint32(32 + 16, true) - dv.getUint32(32 + 20, true), text: end >= 0 ? text.slice(0, end) : text };

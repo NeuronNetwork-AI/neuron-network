@@ -9,7 +9,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { AppendLog } = require("../append-log/index.ts");
 const { openProfiles } = require("../profile/index.ts");
-const { check } = require("./profiles-backup.cjs");
+const { check } = require("./profiles-backup.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const MIA = { name: "Mia", trait: "shy", type: "cat", love: "the moon" };

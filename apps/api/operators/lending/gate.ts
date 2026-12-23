@@ -14,19 +14,25 @@ export function signedGate({ key, chain, passing, at }: { key: Keypair; chain: s
 
 type GateSettings = { LANE_GATE_KEY_FILE?: string | undefined; LANE_GATE_KEY?: string | undefined };
 
-function keypairNumbers(text: string): unknown {
+function keypairOf(text: string): Keypair {
   try {
-    return JSON.parse(text);
+    return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(text)));
   } catch {
     throw new Error(NOT_A_KEYPAIR);
   }
 }
 
+function keyIn(file: string, readFile: (file: string) => string): string {
+  try {
+    return readFile(file);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    throw new Error(`LANE_GATE_KEY_FILE names a file that can't be read${code ? ` (${code})` : ""}`);
+  }
+}
+
 export function gateKey(env: GateSettings, readFile = (file: string) => fs.readFileSync(file, "utf8")): Keypair | null {
   if (env.LANE_GATE_KEY_FILE && env.LANE_GATE_KEY) throw new Error("Set LANE_GATE_KEY_FILE or LANE_GATE_KEY, not both");
-  const text = env.LANE_GATE_KEY_FILE ? readFile(env.LANE_GATE_KEY_FILE) : env.LANE_GATE_KEY;
-  if (!text) return null;
-  const numbers = keypairNumbers(text);
-  if (!Array.isArray(numbers) || numbers.length !== 64) throw new Error(NOT_A_KEYPAIR);
-  return Keypair.fromSecretKey(Uint8Array.from(numbers as number[]));
+  const text = env.LANE_GATE_KEY_FILE ? keyIn(env.LANE_GATE_KEY_FILE, readFile) : env.LANE_GATE_KEY;
+  return text ? keypairOf(text) : null;
 }

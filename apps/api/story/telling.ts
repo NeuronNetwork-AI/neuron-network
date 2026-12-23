@@ -62,8 +62,9 @@ export type StoryGiven = {
 };
 type Given = StoryGiven & { log: Log };
 type System = { voices: StoryVoices; system: string; systemIds: number[] };
-type Told = Drawn & { promptTx: string; slots: number[] };
-type RecentTurn = { n: number; who: string; name: string; line: string; tokens: number; stepTxs: number; slots: number[]; answerSlot: number | undefined; session: string | null; promptTx: string; ask: AskInTurn | undefined };
+type Slots = [first: number, last: number];
+type Told = Drawn & { session: string; promptTx: string; slots: Slots };
+type RecentTurn = { n: number; who: string; name: string; line: string; tokens: number; stepTxs: number; slots: Slots; answerSlot: number | undefined; session: string; promptTx: string; ask: AskInTurn | undefined };
 export type TurnNow = { n: number; who: string; kind: LineKind };
 export type StoryInfo = {
   turn: number;
@@ -393,9 +394,9 @@ class Story {
     const replyStart = (await session.read()).nPrompt;
     const drawn = await drawLine({ feed: this.feed, session, plan, prompt, replyStart, recent: this.#recentTexts(question), cosigners, lane: this.given.lane });
     if (drawn.kept < drawn.answer.tokens.length) await session.rewind(replyStart + drawn.kept);
-    const slots = [firstSlot, await chain.node.connection.getSlot("processed")];
+    const slots: Slots = [firstSlot, await chain.node.connection.getSlot("processed")];
     this.now = null;
-    return { ...drawn, promptTx, slots };
+    return { ...drawn, session: session.session.toBase58(), promptTx, slots };
   }
 
   async #askModel({ starts, seed }: Plan, prompt: number[], cosigners: Keypair[]): Promise<{ session: StorySession; promptTx: string }> {
@@ -421,13 +422,12 @@ class Story {
     who.spokeAt = n;
   }
 
-  #pass(plan: Plan, { steps, dropped, slots, promptTx }: Told): void {
+  #pass(plan: Plan, { session, steps, dropped, slots, promptTx }: Told): void {
     const { n, starts, who, name, kind, question, seed, asked, visit, guest } = plan;
     this.#spoke(plan);
     const again = asked && this.asks ? this.asks.passed(asked, n) : false;
     if (visit) this.guests?.passed();
     const ask = plan.ask && { ...plan.ask, again };
-    const session = this.#sessionAddress();
     this.feed.emit({ type: "pass", n, who: who.id, name, stepTxs: steps, slots, session, promptTx, ask, guest });
     this.#keep({ type: "pass", n, chapter: this.chapter, opens: starts || undefined, who: who.id, name, kind, question, seed, dropped, stepTxs: steps, slots, promptTx, session, ask, guest });
     this.log(`${String(n).padStart(4)} ${who.handle.padEnd(6)} (no line after 3 tries)`);
@@ -469,10 +469,9 @@ class Story {
     }
   }
 
-  #publish({ n, starts, narrate, who, name, kind, question, seed, ask, guest }: Plan, { answer, steps, dropped, line, kept, promptTx, slots }: Told): void {
+  #publish({ n, starts, narrate, who, name, kind, question, seed, ask, guest }: Plan, { session, answer, steps, dropped, line, kept, promptTx, slots }: Told): void {
     const { lane } = this.given;
     const { ms } = answer;
-    const session = this.#sessionAddress();
     const answerSlot = lane ? answer.slots[1] : undefined;
     this.feed.emit({ type: "end", n, who: who.id, name, line, tokens: kept, stepTxs: steps, slots, answerSlot, ms, session, prompt: question, promptTx, ask, guest: guest && { ...guest, said: this.guests?.saidOf(guest.wallet) } });
     this.#keep({ type: "line", n, chapter: this.chapter, opens: starts || undefined, who: who.id, name, kind, question, line, raw: this.session?.text(answer.tokens.slice(0, kept)), seed, dropped: dropped.length ? dropped : undefined, tokens: kept, stepTxs: steps, slots, answerSlot, promptTx, session, ms, ask, guest });

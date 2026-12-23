@@ -6,7 +6,7 @@ The page readers see is [apps/site/story](../../site/story). How to switch each 
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.ts](index.ts):
+`apps/api/server.ts` loads only [index.ts](index.ts):
 
 ```js
 const feed = openFeed({ recording });
@@ -27,7 +27,7 @@ The server owns the chain and passes it in: `chain()` gives the current one, `re
 | `leaveTurn()`, `save()` | For a stop: the turn being written ends for viewers, and is written again after the restart |
 | `chainNo`, `chapterAt`, `turnMs`, `sameChain`, `record`, `castNames()` | What picks and profiles need to know about the story |
 
-Four scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/asks-backup.cjs) uses `parseMessage`, and [apps/api/scripts/pages-post.ts](../scripts/pages-post.ts), [apps/api/scripts/pages-check.cjs](../scripts/pages-check.cjs) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`. The small story models, still in `apps/api/server.cjs`, use the feed and the cast.
+Four scripts load the door too: [apps/api/scripts/asks-backup.ts](../scripts/asks-backup.ts) uses `parseMessage`, and [apps/api/scripts/pages-post.ts](../scripts/pages-post.ts), [apps/api/scripts/pages-check.ts](../scripts/pages-check.ts) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`.
 
 ## Routes
 
@@ -40,7 +40,7 @@ Four scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/as
 | `POST /feed/ask` with `{ wallet, to, text }` | Gives the message to sign | 0 |
 | `POST /feed/ask` with `{ message, signature }` | Puts the question in line | 0 |
 
-`OPTIONS /feed/ask` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
+`OPTIONS /feed/ask` is answered in [apps/api/web](../web/README.md), with the other addresses that pages post to.
 
 ## Parts
 

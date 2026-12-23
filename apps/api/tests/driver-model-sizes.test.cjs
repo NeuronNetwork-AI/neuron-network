@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { startDriver, skipWithout, weights, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.cjs");
+const { startDriver, skipWithout, weights, CHAT_MODEL, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 

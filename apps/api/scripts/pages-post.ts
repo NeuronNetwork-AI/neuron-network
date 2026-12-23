@@ -1,7 +1,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { pages } from "../story/index.ts";
 import { finish } from "./finish.ts";
-import { option } from "./options.cjs";
+import { option } from "./options.ts";
 
 const POST = "node apps/api/scripts/pages-post.ts";
 const POST_USAGE = `usage: ${POST} --record story.jsonl --rpc <Solana RPC URL> --key <recorder keypair> [--id 1] [--program <address>] [--log pages.jsonl] [--max-pages N]\n       ${POST} init --rpc <URL> --admin <keypair> --recorder <address>`;
@@ -13,7 +13,7 @@ const recordNamed = () => ({ id: Number(option("id", 1)), programId: new PublicK
 async function init(): Promise<void> {
   const [rpc, adminKey, recorderAddress] = [option("rpc"), option("admin"), option("recorder")];
   if (!rpc || !adminKey || !recorderAddress) throw new Error(INIT_USAGE);
-  const admin = pages.loadKey(adminKey);
+  const admin = pages.loadKey(adminKey, "--admin");
   const recorder = new PublicKey(recorderAddress);
   const { id, programId } = recordNamed();
   const story = new pages.Pages({ file: "", connection: new Connection(rpc, "confirmed"), recorder: admin, id, programId });
@@ -26,7 +26,7 @@ async function init(): Promise<void> {
 async function post(): Promise<void> {
   const [file, rpc, key] = [option("record"), option("rpc"), option("key")];
   if (!file || !rpc || !key) throw new Error(POST_USAGE);
-  const recorder = pages.loadKey(key);
+  const recorder = pages.loadKey(key, "--key");
   const story = new pages.Pages({ file, connection: new Connection(rpc, "confirmed"), recorder, ...recordNamed(), log: option("log", null), priority: Number(option("priority", 0)) });
   console.error(`pages: record ${story.record.toBase58()} on ${pages.hostOf(rpc)}, recorder ${recorder.publicKey.toBase58()}`);
   const posted = await story.catchUp(Number(option("max-pages", Infinity)));

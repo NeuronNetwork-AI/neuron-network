@@ -10,7 +10,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { openPicks } = require("../picks/index.ts");
 const { AppendLog, eachEntry } = require("../append-log/index.ts");
-const { check } = require("./picks-backup.cjs");
+const { check } = require("./picks-backup.ts");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");

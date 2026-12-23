@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { folder, reader, serveLog, downUrl, backup } = require("./served-log.cjs");
+const { folder, reader, serveLog, downUrl, backup } = require("./served-log.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const FOOTER = "Signing this costs nothing and moves no funds. The question is public.";
@@ -20,7 +20,7 @@ function paths(t) {
   return { log: path.join(dir, "server.jsonl"), copy: path.join(dir, "copy.jsonl") };
 }
 
-const run = (url, copy) => backup("asks-backup.cjs", ["--url", url, "--out", copy]);
+const run = (url, copy) => backup("asks-backup.ts", ["--url", url, "--out", copy]);
 
 async function copiedOnce(t) {
   const { log, copy } = paths(t);

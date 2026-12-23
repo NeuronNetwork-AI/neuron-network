@@ -6,7 +6,7 @@ The page readers see is [apps/site/models](../../site/models). How to add a mode
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.ts](index.ts):
+`apps/api/server.ts` loads only [index.ts](index.ts):
 
 ```js
 const list = openModelList({ offered, addressOf, nodeUrl, lane, filesDir });

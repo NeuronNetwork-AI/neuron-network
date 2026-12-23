@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { INFO, entriesOf, place, told, world } = require("./fixtures/world.cjs");
+const { INFO, entriesOf, place, told, world } = require("./fixtures/world.ts");
 
 const LIMIT = { timeout: 30_000 };
 const chaptersAfter = (dir) => entriesOf(dir).filter(({ type, chapter }) => type === "chapter" && chapter > 1).length;

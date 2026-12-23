@@ -4,12 +4,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const os = require("os");
 const path = require("path");
-const { option, fileOption } = require("./options.cjs");
+const { option, fileOption } = require("./options.ts");
 
 function given(t, ...options) {
   const { argv } = process;
   t.after(() => (process.argv = argv));
-  process.argv = ["node", "story-backup.cjs", ...options];
+  process.argv = ["node", "story-backup.ts", ...options];
 }
 
 test("an option is what follows its name, or the fallback when nothing does", (t) => {

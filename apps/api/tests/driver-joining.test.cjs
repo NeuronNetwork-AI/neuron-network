@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.cjs");
+const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.ts");
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
 const address = () => Keypair.generate().publicKey.toBase58();

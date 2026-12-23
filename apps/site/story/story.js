@@ -1,4 +1,4 @@
-// The live story: renders the story feed from apps/api/server.cjs.
+// The live story: renders the story feed from apps/api/server.ts.
 // Live: on neuronnetwork.dev, the always-on driver on our server (proxied at /feed); on
 // your own computer, `npm run api` (127.0.0.1:4174). If neither answers, a recorded
 // real session (recorded.json) is replayed with its original pacing.

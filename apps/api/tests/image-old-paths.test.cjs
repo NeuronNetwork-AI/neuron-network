@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
-const { oldPathImage } = require("./old-path-image.cjs");
+const { oldPathImage } = require("../../../tests/old-path-image.cjs");
 
 const NO_SERVER_YET = /SETTLEMENT_RPC_URL needs --keep-chain/;
 const NO_CHAIN = { SETTLEMENT_RPC_URL: "http://127.0.0.1:9" };
@@ -18,7 +18,7 @@ const STARTS = [
   ["llm/picks-backup.cjs", () => ["--url", image.url], 0, /the server has no log of picks yet/],
   ["llm/profiles-backup.cjs", () => ["--url", image.url], 0, /the server has no log of profiles yet/],
   ["llm/story-backup.cjs", () => ["--url", image.url], 0, /the server has no record of the story yet/],
-  ["llm/pages-check.cjs", () => [], 1, /usage: node apps\/api\/scripts\/pages-check\.cjs/],
+  ["llm/pages-check.cjs", () => [], 1, /usage: node apps\/api\/scripts\/pages-check\.ts/],
   ["llm/close.cjs", () => [], 1, /usage: node packages\/model\/scripts\/close\.cjs/],
   ["llm/live.cjs", () => ["--model", "nowhere"], 1, /unknown model nowhere/],
   ["llm/replay.cjs", () => ["--cluster", "nowhere"], 2, /--cluster is devnet, mainnet-beta or localnet/],

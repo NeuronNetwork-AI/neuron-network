@@ -7,7 +7,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Keypair, PublicKey, Transaction, ComputeBudgetProgram } = require("@solana/web3.js");
-const { FakeSolana } = require("../fixtures/solana.cjs");
+const { FakeSolana } = require("../fixtures/solana.ts");
 const { GRACE_MS, HOUR_MS, MAX_TEXT_LEN, cutPage, pageOfRange } = require("./cutting.ts");
 const { CHUNK, ZERO, textHash, nextHead } = require("./hashes.ts");
 const { headerBytes, parseHeader } = require("./header.ts");
@@ -17,7 +17,8 @@ const { PROGRAM_ID, RECORD_LEN, decodeIx, disc, ix, parseRecord, recordPda } = r
 const { readEntries, seek } = require("./record-file.ts");
 const { parseText, textLine } = require("./text.ts");
 const { AppendLog, checkLog } = require("../../append-log/index.ts");
-const reading = require("../../scripts/pages-check.cjs");
+const { accountAgainstFile, headBefore } = require("../../scripts/pages-file.ts");
+const { checkSteps } = require("../../scripts/pages-reading.ts");
 
 const T0 = Date.parse("2026-12-06T00:49:41.000Z");
 const hex = (b) => Buffer.from(b).toString("hex");
@@ -357,17 +358,17 @@ test("read back from the transactions alone, the pages are the file's and end on
   const { p, solana } = poster(r.file, r.clock);
   r.clock.t = T0 + 3 * HOUR_MS + GRACE_MS;
   assert.strictEqual(await p.catchUp(), 3);
-  const back = reading.checkSteps(solana.steps, solana.state, r.file);
+  const back = checkSteps(solana.steps, solana.state, r.file);
   assert.deepStrictEqual(back.problems, []);
   assert.strictEqual(back.whole, true);
   assert.strictEqual(back.unchecked, false);
   assert.deepStrictEqual(back.pages.map((pg) => pg.header.index), [0, 1, 2]);
   assert.strictEqual(hex(back.pages[2].head), hex(solana.state.head));
-  assert.deepStrictEqual(reading.checkSteps(solana.steps, solana.state).problems, []);
-  const bad = reading.checkSteps(solana.steps, solana.state, forged(r.file, "Look at the stars!", "Look at the moon!"));
+  assert.deepStrictEqual(checkSteps(solana.steps, solana.state).problems, []);
+  const bad = checkSteps(solana.steps, solana.state, forged(r.file, "Look at the stars!", "Look at the moon!"));
   assert.ok(bad.problems.some((m) => m.startsWith("page 0:")), bad.problems.join("; "));
   const cut = solana.steps.filter((s, i) => i !== 2);
-  assert.ok(reading.checkSteps(cut, solana.state).problems.length > 0);
+  assert.ok(checkSteps(cut, solana.state).problems.length > 0);
 });
 
 test("a node that has lost the record's first transactions: its pages are checked, and the file checks the account", async () => {
@@ -377,38 +378,38 @@ test("a node that has lost the record's first transactions: its pages are checke
   assert.strictEqual(await p.catchUp(), 3);
   const recent = solana.steps.slice(3);
   assert.strictEqual(recent[0].instruction.name, "close_page");
-  const back = reading.checkSteps(recent, solana.state, r.file);
+  const back = checkSteps(recent, solana.state, r.file);
   assert.deepStrictEqual(back.problems, []);
   assert.strictEqual(back.whole, false);
   assert.strictEqual(back.unchecked, false);
   assert.deepStrictEqual(back.pages.map((pg) => pg.header.index), [1, 2]);
-  const bare = reading.checkSteps(recent, solana.state);
+  const bare = checkSteps(recent, solana.state);
   assert.deepStrictEqual(bare.problems, []);
   assert.strictEqual(bare.unchecked, true);
-  const early = reading.checkSteps(recent, solana.state, forged(r.file, "Look at the stars!", "Look at the moon!"));
+  const early = checkSteps(recent, solana.state, forged(r.file, "Look at the stars!", "Look at the moon!"));
   assert.ok(early.problems.some((m) => m.includes("fingerprint of the pages")), early.problems.join("; "));
   assert.ok(!early.problems.some((m) => m.startsWith("page 2:")));
-  const late = reading.checkSteps(recent, solana.state, forged(r.file, "They all laughed.", "They all cried."));
+  const late = checkSteps(recent, solana.state, forged(r.file, "They all laughed.", "They all cried."));
   assert.ok(late.problems.some((m) => m.startsWith("page 2:")), late.problems.join("; "));
-  assert.deepStrictEqual(reading.checkSteps([], solana.state, r.file).problems, []);
-  assert.strictEqual(reading.checkSteps([], solana.state).unchecked, true);
-  assert.ok(reading.checkSteps([], solana.state, forged(r.file, "Woof!", "Meow!")).problems.length > 0);
+  assert.deepStrictEqual(checkSteps([], solana.state, r.file).problems, []);
+  assert.strictEqual(checkSteps([], solana.state).unchecked, true);
+  assert.ok(checkSteps([], solana.state, forged(r.file, "Woof!", "Meow!")).problems.length > 0);
 });
 
 test("the account is checked against the file as far as its pages go, and no further", async () => {
   const r = threeHours();
   const { p, solana } = poster(r.file, r.clock);
   assert.strictEqual(await p.catchUp(), 2);
-  assert.deepStrictEqual(reading.accountAgainstFile(solana.state, r.file), []);
+  assert.deepStrictEqual(accountAgainstFile(solana.state, r.file), []);
   r.clock.t = T0 + 2 * HOUR_MS + 60_000;
   r.add.line("lily", "And then they went home.");
-  assert.deepStrictEqual(reading.accountAgainstFile(solana.state, r.file), []);
+  assert.deepStrictEqual(accountAgainstFile(solana.state, r.file), []);
   const short = tmp("short.jsonl");
   fs.writeFileSync(short, fs.readFileSync(r.file, "utf8").split("\n").slice(0, 5).join("\n") + "\n");
-  assert.match(reading.accountAgainstFile(solana.state, short).join("; "), /the file holds 5 entries|don't end where/);
-  assert.strictEqual(hex(reading.headBefore(r.file, 0)), hex(ZERO));
-  assert.strictEqual(hex(reading.headBefore(r.file, 7)), hex(solana.state.recordHead));
-  assert.strictEqual(reading.headBefore(r.file, 99), null);
+  assert.match(accountAgainstFile(solana.state, short).join("; "), /the file holds 5 entries|don't end where/);
+  assert.strictEqual(hex(headBefore(r.file, 0)), hex(ZERO));
+  assert.strictEqual(hex(headBefore(r.file, 7)), hex(solana.state.recordHead));
+  assert.strictEqual(headBefore(r.file, 99), null);
 });
 
 test("on its timer it posts what is due, says what is wrong once, and carries on", async () => {

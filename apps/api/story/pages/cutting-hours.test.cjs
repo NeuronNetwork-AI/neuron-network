@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { place } = require("../fixtures/world.cjs");
+const { place } = require("../fixtures/world.ts");
 const { cutPage } = require("./cutting.ts");
 const { readEntries } = require("./record-file.ts");
 

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { openProfiles } = require("../profile/index.ts");
-const { folder, reader, serveLog, downUrl, backup } = require("./served-log.cjs");
+const { folder, reader, serveLog, downUrl, backup } = require("./served-log.ts");
 
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 
@@ -33,7 +33,7 @@ function profileServer(t) {
     const { sign } = profiles.prepare({ wallet: who.wallet, visit: false, character: { name, trait: "shy", type: "cat", love: "the moon" } }, who.wallet);
     profiles.submit({ message: sign, signature: who.sign(sign) }, who.wallet);
   };
-  const run = (url) => backup("profiles-backup.cjs", ["--url", url, "--out", copy, "--story", path.join(dir, "no-story.jsonl")]);
+  const run = (url) => backup("profiles-backup.ts", ["--url", url, "--out", copy, "--story", path.join(dir, "no-story.jsonl")]);
   const serve = () => serveLog(t, { file: log, name: "Profiles", info: { guests: { record: profiles.status().record } } });
   return { log, copy, saveProfile, run, serve };
 }

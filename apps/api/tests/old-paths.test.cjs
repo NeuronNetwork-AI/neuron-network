@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { oldPathImage } = require("./old-path-image.cjs");
+const { oldPathImage } = require("../../../tests/old-path-image.cjs");
 
 const ROOT = path.join(__dirname, "../../..");
 const DOCKERFILE = "deploy/terminal/Dockerfile";
@@ -34,10 +34,11 @@ test("a setting or start command that names an old folder still finds the server
   assert.equal(found("apps/terminal/server.cjs"), "apps/api/server.cjs");
   assert.equal(found("apps/terminal/deploy/start.sh"), "apps/api/deploy/start.sh");
   assert.equal(found("apps/terminal/deploy/chat-models.json"), "apps/api/deploy/chat-models.json");
-  assert.equal(found("apps/terminal/scripts/story-backup.cjs"), "apps/api/scripts/story-backup.cjs");
   assert.equal(found("deploy/terminal/start.sh"), "apps/api/deploy/start.sh");
   assert.equal(found("llm/terminal.cjs"), "apps/api/server.cjs");
-  assert.equal(found("llm/story-backup.cjs"), "apps/api/scripts/story-backup.cjs");
+  for (const script of ["asks-backup", "picks-backup", "profiles-backup", "story-backup", "pages-check"]) {
+    for (const folder of ["llm", "apps/api/scripts", "apps/terminal/scripts"]) assert.equal(found(`${folder}/${script}.cjs`), `apps/api/scripts/${script}.ts`);
+  }
 });
 
 test("the server, its start script and a backup script still run from the old folder", { timeout: 60_000 }, async (t) => {

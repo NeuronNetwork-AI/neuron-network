@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { failsUntilFixed } = require("../../../../tests/fails-until-fixed.cjs");
-const { address, CALLER, served } = require("../fixtures/served.cjs");
+const { address, CALLER, served } = require("../fixtures/served.ts");
 
 const COLLECTING = { file: null, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] };
 const NONE = { error: "none", message: "There is nothing here to follow." };

@@ -40,10 +40,10 @@ function readLines(file: string, onLine: (line: Buffer) => void, tailBytes = Inf
   }
 }
 
-export function eachEntry(file: string, onEntry: (entry: Entry, hash: string) => void, tailBytes?: number): void {
+export function eachEntry<Read = Entry>(file: string, onEntry: (entry: Read, hash: string) => void, tailBytes?: number): void {
   const onLine = (line: Buffer): void => {
     const entry = parseEntry(line);
-    if (entry) onEntry(entry, hashOf(line));
+    if (entry) onEntry(entry as Read, hashOf(line));
   };
   readLines(file, onLine, tailBytes);
 }

@@ -1,5 +1,5 @@
 # The API server, always on: a Neuron rollup node with the LLM program at genesis, and the
-# driver (apps/api/server.cjs) that keeps the characters talking on it, turn after turn.
+# driver (apps/api/server.ts) that keeps the characters talking on it, turn after turn.
 # Built by Railway from the repo root (service variable
 # RAILWAY_DOCKERFILE_PATH=deploy/terminal/Dockerfile). The site proxies its feed at /feed.
 
@@ -70,7 +70,9 @@ RUN mkdir deploy llm \
  && ln -s apps/chain rollup \
  && ln -s ../packages/model/target llm/target \
  && ln -s ../apps/api/server.cjs llm/terminal.cjs \
- && ln -s ../apps/api/scripts/asks-backup.cjs ../apps/api/scripts/picks-backup.cjs ../apps/api/scripts/profiles-backup.cjs ../apps/api/scripts/story-backup.cjs ../apps/api/scripts/pages-check.cjs llm/ \
+ && for script in asks-backup picks-backup profiles-backup story-backup pages-check; do \
+      ln -s "$script.ts" "apps/api/scripts/$script.cjs" && ln -s "../apps/api/scripts/$script.ts" "llm/$script.cjs" || exit 1; \
+    done \
  && ln -s ../packages/model/scripts/close.cjs ../packages/model/scripts/live.cjs ../packages/model/scripts/replay.cjs ../packages/model/scripts/run-chain.cjs ../packages/model/scripts/story-check.cjs llm/
 COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/api/profile/picture-files.ts): the mark, the smoke

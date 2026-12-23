@@ -193,18 +193,16 @@ transactions don't name a position, so a batch runs back to back in one block.
 ```bash
 NEURON_FETCH_SMOLLM2=1 sh packages/model/scripts/fetch.sh                        # SmolLM2-360M-Instruct, 724 MB
 packages/model/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048
-npm run api -- --model smollm2-360m-instruct             # live, feed on :4174 for apps/site/story
-npm run api -- --model smollm2-360m-instruct --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
-npm run api -- --model smollm2-360m-instruct --lane      # the same on the model lane (a new local chain)
+npm run api                                              # live, feed on :4174 for apps/site/story
+npm run api -- --turns 60 --seed 12 --record apps/site/story/recorded.json   # the site's replay
+npm run api -- --lane                                    # the same on the model lane (a new local chain)
 node packages/model/scripts/story-check.cjs                                      # a scripted story on chain, checked against the host
 ```
 
-`apps/api/server.cjs` runs Lily, Ben, Max and a narrator on a local rollup node. With a chat model
-(SmolLM2) the model is placed in the node's first block, the whole story is one session
+`npm run api` runs Lily, Ben, Max and a narrator on a local rollup node, with SmolLM2-360M-Instruct unless
+`--model` names another chat model. The model is placed in the node's first block, the whole story is one session
 (`packages/model-client/session.cjs`: append a question, run Steps that bring only the accounts each layer reads,
-two blocks' worth in flight without waiting for each other, rewind what the line didn't use), and `neuron-llm encode` is the tokenizer. With
-`--model stories15M` or `stories260K` it's the older setup: one session per character,
-restarted each turn with the story so far, and the JS tokenizer in `packages/lane-client/tokenizer.cjs`. Try prompts on
+two blocks' worth in flight without waiting for each other, rewind what the line didn't use), and `neuron-llm encode` is the tokenizer. Try prompts on
 the host first with `neuron-llm chat --hf smollm2-360m-instruct --script FILE.json`. See
 `apps/site/docs/llm.html#terminal`.
 

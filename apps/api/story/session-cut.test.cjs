@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { DONE } = require("../../../packages/lane-client/lane.cjs");
-const { address } = require("./fixtures/world.cjs");
+const { address } = require("./fixtures/world.ts");
 const { reattach, tokensFor } = require("./session.ts");
 
 const carriedOn = (session) => reattach({ attach: async () => session }, { llm: {}, model: {} }, address().toBase58(), [1, 2]);

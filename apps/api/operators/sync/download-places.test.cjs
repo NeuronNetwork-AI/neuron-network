@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { served } = require("../fixtures/served.cjs");
+const { served } = require("../fixtures/served.ts");
 
 const REPORTS = { file: null, take: assert.fail, list: assert.fail, pending: assert.fail };
 
