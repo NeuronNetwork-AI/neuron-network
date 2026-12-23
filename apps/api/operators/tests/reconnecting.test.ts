@@ -1,15 +1,16 @@
-"use strict";
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { reconnecting, withReconnecting, GRACE } = require("../reconnecting.ts");
-const { LastAsked } = require("../lending/last-asked.ts");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { reconnecting, withReconnecting, GRACE } from "../reconnecting.ts";
+import type { Machines } from "../reconnecting.ts";
+import { LastAsked } from "../lending/last-asked.ts";
 
 const MINUTE = 60_000;
 const startedAt = Date.parse("2026-12-01T12:00:00Z");
-const after = (ms) => startedAt + ms;
+const machines = (part: object) => part as Machines;
+const after = (ms: number) => startedAt + ms;
 
 test("a writer that asked for work just before the start shows reconnecting for two minutes", () => {
   const last = after(-5_000);
@@ -40,7 +41,8 @@ test("a checker shows it until its next report is due, or for two minutes when t
 });
 
 test("a job the list doesn't have is a mistake", () => {
-  assert.throws(() => reconnecting({ job: "lend", startedAt, now: startedAt, last: startedAt }), /no job called lend/);
+  const notOnTheList = { job: "lend", startedAt, now: startedAt, last: startedAt } as unknown as Parameters<typeof reconnecting>[0];
+  assert.throws(() => reconnecting(notOnTheList), /no job called lend/);
 });
 
 test("the list marks each checker and writer, never a writer that is out, and keeps the rest", () => {
@@ -57,15 +59,15 @@ test("the list marks each checker and writer, never a writer that is out, and ke
     { key: "writer-out", out: true },
     { key: "writer-new", out: false },
   ];
-  const asked = { "writer-away": after(-2_000), "writer-out": after(-2_000) };
+  const asked: Record<string, number> = { "writer-away": after(-2_000), "writer-out": after(-2_000) };
   const pending = [{ key: "joining" }];
-  const list = withReconnecting({ checked, writers, pending }, { startedAt, now: after(MINUTE), lastAsked: (key) => asked[key] ?? null });
+  const list = withReconnecting(machines({ checked, writers, pending }), { startedAt, now: after(MINUTE), lastAsked: (key) => asked[key] ?? null });
   assert.equal(list.count, 2);
   assert.equal(list.active, 1);
   assert.deepEqual(list.pending, pending);
   assert.deepEqual(list.list.map((c) => [c.key, c.reconnecting]), [["checker-back", false], ["checker-away", true]]);
-  assert.deepEqual(list.writers.map((w) => [w.key, w.reconnecting]), [["writer-away", true], ["writer-out", false], ["writer-new", false]]);
-  assert.equal(withReconnecting({ checked, writers: null, pending }, { startedAt, now: after(MINUTE), lastAsked: () => null }).writers, null);
+  assert.deepEqual(list.writers?.map((w) => [w.key, w.reconnecting]), [["writer-away", true], ["writer-out", false], ["writer-new", false]]);
+  assert.equal(withReconnecting(machines({ checked, writers: null, pending }), { startedAt, now: after(MINUTE), lastAsked: () => null }).writers, null);
 });
 
 test("when writers last asked is kept across a restart, saved at most once a minute and on stopping", (t) => {
@@ -88,8 +90,8 @@ test("a broken file of when writers asked starts empty and says so", (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "asked.json");
   fs.writeFileSync(file, "{not json");
-  const said = [];
+  const said: string[] = [];
   const asked = new LastAsked(file, { log: (line) => said.push(line) });
   assert.equal(asked.last("a"), null);
-  assert.match(said[0], /can't be read/);
+  assert.match(said[0] ?? "", /can't be read/);
 });

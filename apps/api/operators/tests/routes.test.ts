@@ -1,23 +1,27 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { createApi } = require("../../contract/index.ts");
-const { operatorsRoutes } = require("../index.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { createApi } from "../../contract/index.ts";
+import { operatorsRoutes } from "../index.ts";
+import type { OperatorsParts } from "../index.ts";
+import { reportsFrom } from "./fixtures/served.ts";
 
 const address = () => Keypair.generate().publicKey.toBase58();
-const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
+const listen = (server: http.Server) => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
 
-async function served(t, deps = {}) {
+type Given = Partial<OperatorsParts> & { nodeStatus?: number; holdDownloads?: boolean };
+
+async function served(t: TestContext, deps: Given = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-routes-"));
-  const asked = [];
-  const costs = [];
-  const waiting = [];
+  const asked: (string | undefined)[] = [];
+  const costs: number[] = [];
+  const waiting: (() => void)[] = [];
   const { nodeStatus = 200, holdDownloads = false, ...given } = deps;
   const node = http.createServer((req, res) => {
     asked.push(req.url);
@@ -40,7 +44,7 @@ async function served(t, deps = {}) {
   const server = http.createServer((req, res) => api.answer(req, res));
   servers.push(server);
   const url = await listen(server);
-  const call = async (method, at, body, headers) => {
+  const call = async (method: string, at: string, body: string | null = null, headers: Record<string, string> = {}) => {
     const r = await fetch(url + at, { method, body, headers });
     const text = await r.text();
     return { status: r.status, body: text.startsWith("{") ? JSON.parse(text) : text };
@@ -48,7 +52,8 @@ async function served(t, deps = {}) {
   return { call, asked, costs, waiting };
 }
 
-const openReports = (file) => ({ file, take: async (body) => ({ ok: true, got: body }), list: () => ({ list: [] }), pending: () => [{ key: "a" }] });
+const openReports = (file: string | null) => reportsFrom({ file, take: async (body: unknown) => ({ ok: true, got: body }), list: () => ({ list: [] }), pending: () => [{ key: "a" }] });
+const lendingFrom = (part: object) => part as NonNullable<OperatorsParts["lending"]>;
 
 const WALLET = address();
 const ROUTES = [
@@ -68,7 +73,7 @@ const ROUTES = [
 for (const { method, at, cost, closed } of ROUTES) {
   const body = method === "POST" ? "{}" : undefined;
   test(`${method} ${at.split("?")[0]} answers when open, costs ${cost}, and says when it is closed`, async (t) => {
-    const lending = { prepareLink: () => ({ sign: "text" }), mine: async () => [] };
+    const lending = lendingFrom({ prepareLink: () => ({ sign: "text" }), mine: async () => [] });
     const open = await served(t, { reports: openReports(null), lending });
     assert.equal((await open.call(method, at, body)).status, 200);
     assert.deepEqual(open.costs, [cost]);
@@ -79,8 +84,8 @@ for (const { method, at, cost, closed } of ROUTES) {
 }
 
 test("a machine the node answered is remembered as asking for work, and a refused one isn't", async (t) => {
-  const noted = [];
-  const lastAsked = { note: (key) => noted.push(key), last: () => null };
+  const noted: string[] = [];
+  const lastAsked = { note: (key: string) => noted.push(key), last: () => null };
   const headers = { "x-neuron-key": WALLET };
   const taken = await served(t, { lastAsked });
   await taken.call("POST", "/sync/work/take", "{}", headers);
@@ -98,7 +103,7 @@ test("a request to join that the node refused doesn't use up the five", async (t
 
 test("four big downloads run at once, a fifth waits its turn, and small ones still pass", async (t) => {
   const { call, waiting } = await served(t, { reports: openReports(null), holdDownloads: true });
-  const until = async (count) => {
+  const until = async (count: number) => {
     while (waiting.length < count) await new Promise((resolve) => setImmediate(resolve));
   };
   const big = Array.from({ length: 4 }, () => call("GET", "/sync/snapshot/12"));
@@ -116,7 +121,7 @@ test("four big downloads run at once, a fifth waits its turn, and small ones sti
 });
 
 test("the log of reports is sent from its file", async (t) => {
-  const { call, costs } = await served(t, { reports: openReports(__filename) });
+  const { call, costs } = await served(t, { reports: openReports(import.meta.filename) });
   assert.equal((await call("GET", "/feed/operators")).status, 200);
   assert.deepEqual(costs, [10]);
 });
@@ -159,7 +164,7 @@ test("a chain without the lane takes no machine's work and no request to join", 
 
 test("one address may ask to join five times an hour", async (t) => {
   const { call } = await served(t);
-  const statuses = [];
+  const statuses: number[] = [];
   for (let i = 0; i < 6; i++) statuses.push((await call("POST", "/sync/work/join", "{}")).status);
   assert.deepEqual(statuses, [200, 200, 200, 200, 200, 429]);
 });
@@ -174,14 +179,14 @@ test("a download passes only the numbers a request for blocks takes, and nothing
 
 test("a caller past the allowance is turned down before the node is asked", async (t) => {
   const { call, asked } = await served(t, { allowed: () => false, reports: openReports(null) });
-  for (const [method, at] of [["GET", "/sync"], ["POST", "/sync/work/take"], ["POST", "/feed/operators"], ["GET", "/feed/operators/list"]]) {
+  for (const [method, at] of [["GET", "/sync"], ["POST", "/sync/work/take"], ["POST", "/feed/operators"], ["GET", "/feed/operators/list"]] as const) {
     assert.equal((await call(method, at, method === "POST" ? "{}" : undefined)).status, 429, at);
   }
   assert.deepEqual(asked, []);
 });
 
 test("an error nobody expected answers with an empty 500, is logged, and keeps the server up", async (t) => {
-  const logged = [];
+  const logged: string[] = [];
   const reports = { ...openReports(null), take: async () => { throw new Error("boom"); } };
   const { call } = await served(t, { reports, log: (line) => logged.push(line) });
   assert.deepEqual(await call("POST", "/feed/operators", "{}"), { status: 500, body: "" });

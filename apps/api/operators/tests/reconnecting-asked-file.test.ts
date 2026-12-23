@@ -1,18 +1,17 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { LastAsked } = require("../lending/last-asked.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { LastAsked } from "../lending/last-asked.ts";
 
 const AT = 1796990400000;
 
-function setup(t) {
+function setup(t: TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-asked-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const said = [];
+  const said: string[] = [];
   const open = (file = path.join(dir, "asked.json")) => new LastAsked(file, { log: (line) => said.push(line) });
   return { dir, file: path.join(dir, "asked.json"), said, open };
 }

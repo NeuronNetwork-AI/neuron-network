@@ -1,13 +1,11 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { reconnecting } = require("../reconnecting.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { reconnecting } from "../reconnecting.ts";
 
 const MINUTE = 60_000;
 const startedAt = Date.parse("2026-12-01T12:00:00Z");
 
-const LIMITS = [
+const LIMITS: [who: string, job: "write" | "check", before: number][] = [
   ["a writer that asked exactly five minutes before the start", "write", 5 * MINUTE],
   ["a checker that reported exactly twelve minutes before the start", "check", 12 * MINUTE],
 ];
