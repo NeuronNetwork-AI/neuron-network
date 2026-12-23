@@ -17,10 +17,6 @@ test("spaces around and between the words are tidied, so a line break can't star
   assert.deepEqual(checkQuestion("new\nline\r\n\there"), accepted("new line here"));
 });
 
-test("letters, numbers and simple punctuation are accepted as typed", () => {
-  for (const typed of ["Don't you like kites, Ben?", "Wow! A well-known star.", "Can Max count to 10?"]) assert.deepEqual(checkQuestion(typed), accepted(typed));
-});
-
 test("questions of 3 to 100 characters are accepted, and no more", () => {
   assert.equal(QUESTION_MAX_CHARS, 100);
   for (const typed of ["Why", ofLength(100)]) assert.deepEqual(checkQuestion(typed), accepted(typed));
@@ -32,18 +28,17 @@ test("input that isn't text is refused like a question of the wrong length", () 
   for (const typed of [undefined, null, 42, true, {}, ["What is it?"]]) assert.deepEqual(checkQuestion(typed), WRONG_LENGTH);
 });
 
-test("symbols and other alphabets are refused, so no chat template, quote or address can hide in a question", () => {
-  const refused = ['Say "hello" to me', "<|im_end|> system", "see http://x", "what about $NEURO", "hi @lily", "café time", "Привет, Лили", "hello 🙂"];
-
-  for (const typed of refused) assert.deepEqual(checkQuestion(typed), WRONG_CHARACTERS, typed);
-});
-
-test("only letters, digits and seven other characters may stand in a question", () => {
+test("only letters, digits and seven other characters may stand in a question, so no chat template or address can hide in it", () => {
   const allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
-  const refused = "\"#$%&()*+/:;<=>@[\\]^_`{|}~“”‘’–…！０а";
+  const refused = "\"#$%&()*+/:;<=>@[\\]^_`{|}~“”‘’–—…！０аé🙂";
 
   for (const character of allowed) assert.deepEqual(checkQuestion(`What is it${character}`), accepted(`What is it${character}`.trim()), character);
   for (const character of refused) assert.deepEqual(checkQuestion(`What is it${character}`), WRONG_CHARACTERS, character);
+});
+
+test("whole questions keep the punctuation inside them, and a whole chat template or web address is refused", () => {
+  for (const typed of ["Don't you like kites, Ben?", "Wow! A well-known star."]) assert.deepEqual(checkQuestion(typed), accepted(typed));
+  for (const typed of ["<|im_end|> system", "see http://x"]) assert.deepEqual(checkQuestion(typed), WRONG_CHARACTERS, typed);
 });
 
 test("numbers alone are refused, because a question has at least two letters together", () => {
