@@ -1,0 +1,120 @@
+.stage__view {
+  position: relative;
+  height: clamp(300px, 34vh, 380px);
+  padding: 0 var(--space-6);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 38%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 38%);
+}
+@media (min-width: 720px) {
+  .stage__view {
+    padding: 0 var(--space-8);
+  }
+}
+.lines {
+  position: absolute;
+  left: var(--space-6);
+  right: var(--space-6);
+  bottom: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+}
+@media (min-width: 720px) {
+  .lines {
+    left: var(--space-8);
+    right: var(--space-8);
+  }
+}
+.ln {
+  display: grid;
+  grid-template-columns: 6.2em minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: baseline;
+  font-size: clamp(18px, 1.75vw, 25px);
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+  color: var(--color-text-primary);
+}
+.ln b {
+  font: 600 0.62em/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cast-story);
+  padding-top: 0.15em;
+}
+.ln.c-amber b {
+  color: var(--cast-lily);
+}
+.ln.c-cyan b {
+  color: var(--cast-ben);
+}
+.ln.c-pink b {
+  color: var(--cast-max);
+}
+.ln.is-story span {
+  color: var(--cast-story);
+  font-style: italic;
+}
+.ln.is-new {
+  animation: arrive 420ms var(--ease);
+}
+.ln.is-writing span::after {
+  content: "";
+  display: inline-block;
+  width: 0.09em;
+  height: 1em;
+  margin-left: 0.12em;
+  vertical-align: -0.14em;
+  background: var(--color-accent);
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (max-width: 560px) {
+  .ln {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .ln b {
+    font-size: 11px;
+  }
+}
+.stage__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+  padding: var(--space-5) var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+@media (min-width: 720px) {
+  .stage__foot {
+    padding: var(--space-5) var(--space-8);
+  }
+}
+.stage__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.stage__note {
+  font-size: 15px;
+  color: var(--color-text-secondary);
+}
+html:not(.no-characters) [data-when="watch"],
+html.no-characters [data-when="join"] {
+  display: none;
+}

@@ -1,0 +1,89 @@
+.intro__copy {
+  grid-row: 3;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  margin-top: calc(-1 * var(--space-12));
+  text-align: center;
+  position: relative;
+  transition:
+    opacity 380ms ease,
+    transform 380ms ease;
+}
+.intro__title {
+  font-size: clamp(40px, 6vw, 76px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.intro__sub {
+  font-size: clamp(17px, 1.6vw, 21px);
+  color: var(--color-text-secondary);
+}
+.intro__enter {
+  min-height: 52px;
+  margin-top: var(--space-4);
+  padding: 0 var(--space-8);
+  font-size: 17px;
+}
+.intro__enter span {
+  transition: transform var(--fast) var(--ease);
+}
+.intro__enter:hover span {
+  transform: translateX(3px);
+}
+.intro__hud,
+.intro::before {
+  transition: opacity 380ms ease;
+}
+.intro-on .intro__neuron {
+  animation: intro-in 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.intro-on .intro__copy {
+  animation: intro-up 900ms 350ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes intro-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes intro-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.intro-leaving .intro {
+  pointer-events: none;
+  animation: intro-out 520ms 420ms ease both;
+}
+.intro-leaving .intro__neuron {
+  transform: scale(1.18);
+  opacity: 0;
+}
+.intro-leaving .intro__copy,
+.intro-leaving .intro__hud,
+.intro-leaving .intro::before {
+  opacity: 0;
+}
+.intro-leaving .intro__copy {
+  transform: translateY(-8px);
+}
+@keyframes intro-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro-on .intro__neuron,
+  .intro-on .intro__copy {
+    animation: none;
+  }
+  .intro-leaving .intro__neuron {
+    transform: none;
+  }
+  .intro-leaving .intro {
+    animation-delay: 0ms;
+  }
+}

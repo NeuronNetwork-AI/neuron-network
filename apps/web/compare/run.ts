@@ -64,19 +64,22 @@ async function compareAt(browser: Browser, scenario: Scenario, width: number): P
 }
 
 mkdirSync(PICTURES, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome" });
+const launch = (args: string[]) => chromium.launch({ channel: "chrome", args });
+const browser = await launch([]);
+const steadyBrowser = await launch(["--disable-gpu-rasterization"]);
 const waiting = [...(await scenariosOf(process.argv.slice(2)))];
 const results: boolean[] = [];
 
 async function compareWaiting(): Promise<void> {
   for (let next = waiting.shift(); next; next = waiting.shift()) {
     const scenario = next;
-    const sameAt = WIDTHS.map((width) => compareAt(browser, scenario, width));
+    const drawsWith = scenario.drawsWithoutGpu ? steadyBrowser : browser;
+    const sameAt = WIDTHS.map((width) => compareAt(drawsWith, scenario, width));
     results.push(...(await Promise.all(sameAt)));
   }
 }
 
 await Promise.all(Array.from({ length: SCENARIOS_AT_ONCE }, compareWaiting));
-await browser.close();
+await Promise.all([browser.close(), steadyBrowser.close()]);
 servers.forEach((server) => server.close());
 process.exitCode = results.every(Boolean) ? 0 : 1;

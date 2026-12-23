@@ -1,0 +1,69 @@
+@media (max-width: 999px), (max-height: 699px) {
+  .journey {
+    height: 640vh;
+  }
+  .journey .zoom__pin {
+    display: flex;
+    flex-direction: column;
+  }
+  .journey__text {
+    height: auto;
+    min-height: 15.5rem;
+    padding-top: var(--space-5);
+  }
+  .journey__hero,
+  .journey__steps {
+    position: absolute;
+    top: var(--space-5);
+    translate: none;
+    left: max(var(--space-4), env(safe-area-inset-left, 0px));
+    right: max(var(--space-4), env(safe-area-inset-right, 0px));
+    max-width: none;
+  }
+  .journey__hero {
+    gap: var(--space-3);
+  }
+  .journey__hero h1 {
+    font-size: clamp(34px, 9vw, 48px);
+  }
+  .journey__hero .hero__sub {
+    font-size: 16px;
+  }
+  .journey .zoom__stage {
+    order: 2;
+    margin: 0;
+    width: auto;
+    flex: 1;
+    aspect-ratio: auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: radial-gradient(70% 60% at 50% 50%, rgba(153, 69, 255, 0.07), transparent 72%);
+  }
+  .journey .zoom__canvas {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 9%,
+      #000 91%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 91%, transparent 100%);
+  }
+  .journey .zoom__hud {
+    left: max(var(--space-4), env(safe-area-inset-left, 0px));
+  }
+  .journey .zoom__hint {
+    right: max(var(--space-4), env(safe-area-inset-right, 0px));
+    bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  }
+  .journey .zm-eq {
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+  .journey .zoom__levels li > p:last-child {
+    font-size: 15px;
+  }
+  .journey__steps h2 {
+    display: none;
+  }
+}

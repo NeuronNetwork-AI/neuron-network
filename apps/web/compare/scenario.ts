@@ -8,6 +8,7 @@ export type Answer = {
 export type Scenario = {
   readonly name: string;
   readonly path: string;
+  readonly drawsWithoutGpu?: boolean;
   readonly answers: Readonly<Record<string, Answer>>;
   readonly storage?: Readonly<Record<string, string>>;
   readonly prepare?: (page: Page) => Promise<void>;

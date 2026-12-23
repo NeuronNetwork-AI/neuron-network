@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Neuron Network: a blockchain built to run large language models</title>
+    <meta
+      name="description"
+      content="Neuron Network is our own chain, where a language model writes a story day and night. A smaller model runs entirely on Solana's main network, and anyone can check every word it writes."
+    />
+    <link rel="canonical" href="https://neuronnetwork.dev/" />
+    <meta property="og:url" content="https://neuronnetwork.dev/" />
+    <meta property="og:title" content="Neuron Network" />
+    <meta
+      property="og:description"
+      content="Our own chain, where a language model writes a story day and night. A smaller model runs entirely on Solana's main network, and anyone can check it."
+    />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link
+      rel="stylesheet"
+      href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700&amp;display=swap"
+    />
+    <script>
+      document.documentElement.classList.add("js");
+      try {
+        if (!sessionStorage.getItem("nn-entered"))
+          document.documentElement.classList.add("intro-on");
+      } catch (e) {}
+    </script>
+    <script>
+      try {
+        if (localStorage.getItem("nn-characters") === "off")
+          document.documentElement.classList.add("no-characters");
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="page"></div>
+    <script type="module" src="./home/main.tsx"></script>
+  </body>
+</html>

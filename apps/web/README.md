@@ -71,7 +71,7 @@ A test uses the page as a reader does, and finds things by their role, label or 
 5. Move each old test, or write down why one no longer applies. Add tests for what had none.
 6. `npm run check`, `npm test` and `npm run compare <page>` all pass.
 
-The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. Pixels off by at most 2 shades of 255, which Chrome leaves on rounded corners, may be 1 in 1,000. `compare/pictures/` keeps both pictures. A page over 8,000 pixels tall is photographed in parts, because Chrome can't be relied on for one taller picture. A page that differs is looked at once more, and the output says so when only the second look matched.
+The comparison opens both pages at four widths and compares every pixel, and the page's text, links, labels and roles. Up to 100 pixels, or 1 in 10,000, may differ in how text is smoothed, because React splits a line of text in other places. Pixels off by at most 2 shades of 255, which Chrome leaves on rounded corners, may be 1 in 1,000. `compare/pictures/` keeps both pictures. A page over 8,000 pixels tall is photographed in parts, because Chrome can't be relied on for one taller picture. A page that differs is looked at once more, and the output says so when only the second look matched. A scenario with `drawsWithoutGpu` has its page painted without the graphics card, which otherwise shades the homepage's gradients 1 or 2 levels differently from one run to the next, even between two copies of the old page.
 
 The old page stays in `apps/site` until this folder is what goes live, so a change made there in the meantime also has to be made here.
 
@@ -83,9 +83,13 @@ The old page stays in `apps/site` until this folder is what goes live, so a chan
 - A table is a `Scroller`, so it can be scrolled with the keyboard when it is wider than the screen.
 - A wide figure is a `SwipeBox`, which also tells phone readers there is more to see.
 
+### The homepage
+
+Its moving drawings (the backdrop, the neuron, the zoom and the bands) run outside React, in `src/home/`. React hands each one its canvas and stops it when the page closes. They get the clock, frames, randomness and downloads from `environment.ts`, so the comparison and the tests can step them by hand. The neuron's points are downloaded once and shared by the neuron and the zoom.
+
 ## Not yet
 
-- Models, the live story, the chat, Reader picks, Operators, the wallet check-up, a reader's profile, the 404 page and all the docs pages have moved. The explorer and the homepage are the old ones. The explorer's reading and decoding is written (`src/explorer/`) and waits for its screens.
+- The homepage, Models, the live story, the chat, Reader picks, Operators, the wallet check-up, a reader's profile, the 404 page and all the docs pages have moved. The explorer is the old one. Its reading and decoding is written (`src/explorer/`) and waits for its screens.
 - `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.cjs` for the old page. Change both until the old page goes.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go. `src/checkup/sameAsOld.test.ts` also reads them, to hold the new transaction code to the old one.

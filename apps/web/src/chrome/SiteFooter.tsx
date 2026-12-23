@@ -22,7 +22,7 @@ function FooterLinks() {
   );
 }
 
-function ContractAddress() {
+export function ContractAddress() {
   return (
     <p className="foot__ca">
       NEURON contract address <code>{CONTRACT_ADDRESS}</code> <CopyButton text={CONTRACT_ADDRESS} />{" "}
@@ -31,8 +31,12 @@ function ContractAddress() {
   );
 }
 
+export function useThisYear(): string {
+  return useSyncExternalStore(neverChanges, thisYear, () => "");
+}
+
 export function SiteFooter() {
-  const year = useSyncExternalStore(neverChanges, thisYear, () => "");
+  const year = useThisYear();
   return (
     <footer className="foot">
       <div className="wrap foot__in">

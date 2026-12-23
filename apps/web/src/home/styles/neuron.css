@@ -1,0 +1,143 @@
+.stage {
+  z-index: 1;
+}
+.stage__note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+.stage__note .stage__where {
+  min-height: 0;
+}
+.ln {
+  grid-template-columns: 4.6em minmax(0, 1fr);
+}
+.neuron-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.neuron-poster,
+.neuron-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.neuron-poster {
+  object-fit: contain;
+  transition: opacity 700ms ease;
+}
+.neuron-canvas {
+  opacity: 0;
+  transition: opacity 900ms ease;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.neuron-canvas.is-ready {
+  opacity: 1;
+}
+.neuron-canvas.is-dragging {
+  cursor: grabbing;
+}
+.neuron-stage:has(.neuron-canvas.is-ready) .neuron-poster {
+  opacity: 0;
+}
+.intro__stage .neuron-stage {
+  height: 100%;
+  width: auto;
+  max-width: 92vw;
+  max-height: min(80vh, 1000px);
+}
+@media (max-width: 720px) {
+  .intro__stage .neuron-stage {
+    width: 100vw;
+    height: auto;
+    max-height: none;
+  }
+}
+.intro__stage {
+  position: absolute;
+  inset: 0;
+  grid-row: auto;
+}
+.intro__stage .neuron-stage {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+}
+.intro__stage .neuron-poster {
+  inset: auto;
+  left: 50%;
+  top: 42%;
+  width: min(73vw, 73vh);
+  height: min(73vw, 73vh);
+  transform: translate(-50%, -50%);
+}
+.intro__copy {
+  grid-row: 3;
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .intro__stage .neuron-stage {
+    width: 100%;
+    height: 100%;
+  }
+}
+.neuron-callouts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+.neuron-callouts.is-on {
+  opacity: 1;
+}
+.neuron-callouts__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.neuron-callouts__lines line {
+  stroke: rgba(250, 247, 242, 0.32);
+  stroke-width: 1;
+}
+.neuron-callouts__lines circle {
+  fill: var(--color-primary);
+}
+.neuron-callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  font: 500 11px/1.3 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  transition:
+    opacity 300ms ease,
+    color 300ms ease;
+}
+.neuron-callout--math {
+  color: var(--color-text-primary);
+}
+.intro-leaving .neuron-callouts {
+  opacity: 0;
+}
+.neuron-callout--out {
+  transition:
+    opacity 300ms ease,
+    color 300ms ease;
+}
+.neuron-callout.is-word {
+  color: var(--color-primary);
+}
+.js .neuron-stage:not(.no-gl) .neuron-poster {
+  display: none;
+}

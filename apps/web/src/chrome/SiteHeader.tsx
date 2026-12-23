@@ -42,7 +42,7 @@ function MenuLinks({ menuPage, onChoose }: MenuLinksProps) {
   ));
 }
 
-function useMenu() {
+export function useMenu() {
   const [isOpen, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -58,6 +58,26 @@ function useMenu() {
   return { isOpen, toggle, flip: () => setOpen(!isOpen), close: () => setOpen(false) };
 }
 
+type Menu = ReturnType<typeof useMenu>;
+
+export function MenuToggle({ isOpen, toggle, flip }: Omit<Menu, "close">) {
+  return (
+    <button
+      className="nav__toggle"
+      type="button"
+      aria-expanded={isOpen}
+      aria-controls="menu"
+      ref={toggle}
+      onClick={flip}
+    >
+      <span className="sr-only">Menu</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      </svg>
+    </button>
+  );
+}
+
 export function SiteHeader({ menuPage, section }: SiteHeaderProps) {
   const { isOpen, toggle, flip, close } = useMenu();
   return (
@@ -68,19 +88,7 @@ export function SiteHeader({ menuPage, section }: SiteHeaderProps) {
       <header className={isOpen ? "nav is-open" : "nav"}>
         <div className="wrap nav__in">
           <Brand {...(section && { section })} />
-          <button
-            className="nav__toggle"
-            type="button"
-            aria-expanded={isOpen}
-            aria-controls="menu"
-            ref={toggle}
-            onClick={flip}
-          >
-            <span className="sr-only">Menu</span>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
-          </button>
+          <MenuToggle isOpen={isOpen} toggle={toggle} flip={flip} />
           <nav className="nav__menu" id="menu" aria-label="Main">
             <MenuLinks {...(menuPage && { menuPage })} onChoose={close} />
             <ConnectButton />

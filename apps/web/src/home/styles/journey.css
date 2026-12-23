@@ -1,0 +1,125 @@
+.journey {
+  position: relative;
+  height: 720vh;
+  padding: 0;
+  border-top: 0;
+}
+.journey__heromark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 100vh;
+  pointer-events: none;
+}
+.journey__anchor {
+  position: absolute;
+  left: 0;
+  top: 4%;
+}
+.journey .zoom__pin {
+  position: sticky;
+  top: 64px;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
+  padding: 0;
+  display: block;
+}
+.journey__text {
+  position: relative;
+  height: 100%;
+  pointer-events: none;
+}
+.journey__hero,
+.journey__steps {
+  pointer-events: auto;
+  will-change: opacity, transform;
+}
+.journey__hero {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  gap: var(--space-5);
+  max-width: 34rem;
+}
+.journey__hero h1 {
+  font-size: clamp(42px, 5.6vw, 80px);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.journey__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin-top: var(--space-2);
+}
+.journey__down {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+}
+.journey__down:hover {
+  color: var(--color-text-primary);
+}
+.journey__downtext {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.journey__steps {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  max-width: 30rem;
+  opacity: 0;
+  visibility: hidden;
+}
+.journey__poster {
+  display: none;
+}
+.zoom__canvas {
+  touch-action: pan-y;
+  cursor: grab;
+}
+.zoom__canvas.is-dragging {
+  cursor: grabbing;
+}
+@media (min-width: 1000px) and (min-height: 700px) {
+  .journey .zoom__stage {
+    position: absolute;
+    inset: 0;
+    max-height: none;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    background: radial-gradient(48% 62% at 70% 50%, rgba(153, 69, 255, 0.07), transparent 72%);
+  }
+  .journey .zoom__stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgba(11, 10, 15, 0.9) 0%,
+      rgba(11, 10, 15, 0.6) 26%,
+      rgba(11, 10, 15, 0) 42%
+    );
+  }
+  .journey .zoom__hud {
+    left: calc(40% + 18px);
+    top: 18px;
+  }
+  .journey .zoom__hint {
+    right: 24px;
+    bottom: 18px;
+  }
+}

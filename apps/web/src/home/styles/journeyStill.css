@@ -1,0 +1,110 @@
+@media (max-width: 999px), (max-height: 699px) {
+  .journey .zoom__text h2 {
+    margin: var(--space-2) 0 var(--space-3);
+  }
+}
+.journey.is-still {
+  height: auto;
+}
+.journey.is-still .zoom__pin {
+  position: static;
+  height: auto;
+  display: grid;
+  gap: var(--space-8);
+  padding-block: var(--space-12);
+}
+.journey.is-still .zoom__stage {
+  position: relative;
+  display: block;
+  inset: auto;
+  width: min(80vw, 520px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border: 0;
+  background: none;
+}
+.journey.is-still .zoom__stage::after,
+.journey.is-still .zoom__canvas,
+.journey.is-still .zoom__hud,
+.journey.is-still .zoom__hint,
+.journey.is-still .zoom__math {
+  display: none;
+}
+.journey.is-still .journey__poster {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.journey.is-still .journey__text {
+  height: auto;
+  display: grid;
+  gap: var(--space-12);
+}
+.journey.is-still .journey__hero,
+.journey.is-still .journey__steps {
+  position: static;
+  translate: none;
+  opacity: 1;
+  visibility: visible;
+}
+.intro-leaving .journey__hero > * {
+  animation: rise 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.intro-leaving .journey__hero > :nth-child(2) {
+  animation-delay: 80ms;
+}
+.intro-leaving .journey__hero > :nth-child(3) {
+  animation-delay: 160ms;
+}
+.intro-leaving .journey__hero > :nth-child(4) {
+  animation-delay: 240ms;
+}
+.live-sec {
+  border-top: 0;
+  padding-top: var(--space-12);
+}
+.journey__text {
+  z-index: 2;
+}
+@media (max-width: 999px), (max-height: 699px) {
+  .journey__text {
+    width: 100%;
+    max-width: none;
+    min-height: 19.25rem;
+    flex: none;
+  }
+  .journey .zoom__stage {
+    display: block;
+    min-height: 40vh;
+  }
+}
+@media (max-width: 999px), (max-height: 699px) {
+  .journey .zoom__pin {
+    align-items: stretch;
+  }
+  .journey .zoom__stage {
+    align-self: stretch;
+  }
+}
+#hero-title:focus {
+  outline: none;
+}
+.zoom__hud {
+  transition: opacity 180ms ease;
+}
+.zoom__hud.is-swapping {
+  opacity: 0;
+}
+@media (min-width: 1000px) and (min-height: 700px) {
+  .journey__steps {
+    max-width: 26.5rem;
+  }
+}
+.journey {
+  height: calc(679.9vh - 15px);
+}
+@media (max-width: 999px), (max-height: 699px) {
+  .journey {
+    height: calc(615.4vh - 15px);
+  }
+}
