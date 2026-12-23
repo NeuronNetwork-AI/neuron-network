@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Chats } = require("./chats.ts");
-const { fakeChain, refusalOf, settle, terminal } = require("./fake-chain.cjs");
+const { fakeChain, refusalOf, settle, terminal } = require("./fake-chain.ts");
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;

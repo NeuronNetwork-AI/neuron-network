@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Keypair } = require("@solana/web3.js");
-const { settle } = require("./fake-chain.cjs");
+const { settle } = require("./fake-chain.ts");
 const { openRooms } = require("./index.ts");
 
 const key = () => Keypair.generate().publicKey;

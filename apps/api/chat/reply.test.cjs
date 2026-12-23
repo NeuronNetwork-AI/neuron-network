@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { settle, terminal } = require("./fake-chain.cjs");
+const { settle, terminal } = require("./fake-chain.ts");
 
 const FAILED = "The chain didn't finish this reply. Send your message again.";
 const SPLIT = Buffer.from("é🌊");

@@ -38,6 +38,7 @@ async function served(t, { lane = true, operators = true } = {}) {
     picks: { file: null, picks: null },
     operators: { nodeUrl, lane, lists: null, startedAt: 0, lastAsked: null, reports: operators ? NO_REPORTS_YET : null, lending: null, log: () => {} },
     story: { files: { asks: null, story: null, pages: null }, asks: null, feed: { follow: () => {}, keepOpen: () => {} }, hello: () => ({}) },
+    chat: { chats: null, refusedByGate: () => false },
   });
   const api = createApi({ features, log: () => {} });
   await api.ready();

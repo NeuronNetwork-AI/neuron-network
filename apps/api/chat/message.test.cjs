@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { cleanMessage } = require("./chats.ts");
-const { refusalOf } = require("./fake-chain.cjs");
+const { refusalOf } = require("./fake-chain.ts");
 
 const EMPTY = { code: "text", status: 400, message: "Type a message first." };
 const UNSENDABLE = { code: "text", status: 400, message: "That message has characters that can't be sent. Type it again." };

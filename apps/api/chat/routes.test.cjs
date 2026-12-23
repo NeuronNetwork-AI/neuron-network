@@ -3,12 +3,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { guarded } = require("../http/index.ts");
-const { ChatError } = require("./chats.ts");
+const { createApi } = require("../contract/index.ts");
 const { chatRoutes, ChatRooms } = require("./index.ts");
+const { ChatError } = require("./refusals.ts");
+const { ChatStateAnswers, SentAnswers, StreamAnswers } = require("./schemas.ts");
+
+const ANSWERS = { "GET /feed/chat": ChatStateAnswers, "POST /feed/chat": SentAnswers, "GET /feed/chat/events": StreamAnswers };
+const STATE = { open: 3, waiting: 2, writing: 2, replies: 40, textMax: 500, maxNew: 192, models: [{ id: "m", name: "M", line: "A line." }] };
 
 const CLOSED = { error: "closed", message: "The terminal isn't open right now." };
 const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
+const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 const SIGN_IN = { error: "pass", message: "Sign in with your wallet again to use this model." };
 
 class GateRefusal extends Error {
@@ -19,7 +24,7 @@ class GateRefusal extends Error {
 }
 
 const answering = (seen = []) => ({
-  info: () => ({ waiting: 0, models: [] }),
+  info: () => STATE,
   send: async (...sent) => { seen.push(sent); return { chat: "c", turn: 1, ahead: 0 }; },
   watch: () => null,
 });
@@ -35,13 +40,14 @@ async function served(t, deps = {}) {
   const writes = [];
   const said = [];
   const chat = chatRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, chats: null, refusedByGate: (e) => e instanceof GateRefusal, ...deps });
-  const server = http.createServer(guarded((req, res) => {
-    const url = req.url.split("?")[0];
-    if (!chat.takes(req.method, url)) return res.writeHead(404).end("not a chat route");
+  const api = createApi({ features: [chat], log: (line) => said.push(line) });
+  await api.ready();
+  const server = http.createServer((req, res) => {
     const write = res.write;
     res.write = (text) => { writes.push(text); return write.call(res, text); };
-    return chat.answer(req, res, url);
-  }, (line) => said.push(line)));
+    res.setHeader("access-control-allow-origin", "https://a.page");
+    api.answer(req, res);
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
@@ -52,7 +58,10 @@ async function served(t, deps = {}) {
   const call = async (method, at, body) => {
     const r = await fetch(base + at, { method, body, headers });
     const text = await r.text();
-    return [r.status, r.headers.get("content-type") === "application/json" ? JSON.parse(text) : text, r.headers];
+    if (r.headers.get("content-type") !== "application/json") return [r.status, text, r.headers];
+    const answer = JSON.parse(text);
+    ANSWERS[`${method} ${at.split("?")[0]}`][r.status].parse(answer);
+    return [r.status, answer, r.headers];
   };
   const post = async (body) => (await call("POST", "/feed/chat", typeof body === "string" ? body : JSON.stringify(body))).slice(0, 2);
   const stream = (at) => new Promise((resolve, reject) => {
@@ -93,9 +102,9 @@ function gatedRooms(sent = []) {
 }
 
 test("anyone can ask how busy the terminal is, for one call", async (t) => {
-  const { call, costs } = await served(t, { chats: { ...answering(), info: () => ({ waiting: 2, models: [{ id: "m" }] }) } });
+  const { call, costs } = await served(t, { chats: answering() });
   const [status, body, headers] = await call("GET", "/feed/chat");
-  assert.deepEqual([status, body], [200, { open: true, waiting: 2, models: [{ id: "m" }] }]);
+  assert.deepEqual([status, body], [200, STATE]);
   assert.equal(headers.get("cache-control"), "no-store");
   assert.deepEqual(costs, [["9.9.9.9", 1]]);
 });
@@ -167,8 +176,8 @@ test("a caller who hangs up part way through a message sends nothing on, and the
 });
 
 test("a reader is told why a message was turned down, and when to come back", async (t) => {
-  const { post } = await served(t, { chats: failing(new ChatError("full", 503, "Too many people.", 60)) });
-  assert.deepEqual(await post({ text: "Hi" }), [503, { error: "full", message: "Too many people.", retryIn: 60 }]);
+  const { post } = await served(t, { chats: failing(new ChatError("full")) });
+  assert.deepEqual(await post({ text: "Hi" }), [503, { error: "full", message: "Too many people are talking to the model right now. Try again in a minute.", retryIn: 60 }]);
 });
 
 test("the gate's refusal reaches the reader in its own words", async (t) => {
@@ -196,10 +205,18 @@ test("a free model needs no pass, and the page is told which model is gated", as
   assert.deepEqual((await call("GET", "/feed/chat"))[1].models, [{ id: "free", name: "free", line: "A line." }, { id: "kept", name: "kept", line: "A line.", holders: true }]);
 });
 
-test("an error nobody expected answers with an empty 500, sends nothing on, and keeps the server up", async (t) => {
-  const { call, post } = await served(t, { chats: failing(Object.assign(new Error("boom"), { code: "ECONNREFUSED", status: 502 })) });
-  assert.deepEqual(await post({ text: "Hi" }), [500, ""]);
+test("an error nobody expected answers with the standard 500, is logged once without the message, and keeps the server up", async (t) => {
+  const { call, post, said } = await served(t, { chats: failing(Object.assign(new Error("boom"), { code: "ECONNREFUSED", status: 502 })) });
+  assert.deepEqual(await post({ text: "a reader's words" }), [500, FAILED]);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^POST \/feed\/chat failed: Error: boom/);
+  assert.doesNotMatch(said[0], /a reader's words/);
   assert.equal((await call("GET", "/feed/chat"))[0], 200);
+});
+
+test("a stream that can't be opened is answered 500, and isn't left hanging", async (t) => {
+  const { call } = await served(t, { chats: { ...answering(), watch: () => { throw new Error("boom"); } } });
+  assert.deepEqual((await call("GET", "/feed/chat/events?chat=c")).slice(0, 2), [500, FAILED]);
 });
 
 test("a conversation is streamed as it happens, for two calls, past every buffer on the way", async (t) => {
@@ -211,8 +228,8 @@ test("a conversation is streamed as it happens, for two calls, past every buffer
   c.tell({ type: "text", text: "Hi\nthere" });
   await until(() => heard.text.includes("there"));
   assert.equal(heard.text, 'retry: 3000\n\ndata: {"type":"hello","chat":"a/b"}\n\ndata: {"type":"text","text":"Hi\\nthere"}\n\n');
-  const { "content-type": type, "cache-control": cache, connection, "x-accel-buffering": buffering } = heard.headers;
-  assert.deepEqual([heard.status, type, cache, connection, buffering], [200, "text/event-stream", "no-cache, no-transform", "keep-alive", "no"]);
+  const { "content-type": type, "cache-control": cache, connection, "x-accel-buffering": buffering, "access-control-allow-origin": origin } = heard.headers;
+  assert.deepEqual([heard.status, type, cache, connection, buffering, origin], [200, "text/event-stream", "no-cache, no-transform", "keep-alive", "no", "https://a.page"]);
   assert.deepEqual([c.asked, c.stopped, heard.ended], [["a/b"], 0, false]);
   assert.deepEqual(costs, [["9.9.9.9", 2]]);
   heard.leave();
@@ -293,7 +310,7 @@ test("a reader who leaves is no longer watching, and isn't pinged", async (t) =>
 test("only a GET or a POST of /feed/chat and a GET of its events are taken", async (t) => {
   const { call } = await served(t, { chats: answering() });
   for (const [method, at] of [["GET", "/feed/chat/"], ["GET", "/feed/chats"], ["POST", "/feed/chat/events"], ["GET", "/feed/chat/events/"], ["PUT", "/feed/chat"], ["DELETE", "/feed/chat"], ["OPTIONS", "/feed/chat"], ["POST", "/feed/holder"], ["GET", "/feed/models"]]) {
-    assert.equal((await call(method, at))[1], "not a chat route", `${method} ${at}`);
+    assert.deepEqual((await call(method, at)).slice(0, 2), [404, ""], `${method} ${at}`);
   }
 });
 

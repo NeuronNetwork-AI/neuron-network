@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { Keypair } = require("@solana/web3.js");
 const { chainBackend } = require("./chats.ts");
-const { fakeChain } = require("./fake-chain.cjs");
+const { fakeChain } = require("./fake-chain.ts");
 const lane = require("../../../packages/lane-client/lane.cjs");
 const story = require("../../../packages/model-client/index.cjs");
 
