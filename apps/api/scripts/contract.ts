@@ -15,6 +15,15 @@ const EVERYTHING_OPEN: WebParts = {
   allowed: unused,
   explorer: { explorer: { answer: unused, cost: unused }, info: unused, notices: null, log: unused },
   picks: { file: null, picks: { deal: unused, prepare: unused, submit: unused } },
+  operators: {
+    nodeUrl: unused,
+    lane: true,
+    lists: null,
+    startedAt: 0,
+    lastAsked: null,
+    reports: { file: "", take: unused, list: unused, pending: unused },
+    lending: { prepareLink: unused, mine: unused },
+  },
 };
 
 export async function contractFiles(): Promise<{ at: URL; text: string }[]> {

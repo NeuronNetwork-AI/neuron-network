@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
 import { verifySignature, walletBytes } from "../../signatures/index.ts";
+import { OperatorError } from "./refusals.ts";
+
+export { OperatorError };
 
 export const HEADING = "Neuron Network: an operator's report";
 const MESSAGE_MAX = 4096;
@@ -52,19 +55,6 @@ export type ShownOperator = Pick<Operator, "key" | "first" | "last" | "reports" 
 };
 export type OperatorsList = { count: number; active: number; reports: number; at: string; list: ShownOperator[] };
 export type PendingChecker = { key: string; job: "checks"; since: string; matched: number; needs: number };
-
-export class OperatorError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly retryIn?: number;
-
-  constructor(code: string, message: string, extra: { status?: number; retryIn?: number } = {}) {
-    super(message);
-    this.code = code;
-    this.status = extra.status || 400;
-    if (extra.retryIn) this.retryIn = extra.retryIn;
-  }
-}
 
 type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -233,31 +223,31 @@ export class Operators {
 
   async take({ message, signature }: SignedReport, client = "?"): Promise<LoggedReport> {
     const r = parseReport(message);
-    if (!r) throw new OperatorError("report", "That isn't an operator's report.");
-    if (r.genesis !== this.chain) throw new OperatorError("chain", "That report is for another chain than this one.");
+    if (!r) throw new OperatorError("report");
+    if (r.genesis !== this.chain) throw new OperatorError("chain");
     const now = this.now();
-    if (!(r.at * 1000 >= now - this.limits.freshMs && r.at * 1000 <= now + this.limits.aheadMs)) throw new OperatorError("stale", "That report's time is too far from this clock's. Check the operator's clock.");
-    if (typeof message !== "string" || typeof signature !== "string" || !verifySignature(message, signature, r.key)) throw new OperatorError("signature", "The signature isn't the report's key's.");
-    if (this.seen.has(signature)) throw new OperatorError("again", "That report was already sent.");
+    if (!(r.at * 1000 >= now - this.limits.freshMs && r.at * 1000 <= now + this.limits.aheadMs)) throw new OperatorError("stale");
+    if (typeof message !== "string" || typeof signature !== "string" || !verifySignature(message, signature, r.key)) throw new OperatorError("signature");
+    if (this.seen.has(signature)) throw new OperatorError("again");
 
     const known = this.byKey.get(r.key);
     const news = Boolean(known && r.disagrees && known.disagrees === null);
     if (!(news && known?.listed) && this.lastHour(now) >= this.limits.perHour) {
-      throw new OperatorError("hour", "This server has taken all the reports it takes in an hour. The next one will do.", { status: 429, retryIn: Math.ceil(((this.recent[0] ?? now) + HOUR - now) / 1000) });
+      throw new OperatorError("hour", { retryIn: Math.ceil(((this.recent[0] ?? now) + HOUR - now) / 1000) });
     }
     if (known) {
       const wait = Date.parse(known.last) + this.limits.gapMs - now;
-      if (wait > 0 && !news) throw new OperatorError("soon", "That key reported a moment ago.", { status: 429, retryIn: Math.ceil(wait / 1000) });
+      if (wait > 0 && !news) throw new OperatorError("soon", { retryIn: Math.ceil(wait / 1000) });
     } else {
       this.countNewKey(client, now);
     }
 
-    if (this.busy.has(r.key)) throw new OperatorError("soon", "That key is reporting right now.", { status: 429, retryIn: 5 });
+    if (this.busy.has(r.key)) throw new OperatorError("soon", { message: "That key is reporting right now.", retryIn: 5 });
     this.busy.add(r.key);
     let agrees: boolean | null;
     try {
       const tip = await this.tip();
-      if (r.slot > tip + this.limits.aheadSlots) throw new OperatorError("ahead", "That report's block is past this chain's newest block.");
+      if (r.slot > tip + this.limits.aheadSlots) throw new OperatorError("ahead");
       const ours = r.slot <= tip ? await this.block(r.slot) : null;
       agrees = ours ? ours.blockhash === r.blockhash && ours.stateRoot === r.stateRoot : null;
     } finally {
@@ -276,9 +266,9 @@ export class Operators {
   }
 
   countNewKey(client: string, now: number): void {
-    if (this.byKey.size >= this.limits.maxKeys) throw new OperatorError("full", "No new operators can be listed right now.", { status: 429 });
+    if (this.byKey.size >= this.limits.maxKeys) throw new OperatorError("full");
     const mine = (this.newKeys.get(client) || []).filter((t) => now - t < DAY);
-    if (mine.length >= this.limits.newKeysPerDay) throw new OperatorError("rate", "That's a lot of new operators from one place today.", { status: 429 });
+    if (mine.length >= this.limits.newKeysPerDay) throw new OperatorError("rate");
     this.newKeys.set(client, [...mine, now]);
     if (this.newKeys.size > 20000) for (const [c, ts] of this.newKeys) if (!ts.some((t) => now - t < DAY)) this.newKeys.delete(c);
   }

@@ -1,25 +1,44 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { clientOf, postedObject, sendJson, sendLog } from "../http/index.ts";
+import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import { documented, isTooLong, isUnreadable, logOf, typed } from "../contract/index.ts";
+import type { Feature } from "../contract/index.ts";
+import { clientOf, sendLog } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
-import { isAddress, joining, lendingRoute } from "./lending/lending.ts";
+import { isAddress, joining } from "./lending/lending.ts";
 import type { JoiningMachine, OpenLending } from "./lending/lending.ts";
 import { joinStatus, wordsOf, writers } from "./lending/writers.ts";
 import { withReconnecting } from "./reconnecting.ts";
 import type { LastAsked } from "./reconnecting.ts";
-import { OperatorError } from "./reports/operators.ts";
+import { OperatorError, REFUSALS } from "./reports/refusals.ts";
 import type { OpenReports } from "./reports/reports-log.ts";
+import { BlocksAsked, DownloadAnswers, LinkAnswers, LinkAsked, ListAnswers, MineAnswers, MineAsked, ReportAnswers, ReportPosted, StatusAnswers, StatusAsked, WorkAnswers } from "./schemas.ts";
 import { proxySync } from "./sync/downloads.ts";
-import { joinLimit, passWork, WORK } from "./sync/work-calls.ts";
+import { CALLS, joinLimit, passWork } from "./sync/work-calls.ts";
 
 const REPORT_MAX_BYTES = 8192;
-const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
-const TOO_MANY_REPORTS = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." };
-const TOO_MANY_JOINS = { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." };
-const NO_REPORTS = { error: "closed", message: "Nobody collects operators' reports here." };
-const NOT_OPEN = { error: "closed", message: "This chain isn't open to operators." };
-const NO_LANE = { error: "lane", message: "This chain doesn't have the model lane." };
-const NO_JOINING = { error: "lane", message: "This chain doesn't take requests to join." };
-const NOT_A_MACHINE = { error: "key", message: "That isn't a machine's address." };
+const REPORT_CALLS = 5;
+const READ_CALLS = 2;
+const WORK_CALLS = 1;
+const NOT_A_REPORT = REFUSALS.report.message;
+const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" } as const;
+const TOO_MANY_REPORTS = { error: "rate", message: "That's a lot at once from one place. Try again in a few seconds." } as const;
+const TOO_MANY_JOINS = { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." } as const;
+const NO_REPORTS = { error: "closed", message: "Nobody collects operators' reports here." } as const;
+const NOT_OPEN = { error: "closed", message: "This chain isn't open to operators." } as const;
+const NO_LANE = { error: "lane", message: "This chain doesn't have the model lane." } as const;
+const NO_JOINING = { error: "lane", message: "This chain doesn't take requests to join." } as const;
+const NO_LENDING = { error: "lend", message: "Lending a graphics card isn't open here." } as const;
+const NOT_A_MACHINE = { error: "key", message: "That isn't a machine's address." } as const;
+const NOT_A_WALLET = { error: "wallet", message: "That isn't a Solana wallet address." } as const;
+const CANT_LIST = { error: "read", message: "The machines couldn't be listed just now." } as const;
+
+const DOWNLOADS = {
+  "/sync": { summary: "The chain's description, for a node that follows it", querystring: undefined },
+  "/sync/genesis.json": { summary: "The chain's opening state", querystring: undefined },
+  "/sync/file/:kind/:name": { summary: "A program or a model of the chain", querystring: undefined },
+  "/sync/check/:model": { summary: "What a model's check should answer", querystring: undefined },
+  "/sync/snapshot/:slot": { summary: "The chain's state at a block", querystring: undefined },
+  "/sync/blocks": { summary: "Blocks after a slot, held open until there is one", querystring: BlocksAsked },
+};
 
 export type OperatorsParts = {
   allowed: Allowed;
@@ -33,16 +52,19 @@ export type OperatorsParts = {
   log?: (line: string) => void;
 };
 
-type Answer = (req: IncomingMessage, res: ServerResponse, url: string) => unknown;
-type Route = { method: string; answer: Answer; path?: string; under?: string; matching?: RegExp };
+const queryOf = ({ raw }: FastifyRequest): URLSearchParams => new URL(raw.url ?? "", "http://x").searchParams;
 
-const queryOf = (req: IncomingMessage): URLSearchParams => new URL(req.url ?? "", "http://x").searchParams;
+const keepConnection = (reply: FastifyReply): FastifyReply => reply.header("connection", reply.raw.shouldKeepAlive ? "keep-alive" : "close");
+const answerNothing = (reply: FastifyReply): FastifyReply => reply.code(500).send();
 
-const serves = ({ path, under, matching }: Route, url: string): boolean => url === path || (under !== undefined && url.startsWith(under)) || (matching !== undefined && matching.test(url));
+function refuseReport(error: FastifyError | OperatorError, reply: FastifyReply): FastifyReply {
+  if (isTooLong(error)) return keepConnection(reply).code(413).send({ error: "size", message: NOT_A_REPORT });
+  if (isUnreadable(error)) return keepConnection(reply).code(400).send({ error: "body", message: NOT_A_REPORT });
+  if (error instanceof OperatorError) return reply.code(error.status).send({ error: error.code, message: error.message, retryIn: error.retryIn });
+  throw error;
+}
 
-export function operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending, log = console.error }: OperatorsParts) {
-  const joins = joinLimit();
-
+function reportRoutes({ allowed, lists, startedAt, lastAsked, reports, log = console.error }: OperatorsParts): Feature {
   const machinesJoining = (): JoiningMachine[] => {
     if (!lists) return [];
     try {
@@ -53,84 +75,127 @@ export function operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, last
     }
   };
 
-  const reportsLog: Answer = (req, res) => sendLog(req, res, { file: reports ? reports.file : null, name: "Operators", none: "No operator has reported here.", allowed });
+  return async (app) => {
+    typed(app).get("/feed/operators", { schema: { summary: "The log of operators' signed reports", ...logOf("Operators") } }, async ({ raw }, reply) => {
+      sendLog(raw, reply.raw, { file: reports ? reports.file : null, name: "Operators", none: "No operator has reported here.", allowed });
+      reply.hijack();
+    });
 
-  const takeReport = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!reports) return sendJson(res, 404, NO_REPORTS);
-    if (!allowed(clientOf(req), 5)) return sendJson(res, 429, TOO_MANY_REPORTS);
-    const posted = await postedObject(req, REPORT_MAX_BYTES);
-    if (!("body" in posted)) return sendJson(res, posted.status, { error: posted.status === 413 ? "size" : "body", message: "That isn't an operator's report." });
-    try {
-      return sendJson(res, 200, await reports.take(posted.body, clientOf(req)));
-    } catch (e) {
-      if (!(e instanceof OperatorError)) throw e;
-      return sendJson(res, e.status, { error: e.code, message: e.message, retryIn: e.retryIn });
+    typed(app).post("/feed/operators", {
+      bodyLimit: REPORT_MAX_BYTES,
+      schema: { summary: "An operator's signed report", body: documented(ReportPosted), response: ReportAnswers },
+      onRequest: async ({ raw }, reply) => {
+        if (!reports) return reply.code(404).send(NO_REPORTS);
+        return allowed(clientOf(raw), REPORT_CALLS) ? undefined : reply.code(429).send(TOO_MANY_REPORTS);
+      },
+      errorHandler: (error, _request, reply) => refuseReport(error, reply),
+    }, async ({ body, raw }, reply) => {
+      if (!reports) return reply.code(404).send(NO_REPORTS);
+      try {
+        return await reports.take(body, clientOf(raw));
+      } catch (e) {
+        if (e instanceof OperatorError) throw e;
+        return answerNothing(reply);
+      }
+    });
+
+    typed(app).get("/feed/operators/list", { schema: { summary: "Every machine that checks the chain, writes answers or is joining", response: ListAnswers } }, async ({ raw }, reply) => {
+      if (!reports) return reply.code(404).send(NO_REPORTS);
+      if (!allowed(clientOf(raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
+      const machines = {
+        checked: reports.list(),
+        writers: lists ? writers(lists.dataDir, lists.first, lists.chances) : null,
+        pending: [...machinesJoining(), ...reports.pending()],
+      };
+      return withReconnecting(machines, { startedAt, now: Date.now(), lastAsked: (key) => (lastAsked ? lastAsked.last(key) : null) });
+    });
+  };
+}
+
+function lendingRoutes({ allowed, lists, lending }: OperatorsParts): Feature {
+  return async (app) => {
+    typed(app).get("/feed/operators/status", { schema: { summary: "Whether a machine that asked to join is let in", querystring: StatusAsked, response: StatusAnswers } }, async (request, reply) => {
+      if (!lists) return reply.code(404).send(NO_JOINING);
+      if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
+      const key = queryOf(request).get("key");
+      if (!isAddress(key)) return reply.code(400).send(NOT_A_MACHINE);
+      return { state: joinStatus(lists.dataDir, lists.first, key) };
+    });
+
+    typed(app).get("/feed/operators/link", { schema: { summary: "The words a wallet signs to link a machine to it", querystring: LinkAsked, response: LinkAnswers } }, async (request, reply) => {
+      if (!lending) return reply.code(404).send(NO_LENDING);
+      if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
+      const asked = queryOf(request);
+      try {
+        return lending.prepareLink({ wallet: asked.get("wallet") ?? "", machine: asked.get("machine") ?? "" });
+      } catch (e) {
+        return reply.code(400).send({ error: "address", message: wordsOf(e) });
+      }
+    });
+
+    typed(app).get("/feed/operators/mine", { schema: { summary: "A wallet's machines and where each stands", querystring: MineAsked, response: MineAnswers } }, async (request, reply) => {
+      if (!lending) return reply.code(404).send(NO_LENDING);
+      if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
+      const wallet = queryOf(request).get("wallet");
+      if (!isAddress(wallet)) return reply.code(400).send(NOT_A_WALLET);
+      try {
+        return { machines: await lending.mine(wallet) };
+      } catch {
+        return reply.code(500).send(CANT_LIST);
+      }
+    });
+  };
+}
+
+function downloadRoutes({ allowed, nodeUrl, reports }: OperatorsParts): Feature {
+  const download = async ({ raw }: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | undefined> => {
+    if (!reports) return reply.code(404).send(NOT_OPEN);
+    proxySync(raw, reply.raw, { nodeUrl, allowed });
+    reply.hijack();
+    return undefined;
+  };
+
+  return async (app) => {
+    for (const [at, { summary, querystring }] of Object.entries(DOWNLOADS)) {
+      app.get(at, { schema: { summary, ...(querystring ? { querystring } : {}), response: DownloadAnswers } }, download);
     }
+    app.get("/sync/*", { schema: { hide: true } }, download);
+  };
+}
+
+function workRoutes({ allowed, nodeUrl, lane, lastAsked }: OperatorsParts): Feature {
+  const joins = joinLimit();
+
+  const refused = ({ raw }: FastifyRequest, reply: FastifyReply): FastifyReply | undefined => {
+    if (!lane) return reply.code(404).send(NO_LANE);
+    if (!allowed(clientOf(raw), WORK_CALLS)) return reply.code(429).send(TOO_MANY);
+    if (raw.url?.split("?")[0] === "/sync/work/join" && !joins.open(clientOf(raw))) return reply.code(429).send(TOO_MANY_JOINS);
+    return undefined;
   };
 
-  const list: Answer = (req, res) => {
-    if (!reports) return sendJson(res, 404, NO_REPORTS);
-    if (!allowed(clientOf(req), 2)) return sendJson(res, 429, TOO_MANY);
-    const machines = {
-      checked: reports.list(),
-      writers: lists ? writers(lists.dataDir, lists.first, lists.chances) : null,
-      pending: [...machinesJoining(), ...reports.pending()],
-    };
-    return sendJson(res, 200, withReconnecting(machines, { startedAt, now: Date.now(), lastAsked: (key) => (lastAsked ? lastAsked.last(key) : null) }));
+  const whenTaken = ({ raw }: FastifyRequest): (() => void) | undefined => {
+    const at = raw.url?.split("?")[0];
+    if (at === "/sync/work/join") return () => joins.count(clientOf(raw));
+    const key = raw.headers["x-neuron-key"];
+    if (at === "/sync/work/take" && lastAsked && isAddress(key)) return () => lastAsked.note(key, Date.now());
+    return undefined;
   };
 
-  const status: Answer = (req, res) => {
-    const key = queryOf(req).get("key") || "";
-    if (!lists) return sendJson(res, 404, NO_JOINING);
-    if (!allowed(clientOf(req), 2)) return sendJson(res, 429, TOO_MANY);
-    if (!isAddress(key)) return sendJson(res, 400, NOT_A_MACHINE);
-    return sendJson(res, 200, { state: joinStatus(lists.dataDir, lists.first, key) });
-  };
-
-  const lend: Answer = async (req, res, url) => {
-    const answer = await lendingRoute({ lending, path: url, query: queryOf(req), allowed: () => allowed(clientOf(req), 2) });
-    if (answer) sendJson(res, answer.status, answer.body);
-  };
-
-  const work: Answer = (req, res, url) => {
-    if (!lane) return sendJson(res, 404, NO_LANE);
-    const client = clientOf(req);
-    if (!allowed(client, 1)) return sendJson(res, 429, TOO_MANY);
-    if (url === "/sync/work/join") {
-      if (!joins.open(client)) return sendJson(res, 429, TOO_MANY_JOINS);
-      return passWork(req, res, nodeUrl(), (code) => {
-        if (code === 200) joins.count(client);
+  return async (app) => {
+    app.removeAllContentTypeParsers();
+    app.addContentTypeParser("*", async () => undefined);
+    for (const call of CALLS) {
+      app.post(`/sync/work/${call}`, { schema: { summary: `A machine's call to the node: ${call}`, response: WorkAnswers }, onRequest: async (request, reply) => refused(request, reply) }, async (request, reply) => {
+        const taken = whenTaken(request);
+        passWork(request.raw, reply.raw, nodeUrl(), (status) => (status === 200 && taken ? taken() : undefined));
+        reply.hijack();
       });
     }
-    if (url === "/sync/work/take" && lastAsked) {
-      const key = req.headers["x-neuron-key"];
-      return passWork(req, res, nodeUrl(), (code) => {
-        if (code === 200 && isAddress(key)) lastAsked.note(key, Date.now());
-      });
-    }
-    return passWork(req, res, nodeUrl());
   };
+}
 
-  const download: Answer = (req, res) => {
-    if (!reports) return sendJson(res, 404, NOT_OPEN);
-    return proxySync(req, res, { nodeUrl, allowed });
-  };
-
-  const routes: Route[] = [
-    { method: "GET", path: "/feed/operators", answer: reportsLog },
-    { method: "POST", path: "/feed/operators", answer: (req, res) => takeReport(req, res).catch(() => (res.headersSent ? undefined : res.writeHead(500).end())) },
-    { method: "GET", path: "/feed/operators/list", answer: list },
-    { method: "GET", path: "/feed/operators/status", answer: status },
-    { method: "GET", path: "/feed/operators/link", answer: lend },
-    { method: "GET", path: "/feed/operators/mine", answer: lend },
-    { method: "POST", matching: WORK, answer: work },
-    { method: "GET", path: "/sync", answer: download },
-    { method: "GET", under: "/sync/", answer: download },
-  ];
-  const find = (method: string, url: string) => routes.find((route) => route.method === method && serves(route, url));
-
-  return {
-    takes: (method: string, url: string): boolean => find(method, url) !== undefined,
-    answer: (req: IncomingMessage, res: ServerResponse, url: string): unknown => find(req.method ?? "", url)?.answer(req, res, url),
+export function operatorsRoutes(parts: OperatorsParts): Feature {
+  return async (app) => {
+    for (const routes of [reportRoutes, lendingRoutes, downloadRoutes, workRoutes]) app.register(routes(parts));
   };
 }

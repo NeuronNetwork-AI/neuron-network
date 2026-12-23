@@ -1,0 +1,123 @@
+import { z } from "zod";
+import { refusal, ServerFailed } from "../contract/index.ts";
+import { STATUSES } from "./lending/lending.ts";
+
+const Key = z.string().meta({ description: "The machine's address" });
+const Slot = z.number().meta({ description: "A block's number" });
+const Time = z.string().meta({ description: "A time, such as 2026-12-11T12:04:00.000Z" });
+
+export const ReportPosted = z
+  .object({ message: z.string().meta({ description: "The report as it was signed" }), signature: z.string().meta({ description: "The key's signature of the message, in base64" }) })
+  .meta({ title: "A signed report" });
+
+const Counts = {
+  operators: z.number().meta({ description: "Checkers on the list" }),
+  active: z.number().meta({ description: "Checkers on the list that reported in the last 30 minutes" }),
+  reports: z.number().meta({ description: "Reports from checkers on the list" }),
+};
+const Agrees = z.boolean().nullable().meta({ description: "Whether the report's block is ours, or null when we don't hold that block" });
+
+export const TakenReport = z
+  .strictObject({ ok: z.literal(true), id: z.string().meta({ description: "The report's name in the log" }), agrees: Agrees, ...Counts })
+  .meta({ title: "The report is in the log" });
+
+const AnswersChecked = z.strictObject({ checked: z.boolean(), from: Slot.nullable() }).meta({ title: "Whether every answer was run again" });
+const AnswersCounted = z
+  .strictObject({
+    mode: z.enum(["all", "picked", "none"]).meta({ description: "Which answers it runs again" }),
+    from: Slot.nullable(),
+    seen: z.number(),
+    run: z.number(),
+    taken: z.number().meta({ description: "Answers it took as recorded, for want of room" }),
+    recorded: z.array(z.string()).meta({ description: "The models of those answers" }),
+  })
+  .meta({ title: "How many answers were run again" });
+
+const Verdict = z.union([
+  z.strictObject({ slot: Slot, kind: z.enum(["shared", "alone"]) }).meta({ title: "Another checker differs there too, or none ran it" }),
+  z.strictObject({ slot: Slot, kind: z.literal("odd"), agree: z.number() }).meta({ title: "Other checkers ran that block and match ours" }),
+]);
+
+const Reconnecting = z.boolean().meta({ description: "It was working just before this server restarted" });
+
+const Checker = z.strictObject({
+  key: Key,
+  first: Time,
+  last: Time,
+  active: z.boolean(),
+  reports: z.number(),
+  slot: Slot,
+  from: Slot,
+  checked: z.number(),
+  agrees: Agrees,
+  disagrees: Slot.nullable(),
+  disagreed: z.number(),
+  verdict: Verdict.nullable(),
+  odd: z.strictObject({ at: z.array(Slot), after: z.number() }).meta({ description: "The blocks where only it differs, and how many take it off the list" }),
+  solana: z.number().nullable().meta({ description: "The newest block it has read from Solana" }),
+  answers: z.union([AnswersChecked, AnswersCounted]).nullable(),
+  software: z.string(),
+  reconnecting: Reconnecting,
+});
+
+const Writer = z.strictObject({
+  key: Key,
+  written: z.number(),
+  late: z.number(),
+  wrong: z.number(),
+  out: z.boolean().meta({ description: "It gave too many wrong answers" }),
+  cards: z.number(),
+  cardBytes: z.number().optional(),
+  shared: z.boolean().optional(),
+  reconnecting: Reconnecting,
+});
+
+const Pending = z.union([
+  z.strictObject({ key: Key, job: z.literal("writes"), since: Time.nullable(), step: z.enum(["linked", "asked"]) }).meta({ title: "A machine that will write answers" }),
+  z.strictObject({ key: Key, job: z.literal("checks"), since: Time, matched: z.number(), needs: z.number() }).meta({ title: "A machine that has begun to check blocks" }),
+]);
+
+export const OperatorsList = z.strictObject({
+  count: z.number(),
+  active: Counts.active,
+  reports: Counts.reports,
+  at: Time,
+  list: z.array(Checker),
+  writers: z.array(Writer).nullable().meta({ description: "Machines that write answers, or null where nobody can lend one" }),
+  pending: z.array(Pending),
+});
+
+export const Status = z.strictObject({ state: z.enum(["invited", "waiting", "unknown"]) });
+
+export const LinkToSign = z.strictObject({ message: z.string(), at: z.number().meta({ description: "The time in the message, in seconds" }) });
+
+export const WalletMachines = z.strictObject({
+  machines: z.array(z.strictObject({ key: Key, status: z.enum(STATUSES), written: z.number(), wrong: z.number() })),
+});
+
+export const ReportAnswers = {
+  200: TakenReport,
+  400: refusal(["body", "report", "chain", "stale", "signature", "again", "ahead"]),
+  404: refusal(["closed"]),
+  413: refusal(["size"]),
+  429: refusal(["rate", "hour", "soon", "full"]),
+  500: z.null().meta({ description: "Something went wrong here. The answer is empty" }),
+  503: refusal(["log", "down"]),
+};
+
+export const ListAnswers = { 200: OperatorsList, 404: refusal(["closed"]), 429: refusal(["rate"]), 500: ServerFailed };
+export const StatusAnswers = { 200: Status, 400: refusal(["key"]), 404: refusal(["lane"]), 429: refusal(["rate"]), 500: ServerFailed };
+export const LinkAnswers = { 200: LinkToSign, 400: refusal(["address"]), 404: refusal(["lend"]), 429: refusal(["rate"]), 500: ServerFailed };
+export const MineAnswers = { 200: WalletMachines, 400: refusal(["wallet"]), 404: refusal(["lend"]), 429: refusal(["rate"]), 500: refusal(["read", "server"]) };
+
+const passedOn = (type: string) => ({ description: "What the chain's node answered, passed on. It can also answer with statuses and errors of its own", content: { [type]: { schema: z.unknown() } } });
+
+export const DownloadAnswers = { 200: passedOn("application/octet-stream"), 404: refusal(["closed", "none"]), 429: refusal(["rate", "busy"]), 500: ServerFailed, 502: refusal(["down"]) };
+export const WorkAnswers = { 200: passedOn("application/json"), 404: refusal(["lane"]), 413: refusal(["size"]), 429: refusal(["rate"]), 500: ServerFailed, 502: refusal(["down"]) };
+
+const asked = (description: string) => z.unknown().optional().meta({ type: "string", description });
+
+export const StatusAsked = z.object({ key: asked("The machine's address") });
+export const LinkAsked = z.object({ wallet: asked("The wallet that will sign"), machine: asked("The machine's address") });
+export const MineAsked = z.object({ wallet: asked("The wallet the machines are linked to") });
+export const BlocksAsked = z.object({ after: asked("Blocks after this slot"), limit: asked("How many blocks at most"), wait: asked("Milliseconds to wait for one") });

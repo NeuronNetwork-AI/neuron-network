@@ -15,8 +15,9 @@ const CALL_MAX = {
   unblock: 64 * KB,
 };
 type Call = keyof typeof CALL_MAX;
+export const CALLS = Object.keys(CALL_MAX) as Call[];
 
-export const WORK = new RegExp(`^/sync/work/(${Object.keys(CALL_MAX).join("|")})$`);
+export const WORK = new RegExp(`^/sync/work/(${CALLS.join("|")})$`);
 
 export function operatorKeys(text: string | undefined): string[] {
   const keys = new Set<string>();

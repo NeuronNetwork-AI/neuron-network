@@ -162,32 +162,7 @@ export class Lending {
   }
 }
 
-type LendingAnswer =
-  | { status: 200; body: LinkToSign | { machines: Machine[] } }
-  | { status: 400 | 404 | 429 | 500; body: { error: string; message: string } };
-
 export type OpenLending = Pick<Lending, "prepareLink" | "mine">;
-
-export async function lendingRoute({ lending, path: at, query, allowed }: { lending: OpenLending | null; path: string; query: URLSearchParams; allowed: () => boolean }): Promise<LendingAnswer | null> {
-  const link = at === "/feed/operators/link";
-  if (!link && at !== "/feed/operators/mine") return null;
-  if (!lending) return { status: 404, body: { error: "lend", message: "Lending a graphics card isn't open here." } };
-  if (!allowed()) return { status: 429, body: { error: "rate", message: "Too many requests; try again in a few seconds" } };
-  const wallet = query.get("wallet") || "";
-  if (link) {
-    try {
-      return { status: 200, body: lending.prepareLink({ wallet, machine: query.get("machine") || "" }) };
-    } catch (e) {
-      return { status: 400, body: { error: "address", message: wordsOf(e) } };
-    }
-  }
-  if (!isAddress(wallet)) return { status: 400, body: { error: "wallet", message: "That isn't a Solana wallet address." } };
-  try {
-    return { status: 200, body: { machines: await lending.mine(wallet) } };
-  } catch {
-    return { status: 500, body: { error: "read", message: "The machines couldn't be listed just now." } };
-  }
-}
 
 type GateSettings = { LANE_GATE_KEY_FILE?: string | undefined; LANE_GATE_KEY?: string | undefined };
 const NOT_A_KEYPAIR = "The gate key isn't a keypair's JSON, a list of 64 numbers";

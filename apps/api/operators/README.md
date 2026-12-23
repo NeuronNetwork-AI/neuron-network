@@ -14,12 +14,13 @@ The page they see is [apps/site/operators](../../site/operators). How to set it 
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.ts](index.ts):
+The [contract](../contract/README.md) answers its routes. `apps/api/server.cjs` and the list of features in [apps/api/web](../web/README.md) load only [index.ts](index.ts):
 
-```js
+```ts
 const operators = operatorsRoutes({ allowed, nodeUrl, lane, lists, startedAt, lastAsked, reports, lending });
-if (operators.takes(req.method, url)) return operators.answer(req, res, url);
 ```
+
+What each address takes and answers is in [schemas.ts](schemas.ts), and in the document made from it. For an address under `/sync`, the schema covers only what this server says itself.
 
 `reports`, `lists` and `lending` are null where that part is switched off. Its addresses then answer 404, with the reason.
 
@@ -47,6 +48,11 @@ The limits of each call are the node's own, from [outside.rs](../../chain/node/s
 - The gate's word (`/sync/work/gate`) is never passed on from outside. Only this server tells the node which wallets pass.
 - Each word of the gate is later than the one before, even when the clock steps back, because the node refuses an older one.
 - A restart drops every machine at once. Those that were working just before it show as reconnecting for a while, so the list doesn't call them stopped.
+
+- An address under `/sync` that nobody has says there is nothing to follow, where any other gets an empty 404. Operators' programs were written when it did.
+- An error nobody expected while a report is taken answers an empty 500, as it always has.
+- A refused report leaves the connection open, because Fastify would close it and the machine reports again soon.
+- A call for work is passed on as it arrives. This server never reads it, because it can be 4 MB.
 
 ## Must not
 

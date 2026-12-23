@@ -1,5 +1,6 @@
-import { OperatorError, Operators } from "./operators.ts";
+import { Operators } from "./operators.ts";
 import type { Block, LoggedReport, OperatorsInfo, OperatorsList, PendingChecker, SignedReport } from "./operators.ts";
+import { OperatorError } from "./refusals.ts";
 
 const NODE_WAIT_MS = 5_000;
 
@@ -47,15 +48,15 @@ export function openReports({ log, logged, file, maxBytes, oddAfter, chain, node
   return {
     file,
     take: async (body, client) => {
-      if (log.bytes >= maxBytes) throw new OperatorError("log", "This server's log of reports is full. Reports aren't taken for now.", { status: 503 });
+      if (log.bytes >= maxBytes) throw new OperatorError("log");
       let entry;
       try {
         entry = await operators.take(body, client);
       } catch (e) {
         if (e instanceof OperatorError) throw e;
-        throw new OperatorError("down", "The chain isn't answering right now. The next report will do.", { status: 503 });
+        throw new OperatorError("down");
       }
-      if (!log.add(entry)) throw new OperatorError("down", "The report couldn't be saved just now. The next one will do.", { status: 503 });
+      if (!log.add(entry)) throw new OperatorError("down", { message: "The report couldn't be saved just now. The next one will do." });
       operators.taken(entry);
       return { ok: true, id: entry.id, agrees: entry.agrees, ...operators.info() };
     },
