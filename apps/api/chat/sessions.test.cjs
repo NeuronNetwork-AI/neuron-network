@@ -116,6 +116,17 @@ test("a session that fails three times running is replaced, and an answer in bet
   assert.deepEqual(usedBy(chain).at(-1), ["start", 1]);
 });
 
+test("two replies never share a session, even when a waiting reader holds each one", async () => {
+  const { chats, chain, say } = terminal();
+  const waiting = [];
+  for (const who of ["A", "B", "C"]) waiting.push([who, (await say(null, "Hi", who)).chat]);
+  for (const who of ["D", "E"]) chats.send(null, "Hi", who);
+  for (const [who, chat] of waiting) chats.send(chat, "More", who);
+  await settle();
+  const [first, second] = chain.calls.slice(3);
+  assert.deepEqual([first.slice(0, 2), second.slice(0, 2)], [["start", 0], ["start", 1]]);
+});
+
 test("replies written at once each have a session of their own", async () => {
   const { chats, chain } = terminal({ gated: true });
   for (const who of ["A", "B", "C"]) chats.send(null, who, who);
