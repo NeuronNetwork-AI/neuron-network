@@ -1,22 +1,29 @@
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Operators } = require("../operators.ts");
-const { OperatorError } = require("../refusals.ts");
-const { parseReport, HEADING } = require("../report.ts");
-const { AppendLog, eachEntry, checkLog } = require("../../../append-log/index.ts");
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Operators } from "../operators.ts";
+import type { Limits, LoggedReport, SignedReport } from "../operators.ts";
+import { OperatorError } from "../refusals.ts";
+import type { OperatorErrorCode } from "../refusals.ts";
+import { parseReport, HEADING } from "../report.ts";
+import { AppendLog, eachEntry, checkLog } from "../../../append-log/index.ts";
+import { verifySignature } from "../../../signatures/index.ts";
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
-const sign = (kp, message) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
-const code = (c) => (e) => e instanceof OperatorError && e.code === c;
-const hashOf = (slot) => Keypair.fromSeed(Buffer.alloc(32, slot % 251)).publicKey.toBase58();
-const rootOf = (slot) => (slot % 251).toString(16).padStart(2, "0").repeat(32);
+type Clock = { t: number };
+type Said = { from?: number; [field: string]: unknown };
+type Body = { at: number; [field: string]: unknown };
 
-function setup(limits = {}) {
+const sign = (kp: Keypair, message: string) => Buffer.from(ed25519.sign(Buffer.from(message, "utf8"), kp.secretKey.slice(0, 32))).toString("base64");
+const code = (c: OperatorErrorCode) => (e: unknown): e is OperatorError => e instanceof OperatorError && e.code === c;
+const hashOf = (slot: number) => Keypair.fromSeed(Buffer.alloc(32, slot % 251)).publicKey.toBase58();
+const rootOf = (slot: number) => (slot % 251).toString(16).padStart(2, "0").repeat(32);
+
+function setup(limits: Partial<Limits> = {}) {
   const clock = { t: Date.parse("2026-12-11T12:00:00.000Z") };
   const chain = { tip: 5000, held: 3000 };
   const operators = new Operators({
@@ -29,20 +36,20 @@ function setup(limits = {}) {
   return { operators, clock, chain };
 }
 
-function report(kp, clock, slot, extra = {}) {
+function report(kp: Keypair, clock: Clock, slot: number, extra: Said = {}) {
   const from = extra.from === undefined ? 4000 : extra.from;
   const body = { v: 1, genesis: CHAIN, key: kp.publicKey.toBase58(), slot, blockhash: hashOf(slot), stateRoot: rootOf(slot), since: 1797000000, from, checked: slot - from, software: "neuron-node 0.1.0", at: Math.floor(clock.t / 1000), ...extra };
   const message = `${HEADING}\n${JSON.stringify(body)}`;
   return { message, signature: sign(kp, message) };
 }
 
-async function send(operators, signed, client = "1.1.1.1") {
+async function send(operators: Operators, signed: SignedReport, client = "1.1.1.1") {
   const entry = await operators.take(signed, client);
   operators.taken(entry);
   return entry;
 }
 
-async function listed(operators, clock, kp, client = "1.1.1.1") {
+async function listed(operators: Operators, clock: Clock, kp: Keypair, client = "1.1.1.1") {
   for (let i = 0; i < 3; i++) {
     if (i) clock.t += 10 * 60_000;
     await send(operators, report(kp, clock, 4980 + i), client);
@@ -53,8 +60,8 @@ test("a report signed by neuron-node reads here as the same report", () => {
   const message = 'Neuron Network: an operator\'s report\n{"v":1,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"solana":1050,"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
   const signature = "3vC4pHkNnjjdbZe3qMpxeoarG24kkTOwD+XSl8asdLAc40MBoyjEpEECHPBETLlrVmvCWdi72Cf7I/ilPqa9DA==";
   const r = parseReport(message);
+  assert.ok(r);
   assert.deepStrictEqual([r.key, r.slot, r.from, r.checked, r.solana], ["GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB", 1200, 1000, 200, 1050]);
-  const { verifySignature } = require("../../../signatures/index.ts");
   assert.ok(verifySignature(message, signature, r.key));
   assert.ok(!verifySignature(message.replace('"slot":1200', '"slot":1201'), signature, r.key));
 });
@@ -63,12 +70,12 @@ test("a report from a chain with the model lane says what was done with the answ
   const message = 'Neuron Network: an operator\'s report\n{"v":2,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"answers":{"checked":true,"from":1100},"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
   const signature = "DQrOjJEk8KInSvtyeCfkevpySwjbExP/8bk9TdMIp5VZ+smXQo9ma/yaFs8HVBA/TBRdNpn4lW2WJjZsMkhLBw==";
   const r = parseReport(message);
+  assert.ok(r);
   assert.deepStrictEqual([r.v, r.answers], [2, { checked: true, from: 1100 }]);
-  const { verifySignature } = require("../../../signatures/index.ts");
   assert.ok(verifySignature(message, signature, r.key));
 
   const body = JSON.parse(message.slice(HEADING.length + 1));
-  const as = (changes) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, ...changes })}`);
+  const as = (changes: object) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, ...changes })}`);
   assert.ok(as({ answers: { checked: false } }));
   for (const bad of [
     { answers: undefined },
@@ -89,25 +96,25 @@ test("a report from a chain with the model lane says what was done with the answ
   await listed(operators, clock, kp);
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 4990, { v: 2, answers: { checked: true, from: 4500 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { checked: true, from: 4500 });
+  assert.deepStrictEqual(operators.list().list[0]?.answers, { checked: true, from: 4500 });
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000, { v: 2, answers: { checked: false } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { checked: false, from: null });
+  assert.deepStrictEqual(operators.list().list[0]?.answers, { checked: false, from: null });
   const other = Keypair.generate();
   await listed(operators, clock, other, "2.2.2.2");
-  assert.strictEqual(operators.list().list.find((f) => f.key === other.publicKey.toBase58()).answers, null);
+  assert.strictEqual(operators.list().list.find((f) => f.key === other.publicKey.toBase58())?.answers, null);
 });
 
 test("a version 3 report says how many answers were seen and how many were run again", async () => {
   const message = 'Neuron Network: an operator\'s report\n{"v":3,"genesis":"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B","key":"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB","slot":1200,"blockhash":"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin","stateRoot":"abababababababababababababababababababababababababababababababab","since":1797000000,"from":1000,"checked":200,"answers":{"mode":"picked","from":1100,"seen":81200,"run":4060},"software":"neuron-node 0.1.0","at":1797000600}'; // gitleaks:allow (an operator's public key, not a secret)
   const signature = "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==";
   const r = parseReport(message);
+  assert.ok(r);
   assert.deepStrictEqual([r.v, r.answers], [3, { mode: "picked", from: 1100, seen: 81200, run: 4060 }]);
-  const { verifySignature } = require("../../../signatures/index.ts");
   assert.ok(verifySignature(message, signature, r.key));
 
   const body = JSON.parse(message.slice(HEADING.length + 1));
-  const as = (answers) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, answers })}`);
+  const as = (answers: object) => parseReport(`${HEADING}\n${JSON.stringify({ ...body, answers })}`);
   assert.ok(as({ mode: "all", from: 1100, seen: 7, run: 7 }));
   assert.ok(as({ mode: "none", seen: 7, run: 0 }));
   for (const bad of [
@@ -130,19 +137,20 @@ test("a version 3 report says how many answers were seen and how many were run a
   await listed(operators, clock, kp);
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 4990, { v: 3, answers: { mode: "picked", from: 4500, seen: 400, run: 20 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "picked", from: 4500, seen: 400, run: 20, taken: 0, recorded: [] });
+  assert.deepStrictEqual(operators.list().list[0]?.answers, { mode: "picked", from: 4500, seen: 400, run: 20, taken: 0, recorded: [] });
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000, { v: 3, answers: { mode: "none", seen: 400, run: 0 } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "none", from: null, seen: 400, run: 0, taken: 0, recorded: [] });
+  assert.deepStrictEqual(operators.list().list[0]?.answers, { mode: "none", from: null, seen: 400, run: 0, taken: 0, recorded: [] });
 });
 
 test("a version 4 report counts the answers of models taken as recorded apart, and names the models", async () => {
   const small = Keypair.generate().publicKey.toBase58();
   const large = Keypair.generate().publicKey.toBase58();
-  const as = (v, answers) => parseReport(report(Keypair.generate(), { t: 1797000600_000 }, 1200, { v, from: 1000, answers }).message);
+  const as = (v: number, answers: object) => parseReport(report(Keypair.generate(), { t: 1797000600_000 }, 1200, { v, from: 1000, answers }).message);
   assert.ok(as(3, { mode: "all", from: 1100, seen: 7, run: 7 }), "the version 3 report these are built on reads");
 
   const r = as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large] });
+  assert.ok(r);
   assert.deepStrictEqual([r.v, r.answers], [4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5, recorded: [large] }]);
   assert.ok(as(4, { mode: "picked", from: 1100, seen: 7, run: 1, taken: 9, recorded: [small, large] }));
   assert.ok(as(4, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }));
@@ -158,7 +166,7 @@ test("a version 4 report counts the answers of models taken as recorded apart, a
     [4, { mode: "none", seen: 7, run: 0, taken: 5, recorded: [large] }],
     [3, { mode: "all", from: 1100, seen: 7, run: 7, taken: 5 }],
     [3, { mode: "all", from: 1100, seen: 7, run: 7, recorded: [large] }],
-  ]) {
+  ] satisfies [v: number, bad: object][]) {
     assert.strictEqual(as(v, bad), null, JSON.stringify([v, bad]));
   }
 
@@ -167,7 +175,7 @@ test("a version 4 report counts the answers of models taken as recorded apart, a
   await listed(operators, clock, kp);
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 4990, { v: 4, answers: { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] } }));
-  assert.deepStrictEqual(operators.list().list[0].answers, { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] });
+  assert.deepStrictEqual(operators.list().list[0]?.answers, { mode: "all", from: 4500, seen: 150, run: 150, taken: 250, recorded: [large] });
 });
 
 test("a report is taken, compared with our block and listed", async () => {
@@ -186,23 +194,25 @@ test("a report is taken, compared with our block and listed", async () => {
   assert.deepStrictEqual(operators.info(), { operators: 1, active: 1, reports: 3 });
   const { count, list } = operators.list();
   assert.strictEqual(count, 1);
+  const [shown] = list;
+  assert.ok(shown);
   assert.deepStrictEqual(
-    { key: list[0].key, active: list[0].active, slot: list[0].slot, from: list[0].from, checked: list[0].checked, agrees: list[0].agrees, solana: list[0].solana, reports: list[0].reports },
+    { key: shown.key, active: shown.active, slot: shown.slot, from: shown.from, checked: shown.checked, agrees: shown.agrees, solana: shown.solana, reports: shown.reports },
     { key: kp.publicKey.toBase58(), active: true, slot: 4990, from: 4000, checked: 990, agrees: true, solana: 4950, reports: 3 }
   );
 
   clock.t += 10 * 60_000;
   await send(operators, report(kp, clock, 5000));
-  assert.strictEqual(operators.list().list[0].reports, 4);
+  assert.strictEqual(operators.list().list[0]?.reports, 4);
   clock.t += 31 * 60_000;
   assert.deepStrictEqual(operators.info(), { operators: 1, active: 0, reports: 4 });
-  assert.strictEqual(operators.list().list[0].active, false);
+  assert.strictEqual(operators.list().list[0]?.active, false);
 });
 
 test("a new key is listed only after its reports have matched our blocks for a while", async () => {
   const { operators, clock } = setup();
-  const keyOf = (kp) => kp.publicKey.toBase58();
-  const row = (kp) => operators.list().list.find((f) => f.key === keyOf(kp));
+  const keyOf = (kp: Keypair) => kp.publicKey.toBase58();
+  const row = (kp: Keypair) => operators.list().list.find((f) => f.key === keyOf(kp));
 
   const loud = Keypair.generate();
   await send(operators, report(loud, clock, 4990, { disagrees: { slot: 4991, details: ["anything at all"] } }), "1.0.0.1");
@@ -232,7 +242,7 @@ test("a new key is listed only after its reports have matched our blocks for a w
   assert.ok(row(mixed));
   clock.t += 10 * 60_000;
   await send(operators, report(mixed, clock, 4999, { disagrees: { slot: 5000, details: ["state_root: recorded aa, replayed bb"] } }), "1.0.0.5");
-  assert.deepStrictEqual([row(mixed).agrees, row(mixed).disagrees], [true, 5000]);
+  assert.deepStrictEqual([row(mixed)?.agrees, row(mixed)?.disagrees], [true, 5000]);
   assert.deepStrictEqual(operators.info(), { operators: 2, active: 1, reports: 9 });
 });
 
@@ -242,7 +252,7 @@ test("reports from all keys together are capped by the hour", async () => {
   await listed(operators, clock, a);
   clock.t += 10 * 60_000;
   await send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.1");
-  await assert.rejects(send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.2"), (e) => code("hour")(e) && e.status === 429 && e.retryIn > 0);
+  await assert.rejects(send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.2"), (e) => code("hour")(e) && e.status === 429 && (e.retryIn ?? 0) > 0);
   await send(operators, report(a, clock, 4995, { disagrees: { slot: 4996, details: ["blockhash: recorded x, replayed y"] } }));
   clock.t += 41 * 60_000;
   await send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.3");
@@ -255,7 +265,7 @@ test("a block that isn't ours is kept as a report that differs, and one we no lo
   clock.t += 10 * 60_000;
   const differs = await send(operators, report(a, clock, 4990, { stateRoot: "11".repeat(32) }));
   assert.strictEqual(differs.agrees, false);
-  assert.deepStrictEqual([operators.list().list[0].agrees, operators.list().list[0].disagreed], [false, 1]);
+  assert.deepStrictEqual([operators.list().list[0]?.agrees, operators.list().list[0]?.disagreed], [false, 1]);
 
   const b = Keypair.generate();
   const old = await send(operators, report(b, clock, 2500, { from: 2000 }), "2.2.2.2");
@@ -270,7 +280,7 @@ test("a block that isn't ours is kept as a report that differs, and one we no lo
   const found = await send(operators, report(c, clock, 4995, { disagrees: { slot: 4996, details: ["state_root: recorded aa, replayed bb"] } }), "3.3.3.3");
   assert.strictEqual(found.agrees, true);
   const row = operators.list().list.find((f) => f.key === c.publicKey.toBase58());
-  assert.deepStrictEqual([row.disagrees, row.disagreed], [4996, 1]);
+  assert.deepStrictEqual([row?.disagrees, row?.disagreed], [4996, 1]);
   clock.t += 30_000;
   await assert.rejects(send(operators, report(c, clock, 4995, { disagrees: { slot: 4996, details: [] } }), "3.3.3.3"), code("soon"));
 });
@@ -280,7 +290,7 @@ test("what isn't a report, or isn't this chain's or this key's, is turned down",
   const kp = Keypair.generate();
   const good = report(kp, clock, 4990);
   const body = JSON.parse(good.message.slice(HEADING.length + 1));
-  const remade = (change) => {
+  const remade = (change: (body: Body) => void) => {
     const b = { ...body };
     change(b);
     const message = `${HEADING}\n${JSON.stringify(b)}`;
@@ -317,7 +327,7 @@ test("what isn't a report, or isn't this chain's or this key's, is turned down",
 
   await send(operators, good);
   await assert.rejects(operators.take(good), code("again"));
-  assert.strictEqual(operators.byKey.get(kp.publicKey.toBase58()).reports, 1);
+  assert.strictEqual(operators.byKey.get(kp.publicKey.toBase58())?.reports, 1);
 });
 
 test("one place can't fill the list with new keys, and the list has an end", async () => {
@@ -337,8 +347,8 @@ test("the log is enough to bring the list back, and each line checks by itself",
   const file = path.join(dir, "operators.jsonl");
   const { operators, clock } = setup();
   const log = new AppendLog(file, () => clock.t);
-  const keys = [Keypair.generate(), Keypair.generate()];
-  const logged = async (kp, slot, client) => {
+  const keys: [Keypair, Keypair] = [Keypair.generate(), Keypair.generate()];
+  const logged = async (kp: Keypair, slot: number, client: string) => {
     const entry = await operators.take(report(kp, clock, slot), client);
     assert.ok(log.add(entry));
     operators.taken(entry);
@@ -352,12 +362,11 @@ test("the log is enough to bring the list back, and each line checks by itself",
 
   assert.strictEqual(checkLog(file).entries, 4);
   const again = setup().operators;
-  again.now = () => clock.t;
+  Object.assign(again, { now: () => clock.t });
   eachEntry(file, (e) => again.addLogged(e));
   assert.deepStrictEqual(again.list().list, operators.list().list);
   await assert.rejects(again.take(report(keys[0], { t: clock.t }, 5000)), code("again"));
-  const { verifySignature } = require("../../../signatures/index.ts");
-  eachEntry(file, (e) => assert.ok(verifySignature(e.message, e.signature, parseReport(e.message).key)));
+  eachEntry<LoggedReport>(file, (e) => assert.ok(verifySignature(e.message, e.signature, parseReport(e.message)?.key)));
 
   again.reset("FufvACgv838yuZbvuF3NtLRG4Wp8WZbSfQVL5XkJSnba");
   assert.deepStrictEqual(again.info(), { operators: 0, active: 0, reports: 0 });
@@ -386,8 +395,8 @@ test("a joining key that has gone quiet is no longer shown", async () => {
   assert.deepStrictEqual(operators.pending(), []);
 });
 
-async function listedMany(operators, clock, n) {
-  const keys = [];
+async function listedMany(operators: Operators, clock: Clock, n: number): Promise<Keypair[]> {
+  const keys: Keypair[] = [];
   for (let i = 0; i < n; i++) {
     const kp = Keypair.generate();
     await listed(operators, clock, kp, `10.0.0.${i + 1}`);
@@ -395,58 +404,63 @@ async function listedMany(operators, clock, n) {
   }
   return keys;
 }
-const rowOf = (operators, kp) => operators.list().list.find((f) => f.key === kp.publicKey.toBase58());
+const rowOf = (operators: Operators, kp: Keypair) => operators.list().list.find((f) => f.key === kp.publicKey.toBase58());
 
 test("one operator that says a block differs while others got ours there is the odd one out for that block", async () => {
   const { operators, clock } = setup();
   const [a, b, c] = await listedMany(operators, clock, 3);
+  assert.ok(a && b && c);
   clock.t += 10 * 60_000;
   await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: ["state_root: recorded aa, replayed bb"] } }), "10.0.0.1");
   const row = rowOf(operators, a);
-  assert.deepStrictEqual(row.verdict, { slot: 4981, kind: "odd", agree: 2 });
-  assert.deepStrictEqual(row.odd, { at: [4981], after: 3 });
-  assert.strictEqual(rowOf(operators, b).verdict, null);
-  assert.deepStrictEqual(rowOf(operators, c).odd.at, []);
+  assert.deepStrictEqual(row?.verdict, { slot: 4981, kind: "odd", agree: 2 });
+  assert.deepStrictEqual(row?.odd, { at: [4981], after: 3 });
+  assert.strictEqual(rowOf(operators, b)?.verdict, null);
+  assert.deepStrictEqual(rowOf(operators, c)?.odd.at, []);
 });
 
 test("a block only one operator reported stays not confirmed, until another runs it and gets ours", async () => {
   const { operators, clock } = setup();
   const [a, b] = await listedMany(operators, clock, 2);
+  assert.ok(a && b);
   clock.t += 10 * 60_000;
   await send(operators, report(a, clock, 4994, { disagrees: { slot: 4995, details: [] } }), "10.0.0.1");
-  assert.deepStrictEqual(rowOf(operators, a).verdict, { slot: 4995, kind: "alone" });
-  assert.deepStrictEqual(rowOf(operators, a).odd.at, []);
+  assert.deepStrictEqual(rowOf(operators, a)?.verdict, { slot: 4995, kind: "alone" });
+  assert.deepStrictEqual(rowOf(operators, a)?.odd.at, []);
   await send(operators, report(b, clock, 5000), "10.0.0.2");
-  assert.deepStrictEqual(rowOf(operators, a).verdict, { slot: 4995, kind: "odd", agree: 1 });
+  assert.deepStrictEqual(rowOf(operators, a)?.verdict, { slot: 4995, kind: "odd", agree: 1 });
 
   const alone = setup();
   const [solo] = await listedMany(alone.operators, alone.clock, 1);
+  assert.ok(solo);
   alone.clock.t += 10 * 60_000;
   await send(alone.operators, report(solo, alone.clock, 4990, { stateRoot: "11".repeat(32) }), "10.0.0.1");
-  assert.deepStrictEqual(rowOf(alone.operators, solo).verdict, { slot: 4990, kind: "alone" });
+  assert.deepStrictEqual(rowOf(alone.operators, solo)?.verdict, { slot: 4990, kind: "alone" });
 });
 
 test("when several operators say the same block differs, none of them is marked: it is a disagreement", async () => {
   const { operators, clock } = setup();
   const [a, b, c] = await listedMany(operators, clock, 3);
+  assert.ok(a && b && c);
   clock.t += 10 * 60_000;
   const differs = { disagrees: { slot: 4981, details: [] } };
   await send(operators, report(a, clock, 4990, differs), "10.0.0.1");
   await send(operators, report(b, clock, 4990, differs), "10.0.0.2");
   for (const kp of [a, b]) {
-    assert.deepStrictEqual(rowOf(operators, kp).verdict, { slot: 4981, kind: "shared" });
-    assert.deepStrictEqual(rowOf(operators, kp).odd.at, []);
+    assert.deepStrictEqual(rowOf(operators, kp)?.verdict, { slot: 4981, kind: "shared" });
+    assert.deepStrictEqual(rowOf(operators, kp)?.odd.at, []);
   }
-  assert.strictEqual(rowOf(operators, c).verdict, null);
+  assert.strictEqual(rowOf(operators, c)?.verdict, null);
   assert.strictEqual(operators.list().count, 3);
 });
 
 test("an operator that is the odd one out for the set number of blocks is taken off the list", async () => {
   const { operators, clock } = setup({ oddAfter: 2 });
   const [a, b] = await listedMany(operators, clock, 2);
+  assert.ok(a && b);
   clock.t += 10 * 60_000;
   await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: [] } }), "10.0.0.1");
-  assert.deepStrictEqual(rowOf(operators, a).odd, { at: [4981], after: 2 });
+  assert.deepStrictEqual(rowOf(operators, a)?.odd, { at: [4981], after: 2 });
   assert.strictEqual(operators.list().count, 2);
   clock.t += 10 * 60_000;
   await send(operators, report(a, clock, 4982, { stateRoot: "11".repeat(32) }), "10.0.0.1");

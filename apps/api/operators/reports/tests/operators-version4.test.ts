@@ -1,9 +1,7 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { parseReport, HEADING } = require("../report.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { parseReport, HEADING } from "../report.ts";
 
 const address = () => Keypair.generate().publicKey.toBase58();
 
@@ -13,5 +11,6 @@ test("a version 4 report may name 16 models taken as recorded", () => {
 
   const report = parseReport(`${HEADING}\n${JSON.stringify(body)}`);
 
-  assert.equal(report?.answers.recorded.length, 16);
+  assert.ok(report?.v === 4);
+  assert.equal(report.answers.recorded?.length, 16);
 });

@@ -1,11 +1,9 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { Operators } = require("../operators.ts");
-const { parseReport, HEADING } = require("../report.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { Operators } from "../operators.ts";
+import { parseReport, HEADING } from "../report.ts";
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const BLOCKHASH = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
@@ -14,11 +12,11 @@ const NOON = Date.parse("2026-12-11T12:00:00.000Z");
 const NOON_SECS = 1796990400;
 
 const BODY = { v: 1, genesis: CHAIN, key: "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB", slot: 1200, blockhash: BLOCKHASH, stateRoot: ROOT, since: 1797000000, from: 1000, checked: 200, software: "neuron-node 0.1.0", at: NOON_SECS };
-const messageOf = (changes) => `${HEADING}\n${JSON.stringify({ ...BODY, ...changes })}`;
-const readAs = (changes) => parseReport(messageOf(changes));
-const picked = (answers) => ({ v: 3, answers: { mode: "picked", from: 1100, seen: 10, run: 1, ...answers } });
+const messageOf = (changes: object): string => `${HEADING}\n${JSON.stringify({ ...BODY, ...changes })}`;
+const readAs = (changes: object) => parseReport(messageOf(changes));
+const picked = (answers: object) => ({ v: 3, answers: { mode: "picked", from: 1100, seen: 10, run: 1, ...answers } });
 
-const BAD_COUNTS = [
+const BAD_COUNTS: [what: string, answers: object][] = [
   ["a negative number of answers seen", { seen: -1, run: -2 }],
   ["a negative number of answers run", { run: -1 }],
   ["part of an answer run", { run: 0.5 }],
@@ -34,7 +32,7 @@ for (const [what, answers] of BAD_COUNTS) {
   });
 }
 
-const paddedTo = (length) => messageOf({ note: "y".repeat(length - messageOf({ note: "" }).length) });
+const paddedTo = (length: number) => messageOf({ note: "y".repeat(length - messageOf({ note: "" }).length) });
 
 test("a report of exactly 4,096 characters is read", () => {
   const message = paddedTo(4096);
@@ -48,13 +46,13 @@ test("a report of 4,097 characters is not", () => {
 });
 
 test("a differing block may come with eight details and no more", () => {
-  const withDetails = (n) => readAs({ disagrees: { slot: 1201, details: Array(n).fill("d") } });
+  const withDetails = (n: number) => readAs({ disagrees: { slot: 1201, details: Array(n).fill("d") } });
 
   assert.ok(withDetails(8));
   assert.equal(withDetails(9), null);
 });
 
-function signed(changes = {}, keypair = Keypair.generate()) {
+function signed(changes: object = {}, keypair = Keypair.generate()) {
   const message = messageOf({ key: keypair.publicKey.toBase58(), ...changes });
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
   return { message, signature };
@@ -102,8 +100,8 @@ test("a block six past our newest is refused", async () => {
 });
 
 test("a second report of a key while its first is being compared is turned down", async () => {
-  let release;
-  const held = new Promise((r) => (release = r));
+  let release = (_tip: number): void => {};
+  const held = new Promise<number>((r) => (release = r));
   const operators = new Operators({ chain: CHAIN, tip: () => held, block: async () => null, now: () => NOON });
   const keypair = Keypair.generate();
 

@@ -1,46 +1,51 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-const { Keypair } = require("@solana/web3.js");
-const { ed25519 } = require("@noble/curves/ed25519");
-const { AppendLog, eachEntry } = require("../../../append-log/index.ts");
-const { openReports } = require("../../index.ts");
-const { address, CALLER, dataDirWith, served } = require("../../tests/fixtures/served.ts");
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { Keypair } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
+import { AppendLog, eachEntry } from "../../../append-log/index.ts";
+import { openReports } from "../../index.ts";
+import { address, CALLER, dataDirWith, reportsFrom, served } from "../../tests/fixtures/served.ts";
+import type { ShownOperator } from "../operators.ts";
+import type { ReportsLog } from "../reports-log.ts";
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const HEADING = "Neuron Network: an operator's report";
 const TIP = 5000;
 const BLOCK = { blockhash: address(), stateRoot: "ab".repeat(32) };
-const WRITTEN_BEFORE = path.join(__dirname, "../../tests/fixtures/written-by-the-first-version.jsonl");
+const WRITTEN_BEFORE = path.join(import.meta.dirname, "../../tests/fixtures/written-by-the-first-version.jsonl");
 
-const signed = (operator, message) => ({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), operator.secretKey.slice(0, 32))).toString("base64") });
-const report = (operator, said = {}) =>
+type Collecting = { answer?: http.RequestListener; file?: string; log?: ReportsLog; maxBytes?: number; nodeUrl?: string };
+
+const logFrom = (part: object) => part as ReportsLog;
+const signed = (operator: Keypair, message: string) => ({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), operator.secretKey.slice(0, 32))).toString("base64") });
+const report = (operator: Keypair, said: object = {}) =>
   signed(operator, `${HEADING}\n${JSON.stringify({ v: 1, genesis: CHAIN, key: operator.publicKey.toBase58(), slot: 4990, ...BLOCK, since: 1797000000, from: 4000, checked: 990, software: "neuron-node 0.1.0", at: Math.floor(Date.now() / 1000), ...said })}`);
 
-const chainAnswering = async (req, res) => {
+const chainAnswering = async (req: http.IncomingMessage, res: http.ServerResponse) => {
   const { method, params } = JSON.parse(Buffer.concat(await req.toArray()).toString() || "{}");
   return res.end(JSON.stringify({ result: method === "getSlot" ? TIP : { blockhash: BLOCK.blockhash, neuron: { stateRoot: params[0] === 4990 ? BLOCK.stateRoot : "cd".repeat(32) } } }));
 };
 
-async function chainNode(t, answer) {
-  const http = require("http");
+async function chainNode(t: TestContext, answer: http.RequestListener): Promise<string> {
   const server = http.createServer(answer);
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
     server.closeAllConnections();
   });
-  return `http://127.0.0.1:${server.address().port}`;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-async function collecting(t, { answer = chainAnswering, file = path.join(dataDirWith(t), "operators.jsonl"), log = new AppendLog(file), maxBytes = 1e9, nodeUrl } = {}) {
+async function collecting(t: TestContext, { answer = chainAnswering, file = path.join(dataDirWith(t), "operators.jsonl"), log = new AppendLog(file), maxBytes = 1e9, nodeUrl }: Collecting = {}) {
   const url = nodeUrl ?? (await chainNode(t, answer));
   const reports = openReports({ log, logged: (add) => fs.existsSync(file) && eachEntry(file, add), file, maxBytes, oddAfter: 3, chain: CHAIN, nodeUrl: () => url });
   const { ask, ...rest } = await served(t, { reports });
-  const post = async (body) => {
+  const post = async (body: unknown) => {
     const r = await ask("POST", "/feed/operators", { body: typeof body === "string" ? body : JSON.stringify(body) });
     return [r.status, r.body];
   };
@@ -71,7 +76,7 @@ test("a report whose block isn't ours is still taken, and says so", async (t) =>
 });
 
 test("a report of a block we no longer hold is taken without a verdict", async (t) => {
-  const answer = async (req, res) => {
+  const answer = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const { method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
     res.end(JSON.stringify(method === "getSlot" ? { result: TIP } : { error: { code: -32009, message: "Slot was skipped, or missing" } }));
   };
@@ -83,7 +88,7 @@ test("a report of a block we no longer hold is taken without a verdict", async (
 });
 
 const now = () => Math.floor(Date.now() / 1000);
-const REFUSED = [
+const REFUSED: [what: string, made: () => object, status: number, body: object][] = [
   ["is no report", () => ({ message: "hello", signature: "x" }), 400, { error: "report", message: "That isn't an operator's report." }],
   ["has no message", () => ({}), 400, { error: "report", message: "That isn't an operator's report." }],
   ["is for another chain", () => report(Keypair.generate(), { genesis: address() }), 400, { error: "chain", message: "That report is for another chain than this one." }],
@@ -116,9 +121,9 @@ test("the same report twice, and a second one a moment later, are refused, and t
 });
 
 test("two reports of one key at once: the second is told to try in five seconds", { timeout: 10_000 }, async (t) => {
-  let arrived;
-  const asked = new Promise((resolve) => (arrived = resolve));
-  const held = [];
+  let arrived = (_waiting: number): void => {};
+  const asked = new Promise<number>((resolve) => (arrived = resolve));
+  const held: http.ServerResponse[] = [];
   const { post } = await collecting(t, { answer: (_req, res) => arrived(held.push(res)) });
   const operator = Keypair.generate();
   const first = post(report(operator));
@@ -143,11 +148,11 @@ const UNSAVED = { error: "down", message: "The report couldn't be saved just now
 const DOWN = { error: "down", message: "The chain isn't answering right now. The next report will do." };
 for (const [what, given, body] of [
   ["the log is full", { maxBytes: 0 }, FULL],
-  ["the log can't be written", { log: { bytes: 0, add: () => false, info: () => ({}) } }, UNSAVED],
+  ["the log can't be written", { log: logFrom({ bytes: 0, add: () => false, info: () => ({}) }) }, UNSAVED],
   ["the node is down", { nodeUrl: "http://127.0.0.1:1" }, DOWN],
   ["the node answers no JSON", { answer: (_req, res) => res.end("<html>") }, DOWN],
   ["the node cuts its answer off", { answer: (_req, res) => res.writeHead(200, { "Content-Length": 100 }).write("{", () => res.destroy()) }, DOWN],
-]) {
+] satisfies [what: string, given: Collecting, body: object][]) {
   test(`when ${what}, a report is refused 503 and the next one will do`, async (t) => {
     const { post } = await collecting(t, given);
 
@@ -158,7 +163,7 @@ for (const [what, given, body] of [
 const NOT_A_REPORT = "That isn't an operator's report.";
 test("a post of 8,192 bytes is read and one byte more isn't, and only a JSON object is a report", async (t) => {
   const { post } = await collecting(t);
-  const sized = (bytes) => JSON.stringify({ message: "x".repeat(bytes - '{"message":""}'.length) });
+  const sized = (bytes: number) => JSON.stringify({ message: "x".repeat(bytes - '{"message":""}'.length) });
 
   assert.deepEqual(await post(sized(8192)), [400, { error: "report", message: NOT_A_REPORT }]);
   assert.deepEqual(await post(sized(8193)), [413, { error: "size", message: NOT_A_REPORT }]);
@@ -184,7 +189,7 @@ test("a refused post leaves the operator's connection open for the next one", as
 });
 
 test("the log of reports is read from any byte, in whole lines", async (t) => {
-  const { ask, costs } = await collecting(t, { file: WRITTEN_BEFORE, log: { bytes: 0, info: () => ({}) } });
+  const { ask, costs } = await collecting(t, { file: WRITTEN_BEFORE, log: logFrom({ bytes: 0, info: () => ({}) }) });
   const lines = fs.readFileSync(WRITTEN_BEFORE, "utf8");
 
   const whole = await ask("GET", "/feed/operators");
@@ -198,7 +203,7 @@ test("the log of reports is read from any byte, in whole lines", async (t) => {
 
 test("a log nobody has written to, and a read from past its end, are refused", async (t) => {
   const none = await collecting(t);
-  const some = await collecting(t, { file: WRITTEN_BEFORE, log: { bytes: 0, info: () => ({}) } });
+  const some = await collecting(t, { file: WRITTEN_BEFORE, log: logFrom({ bytes: 0, info: () => ({}) }) });
 
   const { status, body } = await none.ask("GET", "/feed/operators");
   const past = await some.ask("GET", "/feed/operators?from=99999999");
@@ -237,7 +242,7 @@ test("the list says of an operator what its last report and its earlier ones say
   assert.deepEqual(third.answers, { mode: "picked", from: 4300, seen: 9, run: 4, taken: 0, recorded: [] });
   assert.deepEqual(fourth.answers, { mode: "all", from: 4300, seen: 5, run: 5, taken: 2, recorded: ["Ho9XRWbMcEN2ooZHB4HBnTpLYr4PpsPzvYQyKXyEFpsn"] });
   assert.deepEqual(fifth.answers, { mode: "none", from: null, seen: 9, run: 0, taken: 0, recorded: [] });
-  assert.deepEqual(body.list.map((row) => row.verdict && row.verdict.kind), ["odd", null, null, null, null]);
+  assert.deepEqual(body.list.map((row: ShownOperator) => row.verdict && row.verdict.kind), ["odd", null, null, null, null]);
 });
 
 test("a report sent before the server restarted is still refused a second time", async (t) => {
@@ -262,7 +267,7 @@ test("a server that collects no reports refuses each reports address for free", 
 });
 
 test("an operator past the allowance is refused in the words of each address", async (t) => {
-  const { ask } = await served(t, { allowed: () => false, reports: { file: WRITTEN_BEFORE, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] } });
+  const { ask } = await served(t, { allowed: () => false, reports: reportsFrom({ file: WRITTEN_BEFORE, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] }) });
 
   const answers = [await ask("GET", "/feed/operators"), await ask("GET", "/feed/operators/list"), await ask("POST", "/feed/operators", { body: "{}" })];
 
@@ -273,7 +278,7 @@ test("an operator past the allowance is refused in the words of each address", a
 test("near misses of the reports' addresses are nobody's", async (t) => {
   const { ask } = await collecting(t);
 
-  for (const [method, at] of [["GET", "/feed/operators/"], ["GET", "/feed/operators/list/"], ["GET", "/feed/operatorsx"], ["POST", "/feed/operators/list"], ["PUT", "/feed/operators"], ["OPTIONS", "/feed/operators"], ["GET", "/feed/operators/lis%74"]]) {
+  for (const [method, at] of [["GET", "/feed/operators/"], ["GET", "/feed/operators/list/"], ["GET", "/feed/operatorsx"], ["POST", "/feed/operators/list"], ["PUT", "/feed/operators"], ["OPTIONS", "/feed/operators"], ["GET", "/feed/operators/lis%74"]] as const) {
     const { status, text } = await ask(method, at);
     assert.deepEqual([status, text], [404, ""], `${method} ${at}`);
   }
