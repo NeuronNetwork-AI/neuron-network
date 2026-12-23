@@ -134,9 +134,6 @@ async function signatures(addr: string, cap: number): Promise<Signature[]> {
 }
 
 // ---- who gained and lost what in a transaction --------------------------------------------
-/** The fee payer, the signers, and each owner's holdings before the transaction and change in
- *  SOL (lamports, fee added back for the payer) and in each token (raw amounts), from the
- *  transaction's own balances. A token account's lamports (its deposit) count for its owner. */
 const lamportsAt = (balances: number[], i: number): bigint => BigInt(balances[i] as number);
 
 function amountsOf(owners: Map<string, Amounts>, owner: string): Amounts {
@@ -145,6 +142,9 @@ function amountsOf(owners: Map<string, Amounts>, owner: string): Amounts {
   return amounts;
 }
 
+/** The fee payer, the signers, and each owner's holdings before the transaction and change in
+ *  SOL (lamports, fee added back for the payer) and in each token (raw amounts), from the
+ *  transaction's own balances. A token account's lamports (its deposit) count for its owner. */
 export function flows(tx: Tx): Flows {
   const msgKeys = tx.transaction.message.accountKeys;
   const keys = msgKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
@@ -335,7 +335,7 @@ async function normal() {
       if (keys.some((k) => k.pubkey === VOTE)) continue;
       const payer = found(keys[0]).pubkey;
       payers.set(payer, (payers.get(payer) || 0) + 1);
-      inBlock.set(payer, found(t.transaction.signatures[0]));
+      inBlock.set(payer, t.transaction.signatures[0] as string);
     }
     console.error(`  block ${block.blockHeight}: ${payers.size} payers so far`);
   }
@@ -348,7 +348,7 @@ async function normal() {
   const txOf = (sig: string) => found(cache.get(sig));
   for (const w of candidates) {
     if (sampled.length >= nWallets) break;
-    const sigs: Signature[] = past ? [{ signature: found(inBlock.get(w)), err: null }, ...(await rpc<Signature[]>("getSignaturesForAddress", [w, { limit: 99, before: inBlock.get(w) }]))] : await rpc<Signature[]>("getSignaturesForAddress", [w, { limit: 100 }]);
+    const sigs: Signature[] = past ? [{ signature: inBlock.get(w) as string, err: null }, ...(await rpc<Signature[]>("getSignaturesForAddress", [w, { limit: 99, before: inBlock.get(w) }]))] : await rpc<Signature[]>("getSignaturesForAddress", [w, { limit: 100 }]);
     const ok = sigs.filter((s) => s.err === null);
     const times = ok.map((s) => s.blockTime).filter((time): time is number => Boolean(time));
     // A wallet with 100 transactions inside a day is a bot (or trades like one).
@@ -449,7 +449,7 @@ async function history() {
         } catch {
           continue; // a transaction this reader can't follow: left out of the history
         }
-        txs.push({ sig: found(tx.transaction.signatures[0]), slot: tx.slot, idx: tx.transactionIndex, time: tx.blockTime, ...p });
+        txs.push({ sig: tx.transaction.signatures[0] as string, slot: tx.slot, idx: tx.transactionIndex, time: tx.blockTime, ...p });
         if (p.signed && tx.slot < g.first) signedBefore++;
       }
       token = r.paginationToken;
