@@ -191,6 +191,38 @@ fn a_restart_starts_from_the_last_snapshot_and_keeps_its_history() {
     assert_eq!(get_tx(&full, &more[0])["slot"], 11);
 }
 
+#[cfg(unix)]
+#[test]
+fn an_archive_made_while_another_is_being_compressed_is_compressed_too() {
+    let dir = temp_dir("snap-upkeep-overlap");
+    let node = open(&dir, storage(0), None);
+    node.wait_for_upkeep();
+    let blocks = data(&dir).join("blocks");
+    std::fs::create_dir_all(&blocks).unwrap();
+    let slow_archive = blocks.join("blocks-000000000000-000000000000.jsonl");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&slow_archive)
+        .status()
+        .unwrap();
+    assert!(made.success());
+
+    grow(&node, EVERY, GENESIS + 1);
+    let compressing = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&slow_archive)
+        .unwrap();
+    grow(&node, EVERY, GENESIS + 50);
+    drop(compressing);
+    node.wait_for_upkeep();
+
+    let archives: Vec<_> = store::list_archives(&data(&dir))
+        .unwrap()
+        .iter()
+        .map(|a| (a.first, a.last, a.compressed))
+        .collect();
+    assert_eq!(archives, vec![(0, 0, true), (1, 4, true), (5, 8, true)]);
+}
+
 #[test]
 fn a_crash_re_executes_only_the_blocks_after_the_last_snapshot() {
     let dir = temp_dir("snap-crash");
