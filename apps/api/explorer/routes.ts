@@ -1,7 +1,7 @@
 import { METHODS } from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { documentedJson, ServerFailed, isTooLong, isUnreadable, typed } from "../contract/index.ts";
+import { documentedJson, isTooLong, isUnreadable, ServerFailed, typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
