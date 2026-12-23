@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Keypair } = require("@solana/web3.js");
-const { parseReport, HEADING } = require("./operators.ts");
+const { parseReport, HEADING } = require("./report.ts");
 
 const address = () => Keypair.generate().publicKey.toBase58();
 

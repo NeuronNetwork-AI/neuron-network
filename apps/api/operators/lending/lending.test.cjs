@@ -7,8 +7,10 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { Lending, linkMessage, readLinks, signedGate, machineRows, joining, LINKS_FILE, GATE_HEADING } = require("./lending.ts");
-const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.ts");
+const { Lending, linkMessage } = require("./lending.ts");
+const { readLinks, LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./node-files.ts");
+const { signedGate, GATE_HEADING } = require("./gate.ts");
+const { machineRows, joining } = require("./machines.ts");
 
 const WALLET_A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const WALLET_B = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";

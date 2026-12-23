@@ -5,8 +5,9 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { joining } = require("./lending.ts");
-const { Operators, HEADING } = require("../reports/operators.ts");
+const { joining } = require("./machines.ts");
+const { Operators } = require("../reports/operators.ts");
+const { HEADING } = require("../reports/report.ts");
 
 const KEY = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const OTHER = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";

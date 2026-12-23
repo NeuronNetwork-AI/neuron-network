@@ -80,6 +80,15 @@ test("a list whose writers' record can't be read says something went wrong, and 
   assert.equal(logged.join().includes(WALLET), false);
 });
 
+test("a list of who is let in that can't be read is said in the server's log, and the first machines stand in", async (t) => {
+  const { ask, logged } = await lendingServer(t, { files: { "lane-invited.json": "{ cut" } });
+
+  const { status } = await ask("GET", "/feed/operators/list");
+
+  assert.equal(status, 200);
+  assert.match(logged.join(), /lane-invited\.json can't be read/);
+});
+
 test("links that can't be read leave the machines joining off the list, and the log says so", async (t) => {
   const { ask, logged } = await lendingServer(t, { files: { ...KEPT_BY_THE_NODE, "lane-links.json": "[]" } });
 

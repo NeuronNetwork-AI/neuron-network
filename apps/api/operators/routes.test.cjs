@@ -180,9 +180,11 @@ test("a caller past the allowance is turned down before the node is asked", asyn
   assert.deepEqual(asked, []);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+test("an error nobody expected answers with an empty 500, is logged, and keeps the server up", async (t) => {
+  const logged = [];
   const reports = { ...openReports(null), take: async () => { throw new Error("boom"); } };
-  const { call } = await served(t, { reports });
+  const { call } = await served(t, { reports, log: (line) => logged.push(line) });
   assert.deepEqual(await call("POST", "/feed/operators", "{}"), { status: 500, body: "" });
+  assert.match(logged.join(), /^operators: a report failed: Error: boom/);
   assert.equal((await call("GET", "/feed/operators/list")).status, 200);
 });

@@ -1,9 +1,3 @@
-// work.cjs: what the driver passes on from an operator's machine that writes answers. The last
-// test runs a real neuron-node with stories260K that writes nothing itself, behind a small server
-// that passes things on as server.cjs does, and `neuron-node write` beside it as another machine
-// would run it: it gets the chain's files through /sync, the list of models through /rpc and its
-// work through /sync/work, and the answer it writes lands in a block. Skipped without the node or
-// the weights.
 "use strict";
 
 const test = require("node:test");
@@ -17,7 +11,9 @@ const { Keypair } = require("@solana/web3.js");
 const { loadInfo, Tokenizer, startLocalNode, Llm, CHAIN, REPO } = require("../../../../packages/model-client/index.cjs");
 const { LaneSession } = require("../../../../packages/lane-client/lane.cjs");
 const { pass } = require("../../http/index.ts");
-const { operatorKeys, passWork, joinLimit, WORK } = require("./work-calls.ts");
+const { operatorKeys } = require("../lending/operator-keys.ts");
+const { passWork, WORK } = require("./work-calls.ts");
+const { joinLimit } = require("./join-limit.ts");
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
@@ -26,7 +22,6 @@ const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "packages/model/target
 
 const address = () => Keypair.generate().publicKey.toBase58();
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
-/** What a call was answered with: the status, and the reason's name when it was turned down. */
 const said = async (r) => [r.status, r.status === 200 || r.status === 204 ? null : (await r.json()).error];
 
 test("LANE_OPERATORS is a list of keys", () => {
@@ -96,7 +91,6 @@ test("passWork tells what the node answered, so only a request it took is counte
 });
 
 test("what is no call, or longer than the node reads, stops at the driver", async () => {
-  // Nothing listens here, so whatever is passed on finds the node down.
   const server = http.createServer((req, res) => passWork(req, res, "http://127.0.0.1:1"));
   const url = await listen(server);
   const post = (route, body) => fetch(url + route, { method: "POST", body });
@@ -127,8 +121,6 @@ test("what a machine found reading answers again is passed on, up to the 4 MB th
   }
 });
 
-/** The parts of server.cjs's server an operator's machine uses: its calls, which work.cjs
- *  passes on, the downloads under /sync, and lookups at /rpc. */
 function serve(node) {
   const seen = { take: 0, words: 0, answers: 0 };
   const server = http.createServer(async (req, res) => {

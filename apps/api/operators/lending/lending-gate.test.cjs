@@ -7,8 +7,9 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { Holders } = require("../../wallet-gate/index.ts");
-const { Lending, linkMessage, LINKS_FILE, gateKey } = require("./lending.ts");
-const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.ts");
+const { Lending, linkMessage } = require("./lending.ts");
+const { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./node-files.ts");
+const { gateKey } = require("./gate.ts");
 
 test("the page's words are the bytes the node's link_message makes for the same inputs", () => {
   const said = linkMessage({ wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", machine: "11111111111111111111111111111112", chain: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d", at: 1_800_000_000 });

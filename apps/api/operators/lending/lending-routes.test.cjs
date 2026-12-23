@@ -8,8 +8,8 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { served } = require("../fixtures/served.cjs");
-const { Lending, LINKS_FILE } = require("./lending.ts");
-const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.ts");
+const { Lending } = require("./lending.ts");
+const { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./node-files.ts");
 
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 

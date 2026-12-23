@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const http = require("http");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
-const { HEADING } = require("./operators.ts");
+const { HEADING } = require("./report.ts");
 const { openReports } = require("../index.ts");
 
 const address = () => Keypair.generate().publicKey.toBase58();

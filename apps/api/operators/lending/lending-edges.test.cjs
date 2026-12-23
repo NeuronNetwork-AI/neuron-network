@@ -8,7 +8,8 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { served } = require("../fixtures/served.cjs");
-const { Lending, LINKS_FILE } = require("./lending.ts");
+const { Lending } = require("./lending.ts");
+const { LINKS_FILE } = require("./node-files.ts");
 const { passWork } = require("../sync/work-calls.ts");
 
 const WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
@@ -67,14 +68,15 @@ test("each word of the gate is later than the one before, in the same second and
   assert.deepEqual(posted.map((word) => word.at), [1_800_000_000, 1_800_000_001, 1_800_000_002]);
 });
 
-test("a wallet's machines that can't be read are answered 500, without saying where the file is", async (t) => {
+test("a wallet's machines that can't be read are answered 500 without saying where the file is, and the log says why", async (t) => {
   const { lending, dataDir } = lendingWith(t, "{ broken");
 
-  const { ask } = await served(t, { lending });
+  const { ask, logged } = await served(t, { lending });
   const { status, body } = await ask("GET", `/feed/operators/mine?wallet=${WALLET}`);
 
   assert.deepEqual([status, body.error], [500, "read"]);
   assert.equal(JSON.stringify(body).includes(dataDir), false);
+  assert.match(logged.join(), /^lending: a wallet's machines can't be read \(/);
 });
 
 test("a link of 2,048 bytes is passed on, one byte more is refused, and the gate's word never gets through", async (t) => {
