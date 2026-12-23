@@ -150,6 +150,34 @@ test("a reader who took up others' conversations loses the ones left alone longe
   assert.deepEqual(heard.map((events) => typesOf(events).includes("closed")), [true, true, false, false]);
 });
 
+test("no conversation ends when the new message is refused for having too many", async () => {
+  const { chats, chain, say, watch } = terminal({ gated: true }, { perClientChats: 1 });
+  const answered = async (who) => {
+    const { chat } = await say(null, "Hi", who);
+    chain.release();
+    await settle();
+    return chat;
+  };
+  const heard = watch(await answered("1.1.1.1"));
+  await say(await answered("2.2.2.2"), "More", "1.1.1.1");
+
+  assert.deepEqual(refusalOf(() => chats.send(null, "Hi", "1.1.1.1")), MANY);
+
+  assert.deepEqual(typesOf(heard), ["hello"]);
+  assert.equal(chats.info().open, 2);
+});
+
+test("a message refused for want of room doesn't count towards the hour", async () => {
+  for (const [limits, refusal] of [[{ perClientChats: 1 }, MANY], [{ maxChats: 1 }, FULL]]) {
+    const { chats, chain, say } = terminal({ gated: true }, { perClientHour: 2, ...limits });
+    const { chat } = await say(null, "Hi");
+    assert.deepEqual(refusalOf(() => chats.send(null, "Hi", "1.1.1.1")), refusal);
+    chain.release();
+    await settle();
+    assert.equal(chats.send(chat, "Second", "1.1.1.1").turn, 2);
+  }
+});
+
 test("a conversation that waits for its answer is never the one that ends", async () => {
   const { chats, chain, clock, watch } = terminal({ gated: true }, { perClientChats: 2 });
   const waiting = chats.send(null, "a", "1.1.1.1");
