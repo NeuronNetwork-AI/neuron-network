@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TEXT_MAX, blocked, cleanText, plain } from "./index.ts";
+import { TEXT_MAX, blocked, cleanText, undisguise } from "./index.ts";
 
 const LENGTH = { ok: false, code: "text", message: "Write a question of 3 to 100 characters." };
 const LETTERS = { ok: false, code: "text", message: "Use letters, numbers and simple punctuation only." };
@@ -77,11 +77,11 @@ test("disguised words are found: in digits, in pieces and in capitals", () => {
 });
 
 test("ordinary words that only look like a blocked one are allowed", () => {
-  for (const t of ["", "Play music until dark", "Can Max count to ten?", "Is the grass green?", "Do you like the class?", "Pass the grass, Max", "Cassie from Essex is skilled", "Lily likes pro fit people"]) assert.equal(blocked(t), false, t);
+  for (const t of ["", "Play music until dark", "Can Max count to ten?", "Is the grass green?", "Do you like the class?", "Pass the grass, Max", "Cassie from Essex is skilled", "Lily likes pro fit people", "Lily sees co kite in rain"]) assert.equal(blocked(t), false, t);
 });
 
-test("plain text is lowercase, with each digit that stands in for a letter put back", () => {
-  assert.equal(plain("0134 57 NEUR0N 289"), "oiea st neuron 289");
+test("undisguised text is lowercase, with each digit that stands in for a letter put back", () => {
+  assert.equal(undisguise("0134 57 NEUR0N 289"), "oiea st neuron 289");
 });
 
 test("accepted text is always short, safe to print and accepted again as it is", () => {
