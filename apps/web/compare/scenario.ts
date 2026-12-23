@@ -1,0 +1,14 @@
+import type { Page } from "playwright-core";
+
+export type Answer = {
+  readonly status: number;
+  readonly body: unknown;
+};
+
+export type Scenario = {
+  readonly name: string;
+  readonly path: string;
+  readonly answers: Readonly<Record<string, Answer>>;
+  readonly storage?: Readonly<Record<string, string>>;
+  readonly act?: (page: Page) => Promise<void>;
+};

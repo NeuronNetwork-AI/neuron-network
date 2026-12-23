@@ -1,0 +1,59 @@
+import { useServices } from "../page/services.ts";
+import { SiteFrame } from "../page/SiteFrame.tsx";
+import { counted } from "./hosting.ts";
+import { ModelCard } from "./ModelCard.tsx";
+import { useModelList } from "./useModelList.ts";
+import type { ModelListState } from "./useModelList.ts";
+import "./models.css";
+
+function noteFor(list: ModelListState, isLocal: boolean): string | null {
+  switch (list.kind) {
+    case "loading":
+      return "Loading the models…";
+    case "listed":
+      return list.models.length === 0 ? "No model is running on the chain right now." : null;
+    case "not-listed":
+      return "The models aren't listed right now.";
+    case "unreachable":
+      return isLocal
+        ? "Nothing answers at 127.0.0.1:4174. Start the terminal with readers' terminals open."
+        : "The list didn't load. This page tries again every half minute.";
+  }
+}
+
+export function ModelsPage() {
+  const { server } = useServices();
+  const list = useModelList();
+  const note = noteFor(list, server.isLocal);
+  const models = list.kind === "listed" ? list.models : [];
+  const minutes = list.kind === "listed" ? list.countedOverMinutes : null;
+  return (
+    <SiteFrame menuPage="models" section="Models">
+      <main className="mods" id="main">
+        <header className="mods__head">
+          <h1>The models the network runs</h1>
+          <p className="lead">
+            Each model is a program on the chain that anyone can ask. Lending machines write its
+            answers. A model hosted by few machines is where a new graphics card helps most.
+          </p>
+          <p className="hud" hidden={models.length === 0}>
+            {counted(models.length, "model")}
+          </p>
+        </header>
+        <p className="mods__note" role="status" aria-live="polite" hidden={note === null}>
+          {list.kind === "loading" ? <span className="wait">{note}</span> : note}
+        </p>
+        <ul className="mods__list" hidden={models.length === 0}>
+          {models.map((model) => (
+            <ModelCard key={model.id} model={model} />
+          ))}
+        </ul>
+        <p className="mods__fine">
+          A machine counts for a model when it asked this node for work for it in the last{" "}
+          <span>{minutes ?? "few"}</span> minutes. Which machines they are isn&apos;t shown. To lend
+          yours, see <a href="/operators/">Operators</a>.
+        </p>
+      </main>
+    </SiteFrame>
+  );
+}

@@ -1,0 +1,50 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite-plus";
+import { oldPages } from "./build/oldPages.ts";
+import { OLD_SITE, OUTPUT, pageFiles, PORT, SOURCE } from "./build/places.ts";
+import { prerenderWhileBuilding, prerenderWhileServing } from "./build/prerender.ts";
+import { sharedHead } from "./build/sharedHead.ts";
+
+export default defineConfig({
+  root: SOURCE,
+  publicDir: OLD_SITE,
+  plugins: [react(), oldPages(), prerenderWhileBuilding(), prerenderWhileServing(), sharedHead()],
+  build: { outDir: OUTPUT, emptyOutDir: true, rolldownOptions: { input: pageFiles() } },
+  server: { host: "127.0.0.1", port: PORT, strictPort: true },
+  preview: { host: "127.0.0.1", port: PORT, strictPort: true },
+  fmt: { printWidth: 100, ignorePatterns: ["dist/**", "**/*.md"] },
+  lint: {
+    ignorePatterns: ["dist/**"],
+    plugins: ["typescript", "react", "jsx-a11y", "import", "unicorn", "oxc"],
+    jsPlugins: ["./rules/noComments.ts"],
+    options: { typeAware: true, typeCheck: true },
+    rules: {
+      "house/no-comments": "error",
+      "max-lines": ["error", { max: 150, skipBlankLines: true }],
+      "max-lines-per-function": ["error", { max: 30, skipBlankLines: true }],
+      "max-params": ["error", { max: 5 }],
+      "max-depth": ["error", { max: 3 }],
+      "no-nested-ternary": "error",
+      "jsx-a11y/prefer-tag-over-role": "off",
+      "import/no-cycle": "error",
+      "react/rules-of-hooks": "error",
+      "react/exhaustive-deps": "error",
+      "typescript/no-explicit-any": "error",
+      "typescript/no-non-null-assertion": "error",
+      "typescript/consistent-type-imports": "error",
+      "typescript/no-floating-promises": "error",
+      "typescript/switch-exhaustiveness-check": "error",
+    },
+    overrides: [
+      {
+        files: ["**/*.tsx"],
+        rules: { "max-lines-per-function": ["error", { max: 60, skipBlankLines: true }] },
+      },
+      {
+        files: ["**/*.test.ts", "**/*.test.tsx"],
+        rules: { "max-lines": ["error", { max: 300, skipBlankLines: true }] },
+      },
+    ],
+  },
+  test: { root: import.meta.dirname, environment: "jsdom", setupFiles: ["./src/testing/setup.ts"] },
+});

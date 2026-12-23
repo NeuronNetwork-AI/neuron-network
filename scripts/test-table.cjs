@@ -41,6 +41,7 @@ function count(list, re) {
 
 const MOCHA = /^\s*it\(/gm;
 const NODE_TEST = /^\s*test\(/gm;
+const WEB_TEST = /^\s*test(\.for)?\(/gm;
 const RUST = /^\s*#\[(tokio::)?test\b/gm;
 const RUST_IGNORED = /^\s*#\[ignore\b/gm;
 
@@ -79,6 +80,13 @@ const suites = [
     where: "`tests/site/`",
     ...{ tests: count(files("tests/site", ".test.cjs"), NODE_TEST), ignored: 0 },
     run: "`npm run site:test`",
+    push: true,
+  },
+  {
+    name: "The site's pages in React",
+    where: "`apps/web/`",
+    ...{ tests: count([...files("apps/web", ".test.ts"), ...files("apps/web", ".test.tsx")], WEB_TEST), ignored: 0 },
+    run: "`npm run web:test`",
     push: true,
   },
   { name: "Solana programs, unit tests", where: "`programs/`", ...rust("programs"), run: "`cargo test`", push: true },

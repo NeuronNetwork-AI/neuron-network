@@ -64,11 +64,12 @@ Say what someone using the site or the chain would notice, not which files moved
 
 ## Before pushing
 
-Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`:
+Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`, and the third is for the site's pages in React:
 
 ```bash
 npm ci
 mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
+npm --prefix apps/web ci
 ```
 
 If your copy still has `llm/` or `rollup/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `packages/model/`, and `rollup/target` into `apps/chain/`. If you trained a judge or read transfers for one, move `llm/judge/data/train.tsv`, `llm/judge/data/valid.tsv`, `llm/judge/model/*.nllm` and `llm/judge/transfers/data/` to the same places under `packages/model/judge/`. Git doesn't ignore them at the old path any more, so don't commit them from there. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
@@ -80,6 +81,8 @@ npm run typecheck
 npm run terminal:test
 npm run sdk:test
 npm run site:test
+npm run web:check
+npm run web:test
 npm run model:replay:test
 npm run checkup:test
 node packages/model-client/pq.test.cjs

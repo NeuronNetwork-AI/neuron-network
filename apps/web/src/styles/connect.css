@@ -1,0 +1,65 @@
+.nav__wallet {
+  position: relative;
+  display: flex;
+}
+.nav__wallet > .btn {
+  min-width: 132px;
+  white-space: nowrap;
+}
+.nav__pop {
+  position: absolute;
+  top: calc(100% + var(--space-5));
+  right: 0;
+  width: 280px;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.nav__pop[hidden] {
+  display: none;
+}
+.nav__pop p {
+  margin: 0;
+}
+.nav__menu .nav__pop a {
+  display: inline;
+  min-height: 0;
+  border: 0;
+  color: var(--color-primary);
+  font-size: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+}
+.nav__choice {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+}
+.nav__choice img {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+}
+@media (max-width: 1160px) {
+  .nav__wallet {
+    flex-direction: column;
+  }
+  .nav__pop {
+    position: static;
+    width: auto;
+    margin-top: var(--space-3);
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font-size: 15px;
+  }
+  .nav__menu .nav__choice {
+    margin-top: 0;
+  }
+}

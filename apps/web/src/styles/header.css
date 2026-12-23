@@ -1,0 +1,49 @@
+.site-header {
+  display: block;
+  min-height: 65px;
+}
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
+}
+.nav__in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 64px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target);
+  color: var(--color-text-primary);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+.brand__mark {
+  display: block;
+  width: auto;
+  height: 30px;
+  flex: none;
+}
+.brand__sub {
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--color-border);
+}
+.brand--small {
+  font-size: 16px;
+  gap: var(--space-2);
+}
+.brand--small .brand__mark {
+  height: 24px;
+}

@@ -1,0 +1,51 @@
+import { globSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright-core";
+import type { Browser } from "playwright-core";
+import { OLD_SITE, OUTPUT } from "../build/places.ts";
+import { lookAt, outlineScript } from "./browserPage.ts";
+import { differencesBetween } from "./differences.ts";
+import type { Scenario } from "./scenario.ts";
+import { addressOf, serveFolder } from "./serveFolder.ts";
+
+const WIDTHS = [360, 768, 1280, 1920];
+const PICTURES = path.join(import.meta.dirname, "pictures");
+
+type ScenarioFile = { readonly scenarios: readonly Scenario[] };
+
+async function scenariosOf(names: readonly string[]): Promise<Scenario[]> {
+  const files = globSync("scenarios/*.ts", { cwd: import.meta.dirname }).filter(
+    (file) => names.length === 0 || names.includes(path.basename(file, ".ts")),
+  );
+  if (files.length === 0) throw new Error(`no scenarios for ${names.join(", ")}`);
+  const loaded: ScenarioFile[] = await Promise.all(files.map((file) => import(`./${file}`)));
+  return loaded.flatMap(({ scenarios }) => scenarios);
+}
+
+const outline = await outlineScript();
+const servers = await Promise.all([serveFolder(OLD_SITE), serveFolder(OUTPUT)]);
+const [oldSite = "", newSite = ""] = servers.map(addressOf);
+
+async function compareAt(browser: Browser, scenario: Scenario, width: number): Promise<boolean> {
+  const before = await lookAt(browser, oldSite, scenario, width, outline);
+  const after = await lookAt(browser, newSite, scenario, width, outline);
+  const picture = path.join(PICTURES, `${scenario.name.replaceAll(" ", "-")}-${width}`);
+  writeFileSync(`${picture}-old.png`, before.picture);
+  writeFileSync(`${picture}-new.png`, after.picture);
+  const differences = differencesBetween(before, after);
+  console.log(
+    `${differences.length === 0 ? "same" : "DIFFERENT"}  ${scenario.name}, ${width} wide`,
+  );
+  differences.forEach((difference) => console.log(`    ${difference}`));
+  return differences.length === 0;
+}
+
+mkdirSync(PICTURES, { recursive: true });
+const browser = await chromium.launch({ channel: "chrome" });
+const checks = (await scenariosOf(process.argv.slice(2))).map((scenario) =>
+  Promise.all(WIDTHS.map((width) => compareAt(browser, scenario, width))),
+);
+const results = (await Promise.all(checks)).flat();
+await browser.close();
+servers.forEach((server) => server.close());
+process.exitCode = results.every(Boolean) ? 0 : 1;

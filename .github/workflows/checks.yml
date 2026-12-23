@@ -56,6 +56,26 @@ jobs:
       - name: README tests table matches the code
         run: npm run readme:check
 
+  web:
+    name: The site's pages in React
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install
+        run: npm --prefix apps/web ci
+      - name: Formatting, types and code rules
+        run: npm run web:check
+      - name: Tests
+        run: npm run web:test
+      - name: Build
+        run: npm --prefix apps/web run build
+
   format:
     name: Rust formatting
     runs-on: ubuntu-latest
