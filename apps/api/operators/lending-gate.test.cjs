@@ -6,7 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { Holders } = require("../access/index.cjs");
+const { Holders } = require("../wallet-gate/index.ts");
 const { Lending, linkMessage, LINKS_FILE, gateKey } = require("./lending.cjs");
 const { STANDING_FILE, INVITED_FILE, REQUESTS_FILE } = require("./writers.cjs");
 
