@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
 const { createApi } = require("../contract/index.ts");
+const { allowance } = require("../http/index.ts");
 const { explorerRoutes } = require("./index.ts");
 const { askNode } = require("./node.ts");
 const { Reads } = require("./reads.ts");
@@ -187,6 +188,36 @@ test("a body of exactly 64 KB and a batch of 25 calls are answered", async (t) =
   const { post } = await served(t);
   assert.equal((await post(JSON.stringify(call("getSlot")).padEnd(BODY_MAX_BYTES))).body.result, "getSlot");
   assert.equal((await post(slots(25))).body.filter((a) => a.result === "getSlot").length, 25);
+});
+
+test("params or an id nested more than 100 deep are refused, cost their call, and never reach the log or the node", async (t) => {
+  const { url, asked, said } = await served(t, { allowed: allowance({ now: () => 0 }) });
+  const nested = (depth) => "[".repeat(depth) + "]".repeat(depth);
+  const posted = async (id, params) => (await fetch(`${url}/rpc`, { method: "POST", body: `{"id":${id},"method":"getSlot","params":${params}}` })).status;
+
+  assert.deepEqual([await posted(1, nested(100)), await posted(nested(100), "[]")], [200, 200]);
+  assert.deepEqual([await posted(1, nested(101)), await posted(nested(101), "[]")], [400, 400]);
+  assert.deepEqual([await posted(1, nested(9_000)), await posted(nested(9_000), "[]")], [400, 400]);
+  assert.equal(await posted(1, `{"a":${nested(100)}}`), 400);
+  const more = [];
+  for (let i = 0; i < 300; i++) more.push(await posted(1, nested(9_000)));
+
+  assert.deepEqual([more[0], more.at(-1)], [400, 429]);
+  assert.deepEqual(asked, ["getSlot", "getSlot"]);
+  assert.deepEqual(said, ["rpc: viewers told apart by socket"]);
+});
+
+test("one call nested too deeply refuses the whole batch, wherever it stands, and each call in it is counted", async (t) => {
+  const { url, asked, costs, said } = await served(t);
+  const deep = `{"id":2,"method":"getSlot","params":${"[".repeat(101)}${"]".repeat(101)}}`;
+  const plain = JSON.stringify(call("getSlot"));
+
+  for (const batch of [[plain, deep], [deep, plain]]) {
+    const r = await fetch(`${url}/rpc`, { method: "POST", body: `[${batch}]` });
+    assert.deepEqual([r.status, await r.json()], [400, refusal(-32600, "The call is nested too deeply")]);
+  }
+
+  assert.deepEqual([costs, asked, said], [[2, 2], [], ["rpc: viewers told apart by socket"]]);
 });
 
 test("past the allowance a lookup and a notice are turned away, and nothing is asked or sent", async (t) => {
