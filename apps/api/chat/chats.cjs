@@ -15,7 +15,7 @@
 //
 //   Chats                      the conversations, the line and the sessions they borrow
 //   ChatRooms                  the models a reader can choose from, each with a Chats of its
-//                              own; one can be kept for NEURON holders (holders.cjs)
+//                              own; one can be kept for NEURON holders (wallet-gate)
 //   chainBackend(...)          what Chats asks of the chain: start, append, run a reply
 //   cleanMessage(raw)          a reader's message as it will be sent, or a ChatError
 //
@@ -363,8 +363,8 @@ class Chats {
  *
  * A room that is gated is kept for wallets that hold NEURON. By default that is a room with
  * `holders: true`; `gated(room)` says it from a setting that can change while the service runs
- * (gate.cjs), and the next message follows it. Every message to a gated room, the
- * first and each one after, needs a pass that `passes` (a holders.cjs Holders) still takes. The
+ * (wallet-gate), and the next message follows it. Every message to a gated room, the
+ * first and each one after, needs a pass that `passes` (wallet-gate's Holders) still takes. The
  * page is told the rule with it: { minUsd, minFrom } when a minimum in dollars applies or will.
  * Watching a conversation needs none: its words are on the chain for anyone to read.
  */
@@ -399,7 +399,7 @@ class ChatRooms {
   /**
    * Like Chats.send, with `model`: the id of the model for a new chat (left out: the only one
    * live), and `pass`: the reader's holder pass, for a room kept for holders. Throws a
-   * ChatError, or a holders.cjs HolderError when the pass isn't taken.
+   * ChatError, or wallet-gate's HolderError when the pass isn't taken.
    */
   async send(id, raw, client, model = null, pass = null) {
     const room = this.roomFor(id, model);

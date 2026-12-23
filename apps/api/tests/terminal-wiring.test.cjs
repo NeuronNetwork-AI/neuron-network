@@ -10,7 +10,7 @@ const NOW = Date.now();
 process.env.PORT = "0";
 mock.method(Date, "now", () => NOW);
 const { serveFeed, moveToChain } = require("../server.cjs");
-const { HolderError } = require("../access/index.cjs");
+const { HolderError } = require("../wallet-gate/index.ts");
 
 const FEATURES = {
   asks: { prepare: () => ({ from: "asks" }) },

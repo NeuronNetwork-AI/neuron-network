@@ -3,7 +3,7 @@
 // terminal service): POST /feed/chat sends a message, GET /feed/chat/events streams the
 // conversation. Each browser tab is its own conversation, and a reload picks it up again.
 // A model on the list can be kept for wallets that hold NEURON: the reader connects a wallet
-// and signs a free message (POST /feed/holder, apps/api/access/holders.cjs), and the pass that comes back
+// and signs a free message (POST /feed/holder, apps/api/wallet-gate), and the pass that comes back
 // goes with each message to that model.
 //
 // The page is laid out the way chat apps are (index.html): a menu on the left with recent

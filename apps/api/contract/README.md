@@ -32,6 +32,7 @@ Only `picks` is in the document so far. The live feed's events, and the requests
 - A body is read as JSON whatever type the page names, because pages have always been able to send one without it.
 - `ready()` fails when a feature can't load, so a bad release stops at the start and doesn't answer errors.
 - A route that writes its own answer, such as a log, calls `reply.hijack()` after the work that can fail. Fastify drops an error thrown after it, and the caller would wait for ever.
+- Fastify sends a thrown value that isn't an error as a normal answer when a route's own error handler throws it on. Here it becomes an error first, so it is logged and answers 500. The log names an object's keys, and never what they hold.
 - A caller that hangs up part way isn't a failure, so it isn't logged.
 - An address nobody has, an address spelled with codes such as `%73`, a method an address doesn't take and a broken address all get an empty 404, as before.
 - Answers aren't checked against their schemas while the server runs. Tests check them, so a wrong schema can't take a working route down.

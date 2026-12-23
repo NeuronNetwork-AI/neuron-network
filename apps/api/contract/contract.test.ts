@@ -4,11 +4,16 @@ import net from "node:net";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { inspect } from "node:util";
 import { z } from "zod";
 import { createApi, documentOf, isTooLong, isUnreadable, refusal, typed } from "./index.ts";
 import type { Feature } from "./index.ts";
 
 const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
+
+const rethrow = (error: unknown): never => {
+  throw error;
+};
 
 const echo: Feature = async (app) => {
   typed(app).post("/feed/echo", {
@@ -26,9 +31,21 @@ const echo: Feature = async (app) => {
   typed(app).get("/feed/card/:id", { schema: { params: z.object({ id: z.string() }), response: { 200: z.object({ id: z.string() }) } } }, async (request) => ({ id: request.params.id }));
 };
 
-async function served(t: TestContext) {
+const faulty = (thrown: unknown): Feature => async (app) => {
+  const schema = { hide: true };
+  const fail = async () => rethrow(thrown);
+  const failOnItsOwn = async () => rethrow(new Error("the node went away"));
+  app.get("/feed/handler", { schema }, fail);
+  app.get("/feed/rethrown", { schema, errorHandler: rethrow }, fail);
+  app.get("/feed/hook", { schema, onRequest: fail }, async () => "never");
+  app.get("/feed/hook-rethrown", { schema, onRequest: fail, errorHandler: rethrow }, async () => "never");
+  app.get("/feed/error-handler", { schema, errorHandler: () => rethrow(thrown) }, failOnItsOwn);
+  app.get("/feed/slow-error-handler", { schema, errorHandler: fail }, failOnItsOwn);
+};
+
+async function served(t: TestContext, features = [echo]) {
   const said: string[] = [];
-  const api = createApi({ features: [echo], log: (line) => said.push(line) });
+  const api = createApi({ features, log: (line) => said.push(line) });
   await api.ready();
   const server = http.createServer((req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "https://a.page");
@@ -123,6 +140,41 @@ test("parts of an address may be spelled with codes only where the route has a p
 
   assert.deepEqual(await (await fetch(`${base}/feed/card/a%62c`)).json(), { id: "abc" });
   assert.equal((await fetch(`${base}/feed/c%61rd/abc`)).status, 404);
+});
+
+test("values thrown that aren't errors are our failure too, wherever they are thrown", async (t) => {
+  const kinds: [string, unknown][] = [
+    ["nothing", undefined],
+    ["null", null],
+    ["text", "the disk is full"],
+    ["a number", 7],
+    ["a symbol", Symbol("odd")],
+    ["an object", { statusCode: 418, secret: "hunter2" }],
+    ["a bare object", Object.create(null)],
+    ["an object that can't be shown", { [inspect.custom]: () => rethrow("no look inside") }],
+  ];
+
+  for (const [kind, thrown] of kinds) {
+    const { base, said } = await served(t, [faulty(thrown)]);
+    for (const place of ["handler", "rethrown", "hook", "hook-rethrown", "error-handler", "slow-error-handler"]) {
+      const failed = await fetch(`${base}/feed/${place}`, { signal: AbortSignal.timeout(5000) });
+      assert.deepEqual([failed.status, await failed.text()], [500, JSON.stringify(FAILED)], `${kind} from ${place}`);
+      assert.equal(said.splice(0).length, 1, `${kind} from ${place} is logged once`);
+    }
+  }
+});
+
+test("logs say what was thrown in one short line, and never what an object holds", async (t) => {
+  const firstLine = async (thrown: unknown) => {
+    const { base, said } = await served(t, [faulty(thrown)]);
+    await fetch(`${base}/feed/hook-rethrown`);
+    return (said[0] ?? "").split("\n")[0] ?? "";
+  };
+
+  assert.equal(await firstLine("the disk\nis full"), "GET /feed/hook-rethrown failed: Error: threw 'the disk\\nis full'");
+  assert.equal(await firstLine({ apiKey: "hunter2" }), 'GET /feed/hook-rethrown failed: Error: threw an object with ["apiKey"]');
+  const { length } = await firstLine("x".repeat(100_000));
+  assert.ok(length > 100 && length < 300, `${length} characters`);
 });
 
 test("broken features stop the server from starting", async () => {

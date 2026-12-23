@@ -4,7 +4,7 @@ const fs = require("fs");
 
 /** The models readers may choose (TERMINAL_CHAT_MODELS: a file holding a list of { id, model,
  *  name, line, address?, system?, holders? }); with none, the chain's first model alone.
- *  `holders: true` keeps a model for wallets that hold NEURON (holders.cjs). */
+ *  `holders: true` keeps a model for wallets that hold NEURON (wallet-gate). */
 function readerModels({ file, model, name }) {
   if (!file) return [{ id: model, model, name, line: "", address: null }];
   const list = JSON.parse(fs.readFileSync(file, "utf8"));

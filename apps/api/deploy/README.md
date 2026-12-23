@@ -522,7 +522,7 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     transaction, and the page posts both back. The driver checks the signature against the
     wallet, that the message is for this chain and under five minutes old, and that it hasn't
     been used before.
-  - *What counts as holding.* One rule, in `apps/api/access/holders.cjs`, for every gated model and tool.
+  - *What counts as holding.* One rule, in `apps/api/wallet-gate`, for every gated model and tool.
     The driver asks Solana for the wallet's token accounts of the mint (`getTokenAccountsByOwner`,
     at `confirmed`) and adds them up. For `GATE_TEST_DAY_HOURS` (24) after a wallet first signs
     in, while `GATE_TEST_DAY` is `on` (the default; `off` turns it off), at least
@@ -531,6 +531,9 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     (`HOLDERS_PRICE_URL`, its `price/v3` on `lite-api.jup.ag` unless set). The price is read
     once every `GATE_PRICE_MINUTES` (10) for everyone, not once a wallet, and while it can't be
     read, the last one stands for an hour; with none, nobody is let in under the minimum.
+    A wallet qualifies on the mean price of the last day, and then keeps passing while it holds the
+    number of tokens that was worth the minimum that day, whatever the price does later. Those numbers and the
+    day's prices are kept in `holder-locks.json` beside the saved story.
     When a wallet first signed in is kept in `wallets-seen.txt` beside the saved story, so a
     restart doesn't give it a new test day. The record holds the newest 100,000 wallets (`seenMax`), and the file is trimmed to match; a wallet dropped from it would get a new test day. A wallet that falls short is told what it holds and
     what it needs. `HOLDERS_MINT` is the token (NEURON unless set, for trying this out with
@@ -586,10 +589,11 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     looks the wallet up again when its last answer from Solana is over ten minutes old. A wallet
     found empty is asked about again after twenty seconds. While Solana can't be asked, a known
     holder's last answer stands and nobody new is let in.
-    Passes are kept in memory, so a restart ends them and the page asks the wallet to sign again.
+    Passes are kept in `holder-passes.json` beside the saved story, by their hash, so they still stand after a
+    restart.
   - *Limits.* Ten sign-ins in ten minutes from one address on the network, five passes a wallet
     (a sixth ends its oldest), and 120 lookups a minute for everyone together (`LIMITS` in
-    `apps/api/access/holders.cjs`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
+    `apps/api/wallet-gate/limits.ts`). Each post to `/feed/holder` also counts as five calls against the `/rpc`
     allowance.
   - *Watching it.* `/feed/health` has `holders`: the passes that stand, the lookups sent to
     Solana since the start and how many got no answer, and `feed`: whether each provider is up,
