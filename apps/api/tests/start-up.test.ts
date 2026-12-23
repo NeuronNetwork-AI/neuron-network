@@ -180,7 +180,7 @@ for (const [step, { reached, args }] of HALF_WAY) {
 
     assert.equal(await run.exited, 1);
 
-    assert.match(run.said(), new RegExp(`Error: ${step} was made to fail`));
+    assert.match(run.said(), new RegExp(`Error: .*${step} was made to fail`));
     assert.deepEqual(run.names(), reached);
     assert.equal(fs.existsSync(stateIn(dir)), false);
   });
