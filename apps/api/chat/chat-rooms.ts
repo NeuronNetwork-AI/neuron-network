@@ -4,7 +4,7 @@ import { LIMITS } from "./limits.ts";
 import { ChatError } from "./refusals.ts";
 import type { ChatState, OfferedModel, Sent } from "./schemas.ts";
 
-export type HoldersRule = { minUsd?: number; minFrom?: string | null };
+type HoldersRule = { minUsd?: number; minFrom?: string | null };
 export type Passes = { check: (pass: unknown) => Promise<unknown>; rule: () => HoldersRule; sweep: () => void };
 export type Room = { id: string; name: string; line: string; holders?: boolean; chats: Pick<Chats, "has" | "info" | "send" | "sweep" | "watch"> | null };
 export type Gated = (room: Room) => boolean;

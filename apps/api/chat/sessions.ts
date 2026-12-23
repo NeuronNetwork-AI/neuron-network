@@ -17,7 +17,6 @@ export type Backend = {
   systemIds: number[];
   piece: (token: number) => Buffer;
   turnIds: (text: string) => Promise<number[]>;
-  made: (slot: SlotId) => boolean;
   holds: (slot: SlotId) => boolean;
   forget: (slot: SlotId) => void;
   start: (slot: SlotId, prompt: number[], maxNew: number) => Promise<Asked>;
@@ -53,7 +52,7 @@ export class Sessions {
   #nextSlot(): Slot {
     const idle = this.#slots.filter(({ isBusy }) => !isBusy);
     const spare = idle.filter(({ owner }) => !owner?.now);
-    const isMade = (slot: Slot): number => Number(this.#backend.made(slot));
+    const isMade = (slot: Slot): number => Number(this.#backend.holds(slot));
     const [next] = (spare.length ? spare : idle).sort((a, b) => Number(!!a.owner) - Number(!!b.owner) || isMade(b) - isMade(a) || a.usedAt - b.usedAt);
     if (!next) throw new Error("chats: no session free");
     return next;

@@ -1,14 +1,15 @@
 import fs from "node:fs";
 import { z } from "zod";
+import { isAddress } from "./address.ts";
 
 const Kept = z.object({
   genesis: z.string(),
   maxSeq: z.number(),
   owner: z.string().nullish(),
-  sessions: z.array(z.tuple([z.number(), z.string()])),
+  sessions: z.array(z.tuple([z.number(), z.string().refine(isAddress)])),
 });
 
-export type KeptSessions = { genesis: string; maxSeq: number; owner: string; sessions: [number, string][] };
+type KeptSessions = { genesis: string; maxSeq: number; owner: string; sessions: [number, string][] };
 
 export function readKept(file: string, ownerBefore: string): KeptSessions | null {
   if (!fs.existsSync(file)) return null;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
+import { LIMITS } from "./limits.ts";
 
 const ChatId = z.string().meta({ description: "The conversation's id. Whoever has it can continue the conversation" });
 const TurnNumber = z.number().meta({ description: "The message's number in the conversation, from 1" });
@@ -30,7 +31,7 @@ export const ChatState = ChatCounts.extend({ models: z.array(OfferedModel).meta(
 
 export const MessagePosted = z
   .object({
-    text: z.string().meta({ description: "Up to 500 characters" }),
+    text: z.string().meta({ description: `Up to ${LIMITS.textMax} characters` }),
     chat: ChatId.nullable().optional(),
     model: z.string().nullable().optional().meta({ description: "The id of the model for a new conversation. Needed when several are offered" }),
     pass: z.string().nullable().optional().meta({ description: "The pass from POST /feed/holder, for a model kept for holders" }),

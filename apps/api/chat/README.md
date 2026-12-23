@@ -25,7 +25,7 @@ Asking how the terminal stands costs 1 call, and a message or a stream costs 2. 
 
 A gated model needs a good `pass` with every message. `POST /feed/holder`, where a wallet gets its pass, is answered in [wallet-gate](../wallet-gate/README.md). `OPTIONS /feed/chat` is answered in `apps/api/server.cjs`, with the other routes that pages post to.
 
-The stream starts with `retry: 3000`, so a page that drops comes back after three seconds, and its `hello` holds everything it missed. It is pinged every 15 seconds.
+The stream starts with `retry: 3000`, so a page that drops comes back after three seconds. Its `hello` holds the latest answers and the one being written, so it goes on from there. It is pinged every 15 seconds.
 
 ## Why it is so
 

@@ -18,7 +18,7 @@ type Tokenizer = Encoder & { close: () => void };
 type Entry = { listed: ListedModel; index: number; room: Room };
 type AddedEntry = Entry & { address: string };
 
-export type OpeningOptions = ChainParts & {
+type OpeningOptions = ChainParts & {
   llm: () => Llm;
   list: ListedModel[];
   chatInfo: (model: string, options: { maxSeq: number }) => ModelInfo;
@@ -37,6 +37,8 @@ class Opening {
   readonly #liveIds = new Set<string>();
   readonly #triedAt = new Map<string, number>();
   readonly #underWay = new Set<string>();
+  #asked = 0;
+  #answered = 0;
 
   constructor(options: OpeningOptions) {
     this.#options = options;
@@ -67,7 +69,7 @@ class Opening {
   async #open({ listed, index, room }: Entry, info: ModelInfo, enc: Encoder): Promise<void> {
     const { chain, llm, Session, modelAt, sessionsFile, log } = this.#options;
     const { id, name, system } = listed;
-    const backend = await chainSessions({ chain, llm, Session, modelAt, info, enc, name, file: readerSessionsFile(sessionsFile, id, index), address: () => this.addressOf(listed), ...(system ? { system } : {}) });
+    const backend = await chainSessions({ chain, llm, Session, modelAt, info, enc, log, name, file: readerSessionsFile(sessionsFile, id, index), address: () => this.addressOf(listed), ...(system ? { system } : {}) });
     room.chats = new Chats(backend, { log });
   }
 
@@ -106,8 +108,12 @@ class Opening {
 
   async #refreshLive(): Promise<void> {
     const { liveAddresses, log } = this.#options;
+    this.#asked += 1;
+    const asked = this.#asked;
     try {
       const addresses = liveAddresses ? await liveAddresses() : null;
+      if (asked < this.#answered) return;
+      this.#answered = asked;
       this.#liveIds.clear();
       for (const { listed } of this.#entries) if (!addresses || addresses.has(this.addressOf(listed).toBase58())) this.#liveIds.add(listed.id);
       if (liveAddresses) this.#openLive();

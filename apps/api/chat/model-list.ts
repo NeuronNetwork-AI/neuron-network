@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isAddress } from "./address.ts";
 
 export type ListedModel = { id: string; model: string; name: string; line: string; address: string | null; system?: string | null; holders?: boolean };
 
@@ -11,6 +12,7 @@ function listedModel(file: string, entry: unknown): ListedModel {
   if (!isFilled(id) || !isFilled(model) || !isFilled(name) || !isFilled(line)) throw new Error(`${file}: every model needs an id, a model, a name and a line`);
   if (holders !== undefined && typeof holders !== "boolean") throw new Error(`${file}: "holders" is true or false (${id})`);
   if (!(isMissing(address) || typeof address === "string") || !(isMissing(system) || typeof system === "string")) throw new Error(`${file}: "address" and "system" are text (${id})`);
+  if (typeof address === "string" && !isAddress(address)) throw new Error(`${file}: "address" is an address on the chain (${id})`);
   return { id, model, name, line, address: address ?? null, ...(system === undefined ? {} : { system }), ...(holders === undefined ? {} : { holders }) };
 }
 

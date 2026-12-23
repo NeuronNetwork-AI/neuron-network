@@ -625,10 +625,11 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
   SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
   model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
   back wrong, so the page says what it is instead.
-- **Limits.** Two replies are written at a time; up to twelve messages wait in line, and the
+- **Limits.** Each model writes two replies at a time; up to twelve messages wait in its line, and the
   page shows how many are ahead. A message is at most 500 characters and a reply at most 192
   word pieces. One conversation sends one message at a time. One address on the network may
-  send 40 messages an hour and keep three conversations open (a fourth closes its oldest). A
+  send 40 messages an hour to each model, and keep three conversations open with it (a fourth
+  closes its oldest). A
   message can't contain `<|` or `|>` (which would let it pose as the system or the model), and
   the word list that readers' questions use applies here too. A conversation closes after 30
   minutes without a message, or three hours if a page still shows it. The limits are `LIMITS`

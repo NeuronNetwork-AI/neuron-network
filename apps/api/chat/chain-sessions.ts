@@ -1,6 +1,8 @@
 import { PublicKey } from "@solana/web3.js";
 import crypto from "node:crypto";
 import { keep, readKept } from "./kept-sessions.ts";
+import { messageOf } from "./limits.ts";
+import type { Log } from "./limits.ts";
 import { systemFor, systemText, turnText } from "./prompt.ts";
 import type { ChatFormat } from "./prompt.ts";
 import type { Asked, Backend, Hearing, SlotId, Written } from "./sessions.ts";
@@ -26,12 +28,12 @@ export type SessionKind = {
   create: (llm: Llm, model: unknown, turn: Prompt) => Promise<ChainSession>;
   attach: (llm: Llm, model: unknown, address: PublicKey) => Promise<ChainSession>;
 };
-export type Chain = { node: { genesis: { genesis_blockhash: string } }; llm: Llm; model: { program: PublicKey; address: PublicKey } };
+type Chain = { node: { genesis: { genesis_blockhash: string } }; llm: Llm; model: { program: PublicKey; address: PublicKey } };
 export type ModelInfo = ChatFormat & { name: string; vocab: number[][]; max_seq: number; bos: number };
 export type Encoder = { encode: (text: string) => Promise<number[]> };
 export type ModelAt = (info: ModelInfo, program: PublicKey, address: PublicKey) => Promise<unknown>;
 export type ChainParts = { chain: () => Chain; llm?: () => Llm; Session: SessionKind; modelAt: ModelAt };
-type SessionsOf = ChainParts & { info: ModelInfo; enc: Encoder; file?: string | null; name?: string; address?: () => PublicKey; system?: string };
+type SessionsOf = ChainParts & { info: ModelInfo; enc: Encoder; log: Log; file?: string | null; name?: string; address?: () => PublicKey; system?: string };
 
 const ownerOf = ({ payer }: Llm): string => payer.publicKey.toBase58();
 const seed = (): number => crypto.randomBytes(SEED_BYTES).readUIntLE(0, SEED_BYTES);
@@ -41,17 +43,19 @@ class MadeSessions {
   readonly #llm: () => Llm;
   readonly #info: ModelInfo;
   readonly #file: string | null;
+  readonly #log: Log;
   readonly #Session: SessionKind;
   readonly #modelAt: ModelAt;
   readonly #address: () => PublicKey;
   readonly #made = new Map<number, Made>();
   #model: { genesis: string; found: unknown } | null = null;
 
-  constructor({ chain, llm = () => chain().llm, info, file = null, Session, modelAt, address = () => chain().model.address }: SessionsOf) {
+  constructor({ chain, llm = () => chain().llm, info, log, file = null, Session, modelAt, address = () => chain().model.address }: SessionsOf) {
     this.#chain = chain;
     this.#llm = llm;
     this.#info = info;
     this.#file = file;
+    this.#log = log;
     this.#Session = Session;
     this.#modelAt = modelAt;
     this.#address = address;
@@ -126,7 +130,11 @@ class MadeSessions {
     if (!this.#file) return;
     const genesis = this.#genesis;
     const sessions = [...this.#made].filter(([, made]) => made.genesis === genesis).map(([i, { session }]): [number, string] => [i, session.session.toBase58()]);
-    keep(this.#file, { genesis, maxSeq: this.#info.max_seq, owner: ownerOf(this.#llm()), sessions });
+    try {
+      keep(this.#file, { genesis, maxSeq: this.#info.max_seq, owner: ownerOf(this.#llm()), sessions });
+    } catch (error) {
+      this.#log(`chats: the sessions' addresses weren't kept in ${this.#file}: ${messageOf(error)}`);
+    }
   }
 }
 
@@ -144,7 +152,6 @@ export async function chainSessions(parts: SessionsOf): Promise<Backend> {
     systemIds,
     piece: (token) => vocab[token] ?? Buffer.alloc(0),
     turnIds: (text) => enc.encode(turnText(info, text)),
-    made: (slot) => sessions.has(slot),
     holds: (slot) => sessions.has(slot),
     forget: (slot) => sessions.forget(slot),
     start: (slot, prompt, maxNew) => sessions.start(slot, prompt, maxNew),

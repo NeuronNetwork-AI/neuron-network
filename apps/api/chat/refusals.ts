@@ -12,7 +12,7 @@ export const REFUSALS = {
   full: { status: 503, message: CROWDED, retryIn: 60 },
 } as const satisfies Record<string, { status: number; message: string; retryIn?: number }>;
 
-export type ChatErrorCode = keyof typeof REFUSALS;
+type ChatErrorCode = keyof typeof REFUSALS;
 
 export class ChatError extends Error {
   readonly code: ChatErrorCode;
