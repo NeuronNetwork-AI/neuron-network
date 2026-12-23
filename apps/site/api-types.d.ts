@@ -5926,7 +5926,7 @@ export interface paths {
                                 ended: "ended" | "full" | "limit";
                                 /** @description The address on the chain that holds the conversation's words */
                                 session: string;
-                                /** @description The transaction that carried the message */
+                                /** @description The transaction that carried the message, or null when it isn't known */
                                 promptTx: string | null;
                                 /** @description On the model lane, the block the answer is in */
                                 answerSlot?: number;
@@ -5943,7 +5943,7 @@ export interface paths {
                                 /** @description The reply so far */
                                 reply: string;
                                 session: string | null;
-                                /** @description The transaction that carried the message */
+                                /** @description The transaction that carried the message, or null when it isn't known */
                                 promptTx: string | null;
                                 /** @description Transactions sent for the reply so far */
                                 sent: number;
@@ -5974,7 +5974,7 @@ export interface paths {
                             turn: number;
                             /** @description The address on the chain that holds the conversation's words */
                             session: string;
-                            /** @description The transaction that carried the message */
+                            /** @description The transaction that carried the message, or null when it isn't known */
                             promptTx: string | null;
                             /** @description How many earlier turns the model was given again, or null when it still had them */
                             kept: number | null;
@@ -6020,7 +6020,7 @@ export interface paths {
                             ended: "ended" | "full" | "limit";
                             /** @description The address on the chain that holds the conversation's words */
                             session: string;
-                            /** @description The transaction that carried the message */
+                            /** @description The transaction that carried the message, or null when it isn't known */
                             promptTx: string | null;
                             /** @description On the model lane, the block the answer is in */
                             answerSlot?: number;

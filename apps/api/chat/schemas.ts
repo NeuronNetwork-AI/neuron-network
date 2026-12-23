@@ -6,7 +6,7 @@ const ChatId = z.string().meta({ description: "The conversation's id. Whoever ha
 const TurnNumber = z.number().meta({ description: "The message's number in the conversation, from 1" });
 const Ahead = z.number().meta({ description: "How many messages are in line before it" });
 const Session = z.string().meta({ description: "The address on the chain that holds the conversation's words" });
-const PromptTx = z.string().nullable().meta({ description: "The transaction that carried the message" });
+const PromptTx = z.string().nullable().meta({ description: "The transaction that carried the message, or null when it isn't known" });
 const Transactions = z.number().meta({ description: "Transactions sent for the reply so far" });
 
 const OfferedModel = z.strictObject({

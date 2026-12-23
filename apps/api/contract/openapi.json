@@ -10168,7 +10168,7 @@
                                 "description": "The address on the chain that holds the conversation's words"
                               },
                               "promptTx": {
-                                "description": "The transaction that carried the message",
+                                "description": "The transaction that carried the message, or null when it isn't known",
                                 "type": [
                                   "string",
                                   "null"
@@ -10236,7 +10236,7 @@
                                   ]
                                 },
                                 "promptTx": {
-                                  "description": "The transaction that carried the message",
+                                  "description": "The transaction that carried the message, or null when it isn't known",
                                   "type": [
                                     "string",
                                     "null"
@@ -10367,7 +10367,7 @@
                           "description": "The address on the chain that holds the conversation's words"
                         },
                         "promptTx": {
-                          "description": "The transaction that carried the message",
+                          "description": "The transaction that carried the message, or null when it isn't known",
                           "type": [
                             "string",
                             "null"
@@ -10514,7 +10514,7 @@
                           "description": "The address on the chain that holds the conversation's words"
                         },
                         "promptTx": {
-                          "description": "The transaction that carried the message",
+                          "description": "The transaction that carried the message, or null when it isn't known",
                           "type": [
                             "string",
                             "null"

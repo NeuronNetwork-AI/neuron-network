@@ -45,23 +45,30 @@ function closedRoutes(): Feature {
   };
 }
 
-function tellOn(res: ServerResponse): (event: ChatEvent) => void {
-  return (event) => {
-    if (!res.headersSent) {
-      res.writeHead(200, STREAM_HEADERS);
-      res.write(STREAM_START);
-    }
-    res.write(`data: ${JSON.stringify(event)}\n\n`);
-    if (event.type === "closed" || event.type === "gone") res.end();
-  };
-}
-
-function untilTheyLeave(req: IncomingMessage, res: ServerResponse, stop: () => void): void {
-  const ping = setInterval(() => res.write(PING), PING_MS);
-  req.on("close", () => {
-    stop();
+function openStream(req: IncomingMessage, res: ServerResponse) {
+  let ping: NodeJS.Timeout | undefined;
+  const end = (): void => {
     clearInterval(ping);
-  });
+    res.end();
+  };
+  return {
+    tell: (event: ChatEvent): void => {
+      if (res.writableEnded) return;
+      if (!res.headersSent) {
+        res.writeHead(200, STREAM_HEADERS);
+        res.write(STREAM_START);
+      }
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+      if (event.type === "closed" || event.type === "gone") end();
+    },
+    untilTheyLeave: (stop: () => void): void => {
+      ping = setInterval(() => res.write(PING), PING_MS);
+      req.on("close", () => {
+        stop();
+        clearInterval(ping);
+      });
+    },
+  };
 }
 
 export function chatRoutes({ allowed, chats, refusedByGate }: ChatParts): Feature {
@@ -91,10 +98,10 @@ export function chatRoutes({ allowed, chats, refusedByGate }: ChatParts): Featur
       schema: { summary: "A conversation as it happens", querystring: StreamAsked, response: StreamAnswers },
       onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), STREAM_CALLS) ? undefined : reply.code(429).send(TOO_MANY)),
     }, async ({ raw }, reply) => {
-      const tell = tellOn(reply.raw);
+      const { tell, untilTheyLeave } = openStream(raw, reply.raw);
       const stop = chats.watch(askedChat(raw), tell);
       reply.hijack();
-      if (stop) untilTheyLeave(raw, reply.raw, stop);
+      if (stop) untilTheyLeave(stop);
       else tell(GONE);
     });
   };

@@ -14,9 +14,9 @@ const SAMPLING = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 };
 type Prompt = { prompt: number[]; maxNew: number; sampling: typeof SAMPLING & { seed: number } };
 type ChainSession = {
   session: PublicKey;
-  lastTx: string | null;
+  lastTx?: string | null;
   restart: (turn: Prompt) => Promise<unknown>;
-  append: (ids: number[], maxNew: number) => Promise<string>;
+  append: (ids: number[], maxNew: number) => Promise<string | undefined>;
   run: (options: Hearing & { timeoutMs: number }) => Promise<Written>;
   read: () => Promise<unknown>;
 };
@@ -108,13 +108,13 @@ class MadeSessions {
       this.#made.set(slot.i, { genesis: this.#genesis, session });
       this.#save();
     }
-    return { session: session.session.toBase58(), tx: session.lastTx };
+    return { session: session.session.toBase58(), tx: session.lastTx ?? null };
   }
 
   async append(slot: SlotId, ids: number[], maxNew: number): Promise<Asked> {
     const session = this.#there(slot, "append to");
     const tx = await session.append(ids, maxNew);
-    return { session: session.session.toBase58(), tx };
+    return { session: session.session.toBase58(), tx: tx ?? null };
   }
 
   async run(slot: SlotId, hear: Hearing): Promise<Written> {
