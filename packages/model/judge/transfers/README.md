@@ -14,7 +14,7 @@ that better. So the examples come first, and the model waits for them.
 
 No open, labelled set of Solana drain transactions was found. The SolPhishHunter paper
 ([arXiv 2505.04094](https://arxiv.org/abs/2505.04094)) built one, SolPhishDataset, but gives no
-link to it. So `collect.cjs` starts from drainer addresses named in public reports
+link to it. So `collect.ts` starts from drainer addresses named in public reports
 ([seeds.json](seeds.json)) and reads their history on mainnet:
 
 | Family | Source | Addresses |
@@ -38,14 +38,14 @@ and small token gifts, all checked by hand. Each condition above removes one of 
 ## Ordinary transactions
 
 From blocks spread over the last week (or, with `--from-slot` and `--to-slot`, over a past
-range: `--tag 2024` writes `normal-2024.jsonl`), `collect.cjs normal` takes wallets that paid for one
+range: `--tag 2024` writes `normal-2024.jsonl`), `collect.ts normal` takes wallets that paid for one
 transaction in a block (busier ones are bots), skips any with 100 transactions inside a day,
 and keeps up to eight recent transactions each wallet signed and paid for, never one that paid
 a drainer address.
 
 ## The facts
 
-`facts.cjs` describes each transaction from the protected wallet's side, using only what the
+`facts.ts` describes each transaction from the protected wallet's side, using only what the
 check program can work out on chain: its instructions, and the wallet's SOL and tokens before
 and after. No history and no prices.
 
@@ -63,9 +63,9 @@ and after. No history and no prices.
 | `lookalike_recipient` | a recipient that looks like a system or token program's address |
 
 ```bash
-HELIUS_API_KEY=… node packages/model/judge/transfers/collect.cjs drains --cap 3000
-HELIUS_API_KEY=… node packages/model/judge/transfers/collect.cjs normal --blocks 12 --wallets 600 --per 8
-node packages/model/judge/transfers/facts.cjs
+HELIUS_API_KEY=… node packages/model/judge/transfers/collect.ts drains --cap 3000
+HELIUS_API_KEY=… node packages/model/judge/transfers/collect.ts normal --blocks 12 --wallets 600 --per 8
+node packages/model/judge/transfers/facts.ts
 ```
 
 The transactions are kept in `data/` (git-ignored): anyone can read them again from mainnet.
@@ -104,10 +104,10 @@ moves).
 
 ## With the wallet's history
 
-`collect.cjs history` reads, for each drain victim (once per session of drains) and each
+`collect.ts history` reads, for each drain victim (once per session of drains) and each
 ordinary wallet, the transactions before the ones scored (Helius's `getTransactionsForAddress`,
 2,812 wallets in 4,526 calls), keeping only who gained and how much the wallet lost in each.
-`facts.cjs` then works out what a record the check keeps of the wallet's own transactions
+`facts.ts` then works out what a record the check keeps of the wallet's own transactions
 would say: its last 50 signed transactions, with drains left out as if the guard had stopped
 them (those listed, and any earlier one that took half or more of something while a drainer
 address gained; a smaller payment to a drainer stays in).
@@ -191,8 +191,8 @@ python3 packages/model/judge/transfers/attack.py --table rule
 ```
 
 ```bash
-HELIUS_API_KEY=… RPS=6 node packages/model/judge/transfers/collect.cjs history
-node packages/model/judge/transfers/facts.cjs
+HELIUS_API_KEY=… RPS=6 node packages/model/judge/transfers/collect.ts history
+node packages/model/judge/transfers/facts.ts
 python3 packages/model/judge/transfers/train.py --history 2x --no-final --kinds judge/fixed,trees/fixed,rule/-
 python3 packages/model/judge/transfers/train.py --history 2x --no-scorecard   # the final model and its table
 ```
@@ -207,7 +207,7 @@ cd packages/model && cargo run --release -p neuron-llm -- judge-verdicts --ckpt 
 
 The same ordinary wallets also measured how common address poisoning is, before the
 [wallet check-up](../../../../apps/checkup/README.md) was built (2026-12-16). For each wallet,
-`poisoning.cjs` read its last 500 transactions before it was sampled, those that only touch its
+`poisoning.ts` read its last 500 transactions before it was sampled, those that only touch its
 token accounts included, and ran the check-up's detector (`apps/site/checkup/detect.js`) on them.
 
 | | Recent (455 wallets) | 2024 (600) | All (1,055) |
@@ -226,7 +226,7 @@ token accounts included, and ran the check-up's detector (`apps/site/checkup/det
   life, and no loss rate can be read from it.
 
 ```bash
-HELIUS_API_KEY=… node packages/model/judge/transfers/poisoning.cjs read    # about 53,000 credits
-node packages/model/judge/transfers/poisoning.cjs report                     # data/poisoning.json
-node packages/model/judge/transfers/poisoning.cjs show 20                    # cases to check by hand
+HELIUS_API_KEY=… node packages/model/judge/transfers/poisoning.ts read    # about 53,000 credits
+node packages/model/judge/transfers/poisoning.ts report                     # data/poisoning.json
+node packages/model/judge/transfers/poisoning.ts show 20                    # cases to check by hand
 ```

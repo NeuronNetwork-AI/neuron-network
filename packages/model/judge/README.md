@@ -48,7 +48,7 @@ stay in the allowance program; the judge only decides what code can't, from the 
 | `handwritten.tsv` | 120 requests written by hand before training and only ever read as totals: the honest test. |
 | `model/judge.bin`, `model/judge-tok.bin` | The trained model and vocabulary. |
 | `scorecard.json` | The scorecard (`neuron-llm judge`), from the integer path the program runs. |
-| `run-chain.cjs` | Sends requests to the judge on a real Solana cluster and checks every on-chain answer against the host. |
+| `run-chain.ts` | Sends requests to the judge on a real Solana cluster and checks every on-chain answer against the host. |
 
 ```bash
 python3 packages/model/judge/data.py          # practice data (seeded)
@@ -56,7 +56,7 @@ python3 packages/model/judge/tok.py           # vocabulary
 python3 packages/model/judge/train.py         # model (a few minutes on an Apple GPU)
 npm run model:judge                  # scorecard → packages/model/judge/scorecard.json
 cargo test --release --manifest-path apps/chain/Cargo.toml -p neuron-sequencer --test llm judge -- --nocapture
-node packages/model/judge/run-chain.cjs --cluster localnet --keypair <file> --program <id>
+node packages/model/judge/run-chain.ts --cluster localnet --keypair <file> --program <id>
 ```
 
 ## Scorecard

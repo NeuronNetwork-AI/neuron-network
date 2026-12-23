@@ -8,7 +8,7 @@ to install, and no wallet needed just to look.
 | Part | What it does |
 |---|---|
 | [apps/site/checkup/index.html](../site/checkup/index.html), [checkup.js](../site/checkup/checkup.js) | The page at `/checkup/` |
-| [apps/site/checkup/detect.js](../site/checkup/detect.js) | What counts: transfers, dust, lookalikes, poisoning attempts and losses, open approvals and close rights, handovers in the history. Shared by the page, the server, the tests and the measurements ([packages/model/judge/transfers/poisoning.cjs](../../packages/model/judge/transfers/poisoning.cjs)) |
+| [apps/site/checkup/detect.js](../site/checkup/detect.js) | What counts: transfers, dust, lookalikes, poisoning attempts and losses, open approvals and close rights, handovers in the history. Shared by the page, the server, the tests and the measurements ([packages/model/judge/transfers/poisoning.ts](../../packages/model/judge/transfers/poisoning.ts)) |
 | [apps/site/checkup/fix.js](../site/checkup/fix.js) | The one transaction the page asks a wallet to sign: the token program's Revoke on the wallet's own token accounts, written out byte by byte, and a reader that refuses anything else |
 | [server.ts](server.ts) | Reads an address on mainnet through Helius and answers the page. Only reads; never sees a key or a signature |
 | [site-scripts.d.ts](site-scripts.d.ts) | The types of `detect.js` and `fix.js`, which the page's side keeps as JavaScript |
