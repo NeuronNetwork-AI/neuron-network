@@ -2,7 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { TEXT_MAX } = require("../moderation/index.ts");
+const { TEXT_MAX_CHARS } = require("../moderation/index.ts");
 const { Asks } = require("./asks.cjs");
 
 function openAsks({ file, cast, chain, saved, onNoted, emit, log = (m) => console.error(m) }) {
@@ -46,7 +46,7 @@ function openAsks({ file, cast, chain, saved, onNoted, emit, log = (m) => consol
     pick: (ids) => asks.pick(ids),
     answered,
     passed,
-    info: () => ({ max: TEXT_MAX, waiting: asks.waiting }),
+    info: () => ({ max: TEXT_MAX_CHARS, waiting: asks.waiting }),
     reset: (nextChain) => { asks.chain = nextChain; },
     toJSON: () => asks.toJSON(),
   };

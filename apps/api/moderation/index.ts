@@ -1,12 +1,13 @@
-export const TEXT_MAX = 100;
-const TEXT_MIN = 3;
-const LONGEST_WORD = 20;
-const LONGEST_PIECE = 2;
+export const TEXT_MAX_CHARS = 100;
+const TEXT_MIN_CHARS = 3;
+const WORD_MAX_CHARS = 20;
+const PIECE_MAX_CHARS = 2;
 
 type Refusal = Readonly<{ ok: false; code: "text" | "blocked"; message: string }>;
-type CleanText = Readonly<{ ok: true; text: string }> | Refusal;
+type Accepted = Readonly<{ ok: true; text: string }>;
+type Outcome = Accepted | Refusal;
 
-const WRONG_LENGTH: Refusal = { ok: false, code: "text", message: `Write a question of ${TEXT_MIN} to ${TEXT_MAX} characters.` };
+const WRONG_LENGTH: Refusal = { ok: false, code: "text", message: `Write a question of ${TEXT_MIN_CHARS} to ${TEXT_MAX_CHARS} characters.` };
 const WRONG_CHARACTERS: Refusal = { ok: false, code: "text", message: "Use letters, numbers and simple punctuation only." };
 const BLOCKED: Refusal = { ok: false, code: "blocked", message: "That question can't go into the story. Try another one." };
 
@@ -36,11 +37,11 @@ const isBlockedWord = (word: string): boolean => BLOCKED_WORDS.has(word) || BLOC
 
 const joinPieces = (words: string[]): string[] =>
   words
-    .map((word) => (word.length <= LONGEST_PIECE ? word : " "))
+    .map((word) => (word.length <= PIECE_MAX_CHARS ? word : " "))
     .join("")
     .split(" ");
 
-const mayHoldAddress = (text: string): boolean => LINK.test(text) || LONG_NUMBER.test(text) || text.split(" ").some((word) => word.length > LONGEST_WORD);
+const mayHoldAddress = (text: string): boolean => LINK.test(text) || LONG_NUMBER.test(text) || text.split(" ").some((word) => word.length > WORD_MAX_CHARS);
 
 export function undisguise(text: string): string {
   return Object.entries(LETTER_FOR_DIGIT).reduce((letters, [digit, letter]) => letters.replaceAll(digit, letter), text.toLowerCase());
@@ -51,10 +52,10 @@ export function blocked(text: string): boolean {
   return [...words, ...joinPieces(words)].some(isBlockedWord);
 }
 
-export function cleanText(typed: unknown): CleanText {
+export function cleanText(typed: unknown): Outcome {
   if (typeof typed !== "string") return WRONG_LENGTH;
   const text = typed.replace(SPACE_RUNS, " ").trim();
-  if (text.length < TEXT_MIN || text.length > TEXT_MAX) return WRONG_LENGTH;
+  if (text.length < TEXT_MIN_CHARS || text.length > TEXT_MAX_CHARS) return WRONG_LENGTH;
   if (!SIMPLE_CHARACTERS.test(text) || !TWO_LETTERS.test(text)) return WRONG_CHARACTERS;
   if (mayHoldAddress(text) || blocked(text)) return BLOCKED;
   return { ok: true, text };
