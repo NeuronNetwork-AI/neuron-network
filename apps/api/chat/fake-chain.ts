@@ -41,7 +41,6 @@ export function fakeChain({ reply = () => "Hello there.", maxSeq = 400, gated = 
     systemIds: bytesOf("<S>"),
     piece: (token) => Buffer.from([token]),
     turnIds: async (text) => bytesOf(`<U>${text}<A>`),
-    made: (slot) => sessionOf(slot) !== null,
     holds: (slot) => sessionOf(slot) !== null,
     forget: ({ i }) => {
       calls.push(["forget", i]);

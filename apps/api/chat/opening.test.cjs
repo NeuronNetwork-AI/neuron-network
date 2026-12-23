@@ -53,7 +53,9 @@ function setup(t, { added = [], onLane = true, live = [] } = {}) {
     liveAddresses: onLane ? async () => {
       world.asked += 1;
       if (world.down) throw new Error(world.down);
-      return new Set(world.live);
+      const live = new Set(world.live);
+      if (world.answering) await world.answering;
+      return live;
     } : null,
     log: (m) => seen.logged.push(m),
   });
@@ -145,6 +147,22 @@ test("a model that leaves the chain is no longer offered, and a node that can't 
   world.down = null;
   await after(10_000);
   assert.deepEqual(offered(chats), ["own"]);
+});
+
+test("an answer about live models that comes late never replaces a newer one", async (t) => {
+  const big = addedModel();
+  const { open, world, after } = setup(t, { added: [big] });
+  const chats = await (await open()).start(HOLDS_NOTHING_BACK);
+  let answer;
+  world.answering = new Promise((resolve) => { answer = resolve; });
+  await after(10_000);
+  world.answering = null;
+  world.live.add(big.address);
+  await after(10_000);
+  assert.deepEqual(offered(chats), ["own", "big"]);
+  answer();
+  await settle();
+  assert.deepEqual(offered(chats), ["own", "big"]);
 });
 
 test("off the lane a model with an address is named and never opened", async (t) => {

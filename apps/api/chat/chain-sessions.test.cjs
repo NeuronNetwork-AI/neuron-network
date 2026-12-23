@@ -25,7 +25,7 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
   const file = path.join(dir, "readers.json");
   const readers = { payer: Keypair.generate() };
   const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: { payer: Keypair.generate() }, model: { program: key(), address: key() } };
-  const seen = { made: [], restarted: [], appended: [], ran: [], attached: [], encoded: [], models: [] };
+  const seen = { logged: [], made: [], restarted: [], appended: [], ran: [], attached: [], encoded: [], models: [] };
   const closed = new Set();
   const sessionAt = (address) => ({
     session: address,
@@ -63,6 +63,7 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
     info: { name: "smollm2-360m-instruct", vocab: [[72], [105, 33]], max_seq: 1024, bos: 1, ...info },
     enc: { encode: async (text) => (seen.encoded.push(text), [7]) },
     file,
+    log: (line) => seen.logged.push(line),
     Session,
     modelAt: async (_info, program, address) => {
       seen.models.push([program, address]);
@@ -107,15 +108,14 @@ test("only a slot with a session can go on, on the chain and on the one that sta
   const standIn = fakeChain();
   for (const [sessions, startAgain] of [[await start(), () => { chain.node.genesis.genesis_blockhash = "g2"; }], [standIn.b, () => { standIn.state.genesis = "g2"; }]]) {
     const slot = { i: 0 };
-    const isThere = () => [sessions.made(slot), sessions.holds(slot)];
     const cannotGoOn = async () => {
-      assert.deepEqual(isThere(), [false, false]);
+      assert.equal(sessions.holds(slot), false);
       await assert.rejects(async () => sessions.append(slot, [9], 5));
       await assert.rejects(async () => sessions.run(slot, hear));
     };
     await cannotGoOn();
     await sessions.start(slot, [1], 5);
-    assert.deepEqual(isThere(), [true, true]);
+    assert.equal(sessions.holds(slot), true);
     sessions.forget(slot);
     await cannotGoOn();
     await sessions.start(slot, [1], 5);
@@ -160,7 +160,7 @@ test("sessions of another chain, another length or another key are let go", asyn
 
 test("a file that holds something else than sessions counts as none kept", async (t) => {
   const { start, seen, keep, keptBy, readers } = readersOf(t);
-  for (const damaged of ["null", "7", keptBy(readers, { sessions: "none" }), keptBy(readers, { sessions: [[0]] }), keptBy(readers, { sessions: [["0", "x"]] })]) {
+  for (const damaged of ["null", "7", keptBy(readers, { sessions: "none" }), keptBy(readers, { sessions: [[0]] }), keptBy(readers, { sessions: [["0", "x"]] }), keptBy(readers, { sessions: [[0, key().toBase58()], [1, "not an address"]] })]) {
     keep(damaged);
     assert.equal((await start()).holds({ i: 0 }), false, JSON.stringify(damaged));
   }
@@ -184,6 +184,22 @@ test("with no file, sessions are made and none is kept", async (t) => {
   await sessions.start({ i: 0 }, [1], 8);
   sessions.forget({ i: 0 });
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test("sessions go on when their file can't be written, and the log says so", async (t) => {
+  const { start, seen, file, kept } = readersOf(t);
+  const sessions = await start();
+  fs.mkdirSync(`${file}.tmp`);
+  await sessions.start({ i: 0 }, [1], 8);
+  assert.equal(sessions.holds({ i: 0 }), true);
+  sessions.forget({ i: 0 });
+  assert.equal(sessions.holds({ i: 0 }), false);
+  assert.equal(seen.logged.length, 2);
+  for (const line of seen.logged) assert.match(line, /^chats: the sessions' addresses weren't kept in .*readers\.json: EISDIR/);
+
+  fs.rmdirSync(`${file}.tmp`);
+  await sessions.start({ i: 0 }, [1], 8);
+  assert.equal(kept().sessions.length, 1);
 });
 
 test("on a new chain the model is looked up again and only the new sessions are kept", async (t) => {

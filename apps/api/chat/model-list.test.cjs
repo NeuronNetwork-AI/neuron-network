@@ -22,7 +22,7 @@ test("without a list, readers get the chain's first model alone", () => {
 });
 
 test("a list is taken in its order, with everything an entry says", (t) => {
-  const big = { ...SMALL, id: "big", address: "A", system: "Be brief.", holders: true };
+  const big = { ...SMALL, id: "big", address: "11111111111111111111111111111111", system: "Be brief.", holders: true };
   assert.deepEqual(listed(t, [SMALL, big]), [{ ...SMALL, address: null }, big]);
 });
 
@@ -33,6 +33,10 @@ test("a list that can't be used is refused", (t) => {
   assert.throws(() => listed(t, [null]), /every model needs/);
   assert.throws(() => listed(t, [SMALL, SMALL]), /two models have the same id/);
   for (const key of ["address", "system"]) assert.throws(() => listed(t, [{ ...SMALL, [key]: 5 }]), /"address" and "system" are text \(small\)/, key);
+});
+
+test("an address that can't be one is refused at the start, before it could hide the models after it", (t) => {
+  for (const address of ["not an address", "", "A"]) assert.throws(() => listed(t, [{ ...SMALL, address }]), /"address" is an address on the chain \(small\)/, address);
 });
 
 test("whether a model is gated is never guessed from a word", (t) => {
