@@ -92,7 +92,7 @@ jobs:
         if: steps.converted.outputs.cache-hit != 'true'
         run: NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_FONTS=1 npm run model:fetch
       - name: Keep the chat model's download
-        if: steps.converted.outputs.cache-hit != 'true' && steps.downloaded.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.converted.outputs.cache-hit != 'true' && steps.downloaded.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: packages/model/weights/${{ env.CHAT_MODEL }}
