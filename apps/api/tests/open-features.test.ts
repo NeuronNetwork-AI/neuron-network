@@ -9,7 +9,6 @@ import type { TestContext } from "node:test";
 import { Keypair } from "@solana/web3.js";
 import { freePort, place, runServer } from "./server-run.ts";
 import type { Run } from "./server-run.ts";
-import { failsUntilFixed } from "../../../tests/shared/fails-until-fixed.ts";
 
 const LIMIT = { timeout: 90_000 };
 const WALLET = "7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot";
@@ -49,11 +48,11 @@ test("the page of what runs says nothing of features that are closed", LIMIT, as
   assert.deepEqual([health["asksWaiting"], health["guestsWaiting"]], [null, null]);
 });
 
-test("picks are open from a story's very first start", LIMIT, failsUntilFixed("the story's file isn't there yet when picks open, so they stay closed until the server starts again", async (t: TestContext) => {
+test("picks are open from a story's very first start", LIMIT, async (t) => {
   const { get } = await serving(t, place(t), { args: ["--picks"] });
 
   assert.notEqual((await get("/rpc/info"))["picks"], null);
-}));
+});
 
 test("a reader's profile counts the questions and picks they sent before the server started", LIMIT, async (t) => {
   const dir = place(t);
