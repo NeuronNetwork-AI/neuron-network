@@ -4,14 +4,14 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { z } from "zod";
-import { createApi, isTooLong, isUnreadable, Refusal, typed } from "./index.ts";
+import { createApi, documentOf, isTooLong, isUnreadable, refusal, typed } from "./index.ts";
 import type { Feature } from "./index.ts";
 
 const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 
 const echo: Feature = async (app) => {
   typed(app).post("/feed/echo", {
-    schema: { body: z.record(z.string(), z.unknown()), response: { 200: z.object({ got: z.unknown() }), 400: Refusal, 413: Refusal } },
+    schema: { body: z.record(z.string(), z.unknown()), response: { 200: z.object({ got: z.unknown() }), 400: refusal(["body"]), 413: refusal(["size"]) } },
     errorHandler: (error, _request, reply) => {
       if (isTooLong(error)) return reply.code(413).send({ error: "size", message: "Too long" });
       if (isUnreadable(error)) return reply.code(400).send({ error: "body", message: "Not an object" });
@@ -19,6 +19,7 @@ const echo: Feature = async (app) => {
     },
   }, async (request) => {
     if (request.body["break"]) throw new Error("the node went away");
+    if (request.body["misread"]) return { got: JSON.parse("half an answ") };
     return { got: request.body };
   });
 };
@@ -26,9 +27,10 @@ const echo: Feature = async (app) => {
 async function served(t: TestContext) {
   const said: string[] = [];
   const api = createApi({ features: [echo], log: (line) => said.push(line) });
+  await api.ready();
   const server = http.createServer((req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "https://a.page");
-    void api.answer(req, res);
+    api.answer(req, res);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -37,7 +39,7 @@ async function served(t: TestContext) {
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (body: string, headers: Record<string, string> = {}) => fetch(`${base}/feed/echo`, { method: "POST", body, headers });
-  return { base, post, said, api };
+  return { base, post, said };
 }
 
 test("answers are plain JSON that nothing caches, and keep the headers the server set before", async (t) => {
@@ -73,7 +75,7 @@ test("unreadable is anything but one JSON object", async (t) => {
 
 test("unknown addresses, methods and broken addresses get an empty 404", async (t) => {
   const { base } = await served(t);
-  const asks = [["GET", "/feed/echo"], ["PUT", "/feed/echo"], ["POST", "/feed/echo/"], ["POST", "/feed/nope"], ["GET", "/feed/%zz"]] as const;
+  const asks = [["GET", "/feed/echo"], ["PUT", "/feed/echo"], ["POST", "/feed/echo/"], ["POST", "/feed/nope"], ["GET", "/feed/%zz"], ["POST", "/feed/ech%6F"]] as const;
 
   for (const [method, at] of asks) {
     const answer = await fetch(`${base}${at}`, method === "GET" ? { method } : { method, body: "y".repeat(9000) });
@@ -92,10 +94,25 @@ test("failures nobody expected are logged without the query, and the server goes
   assert.equal((await post("{}")).status, 200);
 });
 
-test("document lists each route with its answers", async (t) => {
-  const { api } = await served(t);
+test("mistakes inside a feature are never blamed on the caller, even when they look like a bad body", async (t) => {
+  const { post, said } = await served(t);
 
-  const { openapi, paths } = (await api.document()) as { openapi: string; paths: Record<string, { post: { responses: object } }> };
+  const failed = await post('{"misread":true}');
+
+  assert.deepEqual([failed.status, await failed.json()], [500, FAILED]);
+  assert.equal(said.length, 1);
+});
+
+test("broken features stop the server from starting", async () => {
+  const broken: Feature = async () => {
+    throw new Error("a feature that can't load");
+  };
+
+  await assert.rejects(createApi({ features: [broken], log: () => {} }).ready(), /can't load/);
+});
+
+test("document lists each route with its answers", async () => {
+  const { openapi, paths } = (await documentOf([echo])) as { openapi: string; paths: Record<string, { post: { responses: object } }> };
 
   assert.equal(openapi, "3.1.0");
   assert.deepEqual(Object.keys(paths), ["/feed/echo"]);

@@ -21,8 +21,9 @@ const failing = (error) => ({ ...answering(), deal: () => { throw error; } });
 async function served(t, deps = {}) {
   const costs = [];
   const api = createApi({ features: [picksRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, file: null, picks: null, ...deps })], log: () => {} });
+  await api.ready();
   const server = http.createServer((req, res) => {
-    void api.answer(req, res);
+    api.answer(req, res);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -86,9 +87,9 @@ test("a reader is told why their picks were turned down, and when to come back",
   assert.deepEqual(await post("{}"), [429, { error: "day", message: "Tomorrow.", retryIn: 60 }]);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+test("an error nobody expected says something went wrong, and keeps the server up", async (t) => {
   const { post } = await served(t, { picks: failing(new Error("boom")) });
-  assert.deepEqual(await post("{}"), [500, ""]);
+  assert.deepEqual(await post("{}"), [500, { error: "server", message: "Something went wrong here. Try again in a moment." }]);
   assert.deepEqual(await post('{"picks":[]}'), [200, { sign: "text" }]);
 });
 

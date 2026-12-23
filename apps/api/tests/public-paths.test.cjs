@@ -18,8 +18,11 @@ function passedOn(caddyfile) {
 
 test("the site passes on every address the terminal answers for readers and operators", () => {
   const isPassedOn = passedOn(read("apps/site/deploy/Caddyfile"));
-  const served = ["apps/api/server.cjs", ...routeFiles()].flatMap((file) => [...read(file).matchAll(SERVED)].map(([, url]) => url));
+  const inContract = Object.keys(JSON.parse(read("apps/api/contract/openapi.json")).paths);
+  const inCode = ["apps/api/server.cjs", ...routeFiles()].flatMap((file) => [...read(file).matchAll(SERVED)].map(([, url]) => url));
+  const served = [...inCode, ...inContract];
 
   assert.ok(served.includes("/feed/operators/mine"), served.join(" "));
+  assert.ok(inContract.includes("/feed/picks"), inContract.join(" "));
   assert.deepEqual(served.filter((url) => !isPassedOn(url)), []);
 });
