@@ -9,7 +9,7 @@ export function allowance({ now = Date.now }: { now?: () => number } = {}): Allo
   return (client, calls) => {
     const window = Math.floor(now() / WINDOW_MS);
     if (window !== use.window) use = { window, total: 0, byClient: new Map() };
-    const mine = (use.byClient.get(client) ?? 0) + calls;
+    const mine = (use.byClient.get(client) || 0) + calls;
     if (mine > CALLS_PER_CLIENT || use.total + calls > CALLS_IN_TOTAL) return false;
     use.byClient.set(client, mine);
     use.total += calls;

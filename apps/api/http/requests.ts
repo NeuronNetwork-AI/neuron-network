@@ -5,7 +5,8 @@ export const FAILED = { error: "server", message: "Something went wrong here. Tr
 type Log = (line: string) => void;
 type Handle = (req: IncomingMessage, res: ServerResponse) => unknown;
 
-const wordsOf = (error: unknown): unknown => (error instanceof Error && error.stack ? error.stack : error);
+const hasStack = (error: unknown): error is { stack: unknown } => typeof error === "object" && error !== null && "stack" in error && Boolean(error.stack);
+const wordsOf = (error: unknown): unknown => (hasStack(error) ? error.stack : error);
 
 function answerFailure(req: IncomingMessage, res: ServerResponse, error: unknown, log: Log): void {
   log(`${req.method} ${(req.url ?? "").split("?")[0]} failed: ${wordsOf(error)}`);
