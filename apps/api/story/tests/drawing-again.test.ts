@@ -11,7 +11,7 @@ import type { Listener } from "../ports.ts";
 const KEYS = ["ben's key"];
 const bytesOf = (text: string) => [...Buffer.from(text)];
 
-function drawing(answers: string[], { checked = false } = {}) {
+function drawing(answers: string[], { checked = false, afterProgress = () => {} }: { checked?: boolean; afterProgress?: () => void } = {}) {
   const did: unknown[][] = [];
   const shown: StoryEvent[] = [];
   const live: StoryEvent[] = [];
@@ -23,7 +23,10 @@ function drawing(answers: string[], { checked = false } = {}) {
     run: async ({ onTokens, onProgress }: Listener) => {
       const tokens = bytesOf(found(answers.shift()));
       for (const token of tokens) onTokens([token]);
-      for (const sent of [1, 2, 3]) onProgress?.({ sent, writing: true });
+      for (const sent of [1, 2, 3]) {
+        onProgress?.({ sent, writing: true });
+        afterProgress();
+      }
       return { tokens, done: DONE.ended, sent: 3, ms: 1, slots: [] };
     },
   };
@@ -53,7 +56,8 @@ test("the friends' own lines are not held to the readers' word list", async () =
 
 test("viewers hear once a second how far a line is", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 5000 });
-  const { live, drawn } = drawing(['"Hello there!"']);
+  const { live, drawn } = drawing(['"Hello there!"'], { afterProgress: () => t.mock.timers.tick(500) });
   await drawn;
-  assert.deepEqual(live, [{ type: "work", n: 5, phase: "writing", txs: 1, again: false, lane: undefined }]);
+  const work = { type: "work", n: 5, phase: "writing", again: false, lane: undefined };
+  assert.deepEqual(live, [{ ...work, txs: 1 }, { ...work, txs: 3 }]);
 });

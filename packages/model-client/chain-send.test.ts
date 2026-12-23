@@ -126,7 +126,7 @@ test("a question about what landed that goes unanswered is asked again, and noth
 });
 
 test("with a limit of sends a second, transactions go out no faster", LIMIT, async () => {
-  const { llm, pay } = sender({ settings: { concurrency: 1, sendsPerSecond: 20 } });
+  const { llm, pay } = sender({ settings: { sendsPerSecond: 20 } });
   const started = performance.now();
 
   await llm.sendAll([pay(1), pay(2), pay(3), pay(4)], "pay");
