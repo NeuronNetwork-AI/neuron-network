@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("http");
 const { pass } = require("../pass.ts");
-const { failsUntilFixed } = require("../../../../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../../tests/shared/fails-until-fixed.ts");
 
 async function listen(t, handler) {
   const server = http.createServer(handler);

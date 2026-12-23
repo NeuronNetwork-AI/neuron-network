@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { failsUntilFixed } = require("../../../../../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../../../tests/shared/fails-until-fixed.ts");
 const { address, CALLER, served } = require("../../tests/fixtures/served.ts");
 
 const COLLECTING = { file: null, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] };

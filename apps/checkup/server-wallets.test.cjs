@@ -3,7 +3,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const D = require("../site/checkup/detect.js");
 const { made, WALLET, delegated, paid, dusted, checkup } = require("./fake-mainnet.cjs");
-const { failsUntilFixed } = require("../../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../tests/shared/fails-until-fixed.ts");
 
 const history = (txs) => ({ getTransactionsForAddress: () => ({ result: { data: txs } }) });
 const payments = (count) => Array.from({ length: count }, (_, i) => paid(`p${i}`, 1000 + i));

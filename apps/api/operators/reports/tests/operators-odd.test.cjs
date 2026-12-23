@@ -6,7 +6,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Operators } = require("../operators.ts");
 const { HEADING } = require("../report.ts");
-const { failsUntilFixed } = require("../../../../../tests/fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../../../../../tests/shared/fails-until-fixed.ts");
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const MINUTE = 60_000;

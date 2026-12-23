@@ -6,7 +6,7 @@ Every suite and the command that runs it is in the [root README](../README.md#te
 
 A test always says what the code should do. When the code does something else, the test is marked instead of being changed to match, and the mark turns the test red the day the bug is fixed.
 
-- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/fails-until-fixed.cjs`](../tests/fails-until-fixed.cjs). It passes only while one of the test's own checks fails. A crash in the setup still fails the test.
+- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/shared/fails-until-fixed.ts`](../tests/shared/fails-until-fixed.ts). It passes only while one of the test's own checks fails. A crash in the setup still fails the test.
 - In Rust, where the bug is a panic, the test has `#[should_panic(expected = "...")]` with the panic's words.
 
 When a marked test goes red with "fixed", take the mark off and keep the test. To list them: `grep -rn "failsUntilFixed(\|should_panic" --include="*.test.cjs" --include="*.ts" --include="*.rs" --exclude-dir=node_modules --exclude-dir=target .`

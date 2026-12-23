@@ -96,10 +96,10 @@ test("TypeScript files keep to the doors too", () => {
   assert.equal(brokenLoads("apps/api/chat/routes.ts", 'import type { Loan } from "../operators/lending.ts";').length, 1);
   assert.equal(brokenLoads("apps/api/http/index.ts", 'export { x } from "../operators/index.ts";').length, 1);
   assert.deepEqual(brokenLoads("apps/api/chat/routes.ts", 'import { sendJson } from "../http/index.ts"; import { Chats } from "./chats.ts";'), []);
-  assert.deepEqual(brokenLoads("apps/api/chat/routes.test.ts", 'import { x } from "../../../tests/fails-until-fixed.cjs";'), []);
+  assert.deepEqual(brokenLoads("apps/api/chat/routes.test.ts", 'import { x } from "../../../tests/shared/fails-until-fixed.ts";'), []);
   for (const ending of ["mts", "cts"]) {
     assert.match(`routes.${ending}`, SOURCE);
-    assert.deepEqual(brokenLoads(`apps/api/chat/routes.test.${ending}`, 'import { x } from "../../../tests/fails-until-fixed.cjs";'), [], ending);
+    assert.deepEqual(brokenLoads(`apps/api/chat/routes.test.${ending}`, 'import { x } from "../../../tests/shared/fails-until-fixed.ts";'), [], ending);
   }
 });
 
