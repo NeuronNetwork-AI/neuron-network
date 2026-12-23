@@ -11,10 +11,13 @@ export function refusal<const Code extends string>(codes: readonly [Code, ...Cod
 
 export const ServerFailed = refusal(["server"]);
 
-export function documented(shape: ZodType) {
+function describedAs(shape: ZodType) {
   const { $schema: _version, ...described } = z.toJSONSchema(shape, { io: "input" });
-  return z.record(z.string(), z.unknown()).meta(described);
+  return described;
 }
+
+export const documented = (shape: ZodType) => z.record(z.string(), z.unknown()).meta(describedAs(shape));
+export const documentedJson = (shape: ZodType) => z.unknown().meta(describedAs(shape));
 
 export function logOf(name: string) {
   return {

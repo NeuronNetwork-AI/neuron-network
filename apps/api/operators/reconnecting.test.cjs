@@ -4,7 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { reconnecting, withReconnecting, LastAsked, GRACE } = require("./reconnecting.cjs");
+const { reconnecting, withReconnecting, GRACE } = require("./reconnecting.ts");
+const { LastAsked } = require("./lending/last-asked.ts");
 
 const MINUTE = 60_000;
 const startedAt = Date.parse("2026-12-01T12:00:00Z");
@@ -30,11 +31,9 @@ test("a machine that wasn't working before the start, or never checked in, doesn
 });
 
 test("a checker shows it until its next report is due, or for two minutes when that comes sooner", () => {
-  // Reported a minute before the start: the next report is due eleven minutes after it.
   const early = after(-1 * MINUTE);
   assert.equal(reconnecting({ job: "check", startedAt, now: after(10 * MINUTE), last: early }), true);
   assert.equal(reconnecting({ job: "check", startedAt, now: after(11 * MINUTE), last: early }), false);
-  // Reported eleven minutes before: its report was due about now, so the two minutes apply.
   const late = after(-11 * MINUTE);
   assert.equal(reconnecting({ job: "check", startedAt, now: after(GRACE - 1), last: late }), true);
   assert.equal(reconnecting({ job: "check", startedAt, now: after(GRACE), last: late }), false);

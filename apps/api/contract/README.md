@@ -25,7 +25,7 @@ in API POST /feed/picks removed the required property `message` from the respons
 
 A new code in a refusal counts as a break too, because a page may handle only the codes it knows. A field that may be missing can be taken away without the check failing, so read the change to `openapi.json` in every review.
 
-Only `picks` is in the document so far. The live feed's events, and the requests that `/rpc` and `/sync` pass on to the node, aren't described in it.
+Only `picks`, `explorer` and `operators` are in the document so far. The live feed's events, and what each request that `/rpc` and `/sync` pass on to the node takes and gives, aren't described in it.
 
 ## Why it is so
 
@@ -35,6 +35,8 @@ Only `picks` is in the document so far. The live feed's events, and the requests
 - Fastify sends a thrown value that isn't an error as a normal answer when a route's own error handler throws it on. Here it becomes an error first, so it is logged and answers 500. The log names an object's keys, and never what they hold.
 - A caller that hangs up part way isn't a failure, so it isn't logged.
 - An address nobody has, an address spelled with codes such as `%73`, a method an address doesn't take and a broken address all get an empty 404, as before.
+- The text of a body is read as JSON only once all of it is there. Fastify closes the connection when its own reader fails, and a caller's next request would have to connect again.
+- An answer is never cached, unless its route says how long it may be kept.
 - Answers aren't checked against their schemas while the server runs. Tests check them, so a wrong schema can't take a working route down.
 - A failed request is logged without its query, which can name a wallet.
 

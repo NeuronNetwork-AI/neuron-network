@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { reconnecting } = require("./reconnecting.cjs");
+const { reconnecting } = require("./reconnecting.ts");
 
 const MINUTE = 60_000;
 const startedAt = Date.parse("2026-12-01T12:00:00Z");

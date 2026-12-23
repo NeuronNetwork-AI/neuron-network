@@ -7,7 +7,8 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
-const { operatorsRoutes } = require("./index.cjs");
+const { createApi } = require("../contract/index.ts");
+const { operatorsRoutes } = require("./index.ts");
 
 const address = () => Keypair.generate().publicKey.toBase58();
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
@@ -25,20 +26,20 @@ async function served(t, deps = {}) {
     req.on("end", () => (holdDownloads ? waiting.push(answer) : answer()));
   });
   const nodeUrl = await listen(node);
-  const operators = operatorsRoutes({ allowed: (client, calls) => costs.push(calls) > 0, nodeUrl: () => nodeUrl, lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: 0, lastAsked: null, reports: null, lending: null, ...given });
-  const server = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
-    if (operators.takes(req.method, url)) return operators.answer(req, res, url);
-    return res.writeHead(404).end("not an operators route");
-  });
-  const url = await listen(server);
+  const servers = [node];
   t.after(() => {
-    for (const s of [node, server]) {
+    for (const s of servers) {
       s.close();
       s.closeAllConnections();
     }
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+  const operators = operatorsRoutes({ allowed: (client, calls) => costs.push(calls) > 0, nodeUrl: () => nodeUrl, lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: 0, lastAsked: null, reports: null, lending: null, ...given });
+  const api = createApi({ features: [operators], log: () => {} });
+  await api.ready();
+  const server = http.createServer((req, res) => api.answer(req, res));
+  servers.push(server);
+  const url = await listen(server);
   const call = async (method, at, body, headers) => {
     const r = await fetch(url + at, { method, body, headers });
     const text = await r.text();
@@ -167,7 +168,7 @@ test("a download passes only the numbers a request for blocks takes, and nothing
   const { call, asked } = await served(t, { reports: openReports(null) });
   await call("GET", "/sync/blocks?after=3&limit=x&evil=1");
   assert.equal((await call("GET", "/sync/secret")).status, 404);
-  assert.equal((await call("GET", "/syncs")).body, "not an operators route");
+  assert.deepEqual(await call("GET", "/syncs"), { status: 404, body: "" });
   assert.deepEqual(asked, ["/sync/blocks?after=3"]);
 });
 
@@ -179,9 +180,11 @@ test("a caller past the allowance is turned down before the node is asked", asyn
   assert.deepEqual(asked, []);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", async (t) => {
+test("an error nobody expected answers with an empty 500, is logged, and keeps the server up", async (t) => {
+  const logged = [];
   const reports = { ...openReports(null), take: async () => { throw new Error("boom"); } };
-  const { call } = await served(t, { reports });
+  const { call } = await served(t, { reports, log: (line) => logged.push(line) });
   assert.deepEqual(await call("POST", "/feed/operators", "{}"), { status: 500, body: "" });
+  assert.match(logged.join(), /^operators: a report failed: Error: boom/);
   assert.equal((await call("GET", "/feed/operators/list")).status, 200);
 });

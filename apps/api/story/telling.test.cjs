@@ -7,6 +7,7 @@ const os = require("os");
 const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
+const { z } = require("zod");
 const { openStory, openFeed, openState, loadCast } = require("./index.cjs");
 
 const LIMIT = { timeout: 20_000 };
@@ -216,6 +217,24 @@ test("a story that moves to a new chain tells the others, and its questions are 
   assert.notEqual(after, before);
   assert.deepEqual(entriesOf(dir).filter((e) => e.type === "start").map((e) => [e.chain, e.genesis]), [[1, w.genesis[0]], [2, w.genesis[1]]]);
   assert.match(story.asks.prepare({ wallet: address().toBase58(), to: "ben", text: "What is it?" }).sign, new RegExp(`Chain: ${w.genesis[1]}`));
+});
+
+test("what the story says of itself, before its first line and once it has answered a question, is what the written contract says", LIMIT, async (t) => {
+  const { paths } = JSON.parse(fs.readFileSync(path.join(__dirname, "../contract/openapi.json"), "utf8"));
+  const { properties } = paths["/rpc/info"].get.responses["200"].content["application/json"].schema;
+  const against = (info) => {
+    const { turn, ...says } = JSON.parse(JSON.stringify(info));
+    for (const [name, value] of Object.entries(says)) assert.deepEqual(z.fromJSONSchema(properties[name]).safeParse(value).error?.issues ?? [], [], name);
+    return says;
+  };
+  const { story } = await told(place(t), world(), { turns: 4 });
+  assert.equal(against(story.info()).session, null);
+  ask(story, "max");
+  await story.run();
+
+  const says = against(story.info());
+
+  assert.ok(says.turns.some((line) => line.ask), "no line answers the question");
 });
 
 test("after a restart on the same chain the story goes on: same session, next turn, waiting question", LIMIT, async (t) => {

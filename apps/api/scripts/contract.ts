@@ -11,7 +11,20 @@ const unused = (): never => {
   throw new Error("The contract is written without answering a request");
 };
 
-const EVERYTHING_OPEN: WebParts = { allowed: unused, picks: { file: null, picks: { deal: unused, prepare: unused, submit: unused } } };
+const EVERYTHING_OPEN: WebParts = {
+  allowed: unused,
+  explorer: { explorer: { answer: unused, cost: unused }, info: unused, notices: null, log: unused },
+  picks: { file: null, picks: { deal: unused, prepare: unused, submit: unused } },
+  operators: {
+    nodeUrl: unused,
+    lane: true,
+    lists: null,
+    startedAt: 0,
+    lastAsked: null,
+    reports: { file: "", take: unused, list: unused, pending: unused },
+    lending: { prepareLink: unused, mine: unused },
+  },
+};
 
 export async function contractFiles(): Promise<{ at: URL; text: string }[]> {
   const text = `${JSON.stringify(await documentOf(everyFeature(EVERYTHING_OPEN)), null, 2)}\n`;

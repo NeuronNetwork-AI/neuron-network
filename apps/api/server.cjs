@@ -14,7 +14,7 @@
 // Beside it, /rpc is a read-only window onto the chain the characters write on, so the
 // explorer can show their transactions (lookups only: no sending, no faucet; size- and
 // rate-limited), and /rpc/info names the program, the model and each character's session. What
-// the explorer's first page asks for is read ahead and answered from memory (apps/api/explorer/reads.cjs).
+// the explorer's first page asks for is read ahead and answered from memory (apps/api/explorer).
 //
 // Always-on (apps/api/deploy): `--host ::` serves the feed on the private network (the site
 // proxies it at neuronnetwork.dev/feed), `--pause-ms` paces turns for reading, and
@@ -44,9 +44,9 @@ const { profileRoutes, openProfiles } = require("./profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
-const { explorerRoutes } = require("./explorer/index.cjs");
+const { openExplorer } = require("./explorer/index.ts");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.cjs");
-const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.cjs");
+const { openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.ts");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -215,7 +215,7 @@ const PAGES = STORY_PAGES
 // node re-executes every block on its operator's machine. Every ten minutes it signs a report of
 // the block it has reached and posts it to /feed/operators; each one is compared with our own
 // block and added to a log beside the story, kept like the others, each entry naming the hash
-// of the one before (operators.cjs). Anyone can read the log (GET /feed/operators) and the
+// of the one before (apps/api/operators). Anyone can read the log (GET /feed/operators) and the
 // list made from it (GET /feed/operators/list). Where no story is saved (a developer's own
 // computer), the log goes beside the chain it is about.
 const OPERATORS = arg("operators", null) !== null || process.env.OPERATORS === "1";
@@ -228,11 +228,11 @@ const OPERATORS_LOG =
       : null);
 // The log of reports stops growing here: past it, reports are turned down (the chain goes on).
 // A report is about 800 bytes in the log: ten operators reporting every ten minutes add about
-// 33 MB a month. The hourly cap (operators.cjs) keeps a flood of new keys to about 23 MB a day,
+// 33 MB a month. The hourly cap (apps/api/operators) keeps a flood of new keys to about 23 MB a day,
 // or 130 MB with every report at its largest: a week at least before a flood fills the log.
 const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) * 1024 * 1024;
 // Blocks where an operator alone said a block differs while others got ours, before it is taken
-// off the list (operators.cjs).
+// off the list (apps/api/operators).
 const OPERATORS_ODD_AFTER = Number(process.env.TERMINAL_OPERATORS_ODD_AFTER || 3);
 if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw new Error(`TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not ${process.env.TERMINAL_OPERATORS_ODD_AFTER}`);
 
@@ -240,10 +240,10 @@ const rpcAllowed = allowance();
 
 function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = null, chats = null, reports = null, models = null, lending = null } = {}) {
   const allow = new Set(["http://localhost:4173", "http://127.0.0.1:4173", ...EXTRA_ORIGINS]);
-  const explorer = explorerRoutes({ allowed: rpcAllowed, chain: rpc, notices: LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null });
+  const explorer = openExplorer(rpc);
+  const notices = LANE ? { methods: NOTICE_METHODS, send: (params) => sendNotice(rpc.node().connection, params) } : null;
   const modelsOffered = modelsRoutes({ allowed: rpcAllowed, nodeUrl: rpc.url, lane: LANE, list: models });
-  const operators = operatorsRoutes({
-    allowed: rpcAllowed,
+  const operators = {
     nodeUrl: rpc.url,
     lane: LANE,
     lists: LANE && LANE_OUTSIDE ? { dataDir: laneDataDir(), first: LANE_OPERATORS, chances: LANE_CHANCES } : null,
@@ -251,10 +251,10 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
     lastAsked: laneAsked,
     reports,
     lending,
-  });
+  };
   const story = storyRoutes({ allowed: rpcAllowed, files: { asks: ASKS_LOG, story: STORY_LOG, pages: STORY_PAGES ? PAGES_LOG : null }, asks, feed, hello });
   const readersChat = chatRoutes({ allowed: rpcAllowed, chats, refusedByGate: (e) => e instanceof HolderError });
-  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, picks: { file: PICKS_LOG, picks } }), log: (m) => console.error(m) });
+  const api = createApi({ features: everyFeature({ allowed: rpcAllowed, explorer: { explorer, info: rpc.info, notices, log: (m) => console.error(m) }, picks: { file: PICKS_LOG, picks }, operators }), log: (m) => console.error(m) });
   const access = accessRoutes({ allowed: rpcAllowed, holders: chats && chats.passes });
   const readersProfiles = profileRoutes({ allowed: rpcAllowed, file: PROFILES_LOG, site: SITE_URL, profiles });
   const server = http
@@ -265,8 +265,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
       if ((url === "/rpc" || url === "/feed/ask" || url === "/feed/picks" || url === "/feed/profile" || url === "/feed/chat" || url === "/feed/holder") && req.method === "OPTIONS") {
         res.writeHead(204, { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" });
         res.end();
-      } else if (explorer.takes(req.method, url)) {
-        return explorer.answer(req, res, url);
       } else if (story.takes(req.method, url)) {
         return story.answer(req, res, url);
       } else if (readersProfiles.takes(req.method, url)) {
@@ -277,8 +275,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
         return access.answer(req, res, url);
       } else if (modelsOffered.takes(req.method, url)) {
         return modelsOffered.answer(req, res, url);
-      } else if (operators.takes(req.method, url)) {
-        return operators.answer(req, res, url);
       } else if (url === "/health" || url === "/feed/health") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));
@@ -585,7 +581,7 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // which has to be after the chain's tip, and is read once too.
 // The key's owner announces a model and sends its file through this server (models.cjs).
 // LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
-// (`neuron-node write`; work.cjs), with commas or spaces between them. The node gives them
+// (`neuron-node write`), with commas or spaces between them. The node gives them
 // requests and reads each answer again before a block holds it. It writes beside them unless
 // LANE_WRITE_HERE=0, which leaves every answer to them. LANE_INVITE_KEY is the address of the key
 // that changes that list on the running node, with no restart (`neuron-node invite`); the list the
@@ -605,7 +601,7 @@ const LANE_GATE_KEY = gateKey(process.env);
 if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 const laneDataDir = () => path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal", "data");
 // When each writer last asked for work, so the Operators list can tell which were working
-// before a restart (reconnecting.cjs).
+// before a restart (apps/api/operators/reconnecting.ts).
 const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {

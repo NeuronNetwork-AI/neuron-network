@@ -43,8 +43,10 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
   res.end(JSON.stringify(body));
 }
 
+export const VIEWER_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
+
 export function clientOf(req: Pick<IncomingMessage, "headers" | "socket">): string {
-  const passedOn = String(req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "");
+  const passedOn = String(VIEWER_HEADERS.map((name) => req.headers[name]).find(Boolean) ?? "");
   return passedOn.split(",")[0]?.trim() || req.socket.remoteAddress || "?";
 }
 

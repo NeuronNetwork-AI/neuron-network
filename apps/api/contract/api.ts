@@ -61,7 +61,10 @@ function readAnyBodyAsJson(app: FastifyInstance): void {
     request.headers["content-type"] = "application/json";
   });
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser("*", { parseAs: "buffer" }, async (_request: FastifyRequest, body: Buffer) => parsed(body));
+  app.addContentTypeParser("*", { parseAs: "buffer" }, async (_request: FastifyRequest, body: Buffer) => body);
+  app.addHook("preValidation", async (request) => {
+    if (Buffer.isBuffer(request.body)) request.body = parsed(request.body);
+  });
 }
 
 function shown(thrown: unknown): string {
@@ -98,7 +101,7 @@ function answerPlainJson(app: FastifyInstance): void {
   app.addHook("onSend", async (_request, reply) => {
     if (!reply.hasHeader("content-type")) return;
     reply.header("content-type", "application/json");
-    reply.header("cache-control", "no-store");
+    if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
   });
 }
 

@@ -2,6 +2,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const { z } = require("zod");
 const { startDriver, skipWithout, CHAT_DRIVER_NEEDS } = require("./driver-start.cjs");
 
 const skip = skipWithout(...CHAT_DRIVER_NEEDS);
@@ -40,6 +43,15 @@ test("a lookup passes through to the chain", { skip }, async () => {
 
   assert.equal(r.status, 200);
   assert.equal(r.body.result.value.owner, info.program);
+});
+
+test("what the live server says runs here is what the written contract says", { skip }, async () => {
+  const { paths } = JSON.parse(fs.readFileSync(path.join(__dirname, "../contract/openapi.json"), "utf8"));
+  const contract = z.fromJSONSchema(paths["/rpc/info"].get.responses["200"].content["application/json"].schema);
+
+  const info = await (await fetch(`${driver.url}/rpc/info`)).json();
+
+  assert.deepEqual(contract.safeParse(info).error?.issues ?? [], []);
 });
 
 test("a refused call in a batch leaves the lookups beside it answered, each under its own id", { skip }, async () => {
