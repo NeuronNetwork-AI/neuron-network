@@ -23,7 +23,7 @@ type ChainSession = {
 type Made = { genesis: string; session: ChainSession };
 
 export type Llm = { payer: { publicKey: PublicKey } };
-export type SessionKind = {
+type SessionKind = {
   onLane?: boolean;
   create: (llm: Llm, model: unknown, turn: Prompt) => Promise<ChainSession>;
   attach: (llm: Llm, model: unknown, address: PublicKey) => Promise<ChainSession>;
@@ -31,7 +31,7 @@ export type SessionKind = {
 type Chain = { node: { genesis: { genesis_blockhash: string } }; llm: Llm; model: { program: PublicKey; address: PublicKey } };
 export type ModelInfo = ChatFormat & { name: string; vocab: number[][]; max_seq: number; bos: number };
 export type Encoder = { encode: (text: string) => Promise<number[]> };
-export type ModelAt = (info: ModelInfo, program: PublicKey, address: PublicKey) => Promise<unknown>;
+type ModelAt = (info: ModelInfo, program: PublicKey, address: PublicKey) => Promise<unknown>;
 export type ChainParts = { chain: () => Chain; llm?: () => Llm; Session: SessionKind; modelAt: ModelAt };
 type SessionsOf = ChainParts & { info: ModelInfo; enc: Encoder; log: Log; file?: string | null; name?: string; address?: () => PublicKey; system?: string };
 
