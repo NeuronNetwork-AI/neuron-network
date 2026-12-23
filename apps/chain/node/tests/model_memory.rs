@@ -1,14 +1,20 @@
 use {
-    neuron_llm_engine::{pool::Room, Options},
+    neuron_llm_engine::{
+        pool::{Place, Room},
+        Options,
+    },
     neuron_node::memory::{self, Needs},
     solana_pubkey::Pubkey,
 };
 
+mod common;
 mod scratch;
 
 use scratch::Scratch;
 
 const MODEL: Pubkey = Pubkey::new_from_array([7; 32]);
+const SMALL_FILE: u64 = 313_751;
+const SMALL_TURNED: u64 = 277_376;
 
 fn needs_of(memory: u64, free_memory: u64) -> Needs {
     Needs {
@@ -113,6 +119,46 @@ fn a_header_cut_short_leaves_only_the_memory_known() {
             copies: vec![],
         }
     );
+}
+
+fn memory_for_the_small_model_on(places: &[Place]) -> Option<u64> {
+    let blob = common::stories260k()?;
+    let needs = memory::needs(
+        blob.len() as u64,
+        Some(&blob),
+        places,
+        Options { max_rows: 1 },
+        None,
+    );
+    Some(needs.memory)
+}
+
+#[test]
+fn a_model_on_the_processor_needs_memory_for_its_file_and_a_turned_copy_of_its_weights() {
+    let Some(memory) = memory_for_the_small_model_on(&[Place::Processor]) else {
+        return;
+    };
+
+    assert_eq!(memory, SMALL_FILE + SMALL_TURNED);
+}
+
+#[test]
+fn each_copy_of_a_model_on_the_processor_needs_a_turned_copy_of_its_own() {
+    let places = [Place::Processor, Place::Processor];
+    let Some(memory) = memory_for_the_small_model_on(&places) else {
+        return;
+    };
+
+    assert_eq!(memory, SMALL_FILE + SMALL_TURNED + SMALL_TURNED);
+}
+
+#[test]
+fn a_model_on_a_card_needs_memory_for_its_file_alone() {
+    let Some(memory) = memory_for_the_small_model_on(&[Place::Cards(vec![0])]) else {
+        return;
+    };
+
+    assert_eq!(memory, SMALL_FILE);
 }
 
 #[cfg(target_os = "macos")]

@@ -18,7 +18,14 @@ On a Mac use `shasum -a 256 --check`. On Windows, `Get-FileHash <file>` prints t
 
 - Linux and Docker.
 - A graphics card with Vulkan. An NVIDIA card needs NVIDIA's driver and the NVIDIA Container Toolkit. An AMD card uses the Mesa driver in the image.
-- About 4 GB of disk for Qwen3-4B, and a card with room for it.
+- Disk, memory and a card with room for each model it hosts:
+
+  | Model | Disk | Free memory | Free memory without a card | Card |
+  |---|---|---|---|---|
+  | Qwen3-4B | 4.0 GB | 4.0 GB | 8.1 GB | 8 GB should be enough |
+  | SmolLM2-360M | 0.4 GB | 0.4 GB | 0.7 GB | under 1 GB |
+
+  The memory adds up over the models, because the machine keeps every one it hosts loaded. A model that doesn't fit isn't offered, and the log says what it needs and what is free. The machine goes on with the others.
 
 This package is for Linux. Docker on Windows passes an NVIDIA card through for CUDA, not Vulkan, so the engine would see no card there. Windows runs the program itself instead (below).
 
@@ -35,9 +42,13 @@ On an AMD card, `--device /dev/dri` replaces `--gpus all`.
 - The first start makes the machine's key in the `neuron-operator` volume and prints its address. That address goes on the node's list before the machine gets work (`neuron-node invite`, [apps/api/deploy/README.md](../../../api/deploy/README.md#answers-written-on-other-machines)). It asks every 30 seconds until then.
 - Every start checks each card before it asks for work ([how](../../README.md#answers-written-on-other-machines)). The log names a card that fails and what it got wrong, and the other cards still work. If none passes, the program stops, and Docker's `--restart unless-stopped` starts it and the check again: look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
 - The machine calls the node and needs no open port.
-- Choosing models: `docker run --rm -v neuron-operator:/data neuron-operator --list-models` prints the chain's models with the size of each download. To host only some, start the container with `--models <address>,<address>`. Without it the machine hosts every model the chain has when it starts. A model the chain adds later waits until you add it to the list: stop the container, start it again with the new list on the same volume, and nothing already downloaded is fetched again. A model on the list that the chain doesn't have, or that your card can't run, stops the machine and is named in the log.
+- Choosing models: `docker run --rm -v neuron-operator:/data neuron-operator --list-models` prints the chain's models with the size of each download, the memory each needs on this machine and on each card, and whether it fits. To host only some, start the container with `--models <address>,<address>`. Without it the machine hosts every model the chain has when it starts. A model the chain adds later waits until you add it to the list: stop the container, start it again with the new list on the same volume, and nothing already downloaded is fetched again. A model on the list that the chain doesn't have, or that your card can't run, stops the machine and is named in the log.
 - Another chain's node: `docker run ... neuron-operator --for <its address>`.
 - To update, build again and start a new container with the same volume. The key and the models carry over.
+
+## Checking the chain on the same machine
+
+A machine that also checks the chain (`neuron-node follow`) needs memory for that too. The checker keeps its own copy of each model whose answers it runs again: 4.0 GB for Qwen3-4B, or about 8.1 GB without a card, on top of what the chain itself takes. If a model doesn't fit, the checker takes its answers as recorded and says so in its log and on the Operators page.
 
 ## On Windows
 
