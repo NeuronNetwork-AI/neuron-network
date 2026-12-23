@@ -25,6 +25,7 @@ When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in 
 
 ## Why it is so
 
+- A call whose `params` or `id` is nested more than 100 deep is refused before it is turned into text, and the whole batch is counted. Text of a value nested thousands deep overflows the stack. Only catching that isn't enough, because a caller could choose a depth that passes the check and overflows a step later.
 - The node answers a read only between two of the model's Steps, so each one waits up to two seconds, and the page's overview makes about 130 of them. That is why they are read ahead and remembered.
 - A block, a transaction and the model's accounts, which are locked, can't change, so they are kept until the room runs out. What is read ahead is kept for ten seconds, and anything else for one.
 - A node that restarts may go back to its last snapshot and write other blocks under the same numbers, so everything is forgotten.

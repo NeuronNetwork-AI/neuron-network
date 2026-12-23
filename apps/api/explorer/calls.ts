@@ -10,6 +10,7 @@ const LOOKUPS: ReadonlySet<unknown> = new Set([
   "getAnswerProof", "getBlockHeaders",
 ]);
 const NOTICE = "sendTransaction";
+const MAX_DEPTH = 100;
 
 export type PostedCall = { id: unknown; method: unknown; params: unknown; lookup: Call | null };
 
@@ -18,6 +19,10 @@ export function postedCall(posted: unknown, alsoPass: ReadonlySet<string> | unde
   const passes = typeof method === "string" && (LOOKUPS.has(method) || alsoPass?.has(method));
   return { id, method, params, lookup: passes ? [method, params] : null };
 }
+
+const isDeeperThan = (levels: number, value: unknown): boolean => typeof value === "object" && value !== null && (levels === 0 || Object.values(value).some((inner) => isDeeperThan(levels - 1, inner)));
+
+export const isTooDeep = ({ id, params }: PostedCall): boolean => isDeeperThan(MAX_DEPTH, id) || isDeeperThan(MAX_DEPTH, params);
 
 export const isNotice = ({ method }: PostedCall): boolean => method === NOTICE;
 

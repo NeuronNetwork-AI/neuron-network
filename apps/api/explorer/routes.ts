@@ -5,7 +5,7 @@ import { documentedJson, isTooLong, isUnreadable, ServerFailed, typed } from "..
 import type { Feature } from "../contract/index.ts";
 import { clientOf, VIEWER_HEADERS } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
-import { answerText, isNotice, postedCall } from "./calls.ts";
+import { answerText, isNotice, isTooDeep, postedCall } from "./calls.ts";
 import type { PostedCall } from "./calls.ts";
 import type { Explorer } from "./explorer.ts";
 import { MAX_CALLS } from "./lookup.ts";
@@ -66,6 +66,7 @@ export function explorerRoutes({ allowed, explorer, info, notices, log }: Explor
       if (!first || calls.length > MAX_CALLS) return refuse(reply, "batch");
       const client = clientOf(raw);
       tellSourceOnce(raw);
+      if (calls.some(isTooDeep)) return refuse(reply, allowed(client, calls.length) ? "deep" : "rate");
 
       if (notices && !Array.isArray(body) && isNotice(first)) {
         if (!allowed(client, NOTICE_CALLS)) return refuse(reply, "rate", first.id);
