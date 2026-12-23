@@ -139,7 +139,7 @@ test("a visit goes on its wallet's profile, and any turn of it finds it whole", 
   assert.deepEqual([shown.visits, shown.said, shown.lines.map(({ n }) => n), shown.lines[0].at], [3, 2, [92, 140, 141, 142], START]);
 });
 
-test("a visit logged before visits said who came in is shown with the character its wallet has now, if that is still the one", () => {
+test("a visit that doesn't say what its character was is shown with the character its wallet has now, if that is still the one", () => {
   const { profiles, save } = opened();
   const who = reader();
   save(who);

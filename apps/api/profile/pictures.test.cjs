@@ -54,7 +54,7 @@ test("with twenty-four pictures waiting, one more is turned away", async (t) => 
   assert.equal(jobs.length, 24);
 });
 
-test("a picture has eight seconds, then its process is stopped and it can be asked for again", async (t) => {
+test("a picture has eight seconds, then its process is stopped and a new one draws it when it is asked for again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { pictures, drawers, jobs, said } = drawing({ answer: never });
   let answer = "waiting";
@@ -66,7 +66,7 @@ test("a picture has eight seconds, then its process is stopped and it can be ask
   await asked;
   assert.deepEqual([answer, drawers[0].stopped, said], [null, true, ["a picture wasn't drawn: it took too long"]]);
   void pictures.picture("a", MIA);
-  assert.equal(jobs.length, 2);
+  assert.deepEqual([jobs.length, drawers.length], [2, 2]);
 });
 
 test("a process that goes away loses only its own pictures, and the next one starts a new process", async (t) => {

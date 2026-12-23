@@ -215,9 +215,36 @@ test("characters welcomed before characters stayed can be brought back, once eac
   const { guests } = make();
   const ann = { ...sheet("Ann"), about: "a shy cat who loves the moon" };
   guests.restore({ pending: [], visit: null, done: [{ wallet: "wA", name: "Ann", lines: [], ended: "2026-12-16T02:28:54.075Z" }], sent: 1 });
-  assert.equal(guests.bringBack("wA", ann, "Zed", "2026-12-16T02:28:54.075Z"), true);
-  assert.equal(guests.bringBack("wA", ann, "Zed", "2026-12-16T02:28:54.075Z"), false);
+  assert.equal(guests.bringBack({ wallet: "wA", character: ann, by: "Zed", since: "2026-12-16T02:28:54.075Z" }), true);
+  assert.equal(guests.bringBack({ wallet: "wA", character: ann, by: "Zed", since: "2026-12-16T02:28:54.075Z" }), false);
   assert.deepEqual([names(guests.playing(9)), guests.status("wA").staying, guests.listing()[0].by], [["Ann"], true, "Zed"]);
+});
+
+test("what is missing from a saved state, or damaged in it, is left out and the rest comes back", () => {
+  const { guests } = make();
+  guests.restore({ pending: null, visit: null, present: [null, { guest: null }, { guest: { wallet: "wA", ...sheet("Ann") }, since: "2026-12-16T02:28:54.075Z" }], round: { chapter: 1 }, done: [null, {}], sent: null });
+  assert.deepEqual([listed(guests), guests.counts], [["Ann"], { waiting: 0, staying: 1, sent: 0 }]);
+  guests.restore({ done: null, present: null });
+  assert.deepEqual(listed(guests), []);
+});
+
+test("a reader is told how long until their character can come back", () => {
+  const { guests, clock } = make({ stayMax: 1 });
+  welcome(guests, "wA", "Ann", 1, 1);
+  welcome(guests, "wB", "Bob", 2, 4);
+  const told = () => {
+    try {
+      join(guests, "wA", "Ann");
+    } catch (e) {
+      return [e.message, e.retryIn];
+    }
+    return null;
+  };
+  assert.deepEqual(told(), ["Your character can come back in 10 minutes.", 600]);
+  clock.t += 539_000;
+  assert.deepEqual(told(), ["Your character can come back in 2 minutes.", 61]);
+  clock.t += 1000;
+  assert.deepEqual(told(), ["Your character can come back in a minute.", 60]);
 });
 
 test("a line saved before characters belonged to wallets is let go", () => {

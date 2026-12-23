@@ -152,6 +152,32 @@ test("a log that can't be read is reported, and profiles open without what it he
   assert.equal(profiles.status().profiles, 0);
 });
 
+test("a damaged entry of the log is passed over, and what follows it is read", (t) => {
+  const { profiles, file } = opened(t);
+  const [who, other] = [reader(), reader()];
+  save(profiles, who, { character: sheet("Mia") });
+  const damaged = [null, 7, {}, { type: "profile", wallet: other.wallet }, { type: "visit", wallet: who.wallet, name: "Mia" }, { type: "said", wallet: who.wallet, name: "Mia", n: 9 }];
+  fs.appendFileSync(file, [...damaged, { type: "profile", wallet: other.wallet, character: sheet("Tom") }].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+  const asked = (add) => [null, { type: "asked", id: "q1", wallet: who.wallet, to: "lily", text: "Why?" }].forEach(add);
+  const again = opened(t, { dir: path.dirname(file), asked });
+  const { visits, said, questions } = again.profiles.get(who.wallet);
+  assert.deepEqual([visits, said, questions.asked], [1, 0, 1]);
+  assert.deepEqual([again.profiles.get(other.wallet).name, again.profiles.get(other.wallet).character.name], [null, "Tom"]);
+  assert.deepEqual(again.said.filter((line) => line.includes("couldn't be read")), []);
+});
+
+test("the pages are told again when a character that was arriving stays", (t) => {
+  const { profiles, events } = opened(t);
+  save(profiles, reader(), { character: sheet("Mia") });
+  profiles.guests.turn(1);
+  profiles.guests.announce();
+  profiles.guests.announce();
+  welcome(profiles);
+  profiles.guests.playing(1);
+  profiles.guests.announce();
+  assert.deepEqual(events.filter(({ type }) => type === "readers").map(({ readers }) => readers.map(({ name, arriving }) => [name, arriving])), [[], [["Mia", true]], [["Mia", undefined]]]);
+});
+
 test("characters welcomed before characters stayed come back, if they are still their reader's", (t) => {
   const { profiles, file } = opened(t);
   const [kept, changed] = [reader(), reader()];
