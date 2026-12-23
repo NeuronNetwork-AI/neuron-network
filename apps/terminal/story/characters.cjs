@@ -4,17 +4,18 @@
 // different prompt style (story sentences for a TinyStories model, a persona prompt for an
 // instruction-following one).
 //
-// Likes come from a list of topics the model knows (llm/cast.json), never from raw words: a
+// Likes come from a list of topics the model knows (apps/terminal/story/cast.json), never from raw words: a
 // topic becomes a like after it comes up in a character's own recent lines, stays while they
 // keep mentioning it, and belongs to one character at a time, so the cast stays distinct.
 "use strict";
 const fs = require("fs");
+const path = require("path");
 
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
 /** The cast file, plus a word -> topic index for spotting topics in a line. */
-function loadCast(file) {
-  const cast = JSON.parse(fs.readFileSync(file, "utf8"));
+function loadCast() {
+  const cast = JSON.parse(fs.readFileSync(path.join(__dirname, "cast.json"), "utf8"));
   const topicOf = new Map();
   for (const [topic, words] of Object.entries(cast.topics)) for (const w of words) topicOf.set(w, topic);
   return { ...cast, topicOf };

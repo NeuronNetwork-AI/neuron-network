@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { canonicalJson, hashJson, newSalt, saltedHashJson } from "../../sdk/src/receipts";
+import { canonicalJson, hashJson, newSalt, saltedHashJson } from "../../packages/sdk/src/receipts";
 
 describe("canonical JSON and value hashes (unit)", () => {
   it("sorts keys at every depth and writes no spaces", () => {

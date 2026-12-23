@@ -2,7 +2,7 @@
 
 The server behind the live site, one folder for each feature. A ticket about one feature changes that feature's folder.
 
-[llm/terminal.cjs](../../llm/terminal.cjs) starts the server: it reads the settings, starts the chain, builds each feature and hands it its requests.
+[server.cjs](server.cjs) starts the server: it reads the settings, starts the chain, builds each feature and hands it its requests.
 
 | Folder | What's in it |
 |---|---|
@@ -18,10 +18,13 @@ The server behind the live site, one folder for each feature. A ticket about one
 | [signatures/](signatures/README.md) | Whether a wallet signed a message |
 | [words/](words/README.md) | What text people may write |
 | [record/](record/README.md) | A log that only grows, where each entry names the one before |
+| [tests/](tests/README.md) | Starts the whole server, or checks how its features are connected |
+| [scripts/](scripts/README.md) | Copies and checks what the live server keeps |
+| [deploy/](deploy/README.md) | How the live server is built, started and set up. Its Dockerfile is still in [the root's deploy/](../../deploy/README.md) |
 
 ## Add or change a feature
 
-1. Work in the feature's folder. Its page is in `site/`, under the same name.
-2. Let others use it only through its `index.cjs`. `doors.test.cjs` fails when a file reaches further in.
+1. Work in the feature's folder. Its page is in `apps/site/`, under the same name.
+2. Let others use it only through its `index.cjs`. `doors.test.cjs` fails when a file reaches further in, `server.cjs` included.
 3. Before you move code here, pin what it does now: a test for each route through `index.cjs`, with its cost and its answer when closed, and one for each limit. `operators/routes.test.cjs` shows how.
 4. Keep its tests beside its code. `npm run terminal:test` finds them by itself, and the server's image copies the whole folder.

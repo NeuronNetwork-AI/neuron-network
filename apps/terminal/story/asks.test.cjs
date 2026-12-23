@@ -184,7 +184,7 @@ test("the line survives a restart on the same chain, and not on another", () => 
 });
 
 test("a copy of the log checks out, and a changed line doesn't", () => {
-  const { check } = require("../../../llm/asks-backup.cjs");
+  const { check } = require("../scripts/asks-backup.cjs");
   const { ask } = line();
   const kp = Keypair.generate();
   const q = ask(kp, "lily", "What is your favourite star?");

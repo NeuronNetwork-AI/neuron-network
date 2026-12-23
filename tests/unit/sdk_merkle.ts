@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { merkleProof, merkleRoot, verifyMerkleProof } from "../../sdk/src/receipts";
+import { merkleProof, merkleRoot, verifyMerkleProof } from "../../packages/sdk/src/receipts";
 
 const leaf = (n: number) => Buffer.alloc(32, n);
 const hex = (h: string) => Buffer.from(h, "hex");

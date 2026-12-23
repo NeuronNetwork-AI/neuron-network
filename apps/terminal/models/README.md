@@ -2,11 +2,11 @@
 
 Which models the chain offers, and how the key that adds models announces one and sends its file.
 
-The page readers see is [site/models](../../../site/models). How to add a model is in the [terminal's deploy guide](../../../deploy/terminal/README.md).
+The page readers see is [apps/site/models](../../site/models). How to add a model is in the [terminal's deploy guide](../deploy/README.md).
 
 ## Use it
 
-`llm/terminal.cjs` loads only [index.cjs](index.cjs):
+`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const list = openModelList({ offered, addressOf, nodeUrl, lane, filesDir });

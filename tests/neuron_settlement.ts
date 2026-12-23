@@ -9,7 +9,7 @@ import {
   nextSettlementChain,
   replaySettlementChain,
   rollupStatePda,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 import { NeuronSettlement } from "../target/types/neuron_settlement";
 import { confirmedProvider, eventsOf, expectError } from "./helpers";
 

@@ -190,7 +190,7 @@ test("it holds no more than its share of memory, the least used gone first", asy
 });
 
 test("the explorer still asks for what is read ahead of it", () => {
-  const page = fs.readFileSync(path.join(__dirname, "../../../site/explorer/explorer.js"), "utf8");
+  const page = fs.readFileSync(path.join(__dirname, "../../site/explorer/explorer.js"), "utf8");
   for (const asks of [
     'const HEAD = { encoding: "base64", dataSlice: { offset: 0, length: 96 + 32 * 63 + 64 } };',
     "const MAX_TX_VERSION = 1;",

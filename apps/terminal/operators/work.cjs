@@ -1,5 +1,5 @@
-// Answers written on operators' machines, through the driver (terminal.cjs with --lane and
-// LANE_OPERATORS; deploy/terminal/README.md, "Answers written on other machines").
+// Answers written on operators' machines, through the driver (server.cjs with --lane and
+// LANE_OPERATORS; apps/terminal/deploy/README.md, "Answers written on other machines").
 //
 // The driver's node can give requests on the model lane to other machines, which write the answers
 // on their own cards with `neuron-node write` and send them back (docs/outside-cards.md). Such a
@@ -8,7 +8,7 @@
 //   - LANE_OPERATORS lists the keys that get work (operatorKeys), and the node is started with
 //     them (chain.cjs). The node does the checking: it reads a call only from a listed key, takes
 //     it only when that key signed it, and reads every answer again itself before a block holds
-//     it (rollup/node/src/outside.rs).
+//     it (apps/chain/node/src/outside.rs).
 //   - The machine's calls, the routes under /sync/work, are passed on as they are
 //     (passWork). Anybody can send one, so none is longer than the node would read. A machine that
 //     isn't listed asks to join with /sync/work/join, signed by its own key: the node keeps the

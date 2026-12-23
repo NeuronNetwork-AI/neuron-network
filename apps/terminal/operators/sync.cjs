@@ -4,7 +4,7 @@ const http = require("http");
 const { sendJson, clientOf } = require("../http/index.cjs");
 
 // What an operator downloads: /sync and the routes under it are passed on to the node as they
-// are asked (rollup/node/src/sync.rs has what each one gives), and nothing else is: the chain's
+// are asked (apps/chain/node/src/sync.rs has what each one gives), and nothing else is: the chain's
 // files, a model's card check answers (/sync/check/<model>), snapshots and blocks. A request
 // for blocks counts as one call against the same allowance as /rpc. The big ones (a model, a
 // snapshot) count as twenty, and only SYNC_BIG_AT_ONCE of them run at a time.

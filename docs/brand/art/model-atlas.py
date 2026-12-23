@@ -4,9 +4,9 @@
 Reads the int8 weights from a Neuron LLM model blob (NLM1, the file stored on Solana) and lays
 them out one pixel per number, brightness |w|*2: the word table (embedding) as four chunks of
 128 entries, then each layer as its attention block (q, k, v, output) over its feed-forward
-block (w1, w3, w2 turned on its side). Prints the block rectangles that site/home.js uses.
+block (w1, w3, w2 turned on its side). Prints the block rectangles that apps/site/home.js uses.
 
-    python3 docs/brand/art/model-atlas.py llm/weights/stories260K.nllm site/brand/model-260k.png
+    python3 docs/brand/art/model-atlas.py packages/model/weights/stories260K.nllm apps/site/brand/model-260k.png
 """
 import json, struct, sys
 from PIL import Image
@@ -18,7 +18,7 @@ dim, hidden, nl, nh, nkv, vocab, seq = struct.unpack_from("<7I", b, 4)
 kv = nkv * (dim // nh)
 a8 = lambda x: (x + 7) & ~7
 
-class Cursor:  # the same layout as llm/core/src/layout.rs
+class Cursor:  # the same layout as packages/model/core/src/layout.rs
     def __init__(s, o): s.o = o
     def take(s, n): o = s.o; s.o = a8(o + n); return o
     def mat(s, k, n): return dict(w=s.take(k * n), m=s.take(n * 4), s=s.take(n * 4), k=k, n=n)

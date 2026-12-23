@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { expect } from "chai";
-import { JudgeConfig, readJudgeSession } from "../../sdk/src/judge";
+import { JudgeConfig, readJudgeSession } from "../../packages/sdk/src/judge";
 
 const cfg: JudgeConfig = { dim: 288, layers: 6, heads: 6, kvHeads: 3, vocab: 1024, context: 64 };
 const PIECES_AT = 1_280;

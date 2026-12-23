@@ -3,7 +3,7 @@ import { expect } from "chai";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { loadConfig, readKeypair } from "../../plugins/agent/src/config";
+import { loadConfig, readKeypair } from "../../packages/agent-plugin/src/config";
 import { base, refusal } from "./plugin_config_parts";
 
 describe("plugin config: files", () => {

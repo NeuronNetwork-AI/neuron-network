@@ -24,7 +24,7 @@ import {
   TransactionInstruction,
 } from "@solana/web3.js";
 import { NeuronCheck } from "../target/types/neuron_check";
-import { recordPda, rulesPda, withCheck } from "../sdk/src";
+import { recordPda, rulesPda, withCheck } from "../packages/sdk/src";
 
 const env = anchor.AnchorProvider.env();
 const provider = new anchor.AnchorProvider(

@@ -38,7 +38,7 @@ import {
   withdrawalPda,
   WithdrawalRecord,
   wrappedMintPda,
-} from "../sdk/src";
+} from "../packages/sdk/src";
 import { NeuronBridge } from "../target/types/neuron_bridge";
 import { NeuronSettlement } from "../target/types/neuron_settlement";
 import { confirmedProvider, eventsOf, expectError } from "./helpers";

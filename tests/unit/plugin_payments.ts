@@ -2,7 +2,7 @@ import { expect } from "chai";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { BatchStore, PendingPayment } from "../../plugins/agent/src/store";
+import { BatchStore, PendingPayment } from "../../packages/agent-plugin/src/store";
 
 const payment = (signature: string): PendingPayment => ({
   signature,

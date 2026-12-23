@@ -1,6 +1,6 @@
 import { ComputeBudgetProgram, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { expect } from "chai";
-import { checkComputeUnits, checkedAccounts, priorityFee } from "../../sdk/src/check";
+import { checkComputeUnits, checkedAccounts, priorityFee } from "../../packages/sdk/src/check";
 
 const k = (n: number) => new PublicKey(Buffer.alloc(32, n));
 const price = (microLamports: number) => ComputeBudgetProgram.setComputeUnitPrice({ microLamports });
