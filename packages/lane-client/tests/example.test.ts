@@ -17,6 +17,13 @@ test("the docs page tells how to install, get test funds and what each error mea
   for (const code of ["no-such-model", "not-enough-funds", "question-too-long", "chain-unreachable"]) assert.ok(page.includes(code), code);
 });
 
+test("the docs page names the oldest Node.js the package runs on", () => {
+  const { engines } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"));
+  const [, oldest] = /^\^(\d+\.\d+)\.0 /.exec(engines.node) ?? [];
+  assert.ok(oldest);
+  assert.ok(page.includes(`Node.js ${oldest} or newer`));
+});
+
 test("the docs menu lists the page", () => {
   assert.match(fs.readFileSync(path.join(import.meta.dirname, "../../../apps/site/docs/docs.js"), "utf8"), /ask-a-model\.html/);
 });
