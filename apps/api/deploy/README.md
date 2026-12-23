@@ -827,10 +827,10 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
 
   Letting a machine in takes its request off. Anyone can enter an address on the Operators page
   and be told whether it is waiting, let in or not known (`/feed/operators/status?key=ADDRESS`).
-- `LANE_GATE_KEY_FILE` is a keypair file kept outside the repository (in `~/.config/neuron/`). On a service with no place for the file, such as Railway, put the same JSON in `LANE_GATE_KEY` instead, never both. The node's `[lane.outside] gate_key` is its address. With it the service tells the node every `LANE_GATE_SECONDS` (30, from 1 to 120) which wallets linked to operators' machines pass the wallet gate for lending (`lend` in `GATE_ACCESS_FILE`), and the node pauses and lets in machines by that (`apps/api/operators/lending.cjs`). It needs the wallet gate set up, as above. The key takes no work and changes no list. Without it, no linked machine gets work, so a node that has a `gate_key` and no driver telling it pauses every linked machine. `/feed/operators/link?wallet=&machine=` gives the words a wallet signs to link a machine, and `/feed/operators/mine?wallet=` the machines linked to a wallet with their status. `/sync/work/link` is passed on like the other calls of a machine, and `/sync/work/gate` never is.
+- `LANE_GATE_KEY_FILE` is a keypair file kept outside the repository (in `~/.config/neuron/`). On a service with no place for the file, such as Railway, put the same JSON in `LANE_GATE_KEY` instead, never both. The node's `[lane.outside] gate_key` is its address. With it the service tells the node every `LANE_GATE_SECONDS` (30, from 1 to 120) which wallets linked to operators' machines pass the wallet gate for lending (`lend` in `GATE_ACCESS_FILE`), and the node pauses and lets in machines by that (`apps/api/operators/lending`). It needs the wallet gate set up, as above. The key takes no work and changes no list. Without it, no linked machine gets work, so a node that has a `gate_key` and no driver telling it pauses every linked machine. `/feed/operators/link?wallet=&machine=` gives the words a wallet signs to link a machine, and `/feed/operators/mine?wallet=` the machines linked to a wallet with their status. `/sync/work/link` is passed on like the other calls of a machine, and `/sync/work/gate` never is.
 - The machine gets the chain's genesis files and models from `/sync`, so `OPERATORS=1` has to be set
   too, and the list of models from `/rpc`. Its calls go to `/sync/work/take`, `/sync/work/words`,
-  `/sync/work/answers` and `/sync/work/checked` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`apps/api/operators/work.cjs`). The
+  `/sync/work/answers` and `/sync/work/checked` (and `/sync/work/invite`, `/sync/work/requests` for the list's key and `/sync/work/join` for a machine asking to join), which the driver passes on to the node as they are (`apps/api/operators/sync`). The
   site passes everything under `/sync` through already.
 - Before it offers a model, the machine fetches the card check's right answers for it from
   `GET /sync/check/<model>`, which the driver passes on with the other downloads. The node works
@@ -895,7 +895,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   keeps both, and the Operators page shows the models by name from `/feed/models` ("takes Qwen3
   4B answers as recorded"), or by a shortened address when the name isn't known. The rules for each version are in
   [the rollup README](../../chain/README.md) under following a chain.
-- **Who checks it.** The driver (`apps/api/operators/operators.cjs`): the signature against the key in the
+- **Who checks it.** The driver (`apps/api/operators/reports`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
   ours. It then compares the report's blockhash and state root with the node's own block at
   that slot and writes down `agrees`: true, false, or null when the node no longer holds the
@@ -933,7 +933,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   remembered. All keys together get 1,200 reports an hour (a listed operator's first report of a
   block that differs gets through anyway). A report is at most 4,096 characters, and the log
   takes none once it reaches 1 GiB (`TERMINAL_OPERATORS_MAX_MB`). Each post also counts as five calls
-  against the `/rpc` allowance. The limits are in `apps/api/operators/operators.cjs`.
+  against the `/rpc` allowance. The limits are in `apps/api/operators/reports`.
 - **What it costs us.** Each new operator downloads the model once (366 MB) and a snapshot
   (115 MB on the live chain on 2026-12-16), then every block the chain makes. The live chain writes roughly 13 GB of
   blocks a day before compression. In a local trial 30 MB of blocks compressed to 3.6 MB, so

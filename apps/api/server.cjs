@@ -46,7 +46,7 @@ const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-g
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
 const { openExplorer } = require("./explorer/index.ts");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.cjs");
-const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.cjs");
+const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.ts");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -215,7 +215,7 @@ const PAGES = STORY_PAGES
 // node re-executes every block on its operator's machine. Every ten minutes it signs a report of
 // the block it has reached and posts it to /feed/operators; each one is compared with our own
 // block and added to a log beside the story, kept like the others, each entry naming the hash
-// of the one before (operators.cjs). Anyone can read the log (GET /feed/operators) and the
+// of the one before (apps/api/operators). Anyone can read the log (GET /feed/operators) and the
 // list made from it (GET /feed/operators/list). Where no story is saved (a developer's own
 // computer), the log goes beside the chain it is about.
 const OPERATORS = arg("operators", null) !== null || process.env.OPERATORS === "1";
@@ -228,11 +228,11 @@ const OPERATORS_LOG =
       : null);
 // The log of reports stops growing here: past it, reports are turned down (the chain goes on).
 // A report is about 800 bytes in the log: ten operators reporting every ten minutes add about
-// 33 MB a month. The hourly cap (operators.cjs) keeps a flood of new keys to about 23 MB a day,
+// 33 MB a month. The hourly cap (apps/api/operators) keeps a flood of new keys to about 23 MB a day,
 // or 130 MB with every report at its largest: a week at least before a flood fills the log.
 const OPERATORS_LOG_MAX = Number(process.env.TERMINAL_OPERATORS_MAX_MB || 1024) * 1024 * 1024;
 // Blocks where an operator alone said a block differs while others got ours, before it is taken
-// off the list (operators.cjs).
+// off the list (apps/api/operators).
 const OPERATORS_ODD_AFTER = Number(process.env.TERMINAL_OPERATORS_ODD_AFTER || 3);
 if (!Number.isSafeInteger(OPERATORS_ODD_AFTER) || OPERATORS_ODD_AFTER < 1) throw new Error(`TERMINAL_OPERATORS_ODD_AFTER must be a whole number of blocks, 1 or more, not ${process.env.TERMINAL_OPERATORS_ODD_AFTER}`);
 
@@ -584,7 +584,7 @@ const SO_FAR = arg("so-far", null) !== null || process.env.STORY_SO_FAR === "1";
 // which has to be after the chain's tip, and is read once too.
 // The key's owner announces a model and sends its file through this server (models.cjs).
 // LANE_OPERATORS lists the keys of operators' machines that write answers on their own cards
-// (`neuron-node write`; work.cjs), with commas or spaces between them. The node gives them
+// (`neuron-node write`), with commas or spaces between them. The node gives them
 // requests and reads each answer again before a block holds it. It writes beside them unless
 // LANE_WRITE_HERE=0, which leaves every answer to them. LANE_INVITE_KEY is the address of the key
 // that changes that list on the running node, with no restart (`neuron-node invite`); the list the
@@ -604,7 +604,7 @@ const LANE_GATE_KEY = gateKey(process.env);
 if (LANE_GATE_KEY && !LANE_OUTSIDE) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) says which wallets may lend to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
 const laneDataDir = () => path.resolve(CHAIN, process.env.TERMINAL_WORK || "target/terminal", "data");
 // When each writer last asked for work, so the Operators list can tell which were working
-// before a restart (reconnecting.cjs).
+// before a restart (apps/api/operators/reconnecting.ts).
 const laneAsked = LANE && LANE_OUTSIDE ? new LastAsked(path.join(laneDataDir(), "asked.json")) : null;
 // Refused here, before the chain takes it on for good.
 if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LANE_MAX_POSITIONS >= 1 && LANE_MAX_POSITIONS <= 2 ** 20)) {

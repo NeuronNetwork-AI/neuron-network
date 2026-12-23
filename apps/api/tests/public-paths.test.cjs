@@ -9,7 +9,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, "../../..", file), "
 const FEATURES = "apps/api";
 const SERVED = /(?:url(?: === |\.startsWith\()|\b(?:path|under): )"(\/(?:feed|rpc|sync)[^"]*)"/g;
 
-const routeFiles = () => fs.readdirSync(path.join(__dirname, "../../..", FEATURES)).map((f) => `${FEATURES}/${f}/routes.cjs`).filter((f) => fs.existsSync(path.join(__dirname, "../../..", f)));
+const routeFiles = () => fs.readdirSync(path.join(__dirname, "../../..", FEATURES)).flatMap((f) => [`${FEATURES}/${f}/routes.cjs`, `${FEATURES}/${f}/routes.ts`]).filter((f) => fs.existsSync(path.join(__dirname, "../../..", f)));
 
 function passedOn(caddyfile) {
   const paths = caddyfile.match(/^\s*@feed path (.+)$/m)[1].split(/\s+/);

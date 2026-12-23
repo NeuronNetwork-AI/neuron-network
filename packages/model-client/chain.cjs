@@ -199,7 +199,7 @@ async function chainMismatch(work, programSo, models, bigModels, wideModels = fa
  * `{ maxPositions }` how many words (read plus written) one block's answers may hold, which no
  * model's context can be longer than (the node's default: 4,096). Both are read once, when the
  * lane starts. `{ operators: { keys, writeHere, inviteKey } }` has the node give requests to the machines
- * that hold those keys (addresses; `[lane.outside]`, work.cjs), `inviteKey` names the key that
+ * that hold those keys (addresses; `[lane.outside]`), `inviteKey` names the key that
  * changes that list on the running node (`neuron-node invite`), and with `writeHere: false`
  * write none itself; it is read at each start. With `keepPayer: true` the payer's own
  * conversations (the story's) stay on this node's cards and never go to a machine, while every
