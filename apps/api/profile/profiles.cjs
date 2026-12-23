@@ -4,7 +4,7 @@
 // address: a display name if they choose one, one character of their own (guests.cjs), and
 // what the wallet has done here: the lines its character said in the story (at its welcome,
 // and since then while it stays), the questions it asked the cast (asks.cjs) and the lines it
-// marked (picks.cjs).
+// marked (apps/api/picks).
 //
 // The wallet signs its profile as a message, which costs nothing and moves no funds. The same
 // message says whether to send the character into the story, so making a character and
