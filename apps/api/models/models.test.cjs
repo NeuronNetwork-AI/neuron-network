@@ -17,7 +17,7 @@ const { promisify } = require("util");
 const { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, LAMPORTS_PER_SOL } = require("@solana/web3.js");
 const { loadInfo, startLocalNode, Llm, CHAIN, REPO } = require("../../../packages/model-client/index.cjs");
 const { PROGRAM_ID } = require("../../../packages/lane-client/lane.cjs");
-const { explorerRoutes } = require("../explorer/index.cjs");
+const { explorerRoutes } = require("../explorer/index.ts");
 const { modelsRoutes, NOTICE_METHODS } = require("./index.cjs");
 const { readRules, isNotice, sendNotice, fundAuthority, UPLOAD, RULES } = require("./models.cjs");
 

@@ -14,7 +14,7 @@
 // Beside it, /rpc is a read-only window onto the chain the characters write on, so the
 // explorer can show their transactions (lookups only: no sending, no faucet; size- and
 // rate-limited), and /rpc/info names the program, the model and each character's session. What
-// the explorer's first page asks for is read ahead and answered from memory (apps/api/explorer/reads.cjs).
+// the explorer's first page asks for is read ahead and answered from memory (apps/api/explorer/reads.ts).
 //
 // Always-on (apps/api/deploy): `--host ::` serves the feed on the private network (the site
 // proxies it at neuronnetwork.dev/feed), `--pause-ms` paces turns for reading, and
@@ -44,7 +44,7 @@ const { profileRoutes, openProfiles } = require("./profile/index.cjs");
 const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
-const { explorerRoutes } = require("./explorer/index.cjs");
+const { explorerRoutes } = require("./explorer/index.ts");
 const { modelsRoutes, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.cjs");
 const { operatorsRoutes, openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.cjs");
 

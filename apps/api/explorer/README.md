@@ -6,7 +6,7 @@ The page readers see is [apps/site/explorer](../../site/explorer). How the windo
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.cjs](index.cjs):
+`apps/api/server.cjs` loads only [index.ts](index.ts):
 
 ```js
 const explorer = explorerRoutes({ allowed, chain: { url, node, info }, notices });
@@ -26,11 +26,21 @@ if (explorer.takes(req.method, url)) return explorer.answer(req, res, url);
 
 | File | Its job |
 |---|---|
-| `routes.cjs` | Which route does what |
-| `window.cjs` | Which calls pass, what they cost, and asking the node |
-| `reads.cjs` | Remembers answers, and reads the explorer's first page ahead |
+| `routes.ts` | Which route does what |
+| `window.ts` | Which calls pass, what they cost, and asking the node |
+| `reads.ts` | Remembers answers, and reads the explorer's first page ahead |
 
-When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `reads.cjs` with them. A test compares the two.
+When the calls in `apps/site/explorer/explorer.js` change, change `OVERVIEW` in `reads.ts` with them. A test compares the two.
+
+## Why it is so
+
+- The node answers a read only between two of the model's Steps, so each one waits up to two seconds, and the page's overview makes about 130 of them. That is why they are read ahead and remembered.
+- A block, a transaction and the model's accounts, which are locked, can't change, so they are kept until the room runs out. Anything else is kept for a second.
+- A node that restarts may go back to its last snapshot and write other blocks under the same numbers, so everything is forgotten.
+- An account that pays no rent says so with the largest number there is. JavaScript rounds it up to one that no longer fits, and a Rust client then can't read the account, so it is put back.
+- A notice's signature is checked before it is sent on, so it costs more and comes by itself.
+- An answer from memory costs the chain nothing, so it uses less of the allowance.
+- `getConversation` and `getLaneModels` answer only on a chain that readers can add models to. `neuron-node write` asks for the models, and `neuron-node check-answer` reads `getAnswerProof` and `getBlockHeaders`.
 
 Run its tests with `node --test 'apps/api/explorer/*.test.cjs'`.
 
