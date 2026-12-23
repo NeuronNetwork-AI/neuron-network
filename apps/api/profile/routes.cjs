@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.cjs");
+const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.ts");
 const { ProfileError } = require("./profiles.cjs");
 
 const CLOSED = { error: "closed", message: "The story isn't taking characters right now." };

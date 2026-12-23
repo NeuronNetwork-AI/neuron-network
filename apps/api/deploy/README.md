@@ -124,7 +124,7 @@ What people see during the gap:
   sign in.
 
 A request whose code throws answers `500` with `{"error":"server"}` and the service carries on
-(`apps/api/http/requests.cjs`). Before, one such request stopped the whole service, and the restart then
+(`apps/api/http/requests.ts`). Before, one such request stopped the whole service, and the restart then
 had to run up to 1,000 blocks again from the last snapshot.
 
 The site itself has no volume, so its deploys can overlap. Set its healthcheck path to

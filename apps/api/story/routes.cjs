@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.cjs");
+const { sendJson, clientOf, postedObject, sendLog } = require("../http/index.ts");
 const { AskError } = require("./asks.cjs");
 
 const CLOSED = { error: "closed", message: "Questions aren't open right now." };

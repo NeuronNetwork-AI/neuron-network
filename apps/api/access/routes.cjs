@@ -1,6 +1,6 @@
 "use strict";
 
-const { sendJson, clientOf, postedObject } = require("../http/index.cjs");
+const { sendJson, clientOf, postedObject } = require("../http/index.ts");
 const { HolderError } = require("./holders.cjs");
 
 // Signing in as a NEURON holder, for a model kept for holders, in two steps (see holders.cjs):

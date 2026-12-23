@@ -7,7 +7,7 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Keypair } = require("@solana/web3.js");
-const { sendLog } = require("../http/index.cjs");
+const { sendLog } = require("../http/index.ts");
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backup-program-"));
