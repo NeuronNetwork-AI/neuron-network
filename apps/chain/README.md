@@ -70,7 +70,7 @@ npm run chain:follow -- --from http://127.0.0.1:8999     # from this repo: a rel
 
 If a model doesn't fit in the machine's free memory, or on its cards, its answers are taken as recorded. The log and the reports say so. The node looks again only when it starts again.
 
-**Reports.** On its first start the node makes a key, `operator-key.json` in the data dir (or give one with `--key`). Every ten minutes it signs a report and sends it to `/feed/operators` at the address it follows (`--report-to`). The report holds the key's address, the chain, the block reached, when and where the copy started, how many blocks and answers it has run again, the last checkpoint that matched, a block that differed, the models whose answers it takes as recorded, the program's version and the time. With a share, the count of answers is rounded down, so that it doesn't show which were picked. The [Operators page](https://neuronnetwork.dev/operators/) lists a key once three of its reports, over at least 15 minutes, matched our blocks. Our server takes at most one report from a key every four minutes. `--no-report` sends none.
+**Reports.** On its first start the node makes a key, `operator-key.json` in the data dir (or give one with `--key`). Every ten minutes it signs a report and sends it to `/feed/operators` at the address it follows (`--report-to`). The report holds the key's address, the chain, the block reached, when the copy started and from which block, how many blocks and answers it has run again, the last checkpoint that matched, a block that differed, the models whose answers it takes as recorded, the program's version and the time. With a share, the count of answers is rounded down, so that it doesn't show which were picked. The [Operators page](https://neuronnetwork.dev/operators/) lists a key once three of its reports, over at least 15 minutes, matched our blocks. Our server takes at most one report from a key every four minutes. `--no-report` sends none.
 
 ### When a following node stops
 
@@ -130,8 +130,9 @@ It needs the chain's models and no copy of the chain. It calls the node, so it n
 
 - **Its key.** The first start makes `operator-key.json` in the data dir (or give one with `--key`) and prints its address. Keep the data dir: the node knows this machine by that key. A following node's data dir works too.
 - **Being let in.** The machine asks to join, with nothing but its address, and asks for work every 30 seconds until it is let in. A node that takes no machines says so, and the machine stops.
+- **What it says about your machine.** Each call for work also says how many cards it writes on and their memory. On a Mac that is the machine's own memory. The public Operators page shows this beside the key, and it is used for nothing else.
 - **Which cards.** `--cards` is `all`, a list such as `0,2`, or `processor`. The default is `all` in a build with `--features gpu` and `processor` in one without. A card on the list that isn't there stops the machine at the start.
-- **Which models.** `--list-models` prints the chain's models with their addresses, their sizes and whether each fits here. `--models A,B` downloads and offers only those, and the machine stops if one of them can't be run. Without it, the machine takes every model the chain has when it starts, and leaves out what doesn't fit, with the reason in the log. A model the chain adds later waits for the next start, and for its address on your list if you use one. Nothing is downloaded twice.
+- **Which models.** `--list-models` prints the chain's models with their addresses, their sizes and whether each fits here. `--models A,B` offers only those, and the machine stops if one of them can't be run. The models in the chain's first block are downloaded in any case, also by `--list-models`. Without it, the machine takes every model the chain has when it starts, and leaves out what doesn't fit, with the reason in the log. A model the chain adds later waits for the next start, and for its address on your list if you use one. Nothing is downloaded twice.
 - **The check at the start.** Every card is checked with every model, on each start, against right answers from the node ([how](../../packages/model/engine/README.md#checking-each-card-on-its-own)). A card that fails with one model isn't used for any. The log names it and what didn't match. If none passes, the machine stops. This can take minutes for a big model: the node may still be working the answers out, and with an older node the machine works them out itself.
 - **Stopping.** Ctrl-C finishes and sends what it is writing. A second one leaves at once.
 
@@ -221,7 +222,7 @@ authority = "…"              # only recorded
 - **Keep the RPC private.** It listens on 127.0.0.1 only, and browsers are refused unless `rpc_cors_origins` lists them. Anywhere else, set `rpc_auth_token`, or put it behind a proxy you control. `/health` stays open.
 - **Use separate keys** for the faucet, the genesis funds, the checkpoints and the bridge's relayer. The faucet's key signs for anyone who asks, so it must not be the treasury's.
 - **Keep the clock right** (NTP). A block's time is this machine's clock. It never goes backwards, and nothing limits how far ahead it can be.
-- **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory.
+- **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory. With it, the RPC forgets older ones. Keep it well above the longest time Solana may be out of reach, because checkpoints need the block of the last one. `node/dev.toml` suggests 432,000, about two days.
 - **A snapshot doesn't hold a model's weights.** The files in `models/` belong with the data dir. If one is missing, the node says which and where it goes.
 - **If making a block fails,** the process ends with code 70, and nothing of that block is kept. Have something start it again. It carries on from the last good block.
 - **A restart checks what it runs again** and refuses to start on any difference. A last line that was cut off is dropped.
@@ -283,7 +284,7 @@ An app picks a level when it opens a conversation, and anyone can read it there.
 | Level | Before a block holds the answer |
 |---|---|
 | 0 | A secret share is read again on one of the node's own cards (`second_look_idle`, `second_look_busy`). The rest are used as the card sent them |
-| 1 | Every answer is read again on a card that didn't write it: another operator's machine if one takes it within `check_wait_ms`, otherwise one of the node's own. If a machine says "wrong", the node's own card decides |
+| 1 | Every answer is read again on a card that didn't write it: another operator's machine if one takes it within `check_wait_ms`, otherwise one of the node's own. If a machine says "wrong", the node's own card decides. If the node's own card wrote the answer and reading it again ends in an error, the answer is used as it is, and the log says so |
 
 A wrong answer isn't recorded. It is written again somewhere else.
 

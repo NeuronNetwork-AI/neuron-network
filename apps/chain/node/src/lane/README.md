@@ -22,7 +22,7 @@ It hides which card runs an answer, which models are loaded, which conversations
 - A kept session always reads at least the last word again, because the classifier has to run on it. A turn that stopped at its limit picked its last word without running it through the layers, so that word isn't in the kept session yet.
 - On a node with one card, a level 1 answer that no machine reads in time is read again by the card that wrote it. That isn't counted as a second check, and the only card stays in use even when the answer was wrong.
 - An answer waiting to be read comes before any request waiting to be written, because it is nearer to a block.
-- An answer this node can't read fails its request instead of going back in the queue. What an operator could do to cause that is refused when the answer arrives, so the fault is in the request or in this node's cards.
+- A machine's answer that this node can't read fails its request instead of going back in the queue. What an operator could do to cause that is refused when the answer arrives, so the fault is in the request or in this node's cards. When it was this node's own card that wrote the answer, the answer is used as it is, and the log says so.
 - A machine waiting for work takes `asked()` before it looks with `hand_out`, so a request that arrives in between isn't missed.
 - `close()` ends the calls held open for operators' machines, because a server waits for its open calls before it stops. A stopping node then waits for the lane's threads, but not for ever, so a card that hangs can't hold it.
 - Which keys were late or wrong with a request is kept in memory only. After a restart such a key can get that request once more.
