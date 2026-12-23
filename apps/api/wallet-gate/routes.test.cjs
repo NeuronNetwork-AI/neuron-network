@@ -16,7 +16,7 @@ async function served(t, { holders, allowed = () => true }) {
   const server = http.createServer((req, res) => {
     const url = req.url.split("?")[0];
     if (access.takes(req.method, url)) return access.answer(req, res, url);
-    return res.writeHead(404).end("not an access route");
+    return res.writeHead(404).end();
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -26,7 +26,7 @@ async function served(t, { holders, allowed = () => true }) {
   const call = async (body, { method = "POST", at = "/feed/holder" } = {}) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body: typeof body === "object" ? JSON.stringify(body) : body, headers: { "x-real-ip": "10.0.0.1" } });
     const text = await r.text();
-    return { status: r.status, cache: r.headers.get("cache-control"), body: text.startsWith("{") ? JSON.parse(text) : text };
+    return { status: r.status, type: r.headers.get("content-type"), cache: r.headers.get("cache-control"), body: text.startsWith("{") ? JSON.parse(text) : text };
   };
   return { call, costs };
 }
@@ -122,7 +122,9 @@ test("a viewer past the allowance is refused before the wallet is looked at", as
 const PADDING = JSON.stringify({ wallet: "" }).length;
 for (const [what, body, status, error, message] of [
   ["a body that isn't JSON", "{", 400, "body", NOT_A_SIGN_IN],
+  ["an empty body", "", 400, "body", NOT_A_SIGN_IN],
   ["a list", "[]", 400, "body", NOT_A_SIGN_IN],
+  ["nothing at all, as JSON says it,", "null", 400, "body", NOT_A_SIGN_IN],
   ["a body of 4,096 bytes", { wallet: "x".repeat(4096 - PADDING) }, 400, "wallet", "That isn't a Solana wallet address."],
   ["a body of 4,097 bytes", { wallet: "x".repeat(4097 - PADDING) }, 413, "size", NOT_A_SIGN_IN],
 ]) {
@@ -151,10 +153,67 @@ test("a refusal carries its own status, code and wait", async (t) => {
   assert.deepEqual([answer.status, answer.body], [503, { error: "busy", message: "Later.", retryIn: 7 }]);
 });
 
-test("only a post to the exact address is taken", async (t) => {
+test("only a post to the exact address is taken, and nothing else costs a call", async (t) => {
+  const { call, costs } = await served(t, { holders: holdersOf(async () => 5n) });
+
+  for (const [method, at] of [["GET", "/feed/holder"], ["PUT", "/feed/holder"], ["OPTIONS", "/feed/holder"], ["POST", "/feed/holder/"], ["POST", "/feed/Holder"], ["POST", "/feed/hold%65r"]]) {
+    const { status, body } = await call(undefined, { method, at });
+    assert.deepEqual([status, body], [404, ""], `${method} ${at}`);
+  }
+  assert.deepEqual(costs, []);
+  assert.equal((await call("{}", { at: "/feed/holder?x=1" })).status, 400);
+});
+
+test("answers are JSON that nothing keeps, a refusal's too", async (t) => {
   const { call } = await served(t, { holders: holdersOf(async () => 5n) });
 
-  assert.equal((await call(undefined, { method: "GET" })).body, "not an access route");
-  assert.equal((await call("{}", { at: "/feed/holder/" })).body, "not an access route");
-  assert.equal((await call("{}", { at: "/feed/holder?x=1" })).status, 400);
+  for (const [body, status] of [[{ wallet: Keypair.generate().publicKey.toBase58() }, 200], ["{", 400]]) {
+    const answer = await call(body);
+    assert.deepEqual([answer.status, answer.type, answer.cache], [status, "application/json", "no-store"]);
+  }
+});
+
+test("a body that can't be read costs five calls too", async (t) => {
+  const { call, costs } = await served(t, { holders: holdersOf(async () => 5n) });
+
+  await call("{");
+  await call("x".repeat(4097));
+
+  assert.deepEqual(costs, [["10.0.0.1", 5], ["10.0.0.1", 5]]);
+});
+
+test("a closed gate says so whatever it is sent", async (t) => {
+  const { call } = await served(t, { holders: null });
+
+  for (const body of ["{", "x".repeat(4097)]) assert.deepEqual([(await call(body)).status, (await call(body)).body.error], [404, "closed"]);
+});
+
+test("one sign-in sent twice at the same moment gives one pass", async (t) => {
+  const holders = holdersOf(async () => 5n);
+  const { call } = await served(t, { holders });
+  const once = signed(holders, Keypair.generate());
+
+  const answers = await Promise.all([call(once), call(once)]);
+
+  assert.deepEqual(answers.map(({ status, body }) => [status, body.error]).sort(), [[200, undefined], [400, "again"]]);
+  assert.equal(holders.info().passes, 1);
+});
+
+test("a holder is told until when the pass is good, and the dollars that were asked for, if any were", async (t) => {
+  const NOW = Date.parse("2026-12-21T14:00:00.000Z");
+  const rules = [
+    [{}, null],
+    [{ minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }) }, 50],
+    [{ minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), testDay: { ms: 60_000, minWhole: 1 } }, null],
+  ];
+  for (const [rule, minUsd] of rules) {
+    const holders = new Holders({ chain: () => CHAIN, now: () => NOW, balance: async () => 60_000_000n, ...rule });
+    const { call } = await served(t, { holders });
+    const wallet = Keypair.generate();
+
+    const { status, body } = await call(signed(holders, wallet));
+
+    const { pass, ...rest } = body;
+    assert.deepEqual([status, typeof pass, rest], [200, "string", { wallet: wallet.publicKey.toBase58(), until: Date.parse("2026-12-22T14:00:00.000Z"), minUsd }]);
+  }
 });
