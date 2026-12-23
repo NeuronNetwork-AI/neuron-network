@@ -10,7 +10,7 @@ import { NeuronRecord } from "../target/types/neuron_record";
 import { confirmedProvider, eventsOf, expectError } from "./helpers";
 
 // The story's driver: what it sends is tested here against the program itself.
-const { pages } = require("../apps/api/story/index.cjs");
+const { pages } = require("../apps/api/story/index.ts");
 const { readBack } = require("../apps/api/scripts/pages-check.cjs");
 const { AppendLog } = require("../apps/api/append-log/index.ts");
 

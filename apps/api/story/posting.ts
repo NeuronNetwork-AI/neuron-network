@@ -1,10 +1,9 @@
-"use strict";
+import { Connection, PublicKey } from "@solana/web3.js";
+import { PROGRAM_ID, Pages, hostOf, loadKey } from "./pages.ts";
 
-const { Connection, PublicKey } = require("@solana/web3.js");
-const { Pages, loadKey, hostOf, PROGRAM_ID } = require("./pages.cjs");
+export type PagesSettings = { url: string | undefined; key: string | undefined; id: number; program: string | undefined; log: string | null; priority: number };
 
-/** Starts posting the record at `file` to Solana. Throws if something it needs is missing. */
-function openPages({ file, url, key, id, program, log, priority, say = (m) => console.error(m) }) {
+export function openPages({ file, url, key, id, program, log, priority, say = (line) => console.error(line) }: PagesSettings & { file: string; say?: (line: string) => void }): Pages {
   if (!url || !key) throw new Error("PAGES_RPC_URL and the recorder's key (PAGES_KEY or PAGES_KEYPAIR) have to be set");
   const pages = new Pages({
     file,
@@ -19,5 +18,3 @@ function openPages({ file, url, key, id, program, log, priority, say = (m) => co
   say(`the story's pages go to record ${pages.record.toBase58()} on ${hostOf(url)}, signed by ${pages.recorder.publicKey.toBase58()}`);
   return pages.start();
 }
-
-module.exports = { openPages };

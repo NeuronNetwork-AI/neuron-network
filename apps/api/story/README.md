@@ -6,7 +6,7 @@ The page readers see is [apps/site/story](../../site/story). How to switch each 
 
 ## Use it
 
-`apps/api/server.cjs` loads only [index.cjs](index.cjs):
+`apps/api/server.cjs` loads only [index.ts](index.ts):
 
 ```js
 const feed = openFeed({ recording });
@@ -27,7 +27,7 @@ The server owns the chain and passes it in: `chain()` gives the current one, `re
 | `leaveTurn()`, `save()` | For a stop: the turn being written ends for viewers, and is written again after the restart |
 | `chainNo`, `chapterAt`, `turnMs`, `sameChain`, `record`, `castNames()` | What picks and profiles need to know about the story |
 
-Three scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/asks-backup.cjs) uses `parseMessage`, and [apps/api/scripts/pages-check.cjs](../scripts/pages-check.cjs) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`. The small story models, still in `apps/api/server.cjs`, use the feed and the cast.
+Four scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/asks-backup.cjs) uses `parseMessage`, and [apps/api/scripts/pages-post.ts](../scripts/pages-post.ts), [apps/api/scripts/pages-check.cjs](../scripts/pages-check.cjs) and [tests/neuron_record.ts](../../../tests/neuron_record.ts) use `pages`. The small story models, still in `apps/api/server.cjs`, use the feed and the cast.
 
 ## Routes
 
@@ -46,19 +46,20 @@ Three scripts load the door too: [apps/api/scripts/asks-backup.cjs](../scripts/a
 
 | File | Its job |
 |---|---|
-| `routes.cjs` | Which route does what |
-| `telling.cjs` | The story itself: its turns, chapters, restarts and new chains |
-| `plan.cjs` | Who speaks next, to whom, and what the model is asked |
-| `drawing.cjs` | Draws one line, up to three times |
-| `session.cjs` | Picks up the model's session after a restart |
-| `voices.cjs` | The cast and the readers' characters as speakers |
-| `characters.cjs` | The words of each question, what counts as a line, and what the cast likes |
-| `asks.cjs` | Checks a signed question, and keeps the line of them |
-| `asks-log.cjs` | Joins the line of questions to its log and the feed |
-| `feed.cjs` | Sends events to viewers, and holds the last 600 |
-| `saved.cjs` | The file a restart goes on from |
-| `pages.cjs` | Cuts the record into pages and posts them. It also runs by itself: `node apps/api/story/pages.cjs` |
-| `posting.cjs` | Starts posting pages from the settings |
+| `routes.ts` | Which route does what |
+| `telling.ts` | The story itself: its turns, chapters, restarts and new chains |
+| `plan.ts` | Who speaks next, to whom, and what the model is asked |
+| `drawing.ts` | Draws one line, up to three times |
+| `session.ts` | Picks up the model's session after a restart |
+| `voices.ts` | The cast and the readers' characters as speakers |
+| `characters.ts` | The words of each question, what counts as a line, and what the cast likes |
+| `asks.ts` | Checks a signed question, and keeps the line of them |
+| `asks-log.ts` | Joins the line of questions to its log and the feed |
+| `feed.ts` | Sends events to viewers, and holds the last 600 |
+| `saved.ts` | The file a restart goes on from |
+| `pages.ts` | Cuts the record into pages and posts them. [pages-post.ts](../scripts/pages-post.ts) runs it by hand |
+| `ports.ts` | What the story asks of the chain, picks and profiles |
+| `posting.ts` | Starts posting pages from the settings |
 
 The cast is [cast.json](cast.json). Run the tests with `node --test 'apps/api/story/*.test.cjs'`.
 

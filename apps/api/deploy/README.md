@@ -206,7 +206,7 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
 - **What the reader signs.** Their wallet signs the question as a plain-text message that names
   who it's for, the wallet, this chain (its genesis blockhash) and the time. It costs nothing,
   moves no funds, and needs no balance on any network.
-- **Who checks it.** The driver (`apps/api/story/asks.cjs`): the signature against the wallet, the chain,
+- **Who checks it.** The driver (`apps/api/story`): the signature against the wallet, the chain,
   and that the message is under five minutes old. The chain doesn't check a wallet's signature
   itself yet, because it has no program for a signed message.
 - **What goes on chain.** The question becomes that turn's prompt, so it's in the turn's first
@@ -688,7 +688,7 @@ To switch it on:
 
    ```bash
    solana-keygen new --no-bip39-passphrase -o ~/.config/neuron/story-recorder.json
-   node apps/api/story/pages.cjs init --rpc <Solana RPC URL> --admin <the upgrade authority's keypair> \
+   node apps/api/scripts/pages-post.ts init --rpc <Solana RPC URL> --admin <the upgrade authority's keypair> \
      --recorder $(solana-keygen pubkey ~/.config/neuron/story-recorder.json)
    ```
 

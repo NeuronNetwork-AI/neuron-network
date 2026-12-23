@@ -3,7 +3,7 @@
 // A reader who connects a Solana wallet on the site has a profile, named by the wallet's
 // address: a display name if they choose one, one character of their own (guests.cjs), and
 // what the wallet has done here: the lines its character said in the story (at its welcome,
-// and since then while it stays), the questions it asked the cast (asks.cjs) and the lines it
+// and since then while it stays), the questions it asked the cast (apps/api/story) and the lines it
 // marked (apps/api/picks).
 //
 // The wallet signs its profile as a message, which costs nothing and moves no funds. The same

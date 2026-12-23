@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { Guests, GuestError, cleanName, aboutOf, TRAITS, TYPES } = require("./guests.cjs");
-const { topics } = require("../story/index.cjs").loadCast();
+const { topics } = require("../story/index.ts").loadCast();
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const LOVES = Object.keys(topics);

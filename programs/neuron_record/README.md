@@ -2,7 +2,7 @@
 
 Keeps the live story on Solana, a page at a time.
 
-The story's driver keeps every line the cast writes in one file that only grows, each entry naming the hash of the one before ([apps/api/append-log](../../apps/api/append-log/README.md)). About once an hour it posts the entries written since the last page as the next **page**: which entries, their turns, the file's fingerprint at the page's last entry, and the lines themselves as text ([apps/api/story/pages.cjs](../../apps/api/story/pages.cjs)). The program makes the pages one unbroken line:
+The story's driver keeps every line the cast writes in one file that only grows, each entry naming the hash of the one before ([apps/api/append-log](../../apps/api/append-log/README.md)). About once an hour it posts the entries written since the last page as the next **page**: which entries, their turns, the file's fingerprint at the page's last entry, and the lines themselves as text ([apps/api/story](../../apps/api/story/README.md)). The program makes the pages one unbroken line:
 
 - **In order:** a page must be the next number, start at the entry after the last page's last entry, and name the file fingerprint the last page ended on.
 - **The text is checked as it arrives:** it comes as transaction data in pieces of 900 bytes (the last piece is what is left). Each piece must start where the text so far ends, so a piece that lands twice is refused, and each is folded into the page's text hash: 32 zero bytes, then `hash = sha256("neuron-record-text-v1" ‖ hash ‖ piece)` for every piece. The pieces are a fixed size so the hash depends on the text alone.

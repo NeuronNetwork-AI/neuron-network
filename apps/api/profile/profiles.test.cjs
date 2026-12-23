@@ -6,7 +6,7 @@ const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { Guests, sameSheet } = require("./guests.cjs");
 const { Profiles, ProfileError, cleanDisplay, buildMessage, parseMessage } = require("./profiles.cjs");
-const { topics } = require("../story/index.cjs").loadCast();
+const { topics } = require("../story/index.ts").loadCast();
 
 const CAST = [{ id: "lily", name: "Lily" }, { id: "ben", name: "Ben" }, { id: "max", name: "Max" }, { id: "narrator", name: "Narrator" }];
 const LOVES = Object.keys(topics);
