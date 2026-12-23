@@ -2,11 +2,11 @@
 
 A reader's question that is never written on the chain. Two machines the team approved write the answer, it goes only to the person who asked, and a receipt is kept that lets them prove the answer later.
 
-Off unless the terminal is started with `PRIVATE_CHATS=1` ([deploy guide](../deploy/README.md#private-chats)). The page is [apps/site/terminal](../../site/terminal): a Private switch under the box, shown only where these routes are open.
+Off unless the terminal is started with `PRIVATE_CHATS=1` ([deploy guide](../../../deploy/terminal/README.md#private-chats)). The page is [site/terminal](../../../site/terminal): a Private switch under the box, shown only where these routes are open.
 
 ## Use it
 
-`apps/terminal/server.cjs` loads only [index.cjs](index.cjs):
+`llm/terminal.cjs` loads only [index.cjs](index.cjs):
 
 ```js
 const approved = approvedMachines(file);

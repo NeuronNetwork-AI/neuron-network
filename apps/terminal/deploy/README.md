@@ -866,7 +866,7 @@ card through the driver, or the service itself.
 
 A reader can turn on Private on their terminal. Their message is then never written on the chain:
 two operators' machines from a list the team keeps write the answer, the reader gets it back with
-a receipt, and nobody else is sent it ([apps/terminal/private](../private/README.md)).
+a receipt, and nobody else is sent it ([apps/terminal/private](../../apps/terminal/private/README.md)).
 Off unless `PRIVATE_CHATS=1`, and it needs readers' terminals, the lane and operators' machines
 (`READER_TERMINAL=1`, `MODEL_LANE=1`, and `LANE_OPERATORS` or `LANE_INVITE_KEY`): the service
 refuses to start with it otherwise.
@@ -892,7 +892,7 @@ refuses to start with it otherwise.
 - A reader may send 20 private messages an hour, and four are answered at once, everyone's.
   Models kept for holders aren't offered privately.
 - The site has to pass `/feed/private`, `/feed/private/check` and `/feed/private/receipt`
-  through (`apps/site/deploy/Caddyfile`), so deploy the site with it.
+  through (`deploy/site/Caddyfile`), so deploy the site with it.
 
 Tried only in the tests, with machines that answer as `neuron-node write` does. Not tried with
 `neuron-node write` itself, or on the service.
