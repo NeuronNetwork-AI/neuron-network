@@ -1,19 +1,36 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { Keypair } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
+import * as modelClient from "../../../../../packages/model-client/index.cjs";
+import type { LocalNode, ModelFile, NodeOptions } from "../../../../../packages/model-client/index.cjs";
+import * as laneClient from "../../../../../packages/lane-client/lane.cjs";
+import { pass } from "../../../http/index.ts";
+import { operatorKeys } from "../../lending/operator-keys.ts";
+import { passWork, WORK } from "../work-calls.ts";
+import { joinLimit } from "../join-limit.ts";
 
-const test = require("node:test");
-const assert = require("node:assert");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { spawn } = require("child_process");
-const { Keypair } = require("@solana/web3.js");
-const { loadInfo, Tokenizer, startLocalNode, Llm, CHAIN, REPO } = require("../../../../../packages/model-client/index.cjs");
-const { LaneSession } = require("../../../../../packages/lane-client/lane.cjs");
-const { pass } = require("../../../http/index.ts");
-const { operatorKeys } = require("../../lending/operator-keys.ts");
-const { passWork, WORK } = require("../work-calls.ts");
-const { joinLimit } = require("../join-limit.ts");
+type NodeAsked = Pick<NodeOptions, "work" | "programSo" | "blockTimeMs" | "models"> & { lane: { operators: { keys: string[]; writeHere: boolean } } };
+type Words = { readonly vocab: Uint8Array[]; encode: (text: string) => number[] };
+type ModelClient = {
+  loadInfo: (maxSeq: number) => ModelFile;
+  Tokenizer: new (info: ModelFile) => Words;
+  startLocalNode: (options: NodeAsked) => Promise<LocalNode>;
+};
+type ModelAsked = { address: PublicKey | undefined; info: { max_seq: number }; vocab: Uint8Array[] };
+type Question = { prompt: number[]; maxNew: number; sampling: { temp: number }; id: number };
+type Conversation = { run: () => Promise<{ tokens: number[] }>; read: () => Promise<{ tokens: number[] }> };
+type LaneClient = { LaneSession: { create: (llm: modelClient.Llm, model: ModelAsked, question: Question) => Promise<Conversation> } };
+
+const { Llm, CHAIN, REPO } = modelClient;
+const { loadInfo, Tokenizer, startLocalNode } = modelClient as unknown as ModelClient;
+const { LaneSession } = laneClient as unknown as LaneClient;
 
 const NODE_BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/release/neuron-node");
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");
@@ -21,8 +38,8 @@ const BLOB = path.join(REPO, "packages/model/weights/stories260K.nllm");
 const missing = [NODE_BIN, PROGRAM, BLOB, path.join(REPO, "packages/model/target/release/neuron-llm")].filter((f) => !fs.existsSync(f));
 
 const address = () => Keypair.generate().publicKey.toBase58();
-const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`)));
-const said = async (r) => [r.status, r.status === 200 || r.status === 204 ? null : (await r.json()).error];
+const listen = (server: http.Server) => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
+const said = async (r: Response) => [r.status, r.status === 200 || r.status === 204 ? null : ((await r.json()) as { error: unknown }).error];
 
 test("LANE_OPERATORS is a list of keys", () => {
   const [a, b] = [address(), address()];
@@ -77,7 +94,7 @@ test("passWork tells what the node answered, so only a request it took is counte
     res.end("{}");
   });
   const nodeUrl = await listen(node);
-  const answers = [];
+  const answers: number[] = [];
   const server = http.createServer((req, res) => passWork(req, res, nodeUrl, (status) => answers.push(status)));
   const url = await listen(server);
   try {
@@ -93,7 +110,7 @@ test("passWork tells what the node answered, so only a request it took is counte
 test("what is no call, or longer than the node reads, stops at the driver", async () => {
   const server = http.createServer((req, res) => passWork(req, res, "http://127.0.0.1:1"));
   const url = await listen(server);
-  const post = (route, body) => fetch(url + route, { method: "POST", body });
+  const post = (route: string, body: string | Buffer) => fetch(url + route, { method: "POST", body });
   try {
     assert.deepStrictEqual(await said(await fetch(`${url}/sync/work/take`)), [404, "none"]);
     assert.deepStrictEqual(await said(await post("/sync/work/give", "x")), [404, "none"]);
@@ -111,7 +128,7 @@ test("what is no call, or longer than the node reads, stops at the driver", asyn
 test("what a machine found reading answers again is passed on, up to the 4 MB the node reads", async () => {
   const server = http.createServer((req, res) => passWork(req, res, "http://127.0.0.1:1"));
   const url = await listen(server);
-  const post = (body) => fetch(`${url}/sync/work/checked`, { method: "POST", body });
+  const post = (body: Buffer) => fetch(`${url}/sync/work/checked`, { method: "POST", body });
   try {
     assert.deepStrictEqual(await said(await post(Buffer.alloc(4 * 1024 * 1024))), [502, "down"]);
     assert.deepStrictEqual(await said(await post(Buffer.alloc(4 * 1024 * 1024 + 1))), [413, "size"]);
@@ -121,17 +138,21 @@ test("what a machine found reading answers again is passed on, up to the 4 MB th
   }
 });
 
-function serve(node) {
-  const seen = { take: 0, words: 0, answers: 0 };
+type Served = { server: http.Server; seen: Seen; url: string };
+type Seen = { take: number; words: number; answers: number; [call: string]: number };
+
+function serve(node: Pick<LocalNode, "url">): Promise<Served> {
+  const seen: Seen = { take: 0, words: 0, answers: 0 };
   const server = http.createServer(async (req, res) => {
-    const [url] = req.url.split("?");
+    const [url = ""] = (req.url ?? "").split("?");
     const route = WORK.exec(url);
     if (route) {
-      seen[route[1]] += 1;
+      const call = route[1] ?? "";
+      seen[call] = (seen[call] ?? 0) + 1;
       return passWork(req, res, node.url);
     }
-    if (req.method === "GET" && (url === "/sync" || url.startsWith("/sync/"))) return pass(req, res, new URL(req.url, node.url), {});
-    const chunks = [];
+    if (req.method === "GET" && (url === "/sync" || url.startsWith("/sync/"))) return pass(req, res, new URL(req.url ?? "", node.url), {});
+    const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
     const r = await fetch(node.url, { method: "POST", headers: { "content-type": "application/json" }, body: Buffer.concat(chunks) });
     res.writeHead(r.status, { "content-type": "application/json" });
@@ -151,7 +172,7 @@ test("an operator's machine writes the answer through the driver, and nobody els
   const writer = spawn(NODE_BIN, ["write", "--for", url, "--data-dir", path.join(machine, "data"), "--key", keyFile, "--cards", "processor"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, RUST_LOG: "info" } });
   let log = "";
   writer.stderr.on("data", (d) => (log += d));
-  const left = new Promise((resolve) => writer.on("exit", (code, signal) => resolve(code ?? signal)));
+  const left = new Promise<number | NodeJS.Signals | null>((resolve) => writer.on("exit", (code, signal) => resolve(code ?? signal)));
   try {
     const info = loadInfo(256);
     const tok = new Tokenizer(info);
@@ -168,7 +189,7 @@ test("an operator's machine writes the answer through the driver, and nobody els
     assert.deepStrictEqual((await s.read()).tokens, [...prompt, ...r.tokens]);
     assert.ok(seen.take > 0 && seen.answers > 0, JSON.stringify(seen));
 
-    const call = (headers, body = "{}") => fetch(`${url}/sync/work/take`, { method: "POST", headers, body });
+    const call = (headers: Record<string, string>, body = "{}") => fetch(`${url}/sync/work/take`, { method: "POST", headers, body });
     const unsigned = Buffer.alloc(64).toString("base64");
     assert.deepStrictEqual(await said(await call({ "x-neuron-key": address(), "x-neuron-signature": unsigned })), [403, "key"]);
     assert.deepStrictEqual(await said(await call({})), [403, "key"]);

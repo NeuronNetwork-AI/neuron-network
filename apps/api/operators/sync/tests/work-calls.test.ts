@@ -1,15 +1,14 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { address, CALLER, served } = require("../../tests/fixtures/served.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { ServerResponse } from "node:http";
+import { address, CALLER, served } from "../../tests/fixtures/served.ts";
 
 const KB = 1024;
 const MOST = { take: 64 * KB, words: 4096 * KB, answers: 4096 * KB, checked: 4096 * KB, invite: 64 * KB, join: KB, requests: KB, link: 2 * KB, unblock: 64 * KB };
 const RATE = { error: "rate", message: "Too many requests; try again in a few seconds" };
 const JOINS = { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." };
 
-const tooLong = (bytes) => ({ error: "size", message: `A call is 1 to ${bytes} bytes, and says how long it is.` });
+const tooLong = (bytes: number) => ({ error: "size", message: `A call is 1 to ${bytes} bytes, and says how long it is.` });
 
 for (const [call, bytes] of Object.entries(MOST)) {
   test(`a call to ${call} of ${bytes} bytes reaches the node whole`, async (t) => {
@@ -17,7 +16,7 @@ for (const [call, bytes] of Object.entries(MOST)) {
 
     const { status } = await ask("POST", `/sync/work/${call}`, { body: Buffer.alloc(bytes, "w"), headers: { "Content-Length": bytes } });
 
-    assert.deepEqual([status, asked[0].bytes.length, asked[0].url], [200, bytes, `/sync/work/${call}`]);
+    assert.deepEqual([status, asked[0]?.bytes.length, asked[0]?.url], [200, bytes, `/sync/work/${call}`]);
   });
 
   test(`a call to ${call} that says it is one byte longer is refused before it is read`, async (t) => {
@@ -34,7 +33,7 @@ for (const [call, bytes] of Object.entries(MOST)) {
 for (const [what, given] of [
   ["empty", { headers: { "Content-Length": 0 } }],
   ["sent in pieces, without its length", { body: "words", headers: { "Transfer-Encoding": "chunked" } }],
-]) {
+] as const) {
   test(`a call that is ${what} is refused with how long it may be`, async (t) => {
     const { ask, asked, costs } = await served(t);
 
@@ -50,12 +49,14 @@ test("the node gets the key, the signature and the text as they were sent, and n
 
   await ask("POST", "/sync/work/take?x=1", { body: text, headers: { "Content-Length": Buffer.byteLength(text), "X-Neuron-Key": "k", "X-Neuron-Signature": "s", Authorization: "Bearer x", "Content-Type": "text/x-machine" } });
 
-  const { url, headers, bytes } = asked[0];
+  const [call] = asked;
+  assert.ok(call);
+  const { url, headers, bytes } = call;
   assert.deepEqual([url, bytes.toString("utf8"), headers["x-neuron-key"], headers["x-neuron-signature"], headers["content-length"]], ["/sync/work/take", text, "k", "s", String(Buffer.byteLength(text))]);
   assert.deepEqual(Object.keys(headers).sort(), ["connection", "content-length", "host", "x-neuron-key", "x-neuron-signature"]);
 });
 
-for (const [status, type, said] of [[200, "application/json", '{"requests":[]}'], [204, undefined, ""], [403, "application/json", '{"error":"key","message":"Not listed."}'], [503, "text/plain", "later"]]) {
+for (const [status, type, said] of [[200, "application/json", '{"requests":[]}'], [204, undefined, ""], [403, "application/json", '{"error":"key","message":"Not listed."}'], [503, "text/plain", "later"]] as const) {
   test(`a node's ${status} to a call comes back with its type and its words, never cached`, async (t) => {
     const { ask } = await served(t, { answer: (_req, res) => res.writeHead(status, { ...(type ? { "Content-Type": type } : {}), "X-Secret": "s" }).end(said) });
 
@@ -66,8 +67,8 @@ for (const [status, type, said] of [[200, "application/json", '{"requests":[]}']
 }
 
 test("a call for work is held open until the node has some", async (t) => {
-  let release;
-  const arrived = new Promise((resolve) => (release = resolve));
+  let release = (_held: ServerResponse): void => {};
+  const arrived = new Promise<ServerResponse>((resolve) => (release = resolve));
   const { send } = await served(t, { answer: (_req, res) => release(res) });
 
   const { answer } = send({ method: "POST", at: "/sync/work/take", body: "{}", headers: { "Content-Length": 2 } });
@@ -77,14 +78,14 @@ test("a call for work is held open until the node has some", async (t) => {
 });
 
 test("a machine that hangs up while it waits ends the call to the node", { timeout: 10_000 }, async (t) => {
-  let release;
-  const arrived = new Promise((resolve) => (release = resolve));
+  let release = (_held: ServerResponse): void => {};
+  const arrived = new Promise<ServerResponse>((resolve) => (release = resolve));
   const { send } = await served(t, { answer: (_req, res) => release(res) });
 
   const { req, answer } = send({ method: "POST", at: "/sync/work/take", body: "{}", headers: { "Content-Length": 2 } });
   answer.catch(() => {});
   const held = await arrived;
-  const closed = new Promise((resolve) => held.on("close", resolve));
+  const closed = new Promise<void>((resolve) => held.on("close", resolve));
   req.destroy();
 
   await closed;
@@ -131,7 +132,7 @@ test("a machine past the allowance is told to try again in a few seconds", async
 
 test("a sixth request to join within the hour is told to come back in an hour, and another address isn't", async (t) => {
   const { ask, asked } = await served(t);
-  const join = (from) => ask("POST", "/sync/work/join", { body: "{}", headers: { "Content-Length": 2, "X-Real-IP": from } });
+  const join = (from: string) => ask("POST", "/sync/work/join", { body: "{}", headers: { "Content-Length": 2, "X-Real-IP": from } });
   for (let i = 0; i < 5; i++) assert.equal((await join("1.1.1.1")).status, 200);
 
   const { status, body } = await join("1.1.1.1");
@@ -140,8 +141,8 @@ test("a sixth request to join within the hour is told to come back in an hour, a
 });
 
 test("only a real address that the node answered is remembered as asking for work", async (t) => {
-  const noted = [];
-  const lastAsked = { note: (key, at) => noted.push([key, typeof at]), last: () => null };
+  const noted: [key: string, at: string][] = [];
+  const lastAsked = { note: (key: string, at: number) => noted.push([key, typeof at]), last: () => null };
   const { ask } = await served(t, { lastAsked });
   const key = address();
 

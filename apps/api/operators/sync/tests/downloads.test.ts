@@ -1,16 +1,16 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { failsUntilFixed } from "../../../../../tests/shared/fails-until-fixed.ts";
+import { address, CALLER, COLLECTING, served } from "../../tests/fixtures/served.ts";
+import type { Given } from "../../tests/fixtures/served.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { failsUntilFixed } = require("../../../../../tests/shared/fails-until-fixed.ts");
-const { address, CALLER, served } = require("../../tests/fixtures/served.ts");
-
-const COLLECTING = { file: null, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] };
 const NONE = { error: "none", message: "There is nothing here to follow." };
 const CLOSED = { error: "closed", message: "This chain isn't open to operators." };
 const BUSY = { error: "busy", message: "Others are downloading right now; try again in a minute" };
 
-const open = (t, parts) => served(t, { reports: COLLECTING, ...parts });
+const open = (t: TestContext, parts: Given = {}) => served(t, { reports: COLLECTING, ...parts });
 
 test("what a node says of an answer comes back, and nothing else it says does", async (t) => {
   const { ask } = await open(t, {
@@ -26,7 +26,7 @@ test("what a node says of an answer comes back, and nothing else it says does", 
   );
 });
 
-for (const [status, said] of [[202, "still working it out"], [404, "no such model"], [410, '{"from":900}'], [500, "a fault"]]) {
+for (const [status, said] of [[202, "still working it out"], [404, "no such model"], [410, '{"from":900}'], [500, "a fault"]] as const) {
   test(`a node's ${status} reaches the operator as the node said it`, async (t) => {
     const { ask } = await open(t, { answer: (_req, res) => res.writeHead(status, { "Content-Type": "text/x-node" }).end(said) });
 
@@ -43,7 +43,7 @@ test("a node hears which encodings the operator takes, and none of the operator'
   await ask("GET", "/sync/blocks");
 
   assert.deepEqual(asked.map(({ headers }) => headers["accept-encoding"]), ["gzip", "identity"]);
-  assert.deepEqual(Object.keys(asked[0].headers).sort(), ["accept-encoding", "connection", "host"]);
+  assert.deepEqual(Object.keys(asked[0]?.headers ?? {}).sort(), ["accept-encoding", "connection", "host"]);
 });
 
 const NAME = "a".repeat(128);
@@ -87,7 +87,7 @@ test("a chain closed to operators says so at every address under /sync, for free
 test("addresses that only look like /sync, and other methods, are nobody's", async (t) => {
   const { ask } = await open(t);
 
-  for (const [method, at] of [["GET", "/syncs"], ["GET", "/Sync"], ["POST", "/sync"], ["POST", "/sync/blocks"], ["PUT", "/sync/blocks"], ["DELETE", "/sync/genesis.json"], ["OPTIONS", "/sync/blocks"]]) {
+  for (const [method, at] of [["GET", "/syncs"], ["GET", "/Sync"], ["POST", "/sync"], ["POST", "/sync/blocks"], ["PUT", "/sync/blocks"], ["DELETE", "/sync/genesis.json"], ["OPTIONS", "/sync/blocks"]] as const) {
     const { status, text } = await ask(method, at);
     assert.deepEqual([status, text], [404, ""], `${method} ${at}`);
   }
@@ -102,13 +102,13 @@ for (const [given, passed] of [
   ["?after=%33", "?after=3"],
   ["?after=", ""],
   ["?after=1?limit=2", "?after=1"],
-]) {
+] satisfies [given: string, passed: string][]) {
   test(`a request for blocks with ${given.slice(0, 40)} asks the node for ${passed.slice(0, 40) || "no numbers"}`, async (t) => {
     const { ask, asked } = await open(t);
 
     await ask("GET", `/sync/blocks${given}`);
 
-    assert.equal(asked[0].url, `/sync/blocks${passed}`);
+    assert.equal(asked[0]?.url, `/sync/blocks${passed}`);
   });
 }
 
@@ -117,7 +117,7 @@ test("numbers are passed on with a request for blocks and no other", async (t) =
 
   await ask("GET", "/sync/snapshot/12?after=3");
 
-  assert.equal(asked[0].url, "/sync/snapshot/12");
+  assert.equal(asked[0]?.url, "/sync/snapshot/12");
 });
 
 test("a file and a snapshot cost twenty calls, and everything else one", async (t) => {
@@ -154,14 +154,14 @@ test("a node that hangs up before it answers is answered 502", async (t) => {
 });
 
 function holding() {
-  const held = [];
-  const waiting = [];
-  const hold = (_req, res) => {
+  const held: ServerResponse[] = [];
+  const waiting: (() => void)[] = [];
+  const hold = (_req: IncomingMessage, res: ServerResponse) => {
     held.push(res);
     waiting.splice(0).forEach((look) => look());
   };
-  const until = async (count) => {
-    while (held.length < count) await new Promise((resolve) => waiting.push(resolve));
+  const until = async (count: number) => {
+    while (held.length < count) await new Promise<void>((resolve) => waiting.push(resolve));
   };
   return { held, hold, until };
 }
@@ -172,7 +172,7 @@ test("a request for blocks is held open until the node has some", async (t) => {
 
   const { answer } = send({ at: "/sync/blocks?after=5&wait=20000" });
   await until(1);
-  held[0].end("a block at last");
+  held[0]?.end("a block at last");
 
   assert.equal((await answer).text, "a block at last");
 });
@@ -180,9 +180,12 @@ test("a request for blocks is held open until the node has some", async (t) => {
 test("what the node has sent so far reaches the operator before the rest is there", { timeout: 10_000 }, async (t) => {
   const { url } = await open(t, { answer: (_req, res) => res.writeHead(200).write("half") });
 
-  const reader = (await fetch(`${url}/sync/snapshot/1`)).body.getReader();
+  const { body } = await fetch(`${url}/sync/snapshot/1`);
+  assert.ok(body);
+  const reader = body.getReader();
   const { value } = await reader.read();
   await reader.cancel();
+  assert.ok(value);
 
   assert.equal(Buffer.from(value).toString(), "half");
 });
@@ -195,12 +198,12 @@ test("an operator that hangs up ends the request to the node and gives its place
   await until(4);
   assert.deepEqual((({ status, body }) => [status, body])(await ask("GET", "/sync/file/models/a")), [429, BUSY]);
 
-  const closed = Promise.race(held.map((res) => new Promise((resolve) => res.on("close", resolve))));
-  four[0].req.destroy();
+  const closed = Promise.race(held.map((res) => new Promise<void>((resolve) => res.on("close", resolve))));
+  four[0]?.req.destroy();
   await closed;
   const next = send({ at: "/sync/snapshot/2" });
   await until(5);
-  held[4].end("the fifth");
+  held[4]?.end("the fifth");
 
   assert.equal((await next.answer).text, "the fifth");
 });
@@ -216,7 +219,7 @@ test("a download refused because others are running still costs its twenty calls
   assert.equal(costs.length, 5);
 });
 
-test("a download the node cuts off ends the operator's request too", { timeout: 10_000 }, failsUntilFixed("a download the node cuts off part way leaves the operator waiting, and keeps its place among the four", async (t) => {
+test("a download the node cuts off ends the operator's request too", { timeout: 10_000 }, failsUntilFixed("a download the node cuts off part way leaves the operator waiting, and keeps its place among the four", async (t: TestContext) => {
   const { url } = await open(t, {
     answer: (_req, res) => {
       res.writeHead(200, { "Content-Length": "100" });
