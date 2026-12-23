@@ -133,7 +133,7 @@ What is on the volume:
 **The order matters.** A restore ends with a deploy. If the version that deleted the chain is still the one in place, it starts on the restored volume and deletes the chain again.
 
 1. If the site still answers, run the four backup scripts above. The volume loses what was written since its backup.
-2. [Back up the volume](#back-up) as it is now, always. Step 4 can delete the chain that is on it, and while the site is down this is the only copy of what readers wrote since the last backup. If Railway refuses the backup, don't go on.
+2. [Back up the volume](#back-up) as it is now, always. Step 4 can delete the chain that is on it, and while the site is down this is the only copy of what readers wrote since the last backup. If Railway refuses the backup, don't go on: make the volume bigger, or delete the oldest manual backup that you don't need.
 3. **Check the service's start command.** It has to be empty, which means the image's own, or have `--keep-chain` in it.
 4. **Put back a version that can run the backup's chain:** one with the program and the story model that chain was made with. Use its settings from that time too. If the backup is from before the lane or post-quantum keys, unset `MODEL_LANE` or `POST_QUANTUM_KEYS`, or the chain takes them on again. Check out that version's commit and deploy it with `railway up`, so that it is the newest deploy: Railway's docs don't say which version a restore starts after a Rollback. It may fail to start on the volume as it is now. That is fine.
 5. In the Backups tab, choose Restore on the backup. Railway mounts it as a new volume and keeps the old one, unmounted. Don't delete the old one. Look at Details: nothing but the volume should change. Then choose Deploy. The chain, its keys, the story and the records all go back to that moment together.
@@ -152,7 +152,7 @@ If only `story.pq.json` is missing, [put that file back](#open-the-files-on-the-
 ## Go back a version
 
 1. Read [What can't be undone](#what-cant-be-undone). Compare the older version with the chain on the volume, not with the version that runs now. If the chain was made with another program or story model than the older version has, or that version can't open it, **stop here and follow [Restore](#restore)** with a backup from that version's time. A Rollback alone would delete the chain, or not start. If the server stopped with `can't carry on`, the chain is intact: go back to the version that made it, and don't restore.
-2. **Before you go back, check what that deploy ran with,** because a Rollback brings back its settings too. Its start command has to be empty or have `--keep-chain`, and `NEURON_MODEL`, `TERMINAL_WORK`, `TERMINAL_KEEP_CHAIN` and `SETTLEMENT_RPC_URL` have to be the same as today. A wrong one can delete the chain at the first start. If you can't see them or one differs, don't use Rollback: deploy the earlier commit with `railway up`, which keeps today's settings, and check today's start command first.
+2. **Before you go back, check what that deploy ran with,** because a Rollback brings back its settings too. Its start command has to be empty or have `--keep-chain`, and `NEURON_MODEL`, `TERMINAL_WORK`, `TERMINAL_KEEP_CHAIN` and `SETTLEMENT_RPC_URL` have to be the same as today. A wrong one can delete the chain at the first start. If you can't see them or one differs, don't use Rollback: deploy the earlier commit with `railway up`, which keeps today's settings, and check today's start command first. If `NEURON_MODEL` was changed by mistake, set it back to the model the chain was made with.
 3. In Railway, open the `terminal` service's Deployments, then the menu of the one to go back to, and choose Rollback. Railway doesn't offer it for old deploys: deploy the earlier commit then too. The gap is the same as for any deploy.
 4. [Check that it runs](#check-that-it-runs).
 
@@ -182,7 +182,7 @@ Railway's docs don't say if `railway volume files` works while no container of t
 
 Neither has been tried on the live service. Deleting a file while the server runs doesn't work, because it writes the story's file again.
 
-**A new story on the same chain:** delete `/data/terminal-state.json` as [Open the files on the volume](#open-the-files-on-the-volume) says. Everyone waiting in line is dropped too. Turn numbers start again at 1, so `profiles-backup.ts` will report `is another line in an earlier entry` and end with code 1 from then on.
+**A new story on the same chain:** delete `/data/terminal-state.json` as [Open the files on the volume](#open-the-files-on-the-volume) says. Everyone waiting in line is dropped too. Turn numbers start again at 1, so once a character speaks on a number used before, `profiles-backup.ts` reports `is another line in an earlier entry` and ends with code 1 from then on. A new chain does the same.
 
 **A new chain.** The old chain and its keys are gone for good, and with them the models added to it and the list of operators' machines and their links.
 
