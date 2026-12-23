@@ -13,7 +13,7 @@
 
 const crypto = require("crypto");
 const { walletBytes, verifySignature } = require("../signatures/index.ts");
-const { TEXT_MAX_CHARS, cleanText } = require("../moderation/index.ts");
+const { QUESTION_MAX_CHARS, checkQuestion } = require("../moderation/index.ts");
 
 const HEADER = "Neuron Network: a question for the live story";
 const FOOTER = "Signing this costs nothing and moves no funds. The question is public.";
@@ -29,9 +29,9 @@ class AskError extends Error {
 }
 
 function cleanQuestion(raw) {
-  const cleaned = cleanText(raw);
-  if (!cleaned.ok) throw new AskError(cleaned.code, cleaned.message);
-  return cleaned.text;
+  const question = checkQuestion(raw);
+  if (!question.ok) throw new AskError(question.code, question.message);
+  return question.text;
 }
 
 // ---- the message a wallet signs --------------------------------------------------------------
@@ -42,7 +42,7 @@ function buildMessage({ to, text, wallet, chain, time }) {
   return `${HEADER}\n\nTo: ${to}\nQuestion: ${text}\n\nWallet: ${wallet}\nChain: ${chain}\nTime: ${time}\n\n${FOOTER}`;
 }
 
-const MESSAGE = new RegExp(`^${HEADER}\\n\\nTo: ([A-Za-z]{1,24})\\nQuestion: ([^\\n]{1,${TEXT_MAX_CHARS}})\\n\\nWallet: ([1-9A-HJ-NP-Za-km-z]{32,44})\\nChain: ([1-9A-HJ-NP-Za-km-z]{32,44})\\nTime: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z)\\n\\n${FOOTER.replace(/\./g, "\\.")}$`);
+const MESSAGE = new RegExp(`^${HEADER}\\n\\nTo: ([A-Za-z]{1,24})\\nQuestion: ([^\\n]{1,${QUESTION_MAX_CHARS}})\\n\\nWallet: ([1-9A-HJ-NP-Za-km-z]{32,44})\\nChain: ([1-9A-HJ-NP-Za-km-z]{32,44})\\nTime: (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z)\\n\\n${FOOTER.replace(/\./g, "\\.")}$`);
 
 /** The fields of a message made by `buildMessage`, or null if it isn't exactly one. */
 function parseMessage(message) {

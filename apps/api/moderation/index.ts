@@ -1,5 +1,5 @@
-export const TEXT_MAX_CHARS = 100;
-const TEXT_MIN_CHARS = 3;
+export const QUESTION_MAX_CHARS = 100;
+const QUESTION_MIN_CHARS = 3;
 const WORD_MAX_CHARS = 20;
 const PIECE_MAX_CHARS = 2;
 
@@ -7,7 +7,7 @@ type Refusal = Readonly<{ ok: false; code: "text" | "blocked"; message: string }
 type Accepted = Readonly<{ ok: true; text: string }>;
 type Outcome = Accepted | Refusal;
 
-const WRONG_LENGTH: Refusal = { ok: false, code: "text", message: `Write a question of ${TEXT_MIN_CHARS} to ${TEXT_MAX_CHARS} characters.` };
+const WRONG_LENGTH: Refusal = { ok: false, code: "text", message: `Write a question of ${QUESTION_MIN_CHARS} to ${QUESTION_MAX_CHARS} characters.` };
 const WRONG_CHARACTERS: Refusal = { ok: false, code: "text", message: "Use letters, numbers and simple punctuation only." };
 const BLOCKED: Refusal = { ok: false, code: "blocked", message: "That question can't go into the story. Try another one." };
 
@@ -52,10 +52,10 @@ export function blocked(text: string): boolean {
   return [...words, ...joinPieces(words)].some(isBlockedWord);
 }
 
-export function cleanText(typed: unknown): Outcome {
+export function checkQuestion(typed: unknown): Outcome {
   if (typeof typed !== "string") return WRONG_LENGTH;
   const text = typed.replace(SPACE_RUNS, " ").trim();
-  if (text.length < TEXT_MIN_CHARS || text.length > TEXT_MAX_CHARS) return WRONG_LENGTH;
+  if (text.length < QUESTION_MIN_CHARS || text.length > QUESTION_MAX_CHARS) return WRONG_LENGTH;
   if (!SIMPLE_CHARACTERS.test(text) || !TWO_LETTERS.test(text)) return WRONG_CHARACTERS;
   if (mayHoldAddress(text) || blocked(text)) return BLOCKED;
   return { ok: true, text };
