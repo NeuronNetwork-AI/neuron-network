@@ -1,14 +1,12 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const path = require("path");
-const { spawnSync } = require("child_process");
-
-const ROOT = path.join(__dirname, "../../../..");
+const ROOT = path.join(import.meta.dirname, "../../../..");
 
 test("without a Solana address to ask, the pages check says how it is used", () => {
-  const { status, stderr } = spawnSync(process.execPath, [path.join(__dirname, "../pages-check.ts")], { encoding: "utf8" });
+  const { status, stderr } = spawnSync(process.execPath, [path.join(import.meta.dirname, "../pages-check.ts")], { encoding: "utf8" });
 
   assert.match(stderr, /^usage: node apps\/api\/scripts\/pages-check\.ts --rpc /m);
   assert.equal(status, 1);

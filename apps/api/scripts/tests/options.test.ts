@@ -1,12 +1,11 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import { option, fileOption } from "../options.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const os = require("os");
-const path = require("path");
-const { option, fileOption } = require("../options.ts");
-
-function given(t, ...options) {
+function given(t: TestContext, ...options: string[]): void {
   const { argv } = process;
   t.after(() => (process.argv = argv));
   process.argv = ["node", "story-backup.ts", ...options];

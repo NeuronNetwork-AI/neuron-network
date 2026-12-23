@@ -1,15 +1,17 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { execFile } from "node:child_process";
+import { AppendLog } from "../../append-log/index.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const http = require("http");
-const os = require("os");
-const path = require("path");
-const { execFile } = require("child_process");
-const { AppendLog } = require("../../append-log/index.ts");
+type Copied = { code: unknown; said: string };
 
-function recordOf(t, lines) {
+function recordOf(t: TestContext, lines: number) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "story-backup-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "story.jsonl");
@@ -18,25 +20,25 @@ function recordOf(t, lines) {
   return { file, out: path.join(dir, "copy.jsonl"), head: record.head };
 }
 
-async function serve(t, file, info) {
+async function serve(t: TestContext, file: string, info: (() => object) | null): Promise<string> {
   const server = http.createServer((req, res) => {
     if (req.url === "/rpc/info") return info ? res.end(JSON.stringify({ record: info() })) : res.writeHead(502).end("down");
     if (!fs.existsSync(file)) return res.writeHead(404).end("{}");
     const all = fs.readFileSync(file);
-    const from = Number(new URL(req.url, "http://x").searchParams.get("from"));
+    const from = Number(new URL(req.url ?? "", "http://x").searchParams.get("from"));
     res.writeHead(200, { "X-Story-Next": String(all.length), "X-Story-Size": String(all.length) }).end(all.subarray(from));
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => server.close());
-  return `http://127.0.0.1:${server.address().port}`;
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-function backup(url, out) {
+function backup(url: string, out: string): Promise<Copied> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [path.join(__dirname, "../story-backup.ts"), "--url", url, "--out", out], (error, stdout, stderr) => resolve({ code: error ? error.code : 0, said: stdout + stderr }));
+    execFile(process.execPath, [path.join(import.meta.dirname, "../story-backup.ts"), "--url", url, "--out", out], (error, stdout, stderr) => resolve({ code: error ? error.code : 0, said: stdout + stderr }));
   });
 }
-const sameAs = (record) => () => ({ bytes: fs.statSync(record.file).size, head: record.head });
+const sameAs = (record: ReturnType<typeof recordOf>) => () => ({ bytes: fs.statSync(record.file).size, head: record.head });
 
 test("a whole record is copied, checked and found to match the server's", async (t) => {
   const record = recordOf(t, 3);
