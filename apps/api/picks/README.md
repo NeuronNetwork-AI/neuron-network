@@ -39,6 +39,7 @@ Every post costs 5 calls, or nothing while picks are closed. `OPTIONS /feed/pick
 - Lines other readers have begun on are dealt first, so several people read each line. The oldest 300 are held back, because they could leave the window before the reader is done.
 - Everything is checked before the reader is asked to sign, and again after. Only the dealt sheet is remembered in between.
 - A sheet counts only once the log has it, because the log is what the picks are.
+- A restart brings back the saved sheets, except the ones whose picks the log already has from that wallet. The log is written before the state is saved, so a stop between the two leaves a sent sheet in the saved state.
 - A wallet or an address on the network is remembered only once it has sent or been dealt a sheet, so made-up wallets don't fill the memory.
 - The model's exact words are shown beside a line only where they say more than the line does.
 - The saved sheets and the log hold entries from earlier versions. Changing a field, the message or the way a sheet is named makes those unreadable.

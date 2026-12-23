@@ -48,6 +48,10 @@ export class StoryLines {
     return this.#byId.has(id);
   }
 
+  isPickedBy(id: string, wallet: string): boolean {
+    return this.#byId.get(id)?.picks.has(wallet) ?? false;
+  }
+
   mark(id: string, wallet: string, pick: ReaderPick): void {
     this.#byId.get(id)?.picks.set(wallet, pick);
   }
