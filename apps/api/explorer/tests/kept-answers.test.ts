@@ -1,12 +1,10 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { KeptAnswers } = require("../kept-answers.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { KeptAnswers } from "../kept-answers.ts";
 
 const MB = 1024 * 1024;
 const FOREVER = Infinity;
-const sized = (key, size) => "x".repeat(size - key.length);
+const sized = (key: string, size: number) => "x".repeat(size - key.length);
 
 function keeping() {
   const clock = { t: 0 };

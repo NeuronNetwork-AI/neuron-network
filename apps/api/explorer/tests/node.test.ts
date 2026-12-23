@@ -1,24 +1,27 @@
-"use strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { askNode } from "../node.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const { askNode } = require("../node.ts");
+type Posted = { id: number; method: string };
 
-async function nodeSaying(t, answerTo, giveUpAfter) {
-  const asked = [];
+async function nodeSaying(t: TestContext, answerTo: (calls: Posted[]) => unknown, giveUpAfter?: (ms: number) => AbortSignal) {
+  const asked: Posted[][] = [];
   const node = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
-    asked.push(JSON.parse(body));
-    res.end(JSON.stringify(answerTo(asked.at(-1))));
+    const calls: Posted[] = JSON.parse(body);
+    asked.push(calls);
+    res.end(JSON.stringify(answerTo(calls)));
   });
-  await new Promise((resolve) => node.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => node.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     node.close();
     node.closeAllConnections();
   });
-  return { asked, ask: askNode(() => `http://127.0.0.1:${node.address().port}`, giveUpAfter) };
+  return { asked, ask: askNode(() => `http://127.0.0.1:${(node.address() as AddressInfo).port}`, giveUpAfter) };
 }
 
 test("calls go to the node in one request, each under its place", async (t) => {
@@ -42,9 +45,9 @@ test("a node that answers without a list is understood", async (t) => {
 });
 
 test("a node gets ten seconds to answer, then it is given up on", async (t) => {
-  const waits = [];
+  const waits: number[] = [];
   const patience = new AbortController();
-  const giveUpAfter = (ms) => {
+  const giveUpAfter = (ms: number) => {
     waits.push(ms);
     return patience.signal;
   };

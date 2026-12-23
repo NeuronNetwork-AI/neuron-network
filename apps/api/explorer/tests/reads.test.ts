@@ -1,11 +1,12 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-const { OVERVIEW } = require("../overview.ts");
-const { keyOf, Reads } = require("../reads.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { Call, ReadAnswer } from "../lookup.ts";
+import { OVERVIEW } from "../overview.ts";
+import { keyOf, Reads } from "../reads.ts";
+import type { ChainInfo } from "../schemas.ts";
+import { infoOf, knownCalls } from "./chain-parts.ts";
 
 const MODEL = "model";
 const STORY = "story";
@@ -16,17 +17,37 @@ const modelHead = () => {
   b.writeUInt32LE(DIM, 96 + 4);
   return b.toString("base64");
 };
-const sessionHead = (n) => {
+const sessionHead = (n: number) => {
   const b = Buffer.alloc(128);
   b.writeUInt32LE(n, 32 + 16);
   return b.toString("base64");
 };
 
-function setup({ lane = undefined, sessions = [STORY, STORY, STORY, STORY], info = null } = {}) {
+function jsonOf(answer: ReadAnswer | undefined): string {
+  assert.ok(answer && "json" in answer);
+  return answer.json;
+}
+
+type Given = { lane?: unknown; sessions?: readonly string[]; info?: (() => ChainInfo) | null };
+type FakeChain = {
+  tip: number;
+  words: number;
+  node: object;
+  asked: string[];
+  batches: number[];
+  down: boolean;
+  gate: Promise<void> | null;
+  turn: [number, number] | null;
+  slotError: object | null;
+  head: string | null | undefined;
+  model: ReadAnswer | null;
+};
+
+function setup({ lane = undefined, sessions = [STORY, STORY, STORY, STORY], info = null }: Given = {}) {
   const clock = { t: 1_000_000 };
-  const chain = { tip: 1000, words: 40, node: {}, asked: [], batches: [], down: false, gate: null, turn: [990, 993], slotError: null, head: undefined, model: null };
-  const said = (value) => ({ json: JSON.stringify(value) });
-  const one = ([method, params]) => {
+  const chain: FakeChain = { tip: 1000, words: 40, node: {}, asked: [], batches: [], down: false, gate: null, turn: [990, 993], slotError: null, head: undefined, model: null };
+  const said = (value: unknown) => ({ json: JSON.stringify(value) });
+  const one = ([method, params]: ReturnType<typeof knownCalls>[number]): ReadAnswer => {
     if (method === "getSlot") return chain.slotError ? { error: chain.slotError } : said(chain.tip);
     if (method === "getBlocks") return said(Array.from({ length: params[1] - params[0] + 1 }, (_, i) => params[0] + i));
     if (method === "getBlock") return params[0] > chain.tip ? { error: { code: -32004, message: "Block not available" } } : said({ blockTime: params[0], how: params[1].transactionDetails });
@@ -43,28 +64,28 @@ function setup({ lane = undefined, sessions = [STORY, STORY, STORY, STORY], info
       chain.batches.push(calls.length);
       if (chain.gate) await chain.gate;
       if (chain.down) throw new Error("no answer");
-      return calls.map(one);
+      return knownCalls(calls).map(one);
     },
     node: () => chain.node,
-    info: info ?? (() => ({ model: MODEL, parts: ["part2"], cast: sessions.map((session) => ({ session })), turns: chain.turn ? [{ slots: chain.turn }] : [], lane })),
+    info: info ?? (() => infoOf({ model: MODEL, parts: ["part2"], cast: sessions.map((session) => ({ session })), turns: chain.turn ? [{ slots: chain.turn }] : [], lane })),
     now: () => clock.t,
   });
   return { reads, chain, clock };
 }
-async function overview(reads) {
-  const said = [];
-  const ask = async (...calls) => {
+async function overview(reads: Reads) {
+  const said: ReadAnswer[] = [];
+  const ask = async <Answers extends unknown[]>(...calls: Call[]) => {
     const got = await reads.answer(calls);
     said.push(...got);
-    return got.map((r) => (r.json ? JSON.parse(r.json) : null));
+    return got.map((r) => ("json" in r && r.json ? JSON.parse(r.json) : null)) as Answers;
   };
-  const [slot, heads] = await ask(["getSlot", [OVERVIEW.slot]], ["getMultipleAccounts", [[STORY, STORY, STORY, STORY], OVERVIEW.head]], ...Array.from({ length: 4 }, () => ["getSignaturesForAddress", [STORY, OVERVIEW.newest]]));
+  const [slot, heads] = await ask<[number, { value: [{ data: [string] }] }]>(["getSlot", [OVERVIEW.slot]], ["getMultipleAccounts", [[STORY, STORY, STORY, STORY], OVERVIEW.head]], ...Array.from({ length: 4 }, (): Call => ["getSignaturesForAddress", [STORY, OVERVIEW.newest]]));
   await ask(["getAccountInfo", [STORY, OVERVIEW.owner]]);
-  const [slots] = await ask(["getBlocks", [slot - 59, slot]]);
-  await ask(...slots.map((s) => ["getBlock", [s, OVERVIEW.light]]));
+  const [slots] = await ask<[number[]]>(["getBlocks", [slot - 59, slot]]);
+  await ask(...slots.map((s): Call => ["getBlock", [s, OVERVIEW.light]]));
   const n = Buffer.from(heads.value[0].data[0], "base64").readUInt32LE(48);
   await ask(["getAccountInfo", [STORY, { encoding: "base64", dataSlice: { offset: 32 + 96 + DIM * 4, length: n * 2 } }]]);
-  await ask(...[990, 991, 992, 993].map((s) => ["getBlock", [s, OVERVIEW.full]]));
+  await ask(...[990, 991, 992, 993].map((s): Call => ["getBlock", [s, OVERVIEW.full]]));
   return said;
 }
 
@@ -74,7 +95,7 @@ test("once it is warm, the overview costs the node nothing", async () => {
   chain.asked.length = 0;
   const said = await overview(reads);
   assert.deepEqual(chain.asked, []);
-  assert.ok(said.every((r) => r.json));
+  assert.ok(said.every((r) => "json" in r && r.json));
   assert.equal(reads.stats().ready, true);
 });
 
@@ -95,7 +116,7 @@ test("a line whose last blocks aren't made yet is finished on a later round", as
     await reads.readAhead();
     return chain.asked.filter((k) => k.includes('"full"'));
   };
-  const full = (...slots) => slots.map((s) => keyOf(["getBlock", [s, OVERVIEW.full]]));
+  const full = (...slots: number[]) => slots.map((s) => keyOf(["getBlock", [s, OVERVIEW.full]]));
   assert.deepEqual(await fullBlocksOfARound(), full(998, 999, 1000, 1001, 1002));
   chain.tip = 1002;
   assert.deepEqual(await fullBlocksOfARound(), full(1001, 1002));
@@ -104,14 +125,14 @@ test("a line whose last blocks aren't made yet is finished on a later round", as
 
 test("what is held costs a fifth, rounded up", async () => {
   const { reads } = setup();
-  const blocks = (n) => Array.from({ length: n }, (_, i) => ["getBlock", [900 + i, OVERVIEW.full]]);
+  const blocks = (n: number) => Array.from({ length: n }, (_, i): Call => ["getBlock", [900 + i, OVERVIEW.full]]);
   await reads.answer(blocks(25));
   assert.deepEqual([0, 1, 5, 6, 25].map((n) => reads.cost(blocks(n))), [0, 1, 1, 2, 5]);
 });
 
 test("a block number out of date costs a whole call again, and the blocks beside it don't", async () => {
   const { reads, clock } = setup();
-  const calls = [["getSlot", [OVERVIEW.slot]], ...Array.from({ length: 9 }, (_, i) => ["getBlock", [1000 - i, OVERVIEW.light]])];
+  const calls: Call[] = [["getSlot", [OVERVIEW.slot]], ...Array.from({ length: 9 }, (_, i): Call => ["getBlock", [1000 - i, OVERVIEW.light]])];
   assert.equal(reads.cost(calls), 10);
   await reads.readAhead();
   assert.equal(reads.cost(calls), 2);
@@ -149,14 +170,14 @@ test("what is read ahead is only true for a while, then the node is asked", asyn
   await reads.readAhead();
   chain.tip += 9;
   clock.t += 9_999;
-  assert.equal((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0].json, "1000");
+  assert.equal(jsonOf((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0]), "1000");
   clock.t += 1;
-  assert.equal((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0].json, "1009");
+  assert.equal(jsonOf((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0]), "1009");
 });
 
 test("blocks, transactions and the locked model are kept; balances only for a moment", async () => {
   const { reads, chain, clock } = setup();
-  const calls = [["getBlock", [7, OVERVIEW.full]], ["getTransaction", ["known"]], ["getGenesisHash", []], ["getMultipleAccounts", [[MODEL, "part2"], OVERVIEW.head]], ["getAccountInfo", ["someone"]], ["getMultipleAccounts", [[MODEL, "someone"]]]];
+  const calls: Call[] = [["getBlock", [7, OVERVIEW.full]], ["getTransaction", ["known"]], ["getGenesisHash", []], ["getMultipleAccounts", [[MODEL, "part2"], OVERVIEW.head]], ["getAccountInfo", ["someone"]], ["getMultipleAccounts", [[MODEL, "someone"]]]];
   await reads.answer(calls);
   clock.t += 999;
   await reads.answer(calls);
@@ -169,7 +190,7 @@ test("blocks, transactions and the locked model are kept; balances only for a mo
 
 test("a lookup of no accounts is kept for a moment, not for good", async () => {
   const { reads, chain, clock } = setup();
-  const none = [["getMultipleAccounts", [[], OVERVIEW.head]]];
+  const none: Call[] = [["getMultipleAccounts", [[], OVERVIEW.head]]];
   await reads.answer(none);
   clock.t += 1_000;
   await reads.answer(none);
@@ -180,9 +201,9 @@ test("an account held in memory is given even when it isn't known what runs here
   let starting = false;
   const { reads } = setup({ info: () => {
     if (starting) throw new Error("the chain is starting");
-    return { model: MODEL, parts: [], cast: [], turns: [] };
+    return infoOf({ model: MODEL, parts: [], cast: [], turns: [] });
   } });
-  const account = [["getAccountInfo", [MODEL, OVERVIEW.head]]];
+  const account: Call[] = [["getAccountInfo", [MODEL, OVERVIEW.head]]];
   const [first] = await reads.answer(account);
   starting = true;
   assert.deepEqual(await reads.answer(account), [first]);
@@ -190,19 +211,20 @@ test("an account held in memory is given even when it isn't known what runs here
 
 test("errors and empty answers are passed on and never kept", async () => {
   const { reads, chain } = setup();
-  const calls = [["getBlock", [5000, OVERVIEW.full]], ["getTransaction", ["not yet"]]];
+  const calls: Call[] = [["getBlock", [5000, OVERVIEW.full]], ["getTransaction", ["not yet"]]];
   for (let i = 0; i < 2; i++) {
     const [block, tx] = await reads.answer(calls);
-    assert.equal(block.error.code, -32004);
-    assert.equal(tx.json, "null");
+    assert.ok(block && "error" in block);
+    assert.equal((block.error as { code: number }).code, -32004);
+    assert.equal(jsonOf(tx), "null");
   }
   assert.equal(chain.asked.length, 4);
 });
 
 test("two readers at the same moment share one read", async () => {
   const { reads, chain } = setup();
-  let open;
-  chain.gate = new Promise((r) => { open = r; });
+  let open = () => {};
+  chain.gate = new Promise<void>((r) => { open = r; });
   const both = [reads.answer([["getSlot", []]]), reads.answer([["getSlot", []], ["getSlot", []]])];
   open();
   assert.deepEqual((await Promise.all(both)).flat(), [{ json: "1000" }, { json: "1000" }, { json: "1000" }]);
@@ -215,18 +237,18 @@ test("two readers of one read both hear of a failure, and the next one asks agai
   const failed = [reads.answer([["getBlockHeight", []]]), reads.answer([["getBlockHeight", []]])];
   for (const f of failed) await assert.rejects(f);
   chain.down = false;
-  assert.equal((await reads.answer([["getBlockHeight", []]]))[0].json, '"getBlockHeight"');
+  assert.equal(jsonOf((await reads.answer([["getBlockHeight", []]]))[0]), '"getBlockHeight"');
 });
 
 test("an answer the old node gave late isn't kept for the new one", async () => {
   const { reads, chain } = setup();
-  let open;
-  chain.gate = new Promise((r) => { open = r; });
-  const block = [["getBlock", [3, OVERVIEW.full]]];
+  let open = () => {};
+  chain.gate = new Promise<void>((r) => { open = r; });
+  const block: Call[] = [["getBlock", [3, OVERVIEW.full]]];
   const late = reads.answer(block);
   chain.node = {};
   open();
-  assert.equal(JSON.parse((await late)[0].json).blockTime, 3);
+  assert.equal(JSON.parse(jsonOf((await late)[0])).blockTime, 3);
   chain.asked.length = 0;
   await reads.answer(block);
   assert.equal(chain.asked.length, 1);
@@ -234,28 +256,28 @@ test("an answer the old node gave late isn't kept for the new one", async () => 
 
 test("what the old node was still being asked isn't waited for once there is a new one", async () => {
   const { reads, chain } = setup();
-  let open;
-  chain.gate = new Promise((r) => { open = r; });
+  let open = () => {};
+  chain.gate = new Promise<void>((r) => { open = r; });
   const late = reads.answer([["getSlot", []]]);
   chain.node = {};
   chain.gate = null;
   chain.tip = 600;
-  assert.equal((await reads.answer([["getSlot", []]]))[0].json, "600");
+  assert.equal(jsonOf((await reads.answer([["getSlot", []]]))[0]), "600");
   open();
   await late;
 });
 
 test("a round the node restarted under leaves nothing behind, and the next one is whole", async () => {
   const { reads, chain } = setup();
-  let open;
-  chain.gate = new Promise((r) => { open = r; });
+  let open = () => {};
+  chain.gate = new Promise<void>((r) => { open = r; });
   const round = reads.readAhead();
   chain.node = {};
   open();
   await round;
   chain.gate = null;
   chain.tip = 600;
-  assert.equal((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0].json, "600");
+  assert.equal(jsonOf((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0]), "600");
   chain.asked.length = 0;
   await reads.readAhead();
   assert.equal(chain.asked.filter((k) => k.includes('"signatures"')).length, 60);
@@ -263,8 +285,8 @@ test("a round the node restarted under leaves nothing behind, and the next one i
 
 test("health doesn't say ready after a round the node restarted under", async () => {
   const { reads, chain } = setup({ sessions: [STORY, "other"] });
-  let open;
-  chain.gate = new Promise((r) => { open = r; });
+  let open = () => {};
+  chain.gate = new Promise<void>((r) => { open = r; });
   const round = reads.readAhead();
   chain.node = {};
   open();
@@ -281,7 +303,7 @@ test("a round the node gives no block number in reads no blocks, and isn't ready
   assert.deepEqual([chain.asked.filter((k) => k.startsWith("getBlock")), reads.stats().kept, reads.stats().ready], [[], 0, false]);
 });
 
-for (const [what, head] of [["isn't there", null], ["is empty", ""], ["is too short to say", Buffer.alloc(63).toString("base64")]]) {
+for (const [what, head] of [["isn't there", null], ["is empty", ""], ["is too short to say", Buffer.alloc(63).toString("base64")]] as const) {
   test(`a round goes on without the words so far when the session's head ${what}`, async () => {
     const { reads, chain } = setup();
     chain.head = head;
@@ -291,7 +313,7 @@ for (const [what, head] of [["isn't there", null], ["is empty", ""], ["is too sh
   });
 }
 
-for (const [what, model] of [["isn't there", { json: '{"value":null}' }], ["can't be read", { error: { code: -32005 } }]]) {
+for (const [what, model] of [["isn't there", { json: '{"value":null}' }], ["can't be read", { error: { code: -32005 } }]] as const) {
   test(`a round goes on without the words so far when the model's account ${what}`, async () => {
     const { reads, chain } = setup();
     chain.model = model;
@@ -307,7 +329,7 @@ test("a round the node doesn't answer leaves what was read before in place", asy
   chain.down = true;
   clock.t += 9_999;
   await assert.rejects(reads.readAhead());
-  assert.equal((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0].json, "1000");
+  assert.equal(jsonOf((await reads.answer([["getSlot", [OVERVIEW.slot]]]))[0]), "1000");
   assert.equal(reads.stats().ready, true);
 });
 
@@ -316,13 +338,13 @@ test("a reader is told, not left waiting, when it isn't known what runs here", a
   await assert.rejects(reads.answer([["getAccountInfo", ["someone"]]]), /starting/);
 });
 
-const TEXT = (calls) => calls.filter((k) => k.includes('"offset":3968'));
-const FULL = (calls) => calls.filter((k) => k.includes('"full"'));
+const TEXT = (calls: string[]) => calls.filter((k) => k.includes('"offset":3968'));
+const FULL = (calls: string[]) => calls.filter((k) => k.includes('"full"'));
 for (const [what, given, text, full] of [
   ["one conversation, the words so far and the newest line", {}, 1, 4],
   ["a conversation each, the newest line alone", { sessions: [STORY, "other"] }, 0, 4],
   ["the chain's models, neither", { lane: { models: 1 } }, 0, 0],
-]) {
+] as const) {
   test(`where the characters share ${what} is read ahead`, async () => {
     const { reads, chain } = setup(given);
     await reads.readAhead();
@@ -340,7 +362,7 @@ test("the explorer still asks for what is read ahead of it", () => {
     full: { encoding: "json", transactionDetails: "full", rewards: false, maxSupportedTransactionVersion: 1 },
   };
   assert.equal(JSON.stringify(OVERVIEW), JSON.stringify(asked));
-  const page = fs.readFileSync(path.join(__dirname, "../../../site/explorer/explorer.js"), "utf8");
+  const page = fs.readFileSync(path.join(import.meta.dirname, "../../../site/explorer/explorer.js"), "utf8");
   for (const asks of [
     'const HEAD = { encoding: "base64", dataSlice: { offset: 0, length: 96 + 32 * 63 + 64 } };',
     "const MAX_TX_VERSION = 1;",

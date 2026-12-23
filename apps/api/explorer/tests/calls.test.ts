@@ -1,8 +1,6 @@
-"use strict";
-
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { answerText, isNotice, postedCall } = require("../calls.ts");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { answerText, isNotice, postedCall } from "../calls.ts";
 
 const NOTICES = new Set(["getLatestBlockhash"]);
 const REFUSED = { code: -32601, message: "Method not found: this endpoint is read-only" };
@@ -17,7 +15,7 @@ for (const [what, posted, alsoPass, passes] of [
   ["a method that isn't text", { method: ["getSlot"] }, NOTICES, false],
   ["what signing a notice needs, where models can be added", { method: "getLatestBlockhash" }, NOTICES, true],
   ["what signing a notice needs, where they can't", { method: "getLatestBlockhash" }, undefined, false],
-]) {
+] as const) {
   test(`${what} ${passes ? "passes" : "doesn't pass"}`, () => {
     assert.equal(postedCall(posted, alsoPass).lookup !== null, passes);
   });

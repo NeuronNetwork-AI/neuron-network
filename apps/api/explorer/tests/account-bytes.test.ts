@@ -1,10 +1,8 @@
-"use strict";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { modelWidth, wordsSoFar } from "../account-bytes.ts";
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { modelWidth, wordsSoFar } = require("../account-bytes.ts");
-
-function modelHead(parts, width) {
+function modelHead(parts: number, width: number): Buffer {
   const head = Buffer.alloc(96 + 32 * 63 + 64);
   head.writeUInt32LE(parts, 12);
   head.writeUInt32LE(width, 96 + 32 * (Math.max(1, parts) - 1) + 4);
@@ -17,7 +15,7 @@ for (const parts of [0, 1, 2, 64]) {
   });
 }
 
-for (const [width, offset] of [[960, 32 + 96 + 3840], [961, 32 + 96 + 3848], [962, 32 + 96 + 3848]]) {
+for (const [width, offset] of [[960, 32 + 96 + 3840], [961, 32 + 96 + 3848], [962, 32 + 96 + 3848]] as const) {
   test(`the words so far start on an eighth byte after a state ${width} wide`, () => {
     const session = Buffer.alloc(128);
     session.writeUInt32LE(40, 32 + 16);
