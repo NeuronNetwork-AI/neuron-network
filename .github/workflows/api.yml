@@ -103,7 +103,7 @@ jobs:
           packages/model/target/release/neuron-llm convert
           packages/model/target/release/neuron-llm convert --hf "$CHAT_MODEL" --ctx 2048
           rm "packages/model/weights/$CHAT_MODEL/model.safetensors"
-      - name: The API server's tests, two files at a time
+      - name: The API server's tests, four files at a time
         shell: bash
         run: npm run api:test:all | tee "$RUNNER_TEMP/api.tap"
       - name: The story replay's tests
