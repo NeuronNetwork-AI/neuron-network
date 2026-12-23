@@ -68,6 +68,23 @@ test("the model reads only what viewers saw: what a line doesn't use is taken ba
   assert.ok(text.endsWith('"Seen words are here!"'), text.slice(-60));
 });
 
+test("each character signs its own turns, and the account that pays for steps is topped up before each", LIMIT, async (t) => {
+  const w = world();
+  const voices = Object.fromEntries(["narrator", "lily", "ben", "max"].map((id) => [id, keypair()]));
+  let topUps = 0;
+  w.chain.keys = { voices };
+  w.chain.llm = { fundStepPayer: async () => { topUps += 1; } };
+  const signed = [];
+  const { create } = w.Session;
+  w.Session.create = async function (llm, model, first) { signed.push(first.cosigners); return create.call(this, llm, model, first); };
+  const { append } = w.Session.prototype;
+  w.Session.prototype.append = async function (tokens, maxNew, cosigners) { if (cosigners) signed.push(cosigners); return append.call(this, tokens); };
+  const { story, events } = await told(place(t), w, { turns: 4 });
+  await story.run();
+  assert.deepEqual(signed, events("end").map(({ who }) => [voices[who]]));
+  assert.equal(topUps, 4);
+});
+
 test("a failed turn is written again on the restarted chain, in a new chapter", LIMIT, async (t) => {
   const w = world();
   const { story, events, said } = await told(place(t), w, { turns: 3 });

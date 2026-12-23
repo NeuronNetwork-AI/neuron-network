@@ -158,6 +158,19 @@ test("one place on the network asks six questions in ten minutes, and 30 wait in
   assert.strictEqual(code(() => ask(Keypair.generate(), "lily", "What is it?", "3.3.3.3")), "full");
 });
 
+test("a wallet's wait goes on after a restart", () => {
+  const before = line();
+  const kp = Keypair.generate();
+  const { id } = before.ask(kp, "Lily", "What is a comet?");
+  before.asks.answered(id);
+  const after = line();
+  after.asks.restore(JSON.parse(JSON.stringify(before.asks.toJSON())));
+  after.clock.t = before.clock.t + 60_000;
+  assert.strictEqual(code(() => after.ask(kp, "Lily", "And a star?")), "wait");
+  after.clock.t = before.clock.t + 3 * 60_000;
+  assert.strictEqual(code(() => after.ask(kp, "Lily", "And a star?")), null);
+});
+
 test("an empty turn gives the question one more go, then lets it go", () => {
   const { asks, ask } = line();
   const q = ask(Keypair.generate(), "ben", "What are you building?");
