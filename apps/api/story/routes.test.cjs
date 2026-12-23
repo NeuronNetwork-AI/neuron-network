@@ -9,9 +9,11 @@ const path = require("path");
 const { Keypair } = require("@solana/web3.js");
 const { ed25519 } = require("@noble/curves/ed25519");
 const { stopTaking } = require("../http/index.ts");
+const { createApi, logOf } = require("../contract/index.ts");
 const { openFeed, storyRoutes } = require("./index.ts");
 const { openAsks } = require("./asks-log.ts");
-const { AskError } = require("./asks.ts");
+const { AskError } = require("./refusals.ts");
+const { AskAnswers } = require("./schemas.ts");
 
 const LIMIT = { timeout: 20_000 };
 const LOGS = [
@@ -19,6 +21,7 @@ const LOGS = [
   { at: "/feed/story", key: "story", name: "story", none: "The story has no record here yet." },
   { at: "/feed/pages", key: "pages", name: "pages", none: "No pages of the story have been posted to Solana from here." },
 ];
+const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
 const NO_FILES = { asks: null, story: null, pages: null };
 
 const answering = (seen = []) => ({
@@ -29,12 +32,11 @@ const quietFeed = { keepOpen: () => {}, follow: (req, res, hello) => res.writeHe
 
 async function served(t, deps = {}) {
   const costs = [];
-  const routes = storyRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, files: NO_FILES, asks: null, feed: quietFeed, hello: () => ({ type: "hello" }), ...deps });
-  const server = http.createServer((req, res) => {
-    const url = req.url.split("?")[0];
-    if (routes.takes(req.method, url)) return routes.answer(req, res, url);
-    return res.writeHead(404).end("not a story route");
-  });
+  const said = [];
+  const story = storyRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, files: NO_FILES, asks: null, feed: quietFeed, hello: () => ({ type: "hello" }), ...deps });
+  const api = createApi({ features: [story], log: (line) => said.push(line) });
+  await api.ready();
+  const server = http.createServer((req, res) => api.answer(req, res));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
@@ -43,13 +45,14 @@ async function served(t, deps = {}) {
   const call = async (method, at, body, headers = { "x-real-ip": "9.9.9.9" }) => {
     const r = await fetch(`http://127.0.0.1:${server.address().port}${at}`, { method, body, headers });
     const text = await r.text();
+    if (r.status !== 200 && text) (method === "POST" && at === "/feed/ask" ? AskAnswers : logOf("Asks").response)[r.status].parse(JSON.parse(text));
     return { status: r.status, headers: r.headers, body: r.headers.get("content-type") === "application/json" ? JSON.parse(text) : text };
   };
-  const said = async (...request) => {
+  const answered = async (...request) => {
     const r = await call(...request);
     return [r.status, r.body];
   };
-  return { call, said, ask: (body) => said("POST", "/feed/ask", body), costs, server, port: server.address().port };
+  return { call, said: answered, ask: (body) => answered("POST", "/feed/ask", body), logged: said, costs, server, port: server.address().port };
 }
 
 function logFile(t, text) {
@@ -86,14 +89,15 @@ test("a question is one JSON object of at most 4,096 bytes", LIMIT, async (t) =>
 });
 
 test("a reader is told why their question was turned down, and when to ask again", LIMIT, async (t) => {
-  const prepare = () => { throw new AskError("wait", "In a minute.", { status: 429, retryIn: 60 }); };
+  const prepare = () => { throw new AskError("wait", "In a minute.", 60); };
   const { ask } = await served(t, { asks: { ...answering(), prepare } });
   assert.deepEqual(await ask("{}"), [429, { error: "wait", message: "In a minute.", retryIn: 60 }]);
 });
 
-test("an error nobody expected answers with an empty 500 and keeps the server up", LIMIT, async (t) => {
-  const { ask } = await served(t, { asks: { ...answering(), prepare: () => { throw new Error("boom"); } } });
-  assert.deepEqual(await ask("{}"), [500, ""]);
+test("an error nobody expected is logged, answers 500 and keeps the server up", LIMIT, async (t) => {
+  const { ask, logged } = await served(t, { asks: { ...answering(), prepare: () => { throw new Error("boom"); } } });
+  assert.deepEqual(await ask("{}"), [500, FAILED]);
+  assert.match(logged.join("\n"), /^POST \/feed\/ask failed: Error: boom/);
   assert.deepEqual(await ask('{"signature":"s"}'), [200, { ok: true }]);
 });
 
@@ -120,7 +124,7 @@ test("the feed answers any method with who the story says it is, and the logs on
   const { said, costs } = await served(t);
   for (const method of ["GET", "POST", "DELETE"]) assert.deepEqual(await said(method, "/feed"), [200, '{"type":"hello"}']);
   for (const [method, at] of [["PUT", "/feed/ask"], ["POST", "/feed/story"], ["POST", "/feed/pages"], ["GET", "/feed/"], ["GET", "/feed/asks"]]) {
-    assert.deepEqual(await said(method, at), [404, "not a story route"], `${method} ${at}`);
+    assert.deepEqual(await said(method, at), [404, ""], `${method} ${at}`);
   }
   assert.deepEqual(costs, []);
 });
@@ -244,6 +248,14 @@ test("the live feed opens for every method, whatever is posted to it", LIMIT, as
   const posted = await fetch(`http://127.0.0.1:${port}/feed`, { method: "POST", body: "x".repeat(9000), signal: t.signal });
   assert.equal(posted.status, 200);
   await posted.body.cancel();
+});
+
+test("a viewer is told something went wrong, and not left waiting, when the story can't say who tells it", LIMIT, async (t) => {
+  const feed = openFeed();
+  const { said, logged } = await served(t, { feed, hello: () => { throw new Error("the chain is gone"); } });
+  assert.deepEqual(await said("GET", "/feed"), [500, FAILED]);
+  assert.match(logged.join("\n"), /^GET \/feed failed: Error: the chain is gone/);
+  assert.equal(feed.clients.size, 0);
 });
 
 test("a viewer who leaves is forgotten, and the others' streams end when the server stops", LIMIT, async (t) => {
