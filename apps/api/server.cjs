@@ -1,7 +1,7 @@
 // The Neuron Terminal: characters running on the on-chain LLM, talking to each other and
 // writing their own story, live.
 //
-//   npm run api                      # live: a local rollup node + a feed for apps/site/story
+//   npm run api                      # live: a local node and a feed for apps/site/story, once the model is here
 //   npm run api -- --turns 40 --record apps/site/story/recorded.json
 //
 // Every character is its own session account on a throwaway neuron-node. Each turn restarts
@@ -33,10 +33,10 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { Keypair, PublicKey, SystemProgram, LAMPORTS_PER_SOL } = require("@solana/web3.js");
-const { laneSlot, loadInfo, Tokenizer, startLocalNode, Llm, stream, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
+const { laneSlot, startLocalNode, Llm, MODELS, CHAIN, REPO, chatInfo, chatInfoLater, Encoder, ChatModel, StorySession, pq } = require("../../packages/model-client/index.cjs");
 const { allowance, guarded, stopTaking } = require("./http/index.ts");
 const { AppendLog, eachEntry } = require("./append-log/index.ts");
-const { openFeed, openState, openStory, hostOf, loadCast, updateLikes, storyPersona, storyIntro, chapterOpening, isEcho } = require("./story/index.ts");
+const { openFeed, openState, openStory, hostOf, loadCast } = require("./story/index.ts");
 const { createApi } = require("./contract/index.ts");
 const { everyFeature } = require("./web/index.ts");
 const { openPicks } = require("./picks/index.ts");
@@ -55,15 +55,11 @@ function arg(name, fallback) {
   return v === undefined || v.startsWith("--") ? true : v;
 }
 
-// Which model the characters run on: stories260K or stories15M (chain.cjs MODELS), uploaded on
-// each fresh chain and prompted with TinyStories-style story text; or a chat model converted
-// into packages/model/weights (smollm2-360m-instruct), placed in each chain's first block and asked a
-// question every turn (see runChat). NEURON_MODEL on the server.
-const MODEL = arg("model", process.env.NEURON_MODEL || "stories260K");
-const CHAT = !MODELS[MODEL];
-const MAX_SEQ = 256;
-const PROMPT_BUDGET = 176; // tokens of prompt; the rest of the session is room to answer
-const MAX_LINE_TOKENS = 56;
+// Which chat model the characters run on, converted into packages/model/weights, placed in each
+// chain's first block and asked a question every turn (see runChat). NEURON_MODEL on the server.
+const SMOLLM2 = "smollm2-360m-instruct";
+const MODEL = arg("model", process.env.NEURON_MODEL || SMOLLM2);
+if (MODELS[MODEL]) throw new Error(`NEURON_MODEL or --model names a chat model, such as ${SMOLLM2}, and ${MODEL} isn't one`);
 const FEED_PORT = Number(arg("port", process.env.PORT || 4174));
 const FEED_HOST = arg("host", process.env.FEED_HOST || "127.0.0.1");
 const PAUSE_MS = Number(arg("pause-ms", process.env.TURN_PAUSE_MS || 0));
@@ -110,7 +106,6 @@ const SETTLEMENT = settlementConfig();
 // (the slot is written into the chain's genesis.json). On a chain that has them, the story
 // key and every voice sign with an ML-DSA-44 key next to the Ed25519 one (see bootKeys).
 const POST_QUANTUM_KEYS = arg("post-quantum-keys", null) !== null || process.env.POST_QUANTUM_KEYS === "1";
-const MAX_FAILURES = 5;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TURNS = arg("turns", null) === null ? Infinity : Number(arg("turns"));
 const RECORD = arg("record", null);
@@ -283,279 +278,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
   return server;
 }
 
-/** The words a character uses most, ignoring common ones and the cast's names. */
-/** The story so far as text, in TinyStories style. */
-function render(lines) {
-  return lines.map((l) => (l.who === "narrator" ? l.text : `${l.name} said, "${l.text}"`)).join(" ");
-}
-
-/** BOS + intro + as many recent lines as fit + the cue, as token ids. */
-function buildPrompt(tok, intro, lines, cue) {
-  for (let from = Math.max(0, lines.length - 14); from <= lines.length; from++) {
-    const body = render(lines.slice(from));
-    const text = [intro, body, cue].filter(Boolean).join(" ").replace(/ +/g, " ");
-    const ids = tok.encode(text);
-    if (ids.length <= PROMPT_BUDGET) return { ids, text };
-  }
-  return { ids: tok.encode(`${intro} ${cue}`), text: `${intro} ${cue}` };
-}
-
-/** Cuts a generated line where it should end. */
-function cutSpeech(text) {
-  const q = text.indexOf('"');
-  let s = q >= 0 ? text.slice(0, q) : text;
-  s = s.split("\n")[0];
-  if (q < 0) {
-    const m = s.match(/^(.*[.!?])/);
-    if (m) s = m[1];
-  }
-  return s.trim().replace(/[,;:]$/, ".");
-}
-/** The first complete sentence of `text` (quoted speech inside it is kept whole), or null. */
-function firstSentence(text) {
-  const t = text.replace(/^\s+/, "");
-  let inQuote = false;
-  for (let i = 0; i < t.length; i++) {
-    const ch = t[i];
-    if (ch === '"') {
-      inQuote = !inQuote;
-      // A closing quote right after . ! ? ends the sentence: `He said, "Yes."`
-      if (!inQuote && i > 0 && /[.!?]/.test(t[i - 1]) && (i + 1 === t.length || /\s/.test(t[i + 1]))) return t.slice(0, i + 1);
-      continue;
-    }
-    if (ch === "\n") return inQuote ? null : t.slice(0, i).trim() || null;
-    if (!inQuote && /[.!?]/.test(ch) && (i + 1 === t.length || /[\s"]/.test(t[i + 1]))) return t.slice(0, i + 1);
-  }
-  return null;
-}
-function cutNarration(text) {
-  const s = firstSentence(text);
-  if (s && s.split(/\s+/).length >= 4) return s.trim();
-  return text.replace(/^\s+/, "").split("\n")[0].split('"')[0].replace(/\s*\w+\s+said,?\s*$/i, "").trim();
-}
-const speechDone = (t) => t.includes('"') || t.includes("\n");
-const narrationDone = (t) => {
-  const s = firstSentence(t);
-  return s !== null && s.split(/\s+/).length >= 4;
-};
-
-/** A fresh rollup chain with the model uploaded and locked on it. */
-async function bootChain(info) {
-  const node = await startLocalNode({
-    work: path.join(CHAIN, "target/terminal"),
-    programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so"),
-    corsOrigins: ["http://localhost:4173", "http://127.0.0.1:4173"],
-    txHistorySlots: TX_HISTORY_SLOTS,
-  });
-  // The Neuron rollup admits transactions up to 64 KiB: model uploads use big writes.
-  const llm = new Llm(node.connection, node.payer, node.program, info, { maxTxBytes: 64 * 1024 });
-  const up = await llm.uploadModel(fs.readFileSync(info.blob));
-  return { node, llm, up };
-}
-
-async function main() {
-  if (READER_TERMINAL) console.error("readers' terminals need a chat model (--model smollm2-360m-instruct): they stay closed");
-  const info = loadInfo(MAX_SEQ, MODEL);
-  const tok = new Tokenizer(info);
-  let chain = await bootChain(info);
-  let chainNo = 1;
-  let turnsOnChain = 0;
-  let turnNow = 0;
-  const cast = CAST.map((c) => ({ ...c, likes: [], lines: [], tokens: 0 }));
-  const voices = [...cast, { ...NARRATOR, likes: [], lines: [], tokens: 0 }];
-  const openSessions = async () => {
-    for (const v of voices) {
-      v.session = (await chain.llm.createSession(chain.up.model, MAX_SEQ, info.session_len, [info.bos], { greedy: true })).session;
-    }
-  };
-  await openSessions();
-  const modelInfo = () => ({
-    name: info.name,
-    sha256: chain.up.hash,
-    bytes: info.blob_len,
-    // A model bigger than one account: the accounts holding its later parts, in order.
-    parts: (chain.up.parts || []).map((p) => p.toBase58()),
-    program: chain.node.program.toBase58(),
-    modelAccount: chain.up.model.toBase58(),
-    rpc: chain.node.url,
-  });
-  const hello = () => ({
-    type: "hello",
-    run: feed.run,
-    chain: chainNo,
-    model: modelInfo(),
-    cast: voices.map((v) => ({ id: v.id, name: v.name, handle: v.handle, color: v.color, persona: v.id === "narrator" ? null : storyPersona(v), session: v.session.toBase58(), lines: v.spoken || 0, tokens: v.tokens, traits: v.likes })),
-    started: new Date(feed.started).toISOString(),
-  });
-  // What the explorer needs to name things on this chain, plus the latest lines with the
-  // blocks that wrote them, so a line can be checked against its transactions.
-  const recentTurns = [];
-  const rpcInfo = () => ({
-    chain: chainNo,
-    program: chain.node.program.toBase58(),
-    model: chain.up.model.toBase58(),
-    modelName: info.name,
-    parts: (chain.up.parts || []).map((p) => p.toBase58()),
-    sha256: chain.up.hash,
-    // `lines` counts every chain since the server started; `linesOnChain` and `turnsOnChain`
-    // start again at 0 on each fresh chain.
-    turnsOnChain,
-    cast: voices.map((v) => ({ id: v.id, name: v.name, handle: v.handle, session: v.session.toBase58(), lines: v.spoken || 0, linesOnChain: v.chainLines || 0 })),
-    turns: recentTurns,
-  });
-  const status = () => ({
-    status: "ok",
-    run: feed.run,
-    turn: turnNow,
-    chain: chainNo,
-    turnsOnChain,
-    clients: feed.clients.size,
-    uptimeSeconds: Math.round((Date.now() - feed.started) / 1000),
-  });
-  // A new chain, same story: the model is uploaded and locked again, and every voice gets
-  // a new session on it. Viewers see one line about it; the conversation carries on.
-  const rotate = async (reason) => {
-    chain.node.stop();
-    await chain.node.done;
-    chain = await bootChain(info);
-    await openSessions();
-    chainNo += 1;
-    turnsOnChain = 0;
-    for (const v of voices) v.chainLines = 0;
-    recentTurns.length = 0; // their blocks were on the old chain
-    emit({ type: "chain", chain: chainNo, reason, model: modelInfo(), cast: hello().cast });
-    console.error(`chain ${chainNo} (${reason}): model ${chain.up.hash.slice(0, 16)}… on ${chain.node.url}`);
-  };
-
-  // Live clients get a fresh hello when they connect; recordings start with one.
-  if (RECORD) emit(hello());
-  else serveFeed(hello, status, { url: () => chain.node.url, node: () => chain.node, info: rpcInfo });
-  console.error(
-    `model ${chain.up.hash.slice(0, 16)}… on ${chain.node.url}; feed ${RECORD ? "recording to " + RECORD : `http://${FEED_HOST}:${FEED_PORT}/feed`}` +
-      (PAUSE_MS ? `; ${PAUSE_MS} ms between turns` : "") +
-      (Number.isFinite(SEASON_TURNS) ? `; fresh chain every ${SEASON_TURNS} turns` : "")
-  );
-
-  const lines = [];
-  let last = null;
-  let chapter = 1;
-  let chapterStart = 0;
-  // How the current chapter opens ("One snowy morning,"): it stays at the top of the
-  // chapter's story in the prompt, so each chapter starts somewhere new. The model writes the
-  // rest; the opening is shown on the page as part of the chapter heading.
-  let opening = null;
-  const newChapter = () => {
-    chapter += 1;
-    chapterStart = lines.length;
-    opening = chapterOpening(CAST_FILE.openings, chapter, SEED);
-    emit({ type: "chapter", chapter, opening });
-  };
-  // Personalities: every six turns, topics a character keeps bringing up become their likes,
-  // distinct from everyone else's (apps/api/story).
-  const growLikes = (n) => {
-    if (n % 6 !== 0) return;
-    const changed = updateLikes(cast, CAST_FILE.topicOf);
-    if (changed.length) emit({ type: "cast", changed, cast: hello().cast });
-  };
-  let failures = 0;
-  for (let n = 1; n <= TURNS; n++) {
-    turnNow = n;
-    // Who's next: a narrator beat every third turn, otherwise anyone but the last speaker.
-    const narrate = n % 3 === 0;
-    // Fair rotation: whoever has waited longest speaks (never twice in a row).
-    const pool = cast.filter((c) => c !== last).sort((a, b) => (a.spokeAt ?? -1) - (b.spokeAt ?? -1) || ((n + SEED) % 2 ? 1 : -1));
-    const who = narrate ? voices[voices.length - 1] : pool[0];
-    const intro = storyIntro(cast);
-    // Speak to whoever spoke last, so characters answer each other (not themselves).
-    const to = last && last !== who ? last : cast.find((c) => c !== who);
-    const cue = narrate ? "" : `${who.name} said to ${to.name}, "`;
-    const story = opening ? [{ who: "narrator", text: opening }] : [];
-    const { ids, text: promptText } = buildPrompt(tok, intro, [...story, ...lines.slice(chapterStart)], cue);
-    const seed = (SEED * 1000003 + n * 7919) >>> 0;
-    emit({ type: "turn", n, chapter, who: who.id, kind: narrate ? "narration" : "speech", seed, promptTokens: ids.length });
-
-    let r;
-    let promptTx;
-    let line = "";
-    try {
-      // A turn whose text cuts to nothing (the model ended the story at once, or closed the
-      // quote straight away) is written again with another seed, so the feed shows the model's
-      // own words rather than a stand-in. So is a line that echoes one of the last few: the
-      // model likes to copy a line it can see in the prompt. After three tries the last
-      // echo stands (it's still the model's line).
-      // An answer that repeats the question or a recent line is drawn again; one that still
-      // does after three draws passes, so a copy never enters the story (the model, once it
-      // sees itself copying, copies more).
-      const recent = [question, ...lines.slice(-8).map((l) => l.text)];
-      for (let attempt = 0; attempt < 3 && (!line || isEcho(line, recent)); attempt++) {
-        const s = (seed + attempt * 104729) >>> 0;
-        if (attempt) emit({ type: "retry", n, seed: s });
-        promptTx = await chain.llm.restart(who.session, chain.up.model, MAX_SEQ, ids, { temp: 0.8, minP: 0.1, seed: s });
-        const limit = (t) => (narrate ? narrationDone(t) : speechDone(t)) || tok.encode(t, false).length >= MAX_LINE_TOKENS;
-        r = await stream(chain.llm, tok, who.session, chain.up.model, { perBlock: 34, shouldStop: limit, onText: (t) => emit({ type: "text", n, text: t }) });
-        line = narrate ? cutNarration(r.text) : cutSpeech(r.text);
-      }
-    } catch (e) {
-      failures += 1;
-      console.error(`turn ${n} failed (${failures}/${MAX_FAILURES}): ${e && e.message ? e.message : e}`);
-      emit({ type: "skip", n, who: who.id });
-      if (failures >= MAX_FAILURES) throw e;
-      await rotate("recovering from a failed turn");
-      n -= 1; // the same turn, on the new chain
-      continue;
-    }
-    failures = 0;
-    if (!line) {
-      // Three seeds and the model still wrote nothing for this turn. Nothing stands in for it:
-      // every line on the feed is the model's. For the narrator, it means the story ended,
-      // so the next turn starts a new chapter.
-      emit({ type: "pass", n, who: who.id, stepTxs: r.sent, slots: r.slots, session: who.session.toBase58(), promptTx });
-      console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} (no line after 3 tries)`);
-      // Likes still grow on a turn that passes (every sixth turn is the narrator's).
-      growLikes(n);
-      if (narrate) newChapter();
-      if (PAUSE_MS) await sleep(PAUSE_MS);
-      continue;
-    }
-    turnsOnChain += 1;
-    lines.push({ who: who.id, name: who.name, text: line });
-    who.lines.push(line);
-    who.spoken = (who.spoken || 0) + 1;
-    who.chainLines = (who.chainLines || 0) + 1;
-    who.tokens += r.tokens;
-    if (!narrate) {
-      last = who;
-      who.spokeAt = n;
-    }
-    emit({ type: "end", n, who: who.id, line, tokens: r.tokens, stepTxs: r.sent, slots: r.slots, ms: r.ms, session: who.session.toBase58(), prompt: promptText, promptTx });
-    recentTurns.unshift({ n, who: who.id, name: who.name, line, tokens: r.tokens, stepTxs: r.sent, slots: r.slots, session: who.session.toBase58(), promptTx });
-    if (recentTurns.length > 12) recentTurns.pop();
-    console.error(`${String(n).padStart(4)} ${who.handle.padEnd(6)} ${narrate ? line : `"${line}"`}`);
-
-    growLikes(n);
-    // Chapters keep the story going without the context filling with old lines. A narrator
-    // line that ends the story ("...happily ever after.") starts the next one too: the bigger
-    // model likes to finish its stories.
-    if (lines.length - chapterStart >= 24 || (narrate && /happily ever after|\bthe end\b/i.test(line))) newChapter();
-    // Only recent lines are ever read back (the prompt holds ~14); keep memory flat.
-    if (lines.length > 400) {
-      const drop = lines.length - 200;
-      lines.splice(0, drop);
-      chapterStart = Math.max(0, chapterStart - drop);
-      for (const c of voices) if (c.lines.length > 50) c.lines.splice(0, c.lines.length - 50);
-    }
-    if (turnsOnChain >= SEASON_TURNS) await rotate("scheduled fresh chain");
-    if (PAUSE_MS) await sleep(PAUSE_MS);
-  }
-  if (RECORD) {
-    const out = path.resolve(REPO, RECORD);
-    fs.writeFileSync(out, JSON.stringify({ recorded: new Date().toISOString(), events: feed.recorded }));
-    console.error(`recorded ${feed.recorded.length} events to ${out}`);
-  }
-  chain.node.stop();
-  process.exit(0);
-}
-
 // The story so far (STORY_SO_FAR=1 on the server, chat models only): a chapter's first question
 // begins with the narrator's last line of the chapter before, so the story carries on from
 // where it stopped and doesn't begin again each time. The model's own words, as readers saw
@@ -604,7 +326,6 @@ if (LANE_MAX_POSITIONS !== null && !(Number.isInteger(LANE_MAX_POSITIONS) && LAN
   throw new Error(`LANE_MAX_POSITIONS is how many words one block's answers may hold, a whole number up to ${2 ** 20}, not ${process.env.LANE_MAX_POSITIONS}`);
 }
 if (!LANE_WRITE_HERE && !LANE_OUTSIDE) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
-if (LANE && !CHAT) throw new Error(`--lane is for a chat model (--model smollm2-360m-instruct, say), not ${MODEL}`);
 const Session = LANE ? LaneSession : StorySession;
 
 /** A rollup chain with the model placed in its first block, already locked: a fresh one, or
@@ -752,6 +473,15 @@ function moveToChain({ picks, profiles, reports }, nextChain) {
   if (reports) reports.reset(nextChain);
 }
 
+function storyModel() {
+  try {
+    return chatInfo(MODEL);
+  } catch (e) {
+    const steps = [...(MODEL === SMOLLM2 ? ["NEURON_FETCH_SMOLLM2=1 npm run model:fetch"] : []), `npm run model -- convert --hf ${MODEL} --ctx 2048`];
+    throw new Error(`The story's model can't be read. ${e.message}\nIf it isn't here yet, get it once with:\n  ${steps.join("\n  ")}`);
+  }
+}
+
 async function runChat() {
   const state = openState({ file: STATE_FILE, model: MODEL });
   const saved = state.load();
@@ -780,7 +510,7 @@ async function runChat() {
     }
     setTimeout(() => process.exit(143), 300);
   });
-  const info = chatInfo(MODEL);
+  const info = storyModel();
   const enc = new Encoder(MODEL);
   chain = await bootChatChain(info);
   if (chain.node.fresh) console.error(`a new chain: ${chain.node.reason}`);
@@ -986,7 +716,7 @@ async function runChat() {
 }
 
 if (require.main === module) {
-  (CHAT ? runChat : main)().catch((e) => {
+  runChat().catch((e) => {
     console.error(e);
     process.exit(1);
   });

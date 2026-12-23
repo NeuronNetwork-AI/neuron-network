@@ -180,7 +180,7 @@ npm run site                      # the site at http://localhost:4173
 npm run chain:node                # a local Neuron Network node, RPC at http://127.0.0.1:8999
 npm run model:live -- --prompt "Once upon a time"  # a story from a throwaway local node
 npm run model:replay              # the first story on Solana, read from devnet and run again here
-npm run api -- --model smollm2-360m-instruct  # the characters, locally (see packages/model/README.md first)
+npm run api                       # the characters, locally, once their model is here (see packages/model/README.md#agent-terminal)
 ```
 
 After changing a program, `npm run sync-idl` refreshes the interface files in `packages/sdk/idl` and `apps/site/explorer/idl`. `anchor test` does that by itself.

@@ -68,8 +68,8 @@ shasum -a 256 apps/api/deploy/neuron_llm_rollup.so   # update the line above
 
 ## The model
 
-The characters run on **SmolLM2-360M-Instruct** (`NEURON_MODEL` in the Dockerfile; `stories15M`
-and `stories260K` still work, with the older one-session-per-character setup). The image
+The characters run on **SmolLM2-360M-Instruct** (`NEURON_MODEL` in the Dockerfile, which may name
+another converted chat model). The image
 downloads it at a pinned revision (`packages/model/scripts/fetch.sh`) and converts it while building, with a
 context of 2,048 positions: 365.7 MB in 40 accounts, which the node puts in each fresh chain's
 first block, already locked, so nothing is uploaded. Converting takes about 3 GB of memory, once,

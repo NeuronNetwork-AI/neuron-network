@@ -14,10 +14,6 @@ export function storyPersona({ persona, pronoun, likes }: WithLikes & Pick<Chara
   return likes.length ? `${persona} ${pronoun} also liked ${listed(likes)}.` : persona;
 }
 
-export function storyIntro(cast: (WithLikes & Pick<Character, "name" | "persona" | "pronoun">)[]): string {
-  return `Once upon a time, there were ${inWords(cast.length)} friends: ${listed(cast.map(({ name }) => name))}. ${cast.map(storyPersona).join(" ")}`;
-}
-
 const OPENINGS_STEP = 7;
 const commonFactor = (a: number, b: number): number => (b ? commonFactor(b, a % b) : a);
 
