@@ -14,7 +14,7 @@
 //   - answers: a private answer is kept for the question it answers and never reaches the node.
 //
 // Every other call goes on as it came. Calls are signed by the machine's key, the same way the
-// node checks them (rollup/node/src/outside.rs, `Signed`): a machine is given a private question
+// node checks them (apps/chain/node/src/outside.rs, `Signed`): a machine is given a private question
 // only on a take its own key signed, newer than the last take it was given one on, so a take
 // someone saw and sends again brings them nothing. Nothing here keeps a question's words, and
 // nothing is written to disk or to the log.

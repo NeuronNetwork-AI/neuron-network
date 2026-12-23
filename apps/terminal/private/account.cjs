@@ -1,7 +1,7 @@
 "use strict";
 
 // A private question in the shape `neuron-node write` takes work in: a model lane conversation
-// waiting on an Ask, as its account's bytes (rollup/sequencer/src/lane.rs, Conversation::pack_into,
+// waiting on an Ask, as its account's bytes (apps/chain/sequencer/src/lane.rs, Conversation::pack_into,
 // which has the table of offsets). A machine needs nothing else to write the answer, so the
 // question can reach it without the conversation ever being on the chain.
 
