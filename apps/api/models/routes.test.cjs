@@ -6,7 +6,7 @@ const http = require("http");
 const { once } = require("node:events");
 const { Keypair } = require("@solana/web3.js");
 const { createApi } = require("../contract/index.ts");
-const { isUpload, modelsRoutes } = require("./index.ts");
+const { modelsRoutes } = require("./index.ts");
 const { ListAnswers, PieceAnswers, UploadAnswers } = require("./schemas.ts");
 
 const PIECE_MAX_BYTES = 8 * 1024 * 1024;
@@ -245,31 +245,12 @@ for (const { method, at, sent, answers } of ROUTES) {
   });
 }
 
-const ELSEWHERE = [["PUT", UPLOAD], ["DELETE", UPLOAD], ["HEAD", UPLOAD], ["OPTIONS", UPLOAD], ["GET", `${UPLOAD}/`], ["GET", `${UPLOAD}/x`], ["GET", `/sync/%75pload/${MODEL}`], ["GET", `/x${UPLOAD}`], ["GET", `/sync/uploads/${MODEL}`], ["GET", "/sync/blocks"], ["POST", "/feed/models"], ["HEAD", "/feed/models"], ["GET", "/feed/models/"]];
+const ELSEWHERE = [["PUT", UPLOAD], ["DELETE", UPLOAD], ["HEAD", UPLOAD], ["OPTIONS", UPLOAD], ["GET", "/sync/upload/"], ["POST", "/sync/upload/short"], ["GET", `${UPLOAD}/`], ["GET", `${UPLOAD}/x`], ["GET", `/sync/upload/%31${MODEL.slice(1)}`], ["GET", `/sync/%75pload/${MODEL}`], ["GET", `/x${UPLOAD}`], ["GET", `/sync/uploads/${MODEL}`], ["GET", "/sync/blocks"], ["POST", "/feed/models"], ["HEAD", "/feed/models"], ["GET", "/feed/models/"]];
 test("other methods and other addresses are nobody's here, and cost nothing", async (t) => {
   const { call, asked, costs } = await served(t);
   for (const [method, at] of ELSEWHERE) {
     const { status, body } = await call(method, at);
     assert.deepEqual([method, at, status, body], [method, at, 404, ""]);
-    assert.equal(isUpload(method, at), false, `${method} ${at}`);
   }
   assert.deepEqual([asked, costs], [[], []]);
-});
-
-const NO_MODELS = ["", "short", "1".repeat(31), "1".repeat(45), "0".repeat(40), `%31${MODEL.slice(1)}`, `..%2f${MODEL}`];
-for (const name of NO_MODELS) {
-  test(`/sync/upload/${name.replace(MODEL.slice(1), "<rest>").replace(MODEL, "<model>")} is no model's, so the server leaves it to operators, and here it never reaches the node`, async (t) => {
-    const { call, asked } = await served(t);
-    const at = `/sync/upload/${name}`;
-    for (const method of ["GET", "POST"]) {
-      assert.equal(isUpload(method, at), false);
-      const { status, body } = await call(method, `${at}?at=0`, method === "POST" ? PIECE : {});
-      assert.deepEqual([status, UploadAnswers[404].parse(body)], [404, { error: "none", message: "There is no such model to send." }]);
-    }
-    assert.deepEqual(asked, []);
-  });
-}
-
-test("the server hands over an upload by GET and by POST", () => {
-  assert.deepEqual(["GET", "POST"].map((method) => isUpload(method, UPLOAD)), [true, true]);
 });

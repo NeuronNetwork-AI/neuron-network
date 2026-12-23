@@ -6,7 +6,9 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const { readerModels } = require("../chat/index.cjs");
 const { laneModelsAt, openModelList } = require("./index.ts");
+const { ListAnswers } = require("./schemas.ts");
 
 const TINY = { id: "tiny", name: "Tiny", line: "The smallest.", at: "A" };
 const MID = { id: "mid", name: "Mid", line: "In the middle.", at: "B" };
@@ -69,6 +71,14 @@ test("each live model comes with its name, its line, its address, its machines a
     ],
   });
 });
+
+for (const lane of [true, false]) {
+  test(`a server that was given no list of models, ${lane ? "with" : "without"} the lane, answers as the written contract says`, async (t) => {
+    const offered = readerModels({ file: undefined, model: "stories260K", name: "stories260K" }).map((e) => ({ ...e, at: "A" }));
+    const { list } = await opened(t, { offered, lane, getLaneHosts: NO_COUNTS });
+    assert.deepEqual(ListAnswers[200].parse(JSON.parse(JSON.stringify(await list()))), { window: null, models: [{ id: "stories260K", name: "stories260K", line: "", address: "A", hosts: null, bytes: null }] });
+  });
+}
 
 test("a model that is live and not on the list isn't shown, and neither is its count", async (t) => {
   const { list } = await opened(t, { getLaneModels: live("Z", "B"), getLaneHosts: hosts({ Z: 9 }) });

@@ -9,7 +9,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import { createApi, documentOf } from "../contract/index.ts";
 import { modelsRoutes, openModelList } from "./index.ts";
-import { ListAnswers, PieceAnswers } from "./schemas.ts";
+import { ListAnswers, PieceAnswers, UploadProgress } from "./schemas.ts";
 
 const HOSTED = Keypair.generate().publicKey.toBase58();
 const ALONE = Keypair.generate().publicKey.toBase58();
@@ -61,6 +61,16 @@ test("every refusal the node has for an upload is in the written contract, under
   const inContract = new Set(Object.entries(PieceAnswers).flatMap(([status, answer]) => ("error" in answer.shape ? answer.shape.error.options.map((code) => `${status} ${code}`) : [])));
   assert.ok(refusals.length >= 12, String(refusals.length));
   assert.deepEqual(refusals.map(([status, code]) => `${status} ${code}`).filter((refusal) => !inContract.has(refusal)), []);
+});
+
+test("the node's account of a file has the fields the written contract has, and only its reason can be null", () => {
+  const source = fs.readFileSync(NODE_SOURCE, "utf8");
+  const struct = /pub struct Progress \{([^}]*)\}/.exec(source)?.[1] ?? "";
+  const sample: Record<string, unknown> = { String: "text", u64: 7, "Option<String>": null };
+  const fields = [...struct.matchAll(/pub (\w+): ([\w<>]+)/g)].map(([, name = "", type = ""]) => [name.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase()), sample[type]]);
+  assert.equal(fields.length, Object.keys(UploadProgress.shape).length);
+  assert.deepEqual(Object.keys(UploadProgress.parse(Object.fromEntries(fields))).sort(), fields.map(([name]) => name).sort());
+  assert.doesNotMatch(struct, /serde/);
 });
 
 test("the node's refusal of a piece in the wrong place says where the next one goes", () => {
