@@ -1,10 +1,10 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { openDocsPage } = require("./docs-page.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openDocsPage } from "./docs-page.ts";
 
 function openWithRefusingClipboard() {
-  const asked = [];
-  const writeText = async (text) => {
+  const asked: string[] = [];
+  const writeText = async (text: string) => {
     asked.push(text);
     throw new Error("refused");
   };

@@ -1,15 +1,15 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const { ORIGIN, problemWith } = require("./site-links.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { ORIGIN, problemWith } from "./site-links.ts";
 
-const SITE = path.join(__dirname, "..", "..", "apps", "site");
-const read = (file) => fs.readFileSync(path.join(SITE, file), "utf8");
-const leadingNowhere = (addresses) => addresses.filter((address) => problemWith(SITE, new URL(address, ORIGIN)));
+const SITE = path.join(import.meta.dirname, "..", "..", "apps", "site");
+const read = (file: string) => fs.readFileSync(path.join(SITE, file), "utf8");
+const leadingNowhere = (addresses: string[]) => addresses.filter((address) => problemWith(SITE, new URL(address, ORIGIN)));
 
 test("every address in the sitemap leads to a page", () => {
-  const listed = [...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address]) => address);
+  const listed = [...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, address]) => String(address));
 
   const broken = leadingNowhere(listed);
 

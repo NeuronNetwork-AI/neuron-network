@@ -1,9 +1,9 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const path = require("node:path");
-const { brokenLinks, pagesIn } = require("./site-links.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { brokenLinks, pagesIn } from "./site-links.ts";
 
-const SITE = path.join(__dirname, "..", "..", "apps", "site");
+const SITE = path.join(import.meta.dirname, "..", "..", "apps", "site");
 
 test("every link, style, script, image and fragment on the site's pages leads somewhere", () => {
   const pages = pagesIn(SITE);

@@ -1,5 +1,5 @@
 const { matchesSelector } = require("./selectors.cjs");
-const { classListOf } = require("./class-list.cjs");
+const { classListOf } = require("./class-list.ts");
 const { addProperties } = require("./fake-properties.cjs");
 
 const isUnknown = (target, key) => typeof key === "string" && key !== "then" && !(key in target);

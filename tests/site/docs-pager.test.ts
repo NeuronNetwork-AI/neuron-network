@@ -1,8 +1,8 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { openDocsPage, links } = require("./docs-page.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openDocsPage, links } from "./docs-page.ts";
 
-const pager = (address) => links(openDocsPage(address), ".pager a");
+const pager = (address: string) => links(openDocsPage(address), ".pager a");
 
 test("the first docs page offers only the next one", () => {
   const offered = pager("/docs/roadmap/");

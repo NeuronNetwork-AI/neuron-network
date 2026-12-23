@@ -1,6 +1,7 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { openDocsPage, links } = require("./docs-page.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openDocsPage, links } from "./docs-page.ts";
+import type { DocsPage } from "./docs-page.ts";
 
 const MENU = [
   ["What's done and what's next", "/docs/roadmap/"],
@@ -17,10 +18,10 @@ const MENU = [
   ["Neuron Network (the rollup)", "/docs/rollup.html"],
   ["Security & trust model", "/docs/security.html"],
 ];
-const marked = (page) => links(page, '.docs__menu a[aria-current="page"]').map(([, href]) => href);
-const isOpen = (page) => page.$(".docs__menu").hasAttribute("open");
+const marked = (page: DocsPage) => links(page, '.docs__menu a[aria-current="page"]').map(([, href]) => href);
+const isOpen = (page: DocsPage) => page.$(".docs__menu").hasAttribute("open");
 
-const PAGES_AND_THEIR_MENU_LINK = [
+const PAGES_AND_THEIR_MENU_LINK: [address: string, link: string][] = [
   ["/docs/roadmap/", "/docs/roadmap/"],
   ["/docs/roadmap/index.html", "/docs/roadmap/"],
   ["/docs/what-runs-where/", "/docs/what-runs-where/"],

@@ -1,8 +1,8 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { openDocsPage, links } = require("./docs-page.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openDocsPage, links } from "./docs-page.ts";
 
-const lit = (address) => openDocsPage(address).$$('header [data-nav-menu] a[aria-current="page"]').map((a) => a.textContent);
+const lit = (address: string) => openDocsPage(address).$$('header [data-nav-menu] a[aria-current="page"]').map((a) => a.textContent);
 
 test("the roadmap lights up Roadmap and not Docs", () => {
   const sections = lit("/docs/roadmap/");
@@ -22,7 +22,7 @@ test("the footer of a page in a docs folder links to the pages at their new addr
   const address = "/docs/how-it-works/";
   const page = openDocsPage(address);
 
-  const resolved = links(page, "footer a").map(([label, href]) => [label, new URL(href, `https://neuronnetwork.dev${address}`).href]);
+  const resolved: [label: string, address: string][] = links(page, "footer a").map(([label, href]) => [label, new URL(String(href), `https://neuronnetwork.dev${address}`).href]);
 
   assert.deepEqual(resolved.filter(([label]) => ["Docs", "How it works", "Official links"].includes(label)), [
     ["Docs", "https://neuronnetwork.dev/docs/"],

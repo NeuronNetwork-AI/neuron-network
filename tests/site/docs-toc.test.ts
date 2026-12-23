@@ -1,6 +1,6 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { openDocsPage, links } = require("./docs-page.cjs");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openDocsPage, links } from "./docs-page.ts";
 
 test("On this page lists the headings of What runs where that can be linked to", () => {
   const page = openDocsPage("/docs/what-runs-where/");
