@@ -124,7 +124,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
-| The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/api/record](apps/api/record/README.md) |
+| The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/api/append-log](apps/api/append-log/README.md) |
 | Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [apps/api/story](apps/api/story/README.md) |
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/api/picks](apps/api/picks/README.md), [apps/site/picks](apps/site/picks) |
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/api/profile](apps/api/profile/README.md) |
