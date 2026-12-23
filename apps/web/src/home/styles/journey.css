@@ -89,13 +89,13 @@
     background: linear-gradient(
       90deg,
       var(--color-scrim-strong) 0%,
-      var(--color-scrim-soft) 26%,
-      var(--color-scrim-none) 42%
+      var(--color-scrim-strong) 34%,
+      var(--color-scrim-none) 54%
     );
   }
   .zoom__hud {
     display: block;
-    right: var(--gutter-right);
+    right: max(var(--gutter-right), calc((100% - var(--container)) / 2));
     top: var(--space-5);
     padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-sm);
@@ -103,6 +103,6 @@
   }
   .zoom__hint {
     left: auto;
-    right: var(--gutter-right);
+    right: max(var(--gutter-right), calc((100% - var(--container)) / 2));
   }
 }

@@ -33,10 +33,8 @@
   display: grid;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: 0;
   list-style: none;
-  border-radius: var(--radius-md);
-  background: var(--color-background);
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-text-secondary);
@@ -86,10 +84,6 @@
 .status__row .btn {
   flex: none;
 }
-.status--quiet {
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
-}
 .status__answer {
   margin: 0;
   font-size: var(--text-sm);
@@ -101,9 +95,10 @@
 }
 .rules {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-5) var(--space-8);
   margin: var(--space-2) 0 0;
-  padding: 0;
+  padding: var(--space-6) 0 0;
+  border-top: 1px solid var(--color-border);
   list-style: none;
 }
 @media (--from-large-phone) {
@@ -120,9 +115,6 @@
   display: grid;
   align-content: start;
   gap: var(--space-1);
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
 }
 .rules b {
   font-size: var(--text-md);

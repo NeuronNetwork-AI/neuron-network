@@ -66,7 +66,6 @@ export type Drawing = {
 export type Line = {
   readonly amount: number;
   readonly markerOpacity: number;
-  readonly startOpacity: number;
 };
 
 export function drawLine(motion: Motion, drawing: Drawing): Line {
@@ -87,6 +86,5 @@ export function drawLine(motion: Motion, drawing: Drawing): Line {
   return {
     amount,
     markerOpacity: smoothCurve(clamp((amount - 0.46) / 0.54)),
-    startOpacity: drawing.isHeld ? smoothCurve(clamp(amount / 0.1)) : smoothCurve(clamp(lin / 0.4)),
   };
 }

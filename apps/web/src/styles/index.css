@@ -3,6 +3,7 @@
 @import "./tokens/type.css";
 @import "./tokens/space.css";
 @import "./base.css";
+@import "./page.css";
 @import "./buttons.css";
 @import "./cards.css";
 @import "./header.css";

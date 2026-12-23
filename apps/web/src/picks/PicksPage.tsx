@@ -11,7 +11,12 @@ export function PicksPage() {
   const [state, desk] = usePicks();
   return (
     <SiteFrame section="Picks">
-      <main className={state.panel === "start" ? "picks" : "picks is-busy"} id="main">
+      <main
+        className={
+          state.panel === "start" ? "page page--aside picks" : "page page--aside picks is-busy"
+        }
+        id="main"
+      >
         <header className="picks__head">
           <h1>Which lines are good?</h1>
           <p className="lead">

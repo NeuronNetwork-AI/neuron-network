@@ -1,7 +1,7 @@
 import { BrandMark } from "../../chrome/BrandMark.tsx";
+import { MENU_LINKS } from "../../chrome/links.ts";
 import { MenuToggle, useMenu } from "../../chrome/SiteHeader.tsx";
 import { ConnectButton } from "../../wallet/ConnectButton.tsx";
-import { HOME_MENU } from "./homeLinks.ts";
 
 export function HomeHeader({ isInert }: { readonly isInert: boolean }) {
   const { isOpen, toggle, flip, close } = useMenu();
@@ -14,7 +14,7 @@ export function HomeHeader({ isInert }: { readonly isInert: boolean }) {
         </a>
         <MenuToggle isOpen={isOpen} toggle={toggle} flip={flip} />
         <nav className="nav__menu" id="menu" aria-label="Main">
-          {HOME_MENU.map(({ label, href }) => (
+          {MENU_LINKS.map(({ label, href }) => (
             <a key={href} href={href} onClick={close}>
               {label}
             </a>

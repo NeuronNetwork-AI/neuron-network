@@ -15,7 +15,7 @@ export function ProfilePage() {
   const connectedHere = reader.link.kind === "own" ? (reader.me?.address ?? null) : null;
   return (
     <SiteFrame section="Profile">
-      <main className="profile" id="main">
+      <main className="page page--column profile" id="main">
         <ProfileHeading reader={reader} />
         <StartPanel
           hidden={view.kind !== "start"}

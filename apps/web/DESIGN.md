@@ -29,7 +29,9 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 
 ## Layout
 
-- Content is at most 1200px wide, with the same page margins everywhere.
+- Content is at most 1200px wide and starts at the same left edge as the header. `.page` gives a page that edge. `.page--column` keeps its panels to one readable column, and `.page--aside` puts the explanation beside the task on a wide screen and under it on a smaller one.
+- A page opens with its title and its action near the top. No full-height opening screens except the homepage.
+- No card inside a card.
 - On a phone: one column, controls at least 44px tall, nothing scrolls sideways except code and diagrams.
 - Docs tables stack on a phone: the first cell is the title and the rest are labelled lines under it.
 - Long reference lists are folded, so the page is a list of names to open.

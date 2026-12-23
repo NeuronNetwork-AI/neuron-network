@@ -7,9 +7,7 @@ export function paintLine(svg: SVGSVGElement, line: Line, opacity: number): void
     path.style.strokeDashoffset = String(1 - line.amount);
   });
   const marker = svg.querySelector<SVGGElement>(".zp-marker");
-  const start = svg.querySelector<SVGCircleElement>(".zp-start");
   if (marker) marker.style.opacity = String(line.markerOpacity);
-  if (start) start.style.opacity = String(line.startOpacity);
   svg.style.opacity = String(opacity);
 }
 
@@ -27,10 +25,8 @@ export function paintRoute(svg: SVGSVGElement, route: Route): void {
     .querySelector(".zp-marker")
     ?.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
   const paths = svg.querySelectorAll("path");
-  const start = svg.querySelector<SVGCircleElement>(".zp-start");
   if (!label) {
     paths.forEach((path) => path.setAttribute("d", ""));
-    if (start) start.style.display = "none";
     return;
   }
   const words = label.getBoundingClientRect();
@@ -39,7 +35,4 @@ export function paintRoute(svg: SVGSVGElement, route: Route): void {
   const columnRight = (column ?? label).getBoundingClientRect().right - pin.left;
   const d = arcTo({ start: [sx, sy], marker, columnRight });
   paths.forEach((path) => path.setAttribute("d", d));
-  start?.setAttribute("cx", sx.toFixed(1));
-  start?.setAttribute("cy", sy.toFixed(1));
-  if (start) start.style.display = "";
 }

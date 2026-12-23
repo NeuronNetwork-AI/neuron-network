@@ -96,3 +96,8 @@
   font: 500 var(--text-sm) var(--font-mono);
   color: var(--color-text-faint);
 }
+@media (--phone) {
+  .panel__row > .btn {
+    flex: 1 1 100%;
+  }
+}

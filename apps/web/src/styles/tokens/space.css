@@ -18,6 +18,7 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --section: clamp(3.5rem, 2.4167rem + 4.815vw, 6.75rem);
   --container: 75rem;
+  --column: 46rem;
   --measure: 65ch;
   --nav-height: 64px;
   --target: 44px;

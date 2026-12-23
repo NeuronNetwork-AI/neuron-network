@@ -3,19 +3,10 @@
 .profile {
   display: grid;
   gap: var(--space-5);
-  max-width: 820px;
-  margin: 0 auto;
-  padding: var(--space-12) var(--gutter-left) var(--space-16) var(--gutter-right);
 }
 .profile {
   min-height: calc(100vh - 65px);
   align-content: start;
-}
-@media (--from-tablet) {
-  .profile {
-    padding-top: var(--space-16);
-    padding-bottom: var(--space-24);
-  }
 }
 .profile__head {
   display: grid;
