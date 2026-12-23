@@ -165,7 +165,7 @@ You need:
 - Rust 1.89.0 (pinned in `rust-toolchain.toml`)
 - Solana CLI 3.0.x, and 4.3 or newer to deploy to devnet, testnet or mainnet ([why](programs/neuron_allowance/README.md#on-devnet))
 - Anchor 0.32.1
-- Node 22
+- Node 22.18 or later, but not 24
 
 ```bash
 npm ci
