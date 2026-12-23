@@ -5,4 +5,3 @@ export { openModelList } from "./model-list.ts";
 export { NOTICE_METHODS, sendNotice } from "./notices.ts";
 export { modelsRoutes } from "./routes.ts";
 export type { ModelsParts } from "./routes.ts";
-export { isUpload } from "./uploads.ts";

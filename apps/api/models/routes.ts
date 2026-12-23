@@ -5,7 +5,7 @@ import { clientOf, pass } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import { ListAnswers, PieceAnswers, PieceBytes, PieceHeaders, PiecePlace, UploadAnswers, UploadedModel } from "./schemas.ts";
 import type { ModelList } from "./schemas.ts";
-import { askedOfNode } from "./uploads.ts";
+import { askedOfNode, isUpload } from "./uploads.ts";
 
 const LIST_CALLS = 2;
 const UPLOAD_CALLS = 5;
@@ -28,6 +28,18 @@ const PIECE = {
   response: PieceAnswers,
 };
 
+function takeOnlyUploads(app: FastifyInstance): void {
+  app.addConstraintStrategy({
+    name: "namesModel",
+    storage: () => {
+      const handlers = new Map();
+      return { get: (value: unknown) => handlers.get(value) ?? null, set: (value: unknown, handler: unknown) => void handlers.set(value, handler) };
+    },
+    validate: () => {},
+    deriveConstraint: ({ url = "" }) => isUpload(url),
+  });
+}
+
 function leaveBodiesUnread(app: FastifyInstance): void {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser("*", (_request, _body, done) => done(null));
@@ -45,6 +57,7 @@ export function modelsRoutes({ allowed, nodeUrl, lane, list }: ModelsParts): Fea
   };
 
   return async (app) => {
+    takeOnlyUploads(app);
     leaveBodiesUnread(app);
 
     typed(app).get("/feed/models", { schema: LIST }, async ({ raw }, reply) => {
@@ -54,7 +67,8 @@ export function modelsRoutes({ allowed, nodeUrl, lane, list }: ModelsParts): Fea
       return listed ?? reply.code(502).send(NODE_SILENT);
     });
 
-    app.get("/sync/upload/:model", { schema: PROGRESS }, passUpload);
-    app.post("/sync/upload/:model", { schema: PIECE }, passUpload);
+    const constraints = { namesModel: true };
+    app.get("/sync/upload/:model", { schema: PROGRESS, constraints }, passUpload);
+    app.post("/sync/upload/:model", { schema: PIECE, constraints }, passUpload);
   };
 }

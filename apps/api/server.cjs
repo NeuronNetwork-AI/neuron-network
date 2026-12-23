@@ -45,7 +45,7 @@ const { chatRoutes, openRooms, readerModels } = require("./chat/index.cjs");
 const { accessRoutes, openGate, HolderError, NEURON_MINT } = require("./wallet-gate/index.ts");
 const { LaneSession } = require("../../packages/lane-client/lane.cjs");
 const { openExplorer } = require("./explorer/index.ts");
-const { isUpload, openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.ts");
+const { openModelList, laneModelsAt, readRules, fundAuthority, sendNotice, NOTICE_METHODS } = require("./models/index.ts");
 const { openReports, operatorKeys, gateKey, Lending, LastAsked } = require("./operators/index.ts");
 
 function arg(name, fallback) {
@@ -275,8 +275,6 @@ function serveFeed(hello, status, rpc, { asks = null, picks = null, profiles = n
         return readersChat.answer(req, res, url);
       } else if (access.takes(req.method, url)) {
         return access.answer(req, res, url);
-      } else if (isUpload(req.method, url)) {
-        return api.answer(req, res);
       } else if (url === "/health" || url === "/feed/health") {
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-cache" });
         res.end(JSON.stringify({ ...status(), reads: explorer.stats() }));
