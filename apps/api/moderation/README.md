@@ -1,6 +1,6 @@
-# Moderation
+# Moderation: what text people may write
 
-Says what text people may write into the story, a chat or a name.
+It decides which words, disguises and characters are refused in a question, a chat or a name.
 
 ```js
 if (blocked(name)) throw new Error("that name can't be used");
@@ -8,13 +8,13 @@ const question = cleanText(typed);
 if (!question.ok) throw new Error(question.message);
 ```
 
-| Name | What it does |
-|---|---|
-| `blocked` | Whether text holds a word the story won't take, however it's spelled |
-| `plain` | Lowercase text with the usual stand-ins put back ("sh1t", "neur0n") |
-| `cleanText` | Text as it will be asked: trimmed, `TEXT_MIN` to `TEXT_MAX` characters, or a refusal with a `code` and words for the person |
-
 Each feature adds its own rules, such as what a name can't be.
+
+## Why it is strict
+
+- A question goes into the model's prompt and onto a public page, and a small model repeats what it is told. So a question holds only letters, digits and simple punctuation, with no room for a link, an address or a chat template.
+- The live story is a children's story on our own site, and its characters must never talk up a token.
+- No list catches everything. This one sees through digits that stand in for letters, and through words split into pieces of one or two letters. It sees through no other disguise.
 
 ## Must not
 
