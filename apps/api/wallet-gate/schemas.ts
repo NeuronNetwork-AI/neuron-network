@@ -17,7 +17,7 @@ export const HolderPass = z
     pass: z.string().meta({ description: "What to send with each message to a gated model" }),
     wallet: Wallet,
     until: z.number().meta({ description: "When the pass runs out, in milliseconds since 1970" }),
-    minUsd: z.number().nullable().meta({ description: "The dollars of NEURON the wallet was asked to hold, or null when it was judged by the tokens it holds" }),
+    minUsd: z.number().nullable().meta({ description: "The minimum in dollars that applies to the wallet, or null while none does" }),
   })
   .meta({ title: "The wallet holds enough" });
 

@@ -5402,7 +5402,7 @@ export interface paths {
                             wallet: string;
                             /** @description When the pass runs out, in milliseconds since 1970 */
                             until: number;
-                            /** @description The dollars of NEURON the wallet was asked to hold, or null when it was judged by the tokens it holds */
+                            /** @description The minimum in dollars that applies to the wallet, or null while none does */
                             minUsd: number | null;
                         } | {
                             /** @enum {boolean} */

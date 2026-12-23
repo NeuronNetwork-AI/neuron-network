@@ -22,14 +22,7 @@ const feature = walletGateRoutes({ allowed, holders: gate.holders });
 
 A refusal is a `HolderError`, with the `status`, `code` and words to send.
 
-## Routes
-
-| Route | What it does | Calls |
-|---|---|---|
-| `POST /feed/holder` with `{ wallet }` | Gives the message to sign | 5 |
-| `POST /feed/holder` with `{ message, signature }` | Gives a holder a pass, or says what the wallet holds and what it needs | 5 |
-
-While `holders` is `null`, it answers 404 `closed` and costs nothing. Every answer and refusal is in the [contract](../contract/README.md).
+`POST /feed/holder` gives a wallet the message to sign, then gives a holder a pass. Its answers are in the [contract](../contract/README.md).
 
 ## Why it is so
 
