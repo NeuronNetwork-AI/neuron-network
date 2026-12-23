@@ -306,6 +306,24 @@ test("a conversation that closes says so, then the stream and its pings end", as
   assert.equal(writes.at(-1), 'data: {"type":"closed","message":"It ended."}\n\n');
 });
 
+test("a stream says nothing after its last event", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const c = conversation();
+  const { stream, writes } = await served(t, { chats: c.chats });
+  const heard = await stream("/feed/chat/events?chat=c");
+  await until(() => heard.text.includes("hello"));
+
+  c.tell({ type: "closed", message: "It ended." });
+  const atTheEnd = writes.length;
+  t.mock.timers.tick(15_000);
+  c.tell({ type: "text", turn: 1, text: "late" });
+  c.tell({ type: "closed", message: "It ended." });
+
+  assert.equal(writes.length, atTheEnd);
+  await until(() => heard.ended && c.stopped === 1);
+  assert.equal(heard.text.match(/"closed"/g).length, 1);
+});
+
 test("a reader who leaves is no longer watching, and isn't pinged", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const c = conversation();

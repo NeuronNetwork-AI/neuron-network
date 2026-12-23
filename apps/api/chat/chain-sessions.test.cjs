@@ -26,17 +26,18 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
   const readers = { payer: Keypair.generate() };
   const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: { payer: Keypair.generate() }, model: { program: key(), address: key() } };
   const seen = { logged: [], made: [], restarted: [], appended: [], ran: [], attached: [], encoded: [], models: [] };
+  const transactions = { made: "made", restarted: "restarted", appended: "appended" };
   const closed = new Set();
   const sessionAt = (address) => ({
     session: address,
-    lastTx: "made",
+    lastTx: transactions.made,
     async restart(turn) {
       seen.restarted.push(turn);
-      this.lastTx = "restarted";
+      this.lastTx = transactions.restarted;
     },
     append: async (...turn) => {
       seen.appended.push(turn);
-      return "appended";
+      return transactions.appended;
     },
     run: async (options) => {
       seen.ran.push(options);
@@ -75,7 +76,7 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
   const kept = () => JSON.parse(fs.readFileSync(file, "utf8"));
   const keep = (value) => fs.writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value));
   const keptBy = (owner, more = {}) => ({ genesis: "g", maxSeq: 1024, owner: owner.payer.publicKey.toBase58(), sessions: [[0, key().toBase58()]], ...more });
-  return { start, seen, file, dir, readers, chain, closed, kept, keep, keptBy, parts };
+  return { start, transactions, seen, file, dir, readers, chain, closed, kept, keep, keptBy, parts };
 }
 
 test("a session is made for the readers' key, with the prompt, the longest reply and how words are picked", async (t) => {
@@ -85,6 +86,14 @@ test("a session is made for the readers' key, with the prompt, the longest reply
   assert.deepEqual([llm, model, prompt, maxNew, sampling, tx], [readers, chain.model, [1, 7], 192, SAMPLING, "made"]);
   assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed < 2 ** 48);
   assert.ok(session.length > 30);
+});
+
+test("a transaction that isn't known is told as none, for a new session, one that starts over and one that goes on", async (t) => {
+  const { start, transactions } = readersOf(t);
+  const sessions = await start();
+  Object.assign(transactions, { made: undefined, restarted: undefined, appended: undefined });
+  const asked = [await sessions.start({ i: 0 }, [1], 8), await sessions.start({ i: 0 }, [1], 8), await sessions.append({ i: 0 }, [1], 8)];
+  assert.deepEqual(asked.map(({ tx }) => tx), [null, null, null]);
 });
 
 test("a session that exists starts over, goes on and writes for at most five minutes, at one address", async (t) => {

@@ -89,6 +89,49 @@ test("contract and answers agree in what the page is told of the terminal, with 
   assert.deepEqual((await state()).models, [{ id: "free", name: "free", line: "A line." }, { id: "kept", name: "kept", line: "A line.", holders: true, minUsd: 50, minFrom: null }]);
 });
 
+test("contract and answers agree before any model is open, and for every rule the wallet gate can give", async (t) => {
+  const none = await pageOf(t, new ChatRooms([{ id: "m", name: "M", line: "", holders: false, chats: null }], { live: () => new Set() }));
+  assert.deepEqual(await none.state(), { open: 0, waiting: 0, writing: 0, replies: 0, textMax: 500, maxNew: 192, models: [] });
+
+  const minFrom = Date.parse("2026-12-24T00:00:00.000Z");
+  const price = async () => ({ usd: 1, decimals: 6 });
+  for (const [options, rule] of [
+    [{}, {}],
+    [{ minUsd: 50, price }, { minUsd: 50, minFrom: null }],
+    [{ minUsd: 50, price, minFrom }, { minUsd: 50, minFrom: "2026-12-24T00:00:00.000Z" }],
+  ] as const) {
+    const passes = new Holders({ chain: "a chain", balance: async () => 0n, ...options });
+    const { state } = await pageOf(t, new ChatRooms([{ id: "kept", name: "Kept", line: "", holders: true, chats: terminal().chats }], { live: () => new Set(["kept"]), passes }));
+    assert.deepEqual((await state()).models, [{ id: "kept", name: "Kept", line: "", holders: true, ...rule }]);
+  }
+});
+
+test("contract and answers agree in what a page finds at each moment of a message", async (t) => {
+  const { chats, chain } = terminal({ gated: true }, { slots: 2, running: 1 });
+  let encode = (_ids: number[]): void => {};
+  chain.b.turnIds = () => new Promise((resolve) => {
+    encode = resolve;
+  });
+  const page = await pageOf(t, new ChatRooms([{ id: "m", name: "M", line: "", chats }], { live: () => new Set(["m"]) }));
+  const found = async (chat: string) => {
+    const [hello] = (await page.stream(chat))();
+    assert.ok(hello?.type === "hello");
+    return hello.now;
+  };
+  const first = await page.send({ text: "Hi" });
+  const second = await page.send({ text: "Me too" });
+  const early = { reply: "", session: null, promptTx: null, sent: 0 };
+
+  assert.deepEqual(await found(first), { turn: 1, text: "Hi", state: "starting", ahead: 0, ...early });
+  assert.deepEqual(await found(second), { turn: 1, text: "Me too", state: "waiting", ahead: 0, ...early });
+  encode([72]);
+  await settle();
+  assert.deepEqual(await found(first), { turn: 1, text: "Hi", state: "reading", ahead: 0, reply: "", session: "S0", promptTx: "create", sent: 0 });
+  chain.release();
+  await settle();
+  assert.equal(await found(first), null);
+});
+
 test("contract and answers agree in each refusal of the wallet gate", async (t) => {
   const wallet = Keypair.generate();
   const solana = { amount: 5_000_000n, isDown: false };
