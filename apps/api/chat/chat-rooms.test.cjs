@@ -2,7 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Chats, ChatRooms } = require("./chats.ts");
+const { ChatRooms } = require("./chat-rooms.ts");
+const { Chats } = require("./chats.ts");
 const { fakeChain, settle } = require("./fake-chain.ts");
 
 const GONE = { code: "gone", status: 404, message: "That conversation has ended." };
@@ -54,8 +55,8 @@ function twoModels(live, { holders = false } = {}) {
   return { all, rooms, liveIds, small, big, passes, heardIn, repliesIn };
 }
 
-const send = async (all, { chat = null, text = "Hi", client = "1.1.1.1", model, pass }) => {
-  const sent = await all.send(chat, text, client, model, pass);
+const send = async (all, { chat = null, text = "Hi", client = "1.1.1.1", model = null, pass = null }) => {
+  const sent = await all.send({ chat, text, client, model, pass });
   await settle();
   return sent;
 };
@@ -183,8 +184,8 @@ test("two messages sent at once while a pass is checked: the first is taken, the
   const { chat } = await send(all, { model: "big", pass: "good" });
   let letGo;
   passes.checking = new Promise((resolve) => { letGo = resolve; });
-  const first = all.send(chat, "one", "1.1.1.1", null, "good");
-  const second = refused(all.send(chat, "two", "1.1.1.1", null, "good"), { code: "busy", status: 409, message: "Wait for the answer to your last message." });
+  const first = all.send({ chat, text: "one", client: "1.1.1.1", model: null, pass: "good" });
+  const second = refused(all.send({ chat, text: "two", client: "1.1.1.1", model: null, pass: "good" }), { code: "busy", status: 409, message: "Wait for the answer to your last message." });
   letGo();
   assert.equal((await first).turn, 2);
   await second;
@@ -211,4 +212,11 @@ test("a sweep reaches every open model and the passes", async () => {
 test("a list with a model kept for holders and no way to check who holds is refused", () => {
   const { rooms } = twoModels(["small", "big"], { holders: true });
   assert.throws(() => new ChatRooms(rooms, { live: () => new Set() }), /needs a way to check who holds/);
+});
+
+test("a model that becomes gated where nobody can check a pass takes no message", async () => {
+  const { rooms, small } = twoModels(["small"]);
+  const all = new ChatRooms(rooms, { live: () => new Set(["small"]), gated: () => true });
+  await assert.rejects(send(all, { model: "small", pass: "good" }), /needs a way to check who holds/);
+  assert.deepEqual(small.calls, []);
 });

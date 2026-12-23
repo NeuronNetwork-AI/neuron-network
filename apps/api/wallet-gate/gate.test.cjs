@@ -90,7 +90,7 @@ test("a model or tool is free or gated by a file that is read again when it chan
 
 function fakeRoom(id, holders) {
   const sent = [];
-  return { id, name: id, line: "", holders, sent, chats: { chats: new Map(), info: () => ({ open: 0, waiting: 0, writing: 0, replies: 0, textMax: 1, maxNew: 1 }), sweep() {}, send: async (chat, raw) => (sent.push(raw), { chat: "c1" }) } };
+  return { id, name: id, line: "", holders, sent, chats: { has: () => false, info: () => ({ open: 0, waiting: 0, writing: 0, replies: 0, textMax: 1, maxNew: 1 }), sweep() {}, send: async (chat, raw) => (sent.push(raw), { chat: "c1" }) } };
 }
 
 test("a free model works with no wallet, a gated one needs a pass, and switching one takes effect on the next message", async () => {
@@ -107,16 +107,16 @@ test("a free model works with no wallet, a gated one needs a pass, and switching
     sweep() {},
   };
   const rooms = new ChatRooms([small, big], { live: () => new Set(["small", "big"]), passes, gated: (room) => mode.get(room.id) === "gated" });
-  await rooms.send(null, "hi", "1.1.1.1", "small");
+  await rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "small", pass: null });
   assert.deepStrictEqual(checked, [], "a free model asks nothing of a wallet");
-  await assert.rejects(rooms.send(null, "hi", "1.1.1.1", "big", null), { code: "pass" });
-  await rooms.send(null, "hi", "1.1.1.1", "big", "good");
+  await assert.rejects(rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "big", pass: null }), { code: "pass" });
+  await rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "big", pass: "good" });
   assert.deepStrictEqual(rooms.info().models.map((m) => [m.id, m.holders === true]), [["small", false], ["big", true]]);
 
   mode.set("small", "gated");
   mode.set("big", "free");
-  await assert.rejects(rooms.send(null, "hi", "1.1.1.1", "small", null), { code: "pass" });
-  await rooms.send(null, "hi", "1.1.1.1", "big", null);
+  await assert.rejects(rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "small", pass: null }), { code: "pass" });
+  await rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "big", pass: null });
   assert.deepStrictEqual(rooms.info().models.map((m) => [m.id, m.holders === true]), [["small", true], ["big", false]]);
 });
 
@@ -376,9 +376,9 @@ test("started from a closed or polled plan, the free model answers and the gated
     const small = fakeRoom("small", false);
     const big = fakeRoom("big", true);
     const rooms = new ChatRooms([small, big], { live: () => new Set(["small", "big"]), passes, gated: (room) => room.holders });
-    assert.deepStrictEqual(await rooms.send(null, "hi", "1.1.1.1", "small"), { chat: "c1" }, mode);
+    assert.deepStrictEqual(await rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "small", pass: null }), { chat: "c1" }, mode);
     assert.deepStrictEqual(small.sent, ["hi"]);
-    await assert.rejects(rooms.send(null, "hi", "1.1.1.1", "big", null), { code: "pass", status: 401 });
+    await assert.rejects(rooms.send({ chat: null, text: "hi", client: "1.1.1.1", model: "big", pass: null }), { code: "pass", status: 401 });
     assert.deepStrictEqual(big.sent, []);
 
     const kp = Keypair.generate();

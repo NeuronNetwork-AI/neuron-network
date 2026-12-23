@@ -67,7 +67,7 @@ function setup(t, { added = [], onLane = true, live = [] } = {}) {
 const addedModel = (extra = {}) => ({ id: "big", model: "qwen", name: "Big", line: "Wiser.", address: key().toBase58(), ...extra });
 const offered = (chats) => chats.offered().map((m) => m.id);
 const said = async (chats, model) => {
-  const { chat } = await chats.send(null, "Hello", "1.1.1.1", model);
+  const { chat } = await chats.send({ chat: null, text: "Hello", client: "1.1.1.1", model, pass: null });
   await settle();
   let hello;
   chats.watch(chat, (ev) => { hello = ev; });
@@ -169,10 +169,10 @@ test("a gated model asks the passes given at the start, and old conversations an
   const { open, after } = setup(t);
   const checked = [];
   let swept = 0;
-  const passes = { check: async (pass) => { checked.push(pass); throw new Error("no pass"); }, sweep: () => { swept += 1; } };
+  const passes = { rule: () => ({}), check: async (pass) => { checked.push(pass); throw new Error("no pass"); }, sweep: () => { swept += 1; } };
   const chats = await (await open()).start({ passes, gated: (room) => room.id === "own" });
   assert.equal(chats.passes, passes);
-  await assert.rejects(chats.send(null, "Hello", "1.1.1.1", "own", "p"), /no pass/);
+  await assert.rejects(chats.send({ chat: null, text: "Hello", client: "1.1.1.1", model: "own", pass: "p" }), /no pass/);
   assert.deepEqual(checked, ["p"]);
   await after(59_999);
   assert.equal(swept, 0);
@@ -193,7 +193,7 @@ test("a model that takes long to read holds nobody up, and is opened once", asyn
   let readIt;
   world.reading = new Promise((resolve) => { readIt = resolve; });
   const chats = await (await open()).start(HOLDS_NOTHING_BACK);
-  assert.deepEqual(await said(chats, undefined), { by: "Own", replies: ["Hi"] });
+  assert.deepEqual(await said(chats, null), { by: "Own", replies: ["Hi"] });
   await after(10 * 60_000);
   assert.equal(seen.read.length, 2);
   readIt();

@@ -6,8 +6,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Keypair } = require("@solana/web3.js");
-const { chainBackend } = require("./chats.ts");
+const { chainSessions } = require("./chain-sessions.ts");
 const { fakeChain } = require("./fake-chain.ts");
+const { readerSessionsFile } = require("./kept-sessions.ts");
 const lane = require("../../../packages/lane-client/lane.cjs");
 const story = require("../../../packages/model-client/index.cjs");
 
@@ -69,11 +70,7 @@ function readersOf(t, { onLane = false, info = {}, ...given } = {}) {
     },
     ...given,
   };
-  const start = async () => {
-    const backend = chainBackend(parts);
-    await backend.init();
-    return backend;
-  };
+  const start = () => chainSessions(parts);
   const kept = () => JSON.parse(fs.readFileSync(file, "utf8"));
   const keep = (value) => fs.writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value));
   const keptBy = (owner, more = {}) => ({ genesis: "g", maxSeq: 1024, owner: owner.payer.publicKey.toBase58(), sessions: [[0, key().toBase58()]], ...more });
@@ -161,13 +158,22 @@ test("sessions of another chain, another length or another key are let go", asyn
   assert.deepEqual(seen.attached, []);
 });
 
+test("a file that holds something else than sessions counts as none kept", async (t) => {
+  const { start, seen, keep, keptBy, readers } = readersOf(t);
+  for (const damaged of ["null", "7", keptBy(readers, { sessions: "none" }), keptBy(readers, { sessions: [[0]] }), keptBy(readers, { sessions: [["0", "x"]] })]) {
+    keep(damaged);
+    assert.equal((await start()).holds({ i: 0 }), false, JSON.stringify(damaged));
+  }
+  assert.deepEqual(seen.attached, []);
+});
+
 test("a file from before owners were kept holds the story key's sessions", async (t) => {
   const { keep, keptBy, start, seen, parts, readers, chain } = readersOf(t);
   const { owner: _owner, ...old } = keptBy(chain.llm);
   keep(old);
   await start();
   assert.deepEqual(seen.attached, []);
-  await chainBackend({ ...parts, llm: undefined }).init();
+  await chainSessions({ ...parts, llm: undefined });
   assert.deepEqual(seen.attached, [[chain.llm, old.sessions[0][1]]]);
   assert.ok(readers);
 });
@@ -224,11 +230,18 @@ test("whether replies come from the model lane is the session's to say", async (
   for (const onLane of [true, false]) assert.equal((await readersOf(t, { onLane }).start()).lane, onLane);
 });
 
-test("the chain's side can't be built without its kind of session and where a model is", (t) => {
+test("the chain's side can't be built without its kind of session and where a model is", async (t) => {
   const { parts } = readersOf(t);
-  for (const missing of ["Session", "modelAt"]) assert.throws(() => chainBackend({ ...parts, [missing]: undefined }), /needs Session and modelAt/);
+  for (const missing of ["Session", "modelAt"]) await assert.rejects(chainSessions({ ...parts, [missing]: undefined }), /needs Session and modelAt/);
 });
 
 test("a reply's end reads the same from a Step session and a lane conversation", () => {
   assert.deepEqual([story.DONE, lane.DONE], [{ running: 0, ended: 1, full: 2, limit: 3 }, { running: 0, ended: 1, full: 2, limit: 3 }]);
+});
+
+test("the first model's sessions are kept in the file named, and each other model's beside it", () => {
+  assert.equal(readerSessionsFile("/d/sessions.json", "small", 0), "/d/sessions.json");
+  assert.equal(readerSessionsFile("/d/sessions.json", "big", 1), "/d/sessions-big.json");
+  assert.equal(readerSessionsFile("/d/sessions", "big", 1), "/d/sessions-big");
+  assert.equal(readerSessionsFile(null, "big", 1), null);
 });

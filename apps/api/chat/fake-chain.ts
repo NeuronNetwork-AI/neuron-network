@@ -1,6 +1,6 @@
 import { Chats } from "./chats.ts";
-import type { Backend } from "./chats.ts";
 import type { ChatEvent } from "./schemas.ts";
+import type { Backend } from "./sessions.ts";
 
 const NOON = Date.parse("2026-12-15T12:00:00.000Z");
 const bytesOf = (text: string): number[] => [...Buffer.from(text, "utf8")];

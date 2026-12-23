@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { readerModels, readerSessionsFile } = require("./models.ts");
+const { readerModels } = require("./model-list.ts");
 
 const SMALL = { id: "small", model: "smol", name: "Small", line: "Quick." };
 
@@ -38,11 +38,4 @@ test("a list that can't be used is refused", (t) => {
 test("whether a model is gated is never guessed from a word", (t) => {
   assert.throws(() => listed(t, [{ ...SMALL, holders: "yes" }]), /"holders" is true or false \(small\)/);
   assert.equal(listed(t, [{ ...SMALL, holders: false }])[0].holders, false);
-});
-
-test("the first model's sessions are kept in the file named, and each other model's beside it", () => {
-  assert.equal(readerSessionsFile("/d/sessions.json", "small", 0), "/d/sessions.json");
-  assert.equal(readerSessionsFile("/d/sessions.json", "big", 1), "/d/sessions-big.json");
-  assert.equal(readerSessionsFile("/d/sessions", "big", 1), "/d/sessions-big");
-  assert.equal(readerSessionsFile(null, "big", 1), null);
 });

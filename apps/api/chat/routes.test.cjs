@@ -11,6 +11,7 @@ const { ChatStateAnswers, SentAnswers, StreamAnswers } = require("./schemas.ts")
 const ANSWERS = { "GET /feed/chat": ChatStateAnswers, "POST /feed/chat": SentAnswers, "GET /feed/chat/events": StreamAnswers };
 const STATE = { open: 3, waiting: 2, writing: 2, replies: 40, textMax: 500, maxNew: 192, models: [{ id: "m", name: "M", line: "A line." }] };
 
+const NEW_CHAT = { chat: null, text: "Hi", client: "9.9.9.9", model: null, pass: null };
 const CLOSED = { error: "closed", message: "The terminal isn't open right now." };
 const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
 const FAILED = { error: "server", message: "Something went wrong here. Try again in a moment." };
@@ -25,7 +26,7 @@ class GateRefusal extends Error {
 
 const answering = (seen = []) => ({
   info: () => STATE,
-  send: async (...sent) => { seen.push(sent); return { chat: "c", turn: 1, ahead: 0 }; },
+  send: async (sent) => { seen.push(sent); return { chat: "c", turn: 1, ahead: 0 }; },
   watch: () => null,
 });
 const failing = (error) => ({ ...answering(), send: async () => { throw error; } });
@@ -95,9 +96,13 @@ function gatedRooms(sent = []) {
     name: id,
     line: "A line.",
     holders,
-    chats: { chats: new Map([[`chat-${id}`, {}]]), info: () => ({ open: 0, waiting: 0, writing: 0, replies: 0, textMax: 500, maxNew: 192 }), send: (...s) => { sent.push([id, ...s]); return { chat: `chat-${id}`, turn: 1, ahead: 0 }; }, watch: () => null },
+    chats: { has: (chat) => chat === `chat-${id}`, info: () => ({ open: 0, waiting: 0, writing: 0, replies: 0, textMax: 500, maxNew: 192 }), send: (...s) => { sent.push([id, ...s]); return { chat: `chat-${id}`, turn: 1, ahead: 0 }; }, watch: () => null },
   });
-  const passes = { check: async (pass) => { if (pass !== "good") throw new GateRefusal("pass", 401, "Sign in with your wallet again to use this model."); } };
+  const passes = {
+    rule: () => ({}),
+    check: async (pass) => { if (pass !== "good") throw new GateRefusal("pass", 401, "Sign in with your wallet again to use this model."); },
+    sweep: () => {},
+  };
   return new ChatRooms([room("free", false), room("kept", true)], { live: () => new Set(["free", "kept"]), passes });
 }
 
@@ -113,7 +118,7 @@ test("a message is sent for two calls, with its conversation, model, pass and se
   const seen = [];
   const { post, costs } = await served(t, { chats: answering(seen) });
   assert.deepEqual(await post({ text: "Hi", chat: "c", model: "m", pass: "p" }), [200, { chat: "c", turn: 1, ahead: 0 }]);
-  assert.deepEqual(seen, [["c", "Hi", "9.9.9.9", "m", "p"]]);
+  assert.deepEqual(seen, [{ chat: "c", text: "Hi", client: "9.9.9.9", model: "m", pass: "p" }]);
   assert.deepEqual(costs, [["9.9.9.9", 2]]);
 });
 
@@ -122,7 +127,7 @@ test("a message without a conversation opens a new one, and a model or pass that
   const { post } = await served(t, { chats: answering(seen) });
   await post({ text: "Hi" });
   await post({ text: "Hi", chat: null, model: { id: "m" }, pass: ["good"] });
-  assert.deepEqual(seen, [[null, "Hi", "9.9.9.9", null, null], [null, "Hi", "9.9.9.9", null, null]]);
+  assert.deepEqual(seen, [NEW_CHAT, NEW_CHAT]);
 });
 
 test("every address is turned down for free while the terminal is closed", async (t) => {
@@ -159,7 +164,7 @@ test("a page may send a message without saying it is JSON, and fields nobody ask
     const answer = await fetch(`${base}/feed/chat`, { method: "POST", headers: { "x-real-ip": "9.9.9.9", ...headers }, body: '{"text":"Hi","__proto__":{"model":"m"},"client":"8.8.8.8"}' });
     assert.equal(answer.status, 200, JSON.stringify(headers));
   }
-  assert.deepEqual(seen, Array(4).fill([null, "Hi", "9.9.9.9", null, null]));
+  assert.deepEqual(seen, Array(4).fill(NEW_CHAT));
 });
 
 test("a caller who hangs up part way through a message sends nothing on, and the server stays up", async (t) => {

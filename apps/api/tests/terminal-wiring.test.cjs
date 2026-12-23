@@ -19,7 +19,7 @@ const FEATURES = {
   chats: {
     info: () => ({ from: "chats" }),
     passes: { prepare: () => "access" },
-    send: async (chat, text) => {
+    send: async ({ text }) => {
       if (text === "gated") throw new HolderError("pass", 401, "Sign in first.");
       if (text === "broken") throw new Error("a detail nobody outside should read");
       return { from: "chats" };
