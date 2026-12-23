@@ -129,7 +129,7 @@ Checked on 2026-12-17. **Live** means it is running where the row says. **Built*
 | Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/api/picks](apps/api/picks/README.md), [apps/site/picks](apps/site/picks) |
 | Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/api/profile](apps/api/profile/README.md) |
 | Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [apps/api/story](apps/api/story/README.md) |
-| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [apps/site/terminal](apps/site/terminal), [apps/api/chat/chats.cjs](apps/api/chat/chats.cjs) |
+| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [apps/site/terminal](apps/site/terminal), [apps/api/chat](apps/api/chat/README.md) |
 | A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The check is the driver's, not the chain's | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/api/wallet-gate](apps/api/wallet-gate/README.md), [apps/api/deploy](apps/api/deploy/README.md#readers-own-terminals) |
 | A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block (test network only; not published to a registry) | **Built** | [lane-client](packages/lane-client), [docs page](apps/site/docs/ask-a-model.html) |
 
@@ -211,10 +211,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The rollup's node | `apps/chain/node/` | 621 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1301 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1416 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 86 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **3121** | | |
+| **All** | | **3236** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

@@ -2,10 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { readerModels, readerSessionsFile } = require("./models.cjs");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { readerModels } = require("./model-list.ts");
 
 const SMALL = { id: "small", model: "smol", name: "Small", line: "Quick." };
 
@@ -22,7 +22,7 @@ test("without a list, readers get the chain's first model alone", () => {
 });
 
 test("a list is taken in its order, with everything an entry says", (t) => {
-  const big = { ...SMALL, id: "big", address: "A", system: "Be brief.", holders: true };
+  const big = { ...SMALL, id: "big", address: "11111111111111111111111111111111", system: "Be brief.", holders: true };
   assert.deepEqual(listed(t, [SMALL, big]), [{ ...SMALL, address: null }, big]);
 });
 
@@ -32,16 +32,18 @@ test("a list that can't be used is refused", (t) => {
   for (const key of ["id", "model", "name", "line"]) assert.throws(() => listed(t, [{ ...SMALL, [key]: "" }]), /every model needs an id, a model, a name and a line/, key);
   assert.throws(() => listed(t, [null]), /every model needs/);
   assert.throws(() => listed(t, [SMALL, SMALL]), /two models have the same id/);
+  for (const key of ["address", "system"]) assert.throws(() => listed(t, [{ ...SMALL, [key]: 5 }]), /"address" and "system" are text \(small\)/, key);
+});
+
+test("a model with no address, or an empty one, is the chain's own", (t) => {
+  for (const address of [undefined, null, ""]) assert.equal(listed(t, [{ ...SMALL, address }])[0].address, null);
+});
+
+test("an address that can't be one is refused at the start, before it could hide the models after it", (t) => {
+  for (const address of ["not an address", "A"]) assert.throws(() => listed(t, [{ ...SMALL, address }]), /"address" is an address on the chain \(small\)/, address);
 });
 
 test("whether a model is gated is never guessed from a word", (t) => {
   assert.throws(() => listed(t, [{ ...SMALL, holders: "yes" }]), /"holders" is true or false \(small\)/);
   assert.equal(listed(t, [{ ...SMALL, holders: false }])[0].holders, false);
-});
-
-test("the first model's sessions are kept in the file named, and each other model's beside it", () => {
-  assert.equal(readerSessionsFile("/d/sessions.json", "small", 0), "/d/sessions.json");
-  assert.equal(readerSessionsFile("/d/sessions.json", "big", 1), "/d/sessions-big.json");
-  assert.equal(readerSessionsFile("/d/sessions", "big", 1), "/d/sessions-big");
-  assert.equal(readerSessionsFile(null, "big", 1), null);
 });

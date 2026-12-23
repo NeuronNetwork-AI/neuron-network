@@ -10,10 +10,10 @@ The page readers see is [apps/site/explorer](../../site/explorer). How the windo
 
 ```js
 const explorer = openExplorer({ url, node, info });
-const features = everyFeature({ allowed, explorer: { explorer, info, notices, log }, picks });
+const features = everyFeature({ allowed, explorer: { explorer, info, notices, log }, models, picks });
 ```
 
-`notices` is `{ methods, send }` where models can be added, and `null` where they can't. What a notice is belongs to [models](../models/README.md). `openExplorer` starts reading the explorer's first page ahead at once, and `explorer.stats()` is what `/feed/health` says about the answers kept.
+`notices` is `{ methods, send }` where models can be added, and `null` where they can't. What a notice is belongs to [models](../models/README.md), whose `send` gives `null` for a transaction that isn't one. `openExplorer` starts reading the explorer's first page ahead at once, and `explorer.stats()` is what `/feed/health` says about the answers kept.
 
 ## Routes
 

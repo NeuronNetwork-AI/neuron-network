@@ -621,18 +621,19 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
   The sessions' addresses are kept in `/data/reader-sessions.json`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_READER_SESSIONS` names), so a restart uses the same accounts again.
 - **What the model is told.** Every conversation starts from the model family's own system
-  message and a request to keep answers short (`SYSTEM` and `SYSTEMS` in `apps/api/chat/chats.cjs`, for
+  message and a request to keep answers short (in `apps/api/chat/prompt.ts`, for
   SmolLM2 and Qwen), unless the model's entry gives a `system` of its own. The chat format is the
   model's own, read from its file. Nothing about Neuron Network: a small model repeats such facts
   back wrong, so the page says what it is instead.
-- **Limits.** Two replies are written at a time; up to twelve messages wait in line, and the
+- **Limits.** Each model writes two replies at a time; up to twelve messages wait in its line, and the
   page shows how many are ahead. A message is at most 500 characters and a reply at most 192
   word pieces. One conversation sends one message at a time. One address on the network may
-  send 40 messages an hour and keep three conversations open (a fourth closes its oldest). A
+  send 40 messages an hour to each model, and keep three conversations open with it (a fourth
+  closes its oldest). A
   message can't contain `<|` or `|>` (which would let it pose as the system or the model), and
   the word list that readers' questions use applies here too. A conversation closes after 30
   minutes without a message, or three hours if a page still shows it. The limits are `LIMITS`
-  in `apps/api/chat/chats.cjs`. Each request also counts against the `/rpc` allowance above.
+  in `apps/api/chat/limits.ts`. Each request also counts against the `/rpc` allowance above.
 - **Across a restart.** Conversations live in memory, so a restart (a deploy) ends them. An
   open page notices, says the conversation has ended, and starts a new one with the reader's
   next message.
@@ -778,7 +779,7 @@ neuron-node model upload model.nllm --authority key.json --to https://neuronnetw
 ```
 
 - `announce` goes through `/rpc`. The driver passes a transaction on only if that key alone signed it
-  and it does nothing but announce a model or take an announcement back (`apps/api/models/models.cjs`). Handing
+  and it does nothing but announce a model or take an announcement back (`apps/api/models/notices.ts`). Handing
   the key's right to another key isn't passed on.
 - The story's payer keeps the key in SOL for this: 1 SOL whenever it holds under 0.1 at a start.
 - `upload` goes through `/sync/upload/<address>`, with or without `OPERATORS`. The node checks the

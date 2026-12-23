@@ -13,7 +13,9 @@ const unused = (): never => {
 
 const EVERYTHING_OPEN: WebParts = {
   allowed: unused,
+  chat: { chats: { info: unused, send: unused, watch: unused }, refusedByGate: (_error): _error is never => unused() },
   explorer: { explorer: { answer: unused, cost: unused }, info: unused, notices: null, log: unused },
+  models: { nodeUrl: unused, lane: true, list: unused },
   picks: { file: null, picks: { deal: unused, prepare: unused, submit: unused } },
   operators: {
     nodeUrl: unused,
@@ -26,6 +28,7 @@ const EVERYTHING_OPEN: WebParts = {
   },
   story: { files: { asks: null, story: null, pages: null }, asks: { prepare: unused, submit: unused }, feed: { follow: unused, keepOpen: () => {} }, hello: unused },
   profile: { file: null, site: "", profiles: { prepare: unused, submit: unused, get: unused, page: unused, card: unused } },
+  walletGate: { holders: { prepare: unused, signIn: unused } },
 };
 
 export async function contractFiles(): Promise<{ at: URL; text: string }[]> {

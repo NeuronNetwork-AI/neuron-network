@@ -19,7 +19,7 @@ const FEATURES = {
   chats: {
     info: () => ({ from: "chats" }),
     passes: { prepare: () => "access" },
-    send: async (chat, text) => {
+    send: async ({ text }) => {
       if (text === "gated") throw new HolderError("pass", 401, "Sign in first.");
       if (text === "broken") throw new Error("a detail nobody outside should read");
       return { from: "chats" };
@@ -71,7 +71,7 @@ test("the wallet gate's refusal of a message is told to the reader, and a fault 
   const refused = await post("/feed/chat", "gated", { text: "gated" });
   assert.deepEqual([refused.status, await refused.json()], [401, { error: "pass", message: "Sign in first." }]);
   const broken = await post("/feed/chat", "gated", { text: "broken" });
-  assert.deepEqual([broken.status, await broken.text()], [500, ""]);
+  assert.deepEqual([broken.status, await broken.json()], [500, { error: "server", message: "Something went wrong here. Try again in a moment." }]);
 });
 
 test("on a new chain, picks, profiles and operators' reports all move to it, and the ones switched off are left out", () => {
