@@ -2,10 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const { readerModels, readerSessionsFile } = require("./models.cjs");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { readerModels, readerSessionsFile } = require("./models.ts");
 
 const SMALL = { id: "small", model: "smol", name: "Small", line: "Quick." };
 
@@ -32,6 +32,7 @@ test("a list that can't be used is refused", (t) => {
   for (const key of ["id", "model", "name", "line"]) assert.throws(() => listed(t, [{ ...SMALL, [key]: "" }]), /every model needs an id, a model, a name and a line/, key);
   assert.throws(() => listed(t, [null]), /every model needs/);
   assert.throws(() => listed(t, [SMALL, SMALL]), /two models have the same id/);
+  for (const key of ["address", "system"]) assert.throws(() => listed(t, [{ ...SMALL, [key]: 5 }]), /"address" and "system" are text \(small\)/, key);
 });
 
 test("whether a model is gated is never guessed from a word", (t) => {

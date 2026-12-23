@@ -2,9 +2,10 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const http = require("http");
-const { chatRoutes, ChatRooms } = require("./index.cjs");
-const { ChatError } = require("./chats.cjs");
+const http = require("node:http");
+const { guarded } = require("../http/index.ts");
+const { ChatError } = require("./chats.ts");
+const { chatRoutes, ChatRooms } = require("./index.ts");
 
 const CLOSED = { error: "closed", message: "The terminal isn't open right now." };
 const TOO_MANY = { error: "rate", message: "Too many requests; try again in a few seconds" };
@@ -32,14 +33,15 @@ async function until(done) {
 async function served(t, deps = {}) {
   const costs = [];
   const writes = [];
+  const said = [];
   const chat = chatRoutes({ allowed: (client, calls) => costs.push([client, calls]) > 0, chats: null, refusedByGate: (e) => e instanceof GateRefusal, ...deps });
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(guarded((req, res) => {
     const url = req.url.split("?")[0];
     if (!chat.takes(req.method, url)) return res.writeHead(404).end("not a chat route");
     const write = res.write;
     res.write = (text) => { writes.push(text); return write.call(res, text); };
     return chat.answer(req, res, url);
-  });
+  }, (line) => said.push(line)));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
     server.close();
@@ -61,7 +63,7 @@ async function served(t, deps = {}) {
     });
     req.on("error", reject);
   });
-  return { call, post, stream, costs, writes };
+  return { base, server, call, post, stream, costs, writes, said };
 }
 
 function conversation() {
@@ -141,6 +143,29 @@ test("a post holds one JSON object of at most 4,096 bytes", async (t) => {
   assert.deepEqual(await post("[]"), notOurs);
 });
 
+test("a page may send a message without saying it is JSON, and fields nobody asked for change nothing", async (t) => {
+  const seen = [];
+  const { base } = await served(t, { chats: answering(seen) });
+  for (const headers of [{}, { "content-type": "text/plain" }, { "content-type": "application/json" }, { "content-type": "nonsense" }]) {
+    const answer = await fetch(`${base}/feed/chat`, { method: "POST", headers: { "x-real-ip": "9.9.9.9", ...headers }, body: '{"text":"Hi","__proto__":{"model":"m"},"client":"8.8.8.8"}' });
+    assert.equal(answer.status, 200, JSON.stringify(headers));
+  }
+  assert.deepEqual(seen, Array(4).fill([null, "Hi", "9.9.9.9", null, null]));
+});
+
+test("a caller who hangs up part way through a message sends nothing on, and the server stays up", async (t) => {
+  const seen = [];
+  const { base, call, costs, said } = await served(t, { chats: answering(seen) });
+  const { hostname, port } = new URL(base);
+  const cut = http.request({ hostname, port, method: "POST", path: "/feed/chat", headers: { "content-length": 100, "x-real-ip": "9.9.9.9" } });
+  cut.on("error", () => {});
+  cut.write('{"text":"H');
+  await until(() => costs.length === 1);
+  cut.destroy();
+  assert.equal((await call("GET", "/feed/chat"))[0], 200);
+  assert.deepEqual([seen, said], [[], []]);
+});
+
 test("a reader is told why a message was turned down, and when to come back", async (t) => {
   const { post } = await served(t, { chats: failing(new ChatError("full", 503, "Too many people.", 60)) });
   assert.deepEqual(await post({ text: "Hi" }), [503, { error: "full", message: "Too many people.", retryIn: 60 }]);
@@ -206,6 +231,27 @@ test("a quiet stream is pinged every 15 seconds", async (t) => {
   t.mock.timers.tick(15_000);
   await until(() => heard.text.endsWith(": ping\n\n: ping\n\n"));
   heard.leave();
+  await until(() => c.stopped === 1);
+});
+
+test("the conversation to stream is the first one named, however it is spelled", async (t) => {
+  const c = conversation();
+  const { stream } = await served(t, { chats: c.chats });
+  for (const [asked, id] of [["chat=a&chat=b", "a"], ["x=1&chat=a+b", "a b"], ["chat=%E9", "\ufffd"], ["chat=a?b", "a"], ["chat", ""], ["Chat=a", ""]]) {
+    const heard = await stream(`/feed/chat/events?${asked}`);
+    await until(() => heard.text.includes("hello"));
+    heard.leave();
+    assert.equal(c.asked.at(-1), id, asked);
+  }
+  await until(() => c.stopped === c.asked.length);
+});
+
+test("a stream ends when the server cuts its connections, and is no longer watched", async (t) => {
+  const c = conversation();
+  const { server, stream } = await served(t, { chats: c.chats });
+  const heard = await stream("/feed/chat/events?chat=c");
+  await until(() => heard.text.includes("hello"));
+  server.closeAllConnections();
   await until(() => c.stopped === 1);
 });
 

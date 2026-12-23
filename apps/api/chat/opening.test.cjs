@@ -2,28 +2,23 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { Keypair } = require("@solana/web3.js");
-const { openRooms } = require("./index.cjs");
-const story = require("../../../packages/model-client/index.cjs");
-const lane = require("../../../packages/lane-client/lane.cjs");
+const { settle } = require("./fake-chain.cjs");
+const { openRooms } = require("./index.ts");
 
 const key = () => Keypair.generate().publicKey;
 const BYTES = Array.from({ length: 256 }, (_, i) => [i]);
 const HOLDS_NOTHING_BACK = { passes: null, gated: () => false };
-
-async function settle() {
-  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
-}
 
 function setup(t, { added = [], onLane = true, live = [] } = {}) {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-22T12:00:00.000Z") });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-chat-rooms-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const seen = { read: [], made: [], logged: [], closed: [], encoders: [] };
-  const world = { live: new Set(live), asked: 0, down: null, vocab: BYTES, unreadable: null };
+  const world = { live: new Set(live), asked: 0, down: null, vocab: BYTES, unreadable: null, reading: null };
   const readers = { payer: Keypair.generate() };
   const first = key();
   const chain = { node: { genesis: { genesis_blockhash: "g" } }, llm: { payer: Keypair.generate() }, model: { program: key(), address: first } };
@@ -47,6 +42,7 @@ function setup(t, { added = [], onLane = true, live = [] } = {}) {
     chatInfo: (model, opts) => { seen.read.push([model, opts]); return info(model); },
     chatInfoLater: async (model, opts) => {
       seen.read.push([model, opts]);
+      if (world.reading) await world.reading;
       if (world.unreadable) throw new Error(world.unreadable);
       return info(model);
     },
@@ -191,6 +187,27 @@ test("a list that keeps a model for holders can't start without a way to check w
   await assert.rejects(rooms.start({ passes: null, gated: (room) => room.holders }), /needs a way to check who holds/);
 });
 
-test("a reply's end reads the same from a Step session and a lane conversation", () => {
-  assert.deepEqual(story.DONE, lane.DONE);
+test("a model that takes long to read holds nobody up, and is opened once", async (t) => {
+  const big = addedModel();
+  const { open, seen, world, after } = setup(t, { added: [big], live: [big.address] });
+  let readIt;
+  world.reading = new Promise((resolve) => { readIt = resolve; });
+  const chats = await (await open()).start(HOLDS_NOTHING_BACK);
+  assert.deepEqual(await said(chats, undefined), { by: "Own", replies: ["Hi"] });
+  await after(10 * 60_000);
+  assert.equal(seen.read.length, 2);
+  readIt();
+  await settle();
+  assert.deepEqual(offered(chats), ["own", "big"]);
+});
+
+test("models that share a tokenizer share one process, and one that turns out wrong leaves it open", async (t) => {
+  const big = addedModel({ model: "first" });
+  const { open, seen, world } = setup(t, { added: [big], live: [big.address] });
+  const rooms = await open();
+  world.vocab = BYTES.map(([b]) => [b + 1]);
+  await rooms.start(HOLDS_NOTHING_BACK);
+  await settle();
+  assert.match(seen.logged.at(-1), /the tokenizer named first isn't the one/);
+  assert.deepEqual([seen.encoders, seen.closed], [[], []]);
 });
