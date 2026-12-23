@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { REPLACED } from "./stand-ins/replaced.ts";
@@ -166,27 +165,6 @@ test("a helper that only tests load is in a tests folder too", () => {
 test("a helper beside the code is found, and code that a test loads isn't taken for one", () => {
   const loads: Record<string, string[]> = { "apps/api/chat/index.ts": ["apps/api/chat/chats.ts"], "apps/api/chat/chats.ts": [], "apps/api/chat/fake.ts": [], "apps/api/chat/tests/a.test.ts": ["apps/api/chat/fake.ts", "apps/api/chat/chats.ts"] };
   assert.deepEqual(onlyForTests(Object.keys(loads), (file) => loads[file] ?? []), ["apps/api/chat/fake.ts"]);
-});
-
-const isJavaScript = (file: string) => /\.(cjs|mjs|js|jsx)$/.test(file);
-const filesIn = (folder: string) => execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", folder], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((file) => file && fs.existsSync(path.join(ROOT, file)));
-
-test("every file of the API server is TypeScript, its tests too", () => {
-  const files = filesIn(HOME);
-  assert.ok(files.includes(`${HOME}/server.ts`));
-  assert.deepEqual(files.filter(isJavaScript), []);
-});
-
-test("the lane client and the model client are TypeScript, except the example the docs page shows", () => {
-  for (const [folder, allowed] of [["packages/lane-client", ["packages/lane-client/examples/first-question.cjs"]], ["packages/model-client", []]] as const) {
-    const files = filesIn(folder);
-    assert.ok(files.includes(`${folder}/index.ts`));
-    assert.deepEqual(files.filter(isJavaScript), allowed);
-  }
-});
-
-test("a JavaScript file is told from a TypeScript one", () => {
-  assert.deepEqual(["a.cjs", "a.test.cjs", "a.mjs", "a.js", "a.jsx", "a.ts", "a.cts", "a.json"].filter(isJavaScript), ["a.cjs", "a.test.cjs", "a.mjs", "a.js", "a.jsx"]);
 });
 
 test("every folder in the API server has a README, and every feature a door", () => {

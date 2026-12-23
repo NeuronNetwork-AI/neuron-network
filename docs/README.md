@@ -11,7 +11,7 @@ For what is built and running today, read the [root README](../README.md), which
 | [outside-cards.md](outside-cards.md) | Written 2026-12-18: how graphics cards in other machines, our own rigs and then other people's, can write answers for the model lane, and how each answer is checked before its block. A design. Step 1 is built: another machine writes for a node, also through the story's driver, on one laptop |
 | [testing.md](testing.md) | How the tests work: how a known bug is marked, what skips on a machine with nothing built, and what the longer tests rely on |
 | [brand/](brand/README.md) | The brand board and the design rules every page follows |
-| [readme/](readme) | The pictures in the root README: our banner (made from [the brand background](brand/neuron-background-3000x1000.png)), the live story, taken 2026-12-14, and the architecture diagram, drawn from [architecture.html](readme/architecture.html) by `node docs/readme/render.mjs`. Also the repo's social preview ([social-preview.png](readme/social-preview.png), 1280 × 640), which GitHub only takes as an upload in the repo's settings |
+| [readme/](readme) | The pictures in the root README: our banner (made from [the brand background](brand/neuron-background-3000x1000.png)), the live story, taken 2026-12-14, and the architecture diagram, drawn from [architecture.html](readme/architecture.html) by `node docs/readme/render.mts`. Also the repo's social preview ([social-preview.png](readme/social-preview.png), 1280 × 640), which GitHub only takes as an upload in the repo's settings |
 | [planning/](planning) | The numbered notes below |
 
 ## Planning notes

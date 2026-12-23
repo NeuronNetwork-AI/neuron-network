@@ -40,6 +40,7 @@ test("typecheck, the command GitHub runs, reads the server's own config and the 
   const checks = fs.readFileSync(path.join(ROOT, ".github/workflows/checks.yml"), "utf8");
 
   assert.match(scripts.typecheck, /tsc --noEmit -p apps\/api\b/);
+  assert.match(scripts.typecheck, /tsc --noEmit -p tsconfig\.mts\.json\b/);
   for (const folder of ["packages/lane-client", "packages/model-client", "packages/model"]) {
     assert.ok(scripts.typecheck.split(" && ").includes(`tsc --noEmit -p ${folder}`), folder);
     assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, folder, "tsconfig.json"), "utf8")).extends, "../../tsconfig.strict.json");
