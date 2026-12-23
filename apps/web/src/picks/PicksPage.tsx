@@ -13,7 +13,6 @@ export function PicksPage() {
     <SiteFrame section="Picks">
       <main className={state.panel === "start" ? "picks" : "picks is-busy"} id="main">
         <header className="picks__head">
-          <p className="hud">Reader picks</p>
           <h1>Which lines are good?</h1>
           <p className="lead">
             A language model on Neuron Network writes every line of the{" "}

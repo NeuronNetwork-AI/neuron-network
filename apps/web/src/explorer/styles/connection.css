@@ -16,7 +16,6 @@
 }
 .ex-conn.is-live .ex-conn__dot {
   background: var(--color-accent);
-  animation: ex-pulse 2s var(--ease) infinite;
 }
 .ex-conn.is-ok .ex-conn__dot {
   background: var(--color-accent);

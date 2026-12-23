@@ -21,7 +21,7 @@ export function LoadingPanel({ hidden }: { readonly hidden: boolean }) {
         </p>
       </section>
       <section className="card panel">
-        <p className="hud">Character</p>
+        <p className="caption">Character</p>
         <p className="char">
           <Placeholder width="86%" /> <Placeholder width="48%" />
         </p>

@@ -5,11 +5,11 @@ export const FINALE = { id: "end-h", title: "Our LLM" } as const;
 
 export const MILESTONE_TRACK = {
   id: "track-poc",
-  label: "Milestone 1 · Proof of concept",
-  className: "rm__track rm__track--milestone hud",
+  label: "Milestone 1: proof of concept",
+  className: "rm__track rm__track--milestone caption",
 } as const;
 export const LATER_TRACK = {
   id: "track-since",
   label: "Since then",
-  className: "rm__track hud",
+  className: "rm__track caption",
 } as const;

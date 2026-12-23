@@ -71,8 +71,7 @@
   }
   .nav__menu a[aria-current] {
     border-bottom-color: var(--color-border);
-    box-shadow: inset 3px 0 0 var(--color-primary);
-    padding-left: var(--space-3);
+    color: var(--color-primary);
   }
   .nav__menu .btn {
     margin-top: var(--space-4);

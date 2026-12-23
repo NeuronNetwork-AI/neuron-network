@@ -24,6 +24,7 @@
   gap: var(--space-2) var(--space-3);
   font-size: var(--text-md);
   color: var(--color-text-secondary);
+  flex: 1 1 20em;
   max-width: 46em;
 }
 
@@ -34,7 +35,13 @@
 }
 @media (--phone) {
   .story__intro > span:last-child {
-    min-height: 5.8em;
+    min-height: 2.9em;
+  }
+  .story__intro {
+    font-size: var(--text-sm);
+  }
+  .story__more {
+    display: none;
   }
 }
 .story__intro b {
@@ -79,7 +86,6 @@
 }
 .pill.is-live i {
   background: var(--color-accent);
-  animation: pulse 1.6s ease-in-out infinite;
 }
 .pill.is-replay {
   border-color: var(--cast-ben-line);
@@ -87,9 +93,4 @@
 }
 .pill.is-replay i {
   background: var(--cast-ben);
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
 }

@@ -1,6 +1,6 @@
 function StandingToday() {
   return (
-    <div className="callout callout--warn">
+    <div className="callout">
       <p>
         <strong>Where things stand today.</strong>
       </p>
@@ -42,7 +42,6 @@ function StandingToday() {
 export function Introduction() {
   return (
     <>
-      <p className="eyebrow">Get started</p>
       <h1>Neuron Network docs</h1>
       <p className="lead">
         We run a language model on Solana. Its weights are stored in a Solana account and a Solana

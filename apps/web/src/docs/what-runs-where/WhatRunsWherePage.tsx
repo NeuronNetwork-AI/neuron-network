@@ -12,7 +12,6 @@ export function WhatRunsWherePage() {
   return (
     <DocsFrame path="/docs/what-runs-where/" sections={WHAT_RUNS_WHERE_SECTIONS} look="ab">
       <header className="ab__head">
-        <p className="hud">About</p>
         <h1>What runs where, and what&apos;s ours</h1>
         <p className="lead">
           Neuron Network runs a language model entirely on Solana, and bigger models on a chain of

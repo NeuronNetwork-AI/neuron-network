@@ -41,7 +41,6 @@ function NotDeployed({ titles }: { readonly titles: readonly string[] }) {
 export function ProgramsIntro({ where }: { readonly where: WhereTheyRun }) {
   return (
     <>
-      <p className="eyebrow">Build</p>
       <h1>Programs reference</h1>
       <p className="lead">
         Every instruction, account, event and error in the {where.count} Solana programs, generated

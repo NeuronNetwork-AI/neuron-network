@@ -21,6 +21,8 @@
 }
 .rm__fold h3::after {
   content: "";
+  flex: none;
+  margin-left: auto;
   width: 8px;
   height: 8px;
   margin-top: calc(-1 * var(--space-hair));

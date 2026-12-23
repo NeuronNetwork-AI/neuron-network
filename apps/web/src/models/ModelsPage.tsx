@@ -36,7 +36,7 @@ export function ModelsPage() {
             Each model is a program on the chain that anyone can ask. Lending machines write its
             answers. A model hosted by few machines is where a new graphics card helps most.
           </p>
-          <p className="hud" hidden={models.length === 0}>
+          <p className="caption" hidden={models.length === 0}>
             {counted(models.length, "model")}
           </p>
         </header>

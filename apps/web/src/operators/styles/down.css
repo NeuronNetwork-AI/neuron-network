@@ -25,7 +25,6 @@
     stroke-width: 1.75;
     stroke-linecap: round;
     stroke-linejoin: round;
-    animation: ops-bounce 10s var(--ease) 2s infinite;
   }
   .ops__down:hover {
     color: var(--color-text-primary);
@@ -36,26 +35,5 @@
   .ops__down:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
-  }
-}
-@keyframes ops-bounce {
-  0%,
-  8%,
-  100% {
-    transform: translateY(0);
-  }
-  2% {
-    transform: translateY(10px);
-  }
-  4% {
-    transform: translateY(0);
-  }
-  6% {
-    transform: translateY(5px);
-  }
-}
-@media (--still) {
-  .ops__down svg {
-    animation: none;
   }
 }

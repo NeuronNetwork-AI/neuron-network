@@ -21,7 +21,7 @@ function modelCard(model: ModelHomeReport["model"]) {
   }
   if (model.locked) {
     const desc = "The weights. Locked, so nobody can change them.";
-    return { value: `Locked · ${num(model.size)} bytes`, desc };
+    return { value: `Locked, ${num(model.size)} bytes`, desc };
   }
   const desc = "The weights, still uploading. They're locked once the upload finishes.";
   return { value: "Uploading", desc };
@@ -34,7 +34,7 @@ function storyCard(story: ModelHomeReport["story"]) {
   }
   const state = story.done ? "finished" : "writing";
   const desc = "Written here and checked word for word against a run off chain.";
-  return { value: `${plural(story.written, "word piece")} · ${state}`, desc };
+  return { value: `${plural(story.written, "word piece")}, ${state}`, desc };
 }
 
 export function ModelCards({ report }: { readonly report: ModelHomeReport }) {

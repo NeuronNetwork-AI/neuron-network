@@ -39,9 +39,7 @@
   color: var(--color-text-primary);
 }
 .ln b {
-  font: 600 0.62em/1 var(--font-mono);
-  letter-spacing: var(--tracking-loose);
-  text-transform: uppercase;
+  font: 600 0.62em/1 var(--font-sans);
   color: var(--cast-story);
   padding-top: 0.15em;
 }

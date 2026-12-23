@@ -40,7 +40,7 @@ test("the story on Solana's explorer opens in a new tab and says where it goes",
 
   const link = screen.getByRole("link", { name: /See the story/, hidden: true });
 
-  expect(link.textContent).toBe("See the story on Solana's explorer ↗ (opens Solana Explorer)");
+  expect(link.textContent).toBe("See the story on Solana's explorer (opens Solana Explorer)");
   expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual([
     "https://explorer.solana.com/address/FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx",
     "_blank",

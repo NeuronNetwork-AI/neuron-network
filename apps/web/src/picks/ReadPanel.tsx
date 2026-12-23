@@ -19,7 +19,7 @@ function pipLook(dealt: Dealt, index: number): string {
 function Progress({ dealt }: { readonly dealt: Dealt | null }) {
   return (
     <div className="progress">
-      <h2 className="hud" id="read-h" tabIndex={-1}>
+      <h2 className="caption" id="read-h" tabIndex={-1}>
         {dealt ? `Line ${dealt.at + 1} of ${dealt.sheet.lines.length}` : "Line 1 of 10"}
       </h2>
       <ol className="pips" aria-hidden="true">

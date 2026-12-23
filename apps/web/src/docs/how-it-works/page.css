@@ -58,10 +58,6 @@
   color: var(--color-text-primary);
 }
 
-.hw .eyebrow {
-  font: 500 var(--text-sm) var(--font-body);
-  color: var(--color-text-secondary);
-}
 .hw .lead {
   font-size: var(--text-body);
   color: var(--color-text-secondary);
@@ -73,26 +69,18 @@
   gap: var(--space-4);
 }
 .hw__status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
-.hw__status span {
-  font: 500 var(--text-xs) var(--font-mono);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-1) var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
-  background: var(--color-surface);
 }
-.hw__status .done {
-  color: var(--green);
-  border-color: var(--color-accent-line);
-}
-.hw__status .now {
-  color: var(--amber);
-  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
+@media (--from-large-phone) {
+  .hw__status {
+    grid-template-columns: repeat(2, max-content);
+  }
 }
 
 .hw .spec {

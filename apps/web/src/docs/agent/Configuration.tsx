@@ -29,15 +29,16 @@ const CONFIG_ROWS = [
     <code>agents</code>,
     "required",
     <>
-      Agent id → <code>owner</code> and <code>sessionKeypair</code>. Unlisted agents are ignored.
+      For each agent id, its <code>owner</code> and <code>sessionKeypair</code>. Unlisted agents are
+      ignored.
     </>,
   ),
   tableRow(
     <code>tools</code>,
     "none",
     <>
-      Tool name → <code>price</code> (decimal string, &gt; 0) and <code>payTo</code>. Unlisted tools
-      are free.
+      For each tool name, its <code>price</code> (decimal string, &gt; 0) and <code>payTo</code>.
+      Unlisted tools are free.
     </>,
   ),
   tableRow(

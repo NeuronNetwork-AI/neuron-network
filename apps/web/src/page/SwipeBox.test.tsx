@@ -3,7 +3,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { boxesAreWide } from "../testing/sizes.ts";
 import { SwipeBox } from "./SwipeBox.tsx";
 
-const hint = () => screen.getByText("Swipe to see the rest →");
+const hint = () => screen.getByText("Swipe to see the rest");
 
 function openFigure(): void {
   render(<SwipeBox kind="diagram">a wide figure</SwipeBox>);

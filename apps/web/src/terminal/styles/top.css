@@ -82,7 +82,6 @@
 .pill.is-live i,
 .top__live.is-live i {
   background: var(--color-accent);
-  animation: pulse 1.6s ease-in-out infinite;
 }
 .pill.is-down {
   border-color: var(--color-action-line);

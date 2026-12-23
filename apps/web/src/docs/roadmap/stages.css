@@ -20,7 +20,7 @@
   font-size: var(--text-2xl);
   letter-spacing: var(--tracking-heading);
 }
-.rm__stagehead .hud {
+.rm__stagehead .caption {
   color: var(--color-text-faint);
   white-space: nowrap;
 }

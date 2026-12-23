@@ -45,7 +45,7 @@ test("a list cut short says how many there are in all", async () => {
 test("the count over the list says one operator and one answer without an s", async () => {
   openWith(listOf({ writers: [writer({ written: 1 })] }));
 
-  expect(await panel().findByText("1 operator · 1 answer written · 0 reports")).toBeTruthy();
+  expect(await panel().findByText("1 operator, 1 answer written, 0 reports")).toBeTruthy();
 });
 
 test("pending operators are counted apart, and the list isn't called empty", async () => {
@@ -55,7 +55,7 @@ test("pending operators are counted apart, and the list isn't called empty", asy
   ];
   openWith(listOf({ pending }));
 
-  const counts = "0 operators · 2 pending · 0 answers written · 0 reports";
+  const counts = "0 operators, 2 pending, 0 answers written, 0 reports";
   expect(await panel().findByText(counts)).toBeTruthy();
   expect(panel().queryByRole("button", { name: "Join the network" })).toBeNull();
 });

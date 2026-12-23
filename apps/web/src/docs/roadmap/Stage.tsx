@@ -10,7 +10,7 @@ export function Stage({ stage: { id, title, note }, children }: StageProps) {
     <section className="rm__stage" aria-labelledby={id}>
       <div className="rm__stagehead">
         <h2 id={id}>{title}</h2>
-        <p className="hud">{note}</p>
+        <p className="caption">{note}</p>
       </div>
       {children}
     </section>

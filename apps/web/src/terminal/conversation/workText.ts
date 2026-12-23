@@ -6,8 +6,8 @@ const READING = "Reading your message on chain";
 export const READING_ON_CHAIN = READING;
 
 export function waitingText(ahead: number): string {
-  if (!ahead) return "Waiting for the chain · yours is next";
-  return `Waiting for the chain · ${plural(ahead, "message")} ahead of yours`;
+  if (!ahead) return "Waiting for the chain, yours is next";
+  return `Waiting for the chain, ${plural(ahead, "message")} ahead of yours`;
 }
 
 export function unfinishedText({ state, ahead }: Unfinished): string {
@@ -22,9 +22,9 @@ function laneText({ writing }: Work): string {
 
 export function workText(work: Work, isStarted: boolean): string {
   const transactions = plural(work.sent, "transaction");
-  if (isStarted) return work.lane ? "Writing" : `Writing · ${transactions}`;
+  if (isStarted) return work.lane ? "Writing" : `Writing, ${transactions}`;
   if (work.lane) return laneText(work);
-  return `${work.writing ? "Writing" : READING} · ${transactions}`;
+  return `${work.writing ? "Writing" : READING}, ${transactions}`;
 }
 
 export function trimmedText(kept: number): string {

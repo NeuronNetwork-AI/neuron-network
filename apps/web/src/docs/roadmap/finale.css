@@ -11,7 +11,7 @@
   max-width: 36em;
   color: var(--color-text-secondary);
 }
-.rm__end .hud {
+.rm__end .caption {
   color: var(--color-text-faint);
 }
 .rm__end .rm__note {

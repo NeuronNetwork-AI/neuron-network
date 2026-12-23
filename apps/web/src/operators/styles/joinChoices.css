@@ -8,9 +8,7 @@
 .join__group legend {
   margin-bottom: var(--space-2);
   padding: 0;
-  font: 500 var(--text-xs)/1.4 var(--font-mono);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  font: 500 var(--text-sm)/1.4 var(--font-sans);
   color: var(--color-text-faint);
 }
 .join__choice {

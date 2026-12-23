@@ -30,9 +30,9 @@ test("the connection line counts the seconds since the last update", async () =>
   openExplorer("?network=live", fakeNode({ methods, info: liveInfo() }));
   await passes(100);
 
-  expect(screen.getByText("Live · updated 0s ago")).toBeDefined();
+  expect(screen.getByText("Live, updated 0s ago")).toBeDefined();
   await passes(2000);
-  expect(screen.getByText("Live · updated 2s ago")).toBeDefined();
+  expect(screen.getByText("Live, updated 2s ago")).toBeDefined();
 });
 
 test("a refresh reads again and keeps what the reader typed, opened and focused", async () => {

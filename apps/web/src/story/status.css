@@ -38,7 +38,7 @@
   }
 }
 @media (--phone) {
-  [data-foot-model] {
+  .status {
     display: none;
   }
 }

@@ -12,7 +12,7 @@
   letter-spacing: var(--tracking-heading);
 }
 .panel__h:focus,
-.progress .hud:focus {
+.progress .caption:focus {
   outline: none;
 }
 .panel__lede {

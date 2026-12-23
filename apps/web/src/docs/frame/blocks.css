@@ -1,16 +1,8 @@
 .callout {
-  border: 1px solid var(--color-border);
-  border-left: 3px solid var(--color-primary);
-  background: var(--color-surface);
+  background: var(--color-surface-2);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
   margin: 1.2em 0;
-}
-.callout--warn {
-  border-left-color: var(--color-action);
-}
-.callout--ok {
-  border-left-color: var(--color-accent);
 }
 .callout p:last-child {
   margin-bottom: 0;
@@ -62,9 +54,33 @@
 .ref {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  padding: var(--space-4) var(--space-5);
-  margin: var(--space-3) 0;
+  padding: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0;
   background: var(--color-surface);
+}
+.ref > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--target);
+  list-style: none;
+  cursor: pointer;
+}
+.ref > summary::-webkit-details-marker {
+  display: none;
+}
+.ref > summary::after {
+  content: "+";
+  color: var(--color-text-secondary);
+}
+.ref[open] > summary::after {
+  content: "−";
+}
+.ref h4 {
+  margin: 0;
+  min-width: 0;
+  font: 500 var(--text-sm) var(--font-mono);
+  overflow-wrap: anywhere;
 }
 .ref table {
   margin-bottom: 0;

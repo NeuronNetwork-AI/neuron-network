@@ -9,15 +9,6 @@
     padding-bottom: var(--space-24);
   }
 }
-.hud {
-  font: 500 var(--text-xs)/1.4 var(--font-mono);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.hud[hidden] {
-  display: none;
-}
 .ops__head {
   display: grid;
   gap: var(--space-12);
@@ -87,6 +78,12 @@
   overflow-x: auto;
   font: var(--text-xs)/1.9 var(--font-mono);
   color: var(--color-text-primary);
+}
+@media (--phone) {
+  .term__body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 .term__dim {
   color: var(--color-text-faint);

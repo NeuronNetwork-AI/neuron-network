@@ -7,8 +7,7 @@ function MoreLink({ kind, href, label }: StepLink) {
   return (
     <p className="rm__more">
       <a href={href} target={leaves ? "_blank" : undefined} rel={leaves ? "noopener" : undefined}>
-        {`${label} `}
-        <span aria-hidden="true">{leaves ? "↗" : "→"}</span>
+        {label}
         {leaves && <span className="sr-only"> (opens Solana Explorer)</span>}
       </a>
     </p>
@@ -35,7 +34,7 @@ export function Step({ step: { title, short, story, more, when }, state }: StepP
           {more && <MoreLink {...more} />}
         </div>
       </details>
-      {when && <p className="rm__when hud">{when}</p>}
+      {when && <p className="rm__when caption">{when}</p>}
     </li>
   );
 }

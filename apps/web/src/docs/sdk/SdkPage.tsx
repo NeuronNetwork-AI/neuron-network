@@ -9,7 +9,6 @@ import { SDK_SECTIONS } from "./sections.ts";
 export function SdkPage() {
   return (
     <DocsFrame path="/docs/sdk.html" sections={SDK_SECTIONS} hasCodeBlocks>
-      <p className="eyebrow">Build</p>
       <h1>TypeScript SDK</h1>
       <p className="lead">
         The SDK in <code>packages/sdk/src</code> is what the plugin and tests use: program clients

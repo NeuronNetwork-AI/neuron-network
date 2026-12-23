@@ -7,7 +7,7 @@ const DIAGRAM = `  Agents (Neuron Agent, any runtime)  SDK + plugin: pay, pause,
   Neuron Network (our SVM rollup)     fast agent actions + sol_infer inference
              │  posts checkpoints
   Solana (devnet today)               money, rules and proof:
-                                      allowance · receipts · settlement`;
+                                      allowance, receipts, settlement`;
 
 export function Layers() {
   return (

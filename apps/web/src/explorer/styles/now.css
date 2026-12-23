@@ -1,15 +1,8 @@
 .now {
   padding: var(--space-5);
   border: 1px solid var(--color-border);
-  border-left: 3px solid var(--color-action);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
-}
-.now.is-idle {
-  border-left-color: var(--color-border-strong);
-}
-.now.is-done {
-  border-left-color: var(--color-accent);
 }
 .now.is-done .now__text::after {
   display: none;

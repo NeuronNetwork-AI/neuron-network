@@ -15,7 +15,6 @@ export function RoadmapPage() {
   return (
     <DocsFrame path="/docs/roadmap/" look="rm">
       <header className="rm__head">
-        <p className="hud">Roadmap</p>
         <h1>What&apos;s done, and what comes next</h1>
         <p className="lead">
           We run a language model on Solana. Our LLM is still in development, and Neuron Network is

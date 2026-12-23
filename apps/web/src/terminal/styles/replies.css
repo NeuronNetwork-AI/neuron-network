@@ -87,9 +87,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font: var(--text-xs) var(--font-mono);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  font: var(--text-sm) var(--font-sans);
   color: var(--color-text-faint);
   white-space: nowrap;
 }
