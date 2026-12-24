@@ -208,13 +208,13 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The site's pages, in a small fake browser | `tests/site/` | 306 | `npm run site:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
-| The rollup's node | `apps/chain/node/` | 621 (1 only run when asked for) | `npm run chain:test` | Yes |
+| The rollup's node | `apps/chain/node/` | 624 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
 | The API server | `apps/api/`, `packages/` | 1574 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **3397** | | |
+| **All** | | **3400** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
@@ -234,7 +234,11 @@ Checked by scripts of their own:
 
 The push checks are the type check, the API server's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds, and GitHub runs them on every pull request and every push to `main` or `staging`.
 
-GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). In the same way it runs the API server's tests again with the node and the models built ([api.yml](.github/workflows/api.yml)), because the push checks skip the ones that start a real server. The tests that need a graphics card are skipped there. The validator suites and the scripts above aren't on GitHub, apart from the post-quantum key formats, so run the ones your change touches before merging.
+GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). In the same way it runs the API server's tests again with the node and the models built ([api.yml](.github/workflows/api.yml)), because the push checks skip the ones that start a real server. The tests that need a graphics card are skipped there.
+
+On every pull request, every push to `main` or `staging` and once a day, GitHub also looks up every Rust dependency in the public list of known flaws ([advisories.yml](.github/workflows/advisories.yml), [how it works](docs/testing.md#known-flaws-in-the-rust-dependencies)).
+
+The validator suites and the scripts above aren't on GitHub, apart from the post-quantum key formats, so run the ones your change touches before merging.
 
 ## Contributing
 
