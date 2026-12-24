@@ -363,6 +363,7 @@ web3.js, spl-token, Anchor and the Solana command-line tool work as they are.
 - A node with `tx_history_slots` forgets old transactions. `getFirstAvailableBlock` says where it starts, and an older block gets `-32001`.
 - Account scans go through every account, so filter them. An answer over 16 MiB gets `-32012`: use `dataSlice`, or `signatures` and then `getTransaction`. A smaller block can get it too, for too much base58: ask for `base64`.
 - Base58 account data stops at 128 bytes. A batch is at most 100 requests, and `getBlocks` covers at most 500,000 slots. A WebSocket connection has at most 100 subscriptions.
+- Over the WebSocket, a notification (a method with no `id`, such as web3.js's heartbeat) gets no answer. Anything else that isn't a request gets `-32600`, as over HTTP.
 - `getAccountProof` proves an account against a checkpointed block, for withdrawals over the bridge. An account that has changed since needs a later one (`getProofSnapshots` lists them). A node with `[settlement]` keeps the last 32 (`proof_snapshots`), at 64 bytes for each account in each.
 
 ### Big models
