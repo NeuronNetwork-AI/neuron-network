@@ -19,11 +19,13 @@ const STARTS: [script: string, args: () => string[], code: number, says: RegExp]
   ["llm/profiles-backup.cjs", () => ["--url", image.url], 0, /the server has no log of profiles yet/],
   ["llm/story-backup.cjs", () => ["--url", image.url], 0, /the server has no record of the story yet/],
   ["llm/pages-check.cjs", () => [], 1, /usage: node apps\/api\/scripts\/pages-check\.ts/],
-  ["llm/close.cjs", () => [], 1, /usage: node packages\/model\/scripts\/close\.cjs/],
+  ["llm/close.cjs", () => [], 1, /usage: node packages\/model\/scripts\/close\.ts/],
   ["llm/live.cjs", () => ["--model", "nowhere"], 1, /unknown model nowhere/],
   ["llm/replay.cjs", () => ["--cluster", "nowhere"], 2, /--cluster is devnet, mainnet-beta or localnet/],
   ["llm/run-chain.cjs", () => ["--keypair", "/no-such-key.json"], 1, /no-such-key\.json/],
   ["llm/story-check.cjs", () => ["--pq-upgrade", "--turns", "1"], 1, /--pq-upgrade needs --turns 2 or more/],
+  ["packages/model/scripts/close.cjs", () => [], 1, /usage: node packages\/model\/scripts\/close\.ts/],
+  ["packages/model/scripts/replay.cjs", () => ["--cluster", "nowhere"], 2, /--cluster is devnet, mainnet-beta or localnet/],
 ];
 
 for (const [script, args, code, says] of STARTS) {

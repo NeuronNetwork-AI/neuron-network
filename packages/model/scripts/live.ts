@@ -4,27 +4,22 @@
 //   npm run model:live [-- --prompt "Once upon a time" --tokens 256 --per-block 34 --greedy --seed 7
 //                       --model stories15M]
 
-const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
-const { loadInfo, Tokenizer, startLocalNode, Llm, stream, CHAIN } = require("../../model-client/index.ts");
-
-function arg(name, fallback) {
-  const i = process.argv.indexOf(`--${name}`);
-  if (i < 0) return fallback;
-  const v = process.argv[i + 1];
-  return v === undefined || v.startsWith("--") ? true : v;
-}
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { loadInfo, Tokenizer, startLocalNode, Llm, stream, CHAIN } from "../../model-client/index.ts";
+import { arg, textArg } from "./options.ts";
 
 async function main() {
   const prompt = arg("prompt", "Once upon a time");
   const maxSeq = Number(arg("tokens", 256));
   const perBlock = Number(arg("per-block", 34));
   const greedy = arg("greedy", false) === true;
-  const seed = arg("seed", null) !== null ? BigInt(arg("seed")) : crypto.randomBytes(8).readBigUInt64LE();
+  const seedAsked = textArg("seed", null);
+  const seed = seedAsked !== null ? BigInt(seedAsked) : crypto.randomBytes(8).readBigUInt64LE();
   const sampling = { greedy, temp: Number(arg("temp", 0.8)), minP: Number(arg("min-p", 0.1)), seed };
 
-  const info = loadInfo(maxSeq, arg("model", "stories260K"));
+  const info = loadInfo(maxSeq, textArg("model", "stories260K"));
   const tok = new Tokenizer(info);
   const node = await startLocalNode({ work: path.join(CHAIN, "target/llm-live"), programSo: path.join(CHAIN, "target/deploy/neuron_llm_rollup.so") });
   // The Neuron rollup admits transactions up to 64 KiB: model uploads use big writes.

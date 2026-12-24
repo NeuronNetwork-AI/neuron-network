@@ -1,16 +1,32 @@
 #!/usr/bin/env node
 // Generates apps/site/docs/programs.html from the Anchor IDLs in packages/sdk/idl, so the
 // programs reference can't drift from the code. Run: npm run docs:reference
-const fs = require("fs");
-const path = require("path");
 
-const root = path.resolve(__dirname, "..");
+import fs from "node:fs";
+import path from "node:path";
+
+type Defined = string | { name: string };
+type IdlType = string | { array?: [IdlType, number]; vec?: IdlType; option?: IdlType; defined?: Defined };
+type Field = { name: string; type: IdlType; docs?: string[] };
+type TypeDef = { name: string; docs?: string[]; type?: { fields?: Field[] } };
+type IdlAccount = { name: string; writable?: boolean; signer?: boolean; optional?: boolean; address?: string; pda?: object; docs?: string[] };
+type Idl = {
+  address: string;
+  instructions: { name: string; docs?: string[]; args: Field[]; accounts: IdlAccount[] }[];
+  accounts?: { name: string }[];
+  events?: { name: string }[];
+  types?: TypeDef[];
+  errors?: { code: number; name: string; msg?: string }[];
+};
+type Program = { file: string; title: string; devnet: boolean; behind?: string; blurb: string };
+
+const root = path.resolve(import.meta.dirname, "..");
 const idlDir = path.join(root, "packages/sdk/idl");
 const out = path.join(root, "apps/site/docs/programs.html");
 
 // `devnet` is true once the program is on Solana's test network at the address in its IDL.
 // Change it in the same commit as the README row that says so.
-const PROGRAMS = [
+const PROGRAMS: Program[] = [
   {
     file: "neuron_allowance.json",
     title: "neuron_allowance",
@@ -58,24 +74,24 @@ const PROGRAMS = [
   },
 ];
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 // Doc comments mark code with `backticks`, as Rust does; render those spans as <code>.
-const inlineCode = (html) => html.replace(/`([^`]+)`/g, "<code>$1</code>");
-const docs = (d) => (Array.isArray(d) && d.length ? inlineCode(esc(d.join(" "))) : "");
+const inlineCode = (html: string) => html.replace(/`([^`]+)`/g, "<code>$1</code>");
+const docs = (d: string[] | undefined) => (Array.isArray(d) && d.length ? inlineCode(esc(d.join(" "))) : "");
 
-function typeName(t) {
+function typeName(t: IdlType): string {
   if (typeof t === "string") return t === "pubkey" ? "Pubkey" : t;
   if (t.array) return `[${typeName(t.array[0])}; ${t.array[1]}]`;
   if (t.vec) return `Vec&lt;${typeName(t.vec)}&gt;`;
   if (t.option) return `Option&lt;${typeName(t.option)}&gt;`;
-  if (t.defined) return esc(t.defined.name ?? t.defined);
+  if (t.defined) return esc(typeof t.defined === "string" ? t.defined : t.defined.name);
   return esc(JSON.stringify(t));
 }
 
-const slug = (...parts) => parts.join("-").replace(/[^a-z0-9-]/gi, "-").toLowerCase();
+const slug = (...parts: string[]) => parts.join("-").replace(/[^a-z0-9-]/gi, "-").toLowerCase();
 
-function section(p) {
-  const idl = JSON.parse(fs.readFileSync(path.join(idlDir, p.file), "utf8"));
+function section(p: Program): string {
+  const idl: Idl = JSON.parse(fs.readFileSync(path.join(idlDir, p.file), "utf8"));
   const accountNames = new Set((idl.accounts ?? []).map((a) => a.name));
   const eventNames = new Set((idl.events ?? []).map((e) => e.name));
   const id = slug(p.title);
@@ -124,7 +140,7 @@ function section(p) {
   return h;
 }
 
-function fieldsTable(t, programId) {
+function fieldsTable(t: TypeDef, programId: string): string {
   const fields = t.type?.fields ?? [];
   let h = `<div class="ref"><h4 id="${slug(programId, "type", t.name)}"><code>${esc(t.name)}</code></h4>`;
   if (t.docs?.length) h += `<p>${docs(t.docs)}</p>`;
@@ -137,7 +153,7 @@ function fieldsTable(t, programId) {
 const body = PROGRAMS.map(section).join("\n");
 
 // Where each program is, said once at the top from the same flags the sections use.
-const named = (programs) => {
+const named = (programs: Program[]) => {
   const names = programs.map((p) => `<code>${esc(p.title)}</code>`);
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
 };

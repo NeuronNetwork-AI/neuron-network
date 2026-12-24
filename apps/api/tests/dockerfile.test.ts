@@ -29,7 +29,7 @@ test("the server's image holds every file the terminal loads", () => {
 
 test("every script the image links at its old path is one it holds", () => {
   const linked = lines.filter((line) => line.includes("ln -s")).flatMap((line) => [...line.matchAll(/ \.\.\/(\S+\.(?:cjs|ts))(?= )/g)].map(([, file = ""]) => file));
-  const scripts = ["close", "live", "replay", "run-chain", "story-check"].map((name) => `packages/model/scripts/${name}.cjs`);
+  const scripts = ["close", "live", "replay", "run-chain", "story-check"].map((name) => `packages/model/scripts/${name}.ts`);
   assert.deepStrictEqual(["apps/api/server.ts", ...scripts].filter((f) => !linked.includes(f)), []);
   assert.deepStrictEqual(linked.filter((f) => !fs.existsSync(path.join(root, f)) || !isCopied(f)), []);
 });

@@ -1,6 +1,1 @@
-import assert from "node:assert/strict";
-
-export function found<Found>(value: Found | null | undefined): Found {
-  assert.ok(value);
-  return value;
-}
+export { found } from "../../packages/model/scripts/options.ts";

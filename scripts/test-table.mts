@@ -1,27 +1,29 @@
 #!/usr/bin/env node
 // Keeps the tests table in README.md in step with the code.
 //
-//   node scripts/test-table.cjs            rewrite the table (npm run readme:tests)
-//   node scripts/test-table.cjs --check    exit 1 if the table is out of date (npm run readme:check)
+//   node scripts/test-table.mts            rewrite the table (npm run readme:tests)
+//   node scripts/test-table.mts --check    exit 1 if the table is out of date (npm run readme:check)
 //
 // It counts the tests each suite holds by reading the source. It doesn't run them: the
 // "Run it with" column says how, and the workflows in .github/workflows run the ones marked there.
-"use strict";
 
-const fs = require("fs");
-const path = require("path");
+import fs from "node:fs";
+import path from "node:path";
 
-const root = path.join(__dirname, "..");
+type Counted = { tests: number; ignored: number };
+type Suite = Counted & { name: string; where: string; run: string; push: boolean };
+
+const root = path.join(import.meta.dirname, "..");
 const readme = path.join(root, "README.md");
-const START = "<!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->";
+const START = "<!-- tests:start (written by scripts/test-table.mts, don't edit by hand) -->";
 const END = "<!-- tests:end -->";
 
 const SKIP = new Set(["node_modules", "target", "target-avx2", ".git", "dist"]);
 
 /** Every file under `dir` (relative to the repo) whose name ends with `ext`. */
-function files(dir, ext) {
-  const out = [];
-  const walk = (d) => {
+function files(dir: string, ext: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       if (SKIP.has(e.name)) continue;
       const p = path.join(d, e.name);
@@ -33,9 +35,9 @@ function files(dir, ext) {
   return out.sort();
 }
 
-const nodeTests = (dir) => [".test.cjs", ".test.ts"].flatMap((ending) => files(dir, ending));
+const nodeTests = (dir: string) => [".test.cjs", ".test.ts"].flatMap((ending) => files(dir, ending));
 
-function count(list, re) {
+function count(list: string[], re: RegExp): number {
   let n = 0;
   for (const f of list) n += (fs.readFileSync(f, "utf8").match(re) || []).length;
   return n;
@@ -46,22 +48,22 @@ const NODE_TEST = /^\s*test\(/gm;
 const RUST = /^\s*#\[(tokio::)?test\b/gm;
 const RUST_IGNORED = /^\s*#\[ignore\b/gm;
 
-const isUnit = (file) => path.dirname(file) === path.join(root, "tests", "unit");
+const isUnit = (file: string) => path.dirname(file) === path.join(root, "tests", "unit");
 
-function rust(dir) {
+function rust(dir: string): Counted {
   const list = files(dir, ".rs");
   return { tests: count(list, RUST), ignored: count(list, RUST_IGNORED) };
 }
 
 /** The API server's tests are the files `npm run api:test` names. */
-function apiTests() {
-  const script = require(path.join(root, "package.json")).scripts["api:test"];
-  const patterns = [...script.matchAll(/'([^']+\.test\.[^']+)'/g)].map((m) => m[1]);
+function apiTests(): Counted {
+  const script: string = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts["api:test"];
+  const patterns = [...script.matchAll(/'([^']+\.test\.[^']+)'/g)].map(([, pattern = ""]) => pattern);
   const list = patterns.flatMap((p) => fs.globSync(p, { cwd: root })).map((f) => path.join(root, f));
   return { tests: count(list, NODE_TEST), ignored: 0 };
 }
 
-const suites = [
+const suites: Suite[] = [
   {
     name: "Solana programs and the agent plugin, on a local validator",
     where: "`tests/`",
@@ -97,8 +99,8 @@ const suites = [
   { name: "The API server", where: "`apps/api/`, `packages/`", ...apiTests(), run: "`npm run api:test`", push: true },
   {
     name: "The story replay",
-    where: "`packages/model/scripts/replay.test.cjs`",
-    ...{ tests: count([path.join(root, "packages/model/scripts/replay.test.cjs")], NODE_TEST), ignored: 0 },
+    where: "`packages/model/scripts/`",
+    ...{ tests: count(nodeTests("packages/model/scripts"), NODE_TEST), ignored: 0 },
     run: "`npm run model:replay:test`",
     push: true,
   },
