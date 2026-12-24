@@ -379,6 +379,14 @@ pub async fn run_poster(
                             continue;
                         }
                         Some(_) => {}
+                        None if tips.borrow().slot >= state.latest_slot => {
+                            error!(
+                                "settlement: on-chain checkpoint is at slot {}, and this node no longer holds that block to check it; not posting",
+                                state.latest_slot
+                            );
+                            sleep_then(&mut backoff).await;
+                            continue;
+                        }
                         None => {
                             // Settled past our tip: wait until we have that block, then
                             // resync so it gets checked before we extend it.

@@ -222,7 +222,7 @@ authority = "…"              # only recorded
 - **Keep the RPC private.** It listens on 127.0.0.1 only, and browsers are refused unless `rpc_cors_origins` lists them. Anywhere else, set `rpc_auth_token`, or put it behind a proxy you control. `/health` stays open.
 - **Use separate keys** for the faucet, the genesis funds, the checkpoints and the bridge's relayer. The faucet's key signs for anyone who asks, so it must not be the treasury's.
 - **Keep the clock right** (NTP). A block's time is this machine's clock. It never goes backwards, and nothing limits how far ahead it can be.
-- **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory. With it, the RPC forgets older ones. Keep it well above the longest time Solana may be out of reach, because checkpoints need the block of the last one. `node/dev.toml` suggests 432,000, about two days.
+- **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory. With it, the RPC forgets older ones. Keep it well above the longest time Solana may be out of reach, because checkpoints need the block of the last one. If that block is gone, the node posts no more checkpoints and the log says so. `node/dev.toml` suggests 432,000, about two days.
 - **A snapshot doesn't hold a model's weights.** The files in `models/` belong with the data dir. If one is missing, the node says which and where it goes.
 - **If making a block fails,** the process ends with code 70, and nothing of that block is kept. Have something start it again. It carries on from the last good block.
 - **A restart checks what it runs again** and refuses to start on any difference. A last line that was cut off is dropped.
