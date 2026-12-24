@@ -89,7 +89,7 @@ npm run fmt:check
 
 Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run api:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run api:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. It doesn't run the suites that need a local validator, or the tests that need a graphics card. It also fails when a Rust dependency has a known flaw nobody has reviewed, which can happen on a pull request that didn't touch it: [what to do then](docs/testing.md#known-flaws-in-the-rust-dependencies). To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
 - They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run chain:build-programs` and `npm run model:build-programs`. An old build fails tests the code would pass.
 - The API server's tests that start a real server are skipped until the node, the model tool and the chat model are built. [api.yml](.github/workflows/api.yml) has the commands. Then run `npm run api:test:all`, which runs four test files at a time.

@@ -1,0 +1,39 @@
+name: Advisories
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: advisories-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: Known flaws in the Rust dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - name: cargo-deny
+        env:
+          DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
+          DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/$DENY.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$DENY.tar.gz"
+          echo "$DENY_SHA256  $RUNNER_TEMP/$DENY.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$DENY.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$DENY" >> "$GITHUB_PATH"
+      - name: Every Rust lock file is free of advisories that nobody has reviewed
+        run: npm run advisories:check
