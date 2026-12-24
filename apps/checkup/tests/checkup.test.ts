@@ -1,32 +1,41 @@
 // Wallet check-up: what it finds (apps/site/checkup/detect.js), the one transaction it asks a wallet
-// to sign (apps/site/checkup/fix.js) and the server between them (apps/checkup/server.cjs).
+// to sign (apps/site/checkup/fix.js) and the server between them (apps/checkup/server.ts).
 //
 //   npm run checkup:test
 //
 // The fixtures are real wallets from Solana mainnet with every address, signature and time
-// swapped for made-up ones (apps/checkup/make-fixtures.cjs says how):
+// swapped for made-up ones (apps/checkup/make-fixtures.ts says how):
 //   poisoned.json     a wallet poisoned four times, three of the fakes matching both ends
 //   approvals.json    a drained wallet whose approvals, given to the drainer, are still open
 //   handed-over.json  a drained wallet that handed twelve token accounts to the drainer
 //
 // The last test removes real approvals on a local validator and runs only when asked:
 //   CHECKUP_VALIDATOR=http://127.0.0.1:8899 npm run checkup:test
-"use strict";
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("fs");
-const path = require("path");
-const http = require("http");
-const { Keypair, PublicKey, Message, Transaction, Connection } = require("@solana/web3.js");
-const spl = require("@solana/spl-token");
-const D = require("../site/checkup/detect.js");
-const F = require("../site/checkup/fix.js");
 
-const fixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", `${name}.json`), "utf8"));
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import http from "node:http";
+import crypto from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { Keypair, PublicKey, Message, Transaction, Connection } from "@solana/web3.js";
+import type { ParsedAccountData } from "@solana/web3.js";
+import * as spl from "@solana/spl-token";
+import D from "../../site/checkup/detect.js";
+import F from "../../site/checkup/fix.js";
+import type { Account, Amount, TokenAccount, Transaction as WalletTransaction } from "../../site/checkup/detect.js";
+import { found as present } from "../../../tests/shared/found.ts";
+import { freshServer } from "./fake-mainnet.ts";
+import type { Body } from "./fake-mainnet.ts";
+
+type Fixture = { wallet: string; account: Account; tokenAccounts: TokenAccount[]; history: WalletTransaction[] };
+
+const fixture = (name: string): Fixture => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixtures", `${name}.json`), "utf8"));
 const poisoned = fixture("poisoned");
 const approvals = fixture("approvals");
 const handed = fixture("handed-over");
-const transfers = (x) => x.history.flatMap((t) => D.transfersOf(t, x.wallet));
+const transfers = (x: Fixture) => x.history.flatMap((t) => D.transfersOf(t, x.wallet));
 
 // ---- poisoning --------------------------------------------------------------------------------
 
@@ -45,23 +54,23 @@ test("a poisoned wallet: four fakes, three matching both ends, each soon after a
     assert.equal(D.lookalike(a.fake, a.imitates), a.ends);
     assert.ok(a.after != null && a.after >= 0 && a.after <= 600, `${a.after} s after`);
     assert.deepEqual(a.assets, ["SOL"]);
-    assert.ok(found.real.get(a.imitates).paid >= 1);
+    assert.ok(present(found.real.get(a.imitates)).paid >= 1);
   }
 });
 
 test("paying a fake after its dust is a loss, and the fake never counts as real", () => {
   const found = D.findPoisoning(transfers(poisoned));
-  const fake = found.attempts.find((a) => a.ends === "both");
+  const fake = present(found.attempts.find((a) => a.ends === "both"));
   // The wallet's own real payment to the address the fake imitates, sent to the fake an hour
   // after the dust instead: the mistake poisoning is for.
   const real = poisoned.history.find((t) => D.transfersOf(t, poisoned.wallet).some((x) => x.dir === "out" && x.other === fake.imitates && !D.isDust(x)));
-  const mistake = JSON.parse(JSON.stringify(real).split(fake.imitates).join(fake.fake));
+  const mistake: WalletTransaction = JSON.parse(JSON.stringify(real).split(fake.imitates).join(fake.fake));
   mistake.blockTime = fake.firstAt + 3600;
   mistake.slot = Math.max(...poisoned.history.map((t) => t.slot)) + 1;
   mistake.transaction.signatures = ["mistake"];
   const again = D.findPoisoning([...transfers(poisoned), ...D.transfersOf(mistake, poisoned.wallet)]);
   assert.equal(again.losses.length, 1);
-  const loss = again.losses[0];
+  const loss = present(again.losses[0]);
   assert.equal(loss.fake, fake.fake);
   assert.equal(loss.imitates, fake.imitates);
   assert.equal(loss.ends, "both");
@@ -72,9 +81,9 @@ test("paying a fake after its dust is a loss, and the fake never counts as real"
 });
 
 test("dust: SOL up to 0.0001, any token at zero, a stablecoin up to a cent", () => {
-  const usdc = Object.keys(D.STABLE).find((m) => D.STABLE[m] === "USDC");
-  assert.ok(D.isDust({ asset: "SOL", amount: 100000n }));
-  assert.ok(!D.isDust({ asset: "SOL", amount: 100001n }));
+  const usdc = present(Object.keys(D.STABLE).find((m) => D.STABLE[m] === "USDC"));
+  assert.ok(D.isDust({ asset: "SOL", amount: 100000n } as Amount));
+  assert.ok(!D.isDust({ asset: "SOL", amount: 100001n } as Amount));
   assert.ok(D.isDust({ asset: "SomeMint", amount: 0n, decimals: 6 }));
   assert.ok(!D.isDust({ asset: "SomeMint", amount: 1n, decimals: 6 }));
   assert.ok(D.isDust({ asset: usdc, amount: 10000n, decimals: 6 }));
@@ -122,13 +131,15 @@ test("a drained wallet: twelve token accounts handed to one address, with what e
   const now = new Map(handed.tokenAccounts.map((a) => [a.pubkey, a.account.data.parsed.info]));
   const again = h.filter((x) => now.has(x.account));
   assert.equal(again.length, 1);
-  assert.equal(now.get(again[0].account).owner, handed.wallet);
-  assert.equal(now.get(again[0].account).mint, again[0].mint);
-  assert.equal(now.get(again[0].account).tokenAmount.amount, "0");
+  const mine = present(again[0]);
+  const held = present(now.get(mine.account));
+  assert.equal(held.owner, handed.wallet);
+  assert.equal(held.mint, mine.mint);
+  assert.equal(held.tokenAmount?.amount, "0");
 });
 
 test("approvals and close rights the wallet gave itself aren't permissions", () => {
-  const acct = JSON.parse(JSON.stringify(approvals.tokenAccounts[0]));
+  const acct: TokenAccount = JSON.parse(JSON.stringify(approvals.tokenAccounts[0]));
   acct.account.data.parsed.info.delegate = approvals.wallet;
   acct.account.data.parsed.info.closeAuthority = approvals.wallet;
   assert.deepEqual(D.readPermissions([acct], approvals.wallet), { delegates: [], closers: [] });
@@ -136,7 +147,7 @@ test("approvals and close rights the wallet gave itself aren't permissions", () 
   acct.account.data.parsed.info.closeAuthority = "Stranger11111111111111111111111111111111111";
   const { closers } = D.readPermissions([acct], approvals.wallet);
   assert.equal(closers.length, 1);
-  assert.equal(closers[0].closer, "Stranger11111111111111111111111111111111111");
+  assert.equal(closers[0]?.closer, "Stranger11111111111111111111111111111111111");
 });
 
 test("what an address is: a wallet, empty, handed to a program, a token account, a mint, a program", () => {
@@ -145,7 +156,7 @@ test("what an address is: a wallet, empty, handed to a program, a token account,
   // The System Program's assign changes a wallet's owner and leaves it with no data.
   const handedWallet = { ...poisoned.account, owner: "Drain1111111111111111111111111111111111111", space: 0, data: ["", "base64"] };
   assert.deepEqual(D.accountKind(handedWallet), { kind: "handed", owner: "Drain1111111111111111111111111111111111111" });
-  const t = approvals.tokenAccounts[0];
+  const t = present(approvals.tokenAccounts[0]);
   assert.deepEqual(D.accountKind({ ...t.account, space: 165 }), { kind: "token-account", owner: t.account.owner, wallet: approvals.wallet });
   assert.equal(D.accountKind({ owner: D.TOKEN, executable: false, space: 82, data: { program: "spl-token", parsed: { type: "mint", info: {} } } }).kind, "mint");
   assert.equal(D.accountKind({ owner: "BPFLoaderUpgradeab1e11111111111111111111111", executable: true, space: 36, data: ["", "base64"] }).kind, "program");
@@ -153,15 +164,16 @@ test("what an address is: a wallet, empty, handed to a program, a token account,
 });
 
 test("a wallet handed to a program, from its history", () => {
-  const tx = JSON.parse(JSON.stringify(poisoned.history[0]));
-  tx.transaction.message.instructions = [{ program: "system", programId: D.SYSTEM, parsed: { type: "assign", info: { account: poisoned.wallet, owner: "Drain1111111111111111111111111111111111111" } } }];
+  const tx: WalletTransaction = JSON.parse(JSON.stringify(poisoned.history[0]));
+  const info = { account: poisoned.wallet, owner: "Drain1111111111111111111111111111111111111" };
+  tx.transaction.message.instructions = [{ program: "system", programId: D.SYSTEM, parsed: { type: "assign", info } }];
   tx.meta.innerInstructions = [];
   const h = D.handoversOf(tx, poisoned.wallet);
   assert.equal(h.length, 1);
-  assert.equal(h[0].type, "wallet");
-  assert.equal(h[0].to, "Drain1111111111111111111111111111111111111");
+  assert.equal(h[0]?.type, "wallet");
+  assert.equal(h[0]?.to, "Drain1111111111111111111111111111111111111");
   // Making a new account and handing it to a program is ordinary: not the wallet's own.
-  tx.transaction.message.instructions[0].parsed.info.account = "NewAccount111111111111111111111111111111111";
+  info.account = "NewAccount111111111111111111111111111111111";
   assert.equal(D.handoversOf(tx, poisoned.wallet).length, 0);
 });
 
@@ -184,23 +196,25 @@ test("the fix is the token program's Revoke for each account, signed by the wall
   const owner = Keypair.generate().publicKey;
   const blockhash = Keypair.generate().publicKey.toBase58();
   const accounts = [D.TOKEN, D.TOKEN_2022, D.TOKEN].map((program) => ({ account: Keypair.generate().publicKey.toBase58(), program }));
-  const [tx, ...more] = F.revokeTransactions(owner.toBase58(), accounts, blockhash);
+  const [first, ...more] = F.revokeTransactions(owner.toBase58(), accounts, blockhash);
+  const tx = present(first);
   assert.equal(more.length, 0);
   // What web3.js reads in it is what it reads in a transaction it builds itself from
   // spl-token's own Revoke, with the wallet paying (which makes the wallet writable in both).
   const read = Transaction.populate(Message.from(tx.subarray(65)));
-  assert.equal(read.feePayer.toBase58(), owner.toBase58());
+  assert.equal(read.feePayer?.toBase58(), owner.toBase58());
   assert.equal(read.recentBlockhash, blockhash);
   const theirs = new Transaction({ feePayer: owner, recentBlockhash: blockhash });
   for (const a of accounts) theirs.add(spl.createRevokeInstruction(new PublicKey(a.account), owner, [], new PublicKey(a.program)));
   const want = Transaction.populate(Message.from(theirs.serializeMessage())).instructions;
   assert.equal(read.instructions.length, want.length);
   read.instructions.forEach((ix, i) => {
-    assert.equal(ix.programId.toBase58(), want[i].programId.toBase58());
-    assert.deepEqual(Buffer.from(ix.data), Buffer.from(want[i].data));
+    const theirIx = present(want[i]);
+    assert.equal(ix.programId.toBase58(), theirIx.programId.toBase58());
+    assert.deepEqual(Buffer.from(ix.data), Buffer.from(theirIx.data));
     assert.deepEqual(
       ix.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable]),
-      want[i].keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable]),
+      theirIx.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable]),
     );
   });
   // One empty signature, for the wallet.
@@ -221,9 +235,10 @@ test("many approvals go in transactions of twenty, each under Solana's 1,232 byt
 
 test("the page refuses a transaction that does anything but Revoke", () => {
   const owner = Keypair.generate().publicKey.toBase58();
-  const accounts = [{ account: Keypair.generate().publicKey.toBase58(), program: D.TOKEN }];
-  const good = F.revokeTransactions(owner, accounts, Keypair.generate().publicKey.toBase58())[0];
-  const bad = (change) => {
+  const own = { account: Keypair.generate().publicKey.toBase58(), program: D.TOKEN };
+  const accounts = [own];
+  const good = present(F.revokeTransactions(owner, accounts, Keypair.generate().publicKey.toBase58())[0]);
+  const bad = (change: (tx: Uint8Array) => void) => {
     const t = Uint8Array.from(good);
     change(t);
     return t;
@@ -233,8 +248,8 @@ test("the page refuses a transaction that does anything but Revoke", () => {
   assert.throws(() => F.readRevokes(bad((t) => (t[65] = 2))), /one wallet/); // a second signer
   assert.throws(() => F.readRevokes(Uint8Array.from([...good, 0])), /left over/);
   assert.throws(() => F.readRevokes(good.subarray(0, good.length - 1)), /short/);
-  assert.throws(() => F.revokeMessage(owner, [{ account: accounts[0].account, program: D.SYSTEM }], D.SYSTEM), /token program/);
-  assert.throws(() => F.revokeMessage(owner, [accounts[0], accounts[0]], D.SYSTEM), /twice/);
+  assert.throws(() => F.revokeMessage(owner, [{ account: own.account, program: D.SYSTEM }], D.SYSTEM), /token program/);
+  assert.throws(() => F.revokeMessage(owner, [own, own], D.SYSTEM), /twice/);
   assert.throws(() => F.revokeMessage("nope", accounts, D.SYSTEM), /address/);
 });
 
@@ -243,11 +258,13 @@ test("the page refuses a transaction that does anything but Revoke", () => {
 /** A stand-in RPC that answers from the fixtures, counting calls. With `noHelius` it doesn't
  *  know getTransactionsForAddress, like an ordinary RPC. A token account added to `revoked`
  *  answers from then on without its delegate, as after a Revoke. */
-function fakeRpc({ noHelius = false } = {}) {
+type FakeRpc = { server: http.Server; calls: string[]; revoked: Set<string>; url: string };
+
+function fakeRpc({ noHelius = false } = {}): Promise<FakeRpc> {
   const wallets = new Map([poisoned, approvals, handed].map((x) => [x.wallet, x]));
-  const calls = [];
-  const revoked = new Set();
-  const asNow = (a) => {
+  const calls: string[] = [];
+  const revoked = new Set<string>();
+  const asNow = (a: TokenAccount) => {
     if (!revoked.has(a.pubkey)) return a;
     const info = { ...a.account.data.parsed.info };
     delete info.delegate;
@@ -257,10 +274,10 @@ function fakeRpc({ noHelius = false } = {}) {
   const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
-    const { method, params } = JSON.parse(body);
+    const { method, params }: { method: string; params: [string, { programId: string }] } = JSON.parse(body);
     calls.push(method);
-    const answer = (result) => res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
-    const fail = (code, message) => res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message } }));
+    const answer = (result: unknown) => res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    const fail = (code: number, message: string) => res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message } }));
     const x = wallets.get(params[0]);
     const tokenAccount = approvals.tokenAccounts.find((a) => a.pubkey === params[0]);
     if (method === "getAccountInfo" && tokenAccount) return answer({ context: { slot: 1 }, value: { ...tokenAccount.account, space: 165 } });
@@ -275,25 +292,24 @@ function fakeRpc({ noHelius = false } = {}) {
     }
     fail(-32601, "Method not found");
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, calls, revoked, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, calls, revoked, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })));
 }
 
 /** The check-up's server on a free port, reading from `rpcUrl`. A fresh copy each time, so the
  *  limits start from nothing. */
-function checkupServer(rpcUrl, env = {}) {
+async function checkupServer(rpcUrl: string, env: Record<string, string> = {}): Promise<{ server: http.Server; url: string }> {
   Object.assign(process.env, { CHECKUP_RPC: rpcUrl, CHECKUP_DAILY_SCANS: "2000", ...env });
-  delete require.cache[require.resolve("./server.cjs")];
-  const mod = require("./server.cjs");
+  const mod = await freshServer();
   const server = mod.start(0);
-  return new Promise((resolve) => server.on("listening", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) => server.on("listening", () => resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })));
 }
 
-const post = (url, body, ip = "203.0.113.1") =>
-  fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": ip }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+const post = (url: string, body: unknown, ip = "203.0.113.1") =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-real-ip": ip }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: (await r.json()) as Body }));
 
 test("the server scans an address and says what the page shows, never writing the address down", async (t) => {
   const rpc = await fakeRpc();
-  const logged = [];
+  const logged: string[] = [];
   const log = console.log;
   const err = console.error;
   console.log = (...a) => logged.push(a.join(" "));
@@ -310,14 +326,14 @@ test("the server scans an address and says what the page shows, never writing th
   assert.equal(r.status, 200);
   assert.equal(r.body.kind, "wallet");
   assert.equal(r.body.fakeCount, 4);
-  assert.equal(r.body.fakes[0].ends, "both");
+  assert.equal(r.body.fakes[0]?.ends, "both");
   assert.ok(r.body.fakes.every((f) => f.real && f.real.paid >= 1));
   assert.deepEqual(r.body.history, { read: 66, all: true, from: Math.min(...poisoned.history.map((x) => x.blockTime)), to: Math.max(...poisoned.history.map((x) => x.blockTime)) });
 
   const a = await post(`${app.url}/checkup/scan`, { address: approvals.wallet });
   assert.equal(a.body.delegates.length, 10);
   assert.ok(a.body.delegates.every((d) => d.since && d.since.at && d.since.sig), "each approval dated from the history");
-  assert.equal(a.body.tokens[Object.keys(D.STABLE)[0]].symbol, "USDC");
+  assert.equal(a.body.tokens[present(Object.keys(D.STABLE)[0])]?.symbol, "USDC");
 
   const h = await post(`${app.url}/checkup/scan`, { address: handed.wallet });
   assert.equal(h.body.handovers.length, 12);
@@ -326,7 +342,7 @@ test("the server scans an address and says what the page shows, never writing th
   // A token account pasted by mistake is pointed at the wallet that owns it, without reading
   // its history.
   const reads = rpc.calls.length;
-  const ta = await post(`${app.url}/checkup/scan`, { address: approvals.tokenAccounts[0].pubkey });
+  const ta = await post(`${app.url}/checkup/scan`, { address: approvals.tokenAccounts[0]?.pubkey });
   assert.equal(ta.body.kind, "token-account");
   assert.equal(ta.body.wallet, approvals.wallet);
   assert.ok(!rpc.calls.slice(reads).includes("getTransactionsForAddress"));
@@ -335,7 +351,7 @@ test("the server scans an address and says what the page shows, never writing th
   assert.equal(p.status, 200);
   assert.equal(p.body.delegates.length, 10);
 
-  const bh = await fetch(`${app.url}/checkup/blockhash`).then((x) => x.json());
+  const bh = await fetch(`${app.url}/checkup/blockhash`).then((x) => x.json() as Promise<{ blockhash: string }>);
   assert.equal(bh.blockhash, D.SYSTEM);
 
   for (const line of logged) for (const w of [poisoned.wallet, approvals.wallet, handed.wallet, "203.0.113.1"]) assert.ok(!line.includes(w), `logged: ${line}`);
@@ -419,15 +435,14 @@ test("the server finds the same on an RPC without Helius's history method", asyn
 // ---- on a validator ---------------------------------------------------------------------------
 
 test("on a validator: the fix removes approvals on both token programs, and moves nothing", { skip: !process.env.CHECKUP_VALIDATOR }, async () => {
-  const crypto = require("crypto");
   // An ed25519 key from the keypair's 32-byte seed, for Node's own signing.
-  const signer = (kp) => crypto.createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(kp.secretKey.subarray(0, 32))]), format: "der", type: "pkcs8" });
-  const conn = new Connection(process.env.CHECKUP_VALIDATOR, "confirmed");
+  const signer = (kp: Keypair) => crypto.createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(kp.secretKey.subarray(0, 32))]), format: "der", type: "pkcs8" });
+  const conn = new Connection(present(process.env.CHECKUP_VALIDATOR), "confirmed");
   const owner = Keypair.generate();
   const drainer = Keypair.generate().publicKey;
   const sig = await conn.requestAirdrop(owner.publicKey, 2e9);
   await conn.confirmTransaction(sig, "confirmed");
-  const accounts = [];
+  const accounts: { account: string; program: string }[] = [];
   for (const program of [spl.TOKEN_PROGRAM_ID, spl.TOKEN_2022_PROGRAM_ID]) {
     const mint = await spl.createMint(conn, owner, owner.publicKey, null, 6, undefined, undefined, program);
     const ata = await spl.createAssociatedTokenAccount(conn, owner, mint, owner.publicKey, undefined, program);
@@ -443,7 +458,8 @@ test("on a validator: the fix removes approvals on both token programs, and move
   assert.ok(before.delegates.every((d) => d.any));
 
   const { blockhash } = await conn.getLatestBlockhash("confirmed");
-  const [tx] = F.revokeTransactions(owner.publicKey.toBase58(), before.delegates.map((d) => ({ account: d.account, program: d.program })), blockhash);
+  const [first] = F.revokeTransactions(owner.publicKey.toBase58(), before.delegates.map((d) => ({ account: d.account, program: d.program })), blockhash);
+  const tx = present(first);
   // The wallet's part: sign the message and put the signature in the empty slot.
   tx.set(crypto.sign(null, tx.subarray(65), signer(owner)), 1);
   const lamports = await conn.getBalance(owner.publicKey);
@@ -451,7 +467,7 @@ test("on a validator: the fix removes approvals on both token programs, and move
   await conn.confirmTransaction(sent, "confirmed");
 
   for (const a of accounts) {
-    const info = (await conn.getParsedAccountInfo(new PublicKey(a.account))).value.data.parsed.info;
+    const info = (present((await conn.getParsedAccountInfo(new PublicKey(a.account))).value).data as ParsedAccountData).parsed.info;
     assert.equal(info.delegate, undefined);
     assert.equal(info.tokenAmount.amount, "5000000");
   }

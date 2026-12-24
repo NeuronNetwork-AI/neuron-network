@@ -29,7 +29,7 @@ pub const FEWER_ASKS: u8 = 1;
 pub const ANSWERS: &[u8; 1728] = include_bytes!("judge_table.bin");
 
 /// The band of `part` as a share of `whole`: 0 none, 1 under 1%, 2 1-10%, 3 10-50%, 4 50-90%,
-/// 5 90% or more. The same steps as the training data's (facts.cjs `share`).
+/// 5 90% or more. The same steps as the training data's (facts.ts `share`).
 pub fn share(part: u128, whole: u128) -> u8 {
     if whole == 0 || part == 0 {
         0
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn shares_band_as_the_training_data_does() {
-        // facts.cjs: none, <1, 1-10, 10-50, 50-90, 90+.
+        // facts.ts: none, <1, 1-10, 10-50, 50-90, 90+.
         assert_eq!(share(0, 100), 0);
         assert_eq!(share(5, 0), 0);
         assert_eq!(share(9, 1000), 1);
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(share(899, 1000), 4);
         assert_eq!(share(900, 1000), 5);
         assert_eq!(share(5000, 1000), 5);
-        // A token's share goes through thousandths first, as in collect.cjs partsOf.
+        // A token's share goes through thousandths first, as in collect.ts partsOf.
         assert_eq!(share(per_mille(1, 3000) as u128, 1000), 0);
         assert_eq!(share(per_mille(2999, 3000) as u128, 1000), 5);
         assert_eq!(per_mille(7, 0), 1000);

@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
-import { failsUntilFixed } from "../../../../tests/shared/fails-until-fixed.ts";
 import { openProfiles } from "../index.ts";
 import { found } from "../../../../tests/shared/found.ts";
 
@@ -33,17 +32,38 @@ function opened(t: TestContext, entries: object[] = [], more: Partial<Sources> =
   return { profiles, events };
 }
 
-test("a visit with damaged lines doesn't hide the profiles after it", failsUntilFixed("a logged visit's lines are used unchecked, so a damaged one stops the reading", (t) => {
+test("a visit with damaged lines doesn't hide the profiles after it", (t) => {
   for (const lines of [[null], "Hello!", {}]) {
     const { profiles } = opened(t, [profileOf(ANN), { type: "visit", wallet: ANN, name: "Mia", lines, ended: AT }, profileOf(BOB)]);
     assert.equal(profiles.get(BOB)?.wallet, BOB);
   }
-}));
+});
 
-test("a visit with a line that has no words doesn't take its reader's profile away", failsUntilFixed("a logged line without words breaks the profile of the wallet it belongs to", (t) => {
+test("a visit with a line that has no words doesn't take its reader's profile away", (t) => {
   const { profiles } = opened(t, [profileOf(ANN), { type: "visit", wallet: ANN, name: "Mia", lines: [{ n: 4, who: "Mia" }], ended: AT }]);
-  assert.doesNotThrow(() => profiles.get(ANN));
-}));
+  assert.equal(found(profiles.get(ANN)).visits, 1);
+});
+
+test("a visit keeps its whole lines when another of them is damaged", (t) => {
+  const whole = { n: 5, who: "Mia", line: "Hello, moon!" };
+  const { profiles } = opened(t, [profileOf(ANN), { type: "visit", wallet: ANN, name: "Mia", lines: [null, { n: 4, who: "Mia" }, { who: "Mia", line: "Hi!" }, whole], ended: AT }]);
+  assert.deepEqual(found(profiles.get(ANN)).lines, [{ ...whole, at: AT }]);
+});
+
+test("a reader's name that isn't text doesn't hide the profiles after it", (t) => {
+  const { profiles } = opened(t, [{ ...profileOf(ANN), name: 7 }, profileOf(BOB, { name: "Zed" })]);
+  assert.deepEqual([ANN, BOB].map((wallet) => found(profiles.get(wallet)).name), [null, "Zed"]);
+});
+
+test("picks with damaged lines don't hide the picks after them", (t) => {
+  const { profiles } = opened(t, [], {
+    picked: (add) => {
+      for (const lines of ["good", {}, 7]) add({ type: "picks", wallet: ANN, lines } as unknown as Parameters<typeof add>[0]);
+      add({ type: "picks", wallet: BOB, lines: [{ pick: "good" }] });
+    },
+  });
+  assert.deepEqual(found(profiles.get(BOB)).picks, { sheets: 1, marked: 1 });
+});
 
 test("a wallet that only asked questions has no character to show a visit for", (t) => {
   const { profiles } = opened(t, [], { asked: (add) => add({ type: "asked", wallet: ANN, id: "q1", to: "lily", text: "Why?", at: AT }) });

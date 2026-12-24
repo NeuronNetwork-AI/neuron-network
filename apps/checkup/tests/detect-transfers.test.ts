@@ -1,20 +1,20 @@
-"use strict";
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const D = require("../site/checkup/detect.js");
-const { made, WALLET, REAL, transfer, transaction, paid, dusted } = require("./fake-mainnet.cjs");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import D from "../../site/checkup/detect.js";
+import type { Transaction } from "../../site/checkup/detect.js";
+import { made, WALLET, REAL, transfer, transaction, paid, dusted } from "./fake-mainnet.ts";
 
 const MINE = made("MyTa", "a", "1111");
 const ALSO_MINE = made("MyTb", "b", "1111");
-const balance = (accountIndex, owner) => ({ accountIndex, owner, mint: "Mint1", uiTokenAmount: { amount: "9", decimals: 6 } });
-const transfers = (...txs) => txs.flatMap((tx) => D.transfersOf(tx, WALLET));
+const balance = (accountIndex: number, owner: string) => ({ accountIndex, owner, mint: "Mint1", uiTokenAmount: { amount: "9", decimals: 6 } });
+const transfers = (...txs: Transaction[]) => txs.flatMap((tx) => D.transfersOf(tx, WALLET));
 
 test("a missing, failed or bare transaction moves nothing", () => {
   const failed = paid("s", 1);
   failed.meta.err = { InstructionError: [0, "Custom"] };
 
   assert.equal(transfers(paid("ok", 1)).length, 1);
-  assert.deepEqual([D.transfersOf(null, WALLET), D.transfersOf({ transaction: {} }, WALLET), D.transfersOf(failed, WALLET)], [[], [], []]);
+  assert.deepEqual([D.transfersOf(null, WALLET), D.transfersOf({ transaction: {} } as Transaction, WALLET), D.transfersOf(failed, WALLET)], [[], [], []]);
 });
 
 test("instructions the RPC could not parse are skipped and the ones beside them kept", () => {

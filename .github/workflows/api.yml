@@ -108,7 +108,7 @@ jobs:
         run: npm run api:test:all | tee "$RUNNER_TEMP/api.tap"
       - name: The story replay's tests
         shell: bash
-        run: node --test --test-reporter=tap packages/model/scripts/replay.test.cjs | tee "$RUNNER_TEMP/replay.tap"
+        run: node --test --test-reporter=tap packages/model/scripts/replay.test.ts | tee "$RUNNER_TEMP/replay.tap"
       - name: No test was skipped
         run: |
           if grep -h '# SKIP' "$RUNNER_TEMP/api.tap" "$RUNNER_TEMP/replay.tap"; then

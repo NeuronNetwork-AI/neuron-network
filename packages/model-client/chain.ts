@@ -66,7 +66,7 @@ export type NodeOptions = {
   lane?: NodeLane | true | null;
 };
 type Upgrades = { post_quantum_keys?: number; big_models?: number; wide_models?: number; model_lane?: number };
-export type NodeGenesis = { genesis_blockhash: string; genesis_state_root: string; genesis_time: number; upgrades?: Upgrades; programs?: { sha256: string }[]; models?: { sha256: string }[] };
+export type NodeGenesis = { version?: number; genesis_blockhash: string; genesis_state_root: string; genesis_time: number; upgrades?: Upgrades; programs?: { sha256: string }[]; models?: { sha256: string }[] };
 export type LocalNode = {
   readonly url: string;
   readonly connection: Connection;

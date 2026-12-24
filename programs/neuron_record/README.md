@@ -1,77 +1,57 @@
 # neuron_record
 
-Keeps the live story on Solana, a page at a time.
+Keeps the live story on Solana, a page at a time, in one unbroken line.
 
-The story's driver keeps every line the cast writes in one file that only grows, each entry naming the hash of the one before ([apps/api/append-log](../../apps/api/append-log/README.md)). About once an hour it posts the entries written since the last page as the next **page**: which entries, their turns, the file's fingerprint at the page's last entry, and the lines themselves as text ([apps/api/story](../../apps/api/story/README.md)). The program makes the pages one unbroken line:
+The story's server keeps every line in [a file that only grows](../../apps/api/append-log/README.md). About once an hour it posts the new lines as the next page ([how to switch that on](../../apps/api/deploy/README.md#the-story-on-solana)). The text itself is in the transactions, not in an account, so a page costs only its fees.
 
-- **In order:** a page must be the next number, start at the entry after the last page's last entry, and name the file fingerprint the last page ended on.
-- **The text is checked as it arrives:** it comes as transaction data in pieces of 900 bytes (the last piece is what is left). Each piece must start where the text so far ends, so a piece that lands twice is refused, and each is folded into the page's text hash: 32 zero bytes, then `hash = sha256("neuron-record-text-v1" ‖ hash ‖ piece)` for every piece. The pieces are a fixed size so the hash depends on the text alone.
-- **Tamper-evident:** a page counts only once it is closed with all of its text. Closing folds it into a hash chain, `head = sha256("neuron-record-page-v1" ‖ prev ‖ header ‖ text hash)`, where `header` is the page's 136 bytes as they were sent. `head` stays in the record's account, so the pages can't be reordered, dropped or swapped later without it showing.
-
-One `StoryRecord` PDA per story: `["record", id u64 LE]`. It holds the number of pages, the next entry, the last page's header and text hash, `head`, and the page being written if one is open. The text itself is in the transactions, not in an account, which is why a page costs only its fees.
-
-| Instruction | Signer | Notes |
-|---|---|---|
-| `initialize(id, recorder)` | admin = the program's **upgrade authority** | Stops anyone else from taking a story's address first (`NotUpgradeAuthority`). |
-| `open_page(header)` | recorder | Errors 6001 `PageOpen`, 6003 `WrongPage`, 6004 `WrongEntry`, 6005 `EmptyPage`, 6006 `WrongRecordHead`, 6007 `BadTextLength` (1 byte to 1 MiB) |
-| `write_text(index, offset, bytes)` | recorder | 6002 `NoOpenPage`, 6003 `WrongPage`, 6008 `WrongOffset`, 6009 `WrongChunk` |
-| `close_page(index)` | recorder | 6010 `TextIncomplete`. Emits `PagePosted` with the header, the text hash and the new `head` |
-| `abandon_page(index)` | recorder | Drops the open page so it can be started again. The record stays where the last closed page left it |
-| `set_recorder(recorder)` | admin | The old key can't post from that moment. A page it left open stays open for the new one |
-| `propose_admin` / `accept_admin` | admin, then the new admin | Two-step handover |
-
-## What a page holds
-
-The header (`PageHeader`, 136 bytes, little-endian, in this order): `index`, `first_entry`, `last_entry`, `prev_record_head`, `record_head`, `first_turn`, `last_turn`, `lines`, `chain_slot` (the last block of Neuron Network that wrote any of it), `from_ts`, `to_ts`, `text_len`. Every field comes from the story's file, so anyone with a copy of the file can work out the same header.
-
-The text is one line per entry of the file, tab-separated:
-
-| Line | Written for |
-|---|---|
-| `S` chain, genesis, program, model name, model sha256, next turn | the driver started (this is where a page names the model) |
-| `C` chapter, opening | a chapter began |
-| `L` turn, who, line | a line of the story, as readers saw it |
-| `P` turn, who | a turn that gave no line |
-| `X` type | anything newer |
-
-What the model was asked, a reader's own question and wallet address, seeds and transaction ids are **not** in the text. They stay in the file, and the page carries the file's fingerprint (`record_head`), so a copy of the file can still be checked against Solana.
+A page must be the next number, start where the last one ended, and arrive whole. Every closed page is folded into one hash, `head`, that stays in the record's account, so pages can't be reordered, dropped or swapped later without it showing. The formats and hashes are in [src/state](src/state).
 
 ## What it proves, and what it doesn't
 
-The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story from Solana's history without our servers and check it against the account: `node apps/api/scripts/pages-check.ts --rpc <Solana RPC URL>` (add `--record` with a copy of the file to check that too, `--print` to read the story).
+The text was on Solana by the time of the page's transactions, and it hasn't changed since. Anyone can read the story back without our servers and check it against the account:
 
-It is the recorder's account of the story. A page doesn't show that the model wrote those words: re-running the chain's blocks does that. A page that was wrong when it was posted stays wrong: the program has no way to take a closed page back.
+```bash
+node apps/api/scripts/pages-check.ts --rpc <Solana RPC URL>    # --print shows the story
+```
 
-The text is in Solana's transaction history, which archive nodes keep; the network's validators don't promise to keep old transactions for ever. What stays in the account for good is `head`, which the whole text can be checked against. A test network's history is not kept the way the main network's is.
+- It is the server's account of the story. A page doesn't show that the model wrote those words: running the chain's blocks again does that.
+- A page that was wrong when it was posted stays wrong. The program can't take a closed page back.
+- Solana's validators don't promise to keep old transactions for ever, and a test network's are kept less well than the main network's. `head` stays in the account for good. Reading the text back needs a node that still has the transactions. From one that has lost some, the script checks the pages it can and stops with exit code 2.
+- With `--record <a copy of the file>`, the script checks the account without any of Solana's history: the file, cut into pages the same way, must give the same `head`. That is enough, because the program folds a page in only after hashing the text it was sent.
 
-Reading the text back therefore needs a node that still has the record's transactions. From a node that has lost the early ones, `pages-check.ts` says so, reads and checks the pages it can, and stops with exit code 2. With `--record` it then checks the account another way, which needs no history at all: the file, cut into pages the way the driver cuts it, must give the account's `head`. The program only folds a page into `head` after hashing the text it was sent, so the same `head` means the same pages, word for word. A local test validator keeps only a few minutes of transactions, so this is what a check against one usually comes to.
+What the model was asked, a reader's own question and wallet address, seeds and transaction ids are not in the text. They stay in the file, and each page carries the file's fingerprint.
 
 ## Cost
 
-Counted from the real record: its first 160 hours are 160 pages and 4.3 MB of text, which take 5,184 transactions (for each page one to open, one for each 900 bytes, one to close). That is 32 transactions an hour on average and 39 in the busiest hour, and 0.026 SOL in fees for all of them at Solana's base fee, about 0.004 SOL a day. The record's account takes a one-time deposit of 0.0047 SOL.
+The story's first 160 hours are 160 pages and 4.3 MB of text. They take 5,184 transactions, 32 an hour on average and 39 in the busiest hour, and 0.026 SOL in fees at Solana's base fee, about 0.004 SOL a day. The record's account takes a one-time deposit of 0.0047 SOL.
 
-**Interface note:** the driver reads `StoryRecord` by raw byte offset and builds `PageHeader` by hand. Field order is fixed; a Rust unit test, `apps/api/story/pages/tests/pages.test.ts` and `tests/neuron_record.ts` check the offsets and that the driver's hashes are the program's.
+## Must not
+
+- Let anyone but the key that can upgrade the program start a record. Otherwise someone could take the story's address first.
+- Change the order of the fields in `PageHeader` or `StoryRecord`. The server builds one and reads the other byte by byte, and the hashes are taken over them. Add new fields only at the end of `StoryRecord`.
+
+`set_recorder` stops the old posting key at once. A page it left open stays open, for the new key to finish or drop (`abandon_page`).
 
 ## On devnet
 
-The program is on Solana's test network since 2026-12-12 (slot 532422055, [transaction](https://explorer.solana.com/tx/zRgDKdAy4nhg1afrKmgYRCgtjNonKuV4EHHsYjnvPiTGWrpWhoTnRmVsWHPMwKNNZzVmqdHQQfMduencJL8R1dC?cluster=devnet)) at [`B2WcmVkrmwAQA48zydgkhTutSW9z422FZ4Ny45PE1u9T`](https://explorer.solana.com/address/B2WcmVkrmwAQA48zydgkhTutSW9z422FZ4Ny45PE1u9T?cluster=devnet). It is this folder built in the newer program format (265,352 bytes, SHA-256 `f8096765bc25ee33270b317bc88d3b922e73de75f7880a80653d6580d4b47360`). The key that can upgrade it is the one that holds the other programs there.
+It is on Solana's test network at [`B2WcmVkrmwAQA48zydgkhTutSW9z422FZ4Ny45PE1u9T`](https://explorer.solana.com/address/B2WcmVkrmwAQA48zydgkhTutSW9z422FZ4Ny45PE1u9T?cluster=devnet) since 2026-12-12 (265,352 bytes, SHA-256 `f8096765bc25ee33270b317bc88d3b922e73de75f7880a80653d6580d4b47360`). The key that can upgrade it is the one that holds the other programs there.
 
-Two records are started there, both with the recorder [`HR7bLKbn1kM9B4QsCWJArA5aLFXxxSSwP5nMAZhCbMLh`](https://explorer.solana.com/address/HR7bLKbn1kM9B4QsCWJArA5aLFXxxSSwP5nMAZhCbMLh?cluster=devnet):
+Two records are there, both posted by [`HR7bLKbn1kM9B4QsCWJArA5aLFXxxSSwP5nMAZhCbMLh`](https://explorer.solana.com/address/HR7bLKbn1kM9B4QsCWJArA5aLFXxxSSwP5nMAZhCbMLh?cluster=devnet):
 
-- **The story's record**, number 1, at [`43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2`](https://explorer.solana.com/address/43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2?cluster=devnet). The live story posts its pages here since 2026-12-12. The driver began with the record's first hour (turn 97,931, the hour from 00:00 UTC on 2026-12-06) and posts the hours written before the switch-on oldest first, six at a time, so those pages reached Solana later than the hour they hold. Each page's header says when its lines were written. The driver's own list of the pages it has posted, with every transaction that carried them, is at [neuronnetwork.dev/feed/pages](https://neuronnetwork.dev/feed/pages).
-- **A test record**, number 1000, at [`8EiPW4UoP7xc1SJKswtXieeGaVowLTK4SZr1pMWqG9qs`](https://explorer.solana.com/address/8EiPW4UoP7xc1SJKswtXieeGaVowLTK4SZr1pMWqG9qs?cluster=devnet). On 2026-12-12 the driver posted the live story's first two hours to it from a copy of the record: turns 97,931 to 98,282, 348 lines and 36,586 bytes of text, in 46 transactions that cost 0.00023 SOL. Page 0 was [opened](https://explorer.solana.com/tx/3jAxHqWEzFUHdwpDWcLxzwvUo6RyPzxD2nDdyawKZWppP4PWwJ8t1JvXYgEXQH5Ysyq6vHcumTSP6qxtcEHNDoCf?cluster=devnet) and [closed](https://explorer.solana.com/tx/4ZQfdVqrruHnpCkoe98WpMPAiYJF1Eg7fHLiEyrxMd6M4NeAKHQUPygQp3DfZokEUom2hHD2opb66tfgMefwtwPP?cluster=devnet), then page 1 was [opened](https://explorer.solana.com/tx/5tAtwkiLV3xtwUnF1otmxQodBiAeqGHtTo1RaF8r7TpBLhpNbkcUft71gYrWvechoh2TSGjfmfA7ckA3gcoJvzCg?cluster=devnet) and [closed](https://explorer.solana.com/tx/2vfU6RRJjLnH17jUV9fKLNWw9wouQXqZndc2PNE5xqytmTDybk5MzPfJhB2dpSQuR53HRk8DUfMnbjjGfTEmbyGP?cluster=devnet). The text is in the instruction data of the transactions in between. Page 1 is a full hour, 37 transactions, and took 42 seconds.
+- **The story's record**, number 1, at [`43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2`](https://explorer.solana.com/address/43GJz3bw4J5xNxvgVmXAEJ3Wq7HKERnQf66RoysNV6k2?cluster=devnet). It begins at turn 97,931, the hour from 00:00 UTC on 2026-12-06. The hours before the switch-on of 2026-12-12 were posted later than they were written, and each page says when its lines were written. The server's list of posted pages is at [neuronnetwork.dev/feed/pages](https://neuronnetwork.dev/feed/pages).
+- **A test record**, number 1000, at [`8EiPW4UoP7xc1SJKswtXieeGaVowLTK4SZr1pMWqG9qs`](https://explorer.solana.com/address/8EiPW4UoP7xc1SJKswtXieeGaVowLTK4SZr1pMWqG9qs?cluster=devnet), with the story's first two hours.
 
-Anyone can read either record back from Solana's public address, with no key and nothing from our servers. This checks every page of the test record and prints the story:
+To read one back with no key, and nothing from our servers:
 
 ```bash
 node apps/api/scripts/pages-check.ts --rpc https://api.devnet.solana.com --id 1000 --print
 ```
 
-Without `--id 1000` it reads the story's record. That one grows by a page an hour, and the public address answers about one transaction a second, so it takes longer the more pages there are.
+Without `--id 1000` it reads the story's record. The public address answers about one transaction a second and the story grows by a page an hour, so that takes longer every day.
 
 ### Building for devnet
 
-Devnet takes a deploy or an upgrade only in the newer program format (sBPFv3), which `anchor build` with Solana CLI 3.0 doesn't make. [programs/neuron_allowance](../neuron_allowance/README.md#building-for-devnet) has the steps. For this program, with Solana CLI 4.3 or newer:
+Devnet takes only the newer program format. [neuron_allowance](../neuron_allowance/README.md#building-for-devnet) has the steps. For this program:
 
 ```bash
 cargo build-sbf --arch v3 --manifest-path programs/neuron_record/Cargo.toml --sbf-out-dir target/deploy-v3
@@ -81,4 +61,4 @@ Deploy `target/deploy-v3/neuron_record.so` with `--program-id` set to the progra
 
 ## Tests
 
-`cargo test -p neuron_record --lib` (the header's bytes, both hashes against the driver's values, every field moves the chain, byte layout), `tests/neuron_record.ts` (7 tests, on a local validator: upgrade-authority-only initialize, the hashes the driver expects, the order rules for pages and for text, abandoning a page, admin and recorder changes, and the driver posting a file and reading it back from Solana's history, including a stop in the middle of a page and a copy of the file with one word changed), and `apps/api/story/pages/tests/pages.test.ts` (the driver against the same rules in memory, and the check: from all of the history, from a node that has lost the first pages, and from the file and the account alone).
+`cargo test -p neuron_record --lib`, `tests/neuron_record.ts` in `anchor test`, and `apps/api/story/pages/tests/pages.test.ts`, which holds the server to the same rules and hashes.

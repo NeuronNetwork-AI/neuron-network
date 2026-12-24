@@ -1,7 +1,6 @@
-"use strict";
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const { WALLET, checkup, stop } = require("./fake-mainnet.cjs");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { WALLET, checkup, stop } from "./fake-mainnet.ts";
 
 const NO_ANSWER = "Solana didn't answer in time. Try again in a moment.";
 const refusing = { getAccountInfo: () => ({ error: { code: -32000, message: "node is behind" } }) };

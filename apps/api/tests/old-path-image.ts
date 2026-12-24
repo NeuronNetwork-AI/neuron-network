@@ -3,8 +3,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { execFile, execFileSync } from "node:child_process";
-import { REPO, lastStage, argumentsOf, copyRepoFiles } from "./image-layout.ts";
+import { execFile } from "node:child_process";
+import { REPO, lastStage, copyRepoFiles, runLinkSteps } from "./image-layout.ts";
 
 type Ran = { code: unknown; said: string };
 type Run = (command: string, args: string[], settings?: Record<string, string>) => Promise<Ran>;
@@ -31,11 +31,6 @@ function linkRuntimePackages(app: string): void {
     fs.mkdirSync(path.join(app, path.dirname(name)), { recursive: true });
     fs.symlinkSync(fs.realpathSync(path.join(REPO, name)), path.join(app, name));
   }
-}
-
-function runLinkSteps(lines: string[], container: string): void {
-  const links = argumentsOf(lines, "RUN").filter((step) => step.includes("ln -s"));
-  for (const step of links) execFileSync("sh", ["-ec", step.replaceAll("/src/", `${container}/src/`)], { cwd: path.join(container, "app") });
 }
 
 async function emptyServer(): Promise<http.Server> {

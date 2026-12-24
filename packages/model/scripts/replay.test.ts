@@ -1,16 +1,29 @@
-// node --test packages/model/scripts/replay.test.cjs
-const test = require("node:test");
-const assert = require("node:assert");
-const crypto = require("crypto");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-const R = require("./replay.cjs");
-const { Rpc, CantReplay, cluster, check, storyOf, callsOf, parseStart, parseStep, readModel, compareSteps, compareSession, linesFor, base58, address, runHere, CLI } = R;
+// node --test packages/model/scripts/replay.test.ts
+
+import test from "node:test";
+import assert from "node:assert";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Rpc, CantReplay, cluster, check, storyOf, callsOf, parseStart, parseStep, readModel, compareSteps, compareSession, linesFor, base58, address, runHere, CLI } from "./replay.ts";
+import type { Account, Fetcher, Run, Source, Start, Step, Tx } from "./replay.ts";
+import type { TestContext } from "node:test";
+import { found } from "./options.ts";
+
+type StartGiven = Partial<Start>;
+type More = Partial<Tx> & { session?: string; model?: string };
+type StepGiven = { units: number; tokens?: number; pos: number; done?: number; lines?: string[] };
+type AccountChange = { state?: number; len?: number; parts?: number; hash?: Buffer; owner?: string };
+type RpcReply = number | Error | { result?: unknown; error?: { code: number; message: string } };
+type StoryGiven = { start?: StartGiven; cut?: number[]; stopAfter?: number | null; order?: "session" | "byKind"; idle?: number };
+
+const thrownBy = async (asked: Promise<unknown>) => (await asked.catch((x) => x)) as Error;
+const flipBits = (bytes: Buffer, at: number, mask: number) => bytes.writeUInt8(bytes.readUInt8(at) ^ mask, at);
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 /** Bytes as base58, the way an RPC writes addresses and instruction data. */
-function b58(buf) {
+function b58(buf: Buffer): string {
   let n = BigInt(`0x${buf.toString("hex") || "0"}`);
   let out = "";
   while (n > 0n) {
@@ -23,7 +36,7 @@ function b58(buf) {
   }
   return out;
 }
-const addr = (seed) => b58(crypto.createHash("sha256").update(seed).digest());
+const addr = (seed: string) => b58(crypto.createHash("sha256").update(seed).digest());
 
 const PROGRAM = addr("program");
 const SESSION = addr("session");
@@ -33,7 +46,7 @@ const SYSTEM = "11111111111111111111111111111111";
 const BUDGET = "ComputeBudget111111111111111111111111111111";
 
 /** StartSession's data, as the client sends it. */
-function startData({ maxSeq = 128, temp = 0, minP = 0, seed = 7n, prompt = [1, 403, 407, 261, 378] } = {}) {
+function startData({ maxSeq = 128, temp = 0, minP = 0, seed = 7n, prompt = [1, 403, 407, 261, 378] }: StartGiven = {}): Buffer {
   const b = Buffer.alloc(19 + prompt.length * 2);
   b[0] = 3;
   b.writeUInt16LE(maxSeq, 1);
@@ -46,11 +59,11 @@ function startData({ maxSeq = 128, temp = 0, minP = 0, seed = 7n, prompt = [1, 4
 
 let nth = 0;
 /** A transaction as `cluster().transaction` returns it. */
-function tx(instructions, logs, more = {}) {
+function tx(instructions: Tx["instructions"], logs: string[], more: More = {}): Tx {
   nth += 1;
   return { signature: `sig${nth}`, slot: 1000 + nth, time: 1_700_000_000 + nth, failed: false, fee: 5000, compute: 900_000, logs, instructions, ...more };
 }
-const startTx = (start = {}, more = {}) =>
+const startTx = (start: StartGiven = {}, more: More = {}) =>
   tx(
     [
       { program: SYSTEM, accounts: [WALLET, more.session || SESSION], data: Buffer.from([0, 0, 0, 0]) },
@@ -60,7 +73,7 @@ const startTx = (start = {}, more = {}) =>
     { fee: 10000, ...more },
   );
 /** A Step and its log: the word pieces' lines, then the summary. */
-const stepTx = ({ units, tokens = 0, pos, done = 0, lines = [] }, more = {}) =>
+const stepTx = ({ units, tokens = 0, pos, done = 0, lines = [] }: StepGiven, more: More = {}) =>
   tx(
     [
       { program: BUDGET, accounts: [], data: Buffer.from([2, 0, 0, 0, 0]) },
@@ -122,7 +135,7 @@ test("a log is cut into the program's own calls, whatever a word piece says", ()
   ];
   assert.deepStrictEqual(callsOf(logs, PROGRAM), [[" there", `Program ${PROGRAM} success`, "units 3 tokens 2 pos 9 done 0"], ["units 0 tokens 0 pos 9 done 0"]]);
   assert.deepStrictEqual(callsOf(logs, addr("absent")), []);
-  assert.deepStrictEqual(parseStep(callsOf(logs, PROGRAM)[0]), { units: 3, tokens: 2, pos: 9, done: 0, lines: [" there", `Program ${PROGRAM} success`] });
+  assert.deepStrictEqual(parseStep(found(callsOf(logs, PROGRAM)[0])), { units: 3, tokens: 2, pos: 9, done: 0, lines: [" there", `Program ${PROGRAM} success`] });
   assert.throws(() => parseStep([" there"]), CantReplay);
   assert.throws(() => parseStep([]), CantReplay);
 });
@@ -142,7 +155,7 @@ test("a story is its last StartSession and the Steps after it", () => {
   assert.strictEqual(s.model, MODEL);
   assert.strictEqual(s.authority, WALLET);
   assert.deepStrictEqual(s.start.prompt, [1, 9]);
-  assert.deepStrictEqual(s.steps.map((x) => [x.signature, x.units, x.tokens, x.pos, x.lines]), [[txs[1].signature, 4, 0, 0, []], [txs[5].signature, 3, 1, 1, [" a"]]]);
+  assert.deepStrictEqual(s.steps.map((x) => [x.signature, x.units, x.tokens, x.pos, x.lines]), [[txs[1]?.signature, 4, 0, 0, []], [txs[5]?.signature, 3, 1, 1, [" a"]]]);
   assert.deepStrictEqual([s.failed, s.starts, s.closed], [1, 1, false]);
 
   // Started again: the story is the second one. Closed: nothing left to compare bytes with.
@@ -169,8 +182,8 @@ test("what the script can't replay is said, not guessed", () => {
   assert.throws(() => storyOf([startTx(), cut], SESSION), /no summary line/);
   for (const e of [() => storyOf([tx([], [])], SESSION), () => storyOf([startTx(), append], SESSION)]) assert.throws(e, CantReplay);
   // Only "there is no story here yet" is marked as something more transactions could change.
-  assert.throws(() => storyOf([tx([], [])], SESSION), (e) => e.none === true);
-  assert.throws(() => storyOf([startTx(), append], SESSION), (e) => e.none === undefined);
+  assert.throws(() => storyOf([tx([], [])], SESSION), (e) => (e as CantReplay).none === true);
+  assert.throws(() => storyOf([startTx(), append], SESSION), (e) => (e as CantReplay).none === undefined);
 });
 
 test("a word piece is logged as its text, or as its bytes when it isn't text", () => {
@@ -184,8 +197,8 @@ test("a word piece is logged as its text, or as its bytes when it isn't text", (
 });
 
 /** A run of two prompt positions and three word pieces, two layers a position. */
-const RUN = { trace: "LLPLLPLLTLLTLLT", pieces: [" a", " b", "."].map((p) => Buffer.from(p)), done: 1 };
-const STEPS = () => [
+const RUN: Pick<Run, "trace" | "pieces" | "done"> = { trace: "LLPLLPLLTLLTLLT", pieces: [" a", " b", "."].map((p) => Buffer.from(p)), done: 1 };
+const STEPS = (): [Step, Step, Step, Step, Step] => [
   { signature: "s1", units: 4, tokens: 0, pos: 1, done: 0, lines: [] },
   { signature: "s2", units: 5, tokens: 1, pos: 3, done: 0, lines: [" a"] },
   { signature: "s3", units: 4, tokens: 1, pos: 4, done: 0, lines: [" b"] },
@@ -206,36 +219,37 @@ test("Steps that agree with the run are the same, wherever the end is noticed", 
 });
 
 test("a Step that differs is found, with what differs", () => {
-  const why = (change) => {
+  const why = (change: (steps: [Step, Step, Step, Step, Step]) => void) => {
     const steps = STEPS();
     change(steps);
-    return compareSteps(steps, RUN).differ.map((d) => [d.signature, d.why.join(" | ")]);
+    return compareSteps(steps, RUN).differ.map((d) => [d.signature, d.why.join(" | ")] as const);
   };
+  const saidFirst = (change: (steps: [Step, Step, Step, Step, Step]) => void) => found(why(change)[0])[1];
   // Another word piece, in the Step that logged it and nowhere else.
   let d = why((s) => (s[2].lines = [" c"]));
   assert.strictEqual(d.length, 1);
-  assert.strictEqual(d[0][0], "s3");
-  assert.match(d[0][1], /logged \[" c"\], and this machine writes \[" b"\]/);
+  assert.strictEqual(d[0]?.[0], "s3");
+  assert.match(found(d[0])[1], /logged \[" c"\], and this machine writes \[" b"\]/);
   // A word piece too many, a position off, more units than there are.
-  assert.match(why((s) => (s[1].tokens = 2))[0][1], /wrote 2 word pieces, and this machine writes 1/);
-  assert.match(why((s) => (s[0].pos = 2))[0][1], /position 2, and this machine is at 1/);
+  assert.match(saidFirst((s) => (s[1].tokens = 2)), /wrote 2 word pieces, and this machine writes 1/);
+  assert.match(saidFirst((s) => (s[0].pos = 2)), /position 2, and this machine is at 1/);
   d = why((s) => (s[4].units = 3));
   assert.deepStrictEqual(d.map((x) => x[0]), ["s5"]);
-  assert.match(d[0][1], /ran 3 units, and this machine had 0 left/);
+  assert.match(found(d[0])[1], /ran 3 units, and this machine had 0 left/);
   // The end: said too early, for another reason, or taken back.
-  assert.match(why((s) => (s[2].done = 1))[0][1], /story is over, and this machine still has units to run/);
+  assert.match(saidFirst((s) => (s[2].done = 1)), /story is over, and this machine still has units to run/);
   d = why((s) => (s[3].done = s[4].done = 2));
   assert.deepStrictEqual(d.map((x) => x[0]), ["s4", "s5"]);
-  assert.match(d[0][1], /ended because the session was full, and here the model ended the story/);
-  assert.match(why((s) => (s[4].done = 0))[0][1], /running, after an earlier Step said it was over/);
+  assert.match(found(d[0])[1], /ended because the session was full, and here the model ended the story/);
+  assert.match(saidFirst((s) => (s[4].done = 0)), /running, after an earlier Step said it was over/);
   // A unit too many early on shows where the story runs out.
   d = why((s) => (s[0].units = 5));
   assert.deepStrictEqual(d.map((x) => x[0]), ["s4"]);
-  assert.match(d[0][1], /ran 2 units, and this machine had 1 left/);
+  assert.match(found(d[0])[1], /ran 2 units, and this machine had 1 left/);
 });
 
 /** A model account: the program's 96-byte header, then the model's bytes. */
-function modelAccount(blob, change = {}) {
+function modelAccount(blob: Buffer, change: AccountChange = {}): Account {
   const h = Buffer.alloc(96);
   h.write("NMDL", 0, "latin1");
   h.writeUInt32LE(change.state ?? 1, 4);
@@ -255,13 +269,13 @@ test("a model account is read with its fingerprint, and anything wrong with it i
   // One part, written the way accounts made after parts existed are.
   assert.deepStrictEqual(readModel(modelAccount(blob, { parts: 1 }), PROGRAM).wrong, []);
 
-  const said = (change, re) => assert.match(readModel(modelAccount(blob, change), PROGRAM).wrong.join(" | "), re);
+  const said = (change: AccountChange, re: RegExp) => assert.match(readModel(modelAccount(blob, change), PROGRAM).wrong.join(" | "), re);
   said({ state: 0 }, /isn't locked/);
   said({ owner: addr("someone") }, /belongs to .*, not to the program/);
   said({ hash: Buffer.alloc(32, 9) }, /hash to .* fingerprint stored with it is 0909/);
   said({ len: 499 }, /header says 499 bytes and the account holds 500/);
   const changed = modelAccount(blob);
-  changed.data[300] ^= 1;
+  flipBits(changed.data, 300, 1);
   assert.match(readModel(changed, PROGRAM).wrong.join(), /fingerprint stored/);
 
   assert.match(readModel(null, PROGRAM).wrong.join(), /doesn't exist/);
@@ -275,39 +289,39 @@ test("a session account is the session made here, in today's cache order or the 
   const session = crypto.randomBytes(2000);
   const byKind = Buffer.concat([session.subarray(0, 700), session.subarray(1300), session.subarray(700, 1300)]);
   const run = { session, byKind, layout };
-  const acct = (body) => ({ data: Buffer.concat([address(WALLET), body]) });
+  const acct = (body: Buffer) => ({ data: Buffer.concat([address(WALLET), body]) });
   assert.deepStrictEqual(compareSession(acct(session), run), { same: true, order: "layer" });
   assert.deepStrictEqual(compareSession(acct(byKind), run), { same: true, order: "kind" });
 
-  const flip = (at) => {
+  const flip = (at: number) => {
     const b = Buffer.from(session);
-    b[at] ^= 0x55;
+    flipBits(b, at, 0x55);
     return compareSession(acct(b), run);
   };
-  assert.match(flip(24).why, /^1 of 2,000 bytes differ, the first at byte 24, in its header$/);
-  assert.match(flip(100).why, /in the numbers carried between layers$/);
-  assert.match(flip(360).why, /in its word pieces$/);
-  assert.match(flip(1999).why, /first at byte 1,999, in its cache of keys and values$/);
+  assert.match(found(flip(24).why), /^1 of 2,000 bytes differ, the first at byte 24, in its header$/);
+  assert.match(found(flip(100).why), /in the numbers carried between layers$/);
+  assert.match(found(flip(360).why), /in its word pieces$/);
+  assert.match(found(flip(1999).why), /first at byte 1,999, in its cache of keys and values$/);
   assert.strictEqual(flip(5).same, false);
-  assert.match(compareSession(acct(session.subarray(0, 1500)), run).why, /holds 1,500 bytes .* is 2,000/);
+  assert.match(found(compareSession(acct(session.subarray(0, 1500)), run).why), /holds 1,500 bytes .* is 2,000/);
 });
 
 /** A `fetch` that answers from a list: a status, an error to throw, or a JSON-RPC body. */
-function answers(list) {
-  const seen = [];
-  const f = async (url, init) => {
+function answers(list: RpcReply[]): { f: Fetcher; seen: unknown[] } {
+  const seen: unknown[] = [];
+  const f: Fetcher = async (_url, init) => {
     seen.push(JSON.parse(init.body));
     const a = list.shift();
     if (a instanceof Error) throw a;
-    if (typeof a === "number") return { status: a, ok: false, headers: { get: (h) => (h === "retry-after" && a === 429 ? "10" : null) }, json: async () => ({}) };
+    if (typeof a === "number") return { status: a, ok: false, headers: { get: (h: string) => (h === "retry-after" && a === 429 ? "10" : null) }, json: async () => ({}) };
     return { status: 200, ok: true, headers: { get: () => null }, json: async () => a };
   };
   return { f, seen };
 }
 
 test("a request the endpoint turns away is sent again, and one it refuses is not", async () => {
-  const waits = [];
-  const wait = async (ms) => void waits.push(ms);
+  const waits: number[] = [];
+  const wait = async (ms: number) => void waits.push(ms);
   let a = answers([429, new TypeError("fetch failed"), 503, { error: { code: -32005, message: "Node is behind" } }, { result: 42 }]);
   let rpc = new Rpc("http://rpc", { rate: 0, fetch: a.f, wait });
   assert.strictEqual(await rpc.call("getSlot", [1]), 42);
@@ -334,21 +348,21 @@ test("a message never repeats an RPC's URL, which may hold a key", async () => {
   const url = "https://rpc.example.com/?api-key=SECRET123";
   const wait = async () => {};
   const refused = Object.assign(new TypeError(`fetch failed for ${url}`), { cause: { code: "ECONNREFUSED" } });
-  let e = await new Rpc(url, { rate: 0, tries: 2, fetch: answers([refused, refused]).f, wait }).call("getSlot", []).catch((x) => x);
+  let e = await thrownBy(new Rpc(url, { rate: 0, tries: 2, fetch: answers([refused, refused]).f, wait }).call("getSlot", []));
   assert.match(e.message, /getSlot: the connection failed \(ECONNREFUSED\), 2 times\. The RPC at rpc\.example\.com may be limiting/);
   assert.doesNotMatch(e.message, /SECRET123|api-key/);
-  e = await new Rpc(url, { rate: 0, tries: 1, fetch: answers([429]).f, wait }).call("getSlot", []).catch((x) => x);
+  e = await thrownBy(new Rpc(url, { rate: 0, tries: 1, fetch: answers([429]).f, wait }).call("getSlot", []));
   assert.doesNotMatch(e.message, /SECRET123/);
-  e = await cluster({ host: "rpc.example.com", url, call: async () => null }).transaction("sig").catch((x) => x);
+  e = await thrownBy(cluster({ host: "rpc.example.com", url, call: async () => null }).transaction("sig"));
   assert.match(e.message, /RPC at rpc\.example\.com doesn't have transaction sig/);
   assert.doesNotMatch(e.message, /SECRET123/);
   assert.throws(() => new Rpc("not a url"), CantReplay);
 });
 
 test("requests go out no faster than the rate", async () => {
-  const waits = [];
+  const waits: number[] = [];
   const a = answers([{ result: 1 }, { result: 2 }, { result: 3 }]);
-  const rpc = new Rpc("http://rpc", { rate: 2, fetch: a.f, wait: async (ms) => void waits.push(ms) });
+  const rpc = new Rpc("http://rpc", { rate: 2, fetch: a.f, wait: async (ms: number) => void waits.push(ms) });
   for (const want of [1, 2, 3]) assert.strictEqual(await rpc.call("getSlot", []), want);
   // The first goes at once; each later one waits out what is left of half a second.
   assert.strictEqual(waits.length, 2);
@@ -357,13 +371,13 @@ test("requests go out no faster than the rate", async () => {
 });
 
 test("a cluster's answers become transactions, oldest first", async () => {
-  const page = (from, n) => Array.from({ length: n }, (_, i) => ({ signature: `s${from - i}` }));
-  const calls = [];
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ signature: `s${from - i}` }));
+  const calls: [method: string, params: [string, { before?: string }]][] = [];
   const data = startData({ prompt: [1, 2] });
   const rpc = {
     url: "http://rpc",
     host: "rpc",
-    call: async (method, params) => {
+    call: async (method: string, params: [string, { before?: string }]) => {
       calls.push([method, params]);
       if (method === "getSignaturesForAddress") return params[1].before === undefined ? page(1200, 1000) : params[1].before === "s201" ? page(200, 200) : assert.fail("wrong page");
       if (method === "getAccountInfo") return params[0] === MODEL ? { value: { owner: PROGRAM, lamports: 5, data: [Buffer.from("hello").toString("base64"), "base64"] } } : { value: null };
@@ -395,7 +409,7 @@ test("a cluster's answers become transactions, oldest first", async () => {
 
 // ---- the whole check, on a chain made up from a real run -------------------------------
 
-const BLOB = path.join(__dirname, "../weights/stories260K.nllm");
+const BLOB = path.join(import.meta.dirname, "../weights/stories260K.nllm");
 const real = fs.existsSync(CLI) && fs.existsSync(BLOB);
 const skip = real ? false : "needs packages/model/target/release/neuron-llm (npm run model:replay builds it) and packages/model/weights/stories260K.nllm (npm run model:fetch, then npm run model -- convert)";
 
@@ -403,7 +417,7 @@ const skip = real ? false : "needs packages/model/target/release/neuron-llm (npm
  * A chain that holds one story: the transactions a client would have sent for it, cut the
  * way Steps cut a story, and the two accounts as the program would have left them.
  */
-function madeUp(t, { start = {}, cut = [4, 4, 3, 3, 2], stopAfter = null, order = "session", idle = 2 } = {}) {
+function madeUp(t: TestContext, { start = {}, cut = [4, 4, 3, 3, 2], stopAfter = null, order = "session", idle = 2 }: StoryGiven = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replay-test-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const blob = fs.readFileSync(BLOB);
@@ -414,7 +428,7 @@ function madeUp(t, { start = {}, cut = [4, 4, 3, 3, 2], stopAfter = null, order 
   let piece = 0;
   let pos = 0;
   for (let i = 0; unit < run.trace.length; i++) {
-    const ran = run.trace.slice(unit, unit + cut[i % cut.length]);
+    const ran = run.trace.slice(unit, unit + found(cut[i % cut.length]));
     const picked = [...ran].filter((c) => c === "T").length;
     unit += ran.length;
     pos += [...ran].filter((c) => c !== "L").length;
@@ -424,15 +438,15 @@ function madeUp(t, { start = {}, cut = [4, 4, 3, 3, 2], stopAfter = null, order 
   }
   // Steps that were still on their way when the story ended.
   if (run.done) for (let i = 0; i < idle; i++) txs.push(stepTx({ units: 0, pos, done: run.done }));
-  const accounts = { [MODEL]: modelAccount(blob), [SESSION]: { owner: PROGRAM, lamports: 1, data: Buffer.concat([address(WALLET), run[order]]) } };
-  const read = [];
-  const source = {
+  const accounts: Record<string, Account> = { [MODEL]: modelAccount(blob), [SESSION]: { owner: PROGRAM, lamports: 1, data: Buffer.concat([address(WALLET), run[order]]) } };
+  const read: string[] = [];
+  const source: Source = {
     signatures: async () => txs.map((x) => x.signature),
-    transaction: async (sig) => (read.push(sig), txs.find((x) => x.signature === sig)),
+    transaction: async (sig) => (read.push(sig), found(txs.find((x) => x.signature === sig))),
     account: async (a) => accounts[a] || null,
   };
-  const said = [];
-  const go = (more = {}) => check({ source, session: SESSION, dir, say: (l) => said.push(l), ...more });
+  const said: string[] = [];
+  const go = (more: { quick?: boolean } = {}) => check({ source, session: SESSION, dir, say: (l) => said.push(l), ...more });
   return { run, txs, accounts, read, said, go, dir };
 }
 
@@ -452,7 +466,7 @@ test("a story on a chain is replayed: every Step, every word piece, every byte",
   // 24 positions of 5 layers, an end for each position but the last, 4 of them the prompt's.
   assert.strictEqual(c.run.trace.length, 24 * 5 + 23);
   assert.strictEqual(c.run.pieces.length, 19);
-  assert.ok(f.text.startsWith("Once upon a time"), f.text);
+  assert.ok(f.text?.startsWith("Once upon a time"), f.text);
   const text = c.said.join("\n");
   assert.match(text, /same {7}the model: its bytes hash/);
   assert.match(text, /same {7}the session account: all 13,840 bytes/);
@@ -469,7 +483,7 @@ test("the first story's cache order is recognised, and --quick reads one transac
   assert.strictEqual(r.same, true);
   assert.strictEqual(r.facts.cacheOrder, "kind");
   assert.strictEqual(r.facts.steps, undefined);
-  assert.deepStrictEqual(c.read, [c.txs[0].signature]);
+  assert.deepStrictEqual(c.read, [c.txs[0]?.signature]);
   assert.match(c.said.join("\n"), /cache is in the order the program used when it wrote its first story/);
   assert.match(c.said.join("\n"), /--quick: the other \d+ transactions weren't read/);
 });
@@ -477,18 +491,18 @@ test("the first story's cache order is recognised, and --quick reads one transac
 test("a changed word piece, a changed byte and a changed model are each found", { skip }, async (t) => {
   // A Step's log says another word.
   let c = madeUp(t);
-  const step = c.txs.find((x) => x.logs.some((l) => l.startsWith("Program log:  ")));
+  const step = found(c.txs.find((x) => x.logs.some((l) => l.startsWith("Program log:  "))));
   step.logs = step.logs.map((l) => (l.startsWith("Program log:  ") ? "Program log:  dragon" : l));
   let r = await c.go();
   assert.strictEqual(r.same, false);
   assert.strictEqual(r.wrong.length, 1);
-  assert.match(r.wrong[0], new RegExp(`^1 of \\d+ Steps differ, the first in transaction ${step.signature}: it logged \\[" dragon"\\]`));
+  assert.match(found(r.wrong[0]), new RegExp(`^1 of \\d+ Steps differ, the first in transaction ${step.signature}: it logged \\[" dragon"\\]`));
   assert.match(c.said.join("\n"), /DIFFERENT {2}every Step/);
   assert.match(c.said.join("\n"), /same {7}the session account/);
 
   // One byte of the session account's cache.
   c = madeUp(t);
-  c.accounts[SESSION].data[32 + c.run.layout.kv + 10] ^= 1;
+  flipBits(found(c.accounts[SESSION]).data, 32 + c.run.layout.kv + 10, 1);
   r = await c.go();
   assert.strictEqual(r.same, false);
   assert.match(r.wrong.join(), /session account differs: 1 of [\d,]+ bytes differ, .* in its cache of keys and values/);
@@ -496,15 +510,15 @@ test("a changed word piece, a changed byte and a changed model are each found", 
 
   // One byte of the model: the fingerprint no longer fits, and the run from those bytes may differ too.
   c = madeUp(t);
-  c.accounts[MODEL].data[96 + 70_000] ^= 0x40;
+  flipBits(found(c.accounts[MODEL]).data, 96 + 70_000, 0x40);
   r = await c.go();
   assert.strictEqual(r.same, false);
-  assert.match(r.wrong[0], /model's bytes hash to .* fingerprint stored with it/);
+  assert.match(found(r.wrong[0]), /model's bytes hash to .* fingerprint stored with it/);
   assert.match(c.said.join("\n"), /DIFFERENT {2}the model/);
 
   // The session account under another wallet's name.
   c = madeUp(t);
-  address(addr("thief")).copy(c.accounts[SESSION].data, 0);
+  address(addr("thief")).copy(found(c.accounts[SESSION]).data, 0);
   r = await c.go();
   assert.deepStrictEqual(r.wrong, ["the session account's owner isn't the wallet that signed StartSession"]);
 });
@@ -546,21 +560,21 @@ test("a story that isn't finished, one that was closed, and one started again", 
   assert.deepStrictEqual(r.wrong, []);
   assert.strictEqual(r.facts.steps, c.txs.length - 7);
   assert.match(c.said.join("\n"), /the session was started 2 times: this is its last story, and what was compared above was its first/);
-  assert.ok(r.facts.text.startsWith("Once upon a time"));
+  assert.ok(r.facts.text?.startsWith("Once upon a time"));
 });
 
 test("an address that isn't a story's is turned away after one transaction", async () => {
-  const read = [];
-  const source = (txs) => ({
+  const read: string[] = [];
+  const source = (txs: Tx[]): Source => ({
     signatures: async () => txs.map((x) => x.signature),
-    transaction: async (sig) => (read.push(sig), txs.find((x) => x.signature === sig)),
+    transaction: async (sig) => (read.push(sig), found(txs.find((x) => x.signature === sig))),
     account: async () => null,
   });
   // A model's address: its first transaction is an upload, and no later one is asked for.
   const upload = () => tx([{ program: PROGRAM, accounts: [SESSION, WALLET], data: Buffer.from([0, 1, 0, 0, 0]) }], [`Program ${PROGRAM} invoke [1]`, `Program ${PROGRAM} success`]);
   const txs = [upload(), upload(), upload()];
   await assert.rejects(check({ source: source(txs), session: SESSION, dir: os.tmpdir() }), (e) => e instanceof CantReplay && /is InitModel, and it replays/.test(e.message));
-  assert.deepStrictEqual(read, [txs[0].signature]);
+  assert.deepStrictEqual(read, [txs[0]?.signature]);
   // No transactions at all, and something that isn't an address.
   await assert.rejects(check({ source: source([]), session: SESSION, dir: os.tmpdir() }), /no transactions name/);
   await assert.rejects(check({ source: source(txs), session: "not-an-address", dir: os.tmpdir() }), CantReplay);

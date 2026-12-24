@@ -40,7 +40,8 @@ test("typecheck, the command GitHub runs, reads the server's own config and the 
   const checks = fs.readFileSync(path.join(ROOT, ".github/workflows/checks.yml"), "utf8");
 
   assert.match(scripts.typecheck, /tsc --noEmit -p apps\/api\b/);
-  for (const folder of ["packages/lane-client", "packages/model-client"]) {
+  assert.match(scripts.typecheck, /tsc --noEmit -p tsconfig\.mts\.json\b/);
+  for (const folder of ["packages/lane-client", "packages/model-client", "packages/model"]) {
     assert.ok(scripts.typecheck.split(" && ").includes(`tsc --noEmit -p ${folder}`), folder);
     assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, folder, "tsconfig.json"), "utf8")).extends, "../../tsconfig.strict.json");
   }
@@ -62,10 +63,10 @@ const RUN_BY_THEMSELVES = ["packages/model-client/tests/pq.chain.test.ts", "pack
 test("every TypeScript test in the repo is run by its suite's command and read by typecheck", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const tests = execFileSync("git", ["ls-files", "*.test.ts"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-  const run = ["api:test", "site:test", "checkup:test"].flatMap((name) => patternsOf(scripts[name]));
+  const run = ["api:test", "site:test", "checkup:test", "model:replay:test"].flatMap((name) => patternsOf(scripts[name]));
   const checked = [...scripts.typecheck.matchAll(/-p (\S+)/g)].map(([, folder]) => `${folder}/`);
 
-  for (const folder of ["apps/api/", "apps/checkup/", "packages/lane-client/", "packages/model-client/", "tests/site/"]) assert.ok(tests.some((file) => file.startsWith(folder)), folder);
+  for (const folder of ["apps/api/", "apps/checkup/", "packages/lane-client/", "packages/model-client/", "packages/model/", "tests/site/"]) assert.ok(tests.some((file) => file.startsWith(folder)), folder);
   assert.deepEqual(tests.filter((file) => !run.some((pattern) => path.matchesGlob(file, pattern))), RUN_BY_THEMSELVES);
   assert.deepEqual(tests.filter((file) => !checked.some((folder) => file.startsWith(folder))), []);
 });
