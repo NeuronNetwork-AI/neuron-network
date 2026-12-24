@@ -38,6 +38,7 @@ export type SavedPicks = { open?: (OpenSheet | null)[] };
 
 type PicksSetup = { cast: CastMember[]; chain: string; now: () => number; random: () => number };
 
+const isWholeSheet = (sheet: OpenSheet | null): sheet is OpenSheet => Array.isArray(sheet?.lines) && sheet.lines.length === SHEET_LINES && sheetId(sheet.lines) === sheet.id;
 const isWallet = (address: unknown): address is string => walletBytes(address) !== null;
 
 function dayRefusal(oldest: number, now: number): PickError {
@@ -147,7 +148,7 @@ export class Picks {
 
   restore(saved: SavedPicks | null | undefined): void {
     for (const sheet of saved?.open ?? []) {
-      if (Array.isArray(sheet?.lines) && sheet.lines.length === SHEET_LINES && this.#holdsAll(sheet) && sheetId(sheet.lines) === sheet.id) this.#open.set(sheet.wallet, sheet);
+      if (isWholeSheet(sheet) && this.#holdsAll(sheet) && !this.#wasSent(sheet)) this.#open.set(sheet.wallet, sheet);
     }
   }
 
@@ -185,6 +186,10 @@ export class Picks {
 
   #holdsAll({ lines }: OpenSheet): boolean {
     return lines.every((id) => this.#lines.holds(id));
+  }
+
+  #wasSent({ lines, wallet }: OpenSheet): boolean {
+    return lines.some((id) => this.#lines.isPickedBy(id, wallet));
   }
 
   #sheetOf(wallet: string): OpenSheet | null {
