@@ -1,6 +1,6 @@
 # The model lane's engine
 
-Writes a model's whole reply in one call, for many conversations at once, on the processor or on graphics cards, and leaves the same bytes as the program on chain.
+The engine lets Neuron Network serve open models at speed while every answer stays checkable. It writes a model's whole reply in one call, for many conversations at once, on the processor or on graphics cards, and leaves the same bytes as the program on chain.
 
 A node runs the [model lane](../../../docs/model-lane.md) with it ([`apps/chain/node/src/lane`](../../../apps/chain/node/src/lane/README.md)). On chain, the program works through a reply one step at a time (the Step path). The engine reads a whole question in one pass and shares each pass between conversations, which is what makes it faster.
 
@@ -8,7 +8,7 @@ A node runs the [model lane](../../../docs/model-lane.md) with it ([`apps/chain/
 
 Leave a single byte different from the Step path, whatever it runs on. That is why a card, a split or a batch can be chosen freely, and why anyone can check an answer.
 
-It holds because only the int8 products are shared out. Every term is at most 2^14 in size and a row has at most 131,071 of them, so no sum can pass what an int32 holds. Whole numbers that can't overflow add up to the same total in any order. The kernels for the card ([`src/gpu`](src/gpu)) use whole numbers only and round where the core rounds.
+It holds because the int8 products are the one part shared out. Every term is at most 2^14 in size and a row has at most 131,071 of them, so no sum can pass what an int32 holds. Whole numbers that can't overflow add up to the same total in any order. The kernels for the card ([`src/gpu`](src/gpu)) use whole numbers and round where the core rounds.
 
 [`src/check.rs`](src/check.rs) proves it, by running the same conversations both ways and comparing every byte. `npm run model:test` runs that on the small models. After changing the engine, or for a new model, run it at that model's size:
 
@@ -42,13 +42,13 @@ Writing goes a word at a time, but a finished answer can go through the model in
 
 ## On graphics cards
 
-It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers in its shaders, which Apple's M-series chips and NVIDIA cards under Vulkan have. No AMD card has run it yet. A conversation can be at most 2,048 positions long on a card, and a model's heads at most 128 wide.
+It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers in its shaders. Apple's M-series chips and NVIDIA cards under Vulkan have them, and are the cards it has run on. A conversation can be at most 2,048 positions long on a card, and a model's heads at most 128 wide.
 
 - **Several cards** each hold a full copy, and a free one takes the next conversations. They can be of different makes.
-- **A card that fails** isn't used again, and its conversations run again on another. If the second card's words differ from ones already sent, the run is an error, because the first card was writing wrong words.
-- **A model split over cards** makes room for a model too big for one. It isn't faster, because the cards take turns.
+- **A card that fails** is left out from then on, and its conversations run again on another. If the second card's words differ from ones already sent, the run is an error, because the first card was writing wrong words.
+- **A model split over cards** makes room for a model too big for one. It is no faster than one card, because the cards take turns.
 
-How much faster several real cards are together hasn't been measured. The tests open one card twice.
+The tests run several cards as one card opened twice.
 
 ### Checking each card on its own
 

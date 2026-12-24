@@ -65,7 +65,7 @@ npm run chain:smoke             # real @solana/web3.js, spl-token and Anchor aga
 
       <h2 id="node">Run Neuron Network on your computer</h2>
 <pre><code>npm run chain:node</code></pre>
-      <p>This gives you a private copy of Neuron Network for development. Only your computer can reach it, it starts with no history, and its SOL is play money from a built-in faucet. It's the same software we run Neuron Network on; it just isn't connected to anyone else's.</p>
+      <p>This gives you a private copy of Neuron Network for development. Only your computer can reach it, it starts with no history, and its SOL is play money from a built-in faucet. It's the same software that runs Neuron Network, on a chain of your own.</p>
       <p>This starts <code>neuron-node</code> with <code>apps/chain/node/dev.toml</code>: JSON-RPC on <code>http://127.0.0.1:8999</code>, the WebSocket on port 9000, and blocks every 400 ms when there's work. The faucet and genesis funds come from your Solana CLI wallet. The dev config ships with SPL Token and the ATA program at genesis; uncomment <code>neuron_allowance</code> in it after <code>anchor build</code>.</p>
       <p>Solana tools work against it unchanged:</p>
 <pre><code>solana -u http://127.0.0.1:8999 cluster-version

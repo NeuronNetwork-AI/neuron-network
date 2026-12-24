@@ -1,7 +1,7 @@
 # 03 · Running an LLM on Solana
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> Early-stage notes from the project's first days (2026-11-20 to 2026-11-22), kept for history. Many ideas here have since changed or been dropped. The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) and [issue #144](https://github.com/NeuronNetwork-AI/neuron-network/issues/144), and what runs today is in the [root README](../../README.md#architecture).
 
 ## Starting point: SLM (chatslm-io/solana-language-model)
 
@@ -31,7 +31,7 @@ Solana limits (approx.): ~1.4M compute units per transaction, ~1,232-byte transa
 
 Rule of thumb: **each token needs ~1 multiply-add per parameter.**
 
-## The three tiers (all estimates, validate in prototype)
+## The three tiers (estimates from 2026-11-20)
 
 | Where | Model size | Speed | Trust |
 |---|---|---|---|
@@ -44,8 +44,7 @@ Rule of thumb: **each token needs ~1 multiply-add per parameter.**
 - 8M params at int8 = ~8MB, fits one account. Rent-exempt storage on the order of tens of SOL, one-time.
 - One layer per slot with parallel txs: ~8 slots, ~3 sec/token for 8 layers.
 - Quality: simple coherent English, short replies. A real, complete LM with weights and inference fully on mainnet.
-- **Headline:** "the first real LLM running entirely on Solana."
-- Path: fork SLM, port/train TinyStories model, int8, fused kernels.
+- Path: port/train TinyStories model, int8, fused kernels.
 
 ### Tier 2: the sweet spot
 - Native integer matmul syscall on our rollup runs as optimized CPU code instead of bytecode.
@@ -79,4 +78,3 @@ Small decisions run fully on-chain, big thinking goes to GPUs. Users never notic
 - Receipts now, on-chain judge as a later feature
 - Optimistic inference + task-sized judge
 - Tier 1 as headline, Tier 2 as product, Tier 3 for heavy tasks
-- Optional: reach out to SLM team as verification arm (cheap side bet)

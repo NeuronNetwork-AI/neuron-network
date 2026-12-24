@@ -1,8 +1,8 @@
 # Neuron LLM
 
-The language model that runs on Solana and on Neuron Network: its math, the tools that convert, score and check models, and the scripts that put it on a chain.
+Neuron LLM is the verifiable language model at the heart of Neuron Network. It runs on Solana's main network and on Neuron Network, and anyone can run an answer again and get the same bytes. This folder has its math, the tools that convert, score and check models, and the scripts that put it on a chain.
 
-The model's weights sit in a Solana account, and a program works out every word. The math uses whole numbers only, so everyone who runs it gets the same answer. The same code in `core/` is built into the program and into the tools here. The program itself is in [apps/chain/programs/neuron_llm](../../apps/chain/programs/neuron_llm), and the [docs page](../../apps/site/docs/llm.html) has how it works, its instructions, its speed and what it cost on mainnet.
+The model's weights sit in a Solana account, and a program works out every word. The math uses whole numbers, so everyone who runs it gets the same answer. The same code in `core/` is built into the program and into the tools here. The program itself is in [apps/chain/programs/neuron_llm](../../apps/chain/programs/neuron_llm), and the [docs page](../../apps/site/docs/llm.html) has how it works, its instructions, its speed and what it cost on mainnet.
 
 Beside it are the [engine](engine/README.md) that writes whole replies at once, the [spend judge](judge/README.md), and the [scorecard](scorecard/README.md) of every model.
 
@@ -18,7 +18,7 @@ npm run model:eval                # scores the two small models and writes the s
 npm run model:live -- --prompt "Once upon a time"    # a story on a throwaway local chain
 ```
 
-`fetch.sh` downloads a big model only when its variable is set. For each model, convert it, check a story on a local chain, then score it:
+`fetch.sh` downloads a big model when its variable is set. For each model, convert it, check a story on a local chain, then score it:
 
 ```bash
 NEURON_FETCH_QWEN3_4B=1 sh packages/model/scripts/fetch.sh
@@ -32,7 +32,7 @@ npm run model:scorecard
 
 ## A model in the billions
 
-A model whose layers are over 10 MiB runs only on a chain that was created with room for it ([big models](../../apps/chain/README.md#big-models)), and Qwen3 needs [wide models](../../apps/chain/README.md#wide-models) as well. The live chain has neither and can't get them later. There, a big model runs on the [model lane](../../apps/chain/README.md#the-model-lane) instead.
+A model whose layers are over 10 MiB needs a chain that was created with room for it ([big models](../../apps/chain/README.md#big-models)), and Qwen3 needs [wide models](../../apps/chain/README.md#wide-models) as well. Both are set when a chain is made, and the live chain was made without them, so there a big model runs on the [model lane](../../apps/chain/README.md#the-model-lane).
 
 | Model | Variable | Download | On chain |
 |---|---|---|---|
@@ -50,7 +50,7 @@ The program rounds every vector to 8 bits, scaled by its largest entry. In SmolL
 | Balanced, on the chain's math | **1.005** | **0.566** |
 | In float, the same either way | 0.975 | 0.555 |
 
-`neuron-llm balance --hf smollm2-1.7b-instruct --ctx 2048` measures the powers and writes them to `balance/`. Every command then applies that file, so everyone converts to the same bytes. `--no-balance` loads a model as published. The other models have no file there and need none so far.
+`neuron-llm balance --hf smollm2-1.7b-instruct --ctx 2048` measures the powers and writes them to `balance/`. Every command then applies that file, so everyone converts to the same bytes. `--no-balance` loads a model as published. The other models have no file there and need none.
 
 ### Qwen3
 
@@ -79,7 +79,7 @@ node packages/model/scripts/story-check.ts   # a scripted story, every reply che
 
 With `--lane` (or `MODEL_LANE=1`) a line is one transaction, and the node's engine writes the answer into a later block. `LANE_GPU=1` runs the engine on the graphics card.
 
-- **A kept chain that takes the lane on has it for good,** with its history. Leaving `--lane` out later only moves the story back to the old path.
+- **A kept chain that takes the lane on has it for good,** with its history. Leaving `--lane` out later moves the story back to the old path, and the chain keeps the lane.
 - **`LANE_AUTHORITY` is read once, when the lane starts.** It is the address of the key that may add models afterwards. Without it, no model can ever be [added to that chain](../../apps/chain/README.md#adding-a-model).
 
 ## On Solana
@@ -92,11 +92,11 @@ With `--lane` (or `MODEL_LANE=1`) a line is one transaction, and the node's engi
 Both run the same file at `BfH35VV5cSVsxqU16YJLJQSvSKQjygY5X12Hn8Me5yMt`: 153,552 bytes, SHA-256 `026661549f399fd661f930bf3345ead066d9131b53d080ded554f43684a42078`, built from commit `40c06b5`.
 
 - **Make and claim an account in one transaction.** That file is older than a rule in the source: it takes an empty account from whoever names it first. `packages/model-client/chain.ts` does this right. A conversation with its memory in parts (`session.ts` there) takes several transactions to make, so it needs a newer build, or a chain that takes transactions from nobody else.
-- **Nobody else can rebuild that exact file yet.** The folder it is built in changes the compiled code. A build in a fixed folder, such as `solana-verify`'s Docker image, would fix that for the next one.
+- **That exact file rebuilds in the folder it was built in and nowhere else,** because the folder changes the compiled code. A build in a fixed folder, such as `solana-verify`'s Docker image, lets anyone rebuild the next one.
 
 ### Deploying
 
-The mainnet line is only for a new address, because the program at today's address can't be changed.
+The mainnet line is for a new address, because the program at today's address can't be changed.
 
 ```bash
 BUILD=1 sh packages/model/scripts/deploy.sh devnet                                    # build, then deploy
@@ -106,7 +106,7 @@ node packages/model/scripts/run-chain.ts --cluster devnet --greedy              
 
 - It needs Solana CLI 4.3 or newer, and the keys `<cluster>-deployer.json` and `neuron_llm-program.json` in `~/.config/neuron/`.
 - It prints the plan first: the balance, the file's size and hash, first deploy or upgrade, and the deposits. On mainnet it stops there unless `YES=1` is set.
-- It writes the file into a buffer, reads the buffer back and compares it, and only then deploys. Don't deploy in one step through an RPC provider instead. On mainnet none of the file's pieces landed that way, and the tool still sent its last step.
+- It writes the file into a buffer, reads the buffer back and compares it, and deploys once they match. Don't deploy in one step through an RPC provider instead. On mainnet none of the file's pieces landed that way, and the tool sent its last step anyway.
 - Rehearse on a local validator first, with `RPC_URL=http://127.0.0.1:18899` and `localnet`. `--clone-feature-set --url mainnet-beta` gives the validator mainnet's features.
 - `run-chain.ts` keeps the accounts it made in `packages/model/weights/<cluster>-state.json`, which git ignores.
 
@@ -117,11 +117,11 @@ To get a deposit back, `node packages/model/scripts/close.ts <account> --cluster
 ```bash
 npm run model:replay               # the first story on Solana's devnet
 npm run model:replay -- --session FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx --cluster mainnet-beta  # the first on mainnet
-npm run model:replay -- --quick    # the accounts only: a few seconds
+npm run model:replay -- --quick    # the accounts alone: a few seconds
 npm run model:replay -- --session <address> [--cluster devnet|mainnet-beta|localnet] [--url <rpc>]
 ```
 
-It checks a story the model wrote on Solana, using only the chain and this repository. It needs Rust and Node.js 22.18 or newer, and no `npm ci` or weights. It reads the model, the prompt and every transaction from Solana, runs the same steps here, and compares three things:
+It checks a story the model wrote on Solana, using the chain and this repository and nothing else. It needs Rust and Node.js 22.18 or newer, and no `npm ci` or weights. It reads the model, the prompt and every transaction from Solana, runs the same steps here, and compares three things:
 
 1. Each step wrote the same pieces of words and ended at the same place.
 2. The whole story is accounted for, with nothing left over.
@@ -131,7 +131,7 @@ It exits with 0 if all of it is the same, 1 if anything differs, and 2 if it cou
 
 - A full check takes about five minutes on Solana's public address, and well under a minute through an RPC of your own (`--url`).
 - It compares the chain with this repository's code, and doesn't run the program file that is deployed. `apps/chain/sequencer/tests/llm.rs` compares the program itself with this code.
-- It can't replay the live story on Neuron Network, only what `run-chain.ts` writes, and says so.
+- It replays what `run-chain.ts` writes, and says so when given anything else. An answer on Neuron Network is checked with `neuron-node check-answer` ([how](../../apps/chain/README.md#checking-one-answer)).
 
 ## Profiling
 

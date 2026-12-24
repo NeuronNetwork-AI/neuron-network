@@ -1,7 +1,7 @@
 # 02 · Architecture
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> Early-stage notes from the project's first days (2026-11-20 to 2026-11-22), kept for history. Many ideas here have since changed or been dropped. The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) and [issue #144](https://github.com/NeuronNetwork-AI/neuron-network/issues/144), and what runs today is in the [root README](../../README.md#architecture).
 
 ## The stack, top to bottom
 
@@ -70,7 +70,7 @@ SVM = Solana Virtual Machine, the engine that runs Solana programs and executes 
 ## Verifiable inference: how a regular LLM answer is trusted
 
 1. Operators run an open-weights model (Llama, Qwen) at normal speed.
-2. Model identity is pinned on Solana (repo, commit, SHA-256), reusing SLM's checkpoint-pinning approach.
+2. Model identity is pinned on Solana (repo, commit, SHA-256).
 3. User wallet or agent session key pays per request on Solana.
 4. Operator posts a receipt: hash of model, prompt and output, backed by a staked bond.
 5. Challenge window: disputes bisect down to one calculation; an on-chain program re-runs that single step; cheater is slashed.
@@ -78,16 +78,15 @@ SVM = Solana Virtual Machine, the engine that runs Solana programs and executes 
 
 ## Rollup design (option D)
 
-- **Sequencer:** GPU node running the SVM + deterministic inference engine (pinned vLLM fork).
+- **Sequencer:** GPU node running the SVM + deterministic inference engine.
 - **Model registry:** on-chain accounts holding pinned model identities.
 - **Settlement:** state roots and receipts post to Solana mainnet; the bridge lives there.
 - **Verifiers:** staked nodes re-run sampled inferences (research shows ~1% of inference cost is enough).
-- **Fraud proofs:** mismatch slashes the sequencer; SLM-style on-chain program as final single-step referee.
-- **Gas:** fees priced in USD compute units (NVDA CHAIN style). Agent session keys spend them per call.
+- **Fraud proofs:** mismatch slashes the sequencer; an on-chain program as final single-step referee.
+- **Gas:** fees priced in USD compute units. Agent session keys spend them per call.
 - **Killer feature:** any program can call an LLM in the same transaction as its own logic. Read price, ask model, execute, atomically and verifiably. No oracle trust.
 
 ## Risks
 
 - Determinism bugs mean chain halts or false slashing
-- Single sequencer early is a centralization point
-- Normal for year-one rollups but must be stated publicly
+- We make the blocks at the start, and say so publicly. More block makers follow.

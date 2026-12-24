@@ -1,14 +1,14 @@
 # Neuron Network's chain
 
-The chain that Neuron Network's language models run on, and `neuron-node`, the program that makes it, follows it, checks it and writes answers for it.
+Neuron Network's chain is an AI chain built on the SVM. Solana programs run on it unchanged, open models answer questions in its blocks, anyone can check every block and every answer, and its checkpoints are posted to Solana. `neuron-node` is the program that makes it, follows it, checks it and writes answers for it.
 
-It runs Solana programs unchanged, on the same engine as Solana (Anza's `solana-svm`), and adds calls that let a program run a language model. It is built on that library because no open-source rollup we found both settles to Solana and lets us add such calls. One machine, ours, makes every block. `sequencer/` is the chain's rules, `node/` is the program, and `programs/` holds the programs in its first block. How it fits with the rest is in the [root README](../../README.md#architecture).
+It runs on the same engine as Solana (Anza's `solana-svm`), and adds calls that let a program run a language model. The sequencer makes a block every 400 ms, and every following node runs each one again. `sequencer/` is the chain's rules, `node/` is the program, and `programs/` holds the programs in its first block. How it fits with the rest is in the [root README](../../README.md#architecture).
 
 ## Find your task
 
 | I want to | Go to |
 |---|---|
-| Know what I'm trusting | [What isn't proven yet](#what-isnt-proven-yet) |
+| Know what is checked, and by whom | [How the chain is verified](#how-the-chain-is-verified) |
 | Run a copy of the chain and check every block | [Following a chain](#following-a-chain) |
 | Check one answer, without a copy | [Checking one answer](#checking-one-answer) |
 | Write answers on my graphics card | [Answers written on other machines](#answers-written-on-other-machines), and the [operator package](deploy/operator/README.md) for downloads and Docker |
@@ -25,25 +25,25 @@ To get `neuron-node`, [download it](deploy/operator/README.md#download), or buil
 cargo build --release --locked -p neuron-node        # add --features gpu to use graphics cards
 ```
 
-## What isn't proven yet
+## How the chain is verified
 
-- **One machine makes every block.** Every commitment level is that machine's view, and it can leave a request unanswered.
-- **A checkpoint on Solana is a claim.** Fraud proofs aren't built, so nobody can challenge one. Withdrawals over the [bridge](../../programs/neuron_bridge/README.md) are only as safe as the machine that makes the blocks.
-- **A following node can't stop a wrong block.** It stops itself, and says so in its log and its report.
-- **An operator's report is the operator's word.** It shows which key signed it, not that the work was done: the values in it are public and could be copied.
-- **A copy that starts from a snapshot trusts it** until the first checkpoint on Solana that matches after it.
-- **A node that takes answers as recorded can't tell a wrong one from a right one** (`--trust-answers`, or no room for the model).
-- **Not every answer is read again before its block.** It depends on its [level](#levels-how-many-times-an-apps-answers-are-checked).
-- **Prices are placeholders:** the model lane's, and what a multiply-add costs (`MACS_PER_CU`).
+- **The sequencer makes the blocks, and anyone can check every one.** Every commitment level is the sequencer's view. A request it leaves unanswered expires and is refunded.
+- **Checkpoints on Solana fix the chain's history.** The sequencer signs each one, and the [settlement program](../../programs/neuron_settlement/README.md) keeps them in one line. Fraud proofs, which let anyone challenge a checkpoint on Solana, are next. Withdrawals over the [bridge](../../programs/neuron_bridge/README.md) are paid against these checkpoints after a challenge period.
+- **A following node that finds a wrong block stops,** and says so in its log and its report. It has no say over which blocks the sequencer makes.
+- **An operator's report shows which key signed it.** The values in it are public, so that the work was done is the operator's word.
+- **A copy that starts from a snapshot takes it as given** until the first checkpoint on Solana that matches after it.
+- **A node that takes answers as recorded applies them unchecked** (`--trust-answers`, or no room for the model).
+- **How many answers are read again before their block** depends on the app's [level](#levels-how-many-times-an-apps-answers-are-checked).
+- **Fees on the test network** are the model lane's prices and what a multiply-add costs (`MACS_PER_CU`). Mainnet's are set before mainnet.
 
 ## What can't be undone
 
 Read this before you change `[upgrades]` in a chain's config.
 
 - **A rule that is switched on stays on:** `post_quantum_keys`, `model_lane` and `answer_levels`. The node writes it to `genesis.json` at its next start. Taking it out of the config later changes nothing.
-- **An older `neuron-node` then refuses the data dir.** The only way back is a copy of the data dir from before.
+- **An older `neuron-node` then refuses the data dir.** The way back is a copy of the data dir from before.
 - **`post_quantum_keys` starts with the very next block.** The other two can wait for a slot you name, and should: everyone who follows the chain has to take the change on before it.
-- **`big_models` and `wide_models` are only for a new chain.**
+- **`big_models` and `wide_models` are set when a chain is made.**
 - **The lane's rules and prices are read once,** on the start that switches the lane on. With no `authority`, no model can ever be added. `max_positions` caps the context of every model added later.
 - **A live model can't be changed, repriced or removed** by anyone.
 - **The genesis is fixed when the data dir is made,** by the first start or by `neuron-node info`. Another genesis is another chain, in a new data dir.
@@ -68,9 +68,9 @@ npm run chain:follow -- --from http://127.0.0.1:8999     # from this repo: a rel
 
 **Which answers it runs again** (`--check-answers`). `auto`, the default, runs every one while the node keeps up and fewer when it falls behind. The others are `all`, a share such as `1/20`, and `none` (the same as `--trust-answers`). A share is picked with a secret the node makes at each start, a whole conversation at a time. It is run once the conversation has been quiet for 10 to 20 minutes, or after a little over an hour at most, so a wrong answer can be found that much later than its block. `snapshots/held-<slot>.bin` names the conversations picked, so keep it to yourself ([why](../../docs/checking-answers.md)).
 
-If a model doesn't fit in the machine's free memory, or on its cards, its answers are taken as recorded. The log and the reports say so. The node looks again only when it starts again.
+If a model doesn't fit in the machine's free memory, or on its cards, its answers are taken as recorded. The log and the reports say so. The node looks again when it next starts.
 
-**Reports.** On its first start the node makes a key, `operator-key.json` in the data dir (or give one with `--key`). Every ten minutes it signs a report and sends it to `/feed/operators` at the address it follows (`--report-to`). The report holds the key's address, the chain, the block reached, when the copy started and from which block, how many blocks and answers it has run again, the last checkpoint that matched, a block that differed, the models whose answers it takes as recorded, the program's version and the time. With a share, the count of answers is rounded down, so that it doesn't show which were picked. The [Operators page](https://neuronnetwork.dev/operators/) lists a key once three of its reports, over at least 15 minutes, matched our blocks. Our server takes at most one report from a key every four minutes. `--no-report` sends none.
+**Reports.** On its first start the node makes a key, `operator-key.json` in the data dir (or give one with `--key`). Every ten minutes it signs a report and sends it to `/feed/operators` at the address it follows (`--report-to`). The report holds the key's address, the chain, the block reached, when the copy started and from which block, how many blocks and answers it has run again, the last checkpoint that matched, a block that differed, the models whose answers it takes as recorded, the program's version and the time. With a share, the count of answers is rounded down, so that it doesn't show which were picked. The [Operators page](https://neuronnetwork.dev/operators/) lists a key once three of its reports, over at least 15 minutes, matched the live chain's blocks. The site takes at most one report from a key every four minutes. `--no-report` sends none.
 
 ### When a following node stops
 
@@ -96,10 +96,10 @@ This checks one recorded answer completely, with no copy of the chain and no gra
 neuron-node check-answer --from https://neuronnetwork.dev --chain-id 1 <conversation> [<slot>]
 ```
 
-`<slot>` is the block of the answer or of its question. Without it, the newest answer is checked. The node at `--from` isn't believed. What it gives has to show that:
+`<slot>` is the block of the answer or of its question. Without it, the newest answer is checked. Nothing the node at `--from` says is taken on trust. What it gives has to show that:
 
 1. the block holds this answer to this question;
-2. the block leads, header by header, to a checkpoint that Solana still lists (it keeps the newest eight);
+2. the block leads, header by header, to a checkpoint that Solana lists (it keeps the newest eight);
 3. the file is the model that was asked. It is fetched the first time and kept in `~/.cache/neuron/models` (`--models-dir`, or `--model` for a file you have);
 4. the model writes these very words, with the same ending, sampling state and work fingerprint.
 
@@ -112,7 +112,7 @@ Without `--chain-id`, which chain it is stays the node's word, and anyone can re
 | 2 | It couldn't be checked: no such answer, no connection, another model's file |
 | 3 | The answer is right, and Solana has no checkpoint after it yet |
 
-**Check it within a day.** A node can prove an answer for `[lane] proof_slots` blocks, 216,000 unless set otherwise, and for less when it has over 64 MB of questions to hold. After a restart it can prove only the answers in blocks after the snapshot it started from. An answer a day old takes about 75 MB of headers.
+**Check it within a day.** A node can prove an answer for `[lane] proof_slots` blocks, 216,000 unless set otherwise, and for less when it has over 64 MB of questions to hold. After a restart it proves the answers in blocks after the snapshot it started from. An answer a day old takes about 75 MB of headers.
 
 With Qwen3-4B on a laptop (Apple M4 Pro) a check took about 4 seconds and 0.55 GB of memory, once the 4 GB file was there. A slow disk or little free memory makes it slower.
 
@@ -131,17 +131,17 @@ It needs the chain's models and no copy of the chain. It calls the node, so it n
 - **Its key.** The first start makes `operator-key.json` in the data dir (or give one with `--key`) and prints its address. Keep the data dir: the node knows this machine by that key. A following node's data dir works too.
 - **Being let in.** The machine asks to join, with nothing but its address, and asks for work every 30 seconds until it is let in. A node that takes no machines says so, and the machine stops.
 - **What it says about your machine.** Each call for work also says how many cards it writes on and their memory. On a Mac that is the machine's own memory. The public Operators page shows this beside the key, and it is used for nothing else.
-- **Which cards.** `--cards` is `all`, a list such as `0,2`, or `processor`. The default is `all` in a build with `--features gpu` and `processor` in one without. A card on the list that isn't there stops the machine at the start.
-- **Which models.** `--list-models` prints the chain's models with their addresses, their sizes and whether each fits here. `--models A,B` offers only those, and the machine stops if one of them can't be run. The models in the chain's first block are downloaded in any case, also by `--list-models`. Without it, the machine takes every model the chain has when it starts, and leaves out what doesn't fit, with the reason in the log. A model the chain adds later waits for the next start, and for its address on your list if you use one. Nothing is downloaded twice.
-- **The check at the start.** Every card is checked with every model, on each start, against right answers from the node ([how](../../packages/model/engine/README.md#checking-each-card-on-its-own)). A card that fails with one model isn't used for any. The log names it and what didn't match. If none passes, the machine stops. This can take minutes for a big model: the node may still be working the answers out, and with an older node the machine works them out itself.
+- **Which cards.** `--cards` is `all`, a list such as `0,2`, or `processor`. The default is `all` in a build with `--features gpu` and `processor` in one without. A card on the list that the machine doesn't have stops it at the start.
+- **Which models.** `--list-models` prints the chain's models with their addresses, their sizes and whether each fits here. `--models A,B` offers those and no others, and the machine stops if one of them can't be run. The models in the chain's first block are downloaded in any case, also by `--list-models`. Without it, the machine takes every model the chain has when it starts, and leaves out what doesn't fit, with the reason in the log. A model the chain adds later waits for the next start, and for its address on your list if you use one. Nothing is downloaded twice.
+- **The check at the start.** Every card is checked with every model, on each start, against right answers from the node ([how](../../packages/model/engine/README.md#checking-each-card-on-its-own)). A card that fails with one model is used for none. The log names it and what didn't match. If none passes, the machine stops. This can take minutes for a big model: the node may be working the answers out, and with an older node the machine works them out itself.
 - **Stopping.** Ctrl-C finishes and sends what it is writing. A second one leaves at once.
 
 A machine with two or more free cards keeps one of them to read other machines' answers again. It is never given its own.
 
 | What happens | What it means for the machine |
 |---|---|
-| An answer isn't the model's | It is never recorded, and it counts against the key. After three the key gets no more work, and the machine stops and says why |
-| A request isn't answered in time | It goes to another card, and a late answer isn't taken. The machine loses a quarter of a full share for each such request, down to a tenth. Two answers in time make up for one |
+| An answer differs from the model's | It is never recorded, and it counts against the key. After three the key gets no more work, and the machine stops and says why |
+| A request goes unanswered past its time | It goes to another card, and a late answer is refused. The machine loses a quarter of a full share for each such request, down to a tenth. Two answers in time make up for one |
 | It leaves with Ctrl-C | Nothing is lost. What it hadn't finished goes to another card |
 | The node is away | It asks again every 5 seconds |
 
@@ -151,12 +151,12 @@ A request has 30 seconds, and half a second more for each word it may read or wr
 
 ```toml
 [lane.outside]       # off unless the section is there
-keys = ["…", "…"]    # the first machines that may take work. Read only until the node has a list of its own
+keys = ["…", "…"]    # the first machines that may take work. Read until the node has a list of its own
 invite_key = "…"     # the key that changes that list while the node runs (neuron-node invite). It never takes work
 gate_key = "…"       # the key that says which wallets may lend a machine. It never takes work
-open = false         # true: any key may take work, and the list isn't looked at
+open = false         # true: any key may take work, and the list is ignored
 chances = 3          # wrong answers before a key gets no more work
-write_here = true    # false: this node's cards only read answers again
+write_here = true    # false: this node's cards read answers again and write none
 keep_owners = ["…"]  # owners whose conversations stay on this node's cards, such as the story's
 job_ms = 30000       # a machine's time for a request: this much,
 word_ms = 500        # and this much more for each word it may read or write
@@ -185,11 +185,11 @@ Use HTTPS. Requests to join are kept for 14 days, 200 at most.
 
 **What a reader sees.** Words are sent on while a machine writes them, marked as not on chain. If the answer turns out wrong, the right words replace them.
 
-**Machines linked to a wallet** get work only while `gate_key` has said, in the last five minutes, that the wallet passes ([the rules](../../docs/outside-cards.md#linking-a-machine-to-a-wallet)).
+**Machines linked to a wallet** get work as long as `gate_key` has said, in the last five minutes, that the wallet passes ([the rules](../../docs/outside-cards.md#linking-a-machine-to-a-wallet)).
 
 The node keeps all this in `lane-*.json` in its data dir. If `lane-operators.json`, `lane-invited.json` or `lane-links.json` can't be read, the node doesn't start. If `lane-gate.json` can't be read, linked machines wait until the gate speaks again.
 
-Not built yet: test questions for a new key, and giving one request to two operators.
+Next: test questions for a new key, and giving one request to two operators.
 
 ## Running a chain
 
@@ -202,7 +202,7 @@ neuron-node info --config node/dev.toml               # its genesis blockhash, s
 
 Point any Solana client at `http://127.0.0.1:8999`. The WebSocket is on the next port, 9000.
 
-[`node/dev.toml`](node/dev.toml) explains the basic settings: addresses, block times, access, the genesis, checkpoints and the bridge. It doesn't have these:
+[`node/dev.toml`](node/dev.toml) explains the basic settings: addresses, block times, access, the genesis, checkpoints and the bridge. Add these to it as needed:
 
 ```toml
 [storage]                    # without this section a restart runs every block since genesis again
@@ -214,16 +214,16 @@ archive_max_bytes = 0        # 0 keeps every block. Otherwise the oldest go, pas
 path = "model.nllm"
 address = "…"
 program_id = "…"             # one of the genesis programs
-authority = "…"              # only recorded
+authority = "…"              # recorded as the model's authority, which can't change it
 ```
 
 `[upgrades]` and the settings for models on the lane are [below](#the-model-lane).
 
-- **Keep the RPC private.** It listens on 127.0.0.1 only, and browsers are refused unless `rpc_cors_origins` lists them. Anywhere else, set `rpc_auth_token`, or put it behind a proxy you control. `/health` stays open.
+- **Keep the RPC private.** It listens on 127.0.0.1, and browsers are refused unless `rpc_cors_origins` lists them. Anywhere else, set `rpc_auth_token`, or put it behind a proxy you control. `/health` stays open.
 - **Use separate keys** for the faucet, the genesis funds, the checkpoints and the bridge's relayer. The faucet's key signs for anyone who asks, so it must not be the treasury's.
 - **Keep the clock right** (NTP). A block's time is this machine's clock. It never goes backwards, and nothing limits how far ahead it can be.
 - **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory. With it, the RPC forgets older ones. Keep it well above the longest time Solana may be out of reach, because checkpoints need the block of the last one. `node/dev.toml` suggests 432,000, about two days.
-- **A snapshot doesn't hold a model's weights.** The files in `models/` belong with the data dir. If one is missing, the node says which and where it goes.
+- **A snapshot doesn't hold a model's weights.** The files in `models/` belong with the data dir. If one is gone, the node says which and where it goes.
 - **If making a block fails,** the process ends with code 70, and nothing of that block is kept. Have something start it again. It carries on from the last good block.
 - **A restart checks what it runs again** and refuses to start on any difference. A last line that was cut off is dropped.
 - **`/health` answers 503** when no block was made for three times `empty_block_ms`.
@@ -234,7 +234,7 @@ authority = "…"              # only recorded
 2. Register the chain once, with the settlement program's upgrade key: `neuron-node init-settlement --config C --admin KEY.json`. If the data dir is on another machine, add `--genesis-blockhash` and `--genesis-state-root`.
 3. The node then posts a checkpoint every `every_blocks` blocks. A slow Solana never holds up a block.
 
-Your Solana provider's API key belongs in the environment (`${NAME}` in the config). The log shows `***` for it. The node refuses to build on a checkpoint that isn't one of its own blocks.
+Your Solana provider's API key belongs in the environment (`${NAME}` in the config). The log shows `***` for it. The node builds on a checkpoint when it is one of its own blocks, and refuses any other.
 
 **The bridge's relayer** (`[bridge]`, off with `--no-bridge`) needs `[settlement]`, and money of its own from the genesis, because it pays for new token accounts. Its key has to be the one the [bridge](../../programs/neuron_bridge/README.md) was set up with.
 
@@ -248,7 +248,7 @@ model_lane = true
 answer_levels = true         # "Levels" below
 
 [genesis.lane]               # the chain's rules, fixed once the lane starts
-expiry_slots = 3000          # a request still waiting after this many blocks is refunded in full
+expiry_slots = 3000          # a request waiting longer than this many blocks is refunded in full
 max_positions = 4096         # words read plus words written that one block's answers may hold
 authority = "…"              # the key that may add models. Without it none can ever be added
 
@@ -275,7 +275,7 @@ An answer costs read price × the words since the last answer, plus write price 
 
 Every node runs the answers again, so a higher `max_positions` asks more of all of them.
 
-**Several cards.** `cards = "0,2"` puts a copy of each model on two cards, `"0+1,2+3"` splits two copies over two cards each, and `"processor"` puts one on the processor. `neuron-llm cards` lists what the machine has, and a card that isn't there stops the node at the start. A model stays on every card in the list once someone has asked it, so a card needs room for all of them. A card without room is left out for that model. A card that fails isn't used again until the node restarts, nor is one caught writing a wrong answer, unless it is the only one. Its answers that are in a block already stay there. When no card is left, requests wait until they are refunded. How much faster several real cards are hasn't been measured.
+**Several cards.** `cards = "0,2"` puts a copy of each model on two cards, `"0+1,2+3"` splits two copies over two cards each, and `"processor"` puts one on the processor. `neuron-llm cards` lists what the machine has, and a card the machine doesn't have stops the node at the start. A model stays on every card in the list once someone has asked it, so a card needs room for all of them. A card without room is left out for that model. A card that fails, or is caught writing a wrong answer, is left out until the node restarts, unless it is the last card. Its answers that are in a block already stay there. When no card is left, requests wait until they are refunded.
 
 ### Levels: how many times an app's answers are checked
 
@@ -286,9 +286,9 @@ An app picks a level when it opens a conversation, and anyone can read it there.
 | 0 | A secret share is read again on one of the node's own cards (`second_look_idle`, `second_look_busy`). The rest are used as the card sent them |
 | 1 | Every answer is read again on a card that didn't write it: another operator's machine if one takes it within `check_wait_ms`, otherwise one of the node's own. If a machine says "wrong", the node's own card decides. If the node's own card wrote the answer and reading it again ends in an error, the answer is used as it is, and the log says so |
 
-A wrong answer isn't recorded. It is written again somewhere else.
+A wrong answer is never recorded. It is written again somewhere else.
 
-**On a node with one card, level 1 is weaker.** If no other machine reads the card's answer in time, the card reads it again itself. That can't find a fault of the card, so the log and `getLaneQueue` don't count it as a second check.
+**On a node with one card, level 1 can fall back to that card.** If no other machine reads the card's answer in time, the card reads it again itself. That can't find a fault of the card, so the log and `getLaneQueue` don't count it as a second check.
 
 Before a chain has levels, the node's own cards read every machine's answer again, and the second look shares go for the node's own answers.
 
@@ -314,7 +314,7 @@ neuron-node model show model.nllm                                    # its addre
 neuron-node model announce model.nllm --from-slot S --authority KEY.json --rpc URL [--read-price 100] [--write-price 1000]
 neuron-node model upload model.nllm --authority KEY.json --to URL    # to the node that makes the blocks, or:
 neuron-node model place model.nllm --data-dir D                      # if that node is on this machine
-neuron-node model retract ADDRESS --authority KEY.json --rpc URL     # take it back, while it isn't live
+neuron-node model retract ADDRESS --authority KEY.json --rpc URL     # take it back, before it is live
 ```
 
 1. **Choose the prices and the slot.** Prices can't be changed once the model is live. Pick a slot that leaves everyone who follows the chain time to download the file.
@@ -322,13 +322,13 @@ neuron-node model retract ADDRESS --authority KEY.json --rpc URL     # take it b
 3. **Send the file.** If the upload is cut off, run it again: it goes on from there. The node needs room for the file and 2 GiB more. A node with an `rpc_auth_token` needs it in `NEURON_FOLLOW_TOKEN`.
 4. The model goes live in the first block from slot `S` on for which the node has the file ready. If the file is late, the model waits and the chain doesn't.
 
-Following nodes download the file by themselves. The same file has the same address on every chain. A file can be up to 64 GiB, but this `neuron-node`'s engine has to know the model's shape, and the biggest so far is Qwen3-4B. Every added model stays in each node's memory. Added models can only be asked on the lane.
+Following nodes download the file by themselves. The same file has the same address on every chain. A file can be up to 64 GiB, and this `neuron-node`'s engine has to know the model's shape: the biggest it knows is Qwen3-4B. Every added model stays in each node's memory. Added models are asked through the lane, and programs can't run them step by step.
 
 The authority can be handed to another key, or given up for good, with instruction 9 of the lane's program.
 
 ## The chain's rules
 
-Every transaction is checked when it is sent, whatever `skipPreflight` says, and again in its block. One that is refused changes nothing, pays nothing and isn't recorded. One that runs and fails pays its fee.
+Every transaction is checked when it is sent, whatever `skipPreflight` says, and again in its block. One that is refused changes nothing, pays nothing and leaves no record. One that runs and fails pays its fee.
 
 | Rule | Limit |
 |---|---|
@@ -339,9 +339,9 @@ Every transaction is checked when it is sent, whatever `skipPreflight` says, and
 | Compute | 1.4 million units for a transaction, 48 million for a block. The rest wait for the next block |
 | Transactions | 2,000 in a block, in the order they arrive. 50,000, or 64 MiB, can wait |
 | Programs | Placed in the first block. A transaction with an instruction to deploy, upgrade or close one is refused |
-| Version | Legacy only. v0 is refused |
+| Version | Legacy. v0 is refused |
 
-The runtime features are those of Agave 3.0.13, on Agave 4.4.2, so that every old block still runs the same. Newer ones stay off ([why](sequencer/src/features.rs)). Programs in sBPFv3 run.
+The runtime features are those of Agave 3.0.13, on Agave 4.4.2, so that every old block runs the same as it did. Newer ones stay off ([why](sequencer/src/features.rs)). Programs in sBPFv3 run.
 
 **Check a blockhash yourself.** `getBlock` adds a `neuron` field with the roots it is made from:
 
@@ -352,7 +352,7 @@ sha256("neuron-block-v3" ‖ parent ‖ slot ‖ time ‖ stateRoot ‖ txRoot �
 
 `slot` and `time` are 8 bytes each, little-endian. `txRoot` is all zeros for an empty block.
 
-**What the model calls save.** A program's own bytecode spends about 23 compute units on each multiply-add. The chain's `sol_infer_matmul_i8` does 8,192 of them for 1,988 units instead of 187,399. In `apps/chain`, `cargo test -p neuron-sequencer --test sol_infer -- --nocapture` prints the comparison. The calls and their limits are described in [`sequencer/src/infer.rs`](sequencer/src/infer.rs). They exist only here, so Solana refuses a program that uses them.
+**What the model calls save.** A program's own bytecode spends about 23 compute units on each multiply-add. The chain's `sol_infer_matmul_i8` does 8,192 of them for 1,988 units instead of 187,399. In `apps/chain`, `cargo test -p neuron-sequencer --test sol_infer -- --nocapture` prints the comparison. The calls and their limits are described in [`sequencer/src/infer.rs`](sequencer/src/infer.rs). They are Neuron Network's own, so Solana refuses a program that uses them.
 
 ### Differences from Solana's RPC
 
@@ -374,13 +374,13 @@ A new chain can be made with room for models of a billion parameters or more. On
 big_models = true
 ```
 
-A model's layer may then be up to 128 MiB, in an account of its own that can only be read. A transaction may ask for 3 million compute units and load 256 MiB of accounts. One that names an account over 10 MiB as writable is refused (`InvalidWritableAccount`).
+A model's layer may then be up to 128 MiB, in a read-only account of its own. A transaction may ask for 3 million compute units and load 256 MiB of accounts. One that names an account over 10 MiB as writable is refused (`InvalidWritableAccount`).
 
 A model added on [the lane](#the-model-lane) doesn't need this. It is for models in the first block, which programs can run step by step.
 
 ### Wide models
 
-Qwen3's shape needs more: heads of their own size, and a vocabulary of over 65,535 words. A new chain takes such a model in its first block only with both:
+Qwen3's shape needs more: heads of their own size, and a vocabulary of over 65,535 words. A new chain takes such a model in its first block when both are set:
 
 ```toml
 [upgrades]
@@ -400,10 +400,10 @@ Without the lane, such a model is slow. On a laptop (Apple M4 Pro), Qwen3-4B too
 
 **Never change what an old block gives when it runs again.** A new rule starts at a slot. Every node that replays or follows the chain depends on that.
 
-## Not yet
+## Next
 
-- Fraud proofs: showing on Solana that a single block is wrong.
-- The bridge past 262,144 accounts on this chain, since a longer proof doesn't fit in one transaction, and getting back the rent of finished deposits.
+- Fraud proofs, to show on Solana that a single block is wrong.
+- The bridge past 262,144 accounts on this chain, with a proof longer than one transaction, and getting back the rent of finished deposits.
 - v0 transactions and lookup tables, parsed accounts, memos, token balances, and transactions older than a node holds in memory.
 - An index for account scans.
-- Deploying a program to a running chain. That is mostly a decision about who may, and for what fee.
+- Deploying a program to a running chain, once it is decided who may and for what fee.

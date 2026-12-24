@@ -1,7 +1,7 @@
 # 07 · Roadmap (year one)
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> Early-stage notes from the project's first days (2026-11-20 to 2026-11-22), kept for history. Many ideas here have since changed or been dropped. The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) and [issue #144](https://github.com/NeuronNetwork-AI/neuron-network/issues/144), and what runs today is in the [root README](../../README.md#architecture).
 
 ## Strategy: don't boil the ocean
 
@@ -18,8 +18,8 @@ Earn in month three instead of waiting a year for a chain. Everything is SVM, so
 **Q1**
 - SDK + session-key wallet on Solana devnet
 - Neuron Agent integration: wallet per agent, receipt hook
-- Fork SVM rollup stack; `sol_infer` running one deterministic open-weights model on a single sequencer (devnet)
-- Tier 1 prototype: TinyStories-class model fully on Solana (local validator, then mainnet). Done: devnet 2026-11-21, mainnet 2026-12-15
+- Fork SVM rollup stack; `sol_infer` running one deterministic open-weights model on a single sequencer (devnet). Done: Neuron Network, on Anza's `solana-svm`, live as a test network since 2026-11-23
+- Tier 1: TinyStories-class model fully on Solana (local validator, then mainnet). Done: devnet 2026-11-21, mainnet 2026-12-15
 - Onboard 5 agent teams from the network
 
 **Q2**
@@ -39,7 +39,7 @@ Earn in month three instead of waiting a year for a chain. Everything is SVM, so
 - Agent marketplace (hire top assistants), coordination layer
 - Target: 10k funded agents
 
-## Cost (honest)
+## Cost
 - **Team:** 3 to 5 strong engineers (SVM internals, GPU kernels, cryptoeconomics)
 - **Time:** devnet ~4 to 6 months, mainnet beta ~month 9 to 12 for the rollup
 - **Money:** GPU sequencer/verifier infra plus audits.

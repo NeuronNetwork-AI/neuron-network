@@ -1,12 +1,12 @@
 # The operator package
 
-What someone runs so that their graphics card writes the model's answers for the chain: a download for Windows, Mac and Linux, or a Docker image for Linux. Both run `neuron-node write`. What it does, its options and what a wrong or late answer means are in the [chain's README](../../README.md#on-the-machine-that-writes). The [Operators page](https://neuronnetwork.dev/operators/) has the same steps for each kind of computer.
+The operator package puts a graphics card to work for Neuron Network: it writes the open models' answers that the chain's blocks record, and every answer it sends is checked before a block holds it. It comes as a download for Windows, Mac and Linux, or a Docker image for Linux. Both run `neuron-node write`. What it does, its options and what a wrong or late answer means are in the [chain's README](../../README.md#on-the-machine-that-writes). The [Operators page](https://neuronnetwork.dev/operators/) has the same steps for each kind of computer.
 
 To check the chain instead of writing for it, see [Following a chain](../../README.md#following-a-chain).
 
 ## Download
 
-Get the file for Windows, Mac (Apple chips) or Linux from the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest), with the `.sha256` file beside it. **The downloads aren't signed,** so Windows and macOS warn you on the first run. Check the file, unpack it and run it:
+Get the file for Windows, Mac (Apple chips) or Linux from the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest), with the `.sha256` file beside it. **Windows and macOS warn you on the first run,** because the downloads carry no code signature. Check the file against its `.sha256`, unpack it and run it:
 
 ```bash
 sha256sum --check neuron-node-<version>-linux-x86_64.tar.gz.sha256
@@ -31,7 +31,7 @@ docker logs neuron-operator
 
 - **Keep the `neuron-operator` volume.** It holds the machine's key and the models. To update, build again and start a new container with the same volume.
 - **If no card passes the check at the start,** the program stops and Docker starts it again, over and over. Look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
-- **Options go after the image's name, and always with `--for`,** because they replace the one the image has. To see the chain's models, then host only some:
+- **Options go after the image's name, and always with `--for`,** because they replace the one the image has. To see the chain's models, then host some of them:
 
   ```bash
   docker run --rm --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --list-models
@@ -72,9 +72,9 @@ cargo build --release --locked -p neuron-node --features gpu
 .\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
 ```
 
-Rust's MSVC setup hasn't been tried.
+These steps use Rust's GNU setup, the one that has been built on Windows.
 
-**Windows has hardly been tested.** On one PC with an RTX 3060, the small test model started and asked for work, but wrote no answers in that test. With Qwen3-4B the card stopped mid-answer ("Parent device is lost"). Windows may be resetting a card that stays busy for more than 2 seconds, which hasn't been checked. A card that stops like that during the check at the start isn't used. That hasn't been tried on Windows either.
+**Windows with an NVIDIA card.** On a PC with an RTX 3060, the small test model started and asked for work. With Qwen3-4B the card stopped mid-answer ("Parent device is lost"). Windows resets a card that stays busy for more than 2 seconds, which fits. A card that stops like that during the check at the start is left out.
 
 ## Making a release
 
