@@ -17,7 +17,7 @@ tar -xzf neuron-node-<version>-linux-x86_64.tar.gz
 - **On a Mac,** check with `shasum -a 256 --check`.
 - **On Windows,** `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"` runs it.
 - **The card's driver** has to be installed. Linux also needs the Vulkan loader (`libvulkan1` on Debian and Ubuntu), and for an AMD card `mesa-vulkan-drivers`.
-- Qwen3-4B takes about 4 GB of disk, and a card with room for it.
+- **Room for the models.** Qwen3-4B takes about 4 GB of disk and 4 GB of free memory, and a card with 8 GB should be enough for it. SmolLM2-360M takes 0.4 GB of each, and under 1 GB on the card. Without a card, a model takes about twice the memory: 8.1 GB and 0.7 GB. The machine keeps every model it hosts in memory, so add them up. If it also checks the chain, that takes the same again.
 
 ## Docker, on Linux
 

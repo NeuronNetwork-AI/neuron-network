@@ -78,6 +78,13 @@ pub fn room(_: &Model, _: Options, _: &Place) -> Vec<Room> {
     Vec::new()
 }
 
+pub fn machine_memory(model: &Model, place: &Place) -> u64 {
+    match place {
+        Place::Processor => crate::engine::turned_bytes(model),
+        Place::Cards(_) => 0,
+    }
+}
+
 /// Where one copy of a model runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {

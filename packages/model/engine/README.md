@@ -57,6 +57,7 @@ How much faster several real cards are together hasn't been measured. The tests 
 - Every card is held to the model's right answers. A processor works them out once with the Step path, and the node serves them to every machine that writes for it (`/sync/check/<model>`). A card's own check then takes seconds.
 - A card fails when its bytes differ, when it crashes, when it goes silent, or when a step takes too long. The verdict names the step, and the other cards' checks go on.
 - A card that stops responding leaves its thread behind until the program ends, because the thread can't be stopped.
+- Before a model is loaded, its file has to fit in the machine's free memory. On the processor, so does a second copy of the weights, turned for speed (`pool::machine_memory`), about as big as the file.
 - A model is left out on a card without room for it. `neuron-node write --list-models` shows what each model needs. A card whose driver doesn't say how much memory is free is allowed to try.
 
 ### Checking a machine's cards
