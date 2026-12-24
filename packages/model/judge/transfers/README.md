@@ -1,18 +1,19 @@
 # Transfer judge: real examples
 
-The [spend judge](../README.md) reads an AI assistant's reason for a payment. People's own
-wallets don't come with a reason, so protecting them takes a second judge that reads what a
-transaction does. This folder is its first step: real drains and real ordinary transactions
+The transfer judge guards ordinary Solana wallets against drainers, inside the transaction they
+sign. The [spend judge](../README.md) reads an AI assistant's reason for a payment. People's own
+wallets don't come with a reason, so this judge reads what a transaction does. This folder is
+the evidence behind it: real drains and real ordinary transactions
 from Solana mainnet, turned into the facts the [check program](../../../../programs/neuron_check/README.md)
 can see inside a transaction.
 
-A model is only worth having here if real attacks teach it something our own rules don't.
+A model earns its place here when real attacks teach it something plain rules miss.
 Trained on rules we wrote, it would learn those rules and nothing else, and plain code does
 that better. So the examples come first, and the model waits for them.
 
 ## Where the drains come from
 
-No open, labelled set of Solana drain transactions was found. The SolPhishHunter paper
+No open, labelled set of Solana drain transactions turned up. The SolPhishHunter paper
 ([arXiv 2505.04094](https://arxiv.org/abs/2505.04094)) built one, SolPhishDataset, but gives no
 link to it. So `collect.cjs` starts from drainer addresses named in public reports
 ([seeds.json](seeds.json)) and reads their history on mainnet:
@@ -22,7 +23,7 @@ link to it. So `collect.cjs` starts from drainer addresses named in public repor
 | clinksink | Mandiant, January 2024: a drainer-as-a-service, the operator taking a cut of each drain | 2 operators, 41 affiliates |
 | solphish-stmt | SolPhishHunter: its most active "many transfers in one transaction" account | 1 |
 | solphish-lookalike | SolPhishHunter: addresses made to look like system accounts | 2 |
-| riddance, ai-drainer, gta6, padre | named in a web search's summaries of security write-ups, which weren't read here: weaker sources | 1 each |
+| riddance, ai-drainer, gta6, padre | named in a web search's summaries of security write-ups, a weaker source than the write-ups themselves | 1 each |
 
 A transaction counts as a drain when one of its signers, not a drainer address itself:
 
@@ -45,8 +46,8 @@ a drainer address.
 
 ## The facts
 
-`facts.cjs` describes each transaction from the protected wallet's side, using only what the
-check program can work out on chain: its instructions, and the wallet's SOL and tokens before
+`facts.cjs` describes each transaction from the protected wallet's side, using what the
+check program can work out on chain and nothing else: its instructions, and the wallet's SOL and tokens before
 and after. No history and no prices.
 
 | Fact | Values |
@@ -121,12 +122,12 @@ address gained; a smaller payment to a drainer stays in).
 
 "New" comes in versions (`--history` in `train.py`): known once in the record (`any`), only
 after 10 minutes, an hour or a day there, or only once it has gained in two of the wallet's
-transactions (`2x`). With `any`, 5.3% of drains still go only to addresses in the record: the
+transactions (`2x`). With `any`, 5.3% of drains go only to addresses in the record: the
 same drainer had taken less than half from the same wallet before (a median of ten hours
 earlier). `2x` closes most of that.
 
 A disguise can't change the wallet's past, or remove the drainer's own new address, so a judge
-that reads only those and what the wallet loses (seven facts) answers a disguised drain as it
+that reads those and what the wallet loses (seven facts), and nothing else, answers a disguised drain as it
 answers the real one. Held out by family as above:
 
 | | Drains caught | Once disguised | Ordinary asked, 2024 | Ordinary asked, recent |
@@ -167,8 +168,8 @@ take 50-90% in place of all of it, leave one unit of a token behind so it isn't 
 pay itself a little first in the same batch so its address is in the record. The check
 answers the last with time: an address is known only ten minutes after it first gained, and
 what leaves is added up over ten minutes. `attack.py` tries every combination of the rest on
-each drain, with "known" meaning ten minutes in the record, and counts a drain as stopped only
-if every combination is asked about:
+each drain, with "known" meaning ten minutes in the record, and counts a drain as stopped when
+every combination is asked about:
 
 | | Drains asked about, as sent | Stopped, against a drainer who knows the answers | Ordinary asked, 2024 | Ordinary asked, recent |
 |---|---|---|---|---|
@@ -220,7 +221,7 @@ token accounts included, and ran the check-up's detector (`apps/site/checkup/det
 
 - 753 of the 768 lookalikes arrived within ten minutes of a real transfer.
 - Each wallet's dust senders compared with another wallet's real addresses matched 5 times at
-  one end and never at both, against 768 found, so the matches aren't chance.
+  one end and never at both, against 768 found, so the matches are no accident.
 - These wallets are busy, many of them bots, and 500 transactions cover a median of 1.5 days
   (recent) or 0.4 days (2024). So the share is per about a day of activity, not over a wallet's
   life, and no loss rate can be read from it.

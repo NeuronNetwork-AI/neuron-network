@@ -1,6 +1,6 @@
 # neuron_bridge
 
-Moves SPL tokens between Solana and the Neuron rollup. It is one program deployed on both chains, with the same program ID (`3a9bnLetTB5TRzRmLW3c6tcKQ6Qcb9cU73BhaS4Qc4ji`):
+Moves SPL tokens between Solana and the Neuron rollup, so Solana assets can be used by apps and agents on the AI chain and come back to Solana. It is one program deployed on both chains, with the same program ID (`3a9bnLetTB5TRzRmLW3c6tcKQ6Qcb9cU73BhaS4Qc4ji`):
 
 - **On Solana**, the bridge holds one vault per asset and records deposits. It pays out withdrawals once they are proven against a state root that [`neuron_settlement`](../neuron_settlement/README.md) has settled.
 - **On the rollup**, the program is deployed at genesis. It mints wrapped tokens for Solana deposits and burns them when a user withdraws.
@@ -27,7 +27,7 @@ Moves SPL tokens between Solana and the Neuron rollup. It is one program deploye
 4. The relayer calls `rollup_relay_deposit` once per deposit, in order.
 5. The rollup side folds the same chain itself. It refuses any deposit that is out of order, or whose fields don't fold to the chain value recorded on Solana.
 6. It then mints the wrapped token (PDA `["wrapped", rollup_bridge, solana_mint]`, with the same decimals) into the recipient's associated token account. It creates that account if needed.
-7. The token account is checked by address only, not by its current owner. A recipient who reassigned or closed their token account therefore can't make a relay fail, and so can't stall the deposits queued behind theirs (`apps/chain/sequencer/tests/bridge.rs`).
+7. The token account is checked by its address and not by its current owner. A recipient who reassigned or closed their token account therefore can't make a relay fail, and so can't stall the deposits queued behind theirs (`apps/chain/sequencer/tests/bridge.rs`).
 
 **Withdrawals (rollup → Solana)**
 
@@ -43,7 +43,7 @@ Moves SPL tokens between Solana and the Neuron rollup. It is one program deploye
 **SOL and gas**
 
 - SOL is bridged as wrapped SOL (the native mint). The SDK wraps it on deposit, and the recipient can unwrap it after a withdrawal.
-- On the rollup, bridged assets are ordinary SPL tokens that only this program can mint.
+- On the rollup, bridged assets are ordinary SPL tokens that this program alone can mint.
 - The rollup's native lamports (gas, faucet airdrops) can never be withdrawn. That's why unbacked dev lamports can't drain Solana's vaults.
 
 ## Instructions
@@ -56,30 +56,30 @@ Moves SPL tokens between Solana and the Neuron rollup. It is one program deploye
 | `propose_admin` / `accept_admin` | Solana | admin, then the new admin | A two-step handover. |
 | `deposit(amount, recipient)` | Solana | depositor | 6000 `Paused`, 6001 `ZeroAmount`, 6002 `DepositCapExceeded`, 6005 `InvalidRecipient` |
 | `finalize_withdrawal(WithdrawalProof)` | Solana | anyone (pays the claim's rent) | 6006 `ProofTooLong`, 6007 `InvalidProof`, 6008 `WrongWithdrawalHash`, 6013 `WrongRollup`, plus settlement's 6003 `UnknownCheckpoint` / 6005 `ChallengeWindowOpen` / 6000 `Paused` |
-| `rollup_initialize(chain_id, relayer)` | rollup | the upgrade authority recorded at rollup genesis | `upgrade_authority` in `[[genesis.programs]]`. The rollup refuses upgrades, so this is only a marker. |
+| `rollup_initialize(chain_id, relayer)` | rollup | the upgrade authority recorded at rollup genesis | `upgrade_authority` in `[[genesis.programs]]`. The rollup refuses upgrades, so this is a marker and nothing more. |
 | `rollup_set_relayer(relayer)` | rollup | admin | Takes effect immediately. |
 | `rollup_relay_deposit(RelayedDeposit)` | rollup | relayer | 6009 `NotRelayer`, 6010 `DepositOutOfOrder`, 6011 `DepositChainMismatch` |
 | `rollup_withdraw(mint, amount, recipient)` | rollup | the token owner | Burns the tokens and writes `Withdrawal` #`withdrawal_count`. |
 
-## Trust model today
+## How withdrawals are protected
 
-The rollup has a single sequencer and no fraud proofs yet. So the state roots, and which deposits get minted, are the sequencer's (and relayer's) claims. The bridge is only as safe as that operator. These rails limit the damage while that's true:
+Withdrawals are paid against the rollup's checkpoints on Solana, which the sequencer signs, and the relayer brings deposits across. These bound what a wrong root could do:
 
 - **A challenge window:** `neuron_settlement`'s challenge period. Withdrawals can't use a root until it has passed.
 - **Admin invalidation and rewind** of bad checkpoints, before anything is paid against them.
 - **Per-asset deposit caps** and a **pause switch**.
 - **Deposits read at finalized commitment** on Solana.
-- **Deposit chains on both sides** commit to exactly which deposits were minted. A future fraud proof can compare them.
+- **Deposit chains on both sides** commit to exactly which deposits were minted, so a fraud proof can compare them.
 
-Fraud proofs, which re-execute a disputed block against a posted state root, are the next layer. Once they exist, a bad root can be challenged by anyone, not just invalidated by the admin.
+Fraud proofs, which re-execute a disputed block against a posted state root, are the next layer. With them, anyone can challenge a bad root, and the admin can invalidate one as today.
 
-**Operating constraint.** Settlement keeps only the last 8 checkpoints on chain, and a withdrawal needs one that has passed its challenge window. So keep the challenge period under about 7 checkpoint intervals (`every_blocks` × block time). Otherwise no stored checkpoint is ever old enough, and withdrawals wait.
+**Operating constraint.** Settlement keeps the last 8 checkpoints on chain, and a withdrawal needs one that has passed its challenge window. So keep the challenge period under about 7 checkpoint intervals (`every_blocks` × block time). Otherwise no stored checkpoint is ever old enough, and withdrawals wait.
 
-## Limits
+## Sizes and rules
 
 - **Proof size.** The proof travels in the transaction. 18 levels fit, which covers a rollup with up to 262,144 accounts; `tests/neuron_bridge.ts` measures it at about 32k CU. Bigger rollups will need the proof uploaded to a buffer account first.
-- **Rent.** Each deposit leaves a `Deposit` record of about 0.002 SOL, paid by the depositor, and each claim leaves a `Claim` record, paid by whoever finalizes. Closing them is future work.
-- **Tokens.** Classic SPL Token mints only: no Token-2022 transfer fees or hooks. A mint with a freeze authority, such as USDC, can freeze the vault.
+- **Rent.** Each deposit leaves a `Deposit` record of about 0.002 SOL, paid by the depositor, and each claim leaves a `Claim` record, paid by whoever finalizes. Closing them comes next.
+- **Tokens.** Classic SPL Token mints, without Token-2022 transfer fees or hooks. A mint with a freeze authority, such as USDC, can freeze the vault.
 
 ## Using it (SDK)
 

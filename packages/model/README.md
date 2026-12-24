@@ -1,7 +1,9 @@
 # Neuron LLM
 
-A language model that runs on Solana: weights in an account, every token computed by a
-Solana program, with integer-only math so every validator gets the same answer.
+Neuron LLM is the verifiable language model at the heart of Neuron Network. It runs on Solana's
+main network and on Neuron Network, and anyone can run an answer again and get the same bytes.
+On Solana its weights sit in an account and a Solana program computes every token, with integer
+math so every validator gets the same answer.
 
 | Path | What it is |
 |---|---|
@@ -51,7 +53,9 @@ SmolLM2-1.7B-Instruct (Hugging Face, Apache-2.0, 1.7 billion parameters) convert
 360M, on a chain created with room for big models (`[upgrades] big_models = true`, see
 [apps/chain/README.md](../../apps/chain/README.md#big-models)). One of its layers is 67.3 MB, more than
 any account a Solana program is handed, so each layer has an account of its own that the layer
-call reads in place. It runs on a local chain. The live chain doesn't have that room.
+call reads in place. It runs on a local chain. Room for big models is set when a chain is made,
+and the live chain was made without it, so there a big model runs on the
+[model lane](../../apps/chain/README.md#the-model-lane).
 
 ```bash
 NEURON_FETCH_SMOLLM2_1_7B=1 sh packages/model/scripts/fetch.sh                             # 3.4 GB, pinned by sha256
@@ -136,7 +140,7 @@ what its own chat template writes when thinking is off. Sessions open replies th
 Qwen3-1.7B predicts plain English and kids' stories less well than SmolLM2-1.7B, and less well
 than the 360M that writes the live story. The gap is there in float too, so it's the model,
 not the chain's math: on the general English texts `transformers` gives the same 1.1325 bits
-per byte as the float reference here. The scorecard measures only how well a model predicts
+per byte as the float reference here. The scorecard measures how well a model predicts
 plain text. It doesn't measure following instructions, reasoning or code, which is what
 Qwen3 was trained for. Rounding to the chain's math costs it 2% on both, converted as
 published, so it needs no balancing.
@@ -167,7 +171,7 @@ packages/model/target/release/neuron-llm eval --hf qwen3-4b-instruct-2507 --ctx 
 It predicts both better than Qwen3-1.7B, and general English almost as well as SmolLM2-1.7B,
 but kids' stories less well. That holds in float too. Rounding to the chain's math costs it
 more than it costs the 1.7B: 4% on general English and 7% on kids' stories, against 2% on both.
-It's converted as published; balancing it hasn't been tried yet. Its float scores come from
+It's converted as published, without balancing. Its float scores come from
 `transformers`, with the weights kept in bfloat16 and widened to float32 as they're used (on
 Qwen3-1.7B that gives exactly the 1.1325 of the float reference here), because the float
 reference here needs about 16 GB for this model.
@@ -237,7 +241,7 @@ byte for byte:
 
 1. It writes the file into a buffer account, sent straight to the leaders.
 2. It reads the buffer back and compares it with the file. If pieces are missing it writes
-   them again once; if the buffer still differs, it closes it, which returns the deposit,
+   them again once; if the buffer differs after that, it closes it, which returns the deposit,
    and stops.
 3. It deploys or upgrades from the buffer, reads the program back and compares again.
 
@@ -260,7 +264,7 @@ mainnet without `YES=1` it showed the plan and spent nothing.
 Devnet runs the build from commit `40c06b5`,
 which has the session fix from `256e668`, since 2026-12-09 (slot 531276501, 153,552 bytes, SHA-256
 `026661549f399fd661f930bf3345ead066d9131b53d080ded554f43684a42078`). Before that upgrade, the
-vault's 34 tests and its six-payment demo with devnet's judge passed on a 4.4.2 local validator
+vault's 34 tests and its six-payment run with devnet's judge passed on a 4.4.2 local validator
 running that file with devnet's features.
 
 Mainnet has run the same file, byte for byte, since 2026-12-15 (slot 481,939,610), at the same
@@ -279,16 +283,16 @@ node packages/model/scripts/run-chain.cjs --cluster mainnet-beta --url <rpc> --g
 ```
 
 The first try went in one step (`solana program deploy --use-rpc`) through an RPC provider.
-None of the buffer's pieces landed, yet the CLI still sent its final step. Mainnet refused it
+None of the buffer's pieces landed, yet the CLI sent its final step anyway. Mainnet refused it
 with "Detected sbpf_version required by the executable which are not enabled", because it had
 read an empty header. The empty buffer was closed and its deposit came back. That's why the
 script sends the pieces straight to the leaders and checks the buffer before deploying.
 
-Nobody else can rebuild this exact file yet. The same source at `40c06b5` gives one of a few
+This exact file rebuilds in the folder it was built in and nowhere else. The same source at `40c06b5` gives one of a few
 different files depending on the folder it's built in (the folder's path changes the
 compiler's internal names, and with them the code's layout). The deployed file was built in
 the main checkout on 2026-12-09. A build in a fixed folder, such as `solana-verify`'s Docker
-image, would make the next upgrade one anyone can repeat.
+image, lets anyone rebuild the next one.
 
 That file is also older than one rule in the source. Today a new account becomes a model, a
 part or a session only in an instruction it signs itself, so nobody else can claim an account
@@ -303,7 +307,7 @@ make, so it needs a build with the rule, or a chain that takes transactions from
 ```bash
 npm run model:replay               # the first story on Solana's devnet
 npm run model:replay -- --session FXKxzetRUCa6y7UesJwdZQPxVGLdesUCRcDwRTFDagkx --cluster mainnet-beta  # the first on mainnet
-npm run model:replay -- --quick    # the accounts only: a few seconds
+npm run model:replay -- --quick    # the accounts alone: a few seconds
 npm run model:replay -- --session <address> [--cluster devnet|mainnet-beta|localnet] [--url <rpc>]
 ```
 
@@ -358,8 +362,10 @@ What to know before relying on it:
   the first story. The tests in `apps/chain/sequencer/tests/llm.rs` are what compare the program's
   bytecode with this code, unit by unit.
 - It replays a story started with StartSession and written with Step, on a model kept in one
-  account: what `run-chain.cjs` writes. The live story's sessions on Neuron Network
-  (StartSessionWith, Append, a model in parts) aren't covered, and it says so if pointed at one.
+  account: what `run-chain.cjs` writes. It says so when pointed at a session of another kind,
+  such as the live story's on Neuron Network (StartSessionWith, Append, a model in parts). An
+  answer on Neuron Network is checked with `neuron-node check-answer`
+  ([how](../../apps/chain/README.md#checking-one-answer)).
 
 ```bash
 node packages/model/scripts/close.cjs <account> --cluster devnet         # dry run: what it is, its deposit, its authority

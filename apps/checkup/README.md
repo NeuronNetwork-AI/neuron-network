@@ -3,14 +3,14 @@
 A page where anyone pastes a Solana address and sees two things: fake addresses made to look
 like ones the wallet really pays (address poisoning), and permissions that let someone else
 move its tokens. Open approvals can be removed with one transaction the wallet signs. Nothing
-to install, and no wallet needed just to look.
+to install, and no wallet needed to look.
 
 | Part | What it does |
 |---|---|
 | [apps/site/checkup/index.html](../site/checkup/index.html), [checkup.js](../site/checkup/checkup.js) | The page at `/checkup/` |
 | [apps/site/checkup/detect.js](../site/checkup/detect.js) | What counts: transfers, dust, lookalikes, poisoning attempts and losses, open approvals and close rights, handovers in the history. Shared by the page, the server, the tests and the measurements ([packages/model/judge/transfers/poisoning.cjs](../../packages/model/judge/transfers/poisoning.cjs)) |
 | [apps/site/checkup/fix.js](../site/checkup/fix.js) | The one transaction the page asks a wallet to sign: the token program's Revoke on the wallet's own token accounts, written out byte by byte, and a reader that refuses anything else |
-| [server.cjs](server.cjs) | Reads an address on mainnet through Helius and answers the page. Only reads; never sees a key or a signature |
+| [server.cjs](server.cjs) | Reads an address on mainnet through Helius and answers the page. Read-only; never sees a key or a signature |
 | [checkup.test.cjs](checkup.test.cjs) | The tests (`npm run checkup:test`) |
 | [make-fixtures.cjs](make-fixtures.cjs), [fixtures/](fixtures) | Real wallets from mainnet with every address, signature and time swapped for made-up ones, the lookalikes kept |
 
@@ -24,10 +24,10 @@ to install, and no wallet needed just to look.
 - **Losses.** A payment the wallet signed to such a lookalike.
 - **Open approvals.** A token account with a delegate other than the wallet, on either token
   program. An approval above half the largest possible amount counts as one for any amount
-  (a drainer's, partly used). One on an empty account still matters: whatever arrives can be
+  (a drainer's, partly used). One on an empty account matters too: whatever arrives can be
   taken.
 - **Close rights.** A token account someone else can close. On wrapped SOL that takes the SOL.
-  Only the holder of the right can give it up, so the page explains rather than fixes.
+  The wallet can't take the right back. Its holder can give it up, so the page explains it.
 - **Handovers.** Token accounts the wallet made someone else the owner of, and a wallet handed
   to a program (the System Program's `assign`), from the history and from the account itself.
 
@@ -56,16 +56,18 @@ ends), so the matches aren't chance.
 - **Limits.** 8 scans per visitor per ten minutes, `CHECKUP_DAILY_SCANS` a day for everyone
   (2,000 by default), and a repeat of the same address within two minutes answered from memory.
 - **Without Helius.** With `CHECKUP_RPC` set to another RPC, it reads the history one
-  transaction at a time and misses transfers that only touch the wallet's token accounts.
+  transaction at a time and misses transfers that touch the wallet's token accounts and not
+  the wallet itself.
 
 It runs on Railway as its own service (`deploy/checkup/Dockerfile`); the site's Caddy passes it
 the four paths above (`apps/site/deploy/Caddyfile`).
 
-## What it doesn't do
+## What it covers
 
-- Read further back than the last 500 transactions.
-- See a fake address that never sent the wallet anything.
-- See permissions other programs keep (a marketplace listing, staking), or a Token-2022 token
-  whose creator can move it out of any wallet.
-- Stop a transaction while it's being signed. That's the wallet's job, and the check's
-  (`neuron_check`) once a wallet adds it.
+- The wallet's last 500 transactions.
+- Fake addresses that have sent the wallet something.
+- Permissions on the wallet's own token accounts. Permissions other programs keep (a
+  marketplace listing, staking), and a Token-2022 token whose creator can move it out of any
+  wallet, are outside what it reads.
+- Stopping a transaction while it's being signed is the wallet's job, and the check's
+  (`neuron_check`) in a wallet that adds it.

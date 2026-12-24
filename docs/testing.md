@@ -1,19 +1,19 @@
 # How the tests work
 
-Every suite and the command that runs it is in the [root README](../README.md#tests). This page says what isn't visible from the tests themselves.
+The tests hold Neuron Network to what it promises: the same answer on every machine, blocks that replay to the same hashes, and checkpoints on Solana that match the chain. Every suite and the command that runs it is in the [root README](../README.md#tests). This page says what the tests themselves don't show.
 
 ## A test for a bug that isn't fixed yet
 
 A test always says what the code should do. When the code does something else, the test is marked instead of being changed to match, and the mark turns the test red the day the bug is fixed.
 
-- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/fails-until-fixed.cjs`](../tests/fails-until-fixed.cjs). It passes only while one of the test's own checks fails. A crash in the setup still fails the test.
+- In JavaScript and TypeScript, the body goes inside `failsUntilFixed("what is wrong", ...)`, from [`tests/fails-until-fixed.cjs`](../tests/fails-until-fixed.cjs). It passes as long as one of the test's own checks fails. A crash in the setup still fails the test.
 - In Rust, where the bug is a panic, the test has `#[should_panic(expected = "...")]` with the panic's words.
 
 When a marked test goes red with "fixed", take the mark off and keep the test. To list them: `grep -rn "failsUntilFixed(\|should_panic" --include="*.test.cjs" --include="*.ts" --include="*.rs" --exclude-dir=node_modules --exclude-dir=target .`
 
 ## Tests that skip themselves
 
-The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what is missing, which is what happens on GitHub.
+The terminal's tests that run a real node need the built node, the model program and the small models. Without them they skip and name what they need, which is what happens on GitHub.
 
 ## The site's pages
 
@@ -23,11 +23,11 @@ The page scripts run in a small fake browser under [`tests/site/`](../tests/site
 
 `apps/chain/node/tests/settlement_e2e.rs` starts a Solana validator with the settlement program and follows one chain through its life. The order matters, because each part starts from what the one before left:
 
-1. Only the key that may upgrade the program can set it up, and setting it up twice changes nothing.
+1. The key that may upgrade the program sets it up, any other key is refused, and setting it up twice changes nothing.
 2. The node posts a checkpoint every 5 blocks, and each one matches the node's own block.
 3. After a restart, the node replays its blocks and the poster carries on from the program's record. The test waits for a block after the last checkpoint before it stops the node, because the next part needs a tip Solana hasn't seen.
 4. A checkpoint with the wrong parent or an old slot is refused, and one with the right parent is taken.
-5. With snapshots on, a clean stop leaves one at the last block. The next start runs no block again, and the poster still checks Solana's latest checkpoint against the older blocks.
+5. With snapshots on, a clean stop leaves one at the last block. The next start runs no block again, and the poster checks Solana's latest checkpoint against the older blocks.
 
 ## The bridge end to end
 

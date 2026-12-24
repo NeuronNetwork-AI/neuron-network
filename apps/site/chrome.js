@@ -97,7 +97,7 @@
               ? `<a href="${href}" rel="me noopener" aria-label="Neuron Network on ${label}">${label}</a>`
               : `<a href="${root}${href}">${label}</a>`).join("\n            ")}
           </nav>
-          <p>&copy; ${new Date().getFullYear()} Neuron Network · In development</p>
+          <p>&copy; ${new Date().getFullYear()} Neuron Network · Live on testnet</p>
           <p class="foot__ca">NEURON contract address <code>${CA}</code> <button type="button" class="copy" data-ca="${CA}">Copy</button> <a href="${root}docs/what-runs-where/">Official links</a></p>
         </div>
       </footer>`;

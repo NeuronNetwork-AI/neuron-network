@@ -1,0 +1,35 @@
+# Issues opened by anyone outside the team wait in a backlog, labelled "needs review", until a
+# team member approves one by swapping the label for "ready". Agents only work on "ready" issues
+# (CONTRIBUTING.md), and only people with triage rights or more can change labels.
+# A team member is anyone with triage, write, maintain or admin access to this repo. If that
+# can't be read, the issue goes to the backlog.
+name: Issue backlog
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  backlog:
+    name: Outside issues go to the backlog
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Label the issue if its author isn't on the team
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          access=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission 2>/dev/null || echo none)
+          case "$access" in
+            admin|maintain|write|triage)
+              echo "$AUTHOR is on the team ($access)." ;;
+            *)
+              gh issue edit "$NUMBER" --repo "$REPO" --add-label "needs review"
+              echo "$AUTHOR is outside the team, so issue #$NUMBER waits for review." ;;
+          esac

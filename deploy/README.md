@@ -31,7 +31,7 @@ The `site` service has no volume, so its deploys overlap: its healthcheck path i
 
 [`.github/workflows/deploy-site.yml`](../.github/workflows/deploy-site.yml) can deploy `site` when the site changes on `main`. It needs the repo secret `RAILWAY_TOKEN` and skips without it.
 
-[`apps/chain/deploy/operator/`](../apps/chain/deploy/operator/README.md) isn't a service of ours. It is the package an operator runs on their own Linux machine so its graphics card writes answers for the chain. On Windows the program runs without it.
+The operator package, [`apps/chain/deploy/operator/`](../apps/chain/deploy/operator/README.md), is what an operator runs on their own Linux machine so its graphics card writes answers for the chain. On Windows the program runs without it.
 
 ## Staging
 
