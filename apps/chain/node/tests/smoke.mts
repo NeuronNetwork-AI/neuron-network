@@ -7,19 +7,26 @@
 // target/deploy has it), a funded wallet and a faucet, runs the checks, then stops
 // the node and replays its data dir.
 
-const { spawn, spawnSync } = require("child_process");
-const crypto = require("crypto");
-const fs = require("fs");
-const net = require("net");
-const path = require("path");
-const assert = require("assert/strict");
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import assert from "node:assert/strict";
+import * as web3 from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } from "@solana/web3.js";
+import * as spl from "@solana/spl-token";
+import anchor from "@coral-xyz/anchor";
+import type { AddressInfo, Server } from "node:net";
+import type { NeuronAllowance } from "../../../../packages/sdk/idl/neuron_allowance.ts";
+import { found } from "../../../../tests/shared/found.ts";
 
-const web3 = require("@solana/web3.js");
-const spl = require("@solana/spl-token");
-const anchor = require("@coral-xyz/anchor");
-const { Connection, Keypair, PublicKey, SystemProgram, Transaction, LAMPORTS_PER_SOL } = web3;
+type WithRoots = { neuron?: { stateRoot: string; txRoot: string } };
+type RawRpc = { _rpcRequest(method: string, args: unknown[]): Promise<{ result: unknown }> };
+type SpentEvent = { name: string; data: { agent: PublicKey; amount: { toString(): string } } };
 
-const CHAIN = path.resolve(__dirname, "../..");
+
+const CHAIN = path.resolve(import.meta.dirname, "../..");
 const REPO = path.resolve(CHAIN, "../..");
 const BIN = process.env.NEURON_NODE_BIN || path.join(CHAIN, "target/debug/neuron-node");
 const WORK = path.join(CHAIN, "target/smoke");
@@ -29,25 +36,25 @@ const ALLOWANCE_ID = "2ijbmFkxMRdwUYygdGfRwWW82zn3jjVbmZPHHsQbgKuh";
 // Anchor's emit_cpi! tag: the first 8 bytes of a self-CPI carrying an event.
 const EVENT_IX_TAG = Buffer.from("e445a52e51cb9a1d", "hex");
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sha256 = (s) => Array.from(crypto.createHash("sha256").update(s).digest());
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const sha256 = (s: string) => Array.from(crypto.createHash("sha256").update(s).digest());
 
-function writeKeypair(file, kp) {
+function writeKeypair(file: string, kp: Keypair): string {
   fs.writeFileSync(file, JSON.stringify(Array.from(kp.secretKey)));
   return file;
 }
 
 /** A free port P with P + 1 free too (RPC + websocket). */
-async function freePortPair() {
-  const listen = (port) =>
-    new Promise((resolve) => {
+async function freePortPair(): Promise<number> {
+  const listen = (port: number) =>
+    new Promise<Server | null>((resolve) => {
       const s = net.createServer();
       s.once("error", () => resolve(null));
       s.listen(port, "127.0.0.1", () => resolve(s));
     });
   for (let i = 0; i < 50; i++) {
-    const a = await listen(0);
-    const port = a.address().port;
+    const a = found(await listen(0));
+    const port = (a.address() as AddressInfo).port;
     const b = await listen(port + 1);
     a.close();
     if (b) {
@@ -59,7 +66,7 @@ async function freePortPair() {
 }
 
 let passed = 0;
-async function check(name, fn) {
+async function check(name: string, fn: () => Promise<void>): Promise<void> {
   const t = Date.now();
   try {
     await fn();
@@ -120,10 +127,10 @@ async function main() {
     if (i > 100) throw new Error("neuron-node did not start");
     await sleep(100);
   }
-  console.log(`neuron-node at ${url} (ws ${port + 1}), web3.js ${require("@solana/web3.js/package.json").version}`);
+  console.log(`neuron-node at ${url} (ws ${port + 1}), web3.js ${JSON.parse(fs.readFileSync(path.join(REPO, "node_modules/@solana/web3.js/package.json"), "utf8")).version}`);
 
   const newcomer = Keypair.generate();
-  const sol = (n) => Math.round(n * LAMPORTS_PER_SOL);
+  const sol = (n: number) => Math.round(n * LAMPORTS_PER_SOL);
 
   await check("chain info", async () => {
     const version = await connection.getVersion();
@@ -156,7 +163,7 @@ async function main() {
     assert.equal(res2.value.err, null);
     assert.equal(await connection.getBalance(newcomer.publicKey), sol(3));
     const status = await connection.getSignatureStatus(sig);
-    assert.equal(status.value.confirmationStatus, "finalized");
+    assert.equal(status.value?.confirmationStatus, "finalized");
   });
 
   await check("sendAndConfirmTransaction (SOL transfer)", async () => {
@@ -166,12 +173,14 @@ async function main() {
     const sig = await web3.sendAndConfirmTransaction(connection, tx, [wallet]);
     assert.equal(await connection.getBalance(newcomer.publicKey), sol(3.5));
     assert.equal(await connection.getBalance(wallet.publicKey), sol(99.5) - 5000);
-    const parsed = await connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 });
-    assert.equal(parsed.transaction.message.accountKeys[0].pubkey.toBase58(), wallet.publicKey.toBase58());
-    assert.equal(parsed.meta.fee, 5000);
+    const parsed = found(await connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }));
+    assert.equal(parsed.transaction.message.accountKeys[0]?.pubkey.toBase58(), wallet.publicKey.toBase58());
+    assert.equal(parsed.meta?.fee, 5000);
   });
 
-  let mint, newcomerAta, mintToSig;
+  let mint: PublicKey;
+  let newcomerAta: PublicKey;
+  let mintToSig: string;
   await check("createMint / getOrCreateAssociatedTokenAccount / mintTo / getAccount", async () => {
     mint = await spl.createMint(connection, wallet, wallet.publicKey, null, 6);
     const info = await spl.getMint(connection, mint);
@@ -190,12 +199,14 @@ async function main() {
   });
 
   await check("getTransaction: logMessages, balances, innerInstructions", async () => {
-    const tx = await connection.getTransaction(mintToSig, { maxSupportedTransactionVersion: 0 });
-    assert.equal(tx.meta.err, null);
-    assert.ok(tx.meta.logMessages.includes(`Program ${spl.TOKEN_PROGRAM_ID.toBase58()} invoke [1]`), tx.meta.logMessages);
-    assert.ok(tx.meta.logMessages.some((l) => l.endsWith(" success")), tx.meta.logMessages);
-    assert.equal(tx.meta.preBalances.length, tx.transaction.message.staticAccountKeys.length);
-    assert.ok(tx.blockTime > 1_700_000_000);
+    const tx = found(await connection.getTransaction(mintToSig, { maxSupportedTransactionVersion: 0 }));
+    const meta = found(tx.meta);
+    const logs = found(meta.logMessages);
+    assert.equal(meta.err, null);
+    assert.ok(logs.includes(`Program ${spl.TOKEN_PROGRAM_ID.toBase58()} invoke [1]`), logs.join("\n"));
+    assert.ok(logs.some((l) => l.endsWith(" success")), logs.join("\n"));
+    assert.equal(meta.preBalances.length, tx.transaction.message.staticAccountKeys.length);
+    assert.ok(found(tx.blockTime) > 1_700_000_000);
     assert.equal(tx.version, "legacy");
 
     // An ATA creation: the ATA program's CPIs show up as inner instructions.
@@ -203,20 +214,21 @@ async function main() {
     const ata2 = spl.getAssociatedTokenAddressSync(mint, owner2);
     const create = new Transaction().add(spl.createAssociatedTokenAccountInstruction(wallet.publicKey, ata2, owner2, mint));
     const sig = await web3.sendAndConfirmTransaction(connection, create, [wallet]);
-    const created = await connection.getTransaction(sig, { maxSupportedTransactionVersion: 0 });
-    const inner = created.meta.innerInstructions;
+    const created = found(await connection.getTransaction(sig, { maxSupportedTransactionVersion: 0 }));
+    const inner = found(created.meta?.innerInstructions);
     assert.equal(inner.length, 1);
-    assert.equal(inner[0].index, 0);
+    const [group] = inner;
+    assert.equal(group?.index, 0);
     const keys = created.transaction.message.staticAccountKeys.map((k) => k.toBase58());
-    const invoked = inner[0].instructions.map((ix) => keys[ix.programIdIndex]);
-    assert.ok(invoked.includes(spl.TOKEN_PROGRAM_ID.toBase58()) && invoked.includes(SystemProgram.programId.toBase58()), invoked);
-    const parsed = await connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 });
-    assert.ok(parsed.meta.innerInstructions[0].instructions[0].programId instanceof PublicKey);
+    const invoked = group.instructions.map((ix) => keys[ix.programIdIndex]);
+    assert.ok(invoked.includes(spl.TOKEN_PROGRAM_ID.toBase58()) && invoked.includes(SystemProgram.programId.toBase58()), invoked.join(", "));
+    const parsed = found(await connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }));
+    assert.ok(parsed.meta?.innerInstructions?.[0]?.instructions[0]?.programId instanceof PublicKey);
   });
 
   await check("failing transaction: preflight error carries logs", async () => {
     const dest = (await spl.getOrCreateAssociatedTokenAccount(connection, wallet, mint, wallet.publicKey)).address;
-    let err;
+    let err: unknown;
     try {
       await spl.transfer(connection, wallet, newcomerAta, dest, newcomer, 10_000_000n);
     } catch (e) {
@@ -225,7 +237,7 @@ async function main() {
     assert.ok(err instanceof web3.SendTransactionError, `expected SendTransactionError, got ${err}`);
     assert.match(err.message, /Simulation failed/);
     assert.match(err.transactionError.message, /Transaction simulation failed: Error processing Instruction 0: custom program error: 0x1/);
-    assert.ok(err.logs.includes("Program log: Error: insufficient funds"), err.logs);
+    assert.ok(err.logs?.includes("Program log: Error: insufficient funds"), err.logs?.join("\n"));
     assert.deepEqual(await err.getLogs(connection), err.logs);
     assert.equal((await spl.getAccount(connection, newcomerAta)).amount, 5_000_000n, "nothing moved");
   });
@@ -236,8 +248,8 @@ async function main() {
     );
     const { value } = await connection.simulateTransaction(tx, [wallet], [newcomer.publicKey]);
     assert.equal(value.err, null);
-    assert.ok(value.unitsConsumed > 0);
-    assert.equal(value.accounts[0].lamports, sol(4.5));
+    assert.ok(found(value.unitsConsumed) > 0);
+    assert.equal(value.accounts?.[0]?.lamports, sol(4.5));
     assert.equal(await connection.getBalance(newcomer.publicKey), sol(3.5), "simulation commits nothing");
   });
 
@@ -246,19 +258,20 @@ async function main() {
       filters: [{ dataSize: 165 }, { memcmp: { offset: 32, bytes: newcomer.publicKey.toBase58() } }],
     });
     assert.equal(accounts.length, 1);
-    assert.equal(accounts[0].pubkey.toBase58(), newcomerAta.toBase58());
-    assert.ok(Buffer.isBuffer(accounts[0].account.data));
+    const [account] = accounts;
+    assert.equal(account?.pubkey.toBase58(), newcomerAta.toBase58());
+    assert.ok(Buffer.isBuffer(account.account.data));
     const mints = await connection.getProgramAccounts(spl.TOKEN_PROGRAM_ID, { filters: [{ dataSize: 82 }] });
     assert.equal(mints.length, 1);
     const parsed = await connection.getParsedAccountInfo(newcomerAta);
-    assert.ok(Buffer.isBuffer(parsed.value.data), "jsonParsed is answered with raw data");
+    assert.ok(Buffer.isBuffer(parsed.value?.data), "jsonParsed is answered with raw data");
     const many = await connection.getMultipleAccountsInfo([newcomerAta, Keypair.generate().publicKey]);
-    assert.equal(many[0].data.length, 165);
+    assert.equal(many[0]?.data.length, 165);
     assert.equal(many[1], null);
   });
 
   await check("onLogs and onSignature subscriptions", async () => {
-    const seen = new Promise((resolve) => {
+    const seen = new Promise<web3.Logs>((resolve) => {
       const id = connection.onLogs(spl.TOKEN_PROGRAM_ID, (logs) => {
         connection.removeOnLogsListener(id);
         resolve(logs);
@@ -276,8 +289,8 @@ async function main() {
     await check("Anchor: neuron_allowance .rpc(), AnchorError from preflight logs, CPI events", async () => {
       const idl = JSON.parse(fs.readFileSync(ALLOWANCE_IDL, "utf8"));
       const provider = new anchor.AnchorProvider(connection, new anchor.Wallet(wallet), { commitment: "confirmed" });
-      const program = new anchor.Program(idl, provider);
-      const usd = (n) => new anchor.BN(Math.round(n * 1_000_000));
+      const program = new anchor.Program<NeuronAllowance>(idl, provider);
+      const usd = (n: number) => new anchor.BN(Math.round(n * 1_000_000));
       const agent = Keypair.generate();
       const agentId = sha256("neuron:rollup-smoke");
       const [allowance] = PublicKey.findProgramAddressSync(
@@ -306,7 +319,7 @@ async function main() {
       const acct = await program.account.allowance.fetch(allowance);
       assert.equal(acct.agent.toBase58(), agent.publicKey.toBase58());
 
-      const spend = (amount) =>
+      const spend = (amount: number) =>
         program.methods
           .spend(usd(amount), sha256("smoke"))
           .accountsPartial({
@@ -322,7 +335,7 @@ async function main() {
           .rpc();
 
       // Over the approval threshold: Anchor turns the preflight logs into an AnchorError.
-      let err;
+      let err: unknown;
       try {
         await spend(12);
       } catch (e) {
@@ -337,15 +350,15 @@ async function main() {
       const sig = await spend(3);
       assert.equal((await spl.getAccount(connection, newcomerAta)).amount, 5_000_001n + 3_000_000n);
       // emit_cpi! events: self-CPIs tagged EVENT_IX_TAG in meta.innerInstructions.
-      const cpiEvents = async (signature) => {
-        const tx = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const cpiEvents = async (signature: string) => {
+        const tx = found(await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }));
         const keys = tx.transaction.message.staticAccountKeys;
-        const out = [];
-        for (const group of tx.meta.innerInstructions) {
+        const out: SpentEvent[] = [];
+        for (const group of found(tx.meta?.innerInstructions)) {
           for (const ix of group.instructions) {
             const data = Buffer.from(anchor.utils.bytes.bs58.decode(ix.data));
-            if (keys[ix.programIdIndex].equals(program.programId) && data.subarray(0, 8).equals(EVENT_IX_TAG)) {
-              out.push(program.coder.events.decode(data.subarray(8).toString("base64")));
+            if (keys[ix.programIdIndex]?.equals(program.programId) && data.subarray(0, 8).equals(EVENT_IX_TAG)) {
+              out.push(program.coder.events.decode(data.subarray(8).toString("base64")) as SpentEvent);
             }
           }
         }
@@ -353,7 +366,7 @@ async function main() {
       };
       const created = await cpiEvents(createSig);
       assert.deepEqual(created.map((e) => e.name.toLowerCase()), ["allowancecreated"]);
-      assert.equal(created[0].data.agent.toBase58(), agent.publicKey.toBase58());
+      assert.equal(created[0]?.data.agent.toBase58(), agent.publicKey.toBase58());
       const spentEvents = await cpiEvents(sig);
       const spent = spentEvents.find((e) => e.name.toLowerCase() === "spent");
       assert.ok(spent, `no Spent CPI event in ${spentEvents.map((e) => e.name)}`);
@@ -366,7 +379,7 @@ async function main() {
   await check("explorer: getBlock / getBlocks / getSignaturesForAddress / getParsedTransaction", async () => {
     // Two transfers to a fresh address: its history is exactly these, newest first.
     const fresh = Keypair.generate().publicKey;
-    const send = (lamports) =>
+    const send = (lamports: number) =>
       web3.sendAndConfirmTransaction(
         connection,
         new Transaction().add(SystemProgram.transfer({ fromPubkey: wallet.publicKey, toPubkey: fresh, lamports })),
@@ -381,9 +394,10 @@ async function main() {
       assert.equal(h.err, null);
       assert.equal(h.memo, null);
       assert.equal(h.confirmationStatus, "finalized");
-      assert.ok(h.blockTime > 1_700_000_000);
+      assert.ok(found(h.blockTime) > 1_700_000_000);
     }
-    assert.ok(history[0].slot > history[1].slot);
+    const newest = found(history[0]);
+    assert.ok(newest.slot > found(history[1]).slot);
     assert.deepEqual((await connection.getSignaturesForAddress(fresh, { limit: 1 })).map((h) => h.signature), [second]);
     assert.deepEqual((await connection.getSignaturesForAddress(fresh, { before: second })).map((h) => h.signature), [first]);
     assert.deepEqual((await connection.getSignaturesForAddress(fresh, { until: first })).map((h) => h.signature), [second]);
@@ -391,49 +405,50 @@ async function main() {
     assert.ok(walletHistory.length >= 10, `wallet history ${walletHistory.length}`);
 
     // getBlock (full, legacy messages decoded by web3.js) for the block with `second`.
-    const slot = history[0].slot;
-    const block = await connection.getBlock(slot, { maxSupportedTransactionVersion: 0, transactionDetails: "full", rewards: false });
+    const slot = newest.slot;
+    const block = found(await connection.getBlock(slot, { maxSupportedTransactionVersion: 0, transactionDetails: "full", rewards: false }));
     assert.equal(block.parentSlot, slot - 1);
-    assert.equal(block.blockHeight, slot);
-    assert.equal(block.blockTime, history[0].blockTime);
+    assert.equal((block as { blockHeight?: number }).blockHeight, slot);
+    assert.equal(block.blockTime, newest.blockTime);
     const prev = await connection.getBlock(slot - 1, { maxSupportedTransactionVersion: 0, transactionDetails: "none" });
-    assert.equal(block.previousBlockhash, prev.blockhash);
+    assert.equal(block.previousBlockhash, prev?.blockhash);
     const entry = block.transactions.find((t) => t.transaction.signatures[0] === second);
     assert.ok(entry, "the transfer is in its block");
-    assert.ok(entry.transaction.message.staticAccountKeys[1].equals(fresh));
-    assert.equal(entry.meta.err, null);
-    assert.ok(entry.meta.logMessages.length >= 2);
+    assert.ok(entry.transaction.message.staticAccountKeys[1]?.equals(fresh));
+    assert.equal(entry.meta?.err, null);
+    assert.ok(found(entry.meta?.logMessages).length >= 2);
     // The non-standard field survives web3.js's response parsing.
-    assert.match(block.neuron.stateRoot, /^[0-9a-f]{64}$/);
-    assert.match(block.neuron.txRoot, /^[0-9a-f]{64}$/);
+    const roots = found((block as WithRoots).neuron);
+    assert.match(roots.stateRoot, /^[0-9a-f]{64}$/);
+    assert.match(roots.txRoot, /^[0-9a-f]{64}$/);
 
     // An empty heartbeat block (slot 1 is produced before any transaction).
-    const empty = await connection.getBlock(1, { maxSupportedTransactionVersion: 0 });
+    const empty = found(await connection.getBlock(1, { maxSupportedTransactionVersion: 0 }));
     assert.deepEqual(empty.transactions, []);
-    assert.equal(empty.neuron.txRoot, "0".repeat(64));
+    assert.equal((empty as WithRoots).neuron?.txRoot, "0".repeat(64));
 
     const signatures = await connection.getBlockSignatures(slot);
     assert.ok(signatures.signatures.includes(second));
     const parsedBlock = await connection.getParsedBlock(slot, { maxSupportedTransactionVersion: 0 });
-    assert.ok(parsedBlock.transactions[0].transaction.message.accountKeys[0].pubkey instanceof PublicKey);
+    assert.ok((parsedBlock.transactions[0]?.transaction as web3.ParsedTransaction | undefined)?.message.accountKeys[0]?.pubkey instanceof PublicKey);
 
     const blocks = await connection.getBlocks(0);
     assert.equal(blocks[0], 0);
     assert.ok(blocks.includes(slot));
     assert.deepEqual(blocks, blocks.map((_, i) => i), "every slot has a block");
     assert.deepEqual(await connection.getBlocks(slot - 1, slot), [slot - 1, slot]);
-    const limited = await connection._rpcRequest("getBlocksWithLimit", [slot - 1, 2]);
+    const limited = await (connection as unknown as RawRpc)._rpcRequest("getBlocksWithLimit", [slot - 1, 2]);
     assert.deepEqual(limited.result, [slot - 1, slot]);
-    let missing;
+    let missing: { code?: unknown; message?: unknown } | undefined;
     try {
       await connection.getBlock(1_000_000_000, { maxSupportedTransactionVersion: 0 });
     } catch (e) {
-      missing = e;
+      missing = e as { code?: unknown; message?: unknown };
     }
     assert.ok(missing && /-32004/.test(String(missing.code ?? missing.message)), `expected -32004, got ${missing}`);
 
-    const parsed = await connection.getParsedTransaction(second, { maxSupportedTransactionVersion: 0 });
-    assert.ok(parsed.transaction.message.instructions[0].programId.equals(SystemProgram.programId));
+    const parsed = found(await connection.getParsedTransaction(second, { maxSupportedTransactionVersion: 0 }));
+    assert.ok(parsed.transaction.message.instructions[0]?.programId.equals(SystemProgram.programId));
     assert.equal(parsed.slot, slot);
   });
 

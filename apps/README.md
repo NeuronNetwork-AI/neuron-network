@@ -1,12 +1,8 @@
 # Apps
 
-What runs or ships on its own, one folder each. Code that apps, tests and other people's programs build on is in [packages/](../packages/README.md).
+What runs or ships on its own: the website ([site](site/README.md)), the server behind it ([api](api/README.md)), Neuron Network itself ([chain](chain/README.md)) and the wallet check-up's server ([checkup](checkup/README.md)).
 
-| Folder | What's in it |
-|---|---|
-| [site/](site/README.md) | neuronnetwork.dev: static files, no build step. Everything in it but `deploy/` is published |
-| [api/](api/README.md) | The server behind the live site, one folder for each feature |
-| [chain/](chain/README.md) | Neuron Network itself: the sequencer, the node (`neuron-node`) and the programs in its first block. A Rust workspace of its own |
-| [checkup/](checkup/README.md) | The wallet check-up's server. Its page is in `site/checkup/` |
+Code that several apps, tests or other people's programs build on goes in [packages/](../packages/README.md) instead.
 
-An app's deploy files are in its own `deploy/` folder. The three Dockerfiles Railway builds are still in [deploy/](../deploy/README.md), which says why.
+- Everything in `site/` except `site/deploy/` is published on neuronnetwork.dev, so put nothing private there. The site's tests are in [tests/site](../tests/site) for that reason.
+- An app's deploy files are in its own `deploy/` folder, but the three Dockerfiles Railway builds are in [deploy/](../deploy/README.md), which says why.

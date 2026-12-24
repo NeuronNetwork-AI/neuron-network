@@ -1,5 +1,5 @@
 {
-  "about": "Public drainer addresses used to find real drain transactions on Solana mainnet. Each comes from a published report; a transaction counts as a drain only if the wallet that signed it lost value and one of these addresses gained in the same transaction (collect.cjs).",
+  "about": "Public drainer addresses used to find real drain transactions on Solana mainnet. Each comes from a published report; a transaction counts as a drain only if the wallet that signed it lost value and one of these addresses gained in the same transaction (collect.ts).",
   "families": [
     {
       "family": "clinksink",

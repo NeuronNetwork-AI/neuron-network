@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 export const REPO = path.join(import.meta.dirname, "../../..");
 
@@ -13,6 +14,11 @@ export const argumentsOf = (lines: string[], step: string): string[] => lines.fi
 function copyOne(from: string, dest: string, at: string): void {
   const intoFolder = dest.endsWith("/") && !fs.statSync(from).isDirectory();
   fs.cpSync(from, intoFolder ? path.join(at, path.basename(from)) : at, { recursive: true });
+}
+
+export function runLinkSteps(lines: string[], container: string): void {
+  const links = argumentsOf(lines, "RUN").filter((step) => step.includes("ln -s"));
+  for (const step of links) execFileSync("sh", ["-ec", step.replaceAll("/src/", `${container}/src/`)], { cwd: path.join(container, "app") });
 }
 
 export function copyRepoFiles(lines: string[], container: string): void {

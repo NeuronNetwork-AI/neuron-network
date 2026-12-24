@@ -1,7 +1,4 @@
 {
   "extends": "../../tsconfig.strict.json",
-  "compilerOptions": {
-    "allowJs": true
-  },
   "include": ["**/*.ts"]
 }

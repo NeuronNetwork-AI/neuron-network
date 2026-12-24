@@ -8,8 +8,8 @@ import type { AddressInfo } from "node:net";
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { TestContext } from "node:test";
-import { found } from "../../tests/shared/found.ts";
-import { lastStage, argumentsOf, copyRepoFiles } from "../api/tests/image-layout.ts";
+import { found } from "../../../tests/shared/found.ts";
+import { lastStage, argumentsOf, copyRepoFiles, runLinkSteps } from "../../api/tests/image-layout.ts";
 
 const listening = (server: http.Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
 
@@ -44,12 +44,13 @@ function started(child: ChildProcessWithoutNullStreams): Promise<void> {
   });
 }
 
-async function imageServer(t: TestContext) {
+async function imageServer(t: TestContext, startCommand?: string[]) {
   const container = fs.mkdtempSync(path.join(os.tmpdir(), "checkup-image-"));
   t.after(() => fs.rmSync(container, { recursive: true, force: true }));
   const lines = lastStage("deploy/checkup/Dockerfile");
   copyRepoFiles(lines, container);
-  const [command, ...args] = JSON.parse(found(argumentsOf(lines, "CMD")[0]));
+  runLinkSteps(lines, container);
+  const [command, ...args]: string[] = startCommand ?? JSON.parse(found(argumentsOf(lines, "CMD")[0]));
   assert.equal(command, "node");
   const rpc = await fakeRpc(t);
   const port = await freePort();
@@ -67,6 +68,14 @@ test("the check-up image starts from its own files and answers its health check"
 
   assert.equal(answer.status, 200);
   assert.deepEqual(await answer.json(), { ok: true, scansToday: 0, cap: 2000 });
+});
+
+test("the check-up image still starts by the server's old name", { timeout: 20_000 }, async (t) => {
+  const { base } = await imageServer(t, ["node", "checkup/server.cjs"]);
+
+  const answer = await fetch(`${base}/checkup/health`);
+
+  assert.equal(answer.status, 200);
 });
 
 test("the check-up image refuses a scan of an invalid address without reading Solana", { timeout: 20_000 }, async (t) => {
