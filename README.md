@@ -200,7 +200,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 
 ## Tests
 
-<!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->
+<!-- tests:start (written by scripts/test-table.mts, don't edit by hand) -->
 | Suite | Where | Tests | Run it with | On GitHub |
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
@@ -211,10 +211,10 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | The rollup's node | `apps/chain/node/` | 624 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1570 | `npm run api:test` | Yes |
-| The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
-| The wallet check-up | `apps/checkup/` | 86 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **3393** | | |
+| The API server | `apps/api/`, `packages/` | 1574 | `npm run api:test` | Yes |
+| The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
+| The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
+| **All** | | **3400** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
@@ -227,7 +227,7 @@ Checked by scripts of their own:
 |---|---|
 | Post-quantum key formats, without a chain | `node packages/model-client/tests/pq.test.ts` (on GitHub) |
 | Post-quantum keys against a real node | `node packages/model-client/tests/pq.chain.test.ts` |
-| A whole story on a local node, compared with the same story on an ordinary computer | `node packages/model/scripts/story-check.cjs` |
+| A whole story on a local node, compared with the same story on an ordinary computer | `node packages/model/scripts/story-check.ts` |
 | Real Solana clients (web3.js, spl-token, Anchor) against the node | `npm run chain:smoke` |
 | Checkpoints on a local validator | `npm run chain:settlement-e2e` |
 | A deposit and a withdrawal through the bridge, end to end | `npm run chain:bridge-e2e` |

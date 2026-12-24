@@ -1,34 +1,38 @@
 # neuron_settlement
 
-Records the Neuron rollup's history on Solana. The sequencer posts a **checkpoint** (slot, blockhash, state root) for rollup blocks, and the program makes the posted history one unbroken line:
+Records Neuron Network's history on Solana, as a line of checkpoints that can't be changed without it showing.
 
-- **Forward only:** each checkpoint's slot must be greater than the last.
-- **Linked:** each checkpoint names the previous checkpoint's blockhash (the first one names the rollup's genesis blockhash).
-- **Tamper-evident:** every checkpoint is folded into a hash chain, `chain = sha256("neuron-settlement-chain-v1" ‖ prev ‖ slot ‖ blockhash ‖ state_root)`. Replaying the `CheckpointPosted` events must reproduce `RollupState.chain` (`packages/sdk/src/settlement.ts`).
-- **Recent roots on chain:** the last 8 `(slot, state_root)` pairs, so `verify_state_root` can be checked on chain. [`neuron_bridge`](../neuron_bridge/README.md) proves withdrawals against them (by CPI). Keep the challenge period under ~7 checkpoint intervals, or no recent checkpoint is ever old enough to verify.
+A checkpoint is a block's number, its hash and the chain's fingerprint after it (the state root). Each one must come after the last and name the last one's hash, and all of them are folded into one hash in the account. The chain's own node posts them ([how it is set up](../../apps/chain/README.md)).
 
-One `RollupState` PDA per rollup: `["rollup", chain_id u64 LE]`.
+Every instruction, account and error is in the [programs reference](../../apps/site/docs/programs.html).
 
-| Instruction | Signer | Notes |
-|---|---|---|
-| `initialize(chain_id, sequencer, genesis_blockhash, genesis_state_root)` | admin = the program's **upgrade authority** | Stops anyone from front-running the canonical PDA for a chain id (`NotUpgradeAuthority`). `neuron-node info` prints the genesis values. |
-| `post_checkpoint(slot, blockhash, state_root, prev_blockhash)` | sequencer | Errors 6000 `Paused`, 6001 `SlotNotIncreasing`, 6002 `WrongParent`, 6004 `SlotGapTooLarge` (at most 1,000,000 slots past the latest, so one bogus checkpoint can't brick settlement), 6010 `LatestInvalidated` (the latest checkpoint was invalidated, and nothing is posted on top of it until a rewind) |
-| `verify_state_root(slot, state_root)` | none | Fails while paused, for invalidated or unknown checkpoints (6003), and until the checkpoint is older than the challenge period (6005 `ChallengeWindowOpen`). Callers must pin the RollupState address they trust. |
-| `set_sequencer` / `set_paused` / `set_challenge_period` | admin | Rotating the sequencer revokes the old key immediately |
-| `invalidate_checkpoint(slot)` | admin | Marks a recent checkpoint unverifiable (a bad state root), and every recent one after it, since each of those was built on it. Fails with 6003 if no valid checkpoint has that slot. |
-| `rewind(to_slot)` | admin, while paused | Resets the latest checkpoint to a valid recent one, invalidates everything after it, and folds a rewind record into the chain (`sdk: replaySettlementChain` handles `{ rewind: true }`) |
-| `rewind_to(slot, blockhash, state_root)` | admin, while paused | For a good checkpoint that has left the recent 8. Makes the checkpoint given the latest one, invalidates every recent checkpoint except that one, and folds the same rewind record into the chain. Refuses a checkpoint that was invalidated (6011 `InvalidatedCheckpoint`). |
-| `propose_admin` / `accept_admin` | admin, then the new admin | Two-step handover: a typo can't brick admin control |
+## What it promises, and what it doesn't
 
-**Recovering from a bad checkpoint.** `invalidate_checkpoint` stops the bad root, and everything built on it, from verifying. If that takes in the latest checkpoint, the sequencer's next post is refused. Then `set_paused(true)`, `rewind` to the last good checkpoint, and `set_paused(false)`: the node posts again from that block. `rewind` only reaches the recent 8. A run of bad checkpoints, which a stolen sequencer key can post in seconds, pushes every good one out, and `rewind_to` is for that case: the admin names the good checkpoint in full, after `set_sequencer` has replaced the key.
+A checkpoint is the sequencer's claim. The program makes sure the claims form one line signed by the sequencer's key. It doesn't check that a state root is right: nothing on Solana does that yet. The admin's key is trusted the same way, because it can replace the sequencer and rewind to a checkpoint it names.
 
-**Interface note:** the sequencer node reads `RollupState` by raw byte offset to resync after restarts. Field order is fixed, and both a Rust unit test and `tests/neuron_settlement.ts` check the offsets.
+[neuron_bridge](../neuron_bridge/README.md) pays withdrawals against these checkpoints, so it waits out the challenge period first.
 
-## Trust model today
+## Recovering from a bad checkpoint
 
-A checkpoint is the sequencer's *claim*. The program guarantees the claims form one consistent, append-only chain signed by the sequencer key, but not that each state root is correct. That needs the next layer: a challenge window plus fraud proofs that re-execute a disputed block (the node's `replay` is the off-chain half), or validity proofs. Until then, treat rollup state as trusted-sequencer state. The admin key is trusted the same way: it can replace the sequencer, and rewind settlement to a checkpoint it names. The bridge is kept conservative to match: withdrawals wait out the challenge period, and deposits have per-asset caps and a pause switch.
+1. If the sequencer's key was stolen, replace it first with `set_sequencer`. The old key stops working at once. Give the node the new one, or its posts fail.
+2. `invalidate_checkpoint` stops the bad root, and every recent one after it, from being used. If that takes in the latest one, the sequencer's next post is refused.
+3. `set_paused(true)`.
+4. `rewind` to the last good checkpoint. It reaches only the last 8. A stolen key can push every good one out in seconds, and then `rewind_to` takes the good checkpoint written out in full. It stops every other recent checkpoint from being used, and refuses one that was invalidated.
+5. `set_paused(false)`. The node posts again from that block.
 
+After a chain was restored from a backup, steps 3 to 5 are enough. Rewind to the last checkpoint that the restored chain still has. Then restart the node, or it may wait for the old block number before it posts again.
+
+A rewind is folded into the hash too, so it stays visible.
+
+## What may surprise you
+
+- Only the last 8 checkpoints can be verified. Keep the challenge period under about 7 checkpoints' time, or none is ever old enough to use.
+- Only the key that can upgrade the program can start a chain's record. Otherwise anyone could take a chain's address first. `neuron-node info` prints the values to start it with.
+- A checkpoint may be at most 1,000,000 blocks past the last, so one wrong number can't block the line for good.
+- A program that calls `verify_state_root` must name the `RollupState` address it trusts.
+- A new admin has to accept, so a typing mistake can't lose the admin's key.
+- The node reads the account by byte position and the errors by number. Add new fields and new errors only at the end.
 
 ## Tests
 
-`cargo test -p neuron_settlement --lib` (chain sensitivity, rewind domain, byte layout, invalidating a slot that is in the list twice, an invalidated latest checkpoint) and `tests/neuron_settlement.ts` (12 tests): genesis, a linked chain the SDK replays, rejecting backwards/unlinked/unauthorized checkpoints, two-step admin, the recent-roots ring, the raw byte layout, upgrade-authority-only initialize, pause/challenge-window/invalidation on verify, the slot-gap bound, rewind (with chain replay), an invalidated checkpoint taking the later ones with it and stopping new posts, and a rewind to a checkpoint that eight forged ones pushed out of the recent list.
+`cargo test -p neuron_settlement --lib`, `tests/neuron_settlement.ts` in `anchor test`, and `npm run chain:settlement-e2e` with a real node.

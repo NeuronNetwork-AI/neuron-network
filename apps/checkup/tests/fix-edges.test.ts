@@ -1,13 +1,13 @@
-"use strict";
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const F = require("../site/checkup/fix.js");
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import F from "../../site/checkup/fix.js";
+import { found } from "../../../tests/shared/found.ts";
 
 const OWNER = "So11111111111111111111111111111111111111112";
 const HASH = "11111111111111111111111111111111";
-const accounts = (count) => Array.from({ length: count }, (_, i) => ({ account: F.encode(Uint8Array.from({ length: 32 }, () => i + 1)), program: F.TOKEN }));
-const revoke = () => F.revokeTransactions(OWNER, accounts(1), HASH)[0];
-const altered = (at, value) => {
+const accounts = (count: number) => Array.from({ length: count }, (_, i) => ({ account: F.encode(Uint8Array.from({ length: 32 }, () => i + 1)), program: F.TOKEN }));
+const revoke = () => found(F.revokeTransactions(OWNER, accounts(1), HASH)[0]);
+const altered = (at: number, value: number) => {
   const tx = revoke();
   tx[at] = value;
   return tx;
@@ -34,7 +34,7 @@ test("with nothing to revoke there are no transactions", () => {
 });
 
 test("twenty accounts fit one transaction and none or twenty one are refused", () => {
-  assert.equal(F.readRevokes(F.revokeTransactions(OWNER, accounts(20), HASH)[0]).revokes.length, 20);
+  assert.equal(F.readRevokes(found(F.revokeTransactions(OWNER, accounts(20), HASH)[0])).revokes.length, 20);
   assert.throws(() => F.revokeMessage(OWNER, [], HASH), /1 to 20 accounts/);
   assert.throws(() => F.revokeMessage(OWNER, accounts(21), HASH), /1 to 20 accounts/);
 });

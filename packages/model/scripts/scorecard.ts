@@ -1,25 +1,40 @@
 #!/usr/bin/env node
 // Builds packages/model/scorecard/README.md from the per-model results that `neuron-llm eval` writes
 // (packages/model/scorecard/<model>.json). Run after scoring a model: `npm run model:scorecard`.
-"use strict";
-const fs = require("fs");
-const path = require("path");
 
-const dir = path.join(__dirname, "../scorecard");
-const cards = fs
+import fs from "node:fs";
+import path from "node:path";
+
+type Texts = { source: string; stories: number; texts: number; max_chars: number; bytes: number; int_bits_per_byte: number; float_bits_per_byte?: number | null };
+type Card = {
+  model: string;
+  blob_sha256: string;
+  balance_sha256?: string | null;
+  blob_bytes: number;
+  params: number;
+  config: { vocab: number };
+  held_out: Texts;
+  general?: Texts | null;
+  stories: { prompts: number; seeds: number; temp: number; min_p: number; max_tokens: number; ended_on_their_own: number; repeated_4grams: number; avg_words: number };
+  samples: { text: string }[];
+};
+
+const dir = path.join(import.meta.dirname, "../scorecard");
+const cards: Card[] = fs
   .readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
   .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")))
   .sort((a, b) => a.params - b.params);
-if (!cards.length) throw new Error("no results in packages/model/scorecard; run `npm run model:eval` first");
+const [smallest] = cards;
+if (!smallest) throw new Error("no results in packages/model/scorecard; run `npm run model:eval` first");
 
-const pct = (x) => `${Math.round(x * 100)}%`;
-const num = (x) => x.toLocaleString("en-US");
-const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : `${Math.round(n / 1e3)}K`);
-const h = cards[0].held_out;
-const s = cards[0].stories;
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const num = (x: number) => x.toLocaleString("en-US");
+const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : `${Math.round(n / 1e3)}K`);
+const h = smallest.held_out;
+const s = smallest.stories;
 
-const bpb = (m) => (m ? `**${m.int_bits_per_byte.toFixed(3)}** (${m.float_bits_per_byte?.toFixed(3) ?? "—"})` : "—");
+const bpb = (m: Texts | null | undefined) => (m ? `**${m.int_bits_per_byte.toFixed(3)}** (${m.float_bits_per_byte?.toFixed(3) ?? "—"})` : "—");
 const rows = cards.map((c) => `| ${c.model} | ${size(c.params)} | ${num(c.config.vocab)} | ${num(c.blob_bytes)} | ${bpb(c.held_out)} | ${bpb(c.general)} | ${pct(c.stories.ended_on_their_own)} | ${(c.stories.repeated_4grams * 100).toFixed(1)}% | ${Math.round(c.stories.avg_words)} |`);
 const g = cards.find((c) => c.general)?.general;
 const balanced = cards.filter((c) => c.balance_sha256).map((c) => c.model);

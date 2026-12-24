@@ -74,7 +74,12 @@ RUN mkdir deploy llm \
  && for script in asks-backup picks-backup profiles-backup story-backup pages-check; do \
       ln -s "$script.ts" "apps/api/scripts/$script.cjs" && ln -s "../apps/api/scripts/$script.ts" "llm/$script.cjs" || exit 1; \
     done \
- && ln -s ../packages/model/scripts/close.cjs ../packages/model/scripts/live.cjs ../packages/model/scripts/replay.cjs ../packages/model/scripts/run-chain.cjs ../packages/model/scripts/story-check.cjs llm/
+ && ln -s ../packages/model/scripts/close.ts llm/close.cjs \
+ && ln -s ../packages/model/scripts/live.ts llm/live.cjs \
+ && ln -s ../packages/model/scripts/replay.ts llm/replay.cjs \
+ && ln -s ../packages/model/scripts/run-chain.ts llm/run-chain.cjs \
+ && ln -s ../packages/model/scripts/story-check.ts llm/story-check.cjs \
+ && for script in close live replay run-chain story-check; do ln -sf "$script.ts" "packages/model/scripts/$script.cjs" || exit 1; done
 COPY packages/lane-client/index.ts packages/lane-client/client.ts packages/lane-client/lane.ts packages/lane-client/sender.ts packages/lane-client/tokenizer.ts packages/lane-client/errors.ts packages/lane-client/package.json packages/lane-client/
 # What a picture of a reader's character is drawn from (apps/api/profile/picture-files.ts): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.

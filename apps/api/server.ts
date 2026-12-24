@@ -31,7 +31,7 @@ const STOPPED = 143;
 const cast = loadCast();
 const say = (line: string): void => console.error(line);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-const inLog = <Entry>(file: string | null, add: (entry: Entry) => void): void => void (file && fs.existsSync(file) && eachEntry(file, add));
+const inLog = <Entry>(file: string | null, add: (entry: Entry, hash: string) => void, tailBytes?: number): void => void (file && fs.existsSync(file) && eachEntry(file, add, tailBytes));
 
 type Feed = ReturnType<typeof openFeed>;
 type State = ReturnType<typeof openState>;
@@ -56,7 +56,7 @@ function picksOf({ settings, chain, story, saved, onTaken }: Omit<Running, "feed
     return openPicks({
       log: new AppendLog(file),
       logged: (add) => inLog(file, add),
-      story: (add, tail) => eachEntry<StoryEntry & { chain: number }>(storyFile, (entry, hash) => void (entry.chain === story.chainNo && add(entry, hash)), tail),
+      story: (add, tail) => inLog<StoryEntry & { chain: number }>(storyFile, (entry, hash) => void (entry.chain === story.chainNo && add(entry, hash)), tail),
       cast: story.castNames(),
       chain: chain.genesis,
       saved: story.sameChain ? (saved?.picks as SavedPicks | undefined) : null,
