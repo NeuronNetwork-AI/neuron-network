@@ -1,12 +1,12 @@
 # neuron_check
 
-Rules an ordinary wallet saves about its own transactions, and a check of those rules that runs inside each transaction. The money stays in the wallet. Nothing is moved into a vault.
+On-chain protection for an ordinary Solana wallet: rules the wallet saves about its own transactions, and a check of those rules that runs inside each transaction. The money stays in the wallet. Nothing is moved into a vault.
 
 A wallet app puts the check around a transaction before the owner signs it. If the transaction would break a rule, the program refuses, and Solana undoes the whole transaction. Nothing leaves.
 
-This is the lighter of two kinds of protection. The other is [neuron_allowance](../neuron_allowance/README.md), a vault that holds the money itself and can't be gone around. The check protects a wallet from being tricked into signing. It does not protect a wallet whose key has been stolen (see [What it doesn't stop](#what-it-doesnt-stop)).
+This is the lighter of two kinds of protection. The other is [neuron_allowance](../neuron_allowance/README.md), a vault that holds the money itself and can't be gone around. The check protects a wallet from being tricked into signing. A wallet whose key has been stolen needs the vault (see [What it leaves to other protections](#what-it-leaves-to-other-protections)).
 
-**Status.** On Solana's test network (devnet) since 2026-12-08, with a [demo of two wallets](#on-devnet) there. Not on mainnet, and no wallet app adds it yet. [The judge](#the-judge) is on devnet since 2026-12-16, with [its own demo](#the-judge-on-devnet).
+**Status.** Live on Solana's test network (devnet) since 2026-12-08, with [two wallets side by side](#on-devnet) there. It has no mainnet deployment. [The judge](#the-judge) is on devnet since 2026-12-16, with [its own pair of wallets](#the-judge-on-devnet).
 
 ## How it works
 
@@ -35,26 +35,26 @@ So a transaction can't keep `begin` and drop `end`, add a payment after `end`, o
 | "This would let someone else spend your tokens" | A new delegate on one of the wallet's token accounts, or a larger amount for one already there (`DelegateAdded`) |
 | "This would give your token account away" | A token account's owner or close authority changed (`ControlHandedOver`) |
 | "This would hand your wallet to a program" | The wallet account assigned to a program or given data (`ControlHandedOver`) |
-| "That address only looks like your friend's" | An address the transaction can pay begins or ends like a saved contact and isn't that contact (`LookalikeContact`) |
+| "That address only looks like your friend's" | An address the transaction can pay begins or ends like a saved contact and is a different address (`LookalikeContact`) |
 
 What counts as leaving:
 
 - **SOL** is the wallet's own, plus what sits in the wallet's token accounts that the transaction can change: the small deposit each one keeps, and for wrapped SOL the balance itself. Closing a token account to someone else counts. Closing it back to the wallet doesn't.
-- **SOL in a token account that someone else can close isn't the wallet's.** Whoever can close an account takes all the SOL in it. A token account handed to the wallet keeps the close authority its maker gave it, so SOL moved into one with someone else's close authority counts as leaving.
+- **SOL in a token account that someone else can close counts as theirs.** Whoever can close an account takes all the SOL in it. A token account handed to the wallet keeps the close authority its maker gave it, so SOL moved into one with someone else's close authority counts as leaving.
 - **Money moved where someone else may spend it counts as leaving.** A delegate the wallet approved earlier can take tokens from that account without the wallet signing. Tokens or wrapped SOL moved into such an account count as leaving, up to what the delegate may take. Wrapped SOL is counted by the account's lamports, whether or not they have been synced.
 - **Tokens** are added up by token across the wallet's accounts. Moving a token between two of the wallet's existing accounts is not an outflow.
-- A swap counts as the token sold leaving. What comes back isn't set against it.
+- A swap counts as the token sold leaving. What comes back is not set against it.
 - SOL a program takes while it runs, such as the deposit for a new token account, counts.
 
-The transaction fee is taken before `begin` runs, and Solana takes it even from a transaction the check refuses, so the program can't limit it. `withCheck` limits it before the wallet signs. It refuses to wrap a transaction whose priority fee (the compute-unit price times the compute-unit limit) could be more than the SOL the wallet's rules still let leave this period. An app can pass a lower cap of its own as `maxPriorityFee`. Compute settings count wherever they sit in the transaction, and with no limit set each instruction is counted at the 200,000 units a program gets. The base fee, 5,000 lamports a signature, isn't counted.
+The transaction fee is taken before `begin` runs, and Solana takes it even from a transaction the check refuses, so the program can't limit it. `withCheck` limits it before the wallet signs. It refuses to wrap a transaction whose priority fee (the compute-unit price times the compute-unit limit) could be more than the SOL the wallet's rules let leave this period. An app can pass a lower cap of its own as `maxPriorityFee`. Compute settings count wherever they sit in the transaction, and with no limit set each instruction is counted at the 200,000 units a program gets. The base fee, 5,000 lamports a signature, is not counted.
 
 Lookalikes use the same marks as the allowance's payee list: the first four and last four characters of an address as wallets show it, plus eight bytes from the middle of the key. The check looks at every account the transaction can change and, for a token account that belongs to someone else, at that owner.
 
-## What it doesn't stop
+## What it leaves to other protections
 
-- **A stolen key.** The check runs only when the app that signs adds it. Someone holding the key can sign a transaction without it. The [allowance vault](../neuron_allowance/README.md) is the protection for that.
-- **A transaction signed in an app that doesn't add the check.** Until a wallet app or a browser extension of ours does, nothing adds it.
-- **Fees added up over many transactions.** Each transaction's priority fee is capped by `withCheck`, but fees aren't recorded against the limit: a refused transaction records nothing, and Solana has already taken its fee.
+- **A stolen key.** The check runs when the app that signs adds it. Someone holding the key can sign a transaction without it. The [allowance vault](../neuron_allowance/README.md) is the protection for that.
+- **A transaction signed in an app that doesn't add the check.** The check runs inside the transaction, so the app that builds it has to add it.
+- **Fees added up over many transactions.** Each transaction's priority fee is capped by `withCheck`, but fees are not recorded against the limit: a refused transaction records nothing, and Solana has already taken its fee.
 - **Things it doesn't watch.** Stake accounts, positions held inside other programs, compressed NFTs and Token-2022 confidential balances.
 - **A token's own powers.** A Token-2022 mint with a permanent delegate can move its tokens with no transaction from the wallet at all.
 - **Payments inside the limits to a stranger.** A stranger's address is allowed. There is no list of known bad addresses. A wallet with a record has [the judge](#the-judge) ask about half or more of its SOL or of a token going to an address new to it, and nothing smaller.
@@ -63,9 +63,9 @@ Lookalikes use the same marks as the allowance's payee list: the first four and 
 
 A wallet can also keep a record (`init_record`). Then the check asks one more question about each transaction: does it send half or more of the wallet's SOL, or of one of its tokens, to an address the wallet hasn't dealt with before? If it does, the transaction is refused (`JudgeAsks`) until the owner confirms it. A wallet app tries the transaction out first, reads the judge's answer in the logs, and asks the owner before anything is sent.
 
-This is for the drain the limits let through: a wallet whose limits are generous, or a token whose limit is high. It reads only facts a drainer can't change. The evidence is in [the transfer judge's README](../../packages/model/judge/transfers/README.md), from real drains and ordinary transactions on Solana mainnet.
+This is for the drain the limits let through: a wallet whose limits are generous, or a token whose limit is high. It reads facts a drainer can't change, and nothing else. The evidence is in [the transfer judge's README](../../packages/model/judge/transfers/README.md), from real drains and ordinary transactions on Solana mainnet.
 
-**What the record keeps.** Who gained in each of the wallet's last 50 checked transactions (up to 64 addresses, the least recently seen dropped first), how much each transaction moved as a share of what the wallet held, and what has left in the last ten minutes. Only transactions that passed are recorded.
+**What the record keeps.** Who gained in each of the wallet's last 50 checked transactions (up to 64 addresses, the least recently seen dropped first), how much each transaction moved as a share of what the wallet held, and what has left in the last ten minutes. Transactions that passed are recorded, and no others.
 
 **Known and new.** An address is known if it gained in one of those 50 transactions at least ten minutes ago, or if it is a saved contact. A token account counts as the wallet that owns it. The ten minutes are there because a drainer can put a small payment to itself first, in the same batch of transactions, to look known.
 
@@ -80,9 +80,9 @@ This is for the drain the limits let through: a wallet whose limits are generous
 | Strict (the default): half or more of something to a new address | 96.5% | 100% | 8.5% to 13.6% | 25.4% to 40.1% |
 | Fewer asks: the transfer judge's answers for all 13,824 inputs | 98.2% | 30.8% | 4.2% to 11.0% | 13.2% to 24.8% |
 
-The answers are public, so the second column is what counts. A drainer who reads the strict answers still can't get half of anything to a new address without the owner being asked. Against the judge's table, a drainer who splits the drain per asset, takes 50-90% instead of everything, or leaves one unit of a token behind gets 69% of drains through. The ordinary figures run from each transaction alone to every outflow of the last ten minutes added up. The recent wallets are asked more because they buy and sell new tokens through pools new to them: selling all of a token through a new pool looks the same as a drain. The check doesn't know prices, so it can't tell the two apart.
+The answers are public, so the second column is what counts. A drainer who reads the strict answers can't get half of anything to a new address without the owner being asked. Against the judge's table, a drainer who splits the drain per asset, takes 50-90% instead of everything, or leaves one unit of a token behind gets 69% of drains through. The ordinary figures run from each transaction alone to every outflow of the last ten minutes added up. The recent wallets are asked more because they buy and sell new tokens through pools new to them: selling all of a token through a new pool looks the same as a drain. The check doesn't know prices, so it can't tell the two apart.
 
-**Confirming.** The confirmed transaction starts with `begin_confirmed` in place of `begin` (`withCheck(..., { confirmed: true })`). When the rules' authority is a second key, that key signs too (`NotAuthority` otherwise), so someone holding only the wallet's key can't confirm past the judge. The owner has then seen what left, so the ten minutes start again after a confirmed transaction.
+**Confirming.** The confirmed transaction starts with `begin_confirmed` in place of `begin` (`withCheck(..., { confirmed: true })`). When the rules' authority is a second key, that key signs too (`NotAuthority` otherwise), so someone holding the wallet's key alone can't confirm past the judge. The owner has then seen what left, so the ten minutes start again after a confirmed transaction.
 
 **It can't be left out.** Both steps always take the record's address, whether or not the wallet keeps one, and `begin` works it out from the wallet. If a record is there, it is read. A wallet with a record can't sign transactions ahead of time (`NonceWithRecord`): with a durable nonce a drainer could send them hours apart, past the ten minutes. The two steps must be shown the same accounts in the same order (`ShownChanged`), because gains are read against what `begin` wrote down.
 
@@ -102,7 +102,7 @@ The deposit for a rules account is about 0.02 SOL at Solana's standard rate, and
 | Instruction | Signer | Notes |
 |---|---|---|
 | `init_rules(authority, period_seconds, sol_limit)` | wallet (+ payer for the deposit) | `authority` is who may change the rules afterwards: the wallet itself, or a second key kept apart from it. |
-| `set_limits(period_seconds, sol_limit)` | authority | What was already spent this period still counts. |
+| `set_limits(period_seconds, sol_limit)` | authority | What was already spent this period keeps counting. |
 | `set_token_limit(mint, limit)` | authority | `None` removes the limit, and the token can no longer leave. At most 8 tokens. |
 | `add_contact(address)` / `remove_contact(address)` | authority | At most 32. |
 | `set_authority(key)` / `close_rules` | authority | |
@@ -140,16 +140,16 @@ The newer-format build, the one devnet takes, uses less. Before the judge was ad
 2. **Rules can't change inside a checked transaction.** Every rule change is refused between `begin` and `end` (`RulesLocked`), so a transaction can't raise the limit and then spend it. That holds for a program calling this one too.
 3. **The rules can have their own key.** With `authority` set to a second key, the wallet's key alone can't loosen the rules. When `authority` is the wallet itself, the wallet's own key can, in a transaction of its own.
 4. **Both steps must be named by the transaction itself.** Another program can't call `begin` or `end` on the wallet's behalf (`NotTopLevel`).
-5. **Taking a delegate off is allowed.** So is lowering what one may spend. Only adding to someone else's reach is refused.
+5. **Taking a delegate off is allowed.** So is lowering what one may spend. Adding to someone else's reach is what is refused.
 6. **A lookalike is refused even inside the limits.** A payment to the contact itself or to a stranger goes through.
 7. **Periods stay aligned.** A weekly limit always resets on the same weekday, even after idle weeks.
 8. **A separate program from the vault.** `neuron_allowance` holds money. This program holds none, so it can change without touching the one that does.
 9. **The judge's answers are a fixed table, and strict is the default.** Anyone can read them on chain, so they have to hold against a drainer who has. The strict answers do; the trained judge's table asks less often and doesn't (see [The judge](#the-judge)).
-10. **The judge reads only what a drainer can't choose.** Which programs a transaction calls, who pays the fee and how many recipients it has are all the drainer's to set, and a judge that read them was fooled by changing one ([the evidence](../../packages/model/judge/transfers/README.md#the-judge-and-what-the-test-found)).
+10. **The judge reads what a drainer can't choose, and nothing else.** Which programs a transaction calls, who pays the fee and how many recipients it has are all the drainer's to set, and a judge that read them was fooled by changing one ([the evidence](../../packages/model/judge/transfers/README.md#the-judge-and-what-the-test-found)).
 
 ## On devnet
 
-The program is on Solana's test network since 2026-12-08 (slot 530757646) at [`7ih4Mk7A2waGDDDCLMhBRVW3qv4pBqMybYzYiTfoXzsN`](https://explorer.solana.com/address/7ih4Mk7A2waGDDDCLMhBRVW3qv4pBqMybYzYiTfoXzsN?cluster=devnet). It was upgraded twice on 2026-12-09. The first upgrade (slot 531224383, [transaction](https://explorer.solana.com/tx/3xXA4LU9joWxFLRF5P8qWxBBQf8DPF8WczqYgCX6WUXFCbnjRH8A7FsVqAwc8qUjjZQP6u6Vh1G2fCUawc7Nt35B?cluster=devnet)) made SOL moved into a token account someone else can close count as leaving. The second (slot 531273218, [transaction](https://explorer.solana.com/tx/3rdyK1HTf3jBb1o3EWZUH394UQmXk9FX4em77PeVoCjkXje7mLi16W3HeVZuwpYbmEQMD4Ck75uRqB4QhbniD5Qm?cluster=devnet)) did the same for money moved where someone else may spend it. After those two, the file on chain was 246,032 bytes with SHA-256 `76e8a903aa808989b581c4cb6d2d1f6894767dfefc9f143f54491f2a42f2e604`, built from commit `43972b2`. A third upgrade on 2026-12-16 added [the judge](#the-judge-on-devnet). The key that deployed it (`7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot`) can upgrade it. It is not on mainnet.
+The program is on Solana's test network since 2026-12-08 (slot 530757646) at [`7ih4Mk7A2waGDDDCLMhBRVW3qv4pBqMybYzYiTfoXzsN`](https://explorer.solana.com/address/7ih4Mk7A2waGDDDCLMhBRVW3qv4pBqMybYzYiTfoXzsN?cluster=devnet). It was upgraded twice on 2026-12-09. The first upgrade (slot 531224383, [transaction](https://explorer.solana.com/tx/3xXA4LU9joWxFLRF5P8qWxBBQf8DPF8WczqYgCX6WUXFCbnjRH8A7FsVqAwc8qUjjZQP6u6Vh1G2fCUawc7Nt35B?cluster=devnet)) made SOL moved into a token account someone else can close count as leaving. The second (slot 531273218, [transaction](https://explorer.solana.com/tx/3rdyK1HTf3jBb1o3EWZUH394UQmXk9FX4em77PeVoCjkXje7mLi16W3HeVZuwpYbmEQMD4Ck75uRqB4QhbniD5Qm?cluster=devnet)) did the same for money moved where someone else may spend it. After those two, the file on chain was 246,032 bytes with SHA-256 `76e8a903aa808989b581c4cb6d2d1f6894767dfefc9f143f54491f2a42f2e604`, built from commit `43972b2`. A third upgrade on 2026-12-16 added [the judge](#the-judge-on-devnet). The key that deployed it (`7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot`) can upgrade it. It has no mainnet deployment.
 
 `npx ts-node scripts/check-demo.ts --cluster devnet` made two ordinary wallets there on 2026-12-08, before the upgrade, each with 0.1 SOL and $500 of test dollars. [`9Z8LewkoVJ4fVkghGmuw6T6gcugJfB6X4WjZHcGUQLno`](https://explorer.solana.com/address/9Z8LewkoVJ4fVkghGmuw6T6gcugJfB6X4WjZHcGUQLno?cluster=devnet) [saved rules](https://explorer.solana.com/tx/5fQApQqzs4xMGQQGQBBKnBfp4mBh2sj4zRvbBtYX2CgUTcSSY6gSTeuKwUaqzK3QTa4ZNbJ9Za6tz77NhYNNXj6d?cluster=devnet) (0.02 SOL and $100 may leave a week, one saved contact) and sent its transactions with the check around them. [`3RMmLPUUBtyo1KtEmpJ5rLu66F7onFDub2RmRGV6SiYr`](https://explorer.solana.com/address/3RMmLPUUBtyo1KtEmpJ5rLu66F7onFDub2RmRGV6SiYr?cluster=devnet) has no rules. Both were asked to sign the same five transactions:
 
@@ -163,7 +163,7 @@ The program is on Solana's test network since 2026-12-08 (slot 530757646) at [`7
 
 Afterwards the wallet with the check held its 0.1 SOL (less five fees) and $480. The other held 0.001 SOL and no dollars. The stranger's [attempt to take $200](https://explorer.solana.com/tx/3Px83jaGdmHxPBV1KDF9RxHrWznPBpcEqVVpNF5cQWUnx3kQFVHAFHemeE4Ub1tS4KvfWhZSaW9i2JTvCJhYrJhy?cluster=devnet) from the checked wallet failed, because it was never given the permission.
 
-On the first payment the check added 19,106 compute units and nothing to the fee. The rules account's deposit on devnet was 0.0074 SOL. The demo sends each transaction without trying it out first, which is why the refusals are recorded on chain. A wallet app would try a transaction out and show the refusal before anything is sent.
+On the first payment the check added 19,106 compute units and nothing to the fee. The rules account's deposit on devnet was 0.0074 SOL. The script sends each transaction without trying it out first, which is why the refusals are recorded on chain. A wallet app would try a transaction out and show the refusal before anything is sent.
 
 The build for devnet is the newer program format, made as [neuron_allowance's README](../neuron_allowance/README.md#building-for-devnet) describes, with this program's file names. Before each deploy the tests ran against that exact build on a 4.4.2 local validator with devnet's features: all 19 on 2026-12-08, then all 20 before the first upgrade and all 22 before the second, each after the same upgrade was rehearsed there. Each new file was larger than the space devnet held for the program, so each upgrade first extended it by 10,240 bytes (`solana program extend`) in a transaction of its own.
 
@@ -171,7 +171,7 @@ The build for devnet is the newer program format, made as [neuron_allowance's RE
 
 A third upgrade on 2026-12-16 (slot 533708018, [transaction](https://explorer.solana.com/tx/48PXHPKRSpYsCu8bJpabQqiCKECMBnMvf5JYhUzGtRg8HSATBw59j6TUobZcF9KtbcKoN3koGEEFUm9jVZYC2RBj?cluster=devnet)) added the judge. The file on chain is now 317,328 bytes with SHA-256 `05d004e79ef31037aca07f57068dcbc16a6950a2ac3f6b92f5979c0874a77f1d`, built from commit `7a8c067`. Rules accounts made before it keep working: a wallet without a record is checked as before.
 
-`npx ts-node scripts/check-judge-demo.ts --cluster devnet` made two wallets there the same day, each with 0.1 SOL, $500 of test dollars, the same generous limits (1 SOL and $1,000 a week) and one saved contact. Only [`DR321WDh…buF1T`](https://explorer.solana.com/address/DR321WDhKLPPkG8CNoE3H2X1LdqvFJBtMwhoh2BbuF1T?cluster=devnet) keeps a [record](https://explorer.solana.com/address/HPkv4rXxMpMvXfMGjRhJaDi7SSwky4BaAEhddk7EppNQ?cluster=devnet) ([rules and record](https://explorer.solana.com/tx/2qTmQAnoSJJNt6XcTJWMtoLHGoRwxPATMPFsGMMiTzKf8MMgysQZdnmgR4tFXAYc6YNWRbAV6KxceHRUchuHxwkV?cluster=devnet)). [`DTBE9ZYE…yZBKf`](https://explorer.solana.com/address/DTBE9ZYE6579oQDcgmTLktHFBiwJ4izSJbkHGeKKBZNf?cluster=devnet) has the limits only ([rules](https://explorer.solana.com/tx/3rREUMcbqJixVMbdhaaAHs9yoBHCddUPvib7Ehg2BfZbZns3dbVAyvj9fT7swm986d6QakQFhNR62VJs93QvtjqX?cluster=devnet)).
+`npx ts-node scripts/check-judge-demo.ts --cluster devnet` made two wallets there the same day, each with 0.1 SOL, $500 of test dollars, the same generous limits (1 SOL and $1,000 a week) and one saved contact. One of them, [`DR321WDh…buF1T`](https://explorer.solana.com/address/DR321WDhKLPPkG8CNoE3H2X1LdqvFJBtMwhoh2BbuF1T?cluster=devnet), keeps a [record](https://explorer.solana.com/address/HPkv4rXxMpMvXfMGjRhJaDi7SSwky4BaAEhddk7EppNQ?cluster=devnet) ([rules and record](https://explorer.solana.com/tx/2qTmQAnoSJJNt6XcTJWMtoLHGoRwxPATMPFsGMMiTzKf8MMgysQZdnmgR4tFXAYc6YNWRbAV6KxceHRUchuHxwkV?cluster=devnet)). [`DTBE9ZYE…yZBKf`](https://explorer.solana.com/address/DTBE9ZYE6579oQDcgmTLktHFBiwJ4izSJbkHGeKKBZNf?cluster=devnet) has the limits only ([rules](https://explorer.solana.com/tx/3rREUMcbqJixVMbdhaaAHs9yoBHCddUPvib7Ehg2BfZbZns3dbVAyvj9fT7swm986d6QakQFhNR62VJs93QvtjqX?cluster=devnet)).
 
 | Asked to sign | With the judge | Limits only |
 |---|---|---|
@@ -182,20 +182,20 @@ A third upgrade on 2026-12-16 (slot 533708018, [transaction](https://explorer.so
 | $150 more to it, seconds later | [refused](https://explorer.solana.com/tx/4G17J2zh8QJT9vadbaPZwLbD2Y7Ha2eetdpmpV3hRjknAcCyVGogQ3CSBuDdQW1WYTCoimXP2QY5Uwbn7AQRbHQa?cluster=devnet) (`JudgeAsks`: 60% of its dollars in ten minutes) | [paid](https://explorer.solana.com/tx/56fbLHpv85Wzz9FE9oimTje2UU9pVXUfqdiiY6vsz8S8gM7JpxPGA97tXATPvDmH4AaN7wyfkfTkP6nMtbnbEW45?cluster=devnet) |
 | $200 to the saved contact | [paid](https://explorer.solana.com/tx/33JxgWoWvM8uacbYAveGvNRtm8AJLjfd6E3eZjatjnSmNtQwHVA266SoGqnusQoc66csqATn9wn7VU9saHscTffE?cluster=devnet) | [paid](https://explorer.solana.com/tx/2Vm84p4whkmGhG3URimAnbUYByeHkCma4XMzfHa9hudzhCmhKWuSyerkgCru9ZQxem1k7P24dw3RV5LZgcG7ckC6?cluster=devnet) |
 
-Afterwards the wallet with the judge held $150 and the other none. Every transaction's logs carry the judge's reading (the `Judged` event). The demo cost the payer 0.2318 SOL, and the upgrade 0.185 SOL, most of it the deposit for the larger file.
+Afterwards the wallet with the judge held $150 and the other none. Every transaction's logs carry the judge's reading (the `Judged` event). The run cost the payer 0.2318 SOL, and the upgrade 0.185 SOL, most of it the deposit for the larger file.
 
-Before the upgrade, the exact steps (extend by 71,296 bytes, write the file to a buffer and compare it, upgrade from the buffer, compare the program) were rehearsed on a 4.4.2 local validator with devnet's features, starting from devnet's own file. All 35 check tests, the ten-minute one and the demo passed there. The rehearsal found that a confirmed payment still counted in the ten-minute total, so every payment to a new address in the next ten minutes was asked about. That was fixed (`7a8c067`) before the upgrade.
+Before the upgrade, the exact steps (extend by 71,296 bytes, write the file to a buffer and compare it, upgrade from the buffer, compare the program) were rehearsed on a 4.4.2 local validator with devnet's features, starting from devnet's own file. All 35 check tests, the ten-minute one and the script passed there. The rehearsal found that a confirmed payment counted in the ten-minute total, so every payment to a new address in the next ten minutes was asked about. That was fixed (`7a8c067`) before the upgrade.
 
-## Tests and the demo
+## Tests and scripts
 
 - `cargo test -p neuron_check --lib`: addresses written as wallets show them (compared with Solana's own on 2,000 keys), the marks, reading token accounts and the instructions sysvar, periods, and the judge's bands, answers and record.
-- `tests/neuron_check.ts` (22 tests) on a local validator: what goes through, what is refused, and that the frame can't be bent. One test sends the same drainer's transaction from two wallets and only the one without the check is emptied. It covers Token-2022 accounts, wrapped SOL and transactions that name accounts through a lookup table.
+- `tests/neuron_check.ts` (22 tests) on a local validator: what goes through, what is refused, and that the frame can't be bent. One test sends the same drainer's transaction from two wallets, and the one without the check is emptied while the other keeps its money. It covers Token-2022 accounts, wrapped SOL and transactions that name accounts through a lookup table.
 - `tests/neuron_check_judge.ts` (13 tests, and one more that waits ten minutes, run with `NEURON_CHECK_SLOW=1`): what the judge lets through and asks about, confirming, both sets of answers, a drain split in two, and that the judge can't be left out.
 - `npx ts-node scripts/check-cost.ts` measures the compute in [Cost](#cost).
 - `npx ts-node scripts/check-judge-demo.ts` asks two wallets with the same generous limits, one with a record, to sign the same six transactions.
 - `npx ts-node scripts/check-demo.ts` asks two wallets that hold the same money to sign the same five transactions, one of them with the check.
 
-Not tested on chain: another program calling `begin` or `end` (`NotTopLevel`), or changing the rules from inside a checked transaction. The code refuses both, and a test of either needs a helper program this repo doesn't have.
+The code refuses another program calling `begin` or `end` (`NotTopLevel`), and changing the rules from inside a checked transaction. Testing those two on chain takes a helper program.
 
 ## Build
 

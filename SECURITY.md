@@ -10,10 +10,10 @@ Tell us what you found, where it is (a file, a program or an address), what some
 
 ## What's in scope
 
-- The Solana programs in [programs/](programs) and [apps/chain/programs](apps/chain/programs), including the copies deployed on Solana devnet. Each program's README gives its address.
+- The Solana programs in [programs/](programs) and [apps/chain/programs](apps/chain/programs), including the copies deployed on Solana's main network and on devnet. Each program's README gives its address.
 - Neuron Network's sequencer and node, in [apps/chain/](apps/chain).
 - The server behind the live site, in [apps/terminal/](apps/terminal), and the site, in [apps/site/](apps/site).
 
 ## Where things stand
 
-Nothing here is on Solana's main network, and nothing has had an outside audit. The deployed programs run on Solana devnet, where SOL is free and has no value. There is no bug bounty yet.
+The language model's program, `neuron_llm`, and its model are on Solana's main network. The program there has had no upgrade authority since 2026-12-16, so nobody can change it, and a fix would need a new address. The other programs run on Solana devnet, where SOL is free and has no value. Neuron Network is live on testnet, and testnet tokens have no value either. An outside audit comes before mainnet. There is no bug bounty.

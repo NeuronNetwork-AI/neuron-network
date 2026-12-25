@@ -1,6 +1,6 @@
 # The model lane's engine
 
-`neuron-llm-engine` writes a model's whole reply in one call, for many sessions at once, on every core of the processor or on a graphics card. It is milestones 1 and 2 of the model lane ([docs/model-lane.md](../../../docs/model-lane.md)). There's no chain change here. A node runs the lane with it (milestone 3, [`apps/chain/node/src/lane`](../../../apps/chain/node/src/lane/README.md)).
+The engine lets Neuron Network serve open models at speed while every answer stays checkable. `neuron-llm-engine` writes a model's whole reply in one call, for many sessions at once, on every core of the processor or on a graphics card. It is milestones 1 and 2 of the model lane ([docs/model-lane.md](../../../docs/model-lane.md)). There's no chain change here. A node runs the lane with it (milestone 3, [`apps/chain/node/src/lane`](../../../apps/chain/node/src/lane/README.md)).
 
 `Engine::run` runs sessions until they stop, `run_with` also hears each word as it is written, and `run_picks` hears every pick of the classifier with the hidden state it came from: the words written, then the one that ended the turn. The node hashes those picks into each answer's work fingerprint.
 
@@ -15,11 +15,11 @@ It runs the integer maths of [`neuron-llm-core`](../core), the code the program 
 | The int8 products | one core | every core |
 | The weights | as the model stores them (a row per input) | turned once at start (a row per output), so each output is one dot product over bytes that lie side by side |
 
-Everything else is the core's code, run once for each word: the norms, rounding to 8 bits, RoPE, attention over the session's cache, SiLU, the repetition penalty and the sampling. Three small helpers that `forward.rs` keeps private (`embed`, `recent_tokens` and `choose`) are copied here line for line. The check below would catch any difference. `neuron-llm-core` isn't changed, so the program on Solana is untouched.
+Everything else is the core's code, run once for each word: the norms, rounding to 8 bits, RoPE, attention over the session's cache, SiLU, the repetition penalty and the sampling. Three small helpers that `forward.rs` keeps private (`embed`, `recent_tokens` and `choose`) are copied here line for line. The check below would catch any difference. `neuron-llm-core` stays as it is, so the program on Solana is untouched.
 
 ## Why the bytes come out the same
 
-Only the int8 products are shared between words and sessions. Every term of a product is an int8 times an int8, at most 2^14 in size. A row has at most 131,071 terms, so no sum can pass what an int32 holds. Whole numbers that can't overflow add up to the same total in any order. It doesn't matter whether a word ran alone or with others, on one core or many, or with the processor's dot-product instructions or a plain loop.
+The int8 products are the one part shared between words and sessions. Every term of a product is an int8 times an int8, at most 2^14 in size. A row has at most 131,071 terms, so no sum can pass what an int32 holds. Whole numbers that can't overflow add up to the same total in any order. It doesn't matter whether a word ran alone or with others, on one core or many, or with the processor's dot-product instructions or a plain loop.
 
 A word's attention reads only its own session's cache, at the positions before it. In each layer every word's keys and values are written before any attention runs, so a question read in one pass sees exactly what it would have seen one word at a time.
 
@@ -136,13 +136,13 @@ cargo run --release --manifest-path packages/model/Cargo.toml -p neuron-llm-engi
 /usr/bin/time -l packages/model/target/release/examples/reread check FILE.nllm answer.txt    # time and memory, a layer at a time
 ```
 
-`neuron-node check-answer` uses it to check one answer of a chain ([apps/chain/README.md](../../../apps/chain/README.md#checking-one-answer)). Nodes that follow a chain don't yet: they write every answer again. The plan is in [docs/checking-answers.md](../../../docs/checking-answers.md).
+`neuron-node check-answer` uses it to check one answer of a chain ([apps/chain/README.md](../../../apps/chain/README.md#checking-one-answer)). Nodes that follow a chain write every answer again, and moving them to one pass is next ([docs/checking-answers.md](../../../docs/checking-answers.md)).
 
 ## On a graphics card
 
 Built with `--features gpu`, the engine runs the layers and the classifier on a graphics card instead, through [wgpu](https://wgpu.rs): Metal on a Mac, Vulkan on Linux. `lane --gpu` uses it, and `Engine::new_gpu` builds it.
 
-The processor still does the work around the layers: it plans the rounds, looks up each word's embedding, applies the repetition penalty, samples, and keeps each session's place. When a run starts, each session's key/value cache is copied to the card in the session's own layout, and when it ends it's copied back. Each round's layers go to the card in one trip, every layer and every step:
+The processor does the work around the layers: it plans the rounds, looks up each word's embedding, applies the repetition penalty, samples, and keeps each session's place. When a run starts, each session's key/value cache is copied to the card in the session's own layout, and when it ends it's copied back. Each round's layers go to the card in one trip, every layer and every step:
 
 | Kernel ([`src/gpu`](src/gpu)) | What it does |
 |---|---|
@@ -157,7 +157,7 @@ The processor still does the work around the layers: it plans the rounds, looks 
 | `zero.wgsl` | clears a product's outputs when its slices add up |
 | `prelude.wgsl` | the integer helpers of `fixed.rs`, line for line, in every kernel |
 
-The kernels are the core's integer maths written again for the card. They use whole numbers only, 32 and 64 bits wide, so the card must have 64-bit integers in its shaders. Apple's M-series chips have them, and so do NVIDIA cards under Vulkan.
+The kernels are the core's integer maths written again for the card. They use whole numbers, 32 and 64 bits wide, so the card must have 64-bit integers in its shaders. Apple's M-series chips have them, and so do NVIDIA cards under Vulkan.
 
 The bytes come out the same for the reason given above. The card splits a product over many threads, and when a round has few rows it also cuts the inputs into slices whose sums are added together. Attention's sums are split over threads too. Whole numbers that can't overflow add up to the same total in any order, and everywhere the core rounds, the kernels round the same way.
 
@@ -173,7 +173,7 @@ These deliberate bugs, each a one-line change, were caught:
 - a key's sum nudged at one position;
 - the second word left out when the attention kernel reads a key across two words.
 
-Limits:
+On a card it takes:
 
 - sessions of up to 2,048 positions, because the attention kernel keeps a session's scores in the card's fast shared memory;
 - heads of up to 128 values, in multiples of four;
@@ -209,18 +209,18 @@ Each card has two threads of its own. With one shared set of threads, a machine 
 
 **A model split over cards.** `Engine::new_split` gives each card a stretch of the layers, with those layers' caches, for a model too big for one card. Each card hands the next one the layers' output, which for Qwen3-4B is 10 KB a word. The cards take turns, so splitting a model makes room for it and doesn't speed it up.
 
-The tests ([`tests/pool.rs`](tests/pool.rs)) hold every copy to the Step path on its own, then the sessions spread over all of them. They also take a card away in the middle of a run, and in the middle of a reading. There is one graphics card in the laptop, so it was opened twice to stand in for two. Qwen3-4B split that way passed the check, read the long question in 15.1 seconds and wrote one reply at 21.4 tokens a second, about the same as on one card. How much faster several real cards are together hasn't been measured.
+The tests ([`tests/pool.rs`](tests/pool.rs)) hold every copy to the Step path on its own, then the sessions spread over all of them. They also take a card away in the middle of a run, and in the middle of a reading. There is one graphics card in the laptop, so it was opened twice to stand in for two. Qwen3-4B split that way passed the check, read the long question in 15.1 seconds and wrote one reply at 21.4 tokens a second, about the same as on one card.
 
 The node takes the same list of cards as `neuron-llm lane --cards` and runs a batch of requests on each ("Several cards" in [`apps/chain/README.md`](../../../apps/chain/README.md#the-model-lane)).
 
-What isn't built yet:
+Next:
 
 - cards in several machines;
 - two batches passing through a split model at once, so that none of its cards waits.
 
 ### Checking a machine's cards
 
-The engine runs on Linux through Vulkan. It has run on this laptop's card only, so an AMD or NVIDIA card has to pass the check first. For Qwen3-4B a card holds 4.0 GB of weights, the conversations' caches (151 MB for a full one of 2,048 words) and some working room, so a card with 8 GB should be enough for the check. On Ubuntu, with the card's driver installed, from the repository:
+The engine runs on Linux through Vulkan. It has run on this laptop's card, so an AMD or NVIDIA card has to pass the check first. For Qwen3-4B a card holds 4.0 GB of weights, the conversations' caches (151 MB for a full one of 2,048 words) and some working room, so a card with 8 GB should be enough for the check. On Ubuntu, with the card's driver installed, from the repository:
 
 ```bash
 sudo apt-get install -y build-essential curl vulkan-tools mesa-vulkan-drivers   # the last is AMD's driver

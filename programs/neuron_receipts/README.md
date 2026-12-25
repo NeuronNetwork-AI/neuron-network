@@ -1,6 +1,6 @@
 # neuron_receipts
 
-The "Verified" checkmark. Every model call and tool call an assistant makes becomes a receipt. Receipts are batched into a Merkle tree, and only the root goes on chain. Anyone can later prove a single receipt was in a posted batch, and prove that no batch was dropped or edited.
+The "Verified" checkmark. Every model call and tool call an assistant makes becomes a receipt. Receipts are batched into a Merkle tree, and the root, one hash, is all that goes on chain. Anyone can later prove a single receipt was in a posted batch, and prove that no batch was dropped or edited. Receipts hold salted hashes, so the proof shows what happened without showing what was said.
 
 Covers the Phase 1 receipt hook from [docs/planning/04-agent-runtime.md](../../docs/planning/04-agent-runtime.md) and the receipts part of layer 7 in [docs/planning/02-architecture.md](../../docs/planning/02-architecture.md).
 
@@ -24,7 +24,7 @@ Receipts are JSON (see `packages/sdk/src/receipts.ts`), hashed with deterministi
 | Batch file | `data_hash = sha256(canonical_json(receipts[]))`, the exact bytes to publish (`sdk: publishableBatch`) |
 | Private contents | Runtimes commit prompts, outputs, args and results with `HMAC-SHA256(salt, canonical_json(value))` and a random per-receipt salt (`sdk: saltedHashJson`), so short or guessable values can't be brute-forced from a published receipt. Revealing one salt opens one receipt. |
 
-A **model receipt** records provider, model, `requestHash` (exactly what was sent), `outputHash`, usage and timing. A **tool receipt** records tool, `argsHash`, `resultHash`, ok, timing and an optional `payment`. Prompts and outputs never go on chain, only their hashes.
+A **model receipt** records provider, model, `requestHash` (exactly what was sent), `outputHash`, usage and timing. A **tool receipt** records tool, `argsHash`, `resultHash`, ok, timing and an optional `payment`. Prompts and outputs never go on chain. Their hashes do.
 
 **Payments link to receipts.** When an assistant pays from `neuron_allowance`, the payment's 32-byte `memo` is the receipt leaf. The activity feed reads the `Spent` event, finds that leaf in a batch and checks it. That's the tap-for-proof flow, tested end to end.
 
@@ -40,9 +40,9 @@ A **model receipt** records provider, model, `requestHash` (exactly what was sen
 | `set_authority(key)` | owner | Rotation revokes the old key immediately |
 | `close_log` | owner | Old batches stay provable from their events |
 
-## Trust model (Phase 1)
+## What a receipt proves
 
-A receipt proves what the runtime *says* happened, and that the record hasn't changed since it was posted. It doesn't yet prove the model really produced that output. That's the job of the later verification layer (staked operators, re-execution, slashing) in [docs/planning/03-llm-on-solana.md](../../docs/planning/03-llm-on-solana.md). The batch file should be published (via `data_hash`) so receipts stay checkable if the runtime disappears.
+A receipt proves what the runtime *says* happened, and that the record hasn't changed since it was posted. It doesn't prove that the model really produced that output. That's the job of the verification layer that comes next (staked operators, re-execution, slashing) in [docs/planning/03-llm-on-solana.md](../../docs/planning/03-llm-on-solana.md). The batch file should be published (via `data_hash`) so receipts stay checkable if the runtime disappears.
 
 ## Tests
 

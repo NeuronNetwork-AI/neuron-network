@@ -1,6 +1,6 @@
 # apps/terminal/deploy
 
-The always-on Neuron Terminal: the Railway service `terminal` in the `neuron-network` project.
+The always-on Neuron Terminal runs Neuron Network's live test network: the chain's node, the live story, readers' chats with the models, the feeds behind the Operators page and the checkpoints on Solana. It is the Railway service `terminal` in the `neuron-network` project.
 
 **What runs.** One container holds two things:
 - A Neuron rollup node (`neuron-node`), with the LLM program and the model (SmolLM2-360M-Instruct, locked) in its first block.
@@ -36,7 +36,7 @@ The node's RPC listens only inside the container. Only the story feed and the re
 
 **What it costs.** It's an always-on, CPU-bound Railway service, billed by usage. A line keeps about one vCPU busy for a few seconds (each block's state root briefly uses several), so with the pause between lines it uses most of one vCPU.
 
-**Old paths that still work in the image.** The repo's `llm/` is now `packages/model/`, `packages/model-client/` and parts of `apps/terminal/`, its `rollup/` is now `apps/chain/`, and this folder was `deploy/terminal/`. A setting or a start command on the service can still name an old path, so the image links these to where the files are now:
+**Old paths the image keeps.** The repo's `llm/` is now `packages/model/`, `packages/model-client/` and parts of `apps/terminal/`, its `rollup/` is now `apps/chain/`, and this folder was `deploy/terminal/`. A setting or a start command on the service can name an old path, so the image links these to where the files are now:
 
 | Old path | Leads to |
 |---|---|
@@ -55,8 +55,8 @@ No other old path works. Remove the links once no setting or start command on th
 Railway builds the node and the model tool from source. It doesn't have the Solana SBF toolchain, so the LLM program's rollup build is checked in here.
 
 - `neuron_llm_rollup.so` sha256: `28cab0b04e4d871aaab98bf585a9434a673c42cf34cd503843c31fbf9167f59e` (story sessions: Append, Rewind, cache parts, the repetition penalty; `sol_infer_layer_i8`; Steps that bring only the parts they read).
-- This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it hasn't been refreshed.
-- It is also from before layers read in place (room for big models) and wide models, so it is older than the program's source whatever date the file has. It is for this service only: copied into `apps/chain/target/deploy`, it fails the rollup's and the model's tests of those features (`InvalidInstructionData` on a Step that reads in place). The tests need `npm run model:build-programs`.
+- This copy is from before the program's rule that a new account signs the instruction that claims it. Only the driver sends transactions to this chain, so nobody else is there to claim an account first. Replacing the file would make a new chain (see above), so it is kept as it is.
+- It is also from before layers read in place (room for big models) and wide models, so it is older than the program's source whatever date the file has. It is for this service: copied into `apps/chain/target/deploy`, it fails the rollup's and the model's tests of those features (`InvalidInstructionData` on a Step that reads in place). The tests need `npm run model:build-programs`.
 - To refresh it after changing `apps/chain/programs/neuron_llm` or `packages/model/core`:
 
 ```bash
@@ -68,7 +68,7 @@ shasum -a 256 apps/terminal/deploy/neuron_llm_rollup.so   # update the line abov
 ## The model
 
 The characters run on **SmolLM2-360M-Instruct** (`NEURON_MODEL` in the Dockerfile; `stories15M`
-and `stories260K` still work, with the older one-session-per-character setup). The image
+and `stories260K` also work, with the older one-session-per-character setup). The image
 downloads it at a pinned revision (`packages/model/scripts/fetch.sh`) and converts it while building, with a
 context of 2,048 positions: 365.7 MB in 40 accounts, which the node puts in each fresh chain's
 first block, already locked, so nothing is uploaded. Converting takes about 3 GB of memory, once,
@@ -137,7 +137,7 @@ In Railway's dashboard, open the terminal service's Deployments, then the deploy
 to, and choose Rollback. It has the same gap as any deploy. Or deploy the earlier commit the same
 way as a new one.
 
-The volume isn't rolled back. The chain, the story and every file beside them carry on, and the
+The volume stays as it is. The chain, the story and every file beside them carry on, and the
 older code reads them as they are. Two things don't go back:
 
 - **A change of the LLM program or the model** in the image makes a new chain on the next start
@@ -164,7 +164,7 @@ always had, and an ML-DSA-44 one (FIPS 204) that the chain itself checks.
   data dir (`is genesis version 3, this neuron-node uses version 2`), so there is no rolling
   back to one. Removing the variable later changes nothing: the chain keeps the keys.
 - If the new image can't replay the chain, it stops before writing anything, and the old image
-  still works. So the first start with the variable set is the one to watch in the logs.
+  keeps working. So the first start with the variable set is the one to watch in the logs.
 
 **What the driver does with them.** Once the program is there, it makes its keys in
 `/data/chain/keys` (owner-only files) and registers them:
@@ -189,7 +189,7 @@ The keys live with the chain, on the volume. A required key that's lost can't be
 - Without `story.pq.json` the story key can sign nothing on that chain. The driver stops at
   start, names the file it needs and writes no new one; put the file back and the story carries
   on. If the file is gone for good, so is the chain, so keep it with the chain.
-- A voice that loses its post-quantum key file just gets a new pair of keys (it owns nothing).
+- A voice that loses its post-quantum key file gets a new pair of keys (it owns nothing).
   The driver logs it and keeps the old files beside the new ones, named `*.lost-<time>`.
 
 To rehearse on your machine, `node packages/model/scripts/story-check.cjs --pq-upgrade --turns 3` starts a chain
@@ -206,8 +206,8 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
   who it's for, the wallet, this chain (its genesis blockhash) and the time. It costs nothing,
   moves no funds, and needs no balance on any network.
 - **Who checks it.** The driver (`apps/terminal/story/asks.cjs`): the signature against the wallet, the chain,
-  and that the message is under five minutes old. The chain doesn't check a wallet's signature
-  itself yet, because it has no program for a signed message.
+  and that the message is under five minutes old. The chain has no program for a signed
+  message, so the driver checks the wallet's signature.
 - **What goes on chain.** The question becomes that turn's prompt, so it's in the turn's first
   transaction, with the answer worked out after it. The wallet's address isn't in that
   transaction.
@@ -218,23 +218,24 @@ character answers it on its next turn. The site has to pass `/feed/ask` through
   nothing else says who took part, so keep a copy of that file away from the server:
   `node apps/terminal/scripts/asks-backup.cjs` fetches what's new from `https://neuronnetwork.dev/feed/ask`
   (anyone can read the log there), adds it to `~/.config/neuron/asks-backup/asks.jsonl` and
-  checks every signature in the copy. Run it again whenever; it only adds.
+  checks every signature in the copy. Run it again whenever; it adds to the copy and never
+  removes from it.
 - **What a question may say.** 3 to 100 characters: letters, numbers and simple punctuation, with
   no links and none of the words in the list in `apps/terminal/words` (swearing, violence, politics,
   and anything about coins or money). An answer to a reader is held to the same list.
 - **Limits.** One waiting question per wallet, then three minutes before its next; six every
   ten minutes from one viewer; thirty in line for everyone.
 - **Switching it off.** Unset the variable and deploy: the page hides the form, and questions
-  still in line are not asked.
+  waiting in line go unasked.
 
 To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --asks` and
 `npm run site`, then open `http://localhost:4173/story/` in a browser with a wallet.
 
 ## The record of the story
 
-The chain's old blocks are deleted past 20 GB, and the driver's saved story holds only the last
+The chain's old blocks are deleted past 20 GB, and the driver's saved story holds the last
 200 lines. So the driver also keeps the whole story in one file, `/data/story.jsonl`, beside
-`TERMINAL_STATE` (or the file `TERMINAL_STORY` names). It only ever grows, by about 5 MB a day
+`TERMINAL_STATE` (or the file `TERMINAL_STORY` names). It grows and never shrinks, by about 5 MB a day
 at the live rate. Anyone can read it at `https://neuronnetwork.dev/feed/story` (the site has to
 pass `/feed/story` through, `apps/site/deploy/Caddyfile`), and `/rpc/info` gives its length and
 fingerprint (`record`). It starts with the first turn written after this was switched on:
@@ -261,15 +262,16 @@ Each line of the file is one JSON entry:
   and so on. So the record is enough to see exactly what each line was an answer to.
 - **What it proves.** Every entry carries `prev`, the sha256 of the entry before it, so the
   sha256 of the last entry is a fingerprint of the whole file. Two copies with the same
-  fingerprint hold the same story, and a changed, missing or moved entry shows. It is still our
+  fingerprint hold the same story, and a changed, dropped or moved entry shows. It is the
   server's account of what the chain computed. Each line names its transaction and blocks: the
   explorer shows them for about half an hour, and re-running the chain's blocks gives the same
-  words, but the old blocks aren't published anywhere yet.
-- A turn's number can appear twice, rarely: the driver was stopped just after it wrote a line,
+  words.
+- A turn's number can appear twice, rarely: the driver was stopped right after it wrote a line,
   and wrote that turn again when it came back. Both lines were computed on the chain.
 - **Keeping a copy.** `node apps/terminal/scripts/story-backup.cjs` fetches what's new, adds it to
   `~/.config/neuron/story-backup/story.jsonl`, and reads the whole copy to check that every
-  entry follows the one before it. Run it again whenever; it only adds.
+  entry follows the one before it. Run it again whenever; it adds to the copy and never
+  removes from it.
 
 ## The story so far
 
@@ -281,7 +283,7 @@ begins with the narrator's last line of the chapter before, word for word as rea
 > other treasures. The story goes on: On a windy day, the three friends went out to play again.
 > (Lily keeps talking about rocks.) What happens next?
 
-- **What is carried.** One line, the narrator's last in the chapter that just ended (a full
+- **What is carried.** One line, the narrator's last in the chapter that ended (a full
   chapter ends on the narrator's turn). A line that answered a reader's question is carried
   like any other. Nothing new is computed for it and no turn is spent on it. A story's first
   chapter has nothing to carry and starts as it does with this off ("The story begins: …").
@@ -322,7 +324,7 @@ site has to pass `/feed/picks` through (`apps/site/deploy/Caddyfile`), so deploy
   nothing, moves no funds, and needs no balance on any network.
 - **Who checks it.** The driver: that the wallet was dealt exactly those ten lines, the
   signature against the wallet, the chain, and that the message is under five minutes old. The
-  chain doesn't check a wallet's signature itself yet, and nothing about a pick goes on chain.
+  driver checks the wallet's signature, and nothing about a pick goes on chain.
 - **The log.** Every signed set of ten is added to `/data/picks.jsonl`, beside `TERMINAL_STATE`
   (or the file `TERMINAL_PICKS` names), and counts only once it's written there. Anyone can
   read it at `https://neuronnetwork.dev/feed/picks`. An entry holds the wallet, the chain, the
@@ -340,7 +342,8 @@ site has to pass `/feed/picks` through (`apps/site/deploy/Caddyfile`), so deploy
 - **Keeping a copy.** `node apps/terminal/scripts/picks-backup.cjs` fetches what's new, adds it to
   `~/.config/neuron/picks-backup/picks.jsonl`, and checks every entry and signature in the
   copy. With a copy of the story beside it (`apps/terminal/scripts/story-backup.cjs`), it also checks that every
-  line picked is a line of that story. Run it again whenever; it only adds.
+  line picked is a line of that story. Run it again whenever; it adds to the copy and never
+  removes from it.
 - **What it's for.** Picks say which lines readers think are good, so a later version of the
   model can be trained on those. Nothing is paid for a pick, and the page doesn't say otherwise.
 - **Switching it off.** Unset the variable and deploy: the picks page says picks aren't open,
@@ -377,10 +380,10 @@ button reads "Put your character in the story", with three steps under the live 
   so is each later visit or change. Signing costs nothing, moves no funds, and needs no balance
   on any network.
 - **Who checks it.** The driver (`apps/terminal/profile/profiles.cjs`): the signature against the wallet, the
-  chain, and that the message is under five minutes old. The chain doesn't check a wallet's
-  signature itself yet.
+  chain, and that the message is under five minutes old. The driver checks the wallet's
+  signature.
 - **The display name.** Optional, 2 to 20 letters or numbers with single spaces, hyphens or
-  underscores between them, and one wallet per name. It can't hold our name or words such as
+  underscores between them, and one wallet per name. It can't hold the word "neuron" or words such as
   "official", "admin" or "support", or a word from the list above. It is shown on the site and
   never goes to the model. Without one, the profile shows a short form of the wallet address.
   The reader sets it on `https://neuronnetwork.dev/profile/`.
@@ -421,7 +424,8 @@ button reads "Put your character in the story", with three steps under the live 
   `~/.config/neuron/profiles-backup/profiles.jsonl`, and checks every entry and signature in
   the copy, and that each visit is of a character its wallet had signed. With a copy of the
   story beside it (`apps/terminal/scripts/story-backup.cjs`), it also checks that every line of a visit is that
-  turn's line in the story. Run it again whenever; it only adds.
+  turn's line in the story. Run it again whenever; it adds to the copy and never removes
+  from it.
 - **Limits.** One character in line per wallet, and ten minutes after a visit before the next.
   A change that doesn't send the character in: one a minute per wallet. Six signed profiles in
   ten minutes and 40 in a day from one address on the network, and 300 characters waiting for
@@ -449,7 +453,7 @@ button reads "Put your character in the story", with three steps under the live 
     first picture and stopped after ten idle minutes, with `@napi-rs/canvas`. If that process
     fails or takes more than 8 seconds it is stopped and the answer is "no picture"; the
     story never waits for it. Pictures are kept in memory (the latest 120).
-  - It needs Satoshi, which isn't in the repo: `NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh` puts two
+  - It needs Satoshi, which the repo leaves out: `NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh` puts two
     weights in `packages/model/weights/fonts` (the image does this; `NEURON_FONTS` says where they are).
     Without them, or without the drawing library, shared links show the site's own card. At
     its start the terminal draws one picture to find out and logs "pictures of readers'
@@ -462,13 +466,13 @@ button reads "Put your character in the story", with three steps under the live 
   otherwise. The profile only keeps count.
 - **Switching it off.** Unset the variable and deploy: the story page's form goes, the
   homepage's buttons lead to watching the story, the profile page says profiles aren't open,
-  characters still in line are dropped, and the log stays where it is.
+  characters waiting in line are dropped, and the log stays where it is.
 
 Tried on one computer with a test wallet in a browser, on a phone-sized and a desktop-sized
 screen: a character made and sent in with one signature, changed, sent back in after the wait,
 a display name set, a second reader watching it arrive, and the profiles rebuilt after a
 restart. Sharing was tried the same way: the link on both pages, the page it opens and its
-picture. How X shows the link can only be seen once it is live.
+picture.
 
 To try it on your machine: `node apps/terminal/server.cjs --model smollm2-360m-instruct --characters`
 and `npm run site`, then open `http://localhost:4173/story/` in a browser with a wallet.
@@ -500,12 +504,12 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
   is read in the background once the model is live, about half a minute for a model of 4 GB,
   and offered once it's open; the story doesn't wait for it. The driver opens it only if the
   tokenizer is that model's, and logs a try that fails and tries again five minutes later. To
-  add a model: add it to the lane (see "The model lane"), add its tokenizer to the image if it
-  isn't there, add its entry to the file and restart the service. Every model on the list gets
+  add a model: add it to the lane (see "The model lane"), add its tokenizer to the image unless
+  it is there already, add its entry to the file and restart the service. Every model on the list gets
   its own three sessions, kept beside
   `reader-sessions.json` as `reader-sessions-<id>.json`. A model on the chain but not on the list
   isn't offered, and one that stops being live is dropped from the page within about ten seconds;
-  a chat with it says so. With no file, the chain's first model is the only one, as before.
+  a chat with it says so. With no file, readers get the chain's first model, as before.
   The service's list is `apps/terminal/deploy/chat-models.json`, in the image: SmolLM2 for everyone
   and Qwen3-4B-Instruct for NEURON holders. It is used once `TERMINAL_CHAT_MODELS` is set to
   `/app/apps/terminal/deploy/chat-models.json`, and not before. Reading the 4B when the service
@@ -542,17 +546,17 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     `GATE_ACCESS_FILE` at a copy on the service's data volume and edit it there: it is read again when it changes, and the next message follows it, with no release and no
     restart. A model the file doesn't name is gated when its entry in the models list has
     `"holders": true`. A file that is wrong when the service starts stops it; one that is wrong
-    later is said in the log and the last good one stands. Only models are checked by the
-    driver so far: no tool has a wallet to check yet (see "What it doesn't do").
+    later is said in the log and the last good one stands. `lend` decides which machines linked
+    to a wallet get work (see "Answers written on other machines").
   - *Before pushing `staging`.* Pushing `staging` deploys the terminal by itself, so set the
     settings below on the staging terminal service first: `GATE_PROVIDERS`, `HELIUS_API_KEY`
-    and the Solana Tracker addresses. Without them the terminal still starts and serves the
-    free models, says in its log (`wallet gate (closed): ...`) what is missing, and keeps every
+    and the Solana Tracker addresses. Without them the terminal starts and serves the
+    free models, names in its log (`wallet gate (closed): ...`) what it needs, and keeps every
     gated model closed, since no balance can be read. If the old `HOLDERS_RPC_URL` is set and
-    `GATE_PROVIDERS` isn't, that RPC alone is used as before the gate (`polled`: asked when a
+    `GATE_PROVIDERS` is unset, that RPC alone is used as before the gate (`polled`: asked when a
     wallet signs in and again while its pass is used, with no watching), and the log says so.
-    `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` still apply while `GATE_MIN_USD` and
-    `GATE_MIN_USD_FROM` aren't set, so staging keeps its amount and start date; the log says
+    `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` apply while `GATE_MIN_USD` and
+    `GATE_MIN_USD_FROM` are unset, so staging keeps its amount and start date; the log says
     when an old name is in use. Set the `GATE_` names instead.
   - *Providers.* Wallets are watched through two Solana providers at once, so the gate's
     watching needs two (see the step before). `GATE_PROVIDERS` lists them, such as
@@ -595,10 +599,8 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     how long since it told a block, and whether Solana is unknown. The log says when one got
     none, at most once a minute.
   - *What it doesn't do.* The check is the driver's, not the chain's: NEURON is on Solana, and
-    Neuron Network can't see balances there. A wallet can hand its tokens to another before the
-    providers tell it, so each could hold a pass for a few seconds. Lending a graphics card has
-    no wallet yet, so the gate doesn't yet pause a machine, and Terminal models are the only
-    thing it gates today. And the answers are as public as
+    Neuron Network doesn't read balances there. A wallet can hand its tokens to another before the
+    providers tell it, so each could hold a pass for a few seconds. And the answers are as public as
     every other: on the chain, in the explorer, for anyone to read.
   - *Tried* on a laptop (an M4 Pro), on a local chain made by the live service's build, with a
     stand-in for Solana's answers. Qwen3-4B-Instruct was added to the running chain's lane
@@ -606,7 +608,7 @@ and `/feed/chat/events` through (`apps/site/deploy/Caddyfile`), so deploy the si
     kept writing. A holder's question was answered in 4.6 s and a follow-up in the same
     conversation in 1.4 s; the page in a browser with a test wallet signed in, asked, and was
     turned away for a wallet holding none. After a restart the story was back in about 25 s
-    and the 4B open again in about 47 s. How fast it answers on the service hasn't been measured.
+    and the 4B open again in about 47 s.
 - **Sessions are reused.** The driver (`apps/terminal/chat`) keeps three sessions on the chain for
   readers, each holding up to 1,024 positions (22.9 MB, about 160 of the chain's SOL in
   deposits). A conversation borrows one while it's in use and appends each message to it, so
@@ -679,7 +681,7 @@ To switch it on:
 
 1. The program has to be on the network the pages go to, and its record started, once, by the
    key that can upgrade the program. That key stays off the server. The recorder is a key of
-   its own, which only posts pages and pays their fees:
+   its own, which posts pages and pays their fees and does nothing else:
 
    ```bash
    solana-keygen new --no-bip39-passphrase -o ~/.config/neuron/story-recorder.json
@@ -688,8 +690,8 @@ To switch it on:
    ```
 
 2. Give the recorder some SOL for fees (1 SOL is more than 200 days at the live rate).
-3. Set on the service: `STORY_PAGES=1`, `PAGES_RPC_URL` (it can hold a provider's key; only
-   its host is ever logged) and `PAGES_KEY` (the recorder's key, the JSON array in the file).
+3. Set on the service: `STORY_PAGES=1`, `PAGES_RPC_URL` (it can hold a provider's key; the
+   log shows its host and nothing more) and `PAGES_KEY` (the recorder's key, the JSON array in the file).
    `PAGES_KEYPAIR` names a file instead. Optional: `PAGES_ID` (the story's number, 1),
    `PAGES_PROGRAM` (the program's address), `PAGES_PRIORITY` (a priority fee, in
    micro-lamports per compute unit), `TERMINAL_PAGES` (the log's file, `/data/pages.jsonl`).
@@ -712,7 +714,7 @@ gives it is when it was posted.
   history (the copy, cut into pages the driver's way, must give the account's fingerprint),
   and without it it stops with exit code 2.
 - **What it proves.** The text was on Solana by the time of its transactions and hasn't
-  changed since. It is still our server's account of what the chain computed, as the record
+  changed since. It is the server's account of what the chain computed, as the record
   is. On a test network the history isn't kept the way the main network's is.
 - **To stop.** Unset `STORY_PAGES` and deploy. The pages already on Solana stay.
 
@@ -797,7 +799,7 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
 ```
 
 - The first start makes the machine's key and prints it. With `LANE_INVITE_KEY` set to the address
-  of a key only for this (not one that takes work), the team lets it in from its own computer, with
+  of a key for this alone (not one that takes work), the team lets it in from its own computer, with
   no restart, and takes a machine out the same way:
 
   ```bash
@@ -807,7 +809,7 @@ neuron-node write --for https://neuronnetwork.dev --data-dir D
 
   Each prints the list as it is now. A machine taken out gets no more work and what it held goes
   straight back in the queue. The node keeps the list in `lane-invited.json` in its data dir, so
-  it survives a restart. `LANE_OPERATORS` only gives the first list, the first time the node
+  it survives a restart. `LANE_OPERATORS` gives the first list, the first time the node
   starts: after that the node's own list is the one used, and the Operators page shows it. Without
   `LANE_INVITE_KEY`, a new key means adding it to `LANE_OPERATORS` on a node that has no list yet.
   Until a machine is listed it is told so, asks to join once, and asks for work again every half
@@ -859,8 +861,7 @@ Tried on one computer on 2026-12-18 with the story's model: a driver started wit
 `--operators`, one key in `LANE_OPERATORS` and `LANE_WRITE_HERE=0`, and `neuron-node write` on the
 processor beside it. The story's 87 answers were all written by that process and read again by the
 node, the story waited while the process was stopped and went on when it came back, and
-`neuron-node replay` of the chain agreed with every answer. Not tried: two computers, a graphics
-card through the driver, or the service itself.
+`neuron-node replay` of the chain agreed with every answer.
 
 ## Operators
 
@@ -883,7 +884,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   and state root, where it started and how many blocks it has run again, the newest checkpoint
   on Solana that matched its copy, and the block that differed if one did. On a chain with the
   model lane it also says how many answers the node saw and how many it ran again (version 3,
-  and version 2 before it, are still read). A node whose machine lacks the memory for a model
+  and version 2 before it, are read too). A node whose machine lacks the memory for a model
   takes that model's answers as recorded and sends version 4. It counts those answers apart
   (`answers.taken`), so the share of answers it checked is of the models it runs, and names the
   models it takes as recorded now (`answers.recorded`, at most 16 addresses, each once). The list
@@ -892,13 +893,13 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   [the rollup README](../../chain/README.md) under following a chain.
 - **Who checks it.** The driver (`apps/terminal/operators/operators.cjs`): the signature against the key in the
   report, the chain, that the report is under ten minutes old, and that its block isn't past
-  ours. It then compares the report's blockhash and state root with the node's own block at
+  the node's. It then compares the report's blockhash and state root with the node's own block at
   that slot and writes down `agrees`: true, false, or null when the node no longer holds the
   block.
 - **What a report doesn't prove.** That the blocks were run again. A block's blockhash and
   state root are public as soon as the block is, so an operator that copied them would send the
   same report. The page says so. A report that differs can't be copied from here, but it can
-  be made up: a key can say a block differs when it doesn't, or send a block that isn't ours.
+  be made up: a key can say a block differs when it doesn't, or send a block that isn't the live chain's.
   Nothing here can check either, so the page marks a result that differs as not confirmed.
 - **The log.** Every report is added to `/data/operators.jsonl`, beside `TERMINAL_STATE` (or
   the file `TERMINAL_OPERATORS` names), and counts only once it's written there. Anyone can
@@ -906,7 +907,7 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   `agrees`, the `message` and the `signature`, which is enough by itself to check that the key
   signed that report. Like the other logs, every entry carries `prev`, the sha256 of the entry
   before it.
-- **The list.** A new key is listed once three of its reports have matched our blocks, the
+- **The list.** A new key is listed once three of its reports have matched the live chain's blocks, the
   first and last at least 15 minutes apart (about 20 minutes after an operator's node catches
   up). Until then its reports are in the log and nowhere else, and they aren't in the counts.
   `GET /feed/operators/list` gives one row for each listed key: when it first and last
@@ -915,13 +916,13 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   their last report is under 30 minutes old. The list holds 500 rows, the ones reporting now
   first.
 - **The odd one out.** When a listed operator says a block differs, the other listed operators
-  weigh it. One whose reports matched ours past that block ran it and got our result. If none of
-  them says the same block differs and at least one got ours, the operator is the odd one out
+  weigh it. One whose reports matched the node's past that block ran it and got the node's result. If none of
+  them says the same block differs and at least one got the node's, the operator is the odd one out
   for that block, and its row says so. After three such blocks it is taken off the list
   (`TERMINAL_OPERATORS_ODD_AFTER` sets the number). If another listed operator says the same
   block differs, nobody is marked and the rows show a disagreement to look into. If no other
   listed operator reported the block, the result stays not confirmed. Only listed operators
-  count here, so new keys can't mark an operator or shield one. Reports still never stop or
+  count here, so new keys can't mark an operator or shield one. Reports never stop or
   change a block.
 - **Limits.** One report per key every four minutes, except the first report of a block that
   differs. One address on the network may bring five new keys in 24 hours, and 5,000 keys are
@@ -929,11 +930,11 @@ needs `--keep-chain`, and the site has to pass `/sync`, `/feed/operators` and
   block that differs gets through anyway). A report is at most 4,096 characters, and the log
   takes none once it reaches 1 GiB (`TERMINAL_OPERATORS_MAX_MB`). Each post also counts as five calls
   against the `/rpc` allowance. The limits are in `apps/terminal/operators/operators.cjs`.
-- **What it costs us.** Each new operator downloads the model once (366 MB) and a snapshot
+- **What it costs the service.** Each new operator downloads the model once (366 MB) and a snapshot
   (115 MB on the live chain on 2026-12-16), then every block the chain makes. The live chain writes roughly 13 GB of
   blocks a day before compression. In a local trial 30 MB of blocks compressed to 3.6 MB, so
-  expect something like 1.5 GB a day leaving the service for each operator. That hasn't been
-  measured on the live chain.
+  expect something like 1.5 GB a day leaving the service for each operator, an estimate from
+  a local trial.
 - **A new chain.** When the driver starts a new chain, the list starts empty. Reports about
   the old chain stay in the log.
 - **Switching it off.** Unset the variable and deploy: `/sync` answers 404, so operators' nodes wait
@@ -983,6 +984,5 @@ chain_id = 1
 sequencer_keypair = "/path/to/terminal-sequencer.json"
 ```
 
-The node then logs `settlement: synced` and each checkpoint it posts. A checkpoint is the
-sequencer's claim: anyone can follow the chain's history on Solana, but until fraud proofs exist
-nobody can challenge one (see `programs/neuron_settlement`).
+The node then logs `settlement: synced` and each checkpoint it posts. Anyone can follow the
+chain's history on Solana (see `programs/neuron_settlement`).

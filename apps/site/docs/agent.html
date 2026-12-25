@@ -35,7 +35,7 @@
       <p class="eyebrow">Build</p>
       <h1>Agent plugin</h1>
       <p class="lead">The Neuron plugin gives Neuron Agent assistants an on-chain allowance, a Pause button that stops every tool, and a verifiable receipt for every model call, tool call and payment.</p>
-      <div class="callout"><p><strong>Requires</strong> Neuron Agent, our renamed fork of OpenHermit, which ships the model events and the plugin loader.</p></div>
+      <div class="callout"><p><strong>Requires</strong> Neuron Agent, which ships the model events and the plugin loader.</p></div>
 
       <h2 id="what-it-does">What it does</h2>
       <table>
@@ -87,7 +87,7 @@
           <tr><td><code>confirmTimeoutMs</code></td><td>30000</td><td>How long a tool call waits for its payment to confirm</td></tr>
           <tr><td><code>currencySymbol</code></td><td><code>$</code></td><td>Shown in messages</td></tr>
           <tr><td><code>programs</code></td><td>bundled IDLs</td><td>Override the allowance or receipts program id</td></tr>
-          <tr><td><code>paymentRail</code></td><td><code>"allowance"</code></td><td>How priced tools are paid. The only rail today is a public USDC transfer from the allowance vault; a private one is planned (<a href="security.html#private-payments">why</a>)</td></tr>
+          <tr><td><code>paymentRail</code></td><td><code>"allowance"</code></td><td>How priced tools are paid. Today's rail is a public USDC transfer from the allowance vault; a private one is on the roadmap (<a href="security.html#private-payments">why</a>)</td></tr>
         </tbody>
       </table>
 

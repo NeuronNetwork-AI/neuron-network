@@ -1,6 +1,6 @@
 # docs
 
-The brand board, the pictures in the root README, the model lane's designs, and the planning notes from the project's first days.
+The brand board, the pictures in the root README, the model lane's designs, and the planning notes from November 2026.
 
 For what is built and running today, read the [root README](../README.md), which has the [architecture](../README.md#architecture). The docs written for people outside are on the site, from [`apps/site/docs`](../apps/site/docs).
 
@@ -16,7 +16,7 @@ For what is built and running today, read the [root README](../README.md), which
 
 ## Planning notes
 
-Written 2026-11-20 to 2026-11-22. They describe the plan as it stood then, with the assistant product in front. Parts of it are still undecided, and parts have changed.
+Written 2026-11-20 to 2026-11-22. They describe the plan as it stood then, with the assistant product in front. Where they differ from the code or the [Roadmap](https://neuronnetwork.dev/docs/roadmap/), the code and the Roadmap are current.
 
 | File | What's in it |
 |---|---|
@@ -28,5 +28,5 @@ Written 2026-11-20 to 2026-11-22. They describe the plan as it stood then, with 
 | [06-apps-and-work-agents.md](planning/06-apps-and-work-agents.md) | App categories, and a closer look at work agents |
 | [07-roadmap.md](planning/07-roadmap.md) | Year-one phases and quarterly milestones |
 | [08-naming.md](planning/08-naming.md) | The name decision, conflicts found, tagline options |
-| [09-research-and-sources.md](planning/09-research-and-sources.md) | Projects that inspired this, papers, links |
+| [09-research-and-sources.md](planning/09-research-and-sources.md) | Projects reviewed, papers, links |
 | [10-open-questions.md](planning/10-open-questions.md) | Decisions still open, and next steps |

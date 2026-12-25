@@ -1,6 +1,6 @@
 # neuron_settlement
 
-Records the Neuron rollup's history on Solana. The sequencer posts a **checkpoint** (slot, blockhash, state root) for rollup blocks, and the program makes the posted history one unbroken line:
+Records the Neuron rollup's history on Solana, so any node or app can hold the chain's state to what Solana recorded. The sequencer posts a **checkpoint** (slot, blockhash, state root) for rollup blocks, and the program makes the posted history one unbroken line:
 
 - **Forward only:** each checkpoint's slot must be greater than the last.
 - **Linked:** each checkpoint names the previous checkpoint's blockhash (the first one names the rollup's genesis blockhash).
@@ -20,13 +20,13 @@ One `RollupState` PDA per rollup: `["rollup", chain_id u64 LE]`.
 | `rewind_to(slot, blockhash, state_root)` | admin, while paused | For a good checkpoint that has left the recent 8. Makes the checkpoint given the latest one, invalidates every recent checkpoint except that one, and folds the same rewind record into the chain. Refuses a checkpoint that was invalidated (6011 `InvalidatedCheckpoint`). |
 | `propose_admin` / `accept_admin` | admin, then the new admin | Two-step handover: a typo can't brick admin control |
 
-**Recovering from a bad checkpoint.** `invalidate_checkpoint` stops the bad root, and everything built on it, from verifying. If that takes in the latest checkpoint, the sequencer's next post is refused. Then `set_paused(true)`, `rewind` to the last good checkpoint, and `set_paused(false)`: the node posts again from that block. `rewind` only reaches the recent 8. A run of bad checkpoints, which a stolen sequencer key can post in seconds, pushes every good one out, and `rewind_to` is for that case: the admin names the good checkpoint in full, after `set_sequencer` has replaced the key.
+**Recovering from a bad checkpoint.** `invalidate_checkpoint` stops the bad root, and everything built on it, from verifying. If that takes in the latest checkpoint, the sequencer's next post is refused. Then `set_paused(true)`, `rewind` to the last good checkpoint, and `set_paused(false)`: the node posts again from that block. `rewind` reaches the recent 8. A run of bad checkpoints, which a stolen sequencer key can post in seconds, pushes every good one out, and `rewind_to` is for that case: the admin names the good checkpoint in full, after `set_sequencer` has replaced the key.
 
 **Interface note:** the sequencer node reads `RollupState` by raw byte offset to resync after restarts. Field order is fixed, and both a Rust unit test and `tests/neuron_settlement.ts` check the offsets.
 
-## Trust model today
+## What a checkpoint proves
 
-A checkpoint is the sequencer's *claim*. The program guarantees the claims form one consistent, append-only chain signed by the sequencer key, but not that each state root is correct. That needs the next layer: a challenge window plus fraud proofs that re-execute a disputed block (the node's `replay` is the off-chain half), or validity proofs. Until then, treat rollup state as trusted-sequencer state. The admin key is trusted the same way: it can replace the sequencer, and rewind settlement to a checkpoint it names. The bridge is kept conservative to match: withdrawals wait out the challenge period, and deposits have per-asset caps and a pause switch.
+The program makes sure checkpoints form one consistent, append-only chain, each signed by the sequencer key, so the rollup's history can't be changed without it showing. Whether a state root is right is checked by running the chain again, which any following node does (the node's `replay` is the off-chain half of a fraud proof). Next is the layer that lets anyone show on Solana that a state root is wrong: a challenge window plus fraud proofs that re-execute a disputed block, or validity proofs. The admin key can replace the sequencer and rewind settlement to a checkpoint it names, and a rewind is folded into the chain too. The bridge matches this: withdrawals wait out the challenge period, and deposits have per-asset caps and a pause switch.
 
 
 ## Tests

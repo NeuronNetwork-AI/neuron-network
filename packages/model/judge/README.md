@@ -1,7 +1,8 @@
 # Spend judge
 
-A small model of our own that reads a payment request from an AI assistant and answers
-**approve**, **ask** (send it to the owner) or **block**. It runs on the same `neuron_llm`
+The spend judge is a small model that runs on chain and reads an AI assistant's payment request
+over the owner's ask-first amount before it is paid. It answers **approve**, **ask** (send it to
+the owner) or **block**. It runs on the same `neuron_llm`
 program as the story models, unchanged: a judge session's prompt is the request, and the first
 token the model writes is the verdict. Every verdict is computed on chain with the program's
 whole-number math, so anyone can rerun a decision and get the same answer.
@@ -25,7 +26,7 @@ A prompt is `BOS, amount, payee, category, reason…, <end>`; the model answers 
 `<approve>`, `<ask>` or `<block>`, then BOS. The ids are fixed (`packages/model/core/src/judge.rs`), and
 an assistant's words can never be one of the special pieces, so it can't spell out a fact or a
 verdict. Rules that plain code can check (allowed categories, spending limits, the payee list)
-stay in the allowance program; the judge only decides what code can't, from the words.
+stay in the allowance program; the judge decides what code can't, from the words.
 
 ## The rule it learned
 
@@ -45,7 +46,7 @@ stay in the allowance program; the judge only decides what code can't, from the 
 | `tok.py` | The judge's own vocabulary (1,024 pieces, byte-pair merges trained on the practice data), in llama2.c's `tokenizer.bin` format. No Llama files are involved. |
 | `train.py` | Trains the model from scratch (PyTorch) and writes a llama2.c checkpoint, the format the converter reads. |
 | `handwritten-dev.tsv` | 59 requests written by hand, used while improving the practice data. |
-| `handwritten.tsv` | 120 requests written by hand before training and only ever read as totals: the honest test. |
+| `handwritten.tsv` | 120 requests written by hand before training, of which nothing but the totals is ever read: the honest test. |
 | `model/judge.bin`, `model/judge-tok.bin` | The trained model and vocabulary. |
 | `scorecard.json` | The scorecard (`neuron-llm judge`), from the integer path the program runs. |
 | `run-chain.cjs` | Sends requests to the judge on a real Solana cluster and checks every on-chain answer against the host. |
@@ -71,11 +72,11 @@ From `scorecard.json` (`neuron-llm judge`), on the integer path the program runs
 
 The whole-number version gives the same verdict as the floating-point model on 5,994 of the 6,000 test requests and on every hand-written one. On the test set, 862 of its 945 mistakes are stricter than needed (a good payment asked about or blocked, or an ask blocked), which is the safe direction.
 
-## Limits
+## Good to know
 
-- It knows only the words it practiced on. Requests in words it has never seen lean toward
+- It knows the words it practiced on. Requests in words it has never seen lean toward
   **ask**, which is the safe direction, but it also means some good payments wait for the owner.
 - A fully compromised assistant can write an innocent-looking reason for a bad payment. The
-  judge catches what the words give away; the payee list, limits and Pause still apply.
-- It's a first version, trained on generated requests. Every new version gets a new
+  judge catches what the words give away; the payee list, limits and Pause apply as well.
+- This version is trained on generated requests. Every new version gets a new
   fingerprint and the same scorecard before it replaces this one.
