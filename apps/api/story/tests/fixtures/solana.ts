@@ -7,12 +7,13 @@ import { headerBytes } from "../../pages/header.ts";
 import type { PageHeader } from "../../pages/header.ts";
 import { decodeIx, PROGRAM_ID, RECORD_LEN, recordPda } from "../../pages/program.ts";
 import type { DecodedIx } from "../../pages/program.ts";
+import type { SolanaConnection } from "../../pages/posting.ts";
 
 const NO_PAGE: PageHeader = { index: 0, firstEntry: 0, lastEntry: 0, prevRecordHead: ZERO, recordHead: ZERO, firstTurn: 0, lastTurn: 0, lines: 0, chainSlot: 0, fromTs: 0, toTs: 0, textLen: 0 };
 
 type Kept = { pageCount: number; nextEntry: number; recordHead: Buffer; head: Buffer; textBytes: number; open: boolean; page: PageHeader | null; written: number; textHash: Buffer; last: PageHeader | null; lastTextHash: Buffer };
 type Step = { signature: string; blockTime: number; instruction: DecodedIx };
-type Failure = "dropped" | "lost" | null;
+type Failure = "dropped" | "lost" | null | undefined;
 type Named<Name> = Extract<DecodedIx, { name: Name }>;
 
 const sha256 = (text: string): Buffer => crypto.createHash("sha256").update(text).digest();
@@ -140,7 +141,7 @@ export class FakeSolana {
     return `sig${this.n}`;
   }
 
-  async getSignatureStatuses(signatures: string[]): Promise<{ value: ({ confirmationStatus: string; err: null } | null)[] }> {
+  async getSignatureStatuses(signatures: string[]): Promise<{ value: ({ confirmationStatus: string; err: object | null } | null)[] }> {
     this.asked += 1;
     return { value: signatures.map(() => (this.unseen ? null : { confirmationStatus: "confirmed", err: null })) };
   }
@@ -149,3 +150,5 @@ export class FakeSolana {
     return this.unseen ? 1_001 : 500;
   }
 }
+
+export const connectionTo = (solana: FakeSolana) => solana as unknown as SolanaConnection;

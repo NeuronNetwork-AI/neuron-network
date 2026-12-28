@@ -4,8 +4,8 @@ function WhatAWriterSees() {
       <summary>What does a machine that writes answers see and do?</summary>
       <div className="faq__a">
         <p>
-          Only questions that are already public on the chain. It asks for work by itself, so it
-          needs no open port.
+          Questions that are already public on the chain, and nothing else. It asks for work by
+          itself, so it needs no open port.
         </p>
         <p>
           It gets readers&apos; chat questions for the models it runs, and other machines&apos;
@@ -26,13 +26,12 @@ function ModelAndCard() {
       <summary>Which model, and what card does it need?</summary>
       <div className="faq__a">
         <p>
-          A card with 8 GB of memory should run the larger model, Qwen3-4B, a 4 GB download. We are
-          still measuring it across more cards.
+          A card with 8 GB of memory should run the larger model, Qwen3-4B, a 4 GB download. We keep
+          measuring it across more cards.
         </p>
         <p>
-          On Windows, start with the small test model for now. Qwen3-4B stopped mid-answer on the
-          one Windows PC tried, likely because Windows resets a card that stays busy for more than 2
-          seconds.
+          On Windows, start with the small test model. On the Windows PC tested, Qwen3-4B stopped
+          mid-answer, likely because Windows resets a card that stays busy for more than 2 seconds.
         </p>
       </div>
     </details>
@@ -44,7 +43,10 @@ function PayAndKey() {
     <details>
       <summary>Is anything paid, and what does the key hold?</summary>
       <div className="faq__a">
-        <p>Not yet.</p>
+        <p>
+          Testnet operators are building the network ahead of paid operation at mainnet. Payment for
+          questions is on the roadmap.
+        </p>
         <p>
           Each machine makes its own key the first time it starts. The key only signs that
           machine&apos;s work, and it holds no funds.

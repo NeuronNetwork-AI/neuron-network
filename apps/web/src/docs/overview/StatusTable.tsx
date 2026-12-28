@@ -30,8 +30,8 @@ export function StatusTable() {
     <>
       <Heading section={STATUS} />
       <p>
-        &quot;Not public yet&quot; means it&apos;s built and tested, but so far it only runs on
-        machines we operate, and you can&apos;t use it directly.
+        &quot;Built&quot; means built and tested, with its code in the repository.
+        &quot;Coming&quot; and &quot;On the roadmap&quot; are the steps after it.
       </p>
       <Scroller tag="table" className="table--status">
         <thead>

@@ -9,8 +9,7 @@ function WhatItStarts() {
       <p>
         This gives you a private copy of Neuron Network for development. Only your computer can
         reach it, it starts with no history, and its SOL is play money from a built-in faucet.
-        It&apos;s the same software we run Neuron Network on; it just isn&apos;t connected to anyone
-        else&apos;s.
+        It&apos;s the same software that runs Neuron Network, on a chain of your own.
       </p>
       <p>
         This starts <code>neuron-node</code> with <code>apps/chain/node/dev.toml</code>: JSON-RPC on{" "}

@@ -18,7 +18,7 @@ export const SETTLEMENT_POSTER = {
   level: 2,
 } as const;
 export const BRIDGE = { id: "bridge", title: "Bridge", level: 2 } as const;
-export const NOT_YET = { id: "not-yet", title: "Not yet", level: 2 } as const;
+export const NOT_YET = { id: "not-yet", title: "Coming next", level: 2 } as const;
 export const ROLLUP_SECTIONS = [
   KIND,
   SOL_INFER,

@@ -19,7 +19,7 @@ async function scanned(wallet: string): Promise<unknown> {
     const result = resultOf(method, params[0], params[1]?.programId);
     return new Response(JSON.stringify({ result }));
   });
-  const loaded: unknown = require("../../../checkup/server.cjs");
+  const loaded: unknown = require("../../../checkup/server.ts");
   if (!isRecord(loaded)) throw new Error("the server changed");
   const scan = Object(loaded).scan;
   return JSON.parse(JSON.stringify(await scan(wallet)));

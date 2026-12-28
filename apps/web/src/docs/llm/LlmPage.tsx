@@ -26,11 +26,11 @@ export function LlmPage() {
         so every validator that runs it gets the same answer, bit for bit.
       </p>
       <p>
-        It&apos;s small, about 260,000 parameters, and it writes short children&apos;s stories. Our
-        LLM is still in development. A model that size needs far more math than a Solana transaction
-        allows, so we&apos;re developing <a href="/docs/rollup.html">Neuron Network</a>, our own
-        chain, to store and run it. A <a href="#models">bigger model</a> on this page, with 362
-        million parameters, already runs there.
+        It has about 260,000 parameters and writes short children&apos;s stories. Bigger models need
+        far more math than a Solana transaction allows, so they run on{" "}
+        <a href="/docs/rollup.html">Neuron Network</a>, our own chain. A{" "}
+        <a href="#models">bigger model</a> on this page, with 362 million parameters, already runs
+        there.
       </p>
       <div className="callout callout--ok">
         <p>

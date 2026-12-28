@@ -20,7 +20,7 @@ function GetTheProgram() {
         Download the file ending in <code>macos-arm64.tar.gz</code> from the{" "}
         <a href={RELEASES}>releases page</a>, with its <code>.sha256</code> file. It is for Apple
         chips. In the Terminal app, check it and unpack it. macOS warns you the first time, because
-        the download isn&apos;t signed.
+        the download is unsigned.
       </p>
       <Command text={UNPACK} />
       <p>

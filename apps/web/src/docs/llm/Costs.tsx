@@ -47,10 +47,10 @@ function NextSection() {
           weight, small enough for one account, and scored against these before it ships.
         </li>
         <li>
-          Our LLM, stored and run on Neuron Network. It&apos;s still in development. The largest
-          model on a chain of ours so far is{" "}
-          <a href="https://huggingface.co/Qwen/Qwen3-4B">Qwen3-4B</a>, the Qwen team&apos;s open
-          model with 4 billion parameters, writing on graphics cards connected to the test network.
+          Bigger open models on Neuron Network, 30 to 60 billion parameters. The largest running
+          today is <a href="https://huggingface.co/Qwen/Qwen3-4B">Qwen3-4B</a>, the Qwen team&apos;s
+          open model with 4 billion parameters, writing on graphics cards connected to the test
+          network.
         </li>
       </ul>
     </>

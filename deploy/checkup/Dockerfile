@@ -1,4 +1,4 @@
-# The wallet check-up's server (apps/checkup/server.cjs): reads Solana addresses on mainnet for the
+# The wallet check-up's server (apps/checkup/server.ts): reads Solana addresses on mainnet for the
 # page at /checkup/, through Helius. Its own small service, kept apart from the story's; the
 # site's Caddy passes it /checkup/scan, /permissions, /blockhash and /health.
 # Built by Railway from the repo root (service variable
@@ -7,6 +7,8 @@
 FROM node:22-bookworm-slim
 WORKDIR /app
 COPY apps/site/checkup/detect.js apps/site/checkup/fix.js site/checkup/
-COPY apps/checkup/server.cjs checkup/
+COPY apps/checkup/server.ts apps/checkup/package.json checkup/
+# The server's old name still starts it, for a start command set in Railway.
+RUN ln -s server.ts checkup/server.cjs
 USER node
-CMD ["node", "checkup/server.cjs"]
+CMD ["node", "checkup/server.ts"]

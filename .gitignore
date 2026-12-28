@@ -22,5 +22,5 @@ packages/model/judge/model/*.nllm
 
 # An operator's copy of a chain and its key (npm run chain:follow)
 operator-data/
-# Transfer judge: real mainnet transactions read by packages/model/judge/transfers/collect.cjs (re-readable).
+# Transfer judge: real mainnet transactions read by packages/model/judge/transfers/collect.ts (re-readable).
 packages/model/judge/transfers/data/

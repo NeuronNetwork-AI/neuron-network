@@ -9,7 +9,7 @@ export const SYSTEM_RUNTIMES: readonly Part[] = [
   { shape: "text", tone: "ts", x: 126, y: 458, words: "~4 tokens per block per story" },
   { shape: "box", tone: "box--accent", x: 610, y: 360, width: 330, height: 118, radius: 10 },
   { shape: "text", tone: "t", x: 626, y: 384, words: "Neuron Network (solana-svm)" },
-  { shape: "text", tone: "ts", x: 626, y: 404, words: "one sequencer, ~2 blocks a second" },
+  { shape: "text", tone: "ts", x: 626, y: 404, words: "sequencer, ~2 blocks a second" },
   { shape: "text", tone: "ts", x: 626, y: 422, words: "SmolLM2-360M-Instruct in genesis" },
   { shape: "text", tone: "ts", x: 626, y: 440, words: "layers + classifier as sol_infer calls" },
   { shape: "text", tone: "ts", x: 626, y: 458, words: "live test network" },

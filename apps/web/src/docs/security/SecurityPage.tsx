@@ -13,8 +13,8 @@ export function SecurityPage() {
       <p className="eyebrow">Trust</p>
       <h1>Security &amp; trust model</h1>
       <p className="lead">
-        What&apos;s enforced by Solana, what&apos;s proven by receipts, what you still have to
-        trust, and how the system behaves when things go wrong.
+        What Solana enforces, what receipts prove, what rests on the sequencer and how anyone checks
+        it, and how the system behaves when things go wrong.
       </p>
       <Enforced />
       <Public />

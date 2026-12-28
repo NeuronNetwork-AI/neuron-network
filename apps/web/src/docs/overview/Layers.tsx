@@ -22,11 +22,11 @@ export function Layers() {
           records Neuron Network&apos;s checkpoints. They work on their own, without Neuron Network.
         </li>
         <li>
-          <strong>Neuron Network</strong> is our own SVM chain (a rollup), built on Anza&apos;s{" "}
-          <code>solana-svm</code>. Solana programs run on it unchanged, and it adds{" "}
-          <code>sol_infer</code>, native integer matrix math for on-chain inference. It posts
-          checkpoints of itself to Solana&apos;s test network through <code>neuron_settlement</code>
-          .
+          <strong>Neuron Network</strong> is our own SVM chain (a rollup), built on{" "}
+          <code>solana-svm</code>, Solana&apos;s execution engine. Solana programs run on it
+          unchanged, and it adds <code>sol_infer</code>, native integer matrix math for on-chain
+          inference. It posts checkpoints of itself to Solana&apos;s test network through{" "}
+          <code>neuron_settlement</code>.
         </li>
         <li>
           <strong>The SDK and the agent plugin</strong> connect agents to both, so an assistant pays

@@ -1,4 +1,4 @@
-import { MODELS } from "../../../packages/model-client/index.cjs";
+import { MODELS } from "../../../packages/model-client/index.ts";
 import type { Options } from "./options.ts";
 
 const SMOLLM2 = "smollm2-360m-instruct";

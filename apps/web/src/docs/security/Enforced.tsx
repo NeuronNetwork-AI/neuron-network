@@ -33,9 +33,9 @@ function ProvenSection() {
       <p>
         A receipt proves what the runtime <em>reported</em> happened, and that the record
         hasn&apos;t changed since it was posted: the hash chain makes a dropped or edited batch
-        detectable, and Merkle proofs show a receipt was in a posted batch. It does not yet prove a
-        model really produced a given output. That&apos;s the job of the verification layer (staked
-        operators, re-execution and slashing), which is planned.
+        detectable, and Merkle proofs show a receipt was in a posted batch. Proof that a model
+        really produced a given output comes from the verification layer on the roadmap: operators
+        with deposits, re-execution and slashing.
       </p>
     </>
   );

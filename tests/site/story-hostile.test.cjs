@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { reply } = require("./page.cjs");
 const { fakeWallet } = require("./fake-wallet.cjs");
-const { failsUntilFixed } = require("../fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../shared/fails-until-fixed.ts");
 const { HOSTILE, asks, cat, end, guests, hello, openConnected, openStory, turn } = require("./story-feed.cjs");
 
 const images = (page) => page.$$("img").length;

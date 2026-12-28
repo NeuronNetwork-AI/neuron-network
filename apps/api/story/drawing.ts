@@ -1,5 +1,5 @@
 import type { Keypair } from "@solana/web3.js";
-import { DONE } from "../../../packages/lane-client/lane.cjs";
+import { DONE } from "../../../packages/lane-client/lane.ts";
 import { blocked } from "../moderation/index.ts";
 import type { Feed } from "./feed.ts";
 import type { Plan } from "./plan.ts";

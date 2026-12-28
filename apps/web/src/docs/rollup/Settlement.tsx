@@ -42,10 +42,10 @@ function BridgeSection() {
           once, to its recipient.
         </li>
         <li>
-          <strong>Limits today:</strong> per-asset deposit caps, a pause switch, and the challenge
-          window. Neuron Network&apos;s native lamports can&apos;t be withdrawn. Withdrawals are
-          only as safe as the sequencer until fraud proofs exist. It runs locally
-          (solana-test-validator plus a node) and is not deployed.
+          <strong>Safeguards:</strong> per-asset deposit caps, a pause switch, and the challenge
+          window. Neuron Network&apos;s native lamports can&apos;t be withdrawn. Until fraud proofs
+          arrive, withdrawals rest on the sequencer&apos;s checkpoints. The bridge runs on a local
+          setup (solana-test-validator plus a node), and devnet comes next.
         </li>
       </ul>
     </>

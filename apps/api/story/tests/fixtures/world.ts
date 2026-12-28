@@ -8,6 +8,7 @@ import path from "node:path";
 import type { TestContext } from "node:test";
 import { loadCast, openFeed, openState, openStory } from "../../index.ts";
 import type { Answer, Chain, ChainModel, FirstTurn, Listener, Llm, Picks, Profiles } from "../../ports.ts";
+import type { SentEvent } from "../../feed.ts";
 import type { StoryGiven } from "../../telling.ts";
 
 const CAST_FILE = loadCast();
@@ -95,7 +96,7 @@ function sessionsIn(w: World) {
       return new this(model, key);
     }
 
-    async append(tokens: number[]): Promise<string> {
+    async append(tokens: number[], _maxNew?: number, _cosigners?: Keypair[]): Promise<string> {
       if (w.breaks > 0) {
         w.breaks -= 1;
         throw new Error("the node went away");
@@ -143,7 +144,7 @@ export function place(t: Pick<TestContext, "after">): string {
   return dir;
 }
 
-export async function told(dir: string, w: World, { turns = 4, profiles = null, picks = null, ...more }: Partial<StoryGiven> & { profiles?: Profiles | null; picks?: Picks | null } = {}) {
+export async function told(dir: string, w: World, { turns = 4, profiles = null, picks = null, ...more }: Partial<StoryGiven> & { log?: (line: string) => void; profiles?: Profiles | null; picks?: Picks | null } = {}) {
   const feed = openFeed({ recording: true });
   const state = openState({ file: path.join(dir, "state.json"), model: INFO.name });
   const saved = state.load();
@@ -156,7 +157,7 @@ export async function told(dir: string, w: World, { turns = 4, profiles = null, 
     stopping: () => false, debug: false, log: (line) => said.push(line), ...more,
   });
   await story.carryOn({ picks, profiles });
-  const events = (type: string) => feed.recorded.filter((event) => event.type === type);
+  const events = <Type extends SentEvent["type"]>(type: Type) => feed.recorded.filter((event): event is Extract<SentEvent, { type: Type }> => event.type === type);
   return { story, feed, state, said, events };
 }
 

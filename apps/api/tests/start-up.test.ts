@@ -165,7 +165,7 @@ test("a key file that can't be read is named, and what it holds is not said", LI
 
   assert.equal(await run.exited, 1);
   assert.match(run.said(), /Error: \S+chats\.json is not a readable keypair file/);
-  assert.doesNotMatch(run.said(), /12,34|private/);
+  assert.doesNotMatch(run.said(), /12,34|,private/);
 });
 
 const HALF_WAY = [

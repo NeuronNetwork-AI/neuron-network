@@ -30,7 +30,7 @@ function PublicSection() {
       </p>
       <DocsTable head={PUBLIC_HEAD} rows={PUBLIC_ROWS} />
       <p>
-        So conversations are private, but spending isn&apos;t. A payment shows who was paid, how
+        So conversations stay private, and spending is public: a payment shows who was paid, how
         much and when. Neuron Network blocks are public in the same way.
       </p>
     </>
@@ -67,7 +67,9 @@ function PrivatePaymentsSection() {
           attested enclave but sees the amounts, so a private rail would prove locally.
         </li>
       </ul>
-      <p>That&apos;s a significant build with its own audit, and it has no date yet.</p>
+      <p>
+        It is a large build with its own outside audit, and it sits on the roadmap without a date.
+      </p>
     </>
   );
 }

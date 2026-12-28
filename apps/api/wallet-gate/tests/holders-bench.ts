@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,11 +7,24 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { Keypair } from "@solana/web3.js";
 import { Holders, type HoldersOptions, type SignedIn } from "../holders.ts";
 import type { Limits } from "../limits.ts";
+import type { Price } from "../token-price.ts";
 
 export const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 export const START = Date.parse("2026-12-21T14:00:00.000Z");
 export const MINUTE = 60_000;
 export const DAY = 24 * 60 * MINUTE;
+
+export type KeptLocks = { locks: [wallet: string, tokens: string][]; samples: [at: number, usd: number][] };
+
+export const notYet = (): never => assert.fail("called before the test was given it");
+export const anyBalance = (read: (wallet: string) => unknown): HoldersOptions["balance"] => read as HoldersOptions["balance"];
+export const anyPrice = (read: () => unknown): (() => Promise<Price>) => read as () => Promise<Price>;
+
+export function itemAt<T>(list: readonly T[], index: number): T {
+  const item = list[index];
+  assert.ok(item !== undefined, `nothing at ${index}`);
+  return item;
+}
 
 export const newWallet = (): string => Keypair.generate().publicKey.toBase58();
 

@@ -32,7 +32,7 @@
 //!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
 //!                                                           a story's session run again from the
 //!                                                           model's bytes alone (see replay.rs;
-//!                                                           packages/model/scripts/replay.cjs reads them from a chain)
+//!                                                           packages/model/scripts/replay.ts reads them from a chain)
 //!
 //! Defaults read packages/model/weights/stories260K.bin and tok512.bin (see packages/model/scripts/fetch.sh); pick another
 //! model with `--ckpt stories15M.bin --tok tokenizer.bin`, or a Hugging Face Llama model with
@@ -529,7 +529,7 @@ fn eval(
                 .unwrap_or_default()
         );
     }
-    // Rounded half away from zero, like the scorecard table (packages/model/scripts/scorecard.cjs).
+    // Rounded half away from zero, like the scorecard table (packages/model/scripts/scorecard.ts).
     println!("  its own stories ({} written): {}% ended on their own, {:.1}% repeated 4-word runs, {} words on average", stats.len(), (ended * 100.0).round(), repeated * 100.0, words.round());
     println!("  wrote {}", out.display());
 }

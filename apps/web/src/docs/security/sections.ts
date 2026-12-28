@@ -10,7 +10,7 @@ export const PRIVATE_PAYMENTS = {
   title: "Private payments (planned)",
   level: 3,
 } as const;
-export const ROLLUP = { id: "rollup", title: "Neuron Network trust today", level: 2 } as const;
+export const ROLLUP = { id: "rollup", title: "How Neuron Network is checked", level: 2 } as const;
 export const FAILURE = { id: "failure", title: "When things go wrong", level: 2 } as const;
 export const KEYS = { id: "keys", title: "Keys and private RPC", level: 2 } as const;
 export const QUANTUM = { id: "quantum", title: "Quantum computers", level: 2 } as const;

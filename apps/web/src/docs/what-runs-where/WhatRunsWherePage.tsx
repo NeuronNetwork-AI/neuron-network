@@ -15,8 +15,9 @@ export function WhatRunsWherePage() {
         <p className="hud">About</p>
         <h1>What runs where, and what&apos;s ours</h1>
         <p className="lead">
-          Neuron Network runs a language model entirely on Solana, and bigger models on a chain of
-          its own.
+          Neuron Network is a decentralized network for verifiable, private AI on Solana. A small
+          language model runs entirely on Solana, and bigger models run on Neuron Network, a chain
+          of its own.
         </p>
       </header>
       <section className="ab__sec" aria-labelledby={WHERE.id}>

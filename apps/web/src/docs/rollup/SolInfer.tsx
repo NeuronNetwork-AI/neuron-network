@@ -28,11 +28,10 @@ function KindSection() {
     <>
       <Heading section={KIND} />
       <p>
-        It isn&apos;t a ZK rollup. A ZK rollup attaches a mathematical proof to every checkpoint,
-        and proving every step of a language model that way would cost far more than running it.
-        Neuron Network works more like an optimistic rollup. Each checkpoint carries a slot,
-        blockhash and state root, it&apos;s accepted once its challenge window passes, and a bad one
-        can be thrown out before then.
+        Neuron Network works like an optimistic rollup. A ZK rollup attaches a mathematical proof to
+        every checkpoint, and proving every step of a language model that way would cost far more
+        than running it. Each checkpoint carries a slot, blockhash and state root, it&apos;s
+        accepted once its challenge window passes, and a bad one can be thrown out before then.
       </p>
       <p>
         Next come fraud proofs, which let anyone challenge a checkpoint, and posting the block data

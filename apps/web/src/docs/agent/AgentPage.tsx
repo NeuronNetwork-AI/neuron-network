@@ -18,8 +18,8 @@ export function AgentPage() {
       </p>
       <div className="callout">
         <p>
-          <strong>Requires</strong> Neuron Agent, our renamed fork of OpenHermit, which ships the
-          model events and the plugin loader.
+          <strong>Requires</strong> Neuron Agent, which ships the model events and the plugin
+          loader.
         </p>
       </div>
       <WhatItDoes />

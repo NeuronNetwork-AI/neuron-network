@@ -13,12 +13,13 @@ export function RollupPage() {
       <p className="eyebrow">The rollup</p>
       <h1>Neuron Network</h1>
       <p className="lead">
-        Neuron Network is our chain built for AI. We&apos;re developing it to store and run our LLM,
-        which is still in development. Every 150 blocks, a minute or two, it posts a checkpoint to
-        Solana&apos;s test network. Technically, it&apos;s a single-sequencer SVM rollup built on
-        Anza&apos;s <code>solana-svm</code>, the same execution engine as Solana mainnet. Solana
-        programs run on it unchanged, and it adds <code>sol_infer</code> syscalls for deterministic
-        inference. The checkpoints go through <code>neuron_settlement</code>.
+        Neuron Network is the chain built for verifiable AI on Solana. It stores and runs models too
+        big for Solana itself, and every 150 blocks, a minute or two, it posts a checkpoint of its
+        state to Solana&apos;s test network. Technically, it&apos;s an SVM rollup built on{" "}
+        <code>solana-svm</code>, the same execution engine as Solana mainnet. The sequencer makes
+        about two blocks a second, and anyone can check every block. Solana programs run on it
+        unchanged, and it adds <code>sol_infer</code> syscalls for deterministic inference. The
+        checkpoints go through <code>neuron_settlement</code>.
       </p>
       <SolInfer />
       <RunNode />

@@ -18,8 +18,8 @@ export function SdkPage() {
       </p>
       <div className="callout">
         <p>
-          Not published to npm yet. Import from <code>packages/sdk/src</code>. It builds on{" "}
-          <code>@coral-xyz/anchor</code> 0.32, <code>@solana/web3.js</code> 1.x and{" "}
+          The SDK is in the repository, outside npm. Import from <code>packages/sdk/src</code>. It
+          builds on <code>@coral-xyz/anchor</code> 0.32, <code>@solana/web3.js</code> 1.x and{" "}
           <code>@solana/spl-token</code>.
         </p>
       </div>

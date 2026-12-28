@@ -15,7 +15,7 @@ type Answers = Record<number, { parse: (body: unknown) => unknown }>;
 type Asked = { method: string | undefined; url: string | undefined; headers: http.IncomingHttpHeaders; bytes: Buffer };
 type Request = { method?: string; at: string; headers?: http.OutgoingHttpHeaders; body?: string | Buffer; length?: number };
 type Answer = { status: number; headers: http.IncomingHttpHeaders; text: string };
-type Given = Partial<OperatorsParts> & { answer?: (req: http.IncomingMessage, res: http.ServerResponse) => unknown };
+export type Given = Partial<OperatorsParts> & { answer?: (req: http.IncomingMessage, res: http.ServerResponse) => unknown };
 
 export const CALLER = "9.9.9.9";
 const ANSWERS: [method: string, at: RegExp, answers: unknown][] = [
@@ -35,6 +35,9 @@ function readAsRefusal(method: string, at: string, { status, text }: Answer): vo
   if (!answer) throw new Error(`${method} ${at} has no ${status} in the contract`);
   answer.parse(JSON.parse(text));
 }
+
+export const reportsFrom = (part: object) => part as NonNullable<OperatorsParts["reports"]>;
+export const COLLECTING = reportsFrom({ file: null, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] });
 
 export const address = (): string => Keypair.generate().publicKey.toBase58();
 

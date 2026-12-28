@@ -81,8 +81,9 @@ const CONFIG_ROWS = [
     <code>paymentRail</code>,
     <code>&quot;allowance&quot;</code>,
     <>
-      How priced tools are paid. The only rail today is a public USDC transfer from the allowance
-      vault; a private one is planned (<a href="/docs/security.html#private-payments">why</a>)
+      How priced tools are paid. Today&apos;s rail is a public USDC transfer from the allowance
+      vault; a private one is on the roadmap (<a href="/docs/security.html#private-payments">why</a>
+      )
     </>,
   ),
 ];

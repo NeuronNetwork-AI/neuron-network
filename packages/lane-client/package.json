@@ -4,17 +4,18 @@
   "description": "Ask the models of a Neuron Network test chain a question from your own app, and get the answer with the block that recorded it.",
   "license": "Apache-2.0",
   "private": true,
-  "main": "index.cjs",
+  "type": "module",
+  "main": "index.ts",
   "files": [
-    "index.cjs",
-    "client.cjs",
-    "lane.cjs",
-    "sender.cjs",
-    "tokenizer.cjs",
-    "errors.cjs"
+    "index.ts",
+    "client.ts",
+    "lane.ts",
+    "sender.ts",
+    "tokenizer.ts",
+    "errors.ts"
   ],
   "engines": {
-    "node": ">=22"
+    "node": "^22.18.0 || >=23.6.0"
   },
   "dependencies": {
     "@solana/web3.js": "^1.99.0"

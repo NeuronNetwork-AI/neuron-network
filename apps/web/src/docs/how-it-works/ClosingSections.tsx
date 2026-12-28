@@ -35,8 +35,8 @@ export function OrderOfWork() {
           billion parameters, runs on them. That&apos;s done as well.
         </li>
         <li>
-          Private mode: a question answered off the chain by two approved machines, with only its
-          fingerprint recorded.
+          Private mode: a question answered off the chain by two approved machines, with nothing but
+          its fingerprint recorded.
         </li>
         <li>H100s and other datacenter servers, for bigger models.</li>
         <li>

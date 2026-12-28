@@ -46,7 +46,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Program clients, receipts and proofs, money, events",
     kind: "built",
-    status: "Built · not published",
+    status: "Built · in the repository",
   },
   {
     name: "Agent plugin",
@@ -54,23 +54,23 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Pause, pay-before-run and receipts for Neuron Agent assistants",
     kind: "local",
-    status: "Built · not public yet",
+    status: "Built · in the repository",
   },
   {
     name: "Neuron Network",
     isCode: false,
     href: "/docs/rollup.html",
-    does: "Our own chain. Solana programs run on it unchanged, and it posts checkpoints to Solana (one node: sequencer, RPC, replay, settlement poster)",
-    kind: "local",
-    status: "Built · not public yet",
+    does: "The chain built for AI. Solana programs run on it unchanged, it posts checkpoints to Solana, and anyone can run a node that checks every block",
+    kind: "built",
+    status: "Live on testnet",
   },
   {
     name: "Our LLM",
     isCode: false,
     href: null,
-    does: "A larger model that Neuron Network will store and run. The largest so far is Qwen3-4B, with 4 billion parameters, writing on graphics cards connected to the test network",
+    does: "A large language model of our own, stored and run on Neuron Network. The largest model running today is Qwen3-4B, with 4 billion parameters, writing on graphics cards connected to the test network",
     kind: "planned",
-    status: "In development",
+    status: "On the roadmap",
   },
   {
     name: "The live story",
@@ -86,7 +86,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/explorer/",
     does: "The live characters' prompts and answers on Neuron Network, and the model's transactions on Solana devnet, with Neuron programs decoded",
     kind: "built",
-    status: "Built · tested",
+    status: "Live",
   },
   {
     name: "Bridge",
@@ -94,7 +94,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/rollup.html#bridge",
     does: "Move USDC and SOL between Solana and Neuron Network; withdrawals proven against settled state roots",
     kind: "local",
-    status: "Built · not public yet",
+    status: "Built · coming to devnet",
   },
   {
     name: "Private payments",
@@ -102,7 +102,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/security.html#private-payments",
     does: "Hide amounts and balances with Solana Privacy Rings, rules proven in a circuit",
     kind: "planned",
-    status: "Planned · rail in place",
+    status: "On the roadmap · rail in place",
   },
   {
     name: "Fraud proofs",
@@ -110,7 +110,7 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "Prove a checkpoint wrong by re-executing a block",
     kind: "planned",
-    status: "Planned",
+    status: "Coming",
   },
   {
     name: "Quantum-safe keys",
@@ -118,7 +118,7 @@ export const COMPONENTS: readonly Component[] = [
     href: "/docs/security.html#quantum",
     does: "Backup keys and signatures that hold up against a quantum computer, taken from Solana's upgrade",
     kind: "planned",
-    status: "Planned · follows Solana",
+    status: "Coming · follows Solana",
   },
   {
     name: "Neuron app",
@@ -126,6 +126,6 @@ export const COMPONENTS: readonly Component[] = [
     href: null,
     does: "The consumer app: sign up, add money, hire an assistant",
     kind: "planned",
-    status: "Planned",
+    status: "On the roadmap",
   },
 ];

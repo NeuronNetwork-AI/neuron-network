@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadPage, reply } = require("./page.cjs");
-const { failsUntilFixed } = require("../fails-until-fixed.cjs");
+const { failsUntilFixed } = require("../shared/fails-until-fixed.ts");
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const MACHINE = "AbcdEFGHijklMNOPqrstUVWXyz";

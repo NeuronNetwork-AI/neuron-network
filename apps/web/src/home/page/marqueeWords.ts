@@ -1,8 +1,8 @@
 export const STATEMENT_WORDS = [
-  { text: "A blockchain built to run large language models" },
+  { text: "Verifiable, private AI on Solana" },
   { text: "Every word chosen on chain", isOutline: true },
   { text: "Bringing on-chain AI to Solana" },
-  { text: "Live on our test network", isOutline: true },
+  { text: "Live on testnet", isOutline: true },
 ] as const;
 
 export const PINK_WORDS = [

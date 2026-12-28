@@ -7,7 +7,7 @@ function InstallSection() {
   return (
     <>
       <Heading section={INSTALL} />
-      <p>From a clone of the repository, in your app&apos;s folder (Node.js 22 or newer):</p>
+      <p>From a clone of the repository, in your app&apos;s folder (Node.js 22.18 or newer):</p>
       <CodeBlock code={INSTALL_PACKAGE} />
       <p>
         Inside the repository itself, <code>npm install ./packages/lane-client</code> does the same.

@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CHAIN } from "../../../packages/model-client/index.cjs";
-import type { NodeLane, NodeOptions, NodeSettlement } from "../../../packages/model-client/index.cjs";
+import { CHAIN } from "../../../packages/model-client/index.ts";
+import type { NodeLane, NodeOptions, NodeSettlement } from "../../../packages/model-client/index.ts";
 import type { ChainSettings, LaneSettings, SequencerKey, Settlement } from "../settings/index.ts";
 
 const PROGRAM = path.join(CHAIN, "target/deploy/neuron_llm_rollup.so");

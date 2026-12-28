@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import type { Keypair } from "@solana/web3.js";
-import { laneSlot } from "../../../packages/model-client/index.cjs";
+import { laneSlot } from "../../../packages/model-client/index.ts";
 import { gateKey, operatorKeys } from "../operators/index.ts";
 import type { Options } from "./options.ts";
 

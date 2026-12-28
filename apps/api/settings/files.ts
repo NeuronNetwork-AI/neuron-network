@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { REPO } from "../../../packages/model-client/index.cjs";
+import { REPO } from "../../../packages/model-client/index.ts";
 import type { Options } from "./options.ts";
 
 const GATE_ACCESS = path.join(import.meta.dirname, "../deploy/gate-access.json");

@@ -22,12 +22,10 @@ function StoryHud() {
 export function Intro({ button, onEnter }: IntroProps) {
   return (
     <div className="intro" role="dialog" aria-modal="true" aria-labelledby="intro-title">
-      <p className="intro__hud intro__hud--tl">
-        Neuron Network · a blockchain built to run large language models
-      </p>
+      <p className="intro__hud intro__hud--tl">Neuron Network · verifiable, private AI on Solana</p>
       <p className="intro__hud intro__hud--tr">
         <span className="dot" aria-hidden="true" />
-        Live on our test network
+        Live on testnet
       </p>
       <div className="intro__stage">
         <NeuronStage />
@@ -36,7 +34,7 @@ export function Intro({ button, onEnter }: IntroProps) {
         <p className="intro__title" id="intro-title">
           Neuron Network
         </p>
-        <p className="intro__sub">Bringing on-chain AI to Solana.</p>
+        <p className="intro__sub">Verifiable, private AI on Solana.</p>
         <button
           className="btn btn--primary intro__enter"
           type="button"

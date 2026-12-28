@@ -21,9 +21,7 @@ export function MachineRules() {
       </li>
       <li>
         <b>The team</b>
-        <span>
-          Can still remove any machine. A machine it removed is not let back in by itself.
-        </span>
+        <span>Can remove any machine. A machine it removed is not let back in by itself.</span>
       </li>
     </ul>
   );

@@ -40,7 +40,7 @@ function RpcSection() {
         All commitments resolve to the sequencer&apos;s view, and an included transaction reports{" "}
         <code>finalized</code>. Block height equals slot, and <code>lastValidBlockHeight</code> is
         slot + 150. The chain never skips a slot: an empty heartbeat block is a real block with no
-        transactions, and a slot past the tip returns <code>-32004</code>. Not implemented yet:
+        transactions, and a slot past the tip returns <code>-32004</code>. The subset leaves out
         accountSubscribe, programSubscribe, versioned (v0) transactions, memo parsing and token
         balances in transaction meta.
       </p>

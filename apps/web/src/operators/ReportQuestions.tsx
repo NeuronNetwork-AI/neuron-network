@@ -7,16 +7,18 @@ function WhatAReportShows() {
       <summary>What does a report show?</summary>
       <div className="faq__a">
         <p>
-          That a node ran the chain itself and got the same result we did. Every ten minutes, each
-          node that checks the chain signs the block it has reached and what it got there.
+          That a node ran the chain itself and got the same result as the sequencer. Every ten
+          minutes, each node that checks the chain signs the block it has reached and what it got
+          there.
         </p>
         <p>
           Reports go into a public log, so anyone can read{" "}
           <a href={`${address}/feed/operators`}>the log</a> and check every signature. A new node is
-          listed once three of its reports match our blocks, at least 15 minutes apart.
+          listed once three of its reports match the sequencer&apos;s blocks, at least 15 minutes
+          apart.
         </p>
         <p>
-          <b>Same as ours</b> means the block hash and state root match what our server has.{" "}
+          <b>Same as ours</b> means the block hash and state root match the sequencer&apos;s.{" "}
           <b>Says it differs</b> means the node got something else at that block, and it stops
           there. <b>Solana</b> is the newest checkpoint on Solana devnet that matches the
           node&apos;s own copy.
@@ -37,8 +39,8 @@ function WrongReport() {
       <summary>What if a report is wrong?</summary>
       <div className="faq__a">
         <p>
-          Nothing on the chain changes. A report can&apos;t stop or change a block. It only says
-          what one node got when it ran the blocks again, signed with that node&apos;s key.
+          Nothing on the chain changes. A report can&apos;t stop or change a block. It says what one
+          node got when it ran the blocks again, signed with that node&apos;s key.
         </p>
         <p>
           If a node says a block differs, the list shows it as <b>not confirmed</b> until other

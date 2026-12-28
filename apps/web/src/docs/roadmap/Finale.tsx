@@ -9,10 +9,10 @@ export function Finale() {
       <p>
         A large language model of our own, stored and run entirely on Neuron Network. People chat
         with it, developers build on it, and assistants use it to act. Every word it writes is
-        chosen on chain.
+        chosen on chain and can be checked on Solana, and questions to it can stay private.
       </p>
       <p className="rm__note">
-        Neuron Network&apos;s main network is the only step with a target date. Each step is posted
+        Neuron Network&apos;s main network is the one step with a target date. Each step is posted
         on X when it ships.
       </p>
       <div className="rm__cta">

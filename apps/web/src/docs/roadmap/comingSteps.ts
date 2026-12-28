@@ -3,9 +3,9 @@ import type { RoadmapStep } from "./roadmapStep.ts";
 export const CURRENT_STEPS: readonly RoadmapStep[] = [
   {
     title: "Private mode",
-    short: "Ask anything without it going public, and still prove what the AI told you.",
+    short: "Ask anything in private, and prove what the AI told you.",
     story: [
-      "Today every question on Neuron Network is public. Private mode keeps your words off the chain, seen only by the machines that answer. The model stays open: its weights are public for anyone to inspect and test, and locked so nobody can swap them. You get an answer you can prove came from that exact model, without showing what you asked unless you choose to. It ends on sealed hardware, where not even the machine's owner can see your question.",
+      "Private mode keeps your words off the public chain, seen by the machines that answer and nobody else. The model stays open: its weights are public for anyone to inspect and test, and locked so nobody can swap them. You get an answer you can prove came from that exact model, without showing what you asked unless you choose to. Then it moves to sealed hardware, where even the machine's owner can't see your question. Until private mode ships, questions on the testnet are public.",
     ],
   },
 ];
@@ -37,9 +37,9 @@ export const NEXT_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Neuron Network's main network",
-    short: "Neuron Network stops being a test network.",
+    short: "Neuron Network's main network opens.",
     story: [
-      "Its history is kept for good and anyone can send it transactions. We produce the blocks on day one, anyone can check every one, and more block producers follow.",
+      "Its history is kept for good and anyone can send it transactions. It opens with at least one block producer from outside the team, anyone can check every block, and more producers join after it.",
     ],
     when: "Target: Jan to Mar 2027",
   },

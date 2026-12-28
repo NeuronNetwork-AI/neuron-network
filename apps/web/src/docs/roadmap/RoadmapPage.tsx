@@ -18,8 +18,8 @@ export function RoadmapPage() {
         <p className="hud">Roadmap</p>
         <h1>What&apos;s done, and what comes next</h1>
         <p className="lead">
-          We run a language model on Solana. Our LLM is still in development, and Neuron Network is
-          the chain we&apos;re building to store and run it on.
+          Neuron Network is a decentralized network for verifiable, private AI on Solana. Here is
+          what has shipped, what comes next, and where it ends up: an LLM of our own.
         </p>
       </header>
       <DoneStage />

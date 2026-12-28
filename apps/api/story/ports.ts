@@ -8,9 +8,8 @@ export type ChainModel = { address: PublicKey; parts: PublicKey[]; vocab: Uint8A
 
 export type StorySession = {
   readonly session: PublicKey;
-  readonly model: ChainModel;
+  readonly model: { readonly vocab: readonly Uint8Array[] };
   readonly kv?: PublicKey[];
-  readonly lastTx: string;
   append: (tokens: number[], maxNew: number, cosigners: Keypair[]) => Promise<string>;
   rewind: (tokens: number) => Promise<unknown>;
   run: (listener: Listener) => Promise<Answer>;
@@ -23,8 +22,8 @@ export type Sampling = { temp: number; minP: number; repeat: number; repeatWindo
 export type FirstTurn = { prompt: number[]; maxNew: number; sampling: Sampling & { seed: number }; cosigners: Keypair[] };
 export type Llm = { fundStepPayer: () => Promise<unknown> };
 export type SessionMaker = {
-  create: (llm: Llm, model: ChainModel, first: FirstTurn) => Promise<StorySession>;
-  attach: (llm: Llm, model: ChainModel, address: PublicKey) => Promise<StorySession>;
+  create(llm: Llm, model: ChainModel, first: FirstTurn): Promise<StorySession & { readonly lastTx: string }>;
+  attach(llm: Llm, model: ChainModel, address: PublicKey): Promise<StorySession>;
 };
 
 export type Chain = {

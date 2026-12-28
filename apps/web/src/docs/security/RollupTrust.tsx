@@ -7,14 +7,15 @@ export function RollupTrust() {
       <Heading section={ROLLUP} />
       <ul>
         <li>
-          <strong>A single, trusted sequencer.</strong> It orders and executes transactions. Anyone
-          with the data can re-execute every block (<code>neuron-node replay</code>) and check the
-          state roots.
+          <strong>The sequencer.</strong> It orders and executes transactions. Anyone with the data
+          can re-execute every block (<code>neuron-node replay</code>) and check the state roots,
+          and anyone can run a node that does so as the chain grows.
         </li>
         <li>
-          <strong>Checkpoints are claims.</strong> <code>neuron_settlement</code> guarantees they
-          form one forward-only, linked, tamper-evident chain signed by the sequencer key, not that
-          each state root is correct.
+          <strong>Checkpoints are signed by the sequencer.</strong> <code>neuron_settlement</code>{" "}
+          guarantees they form one forward-only, linked, tamper-evident chain signed by the
+          sequencer key. Whether each state root is correct is checked by replaying the blocks, and
+          fraud proofs bring that check to Solana.
         </li>
         <li>
           <strong>Safety valves.</strong> Recent roots only verify after a challenge window; the
@@ -24,13 +25,14 @@ export function RollupTrust() {
         </li>
         <li>
           <strong>The bridge inherits this.</strong> Withdrawals are paid against settled state
-          roots, so they are only as safe as the sequencer until fraud proofs exist. Its rails: the
-          challenge window, per-asset deposit caps, a pause switch, and deposits read at finalized
-          commitment. Neuron Network&apos;s gas lamports can never be withdrawn.
+          roots, so until fraud proofs arrive they rest on the sequencer&apos;s checkpoints. Its
+          rails: the challenge window, per-asset deposit caps, a pause switch, and deposits read at
+          finalized commitment. Neuron Network&apos;s gas lamports can never be withdrawn.
         </li>
         <li>
-          <strong>Not yet:</strong> fraud or validity proofs. Until then, treat Neuron Network state
-          (and bridged funds on it) as trusted-sequencer state.
+          <strong>Coming:</strong> fraud proofs. Until they arrive, Neuron Network state, and any
+          bridged funds on it, rests on the sequencer, and anyone can replay every block to check
+          it.
         </li>
       </ul>
     </>

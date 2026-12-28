@@ -90,6 +90,6 @@ Its moving drawings (the backdrop, the neuron, the zoom and the bands) run outsi
 ## Not yet
 
 - Every page has moved, but `apps/site` is still the live site and still supplies the pictures, fonts and data. Its old pages can go once this folder is live.
-- `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.cjs` for the old page. Change both until the old page goes.
+- `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.mts` for the old page. Change both until the old page goes.
 - The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go. `src/checkup/sameAsOld.test.ts` also reads them, to hold the new transaction code to the old one.

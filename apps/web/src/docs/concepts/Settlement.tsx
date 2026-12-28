@@ -23,8 +23,9 @@ export function Settlement() {
         </li>
         <li>
           The <a href="/docs/rollup.html#bridge">bridge</a> pays Neuron Network withdrawals on
-          Solana against these settled roots. A checkpoint is still only the sequencer&apos;s claim.
-          Fraud proofs, which would let anyone prove one wrong, are the next step. See{" "}
+          Solana against these settled roots. A checkpoint is signed by the sequencer, and anyone
+          can check it by replaying the blocks. Fraud proofs, which let anyone prove a wrong one on
+          Solana, are the next step. See{" "}
           <a href="/docs/security.html">Security &amp; trust model</a>.
         </li>
       </ul>

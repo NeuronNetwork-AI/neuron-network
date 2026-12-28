@@ -21,7 +21,7 @@ export const MODEL_ROWS: readonly ModelRow[] = [
     links: [{ label: "The model on Solana, in the docs", href: "/docs/llm.html" }],
   },
   {
-    where: "Neuron Network, a test network",
+    where: "Neuron Network, live on testnet",
     title: "The live story and the terminal",
     story: [
       "The characters in the live story, and the model you talk to in the terminal, use SmolLM2-360M-Instruct, Hugging Face's model with 362 million parameters. It runs on Neuron Network, our chain built for AI. Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, which is how it runs a model more than 1,000 times bigger than the one on Solana.",

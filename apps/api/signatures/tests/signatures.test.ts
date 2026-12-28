@@ -33,6 +33,13 @@ test("input that is no signature or no wallet is refused, never thrown", () => {
   assert.deepEqual(notWallets.map((w) => verifySignature(MESSAGE, signature, w)), notWallets.map(() => false));
 });
 
+test("a signature that would fit any message is refused, for the address no key signs for", () => {
+  const systemProgram = "1".repeat(32);
+  const fitsAnything = Buffer.alloc(64).toString("base64");
+
+  assert.equal(verifySignature(MESSAGE, fitsAnything, systemProgram), false);
+});
+
 test("walletBytes gives an address's 32 bytes, or null when it isn't one", () => {
   assert.deepEqual(Buffer.from(walletBytes(wallet) ?? []), Buffer.from(ed25519.getPublicKey(secret)));
   assert.deepEqual([undefined, 5, "", "not a wallet", "1".repeat(45)].map(walletBytes), [null, null, null, null, null]);

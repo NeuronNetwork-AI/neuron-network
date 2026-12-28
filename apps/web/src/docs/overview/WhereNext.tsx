@@ -30,7 +30,7 @@ const NEXT_PAGES = [
   {
     href: "/docs/security.html",
     title: "Security & trust model",
-    line: "What the system enforces and proves today, and what it doesn't yet.",
+    line: "What the system enforces and proves, and what comes next.",
   },
 ];
 

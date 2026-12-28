@@ -16,12 +16,12 @@ function StandingToday() {
           Qwen3-4B, with 4 billion, writes answers on graphics cards connected to the test network.
         </li>
         <li>
-          <strong>Neuron Network is a live test network.</strong> The{" "}
-          <a href="/story/">live story</a> on this site runs on it around the clock, and every word
-          is chosen on chain as you watch. Readers connect a Solana wallet only to sign a question,
-          a set of picks, a profile or a character, which moves no funds. Its speed figures were
-          measured on our test machine. The <a href="/docs/quickstart.html">Quickstart</a> shows how
-          to run your own copy of the chain on your computer.
+          <strong>Neuron Network is live on testnet.</strong> The <a href="/story/">live story</a>{" "}
+          on this site runs on it around the clock, and every word is chosen on chain as you watch.
+          Readers connect a Solana wallet to sign a question, a set of picks, a profile or a
+          character, which is free and moves no funds. Its speed figures were measured on our test
+          machine. The <a href="/docs/quickstart.html">Quickstart</a> shows how to run your own copy
+          of the chain on your computer.
         </li>
         <li>
           <strong>The model is on mainnet.</strong> Its program, the model and its first story are
@@ -30,9 +30,9 @@ function StandingToday() {
         </li>
       </ul>
       <p className="callout__tech">
-        Technically: each copy of Neuron Network is a single <code>neuron-node</code> whose RPC
-        listens only on its own server. The story&apos;s server streams the story feed, which this
-        site proxies at <code>/feed</code>. The Solana side of our tests is{" "}
+        Technically: each copy of Neuron Network is one <code>neuron-node</code> , with its RPC
+        private to its own server. The story&apos;s server streams the story feed, which this site
+        proxies at <code>/feed</code>. The Solana side of our tests is{" "}
         <code>solana-test-validator</code>.
       </p>
     </div>
@@ -45,14 +45,19 @@ export function Introduction() {
       <p className="eyebrow">Get started</p>
       <h1>Neuron Network docs</h1>
       <p className="lead">
-        We run a language model on Solana. Its weights are stored in a Solana account and a Solana
-        program computes every word it writes, so anyone can check what produced an answer.
+        Neuron Network is a decentralized network for verifiable, private AI on Solana. Open models
+        run on independent machines, every answer can be checked on Solana, and questions can stay
+        private, so nobody, the team included, sees what was asked or who asked.
       </p>
       <p>
-        Our LLM is still in development. A model that size needs far more math than a Solana
-        transaction allows, so we&apos;re developing <a href="/docs/rollup.html">Neuron Network</a>,
-        our chain built for AI (an SVM rollup), to store and run it. The chain adds{" "}
-        <code>sol_infer</code>, which runs a model&apos;s integer matrix math natively.
+        It starts on Solana itself. A language model&apos;s weights are stored in a Solana account
+        and a Solana program computes every word it writes, so anyone can check what produced an
+        answer.
+      </p>
+      <p>
+        Bigger models need far more math than a Solana transaction allows. They run on{" "}
+        <a href="/docs/rollup.html">Neuron Network</a>, our chain built for AI (an SVM rollup). The
+        chain adds <code>sol_infer</code>, which runs a model&apos;s integer matrix math natively.
       </p>
       <p>
         On top of that, an assistant gets a wallet with spending rules it can&apos;t break, plus a

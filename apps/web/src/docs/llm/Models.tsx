@@ -23,9 +23,9 @@ function ModelsSection() {
       <p>
         A locked model never changes; that&apos;s what lets anyone check every word. So the model
         gets better by new versions, each locked with its own fingerprint and measured the same way
-        (<a href="#scorecard">scorecard</a>). None of them is a large language model yet. v0 is the
-        model on Solana. v1 and v2 are bigger open models: v2 runs on Neuron Network today, and v1
-        ran there before it, on the way to <a href="#next">our LLM</a>.
+        (<a href="#scorecard">scorecard</a>). v0 is the model on Solana. v1 and v2 are bigger open
+        models: v2 runs on Neuron Network today, and v1 ran there before it, on the way to{" "}
+        <a href="#next">our LLM</a>.
       </p>
     </>
   );

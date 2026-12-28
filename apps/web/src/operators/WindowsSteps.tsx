@@ -19,7 +19,7 @@ function GetTheProgram() {
         Download the file ending in <code>windows-x86_64.zip</code> from the{" "}
         <a href={RELEASES}>releases page</a>, with its <code>.sha256</code> file. In PowerShell,
         compare the hash with the one in that file, then unpack it. Windows warns you the first
-        time, because the download isn&apos;t signed.
+        time, because the download is unsigned.
       </p>
       <Command text={UNPACK} />
       <p>

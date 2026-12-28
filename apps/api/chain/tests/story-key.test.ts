@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pq } from "../../../../packages/model-client/index.cjs";
+import { pq } from "../../../../packages/model-client/index.ts";
 import { readSettings } from "../../settings/index.ts";
 import { clientOf, MODEL, PAYER, world } from "./fixtures/client.ts";
 import { openChain } from "../index.ts";

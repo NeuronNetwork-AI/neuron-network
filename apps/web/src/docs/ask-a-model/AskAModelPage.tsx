@@ -17,8 +17,8 @@ export function AskAModelPage() {
       </p>
       <div className="callout">
         <p>
-          <strong>Test network only.</strong> Nothing here goes to mainnet. The package is in this
-          repository and is not published to a package registry.
+          <strong>On the test network.</strong> Nothing here goes to mainnet. The package is in this
+          repository, outside any package registry.
         </p>
       </div>
       <Setup />

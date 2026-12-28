@@ -51,7 +51,7 @@ export function oldDetect(): OldDetect {
 export const FIXTURES = ["poisoned", "approvals", "handed-over"] as const;
 
 export function fixture(name: (typeof FIXTURES)[number]) {
-  const file = path.join(APPS, "checkup/fixtures", `${name}.json`);
+  const file = path.join(APPS, "checkup/tests/fixtures", `${name}.json`);
   const read: unknown = JSON.parse(readFileSync(file, "utf8"));
   if (!isRecord(read) || typeof read["wallet"] !== "string") throw new Error(`${name} changed`);
   return { ...read, wallet: read["wallet"] };

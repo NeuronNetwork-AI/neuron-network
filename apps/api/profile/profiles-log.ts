@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { AppendLog, eachEntry } from "../append-log/index.ts";
 import type { AskNoted, PickedLine } from "./activity.ts";
 import { Guests } from "./guests.ts";
-import type { GuestInStory, GuestOptions, GuestTurn, ListedGuest, SavedGuests, WrittenLine } from "./guests.ts";
+import type { GuestInStory, GuestOptions, GuestTurn, ListedGuest, SavedGuests, StoryLine, WrittenLine } from "./guests.ts";
 import { Profiles } from "./profiles.ts";
 import type { LineNoted, LoggedProfile, ProfileShown, SheetInput, SignedInput, VisitNoted } from "./profiles.ts";
 import { ProfileError } from "./refusals.ts";
@@ -65,9 +65,12 @@ export type OpenProfiles = {
 
 const hasWallet = (entry: object | null): boolean => typeof entry === "object" && entry !== null && "wallet" in entry && typeof entry.wallet === "string";
 
+const listIn = <Item>(value: Item[] | null | undefined): Item[] => (Array.isArray(value) ? value : []);
+const isWholeLine = (line: Partial<StoryLine> | null): line is StoryLine => typeof line?.line === "string" && typeof line.n === "number";
+
 function readEntry(profiles: Profiles, entry: LoggedEntry): void {
-  if (entry.type === "profile" && entry.character) profiles.apply({ ...entry, name: entry.name || null, character: entry.character }, entry.at ?? undefined);
-  if (entry.type === "visit") profiles.noteVisit({ ...entry, lines: entry.lines ?? [] });
+  if (entry.type === "profile" && entry.character) profiles.apply({ ...entry, name: (typeof entry.name === "string" && entry.name) || null, character: entry.character }, entry.at ?? undefined);
+  if (entry.type === "visit") profiles.noteVisit({ ...entry, lines: listIn(entry.lines).filter(isWholeLine) });
   if (entry.type === "said" && typeof entry.line === "string") profiles.noteSaid(entry);
 }
 
@@ -109,7 +112,7 @@ export function openProfiles({ file, asked, picked, cast, loves, chain, chainNo,
       if (fs.existsSync(file)) eachEntry(file, (entry) => hasWallet(entry) && readEntry(profiles, entry as LoggedEntry));
     } else log("profiles last only until this stops: there is no place to keep them (TERMINAL_STATE)");
     asked((entry) => hasWallet(entry) && profiles.activity.noteAsk(entry));
-    picked((entry) => hasWallet(entry) && entry.type === "picks" && profiles.activity.notePicks(entry.wallet, (entry.lines ?? []).filter((line) => line !== null)));
+    picked((entry) => hasWallet(entry) && entry.type === "picks" && profiles.activity.notePicks(entry.wallet, listIn(entry.lines).filter((line) => line !== null)));
   };
 
   const bringBackWelcomed = ({ done }: SavedGuests): void => {

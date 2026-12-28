@@ -23,7 +23,7 @@ const QUANTUM_ROWS = [
   tableRow(
     "Fingerprints (state roots, receipt chains, Merkle proofs, the model's hash)",
     "SHA-256",
-    "Still hold. The known quantum attacks weaken SHA-256 without breaking it.",
+    "Hold. The known quantum attacks weaken SHA-256 without breaking it.",
   ),
   tableRow(
     "Whether a story came from the model",
@@ -37,7 +37,7 @@ export function Quantum() {
     <>
       <Heading section={QUANTUM} />
       <p>
-        Neuron Network isn&apos;t quantum-safe yet, and neither is Solana. Both prove who sent a
+        Neuron Network takes the same path to quantum safety as Solana. Today both prove who sent a
         transaction with the same kind of signature (Ed25519), and a powerful enough quantum
         computer could forge one. On December 3, 2026 the Solana Foundation published{" "}
         <a href="https://solana.com/news/solana-is-going-post-quantum">its post-quantum plan</a>. It
@@ -55,8 +55,8 @@ export function Quantum() {
         <li>
           <strong>Take Solana&apos;s upgrade.</strong> Neuron Network runs Solana&apos;s own
           execution software (Agave, version 4.4.2 today). The backup keys and the new signatures
-          arrive in later Agave releases, and we&apos;ll move to them when they&apos;re out. That is
-          an upgrade we have to make. It doesn&apos;t happen by itself.
+          arrive in later Agave releases, and we&apos;ll move to them when they&apos;re out. We make
+          that upgrade ourselves.
         </li>
         <li>
           <strong>Back up our own keys.</strong> The sequencer key, the admin key and the
@@ -67,19 +67,18 @@ export function Quantum() {
         <li>
           <strong>Room for bigger signatures.</strong> The schemes named so far have signatures of
           666 bytes (Falcon-512), 2,420 bytes (ML-DSA-44) and 7,856 bytes (SLH-DSA-128s), against 64
-          for Ed25519. A Neuron Network transaction can be 64 KiB, so size isn&apos;t the obstacle.
-          Checking them is, and that comes with the upgrade.
+          for Ed25519. A Neuron Network transaction can be 64 KiB, so they fit. Checking them comes
+          with the upgrade.
         </li>
         <li>
-          <strong>The consensus step isn&apos;t ours.</strong> It changes how Solana&apos;s
-          validators sign their votes. Neuron Network has one sequencer and no votes, so that step
-          protects the Solana chain that keeps our checkpoints.
+          <strong>The consensus step is Solana&apos;s.</strong> It changes how Solana&apos;s
+          validators sign their votes. Neuron Network&apos;s sequencer makes blocks without votes,
+          so that step protects the Solana chain that keeps our checkpoints.
         </li>
       </ul>
       <p>
-        None of this is built yet, and no one&apos;s funds depend on it today. Neuron Network runs
-        on our servers, its checkpoints go to Solana&apos;s test network, and the bridge isn&apos;t
-        public.
+        This comes before Neuron Network&apos;s main network. Neuron Network is live on testnet,
+        holds no one&apos;s funds, and posts its checkpoints to Solana&apos;s test network.
       </p>
     </>
   );

@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CHAIN, REPO } from "../../../packages/model-client/index.cjs";
+import { CHAIN, REPO } from "../../../packages/model-client/index.ts";
 import { freePort } from "./server-run.ts";
 
 const NODE_BIN = process.env["NEURON_NODE_BIN"] || path.join(CHAIN, "target/release/neuron-node");
@@ -16,8 +16,8 @@ export const weights = (name: string): string => path.join(REPO, "packages/model
 export const CHAT_MODEL = "smollm2-360m-instruct";
 export const CHAT_DRIVER_NEEDS = [NODE_BIN, PROGRAM, CLI, weights(CHAT_MODEL)];
 
-type Settings = Record<string, string | undefined>;
-type Driver = { child: ChildProcess; output: { text: string }; exited: Promise<number | string | null> };
+export type Settings = Record<string, string | undefined>;
+export type Driver = { child: ChildProcess; output: { text: string }; exited: Promise<number | string | null> };
 
 export function skipWithout(...files: string[]): string | false {
   const missing = files.filter((file) => !fs.existsSync(file));
@@ -68,3 +68,4 @@ export async function startDriver({ args = [], settings = {} }: { args?: string[
   }
   return { url, work, stop, ...driver };
 }
+export type RunningDriver = Awaited<ReturnType<typeof startDriver>>;

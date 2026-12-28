@@ -38,10 +38,10 @@ export function OfficialLinks() {
         </div>
       </dl>
       <p className="ab__note">
-        NEURON is our token on Solana, and the address above is the only contract address
-        that&apos;s ours. Other coins use the name Neuron Network or the ticker NEURON, among them
-        an older coin at <code>ri2LpBrRBXxXAPrU97fD5mmaaGNb72fy5qaLmUnpump</code>. They aren&apos;t
-        ours, so check the whole address, not just the name.
+        NEURON is our token on Solana, and the address above is its contract address. We have no
+        other. Other coins use the name Neuron Network or the ticker NEURON, among them an older
+        coin at <code>ri2LpBrRBXxXAPrU97fD5mmaaGNb72fy5qaLmUnpump</code>. They have nothing to do
+        with us, so check the whole address, never the name alone.
       </p>
     </section>
   );

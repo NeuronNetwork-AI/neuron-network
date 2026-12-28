@@ -14,7 +14,7 @@ export const MILESTONE_STEPS: readonly RoadmapStep[] = [
     title: "A chain built for AI",
     short: "Proved a chain can be built to run AI itself, at sizes Solana can't hold.",
     story: [
-      "Solana can hold a small model, but not a useful one. So we built Neuron Network: Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run models thousands of times bigger. It's a test network for now, on our own servers. It proved the chain can be the AI's home, not just its record.",
+      "A Solana transaction has room for a small model. So we built Neuron Network: Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it runs models thousands of times bigger. It is live on testnet. It proved the chain can be the AI's home as well as its record.",
     ],
     more: { kind: "page", href: "/docs/rollup.html", label: "How Neuron Network works" },
     when: "Nov 2026",

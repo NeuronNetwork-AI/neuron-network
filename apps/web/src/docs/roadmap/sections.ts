@@ -1,11 +1,11 @@
 export const DONE = { id: "done-h", title: "Done", note: "9 steps" } as const;
-export const NOW = { id: "now-h", title: "Now", note: "Being built" } as const;
+export const NOW = { id: "now-h", title: "Now", note: "In progress" } as const;
 export const NEXT = { id: "next-h", title: "Next", note: "In this order" } as const;
 export const FINALE = { id: "end-h", title: "Our LLM" } as const;
 
 export const MILESTONE_TRACK = {
   id: "track-poc",
-  label: "Milestone 1 · Proof of concept",
+  label: "Milestone 1 · The foundation",
   className: "rm__track rm__track--milestone hud",
 } as const;
 export const LATER_TRACK = {
