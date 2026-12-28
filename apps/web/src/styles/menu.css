@@ -10,7 +10,7 @@
   color: var(--color-text-primary);
   cursor: pointer;
 }
-.nav svg:not(.github-mark, .pump-mark) {
+:is(.nav__menu, .nav__toggle) svg:not(.github-mark, .pump-mark) {
   width: 22px;
   height: 22px;
   fill: none;
@@ -49,7 +49,7 @@
 .nav__opener {
   gap: var(--space-1);
 }
-.nav .nav__opener svg {
+.nav__menu .nav__opener svg {
   width: 16px;
   height: 16px;
   margin-right: calc(-1 * var(--space-1));

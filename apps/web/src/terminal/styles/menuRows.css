@@ -1,28 +1,12 @@
-.menu__slides {
-  position: relative;
-  transition:
-    transform var(--slow) var(--ease),
-    color var(--fast) var(--ease);
+:is(.menu__cmd, .menu__model) {
+  border-radius: var(--radius-sm);
 }
-.menu__slides::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: calc(100% + var(--space-2));
-  width: var(--space-3);
-  height: 1px;
-  background: var(--color-primary);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform var(--slow) var(--ease);
+.menu__cmd[aria-selected="true"],
+.menu__model:is(:hover, :focus-visible) {
+  background: var(--color-lit-soft);
 }
-:is(.menu__cmd[aria-selected="true"], .menu__model:is(:hover, :focus-visible)) .menu__slides {
+.menu__cmd[aria-selected="true"] b {
   color: var(--color-text-primary);
-  transform: translateX(var(--space-5));
-}
-:is(.menu__cmd[aria-selected="true"], .menu__model:is(:hover, :focus-visible))
-  .menu__slides::before {
-  transform: none;
 }
 .menu > * {
   transition:
@@ -70,9 +54,7 @@
   }
 }
 @media (--still) {
-  .menu > *,
-  .menu__slides,
-  .menu__slides::before {
+  .menu > * {
     transition: none;
   }
 }

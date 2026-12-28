@@ -1,3 +1,4 @@
+import { SiteLinks } from "../../../chrome/SiteLinks.tsx";
 import type { Desk } from "../../desk/Desk.ts";
 import { newConversation } from "../../desk/leave.ts";
 import { Icon } from "../Icon.tsx";
@@ -18,6 +19,7 @@ export function TopBar({ desk }: { readonly desk: Desk }) {
         </span>
       </PickButton>
       <span className="top__gap" />
+      <SiteLinks menuPage="terminal" onChoose={() => undefined} />
       <span className={liveClass("live-mark", link)}>
         <i aria-hidden="true" />
         <span>{LIVE_LABELS[link]}</span>

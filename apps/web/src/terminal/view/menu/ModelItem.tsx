@@ -35,7 +35,7 @@ export function ModelItem({ desk, model }: ItemProps) {
       aria-checked={isOn}
       onClick={() => chooseFromMenu(desk, model)}
     >
-      <span className="menu__name menu__slides">
+      <span className="menu__name">
         <span>{model.name}</span>
         <span className="menu__who">{model.isHeld ? "NEURON holders" : "Open to everyone"}</span>
       </span>

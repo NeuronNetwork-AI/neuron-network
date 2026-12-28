@@ -27,7 +27,7 @@ function Option({ desk, command, what, isSelected }: OptionProps) {
         };
       }}
     >
-      <b className="menu__slides">{command}</b>
+      <b>{command}</b>
       <span>{what}</span>
     </div>
   );

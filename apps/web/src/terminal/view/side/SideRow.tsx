@@ -3,12 +3,13 @@ import type { ReactNode } from "react";
 type SideLinkProps = {
   readonly href: string;
   readonly rel?: string;
+  readonly target?: string;
   readonly children: ReactNode;
 };
 
-export function SideLink({ href, rel, children }: SideLinkProps) {
+export function SideLink({ href, rel, target, children }: SideLinkProps) {
   return (
-    <a className="side__row" href={href} rel={rel}>
+    <a className="side__row" href={href} rel={rel} target={target}>
       <span className="side__text">{children}</span>
     </a>
   );

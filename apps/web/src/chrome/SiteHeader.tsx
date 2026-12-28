@@ -2,12 +2,9 @@ import { useCallback, useState } from "react";
 import type { RefObject } from "react";
 import { ConnectButton } from "../wallet/ConnectButton.tsx";
 import { BrandMark } from "./BrandMark.tsx";
-import { ExploreMenu } from "./ExploreMenu.tsx";
-import { GitHubMark } from "./GitHubMark.tsx";
-import { GITHUB, HOME, PUMP_FUN, READING_LINKS, TERMINAL } from "./links.ts";
+import { HOME } from "./links.ts";
 import type { MenuPage } from "./links.ts";
-import { MenuLinkItem } from "./MenuLinkItem.tsx";
-import { PumpFunMark } from "./PumpFunMark.tsx";
+import { SiteLinks } from "./SiteLinks.tsx";
 import { useDismiss } from "./useDismiss.ts";
 
 function Brand() {
@@ -47,7 +44,6 @@ export function SiteHeader({ menuPage }: { readonly menuPage?: MenuPage }) {
   const [isOpen, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const { area, opener } = useDismiss<HTMLButtonElement>(isOpen, close);
-  const itemProps = { menuPage, onChoose: close };
   return (
     <>
       <a className="skip" href="#main">
@@ -57,21 +53,7 @@ export function SiteHeader({ menuPage }: { readonly menuPage?: MenuPage }) {
         <div className="wrap nav__in" ref={area}>
           <Brand />
           <MenuToggle isOpen={isOpen} button={opener} onPress={() => setOpen(!isOpen)} />
-          <nav className="nav__menu" id="menu" aria-label="Main">
-            <MenuLinkItem link={TERMINAL} {...itemProps} />
-            <ExploreMenu {...itemProps} />
-            {READING_LINKS.map((link) => (
-              <MenuLinkItem key={link.page} link={link} {...itemProps} />
-            ))}
-            <a className="nav__github" href={GITHUB} rel="me noopener" onClick={close}>
-              <GitHubMark />
-              GitHub
-            </a>
-            <a className="nav__pump" href={PUMP_FUN} target="_blank" rel="noopener" onClick={close}>
-              <PumpFunMark />
-              <span className="nav__pump-name">NEURON on pump.fun</span>
-            </a>
-          </nav>
+          <SiteLinks menuPage={menuPage} onChoose={close} />
           <ConnectButton />
         </div>
       </header>

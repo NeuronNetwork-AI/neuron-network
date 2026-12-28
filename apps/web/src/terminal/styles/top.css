@@ -66,3 +66,18 @@
 .top__live.is-down i {
   background: var(--color-action);
 }
+@media (--from-laptop) {
+  .top {
+    position: relative;
+    z-index: 35;
+  }
+  .top .live-mark {
+    order: 1;
+  }
+  .top .nav__menu {
+    margin-left: calc(-1 * var(--space-4));
+  }
+  .top :is(.top__title, .top__public, .top__gap) {
+    display: none;
+  }
+}

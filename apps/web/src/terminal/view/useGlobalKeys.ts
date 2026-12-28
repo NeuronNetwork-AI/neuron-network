@@ -6,7 +6,7 @@ import { isPhone } from "../desk/media.ts";
 import { closeModels } from "../desk/menu.ts";
 import { closeReceipt } from "../desk/receiptActions.ts";
 
-const INSIDE_MODELS = "[data-models-menu], [data-pick], [data-open-models]";
+const INSIDE_MODELS = "[data-models-menu], [data-pick]";
 
 function clicked(desk: Desk, { target }: MouseEvent): void {
   if (!(target instanceof Element)) return;

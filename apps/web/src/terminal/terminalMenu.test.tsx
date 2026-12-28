@@ -1,4 +1,4 @@
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vite-plus/test";
 import { fakeScreen } from "../testing/fakeScreen.ts";
 import { WALLET_ADDRESS } from "../testing/fakeWallet.ts";
@@ -21,6 +21,44 @@ test("one button hides the menu and brings it back, and the choice is kept", asy
   await click(TOGGLE);
   expect(isExpanded()).toBe("true");
   expect(localStorage.getItem("neuron.cli.rail")).toBe("0");
+});
+
+test("the menu leads to every page of the site", async () => {
+  await openTerminal();
+
+  const links = [...document.querySelectorAll("nav[aria-label='Pages'] a")];
+
+  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["Home", "/"],
+    ["Live story", "/story/"],
+    ["Models", "/models/"],
+    ["Explorer", "/explorer/"],
+    ["Operators", "/operators/"],
+    ["Check-up", "/checkup/"],
+    ["Docs", "/docs/"],
+    ["Roadmap", "/docs/roadmap/"],
+    ["GitHub", "https://github.com/NeuronNetwork-AI"],
+    ["pump.fun", "https://pump.fun/coin/9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump"],
+  ]);
+});
+
+test("the bar at the top is the one on every other page", async () => {
+  await openTerminal();
+
+  const bar = within(screen.getByRole("navigation", { name: "Main" }));
+
+  expect(bar.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+    "/terminal/",
+    "/story/",
+    "/models/",
+    "/explorer/",
+    "/operators/",
+    "/checkup/",
+    "/docs/",
+    "/docs/roadmap/",
+    "https://github.com/NeuronNetwork-AI",
+    "https://pump.fun/coin/9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump",
+  ]);
 });
 
 test("a menu that was hidden last time starts hidden", async () => {
