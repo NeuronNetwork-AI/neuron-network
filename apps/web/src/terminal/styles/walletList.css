@@ -75,7 +75,6 @@
 }
 .wallet__foot .again {
   color: var(--color-text-primary);
-  text-decoration-color: var(--color-border-strong);
 }
 
 .scrim {

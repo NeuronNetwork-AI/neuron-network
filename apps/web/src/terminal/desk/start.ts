@@ -8,7 +8,6 @@ import { setRail } from "./drawer.ts";
 import { check } from "./opening.ts";
 import { showRecents } from "./shelf.ts";
 import { converse } from "./speak.ts";
-import { loadNow } from "./storyNow.ts";
 import { follow } from "./stream.ts";
 
 function bringBackTab(desk: Desk): void {
@@ -44,10 +43,6 @@ export function start(desk: Desk): () => void {
 export async function refresh(desk: Desk): Promise<void> {
   const isFirst = !desk.hasFollowed;
   desk.hasFollowed = true;
-  const checked = check(desk);
-  if (isFirst) {
-    await checked;
-    follow(desk);
-  }
-  await loadNow(desk);
+  await check(desk);
+  if (isFirst) follow(desk);
 }

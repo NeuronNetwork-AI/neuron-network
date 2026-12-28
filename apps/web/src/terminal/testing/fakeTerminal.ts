@@ -8,7 +8,6 @@ export const HELD = { id: "big", name: "Qwen3 4B", line: "4 billion.", holders: 
 
 export type TerminalServerOptions = {
   readonly models?: readonly object[];
-  readonly info?: unknown;
   readonly status?: FakeAnswer;
   readonly posts?: readonly FakeAnswer[];
   readonly holder?: readonly FakeAnswer[];
@@ -31,10 +30,9 @@ function inTurn(answers: readonly FakeAnswer[]): FakeAnswer {
 }
 
 function routes(options: TerminalServerOptions) {
-  const { models = [FREE, BIGGER], info = { turns: [] } } = options;
+  const { models = [FREE, BIGGER] } = options;
   return {
     status: options.status ?? answer(200, { models, textMax: 500 }),
-    info: answer(200, info),
     message: inTurn(options.posts ?? [taken]),
     holder: inTurn(options.holder ?? [answer(404, {})]),
   };
@@ -42,10 +40,10 @@ function routes(options: TerminalServerOptions) {
 
 export function fakeTerminalServer(options: TerminalServerOptions): Post[] {
   const posts: Post[] = [];
-  const { status, info, message, holder } = routes(options);
+  const { status, message, holder } = routes(options);
   vi.stubGlobal("fetch", async (address: string, request: RequestInit) => {
     const { pathname } = new URL(address, "http://page.test");
-    if (request.method !== "POST") return pathname === "/rpc/info" ? info() : status();
+    if (request.method !== "POST") return status();
     const body: unknown = JSON.parse(typeof request.body === "string" ? request.body : "null");
     posts.push({ address, body });
     return pathname === "/feed/holder" ? holder() : message();

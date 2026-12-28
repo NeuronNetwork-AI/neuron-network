@@ -43,7 +43,6 @@
 }
 .builders a {
   color: var(--color-text-primary);
-  text-decoration-color: var(--color-border-strong);
 }
 .receipt__acts {
   display: flex;

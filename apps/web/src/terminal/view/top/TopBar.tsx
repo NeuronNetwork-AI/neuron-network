@@ -31,7 +31,7 @@ export function TopBar({ desk }: { readonly desk: Desk }) {
         </span>
       </PickButton>
       <span className="top__gap" />
-      <span className={liveClass("pill", link)}>
+      <span className={liveClass("live-mark", link)}>
         <i aria-hidden="true" />
         <span>{LIVE_LABELS[link]}</span>
       </span>

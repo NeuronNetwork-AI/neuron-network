@@ -1,8 +1,6 @@
 @media (--still) {
   .writing .m__text::after,
-  .m__work::before,
-  .pill.is-live i,
-  .top__live.is-live i {
+  .m__work::before {
     animation: none;
   }
   .m.is-new {

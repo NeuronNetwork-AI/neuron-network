@@ -24,7 +24,7 @@
   .top__title,
   .top__public,
   .top__gap,
-  .pill {
+  .top > .live-mark {
     display: none !important;
   }
   .top__pick {
@@ -68,9 +68,6 @@
     gap: var(--space-tight);
     font-size: var(--text-xs);
     color: var(--color-text-secondary);
-  }
-  .top__live.is-live {
-    color: var(--color-accent);
   }
   .top__live.is-down {
     color: var(--color-action);

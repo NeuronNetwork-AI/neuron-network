@@ -7,8 +7,6 @@ import type { WalletWindow } from "../holder/walletWindow.ts";
 import type { Recent } from "../memory/recents.ts";
 import type { Model } from "../models/model.ts";
 import type { HeldTitle } from "./title.ts";
-import { NO_NEWS } from "../view/storyNews.ts";
-import type { StoryNews } from "../view/storyNews.ts";
 
 export type Hint =
   | { readonly kind: "empty" | "connecting" | "retrying" | "down" | "closed" }
@@ -53,7 +51,6 @@ export type TerminalState = {
   readonly menuAt: number;
   readonly receipt: Receipt | null;
   readonly heldTitle: HeldTitle | null;
-  readonly story: StoryNews;
   readonly boxFocus: number;
 };
 
@@ -80,6 +77,5 @@ export const INITIAL: TerminalState = {
   menuAt: 0,
   receipt: null,
   heldTitle: null,
-  story: NO_NEWS,
   boxFocus: 0,
 };

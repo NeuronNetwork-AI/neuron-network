@@ -10,12 +10,6 @@
     font-size: var(--text-2xl);
     gap: var(--space-2);
   }
-  .home__lede {
-    font-size: var(--text-md);
-  }
-  .now {
-    display: none;
-  }
   .log,
   .pane {
     gap: var(--space-6);

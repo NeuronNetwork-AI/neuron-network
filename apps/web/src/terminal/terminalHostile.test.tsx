@@ -58,14 +58,6 @@ test("markup in a model's name and line is shown as text", async () => {
   expect(injected()).toBe(0);
 });
 
-test("markup in the live story's names and lines is shown as text", async () => {
-  await openTerminal({ info: { turns: [{ n: 1, who: "lily", name: HOSTILE, line: HOSTILE }] } });
-
-  expect(find(".card__story b")?.textContent).toBe(HOSTILE);
-  expect(find(".card__story span")?.textContent).toBe(`${HOSTILE} ${HOSTILE}`);
-  expect(injected()).toBe(0);
-});
-
 test("markup in a command the page doesn't know is shown as text", async () => {
   await openTerminal();
 
