@@ -46,7 +46,7 @@ function outward(key: CalloutKey, at: Projected, soma: Projected) {
   const dx = at.x - soma.x;
   const dy = at.y - soma.y;
   const length = Math.hypot(dx, dy) || 1;
-  return { dx: dx / length, dy: dy / length, distance: 64 };
+  return { dx: dx / length, dy: Math.min(dy, 0) / length, distance: 64 };
 }
 
 export function createCalloutLayout() {

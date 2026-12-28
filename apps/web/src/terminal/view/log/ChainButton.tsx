@@ -26,7 +26,7 @@ export function ChainButton({ desk, reply, entryKey, isOpen }: ChainButtonProps)
       <Icon name="check" className="ok" />
       <b>On chain</b>
       <span>{plural(reply.steps, "transaction")}</span>
-      <span className="m__chain-time">{`· ${seconds(reply.ms)} s`}</span>
+      <span className="m__chain-time">{`${seconds(reply.ms)} s`}</span>
       <Icon name="right" className="go" />
     </button>
   );

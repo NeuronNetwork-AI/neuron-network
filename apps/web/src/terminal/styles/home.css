@@ -53,19 +53,18 @@
   color: var(--color-text-secondary);
 }
 .home__warn {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--space-2);
   margin-top: calc(-1 * var(--space-3));
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   text-align: center;
+  text-wrap: balance;
 }
 .home__warn svg {
+  display: inline;
   width: 15px;
   height: 15px;
-  margin-top: var(--space-hair);
+  margin-right: var(--space-2);
+  vertical-align: -0.15em;
   color: var(--color-primary);
 }
 .ideas {

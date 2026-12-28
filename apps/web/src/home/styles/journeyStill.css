@@ -16,6 +16,7 @@
   margin-inline: auto;
 }
 .is-still .zoom__stage::after,
+.is-still .journey__hero::before,
 .is-still .zoom__canvas,
 .is-still .zoom__hud,
 .is-still .zoom__hint,

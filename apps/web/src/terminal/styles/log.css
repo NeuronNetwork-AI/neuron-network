@@ -82,7 +82,6 @@
   vertical-align: 0.1em;
   border-radius: 50%;
   background: var(--color-accent);
-  animation: pulse 1.6s ease-in-out infinite;
 }
 .m__work.is-still::before {
   display: none;

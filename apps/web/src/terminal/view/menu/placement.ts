@@ -17,11 +17,22 @@ const GAP = 8;
 
 export function placeUnder(anchor: Box, room: Room) {
   const { width, height, menuWidth, menuHeight } = room;
-  const beside = Math.min(Math.max(GAP, anchor.right - menuWidth), width - menuWidth - GAP);
+  const beside = Math.max(GAP, Math.min(anchor.left, width - menuWidth - GAP));
   const left = `${room.isPhone ? (width - menuWidth) / 2 : beside}px`;
+  const side = room.isPhone ? "center" : "left";
   const fitsBelow = anchor.bottom + GAP + menuHeight <= height - GAP;
   if (fitsBelow || anchor.top < menuHeight + 16) {
-    return { left, top: `${anchor.bottom + GAP}px`, bottom: "auto" };
+    return {
+      left,
+      top: `${anchor.bottom + GAP}px`,
+      bottom: "auto",
+      transformOrigin: `${side} top`,
+    };
   }
-  return { left, top: "auto", bottom: `${height - anchor.top + GAP}px` };
+  return {
+    left,
+    top: "auto",
+    bottom: `${height - anchor.top + GAP}px`,
+    transformOrigin: `${side} bottom`,
+  };
 }

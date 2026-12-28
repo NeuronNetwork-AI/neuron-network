@@ -91,8 +91,3 @@
 .top__live.is-down i {
   background: var(--color-action);
 }
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}

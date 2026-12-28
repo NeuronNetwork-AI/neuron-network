@@ -1,54 +1,49 @@
-.composer__hint {
-  min-height: 0;
-  font: var(--text-xs)/1.6 var(--font-mono);
-  color: var(--color-text-faint);
-  text-align: center;
-}
-
-.composer__hint:empty {
-  position: absolute;
-}
-.composer__hint.is-error {
-  color: var(--color-action);
-}
-.composer__hint a {
-  color: var(--color-text-secondary);
-}
-.composer__note {
-  font-size: var(--text-xs);
-  color: var(--color-text-faint);
-  text-align: center;
-}
-
-.home__slot .composer__box {
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
-  grid-template-areas: "input input input input input input" "slash keys . count pick send";
+.home__slot {
+  --open-room: var(--space-5);
+  display: grid;
   align-items: center;
-  gap: var(--space-2) var(--space-2);
-  padding: var(--space-4) var(--space-3) var(--space-3) var(--space-4);
-  border-radius: var(--radius-xl);
+  min-height: 118px;
 }
-.home__slot .composer__input {
-  min-height: 54px;
-  padding: 0;
-  font-size: var(--text-md);
-  line-height: 1.5;
+.home__slot .composer {
+  max-width: 680px;
+  transition: max-width var(--slow) var(--spring);
 }
-.home__slot .composer__keys {
-  display: block;
-  grid-area: keys;
-  font-size: var(--text-xs);
-  color: var(--color-text-faint);
+.home__slot .composer__box {
+  padding-bottom: calc(var(--bar) + var(--open-room));
+  transition:
+    border-color var(--fast) var(--ease),
+    padding-bottom var(--slow) var(--spring);
 }
-.home__slot .composer__pick-tag {
-  display: inline;
+.home__slot .composer__tools {
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--slow) var(--spring),
+    visibility var(--fast);
 }
 .home__slot .composer__note {
   display: none;
 }
-@media (--below-laptop) {
-  .home__slot .composer__keys,
-  .home__slot .composer__pick-tag {
-    display: none;
+
+.home__slot
+  .composer:not(:focus-within, :has([aria-expanded="true"])):has(
+    .composer__input:placeholder-shown
+  ) {
+  max-width: 480px;
+}
+.home__slot
+  .composer:not(:focus-within, :has([aria-expanded="true"])):has(.composer__input:placeholder-shown)
+  .composer__box {
+  padding-bottom: 0;
+}
+.home__slot
+  .composer:not(:focus-within, :has([aria-expanded="true"])):has(.composer__input:placeholder-shown)
+  .composer__tools {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(var(--space-2));
+}
+@media (--touch) {
+  .home__slot {
+    min-height: 134px;
   }
 }

@@ -1,0 +1,32 @@
+.main {
+  isolation: isolate;
+}
+.neurons {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--color-primary);
+  opacity: 0;
+  pointer-events: none;
+  mask-image: radial-gradient(
+    closest-side,
+    black 0%,
+    rgb(0 0 0 / 0.94) 30%,
+    rgb(0 0 0 / 0.75) 50%,
+    rgb(0 0 0 / 0.42) 68%,
+    rgb(0 0 0 / 0.15) 84%,
+    rgb(0 0 0 / 0.03) 95%,
+    transparent 100%
+  );
+  transition: opacity 1.6s var(--ease);
+}
+.neurons.is-firing {
+  opacity: 0.6;
+}
+@media (--below-tablet) {
+  .neurons.is-firing {
+    opacity: 0.42;
+  }
+}

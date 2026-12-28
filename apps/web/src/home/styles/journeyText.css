@@ -17,6 +17,18 @@
   display: grid;
   gap: var(--space-4);
 }
+@media (--stage-narrow) {
+  .journey__hero::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(-1 * var(--space-6)) calc(-1 * var(--gutter)) calc(-1 * var(--space-12));
+    background: linear-gradient(to bottom, var(--color-scrim-strong) 82%, var(--color-scrim-none));
+  }
+  .journey__hero .hero__sub {
+    font-size: var(--text-md);
+  }
+}
 .journey__hero h1 {
   font-size: var(--text-hero);
   line-height: var(--leading-display);

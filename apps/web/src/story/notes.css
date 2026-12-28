@@ -21,7 +21,7 @@
 }
 
 .note {
-  max-width: 60em;
+  max-width: var(--measure);
   margin: 0 0 var(--space-4) calc(6.5em + var(--space-4));
   font-size: var(--text-sm);
   color: var(--color-text-faint);

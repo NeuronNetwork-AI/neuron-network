@@ -14,6 +14,9 @@ export function ActionSymbols() {
       <symbol id="i-send" viewBox="0 0 24 24">
         <path d="M12 19V5M5 12l7-7 7 7" />
       </symbol>
+      <symbol id="i-answering" viewBox="0 0 24 24">
+        <path d="M5 12h.01M12 12h.01M19 12h.01" />
+      </symbol>
       <symbol id="i-globe" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="9" />
         <path d="M3 12h18M12 3c2.5 2.7 3.7 5.7 3.7 9s-1.2 6.3-3.7 9M12 3c-2.5 2.7-3.7 5.7-3.7 9s1.2 6.3 3.7 9" />

@@ -42,33 +42,23 @@
     padding: var(--space-2) var(--space-3) var(--space-3);
     padding-bottom: max(var(--space-3), var(--safe-bottom));
   }
-  .composer__box {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "slash input count send";
-    gap: var(--space-tight);
-    padding: var(--space-2);
-    border-radius: var(--radius-xl);
-  }
   .composer__pick {
     display: none;
   }
-  .composer__slash,
-  .composer__send {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
+  .dock .composer__box {
+    padding-bottom: 0;
   }
-  .composer__input {
-    min-height: 40px;
-    padding: var(--space-2) var(--space-1);
+  .dock .composer__input {
+    padding-inline: calc(var(--control) + var(--space-3));
   }
-  .home__slot .composer__box {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "input input input input" "slash . count send";
-    padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
+  .dock .composer__slash {
+    justify-content: center;
+    width: var(--control);
+    padding: 0;
   }
-  .home__slot .composer__keys {
-    display: none;
+  .dock .composer__slash span {
+    position: absolute;
+    clip-path: inset(50%);
   }
 
   .menu__cmd {

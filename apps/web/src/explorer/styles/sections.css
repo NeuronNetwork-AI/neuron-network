@@ -36,6 +36,9 @@
 .panel__pad {
   padding: var(--space-4) var(--space-5);
 }
+p.panel__pad {
+  max-width: calc(var(--measure) + 2 * var(--space-5));
+}
 .empty {
   color: var(--color-text-secondary);
   padding: var(--space-4) var(--space-5);

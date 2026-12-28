@@ -1,0 +1,52 @@
+.composer__send {
+  position: absolute;
+  right: var(--space-tight);
+  bottom: var(--space-tight);
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+.composer__send:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+.composer__send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.composer__send:disabled {
+  background: var(--color-border);
+  color: var(--color-text-faint);
+  cursor: default;
+}
+.composer__send svg {
+  grid-area: 1 / 1;
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.25;
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--slow) var(--spring);
+}
+.composer__send svg:last-child,
+.composer__send.is-answering svg:first-child {
+  opacity: 0;
+  transform: scale(0.5) rotate(45deg);
+}
+.composer__send.is-answering svg:last-child {
+  stroke-width: 3.5;
+  opacity: 1;
+  transform: none;
+}
+.composer__send.is-answering {
+  color: var(--color-primary);
+}

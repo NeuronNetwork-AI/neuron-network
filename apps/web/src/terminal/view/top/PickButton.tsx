@@ -28,7 +28,10 @@ function Name({ desk, place }: { readonly desk: Desk; readonly place: Place }) {
   const tag = model?.isHeld ? "NEURON holders" : "Open to everyone";
   return (
     <>
-      <span>{name}</span>
+      <Icon name={model?.isHeld ? "lock" : "layers"} />
+      <span className="composer__pick-name" key={name}>
+        {name}
+      </span>
       <span className="composer__pick-tag">{model ? tag : ""}</span>
       <Icon name="down" />
     </>

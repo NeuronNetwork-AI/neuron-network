@@ -9,8 +9,11 @@
 @import "./log.css";
 @import "./replies.css";
 @import "./composer.css";
+@import "./composerSend.css";
 @import "./composerHome.css";
 @import "./menus.css";
+@import "./commandsMenu.css";
+@import "./neurons.css";
 @import "./receipt.css";
 @import "./builders.css";
 @import "./wallet.css";

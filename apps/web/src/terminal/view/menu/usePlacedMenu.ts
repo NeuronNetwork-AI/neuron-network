@@ -3,9 +3,16 @@ import type { Desk } from "../../desk/Desk.ts";
 import { isPhone } from "../../desk/media.ts";
 import type { PickButton } from "../../desk/state.ts";
 import { placeUnder } from "./placement.ts";
+import type { Box } from "./placement.ts";
+
+function edges(anchor: HTMLElement): Box {
+  const { left, right, top, bottom } = anchor.getBoundingClientRect();
+  const box = anchor.closest("[data-box]")?.getBoundingClientRect();
+  return { left, right, top: box?.top ?? top, bottom: box?.bottom ?? bottom };
+}
 
 function place(menu: HTMLElement, anchor: HTMLElement): void {
-  const spot = placeUnder(anchor.getBoundingClientRect(), {
+  const spot = placeUnder(edges(anchor), {
     width: window.innerWidth,
     height: window.innerHeight,
     menuWidth: menu.offsetWidth,

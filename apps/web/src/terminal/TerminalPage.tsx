@@ -5,6 +5,7 @@ import type { Desk } from "./desk/Desk.ts";
 import { closeDrawer } from "./desk/drawer.ts";
 import { closeReceipt } from "./desk/receiptActions.ts";
 import type { TerminalState } from "./desk/state.ts";
+import { NeuronsBehind } from "./neurons/NeuronsBehind.tsx";
 import "./styles/index.css";
 import { Composer } from "./view/composer/Composer.tsx";
 import { Home } from "./view/home/Home.tsx";
@@ -45,6 +46,7 @@ function Main({ desk }: { readonly desk: Desk }) {
   return (
     <main className="main" id="main" inert={isDrawerOpen}>
       <h1 className="sr-only">Terminal</h1>
+      <NeuronsBehind desk={desk} />
       <TopBar desk={desk} />
       <div className="screen" ref={desk.bottom.attach}>
         <div className="screen__in">
