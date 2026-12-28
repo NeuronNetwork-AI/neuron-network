@@ -3,6 +3,7 @@ import type { RoadmapStep } from "./roadmapStep.ts";
 export const CURRENT_STEPS: readonly RoadmapStep[] = [
   {
     title: "Private mode",
+    icon: "shield",
     short:
       "Questions will stay off the public chain, and you will still be able to prove which model answered.",
     story: [
@@ -14,6 +15,7 @@ export const CURRENT_STEPS: readonly RoadmapStep[] = [
 export const NEXT_STEPS: readonly RoadmapStep[] = [
   {
     title: "H100s and other servers",
+    icon: "serverRacks",
     short: "Datacenter graphics cards will join the network to run bigger models.",
     story: [
       "We will add H100s and other datacenter servers alongside home computers. They have room for models many times bigger than a home card can hold.",
@@ -22,6 +24,7 @@ export const NEXT_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Choosing a model",
+    icon: "pickedCard",
     short: "You will be able to pick which model answers your question.",
     story: [
       "We will load different models onto specific machines, each matched to the hardware it needs. When you ask a question you will choose the model, and your request will go to the machines that run it.",
@@ -30,6 +33,7 @@ export const NEXT_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Tools for building apps",
+    icon: "codeWindow",
     short: "Developers will be able to pick a model, try it and use it in an app of their own.",
     story: [
       "Developers will be able to pick a model, try it, and get what they need to connect it to their own app without running any servers.",
@@ -38,6 +42,7 @@ export const NEXT_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Neuron Network's main network",
+    icon: "linkedGlobe",
     short:
       "Anyone will be able to use a permanent chain, with at least one block producer from outside the team.",
     story: [

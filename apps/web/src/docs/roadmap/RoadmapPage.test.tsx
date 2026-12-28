@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vite-plus/test";
 import { renderPage } from "../../testing/renderPage.tsx";
+import { ROAD_STEPS } from "./roadScenes.ts";
 import { RoadmapPage } from "./RoadmapPage.tsx";
 
 const stepsUnder = (stage: string) =>
@@ -55,4 +56,10 @@ test("the roadmap has no On this page list and no links on its headings", () => 
   expect(within(main).getByRole("heading", { name: "Done" }).id).toBe("done-h");
   expect(within(main).queryByRole("link", { name: "Link to Done" })).toBeNull();
   expect(screen.queryByText("On this page")).toBeNull();
+});
+
+test("no two steps share a drawing", () => {
+  const drawings = new Set(ROAD_STEPS.map(({ icon }) => icon));
+
+  expect(drawings.size).toBe(14);
 });

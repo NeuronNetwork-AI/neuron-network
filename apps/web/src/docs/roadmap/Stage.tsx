@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import type { Watcher } from "../../page/usePlace.ts";
 
 type StageProps = {
   readonly stage: {
@@ -8,13 +7,12 @@ type StageProps = {
     readonly note: string;
     readonly state: "done" | "now" | "next";
   };
-  readonly watcher: Watcher | undefined;
   readonly children: ReactNode;
 };
 
-export function Stage({ stage: { id, title, note, state }, watcher, children }: StageProps) {
+export function Stage({ stage: { id, title, note, state }, children }: StageProps) {
   return (
-    <section className={`rm__stage is-${state}`} aria-labelledby={id} ref={watcher}>
+    <section className={`rm__stage is-${state}`} aria-labelledby={id}>
       <div className="rm__stagehead">
         <h2 id={id}>{title}</h2>
         <p className="caption">{note}</p>

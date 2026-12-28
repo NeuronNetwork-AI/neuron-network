@@ -4,6 +4,7 @@ import type { RoadmapStep } from "./roadmapStep.ts";
 export const LATER_STEPS: readonly RoadmapStep[] = [
   {
     title: "A story written on chain around the clock",
+    icon: "openBook",
     short: "A language model has been writing the live story on Neuron Network since November 23.",
     story: [
       "Since November 23, Lily, Ben, Max and a narrator have written one story on Neuron Network without stopping, and every word is chosen on chain.  This showed that the chain can run a language model continuously.",
@@ -13,6 +14,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "A model 1,000 times bigger",
+    icon: "thousandCubes",
     short: "The live story runs on an open model with 362 million parameters.",
     story: [
       "The live story runs SmolLM2-360M-Instruct, Hugging Face's open model, with 362 million parameters against 260,000 on Solana. Its weights are stored on chain, where anyone can read them.  This showed that the chain can run much larger models, which it needs to do before it can run an LLM of our own.",
@@ -22,6 +24,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Readers take part in the story",
+    icon: "speechBubbles",
     short:
       "Readers can question the characters, mark the best lines and add a character of their own.",
     story: [
@@ -31,6 +34,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "The model on Solana's main network",
+    icon: "padlock",
     short:
       "The model and its program are live on Solana's main network, and nobody can change either one, including the team.",
     story: [
@@ -45,6 +49,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Anyone can check every block",
+    icon: "magnifier",
     short:
       "Anyone can run a node that repeats the chain's work and publishes a report of the result.",
     story: [
@@ -55,6 +60,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "Graphics cards can join the network",
+    icon: "graphicsCard",
     short:
       "Operators can connect a graphics card through the app, and it writes answers for the network.",
     story: [
@@ -65,6 +71,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "A model with 4 billion parameters",
+    icon: "galaxy",
     short: "Qwen3 4B runs on graphics cards connected through the app.",
     story: [
       "Qwen3 4B, more than ten times the size of the story model, writes answers on a graphics card connected through the app.",

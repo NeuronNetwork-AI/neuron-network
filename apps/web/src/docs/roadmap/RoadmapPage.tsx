@@ -4,7 +4,8 @@ import { CURRENT_STEPS, NEXT_STEPS } from "./comingSteps.ts";
 import { DoneStage } from "./DoneStage.tsx";
 import { Finale } from "./Finale.tsx";
 import { RoadDust } from "./RoadDust.tsx";
-import { STAGE_SCENES } from "./roadScenes.ts";
+import type { WatcherOf } from "./roadmapStep.ts";
+import { ROAD_SCENES, ROAD_STEPS } from "./roadScenes.ts";
 import { NEXT, NOW } from "./sections.ts";
 import { Stage } from "./Stage.tsx";
 import { StepList } from "./StepList.tsx";
@@ -15,8 +16,8 @@ import "./steps.css";
 import "./finale.css";
 
 export function RoadmapPage() {
-  const { place, watchers } = usePlace(STAGE_SCENES.length);
-  const [done, now, next, goal] = watchers;
+  const { place, watchers } = usePlace(ROAD_SCENES.length);
+  const watcherOf: WatcherOf = (step) => watchers[ROAD_STEPS.indexOf(step)];
   return (
     <DocsFrame path="/docs/roadmap/" look="rm">
       <div className="rm__road">
@@ -30,14 +31,14 @@ export function RoadmapPage() {
         </header>
         <RoadDust place={place} />
         <div className="rm__stages">
-          <DoneStage watcher={done} />
-          <Stage stage={NOW} watcher={now}>
-            <StepList steps={CURRENT_STEPS} />
+          <DoneStage watcherOf={watcherOf} />
+          <Stage stage={NOW}>
+            <StepList steps={CURRENT_STEPS} watcherOf={watcherOf} />
           </Stage>
-          <Stage stage={NEXT} watcher={next}>
-            <StepList steps={NEXT_STEPS} />
+          <Stage stage={NEXT}>
+            <StepList steps={NEXT_STEPS} watcherOf={watcherOf} />
           </Stage>
-          <Finale watcher={goal} />
+          <Finale watcher={watchers.at(-1)} />
         </div>
       </div>
     </DocsFrame>

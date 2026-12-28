@@ -3,6 +3,7 @@ import type { RoadmapStep } from "./roadmapStep.ts";
 export const MILESTONE_STEPS: readonly RoadmapStep[] = [
   {
     title: "A language model on Solana",
+    icon: "solanaBars",
     short:
       "A small language model runs entirely on Solana, where anyone can check every word it writes.",
     story: [
@@ -13,6 +14,7 @@ export const MILESTONE_STEPS: readonly RoadmapStep[] = [
   },
   {
     title: "A chain built for AI",
+    icon: "chainLinks",
     short:
       "Neuron Network runs Solana programs unchanged, along with models that are too big for Solana.",
     story: [

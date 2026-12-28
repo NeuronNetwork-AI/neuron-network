@@ -23,7 +23,15 @@
   max-width: 36em;
 }
 .rm__sky {
-  height: 16rem;
+  height: 13rem;
+}
+@media (--road-stacked) {
+  .rm__sky {
+    position: sticky;
+    z-index: 1;
+    top: var(--nav-height);
+    background: linear-gradient(var(--color-background) 88%, transparent);
+  }
 }
 .rm__dust {
   display: block;

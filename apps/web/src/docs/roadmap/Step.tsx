@@ -1,3 +1,4 @@
+import type { Watcher } from "../../page/usePlace.ts";
 import type { RoadmapStep, StepLink } from "./roadmapStep.ts";
 
 function MoreLink({ kind, href, label }: StepLink) {
@@ -12,10 +13,15 @@ function MoreLink({ kind, href, label }: StepLink) {
   );
 }
 
-export function Step({ step }: { readonly step: RoadmapStep }) {
+type StepProps = {
+  readonly step: RoadmapStep;
+  readonly watcher: Watcher | undefined;
+};
+
+export function Step({ step, watcher }: StepProps) {
   const { title, short, story, more, when } = step;
   return (
-    <li className="rm__item">
+    <li className="rm__item" ref={watcher}>
       <details className="rm__body rm__fold">
         <summary>
           <h3>{title}</h3>

@@ -10,6 +10,7 @@
 @custom-media --stage-wide (width >= 64rem) and (height >= 35rem);
 @custom-media --stage-narrow (width < 64rem), (height < 35rem);
 @custom-media --stacked (width < 35rem), (width < 64rem) and (orientation: portrait);
+@custom-media --road-stacked (width < 80rem) and (height >= 40rem);
 @custom-media --short (height < 30rem);
 @custom-media --touch (pointer: coarse);
 @custom-media --still (prefers-reduced-motion: reduce);

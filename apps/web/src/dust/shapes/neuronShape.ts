@@ -1,5 +1,5 @@
 import { clamp, lerp } from "../math/scalar.ts";
-import { add, cross, lerp3, norm, scale } from "../math/vec3.ts";
+import { add, lerp3, norm, ringAround, scale } from "../math/vec3.ts";
 import type { Vec3 } from "../math/vec3.ts";
 import { seeded, spread } from "../random.ts";
 import type { Random } from "../random.ts";
@@ -48,9 +48,7 @@ function pickerOf(segments: readonly Segment[]) {
 }
 
 function around({ from, to }: Segment, angle: number): Vec3 {
-  const along = norm(add(to.at, scale(from.at, -1)));
-  const side = norm(cross(along, Math.abs(along[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1]));
-  return add(scale(side, Math.cos(angle)), scale(cross(along, side), Math.sin(angle)));
+  return ringAround(norm(add(to.at, scale(from.at, -1))), angle);
 }
 
 function somaGrain(random: Random): Grain {

@@ -1,9 +1,13 @@
 import type { FrameSize, Scene } from "../../dust/scene.ts";
 import type { ShapeOrder } from "../../dust/shapeOrder.ts";
+import { CURRENT_STEPS, NEXT_STEPS } from "./comingSteps.ts";
+import { LATER_STEPS } from "./laterSteps.ts";
+import { MILESTONE_STEPS } from "./milestoneSteps.ts";
 
 type Room = { readonly wide: number; readonly tall: number };
 
 const SHARE_OF_THE_FRAME = 0.88;
+const ICON_ROOM: Room = { wide: 2.2, tall: 2.2 };
 
 const inTheMiddle =
   ({ wide, tall }: Room) =>
@@ -13,18 +17,17 @@ const inTheMiddle =
     scale: SHARE_OF_THE_FRAME * Math.min(width / wide, height / tall),
   });
 
-function swaying(shape: ShapeOrder, room: Room, tilt: number): Scene {
+function swaying(shape: ShapeOrder, room: Room): Scene {
   return {
     shape,
     lens: inTheMiddle(room),
-    turn: (seconds) => [tilt + 0.2 * Math.sin(seconds * 0.23), 0.16, 0],
+    turn: (seconds) => [0.38 * Math.sin(seconds * 0.35) - 0.12, 0.24, 0],
   };
 }
 
-const CHAIN = swaying("chain", { wide: 2.8, tall: 1.9 }, -0.3);
-const SEALED_BALL = swaying("ball", { wide: 2.2, tall: 2.2 }, 0);
-const SERVERS = swaying("block", { wide: 2, tall: 1.7 }, 0.42);
-const NEURON = swaying("neuron", { wide: 2.3, tall: 3 }, -0.1);
-
-export const GOAL = NEURON;
-export const STAGE_SCENES = [CHAIN, SEALED_BALL, SERVERS, NEURON] as const;
+export const ROAD_STEPS = [...MILESTONE_STEPS, ...LATER_STEPS, ...CURRENT_STEPS, ...NEXT_STEPS];
+export const GOAL = swaying("neuron", { wide: 2.3, tall: 3 });
+export const ROAD_SCENES: readonly Scene[] = [
+  ...ROAD_STEPS.map(({ icon }) => swaying(icon, ICON_ROOM)),
+  GOAL,
+];
