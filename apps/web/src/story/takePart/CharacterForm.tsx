@@ -6,16 +6,20 @@ import { formWords } from "./barWords.ts";
 import { CharacterSentence } from "./CharacterSentence.tsx";
 import { saveCharacter } from "./saveCharacter.ts";
 
-const NAME_FIRST = "Give your character a name first.";
+function nameTrouble(name: string, shortest: number): string | null {
+  if (!name) return "Give your character a name first.";
+  return name.length < shortest ? `That name is too short. Use ${shortest} letters or more.` : null;
+}
 
 function submit({ desk, state, refs }: BarPartProps, event: FormEvent): void {
   event.preventDefault();
   const input = refs.name.current;
   if (state.isSaving || !state.me || !state.choices || !input) return;
   const name = input.value.trim();
-  if (!name) {
+  const trouble = nameTrouble(name, state.choices.rules.nameMin);
+  if (trouble) {
     input.focus();
-    return desk.change({ trouble: NAME_FIRST });
+    return desk.change({ trouble });
   }
   const sheet = { ...state.choices, name };
   const onSaved = () => setTyped(input, "");

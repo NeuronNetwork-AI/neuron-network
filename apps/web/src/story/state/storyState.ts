@@ -22,7 +22,6 @@ export type StoryState = {
   readonly status: FeedStatus;
   readonly cast: readonly CastMember[] | null;
   readonly readers: readonly Reader[];
-  readonly introNames: string;
   readonly modelLine: string;
   readonly statsLine: string;
   readonly takesPicks: boolean;
@@ -38,7 +37,6 @@ export const INITIAL_STORY: StoryState = {
   status: { mode: null, label: "Connecting" },
   cast: null,
   readers: [],
-  introNames: "Lily, Ben, Max and a narrator",
   modelLine: "",
   statsLine: "",
   takesPicks: false,

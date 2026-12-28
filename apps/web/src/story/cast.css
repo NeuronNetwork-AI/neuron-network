@@ -1,7 +1,7 @@
 .cast {
   display: grid;
   align-content: start;
-  gap: var(--space-5);
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-3) var(--space-8) 0;
   overflow: hidden auto;
   scrollbar-width: thin;
@@ -10,7 +10,6 @@
 }
 .cast__list {
   display: grid;
-  gap: var(--space-5);
 }
 .cast__list[hidden] {
   display: none;
@@ -21,14 +20,51 @@
 .who__top {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-3);
+  min-height: var(--control-small);
+}
+summary.who__top {
+  list-style: none;
+  cursor: pointer;
+}
+summary.who__top::-webkit-details-marker {
+  display: none;
+}
+summary.who__top:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+summary.who__top:hover .who__state,
+.who[open] .who__state {
+  color: var(--color-text-primary);
+}
+.who[open] {
+  padding-bottom: var(--space-3);
+}
+summary.who__top::after,
+.cast__fold summary::after {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: calc(-1 * var(--space-hair)) var(--space-hair) 0 0;
+  border-right: 1px solid var(--color-text-faint);
+  border-bottom: 1px solid var(--color-text-faint);
+  transform: rotate(45deg);
+}
+.who[open] > summary::after,
+.cast__fold[open] > summary::after {
+  margin-top: var(--space-1);
+  transform: rotate(-135deg);
 }
 .who__name {
   font-size: var(--text-md);
   font-weight: 500;
 }
 .who__state {
+  margin-left: auto;
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -51,6 +87,9 @@
   color: var(--color-primary);
 }
 @media (--touch) {
+  .who__top {
+    min-height: var(--target);
+  }
   .who__by a {
     padding-block: var(--space-4);
   }
@@ -66,16 +105,23 @@
   display: block;
 }
 .cast__fold summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
   min-height: var(--control-small);
-  align-content: center;
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   cursor: pointer;
 }
 @media (--touch) {
   .cast__fold summary {
+    list-style: none;
     min-height: var(--target);
   }
+}
+.cast__fold summary::-webkit-details-marker {
+  display: none;
 }
 .cast__fold summary:hover {
   color: var(--color-text-primary);

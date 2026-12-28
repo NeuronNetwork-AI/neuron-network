@@ -27,12 +27,13 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 
 - Space between groups is clearly larger than space inside one. Sections are `--section` apart.
 - Corners go from 4 to 24px. Something inside a card has a smaller corner than the card.
-- A card is for a repeated or separate thing. A note is a tinted block, never a stripe down its side.
+- A card is for a repeated or separate thing. It is a pane of clear glass: a light fill that fades towards the bottom (`--pane-light`), a soft edge and a slight blur, so the dust shows through. A list of pages to read next is plain rows, not cards. A note is a tinted block, never a stripe down its side.
 
 ## Layout
 
-- Content is at most 1200px wide and starts at the same left edge as the header. `.page` gives a page that edge. `.page--column` keeps its panels to one readable column, and `.page--aside` puts the explanation beside the task on a wide screen and under it on a smaller one.
+- Content is at most 1200px wide and starts at the same left edge as the header. `.page` gives a page that edge. `.page--column` keeps its panels to one readable column. The check-up has its form beside the title and the explanation in two columns under them. `.page--aside` puts the explanation beside the task on a wide screen and under it on a smaller one.
 - A page opens with its title and its action near the top. No full-height opening screens except the homepage.
+- Rows in a menu have a gap between them, so a pointed-at row never touches the open one.
 - No card inside a card.
 - On a phone: one column, controls at least 44px tall, nothing scrolls sideways except code and diagrams.
 - Docs tables stack on a phone: the first cell is the title and the rest are labelled lines under it.
@@ -53,11 +54,13 @@ Behind every page, fine dust drifts slowly in the dark (`dust/backdrop`). It sta
 
 In the terminal the dust gathers into a slowly turning ball while the model thinks, streams across the screen while it writes, and falls away when the answer is done. Nothing else on the site is decoration, and nothing follows the mouse.
 
+The roadmap is one line down the page. Done is green, now glows orange, next is hollow, and the line ends at "Our LLM", a heading like the others with no box. On a wide screen the dust stays beside it and takes a shape for each stage: the chain, a closed ball for private mode, a rack of servers, then the neuron. On a smaller one the neuron sits above the list. The operators page opens with the model in dust.
+
 The terminal keeps two things apart. The left side is the reader's own: a new conversation, the recent ones and the wallet, as plain words on the dust with no panel, border or dashes. A pointed-at row and the open conversation turn white. The site's pages are along the top, in the same links as every other page (`chrome/SiteLinks.tsx`). Below a laptop's width there is no room for them, so they sit at the foot of the menu, under the conversations. One button opens and closes the menu from the same spot. Its two lines turn into a cross, the page slides over, the groups follow one after another, and the dust drifts aside with it. The message box is a see-through fill with no outline.
 
 Everything that opens over a page is one frosted panel (`.glass` in `styles/glass.css`): Connect wallet and the windows on the operators page. Inside it, choices are plain rows that light up. The terminal's model and command lists have no panel: they are plain words on the dust, the chosen one lights up, and what was behind them fades out until they close. No boxes in the box, no pills, no pink outlines. A window says "our larger models", never one model's name, unless it is about that one model.
 
-The story page has no boxes or pills. The cast is a plain list, likes are a sentence, readers' characters who wait for a later chapter are folded away, and the story is set large with the name of whoever speaks beside the line. Narration has no visible name.
+The story page has no boxes or pills. The cast is a list of names and line counts, a name opens to tell who the character is, and readers' characters who wait for a later chapter are folded away, and the story is set large with the name of whoever speaks beside the line. Narration has no visible name. The model's fingerprint and the running totals appear only with "How each line was made" on.
 
 ## Motion
 

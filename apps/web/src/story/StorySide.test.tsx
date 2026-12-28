@@ -41,6 +41,16 @@ describe("the cast", () => {
     ]);
   });
 
+  test("tells a character's story only when their name is opened", () => {
+    renderStory();
+
+    say(hello({ cast: [member("Lily loves the stars.", [])] }));
+
+    const row = screen.getByText("Lily").closest("details");
+    expect(row?.open).toBe(false);
+    expect(row?.textContent).toContain("Lily loves the stars.");
+  });
+
   test("keeps readers' characters who wait for a later chapter folded away", () => {
     renderStory();
 
@@ -64,16 +74,6 @@ describe("the cast", () => {
     fireEvent.click(back);
     expect(main.getByRole("button", { name: "Meet the cast" })).toBeTruthy();
   });
-});
-
-test("asking to add a character closes the cast, so the form is in view", () => {
-  renderStory();
-  const main = within(screen.getByRole("main"));
-  fireEvent.click(main.getByRole("button", { name: "Meet the cast" }));
-
-  fireEvent.click(main.getByText("Add a character of your own"));
-
-  expect(main.getByRole("button", { name: "Meet the cast" })).toBeTruthy();
 });
 
 test("the thread is told once for each line that ends, and not when the story starts again", () => {

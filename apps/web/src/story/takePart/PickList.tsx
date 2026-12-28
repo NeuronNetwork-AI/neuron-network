@@ -1,5 +1,6 @@
 import type { BarDesk } from "./BarDesk.ts";
 import type { CharacterChoices, Picks } from "./barState.ts";
+import { Chooser } from "./Chooser.tsx";
 
 const LISTS = {
   trait: { id: "guest-trait", label: "What your character is like", list: "traits" },
@@ -23,18 +24,13 @@ export function PickList({ desk, choices, pick }: PickListProps) {
       <label className="sr-only" htmlFor={id}>
         {label}
       </label>
-      <select
-        className="guest__pick"
-        id={id}
-        value={choices?.[pick] ?? ""}
-        onChange={(event) => change(event.target.value)}
-      >
+      <Chooser id={id} value={choices?.[pick] ?? ""} onChoose={change}>
         {choices?.rules[list].map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
         ))}
-      </select>
+      </Chooser>
     </>
   );
 }

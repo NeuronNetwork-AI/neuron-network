@@ -14,9 +14,6 @@ export function CastSkeleton() {
           <i className="sk" style={{ width: "6ch" }} />
         </span>
       </div>
-      <p className="who__persona">
-        <i className="sk" style={{ width: "92%" }} /> <i className="sk" style={{ width: "60%" }} />
-      </p>
     </div>
   ));
 }

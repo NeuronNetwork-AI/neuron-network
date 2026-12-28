@@ -10,19 +10,31 @@
     align-items: baseline;
     justify-content: space-between;
   }
+  .side__tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--space-4);
+  }
+  .side.is-open .side__more {
+    flex: 1 0 100%;
+  }
   .side__more {
     display: inline-flex;
     align-items: center;
   }
   .side:not(.is-open) {
     .story__intro,
-    .side__link,
+    .side__links,
     .cast > .caption,
     .cast__fold,
     .who__persona,
     .who__by,
     .who__meta,
     .who:not(.is-speaking) .who__state {
+      display: none;
+    }
+    .who__top::after {
       display: none;
     }
     .cast {
@@ -37,6 +49,7 @@
       mask-image: linear-gradient(to right, black calc(100% - 48px), transparent);
     }
     .cast__list {
+      gap: var(--space-5);
       grid-auto-flow: column;
       grid-auto-columns: max-content;
     }
@@ -48,15 +61,8 @@
     grid-template-rows: minmax(0, 1fr) 0;
   }
   .side.is-open {
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     padding-bottom: var(--safe-bottom);
-  }
-  .side.is-open .side__tools {
-    flex-wrap: wrap;
-    gap: 0 var(--space-4);
-  }
-  .side.is-open .side__more {
-    flex: 1 0 100%;
   }
   .side.is-open + .story {
     visibility: hidden;

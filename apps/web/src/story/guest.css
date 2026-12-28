@@ -9,16 +9,39 @@
   white-space: nowrap;
 }
 .guest__name,
-.guest__pick,
-.ask__to,
+.chooser select,
 .ask__text {
   min-height: 40px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-glass);
   border-radius: var(--radius-sm);
-  background: var(--color-background);
+  background: var(--color-pane);
   color: var(--color-text-primary);
   font: var(--text-md)/1.4 var(--font-sans);
+}
+.chooser {
+  position: relative;
+}
+.chooser select {
+  width: 100%;
+  padding-right: var(--space-12);
+  appearance: none;
+  cursor: pointer;
+}
+.chooser::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: var(--space-4);
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid var(--color-text-secondary);
+  border-bottom: 1.5px solid var(--color-text-secondary);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.chooser option {
+  background: var(--color-surface);
 }
 .guest__name {
   flex: 0 1 9.5em;
@@ -33,8 +56,7 @@
   color: var(--color-text-faint);
 }
 .guest__name:focus-visible,
-.guest__pick:focus-visible,
-.ask__to:focus-visible,
+.chooser select:focus-visible,
 .ask__text:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
@@ -51,8 +73,7 @@
 }
 @media (--touch) {
   .guest__name,
-  .guest__pick,
-  .ask__to,
+  .chooser select,
   .ask__text,
   .bar__link {
     min-height: var(--target);
@@ -69,7 +90,7 @@
   .guest__name {
     flex: 1 1 100%;
   }
-  .guest__pick {
+  .chooser {
     flex: 1 1 auto;
   }
   .ask__text {

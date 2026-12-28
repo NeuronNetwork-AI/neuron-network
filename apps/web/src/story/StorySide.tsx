@@ -11,10 +11,11 @@ export function StorySide({ room }: { readonly room: Room }) {
   const [isOpen, setOpen] = useState(false);
   const cast = useStored(room.story, INITIAL_STORY, (state) => state.cast);
   const readers = useStored(room.story, INITIAL_STORY, (state) => state.readers);
+  const takesPicks = useStored(room.story, INITIAL_STORY, (state) => state.takesPicks);
   const me = useStored(room.bar, INITIAL_BAR, (state) => state.me?.address ?? null);
   return (
     <div className={isOpen ? "side is-open" : "side"}>
-      <StoryIntro room={room} onJoin={() => setOpen(false)} />
+      <StoryIntro room={room} />
       <CastPanel cast={cast} readers={readers} me={me} />
       <div className="side__tools">
         <button
@@ -26,9 +27,12 @@ export function StorySide({ room }: { readonly room: Room }) {
           {isOpen ? "Back to the story" : "Meet the cast"}
         </button>
         <DetailsSwitch follower={room.follower} />
-        <a className="side__link" href="/explorer/?network=live">
-          Explorer
-        </a>
+        <p className="side__links">
+          <a href="/picks/" hidden={!takesPicks}>
+            Mark the best lines
+          </a>
+          <a href="/explorer/?network=live">Explorer</a>
+        </p>
       </div>
     </div>
   );

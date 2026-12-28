@@ -1,7 +1,6 @@
 import type { CastChange, Chain, FeedEvent, Hello } from "../feed/events.ts";
 import { greetedCast, likesNews, refreshedCast, retoldCast } from "./cast.ts";
 import { ended, passed, skipped } from "./finishTurn.ts";
-import { withIntro } from "./intro.ts";
 import { withEntries } from "./log.ts";
 import { note } from "./logEntries.ts";
 import { chainNotes, chapterNote, helloNotes, modelLine } from "./notes.ts";
@@ -14,22 +13,22 @@ import { working, written, writtenAgain } from "./writing.ts";
 const UPDATING = "The characters are being updated. The story picks up again in about a minute.";
 
 function greeted(state: StoryState, event: Hello): StoryState {
-  const next = withIntro({
+  const next = {
     ...state,
     cast: greetedCast(event.cast),
     readers: listedReaders(state.readers, event.readers),
     modelLine: modelLine(event.model, event.chain),
     takesPicks: event.takesPicks,
-  });
+  };
   return withEntries(next, ...helloNotes(event));
 }
 
 export function refreshed(state: StoryState, { cast, model, chain }: Hello | Chain): StoryState {
-  return withIntro({
+  return {
     ...state,
     cast: refreshedCast(state.cast, cast),
     modelLine: modelLine(model, chain),
-  });
+  };
 }
 
 type TurnEvent = Extract<FeedEvent, { readonly n: number }>;
@@ -65,7 +64,7 @@ export function applyEvent(state: StoryState, event: FeedEvent, viewer: Viewer):
     case "hello":
       return greeted(state, event);
     case "readers":
-      return withIntro({ ...state, readers: listedReaders(state.readers, event.readers) });
+      return { ...state, readers: listedReaders(state.readers, event.readers) };
     case "cast":
       return retold(state, event.cast);
     case "chapter":

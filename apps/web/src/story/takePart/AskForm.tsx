@@ -6,6 +6,7 @@ import { askQuestion } from "./askQuestion.ts";
 import type { BarPartProps } from "./barProps.ts";
 import { isAskShown } from "./barView.ts";
 import { askWords, voiceAsked } from "./askWords.ts";
+import { Chooser } from "./Chooser.tsx";
 
 export function AskForm({ desk, state, refs }: BarPartProps) {
   const voices = desk.cast() ?? [];
@@ -31,19 +32,14 @@ export function AskForm({ desk, state, refs }: BarPartProps) {
         <label className="sr-only" htmlFor="ask-to">
           Who the question is for
         </label>
-        <select
-          className="ask__to"
-          id="ask-to"
-          value={to}
-          onChange={(event) => choose(event.target.value)}
-        >
+        <Chooser id="ask-to" value={to} onChoose={choose}>
           {state.asks &&
             voices.map(({ id }) => (
               <option key={id} value={id}>
                 {id === "narrator" ? "The narrator" : nameOf(voices, id)}
               </option>
             ))}
-        </select>
+        </Chooser>
         <label className="sr-only" htmlFor="ask-text">
           Your question
         </label>

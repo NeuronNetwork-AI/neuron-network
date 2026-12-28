@@ -1,6 +1,7 @@
 import { shortAddress } from "../../wallet/address.ts";
 import { capitalised, counted, plural } from "../state/numbers.ts";
 import type { Reader } from "../state/storyState.ts";
+import { CastRow } from "./CastRow.tsx";
 
 type ReaderCardProps = {
   readonly reader: Reader;
@@ -17,15 +18,11 @@ export function ReaderCard({ reader, isMine }: ReaderCardProps) {
   const { name, about, by, wallet, isSpeaking } = reader;
   const owner = isMine ? "Your character" : `${by ?? shortAddress(wallet)}'s character`;
   return (
-    <div className={isSpeaking ? "who is-speaking" : "who"}>
-      <p className="who__top">
-        <span className="who__name c-guest">{name}</span>
-        <span className="who__state">{stateOf(reader)}</span>
-      </p>
+    <CastRow name={name} color="guest" state={stateOf(reader)} isSpeaking={isSpeaking}>
       <p className="who__persona">{`${capitalised(about)}.`}</p>
       <p className="who__by">
         <a href={`/profile/?wallet=${encodeURIComponent(wallet)}`}>{owner}</a>
       </p>
-    </div>
+    </CastRow>
   );
 }

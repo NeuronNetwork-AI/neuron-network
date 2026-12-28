@@ -73,6 +73,11 @@ describe("putting a character in the story", () => {
     expect(note()).toBe("Give your character a name first.");
   });
 
+  test("asks for a longer name before the wallet has to sign", async () => {
+    expect(await add("M", TAKEN)).toEqual([]);
+    expect(note()).toBe("That name is too short. Use 2 letters or more.");
+  });
+
   test("says nothing was saved when the wallet does not sign", async () => {
     const wallet = fakeWallet({ signs: () => new Uint8Array([1]) });
 

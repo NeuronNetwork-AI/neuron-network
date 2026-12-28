@@ -1,4 +1,3 @@
-import type { GuestRules } from "../feed/events.ts";
 import { characterOf, secondsUntilAgain, sendsIn } from "./barView.ts";
 import type { BarState } from "./barState.ts";
 
@@ -22,13 +21,12 @@ function changeHint(state: BarState, name: string): string {
     : "Your wallet signs the change, which is free.";
 }
 
-function hint(state: BarState, { nameMin, nameMax }: GuestRules): string {
-  const size = `A name is ${nameMin} to ${nameMax} letters.`;
+function hint(state: BarState): string {
   const name = characterOf(state)?.name;
   if (!state.isEditing || name === undefined) {
-    return `${size} After your wallet signs, the narrator introduces your character and one of the others welcomes it. It then stays in the story and keeps taking turns.`;
+    return "The narrator introduces your character, and it stays in the story and keeps taking turns.";
   }
-  return `${size} ${changeHint(state, name)}`;
+  return changeHint(state, name);
 }
 
 function sendLabel(state: BarState): string {
@@ -41,7 +39,7 @@ export function formWords(state: BarState) {
   return {
     lede: state.isEditing ? `Change ${name}.` : OWN_CHARACTER,
     send: sendLabel(state),
-    hint: state.guests ? hint(state, state.guests) : "",
+    hint: state.guests ? hint(state) : "",
   };
 }
 

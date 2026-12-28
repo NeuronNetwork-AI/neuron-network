@@ -111,7 +111,6 @@ describe("strangers' and the model's words", () => {
 
     expect(document.querySelectorAll("main img, footer img")).toHaveLength(0);
     expect(textOf(".who__name")).toBe(MARKUP);
-    expect(textOf(".story__intro b")).toContain("<img");
     expect(textOf("[data-foot-model]")).toContain(MARKUP);
     expect(textsOf(".log .l__who")).toContain(MARKUP);
     expect(textsOf(".log .l__body")).toContain(`"${MARKUP}"`);
