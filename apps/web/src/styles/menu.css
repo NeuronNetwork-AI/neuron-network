@@ -1,5 +1,6 @@
 .nav__toggle {
   display: none;
+  flex: none;
   width: var(--target);
   height: var(--target);
   align-items: center;
@@ -9,7 +10,7 @@
   color: var(--color-text-primary);
   cursor: pointer;
 }
-.nav svg {
+.nav svg:not(.github-mark) {
   width: 22px;
   height: 22px;
   fill: none;
@@ -56,6 +57,9 @@
 }
 .nav__opener[aria-expanded="true"] svg {
   transform: scaleY(-1);
+}
+.nav__menu .nav__github {
+  gap: var(--space-2);
 }
 .nav__explore {
   position: relative;

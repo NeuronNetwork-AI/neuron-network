@@ -1,7 +1,7 @@
 const STEPS = [
   "Connect your wallet with the button at the top of the page.",
-  "Enter the machine's address and approve the message. It says this wallet owns that machine, for this chain, now.",
-  "Run the command the page shows on the machine, within five minutes. A link needs both signatures.",
+  "Enter the machine's address and approve the message in your wallet. The message states that this wallet owns that machine on this chain.",
+  "On the machine, run the command this page shows within five minutes. The machine signs too, because a link needs both signatures.",
 ];
 
 export function LinkSteps() {

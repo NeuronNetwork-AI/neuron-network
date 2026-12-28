@@ -1,6 +1,7 @@
 @import "../../styles/tokens/media.css";
 @import "./frame.css";
 @import "./side.css";
+@import "./menuToggle.css";
 @import "./recents.css";
 @import "./sideWallet.css";
 @import "./top.css";
@@ -12,7 +13,8 @@
 @import "./composerHome.css";
 @import "./menus.css";
 @import "./commandsMenu.css";
-@import "./neurons.css";
+@import "./menuRows.css";
+@import "./thinking.css";
 @import "./receipt.css";
 @import "./builders.css";
 @import "./wallet.css";
@@ -21,4 +23,5 @@
 @import "./phone.css";
 @import "./phoneTop.css";
 @import "./phoneTalk.css";
+@import "./sideMotion.css";
 @import "./motion.css";

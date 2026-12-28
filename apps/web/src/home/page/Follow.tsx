@@ -22,8 +22,8 @@ export function Follow() {
     <section className="sec" id="follow" aria-labelledby="follow-title">
       <div className="wrap split">
         <header className="split__head">
-          <h2 id="follow-title">Be there when open testing starts</h2>
-          <p className="sec__lede">Each step is posted on X as it ships.</p>
+          <h2 id="follow-title">Follow the project</h2>
+          <p className="sec__lede">We post on X each time a step on the roadmap is finished.</p>
           <a className="btn btn--primary" href={X_ACCOUNT} rel="me noopener">
             Follow @NeuronNetworkAI
             <span className="sr-only"> on X</span>

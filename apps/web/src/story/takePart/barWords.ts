@@ -2,7 +2,7 @@ import type { GuestRules } from "../feed/events.ts";
 import { characterOf, secondsUntilAgain, sendsIn } from "./barView.ts";
 import type { BarState } from "./barState.ts";
 
-const OWN_CHARACTER = "Put your own character in the story.";
+const OWN_CHARACTER = "Add your own character to the story.";
 const ASK_THE_CAST =
   "Ask Lily, Ben, Max or the narrator a question, and they answer on their next turn.";
 
@@ -26,7 +26,7 @@ function hint(state: BarState, { nameMin, nameMax }: GuestRules): string {
   const size = `A name is ${nameMin} to ${nameMax} letters.`;
   const name = characterOf(state)?.name;
   if (!state.isEditing || name === undefined) {
-    return `${size} Your wallet signs it, then the narrator brings your character in and one of the friends welcomes it. It stays in the story after that and keeps talking.`;
+    return `${size} After your wallet signs, the narrator introduces your character and one of the others welcomes it. It then stays in the story and keeps taking turns.`;
   }
   return `${size} ${changeHint(state, name)}`;
 }

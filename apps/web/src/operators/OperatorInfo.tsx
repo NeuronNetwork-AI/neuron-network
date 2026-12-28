@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import { CloseButton } from "./CloseButton.tsx";
+import { CloseButton } from "../page/CloseButton.tsx";
 import type { Fact } from "./operatorFacts.ts";
 import { useCloseFromBackdrop } from "../page/useCloseFromBackdrop.ts";
 import { shortKey } from "./wording.ts";
@@ -17,7 +17,7 @@ export function OperatorInfo({ opened }: { readonly opened: OpenedOperator | nul
   }, [opened]);
   useCloseFromBackdrop(dialog);
   return (
-    <dialog className="opinfo" aria-labelledby="opinfo-h" ref={dialog}>
+    <dialog className="opinfo glass" aria-labelledby="opinfo-h" ref={dialog}>
       <div className="join__head">
         <div>
           <h2 id="opinfo-h" className="opinfo__h">

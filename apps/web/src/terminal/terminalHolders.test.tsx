@@ -37,18 +37,30 @@ test.for([
       "A small model.",
       `4 billion. It costs nothing to use. ${rule}`,
     ]);
-    await click(".side__wallet-icon");
+    await click(".side__wallet button");
 
     expect(find(".wallet__lede")?.textContent).toBe(
-      `Qwen3 4B costs nothing to use. ${rule} Connect yours and approve one message, and the terminal checks what it holds.`,
+      `NEURON holders can talk to our larger models at no cost. ${rule}`,
     );
   },
 );
 
+test("when the larger models ask for different amounts, the wallet window points to the list", async () => {
+  const cheap = { ...HELD, minUsd: 10 };
+  const dear = { ...HELD, id: "huge", name: "Huge 70B", minUsd: 500 };
+  await openTerminal({ models: [FREE, cheap, dear] });
+
+  await click(".side__wallet button");
+
+  expect(find(".wallet__lede")?.textContent).toBe(
+    "NEURON holders can talk to our larger models at no cost. The model list says what each one asks of your wallet.",
+  );
+});
+
 test("the wallet window names the model that stays open to a reader with no NEURON", async () => {
   await openTerminal({ models: [HELD, FREE] });
 
-  await click(".side__wallet-icon");
+  await click(".side__wallet button");
 
   expect(find(".wallet__foot")?.hidden).toBe(false);
   expect(find(".wallet__foot span")?.textContent).toBe("SmolLM2");
@@ -57,7 +69,7 @@ test("the wallet window names the model that stays open to a reader with no NEUR
 test("with no model open to everyone, the wallet window offers none", async () => {
   await openTerminal({ models: [HELD] });
 
-  await click(".side__wallet-icon");
+  await click(".side__wallet button");
 
   expect(find(".wallet__foot")?.hidden).toBe(true);
 });
@@ -76,7 +88,7 @@ async function signInWith(sign: string) {
       },
     }),
   );
-  await click(".side__wallet-icon");
+  await click(".side__wallet button");
   await click(".wallet__pick");
   return { terminal, signed };
 }

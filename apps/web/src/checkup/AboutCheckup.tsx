@@ -16,7 +16,8 @@ export function AboutCheckup() {
             you&apos;ve really paid or been paid by.
           </li>
           <li>
-            Tiny means at most 0.0001 SOL, zero of any token, or at most a cent of USDC or USDT.
+            A tiny amount is at most 0.0001 SOL, zero of any token, or at most a cent of USDC or
+            USDT.
           </li>
           <li>
             In 1,055 busy wallets we sampled on 2026-12-16, 15% had been sent a fake within about a
@@ -28,13 +29,23 @@ export function AboutCheckup() {
       <div>
         <h2>What it doesn&apos;t check</h2>
         <ul className="facts">
-          <li>Transactions older than the last 500.</li>
-          <li>Fake addresses that never sent you anything, like one pasted into a chat.</li>
-          <li>Permissions kept by other programs, such as a marketplace listing or staking.</li>
+          <li>It doesn&apos;t read transactions older than the last 500.</li>
           <li>
-            Tokens whose creator can move them out of any wallet. Some new tokens are made that way.
+            It can&apos;t find fake addresses that never sent you anything, such as one pasted into
+            a chat.
           </li>
-          <li>It can&apos;t stop a transaction while you sign it. Only your wallet can.</li>
+          <li>
+            It doesn&apos;t show permissions kept by other programs, such as a marketplace listing
+            or staking.
+          </li>
+          <li>
+            It doesn&apos;t flag tokens whose creator can move them out of any wallet, which is how
+            some new tokens are made.
+          </li>
+          <li>
+            It can&apos;t stop a transaction while you are signing it, because only your wallet can
+            do that.
+          </li>
         </ul>
       </div>
     </section>

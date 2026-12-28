@@ -5,7 +5,8 @@ import type { Desk } from "./desk/Desk.ts";
 import { closeDrawer } from "./desk/drawer.ts";
 import { closeReceipt } from "./desk/receiptActions.ts";
 import type { TerminalState } from "./desk/state.ts";
-import { NeuronsBehind } from "./neurons/NeuronsBehind.tsx";
+import { ThinkingDust } from "./thinking/ThinkingDust.tsx";
+import { DustBackdrop } from "../dust/backdrop/DustBackdrop.tsx";
 import "./styles/index.css";
 import { Composer } from "./view/composer/Composer.tsx";
 import { Home } from "./view/home/Home.tsx";
@@ -14,18 +15,20 @@ import { listens } from "./view/listens.ts";
 import { classes } from "./view/log/useIsNew.ts";
 import { ModelsMenu } from "./view/menu/ModelsMenu.tsx";
 import { ReceiptPanel } from "./view/receipt/ReceiptPanel.tsx";
+import { MenuToggle } from "./view/side/MenuToggle.tsx";
 import { SideMenu } from "./view/side/SideMenu.tsx";
+import { useMenuShown } from "./view/side/useMenuShown.ts";
 import { Sprite } from "./view/Sprite.tsx";
 import { TopBar } from "./view/top/TopBar.tsx";
 import { useDesk, usePart } from "./view/useDesk.ts";
 import { useGlobalKeys } from "./view/useGlobalKeys.ts";
 import { WalletDialog } from "./view/wallet/WalletDialog.tsx";
 
-function frameOf({ conversation, isRail, receipt, isDrawerOpen }: TerminalState): string {
+function frameOf({ conversation, isMenuHidden, receipt, isDrawerOpen }: TerminalState): string {
   return classes(
     "app",
     isHome(conversation) && "is-home",
-    isRail && "is-rail",
+    isMenuHidden && "menu-hidden",
     receipt !== null && "has-receipt",
     isDrawerOpen && "menu-open",
   );
@@ -46,7 +49,7 @@ function Main({ desk }: { readonly desk: Desk }) {
   return (
     <main className="main" id="main" inert={isDrawerOpen}>
       <h1 className="sr-only">Terminal</h1>
-      <NeuronsBehind desk={desk} />
+      <ThinkingDust desk={desk} />
       <TopBar desk={desk} />
       <div className="screen" ref={desk.bottom.attach}>
         <div className="screen__in">
@@ -64,14 +67,17 @@ function Main({ desk }: { readonly desk: Desk }) {
 export function TerminalPage() {
   const desk = useDesk();
   const frame = usePart(desk, frameOf);
+  const isMenuShown = useMenuShown(desk);
   useGlobalKeys(desk);
   return (
     <>
+      <DustBackdrop isPushed={isMenuShown} />
       <Sprite />
       <a className="skip" href="#cli-input">
         Skip to the message box
       </a>
       <div className={frame}>
+        <MenuToggle desk={desk} />
         <SideMenu desk={desk} />
         <Scrim desk={desk} />
         <Main desk={desk} />

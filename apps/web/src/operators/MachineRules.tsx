@@ -4,24 +4,30 @@ export function MachineRules() {
       <li>
         <b>The gate</b>
         <span>
-          When your wallet stops passing, your machines are paused within about 30 seconds, and
-          carry on by themselves when it passes again.
+          Your wallet passes the gate while it holds enough NEURON. If it stops passing, your
+          machines are paused within about 30 seconds, and they start again automatically once it
+          passes.
         </span>
       </li>
       <li>
         <b>The trial</b>
         <span>
-          A new machine gets a quarter of a full share of requests, and a full share after 100
-          correct answers.
+          A new machine starts with a quarter of a full share of requests, and gets a full share
+          after 100 correct answers.
         </span>
       </li>
       <li>
         <b>Wrong answers</b>
-        <span>Three wrong answers take out that machine. Your other machines carry on.</span>
+        <span>
+          A machine that gives three wrong answers is removed, and your other machines keep working.
+        </span>
       </li>
       <li>
         <b>The team</b>
-        <span>Can remove any machine. A machine it removed is not let back in by itself.</span>
+        <span>
+          The team can remove any machine, and a machine it has removed is not let back in
+          automatically.
+        </span>
       </li>
     </ul>
   );

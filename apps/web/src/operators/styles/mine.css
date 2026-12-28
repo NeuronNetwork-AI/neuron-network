@@ -126,3 +126,8 @@
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
+@media (--touch) {
+  .status input {
+    font-size: var(--text-md);
+  }
+}

@@ -14,10 +14,6 @@ export type FeedSource = {
 export type OpenFeed = (url: string, handlers: FeedHandlers) => FeedSource;
 
 export type Environment = {
-  readonly now: () => number;
-  readonly requestFrame: (draw: (now: number) => void) => number;
-  readonly cancelFrame: (frame: number) => void;
-  readonly random: () => number;
   readonly load: LoadFile;
   readonly openFeed: OpenFeed | null;
 };
@@ -36,10 +32,6 @@ function openEventSource(url: string, handlers: FeedHandlers): FeedSource {
 
 export function browserEnvironment(): Environment {
   return {
-    now: () => performance.now(),
-    requestFrame: (draw) => requestAnimationFrame(draw),
-    cancelFrame: (frame) => cancelAnimationFrame(frame),
-    random: () => Math.random(),
     load: (url, init) => fetch(url, init),
     openFeed: typeof EventSource === "undefined" ? null : openEventSource,
   };

@@ -15,7 +15,7 @@ function classOf({ isStory, voice, isNew, phase }: LineEntry): string {
 export function StoryLine({ line }: { readonly line: LineEntry }) {
   return (
     <p className={classOf(line)}>
-      <span className="l__who" title={line.title ?? undefined}>
+      <span className={line.isStory ? "l__who sr-only" : "l__who"} title={line.title ?? undefined}>
         {line.name}
       </span>
       <span className={line.phase === "writing" ? "l__body thinking" : "l__body"}>{line.body}</span>

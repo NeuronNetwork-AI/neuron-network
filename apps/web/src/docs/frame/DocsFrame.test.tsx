@@ -53,7 +53,6 @@ test("a page with a single heading has no On this page list", () => {
 test.for([
   ["Docs", "/docs/"],
   ["How it works", "/docs/how-it-works/"],
-  ["Official links", "/docs/what-runs-where/"],
 ] as const)("the footer under a docs page sends %s to %s", ([label, expected]) => {
   openDocs("/docs/how-it-works/");
 

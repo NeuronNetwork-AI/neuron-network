@@ -9,7 +9,7 @@ export function ReceiptLinks({ place }: { readonly place: string }) {
   const address = `${EXPLORER}${place}`;
   return (
     <div className="receipt__acts">
-      <a className="btn btn--outline btn--small" href={address} target="_blank" rel="noopener">
+      <a className="btn btn--secondary btn--small" href={address} target="_blank" rel="noopener">
         Open in Explorer
         <Icon name="out" />
       </a>

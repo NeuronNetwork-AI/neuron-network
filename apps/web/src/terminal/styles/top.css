@@ -9,14 +9,18 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 60px;
+  min-height: var(--top-h);
   padding: var(--space-2) var(--space-5);
-  border-bottom: 1px solid var(--color-border);
+  transition: padding-left var(--slow) var(--ease);
 }
-.is-home .top {
-  border-bottom-color: transparent;
+@media (--from-tablet) {
+  .menu-hidden .top {
+    padding-left: calc(var(--target) + var(--space-6));
+  }
+  .menu-hidden .top__new {
+    display: inline-grid;
+  }
 }
-.top__menu,
 .top__new,
 .top__pick {
   display: none;

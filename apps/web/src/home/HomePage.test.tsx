@@ -23,17 +23,19 @@ beforeEach(() => {
 });
 
 describe("the top of the page", () => {
-  it("sends the reader to the terminal or to how it works", () => {
+  it("sends the reader to the terminal or to the code", () => {
     open();
 
-    const hero = within(screen.getByRole("region", { name: "Verifiable, private AI on Solana" }));
+    const hero = within(
+      screen.getByRole("region", { name: "A decentralized network for verifiable AI" }),
+    );
     const links = hero
       .getAllByRole("link")
       .map((link) => [link.textContent, link.getAttribute("href")]);
 
     expect(links).toEqual([
-      ["Ask it something", "/terminal/"],
-      ["See how it works", "#how"],
+      ["Ask the model a question", "/terminal/"],
+      ["View on GitHub", "https://github.com/NeuronNetwork-AI/neuron-network"],
     ]);
   });
 });
@@ -92,6 +94,21 @@ describe("the live story", () => {
     act(() => feeds.latest().handlers.error());
 
     expect(screen.getByText("Reconnecting to the story.")).toBeDefined();
+  });
+});
+
+describe("the code", () => {
+  it("leads to the repository, the quickstart and the way to help", () => {
+    open();
+
+    const code = within(screen.getByRole("region", { name: "The code is open source" }));
+
+    expect(code.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "https://github.com/NeuronNetwork-AI/neuron-network",
+      "https://github.com/NeuronNetwork-AI/neuron-network",
+      "/docs/quickstart.html",
+      "https://github.com/NeuronNetwork-AI/neuron-network/blob/main/CONTRIBUTING.md",
+    ]);
   });
 });
 

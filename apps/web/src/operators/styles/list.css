@@ -53,3 +53,8 @@ button.key {
 .empty .btn {
   margin-top: var(--space-2);
 }
+@media (--touch) {
+  button.key {
+    min-height: var(--target);
+  }
+}

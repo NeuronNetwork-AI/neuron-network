@@ -28,10 +28,6 @@ const notFound: LoadFile = async () => new Response("", { status: 404 });
 
 export function fakeEnvironment(parts: Partial<Environment> = {}): Environment {
   return {
-    now: () => 0,
-    requestFrame: () => 1,
-    cancelFrame: () => undefined,
-    random: () => 0.5,
     load: notFound,
     openFeed: null,
     ...parts,

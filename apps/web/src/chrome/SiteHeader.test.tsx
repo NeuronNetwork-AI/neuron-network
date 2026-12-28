@@ -22,6 +22,7 @@ test("the menu leads to every part of the site", () => {
     "/checkup/",
     "/docs/",
     "/docs/roadmap/",
+    "https://github.com/NeuronNetwork-AI",
   ]);
 });
 

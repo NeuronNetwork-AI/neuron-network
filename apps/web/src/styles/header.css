@@ -6,12 +6,18 @@
   position: sticky;
   top: 0;
   z-index: 50;
+}
+.nav::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-scrim);
   backdrop-filter: blur(20px) saturate(1.4);
 }
 @supports (animation-timeline: scroll()) {
-  .nav {
+  .nav::before {
     animation: nav-settles linear both;
     animation-timeline: scroll(root);
     animation-range: 0 64px;
@@ -24,7 +30,7 @@
     backdrop-filter: blur(0) saturate(1);
   }
 }
-.nav.is-open {
+.nav.is-open::before {
   background: var(--color-background);
   animation: none;
 }

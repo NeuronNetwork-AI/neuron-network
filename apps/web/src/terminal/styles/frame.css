@@ -34,7 +34,9 @@ kbd {
 }
 
 .app {
-  --side-w: 272px;
+  --menu-w: 272px;
+  --top-h: 60px;
+  --side-w: var(--menu-w);
   --receipt-w: 0px;
   display: grid;
   grid-template-columns: var(--side-w) minmax(0, 1fr) var(--receipt-w);
@@ -43,9 +45,9 @@ kbd {
   font-size: var(--text-md);
   line-height: 1.5;
 }
-.app.is-rail,
-.pre-rail .app {
-  --side-w: 64px;
+.app.menu-hidden,
+.pre-menu-hidden .app {
+  --side-w: 0px;
 }
 @media (--from-laptop) {
   .app.has-receipt {

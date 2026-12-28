@@ -1,14 +1,14 @@
 export const STATUS_MEANINGS: Readonly<Record<string, string>> = {
   "waiting for its card check":
-    "Linked. The machine has not asked to join yet: it does that after its cards pass their check. Start it.",
-  "waiting for the gate": "The machine asked to join, and its wallet doesn't pass the gate yet.",
+    "This machine is linked but has not asked to join yet. Start it, and it will ask once its cards have passed their check.",
+  "waiting for the gate": "This machine asked to join, but its wallet doesn't pass the gate yet.",
   trial:
-    "Working on a trial: a quarter of a full share of requests until it has 100 correct answers.",
-  working: "Working, with a full share of requests.",
+    "This machine is on trial, and gets a quarter of a full share of requests until it has 100 correct answers.",
+  working: "This machine is working, with a full share of requests.",
   "paused by the gate":
-    "Paused: its wallet doesn't pass the gate now. It gets no new work, and what it held went to other machines. It carries on by itself when the wallet passes.",
-  out: "Out: three wrong answers. The others of this wallet carry on.",
+    "This machine is paused because its wallet doesn't pass the gate right now. Its unfinished work went to other machines, and it starts again automatically when the wallet passes.",
+  out: "This machine was removed after three wrong answers. This wallet's other machines keep working.",
   blocked:
-    "Blocked: three machines of this wallet were taken out, so none of them gets work and it can't link new ones until the team lets it lend again.",
-  removed: "Taken off the list by the team. It is not let in again by itself.",
+    "Three of this wallet's machines were removed, so none of its machines gets work and it can't link new ones until the team allows it again.",
+  removed: "The team removed this machine, and it is not let back in automatically.",
 };

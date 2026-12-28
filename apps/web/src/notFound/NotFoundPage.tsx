@@ -6,14 +6,17 @@ export function NotFoundPage() {
     <SiteFrame>
       <main className="wrap lost" id="main">
         <p className="caption">404</p>
-        <h1>This page is off chain.</h1>
-        <p>The link may be old or mistyped. The model keeps writing, though.</p>
+        <h1>Page not found</h1>
+        <p>
+          There is no page at this address. The link may be out of date, or the address may have
+          been mistyped.
+        </p>
         <div className="lost__cta">
           <a className="btn btn--primary" href="/">
             Go to the home page
           </a>
           <a className="btn btn--secondary" href="/story/">
-            Watch the live story
+            Read the live story
           </a>
         </div>
       </main>

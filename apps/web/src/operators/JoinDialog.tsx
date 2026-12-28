@@ -1,5 +1,5 @@
 import { useCopyAnswer } from "../chrome/CopyButton.tsx";
-import { CloseButton } from "./CloseButton.tsx";
+import { CloseButton } from "../page/CloseButton.tsx";
 import { reachByTab } from "./dialogFocus.ts";
 import { JoinChoices } from "./JoinChoices.tsx";
 import { setupPrompt } from "./setupPrompt.ts";
@@ -36,7 +36,7 @@ function SetupToPaste({ choice }: Pick<JoinSetup, "choice">) {
 export function JoinDialog({ dialog, choice, change }: Omit<JoinSetup, "open">) {
   useCloseFromBackdrop(dialog);
   return (
-    <dialog className="join" aria-labelledby="join-h" ref={dialog}>
+    <dialog className="join glass" aria-labelledby="join-h" ref={dialog}>
       <div className="join__head">
         <h2 id="join-h">Join the network</h2>
         <CloseButton onClose={() => dialog.current?.close()} />

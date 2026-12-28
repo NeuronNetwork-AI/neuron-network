@@ -37,8 +37,8 @@ function Rubric() {
         <div>
           <dt>Not sure</dt>
           <dd>
-            You can&apos;t tell either way. A set of ten needs at least one line marked good or not
-            good.
+            Use this when you can&apos;t tell either way. A set of ten needs at least one line
+            marked good or not good.
           </dd>
         </div>
       </dl>
@@ -69,10 +69,10 @@ export function AboutPicks({ opening }: { readonly opening: Opening }) {
             can read <a href={logAddress}>the log</a> and check every signature.
           </li>
           <li>
-            You don&apos;t choose the lines. Each line goes to up to three readers, so picks can be
-            compared.
+            The lines are chosen for you, and each one goes to up to three readers so that their
+            picks can be compared.
           </li>
-          <li>We want the next version of the model to learn from the lines readers mark good.</li>
+          <li>We want to train the next version of the model on the lines readers mark good.</li>
         </ul>
         <CountsLine opening={opening} />
       </div>

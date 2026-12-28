@@ -28,12 +28,21 @@ Run them in this folder, with Node 22.18 or later.
 | `src/state/`, `src/timers/` | A value many components follow, each redrawn only when its own part changes, and timers that stop together when a page closes |
 | `src/styles/` | The brand's values and the styles every page shares, in the order `index.css` lists them |
 | `src/testing/` | Fakes the tests share |
-| `build/` | Writing each page's content into its HTML, and serving the pages while you work |
+| `build/` | Writing each page's content into its HTML, what search engines and AI assistants read, the font, and serving the pages while you work |
 | `rules/` | The checks for comments, for the length of pages and styles, and for values that aren't tokens |
 
 ## How a page works
 
 `npm run build` draws each page once and writes the result into its HTML, so a page has its words before any script runs and search engines can read it. React then takes over that HTML in the browser. The first drawing has to be the same in both places. Anything only the browser knows (the wallet, the date, the address bar, the screen) is therefore read in an effect or through `useSyncExternalStore`, never while drawing.
+
+### What a build adds
+
+- **The font.** Satoshi's licence allows a site to serve the files itself and doesn't allow them in a repo, so a build downloads the untouched files from Fontshare into `dist/assets`. If Fontshare can't be reached, the build says so and the pages load the font from Fontshare's server, which is slower. `npm run dev` always does that. Until the font arrives, text is drawn in Arial or Roboto stretched to the same size (`type.css`), so nothing moves.
+- **Styles.** Each page carries its styles in its HTML, so its first drawing waits for one file only.
+- **For search engines.** Facts about each page (`structuredData.ts`), taken from the page itself, including the homepage's questions. `listedPages.test.ts` fails when a page has no address, title or description of the right length, or is missing from `sitemap.xml` or `llms.txt`. A page with `noindex` is left out.
+- **For AI assistants.** A Markdown copy of each docs page beside it, and all of them in `llms-full.txt`. Nothing is written by hand: they come from the built pages.
+
+The picture shown when a link is shared is `apps/site/brand/share-card.jpg`, a screenshot of the homepage at 1200 by 630. Retake it when the hero changes.
 
 A page is handed its services by `openPage` and reads them with `useServices()`:
 

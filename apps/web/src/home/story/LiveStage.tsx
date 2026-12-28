@@ -1,15 +1,17 @@
+import { DustThread } from "../../dust/DustThread.tsx";
+import { useStage } from "../page/stage.ts";
 import { LiveLines } from "./LiveLines.tsx";
 import type { LiveMark } from "./storyState.ts";
-import { StoryThread } from "./StoryThread.tsx";
 import { useStory } from "./useStory.ts";
 
 const RESTING_NOTES: Record<LiveMark, string> = {
   recent: "Recent lines from the story.",
-  live: "The model on chain writes every word they say, day and night.",
+  live: "The model writes the characters' lines around the clock.",
   reconnecting: "Reconnecting to the story.",
 };
 
 export function LiveStage() {
+  const { signals } = useStage();
   const { lines, mark, note } = useStory();
   const isTelling = mark === "live" && note;
   return (
@@ -17,7 +19,7 @@ export function LiveStage() {
       <div className="stage__view">
         <LiveLines lines={lines} />
       </div>
-      <StoryThread />
+      <DustThread fireOn={signals.onFire} />
       <figcaption className="stage__note">
         <span>{isTelling ? note : RESTING_NOTES[mark]}</span>
         <a href="#neuron">Where it runs</a>

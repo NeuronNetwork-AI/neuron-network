@@ -58,3 +58,8 @@
     font-size: var(--text-sm);
   }
 }
+@media (--touch) {
+  .ab__ids dd a {
+    padding-block: var(--space-3);
+  }
+}

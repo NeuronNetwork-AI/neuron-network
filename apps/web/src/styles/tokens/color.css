@@ -19,6 +19,10 @@
   --color-text-secondary: #aba5ad;
   --color-text-faint: #8f8892;
   --color-lit: #fff;
+  --color-glass: color-mix(in srgb, var(--color-lit) 13%, transparent);
+  --color-glass-active: color-mix(in srgb, var(--color-lit) 10%, transparent);
+  --color-glass-hover: color-mix(in srgb, var(--color-lit) 21%, transparent);
+  --color-glass-panel: color-mix(in srgb, var(--color-surface) 46%, transparent);
   --color-lit-soft: color-mix(in srgb, var(--color-lit) 7%, transparent);
 
   --color-primary-soft: color-mix(in srgb, var(--color-primary) 12%, transparent);

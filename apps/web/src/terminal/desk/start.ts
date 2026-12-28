@@ -1,10 +1,16 @@
 import { renderWallet } from "../holder/passes.ts";
-import { CHAT_KEY, CHAT_MODEL_KEY, RAIL_KEY, REMOVED_VIEW_KEY, TYPED_KEY } from "../memory/keys.ts";
+import {
+  CHAT_KEY,
+  CHAT_MODEL_KEY,
+  MENU_HIDDEN_KEY,
+  REMOVED_VIEW_KEY,
+  TYPED_KEY,
+} from "../memory/keys.ts";
 import { parseTyped } from "../memory/typed.ts";
 import { Timers } from "../../timers/Timers.ts";
 import { bring, stopBringing } from "./bringing.ts";
 import type { Desk } from "./Desk.ts";
-import { setRail } from "./drawer.ts";
+import { hideMenu } from "./drawer.ts";
 import { check } from "./opening.ts";
 import { showRecents } from "./shelf.ts";
 import { converse } from "./speak.ts";
@@ -28,9 +34,9 @@ function stop(desk: Desk): void {
 
 export function start(desk: Desk): () => void {
   desk.timers = new Timers();
-  setRail(desk, desk.device.read(RAIL_KEY) === "1");
+  hideMenu(desk, desk.device.read(MENU_HIDDEN_KEY) === "1");
   desk.device.remove(REMOVED_VIEW_KEY);
-  document.documentElement.classList.remove("pre-rail", "pre-chat");
+  document.documentElement.classList.remove("pre-menu-hidden", "pre-chat");
   bringBackTab(desk);
   const unsubscribe = desk.wallet.subscribe(() => renderWallet(desk));
   void desk.wallet.resume().then(() => renderWallet(desk));

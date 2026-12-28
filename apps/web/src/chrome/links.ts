@@ -24,6 +24,9 @@ export type FooterLink = {
 export const HOME = "/";
 export const PROFILE = "/profile/";
 export const OFFICIAL_LINKS = "/docs/what-runs-where/";
+export const GITHUB = "https://github.com/NeuronNetwork-AI";
+export const REPOSITORY = `${GITHUB}/neuron-network`;
+export const CONTRIBUTING = `${REPOSITORY}/blob/main/CONTRIBUTING.md`;
 export const X_ACCOUNT = "https://x.com/NeuronNetworkAI";
 
 export const TERMINAL: MenuLink = { page: "terminal", label: "Terminal", href: "/terminal/" };
@@ -33,14 +36,14 @@ export const EXPLORE_LINKS: readonly ExploreLink[] = [
     page: "story",
     label: "Live story",
     href: "/story/",
-    about: "Written on chain, day and night",
+    about: "A story a language model writes on chain",
     icon: "M5 5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1-2-2V5Zm0 14a2 2 0 0 1 2-2h12",
   },
   {
     page: "models",
     label: "Models",
     href: "/models/",
-    about: "What runs on the network today",
+    about: "The language models the network runs",
     icon: "m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5",
   },
   {
@@ -54,7 +57,7 @@ export const EXPLORE_LINKS: readonly ExploreLink[] = [
     page: "operators",
     label: "Operators",
     href: "/operators/",
-    about: "The machines that run the models",
+    about: "Run a machine for the network",
     icon: "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01",
   },
   {

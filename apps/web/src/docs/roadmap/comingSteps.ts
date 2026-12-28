@@ -3,9 +3,10 @@ import type { RoadmapStep } from "./roadmapStep.ts";
 export const CURRENT_STEPS: readonly RoadmapStep[] = [
   {
     title: "Private mode",
-    short: "Ask anything in private, and prove what the AI told you.",
+    short:
+      "Questions will stay off the public chain, and you will still be able to prove which model answered.",
     story: [
-      "Private mode keeps your words off the public chain, seen by the machines that answer and nobody else. The model stays open: its weights are public for anyone to inspect and test, and locked so nobody can swap them. You get an answer you can prove came from that exact model, without showing what you asked unless you choose to. Then it moves to sealed hardware, where even the machine's owner can't see your question. Until private mode ships, questions on the testnet are public.",
+      "Private mode will keep your words off the public chain, so only the machines that answer you will see them. The model itself stays open, with weights that are public for anyone to inspect and test, and locked so nobody can replace them. You will be able to prove that an answer came from that exact model without showing what you asked. After that, private mode moves to sealed hardware, where even the machine's owner can't see your question. Until private mode ships, questions on the testnet are public.",
     ],
   },
 ];
@@ -13,33 +14,34 @@ export const CURRENT_STEPS: readonly RoadmapStep[] = [
 export const NEXT_STEPS: readonly RoadmapStep[] = [
   {
     title: "H100s and other servers",
-    short: "Datacenter graphics cards join the network to run bigger models.",
+    short: "Datacenter graphics cards will join the network to run bigger models.",
     story: [
-      "We add H100s and other datacenter servers alongside home computers. They have room for models many times bigger than a home card can hold.",
-      "Some of these cards are sealed: they run a model without even the machine's owner being able to look inside. That lets private requests use bigger models too.",
+      "We will add H100s and other datacenter servers alongside home computers. They have room for models many times bigger than a home card can hold.",
+      "Some of these cards can be sealed, which means they run a model without even the machine's owner being able to see what it is working on. That will let private requests use bigger models too.",
     ],
   },
   {
     title: "Choosing a model",
-    short: "You pick which model answers you.",
+    short: "You will be able to pick which model answers your question.",
     story: [
-      "We load different models onto specific machines, each matched to the hardware it needs. When you ask, you choose the model, and your request goes to the machines that carry it.",
-      "Every model's weights stay public and fixed, so you know exactly what answered you.",
+      "We will load different models onto specific machines, each matched to the hardware it needs. When you ask a question you will choose the model, and your request will go to the machines that run it.",
+      "Every model's weights stay public and fixed, so you will always know exactly which model answered you.",
     ],
   },
   {
-    title: "A place to build",
-    short: "Pick a model with open infrastructure, try it, and launch your own app on top of it.",
+    title: "Tools for building apps",
+    short: "Developers will be able to pick a model, try it and use it in an app of their own.",
     story: [
-      "Builders pick a model, try it, and get what they need to plug it into their own app, without running any servers of their own.",
-      "Every answer their app gets is written on the network's machines, checked, and traceable. They build the product, and the network runs the model.",
+      "Developers will be able to pick a model, try it, and get what they need to connect it to their own app without running any servers.",
+      "Every answer their app receives will be written on the network's machines, checked and traceable.",
     ],
   },
   {
     title: "Neuron Network's main network",
-    short: "Neuron Network's main network opens.",
+    short:
+      "Anyone will be able to use a permanent chain, with at least one block producer from outside the team.",
     story: [
-      "Its history is kept for good and anyone can send it transactions. It opens with at least one block producer from outside the team, anyone can check every block, and more producers join after it.",
+      "The main network's history will be kept permanently, and anyone will be able to send it transactions. It will open with at least one block producer from outside the team, with more to join afterwards, and anyone will be able to check every block.",
     ],
     when: "Target: Jan to Mar 2027",
   },

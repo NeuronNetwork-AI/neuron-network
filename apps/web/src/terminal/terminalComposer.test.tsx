@@ -10,16 +10,19 @@ function standAt(element: HTMLElement | null, top: number, bottom: number): void
   vi.spyOn(element, "getBoundingClientRect").mockReturnValue(spot);
 }
 
-test("the neurons fire while the model is answering, and settle once it's done", async () => {
+test("the dust gathers while the model thinks, streams while it writes, then settles", async () => {
   const terminal = await openTerminal();
-  const isFiring = () => find(".neurons")?.classList.contains("is-firing");
-  expect(isFiring()).toBe(false);
+  const phase = () => find(".thinking-dust")?.className;
+  expect(phase()).toBe("thinking-dust is-resting");
 
   await terminal.begin("first");
-  expect(isFiring()).toBe(true);
+  expect(phase()).toBe("thinking-dust is-thinking");
+
+  await terminal.hear({ type: "text", turn: 1, text: "Hi" });
+  expect(phase()).toBe("thinking-dust is-writing");
 
   await terminal.hear(END);
-  expect(isFiring()).toBe(false);
+  expect(phase()).toBe("thinking-dust is-resting");
 });
 
 test("a press on the empty part of the chat box puts the cursor in it", async () => {

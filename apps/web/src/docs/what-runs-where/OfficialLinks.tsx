@@ -1,6 +1,6 @@
 import { CONTRACT_ADDRESS } from "../../chrome/contractAddress.ts";
 import { CopyButton } from "../../chrome/CopyButton.tsx";
-import { X_ACCOUNT } from "../../chrome/links.ts";
+import { GITHUB, X_ACCOUNT } from "../../chrome/links.ts";
 import { Heading } from "../frame/Heading.tsx";
 import { OFFICIAL } from "./sections.ts";
 
@@ -30,18 +30,20 @@ export function OfficialLinks() {
           </dd>
         </div>
         <div>
-          <dt>Code</dt>
+          <dt>GitHub</dt>
           <dd>
-            Public under the Apache License 2.0. The link is in the{" "}
-            <a href="/docs/quickstart.html">Quickstart</a>.
+            <a href={GITHUB} rel="me noopener">
+              github.com/NeuronNetwork-AI
+            </a>
+            , public under the Apache License 2.0
           </dd>
         </div>
       </dl>
       <p className="ab__note">
-        NEURON is our token on Solana, and the address above is its contract address. We have no
-        other. Other coins use the name Neuron Network or the ticker NEURON, among them an older
-        coin at <code>ri2LpBrRBXxXAPrU97fD5mmaaGNb72fy5qaLmUnpump</code>. They have nothing to do
-        with us, so check the whole address, never the name alone.
+        NEURON is our only token. It is on Solana, and the address above is its contract address.
+        Other coins use the name Neuron Network or the ticker NEURON, among them an older coin at{" "}
+        <code>ri2LpBrRBXxXAPrU97fD5mmaaGNb72fy5qaLmUnpump</code>. They have nothing to do with us,
+        so always check the whole address and don&apos;t rely on the name.
       </p>
     </section>
   );

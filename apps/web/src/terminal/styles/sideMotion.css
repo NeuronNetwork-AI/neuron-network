@@ -1,0 +1,70 @@
+.app {
+  transition: --side-w var(--slow) var(--ease);
+}
+.side {
+  transition: visibility 0s;
+}
+.side > *,
+.side__group > * {
+  transition:
+    opacity var(--slow) var(--ease) var(--wait, 0ms),
+    transform var(--slow) var(--ease) var(--wait, 0ms);
+}
+.side > :nth-child(2) {
+  --wait: 40ms;
+}
+.side__group > :nth-child(1) {
+  --wait: 70ms;
+}
+.side__group > :nth-child(2) {
+  --wait: 100ms;
+}
+.side__group > :nth-child(3) {
+  --wait: 130ms;
+}
+.side__group > :nth-child(4) {
+  --wait: 160ms;
+}
+.side > :nth-child(n + 4) {
+  --wait: 190ms;
+}
+.side__list > li {
+  transition:
+    opacity var(--slow) var(--ease),
+    transform var(--slow) var(--ease);
+}
+@starting-style {
+  .side__list > li {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-3)));
+  }
+}
+@media (--from-tablet) {
+  .menu-hidden .side,
+  .pre-menu-hidden .side {
+    visibility: hidden;
+    transition: visibility 0s var(--slow);
+  }
+  .menu-hidden .side > *,
+  .menu-hidden .side__group > * {
+    --wait: 0ms;
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-6)));
+  }
+}
+@media (--below-tablet) {
+  .app:not(.menu-open) .side > *,
+  .app:not(.menu-open) .side__group > * {
+    --wait: 0ms;
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-6)));
+  }
+}
+@media (--still) {
+  .app,
+  .app .side,
+  .side *,
+  .side *::before {
+    transition: none;
+  }
+}

@@ -11,16 +11,6 @@ type ItemProps = {
   readonly model: Model;
 };
 
-function Tag({ isHeld }: { readonly isHeld: boolean }) {
-  if (!isHeld) return <span className="tag tag--open">Open to everyone</span>;
-  return (
-    <span className="tag tag--held">
-      <Icon name="lock" />
-      NEURON holders
-    </span>
-  );
-}
-
 function Mark({ desk, model, isOn }: ItemProps & { readonly isOn: boolean }) {
   const hasPass = usePart(desk, (state) => state.pass !== null);
   const isConnected = useWallet().kind === "connected";
@@ -45,9 +35,9 @@ export function ModelItem({ desk, model }: ItemProps) {
       aria-checked={isOn}
       onClick={() => chooseFromMenu(desk, model)}
     >
-      <span className="menu__name">
+      <span className="menu__name menu__slides">
         <span>{model.name}</span>
-        <Tag isHeld={model.isHeld} />
+        <span className="menu__who">{model.isHeld ? "NEURON holders" : "Open to everyone"}</span>
       </span>
       <Mark desk={desk} model={model} isOn={isOn} />
       <span className="menu__about">{aboutOf(model, openedAt)}</span>

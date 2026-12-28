@@ -6,6 +6,8 @@
     right: 0;
     bottom: 0;
     width: min(420px, 100%);
+    background: var(--color-glass-panel);
+    backdrop-filter: blur(32px) saturate(1.5);
   }
   .has-receipt .scrim:not([hidden]) {
     display: block;

@@ -9,7 +9,6 @@ function Head() {
   return (
     <div className="home__head">
       <h2 className="home__h" id="home-h">
-        <img src="/brand/neuron-mark.png" width="215" height="202" alt="" />
         What do you want to ask?
       </h2>
     </div>

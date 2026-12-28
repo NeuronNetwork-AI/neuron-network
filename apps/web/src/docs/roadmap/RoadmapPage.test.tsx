@@ -15,21 +15,21 @@ test("every step starts closed, under its stage and in order", () => {
 
   expect(stages).toEqual({
     done: [
-      ["An AI that lives on Solana", false],
+      ["A language model on Solana", false],
       ["A chain built for AI", false],
-      ["AI writing on chain, nonstop", false],
-      ["1,000 times bigger", false],
-      ["Readers step into the story", false],
-      ["Live on Solana's main network, for good", false],
+      ["A story written on chain around the clock", false],
+      ["A model 1,000 times bigger", false],
+      ["Readers take part in the story", false],
+      ["The model on Solana's main network", false],
       ["Anyone can check every block", false],
-      ["Your graphics card joins the network", false],
-      ["4 billion parameters", false],
+      ["Graphics cards can join the network", false],
+      ["A model with 4 billion parameters", false],
     ],
     now: [["Private mode", false]],
     next: [
       ["H100s and other servers", false],
       ["Choosing a model", false],
-      ["A place to build", false],
+      ["Tools for building apps", false],
       ["Neuron Network's main network", false],
     ],
   });

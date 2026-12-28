@@ -1,0 +1,79 @@
+@media (--below-tablet) {
+  .side {
+    grid-template-rows: auto;
+    gap: var(--space-2);
+    padding: var(--space-4) 0 0;
+  }
+  .side__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .side__more {
+    display: inline-flex;
+    align-items: center;
+  }
+  .side:not(.is-open) {
+    .story__intro,
+    .side__link,
+    .cast > .caption,
+    .cast__fold,
+    .who__persona,
+    .who__by,
+    .who__meta,
+    .who:not(.is-speaking) .who__state {
+      display: none;
+    }
+    .cast {
+      grid-auto-flow: column;
+      grid-auto-columns: max-content;
+      padding: var(--space-1) 0;
+      overflow: auto hidden;
+      scrollbar-width: none;
+      mask-image: none;
+    }
+    .cast.has-more {
+      mask-image: linear-gradient(to right, black calc(100% - 48px), transparent);
+    }
+    .cast__list {
+      grid-auto-flow: column;
+      grid-auto-columns: max-content;
+    }
+    .cast__list[hidden] {
+      display: none;
+    }
+  }
+  .term:has(.side.is-open) {
+    grid-template-rows: minmax(0, 1fr) 0;
+  }
+  .side.is-open {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    padding-bottom: var(--safe-bottom);
+  }
+  .side.is-open .side__tools {
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+  }
+  .side.is-open .side__more {
+    flex: 1 0 100%;
+  }
+  .side.is-open + .story {
+    visibility: hidden;
+    overflow: hidden;
+  }
+  .l,
+  .note,
+  .chapter {
+    grid-template-columns: minmax(0, 1fr);
+    margin-left: 0;
+  }
+  .l__who {
+    padding: 0 0 var(--space-1);
+  }
+  .l__body,
+  .l__meta,
+  .l__work {
+    grid-column: 1;
+  }
+}

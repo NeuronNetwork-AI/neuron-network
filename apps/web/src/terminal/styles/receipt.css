@@ -5,8 +5,6 @@
   min-height: 0;
   padding: var(--space-5) var(--space-6) var(--space-6);
   overflow-y: auto;
-  background: var(--color-surface);
-  border-left: 1px solid var(--color-border);
 }
 .receipt[hidden] {
   display: none;

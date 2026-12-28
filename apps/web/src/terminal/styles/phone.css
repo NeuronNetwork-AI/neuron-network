@@ -1,7 +1,5 @@
 @media (--below-tablet) {
-  .app,
-  .app.is-rail,
-  .pre-rail .app {
+  .app {
     grid-template-columns: minmax(0, 1fr);
   }
   .side {
@@ -11,71 +9,43 @@
     bottom: 0;
     left: 0;
     width: min(300px, 86vw);
+    background: var(--color-glass-panel);
+    backdrop-filter: blur(32px) saturate(1.5);
     transform: translateX(-100%);
     visibility: hidden;
     transition:
-      transform 200ms var(--ease),
-      visibility 0s 200ms;
+      transform var(--slow) var(--ease),
+      visibility 0s var(--slow);
   }
   .menu-open .side {
     transform: none;
     visibility: visible;
-    transition: transform 200ms var(--ease);
-  }
-  .is-rail .side,
-  .pre-rail .side {
-    align-items: stretch;
-    padding: var(--space-4) var(--space-3);
-  }
-  .is-rail .side__top,
-  .pre-rail .side__top {
-    flex-direction: row;
-    padding: var(--space-hair) var(--space-hair) var(--space-hair) var(--space-tight);
-  }
-  .is-rail .side__text,
-  .is-rail .side__word,
-  .is-rail .side__links,
-  .pre-rail .side__text,
-  .pre-rail .side__word,
-  .pre-rail .side__links {
-    display: revert;
-  }
-  .is-rail .side__recents:not([hidden]),
-  .pre-rail .side__recents:not([hidden]) {
-    display: grid;
-  }
-  .is-rail .side__wallet:not([hidden]),
-  .pre-rail .side__wallet:not([hidden]) {
-    display: grid;
-  }
-  .is-rail .side__new,
-  .is-rail .side__nav > *,
-  .pre-rail .side__new,
-  .pre-rail .side__nav > * {
-    justify-content: flex-start;
-    width: 100%;
-    height: auto;
-    padding: 0 var(--space-3);
-  }
-  .is-rail .side__end,
-  .pre-rail .side__end {
-    justify-items: stretch;
-  }
-  .side__wallet-icon {
-    display: none !important;
+    transition: transform var(--slow) var(--ease);
   }
   .scrim {
     position: fixed;
     inset: 0;
     z-index: 49;
     background: var(--color-scrim);
+    transition:
+      opacity var(--slow) var(--ease),
+      display var(--slow) allow-discrete;
+  }
+  .scrim[hidden] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @starting-style {
+    .scrim:not([hidden]) {
+      opacity: 0;
+    }
   }
   .menu-open .scrim:not([hidden]),
   .has-receipt .scrim:not([hidden]) {
     display: block;
   }
   .receipt {
-    z-index: 51;
+    z-index: 53;
     width: 100%;
     padding: var(--space-4);
   }

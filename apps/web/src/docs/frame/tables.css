@@ -78,3 +78,8 @@ td code {
     white-space: nowrap;
   }
 }
+@media (--touch) {
+  .prose td a {
+    padding-block: var(--space-4);
+  }
+}

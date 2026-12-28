@@ -1,59 +1,54 @@
-.l--ask {
-  margin-bottom: var(--space-2);
-}
-.l--ask .l__who {
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--color-text-faint);
-  overflow-wrap: anywhere;
-}
-.l--ask .l__who a {
-  color: var(--color-text-primary);
-}
-.l--ask .l__who a:hover {
-  color: var(--color-primary);
-}
-.l--ask .l__body {
-  color: var(--color-text-secondary);
-}
-
-.note {
+.note,
+.chapter {
+  margin: 0 0 var(--space-6) var(--name-column);
   max-width: var(--measure);
-  margin: 0 0 var(--space-4) calc(6.5em + var(--space-4));
+}
+.note {
   font-size: var(--text-sm);
   color: var(--color-text-faint);
 }
-@media (--phone) {
-  .note {
-    margin-left: 0;
-  }
-}
-
-.note--wait {
-  margin-left: 0;
-}
-
 .note--tech {
   display: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.show-details .note--tech {
-  display: block;
+  font: var(--text-xs) / 1.6 var(--font-mono);
 }
 .chapter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  max-width: 60em;
-  margin: var(--space-8) 0 var(--space-6);
-  font: 500 var(--text-sm)/1 var(--font-sans);
-  color: var(--color-text-secondary);
+  margin-top: var(--space-16);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: var(--leading-heading);
+  letter-spacing: var(--tracking-heading);
+  color: var(--color-text-primary);
 }
-.chapter::before,
-.chapter::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--color-border);
+.l__meta,
+.l__work {
+  grid-column: 2;
+  margin-top: var(--space-1);
+  font: var(--text-xs) / 1.6 var(--font-mono);
+  letter-spacing: 0;
+  color: var(--color-text-faint);
+}
+.l__meta {
+  display: none;
+}
+.show-details :is(.l__meta, .note--tech) {
+  display: block;
+}
+.l__meta a {
+  color: var(--color-text-primary);
+}
+.l__meta a:hover {
+  color: var(--color-primary);
+}
+.l__work {
+  max-height: 4em;
+  overflow: hidden;
+  transition:
+    max-height 0.3s ease,
+    margin-top 0.3s ease,
+    opacity 0.2s ease;
+}
+.l__work.is-gone {
+  max-height: 0;
+  margin-top: 0;
+  opacity: 0;
 }

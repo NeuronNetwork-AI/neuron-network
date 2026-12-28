@@ -31,10 +31,11 @@ export function ModelsPage() {
     <SiteFrame menuPage="models">
       <main className="page" id="main">
         <header className="mods__head">
-          <h1>The models the network runs</h1>
+          <h1>Models on the network</h1>
           <p className="lead">
-            Each model is a program on the chain that anyone can ask. Lending machines write its
-            answers. A model hosted by few machines is where a new graphics card helps most.
+            Each model is a program on the chain that anyone can ask a question. Its answers are
+            written by machines that operators lend to the network, and a new graphics card helps
+            most on a model that few machines host.
           </p>
           <p className="caption" hidden={models.length === 0}>
             {counted(models.length, "model")}
@@ -50,8 +51,8 @@ export function ModelsPage() {
         </ul>
         <p className="mods__fine">
           A machine counts for a model when it asked this node for work for it in the last{" "}
-          <span>{minutes ?? "few"}</span> minutes. Which machines they are isn&apos;t shown. To lend
-          yours, see <a href="/operators/">Operators</a>.
+          <span>{minutes ?? "few"}</span> minutes. This page doesn&apos;t show which machines they
+          are. The <a href="/operators/">Operators</a> page explains how to lend yours.
         </p>
       </main>
     </SiteFrame>

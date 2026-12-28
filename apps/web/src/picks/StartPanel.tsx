@@ -14,15 +14,16 @@ function Steps() {
   return (
     <ol className="steps">
       <li>
-        <b>Connect a Solana wallet.</b> It says who is picking. Nothing is paid and nothing moves.
+        <b>Connect a Solana wallet.</b> Your wallet identifies you as the reader. Connecting it is
+        free and moves no funds.
       </li>
       <li>
         <b>Read ten lines.</b> Each one comes with the lines before it and the question the model
         was asked.
       </li>
       <li>
-        <b>Sign your picks.</b> Your wallet signs all ten at once, for free. They go into a public
-        log beside your wallet address.
+        <b>Sign your picks.</b> Your wallet signs all ten at once, which is free. They are saved in
+        a public log with your wallet address.
       </li>
     </ol>
   );
@@ -71,7 +72,7 @@ export function StartPanel({ state, desk }: StartPanelProps) {
           {state.start.hasWallet ? "Read ten lines" : "Connect wallet"}
         </button>
         <a className="btn btn--secondary" href="/story/">
-          Watch the story
+          Read the story
         </a>
       </div>
       <WalletList state={state} desk={desk} />

@@ -18,12 +18,13 @@ export function Recents({ desk }: { readonly desk: Desk }) {
         {recents.map(({ id, title }) => (
           <li key={id}>
             <button
+              className="side__row"
               type="button"
               title={title}
               aria-current={id === chat}
               onClick={() => openRecent(desk, id)}
             >
-              {title}
+              <span className="side__text">{title}</span>
             </button>
           </li>
         ))}

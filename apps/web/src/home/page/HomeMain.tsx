@@ -4,6 +4,7 @@ import { Faq } from "./Faq.tsx";
 import { Follow } from "./Follow.tsx";
 import { Join } from "./Join.tsx";
 import { LiveSection } from "./LiveSection.tsx";
+import { OpenSource } from "./OpenSource.tsx";
 import { Proof } from "./Proof.tsx";
 import { Where } from "./Where.tsx";
 
@@ -14,6 +15,7 @@ export const HomeMain = memo(function HomeMain() {
       <LiveSection />
       <Join />
       <Proof />
+      <OpenSource />
       <Where />
       <Follow />
       <Faq />

@@ -5,8 +5,47 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Like Satoshi";
+  src: local("Arial"), local("ArialMT");
+  font-weight: 300 500;
+  size-adjust: 99.22%;
+  ascent-override: 101.8%;
+  descent-override: 24.19%;
+  line-gap-override: 10.08%;
+}
+@font-face {
+  font-family: "Like Satoshi";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 700;
+  size-adjust: 97.42%;
+  ascent-override: 103.68%;
+  descent-override: 24.64%;
+  line-gap-override: 10.26%;
+}
+@font-face {
+  font-family: "Like Satoshi on Android";
+  src: local("Roboto");
+  font-weight: 300 500;
+  size-adjust: 98.83%;
+  ascent-override: 102.19%;
+  descent-override: 24.28%;
+  line-gap-override: 10.12%;
+}
+@font-face {
+  font-family: "Like Satoshi on Android";
+  src: local("Roboto Bold"), local("Roboto-Bold");
+  font-weight: 600 700;
+  size-adjust: 103.54%;
+  ascent-override: 97.55%;
+  descent-override: 23.18%;
+  line-gap-override: 9.66%;
+}
+
 :root {
-  --font-sans: "Satoshi", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans:
+    "Satoshi", "Like Satoshi", "Like Satoshi on Android", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --text-xs: 0.75rem;

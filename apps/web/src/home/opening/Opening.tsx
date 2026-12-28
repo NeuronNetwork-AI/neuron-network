@@ -1,18 +1,19 @@
 import { useMemo } from "react";
-import { DustCanvas } from "../dust/DustCanvas.tsx";
+import { DustCanvas } from "../../dust/DustCanvas.tsx";
 import { useStage } from "../page/stage.ts";
 import { Hero } from "./Hero.tsx";
 import { HowItWorks } from "./HowItWorks.tsx";
 import { HERO_NEURON, SCATTERED, stepScenes } from "./openingScenes.ts";
 import { STEPS } from "./steps.ts";
+import { useHasScrolled } from "./useHasScrolled.ts";
 import { useMathSample } from "./useMathSample.ts";
 import { useModelPicture } from "./useModelPicture.ts";
 import { usePlace } from "./usePlace.ts";
 
 export function Opening() {
-  const { environment } = useStage();
+  const { environment, signals } = useStage();
   const math = useMathSample(environment.load);
-  const model = useModelPicture();
+  const model = useModelPicture(useHasScrolled());
   const scenes = useMemo(() => stepScenes(model, math), [model, math]);
   const { place, watchHero, watchStep } = usePlace(STEPS.length);
   return (
@@ -23,6 +24,7 @@ export function Opening() {
           first={SCATTERED}
           scene={scenes[place] ?? HERO_NEURON}
           soon={scenes}
+          fireOn={signals.onFire}
         />
       </div>
       <Hero watch={watchHero} />

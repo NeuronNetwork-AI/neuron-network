@@ -17,7 +17,7 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 
 ## Colour
 
-- Pink is for the one filled button in a view, links and focus. "Connect wallet" in the header is the light button, so it doesn't compete with it.
+- Pink is for links, focus and small marks. Buttons are see-through: the main one is a pane of light (`--color-glass`) that brightens under the pointer, and the others are an outline that fills the same way. The Explore and wallet menus are frosted (`--color-glass-panel`).
 - Links have no underline. Colour and a heavier weight set them apart from the text around them.
 - Green is for live and done. Orange is for "now" and errors.
 - Most of a page is background, surface and the text greys.
@@ -37,7 +37,7 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 - On a phone: one column, controls at least 44px tall, nothing scrolls sideways except code and diagrams.
 - Docs tables stack on a phone: the first cell is the title and the rest are labelled lines under it.
 - Long reference lists are folded, so the page is a list of names to open.
-- The live story and the chat fill the screen. On a phone the story gives up its footer and most of its introduction, so the lines have room.
+- The live story and the chat fill the screen. On a phone the story shows only the names of the cast above the lines, and "Meet the cast" opens the rest.
 
 ## Menu
 
@@ -47,16 +47,27 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 
 ## Signature
 
-Dust. On the homepage a field of grains gathers into a neuron, and the same grains take a new shape for each step of "How it works": the model, the chain, a block, a step, the sum. There is one field behind both, so two neurons never sit near each other. A thread of the same dust runs under the live story, and light travels along it each time a line ends.
+Dust. On the homepage a field of grains gathers into a neuron, and the same grains take a new shape for each step of "How it works": the model, the chain, a block, a step, the sum. There is one field behind both, so two neurons never sit near each other. The neuron follows a real pyramidal cell: five branches at the base, one thick trunk with side branches and a tuft, and a thin axon. Branches curve and never bend sharply, share their thickness at each fork, and fade out at the tips. A thread of the same dust runs under the live story, and light travels along it each time a line ends.
 
-In the terminal, faint neurons fire behind the conversation while the model writes. Nothing else on the site is decoration, and nothing follows the mouse.
+Behind every page, fine dust drifts slowly in the dark (`dust/backdrop`). It stays faint enough to read over, and it is the only thing that sits behind text everywhere.
+
+In the terminal the dust gathers into a slowly turning ball while the model thinks, streams across the screen while it writes, and falls away when the answer is done. Nothing else on the site is decoration, and nothing follows the mouse.
+
+The terminal's menu is words on the dust: no panel, border, icons or boxes. A pointed-at row slides aside for a short pink line, and the open conversation keeps that line. One button opens and closes the menu from the same spot. Its two lines turn into a cross, the page slides over, the rows follow one after another, and the dust drifts aside with it. The message box is a see-through fill with no outline.
+
+Everything that opens over a page is one frosted panel (`.glass` in `styles/glass.css`): Connect wallet and the windows on the operators page. Inside it, choices are plain rows that light up. The terminal's model and command lists have no panel: they are plain words on the dust, the chosen one slides aside with a short pink line, and what was behind them fades out until they close. No boxes in the box, no pills, no pink outlines. A window says "our larger models", never one model's name, unless it is about that one model.
+
+The story page has no boxes or pills. The cast is a plain list, likes are a sentence, readers' characters who wait for a later chapter are folded away, and the story is set large with the name of whoever speaks beside the line. Narration has no visible name.
 
 ## Motion
 
 - Content is there when the page opens. Nothing fades in as you scroll.
 - Hover and press answers take 160ms. The highlight in the menu glides between items in 400ms.
+- Menus and windows open and close in 400ms, and closing is animated too.
 - Movement is for things that are happening: text being written, or something loading.
-- Scrolling chooses which shape the dust takes, and the change then plays at its own pace. Scrolling never drives an animation frame by frame, and the page always scrolls normally.
+- In "How it works" the step being read is in full colour and the others are in the faint text colour, never fainter, so all of them can be read.
+- A background worker makes the shapes (`dust/shapeWorker.ts`), so the page answers to touch while they are made. On a touch screen everything pressable is at least 44px tall, and inputs are 16px so iPhones don't zoom.
+- Scrolling chooses which shape the dust takes, and the change then plays by itself in 1.2 seconds. Scrolling never drives an animation frame by frame, and the page always scrolls normally.
 - With reduced motion, each shape is a still picture.
 
 ## Words
@@ -64,4 +75,5 @@ In the terminal, faint neurons fire behind the conversation while the model writ
 - Follow [the repo's rules on words](../../CONTRIBUTING.md#words).
 - A heading stands on its own. No label above it, no numbers in front of it.
 - Buttons say what happens, without arrows.
+- GitHub is always in reach: in the header, the hero, "Built in the open" on the homepage, the footer, the terminal's menu and under the story. The addresses live in `chrome/links.ts`.
 - Separate facts with commas or space, not with dots.

@@ -1,15 +1,15 @@
 const STEPS = [
   {
     title: "Connect a wallet",
-    text: "A Solana wallet such as Phantom. Connecting is free and moves no funds.",
+    text: "Any Solana wallet works, such as Phantom. Connecting it is free and moves no funds.",
   },
   {
     title: "Make your character",
-    text: "Type a name, then pick what it's like, what it is and what it loves. Mia is a shy cat who loves the moon.",
+    text: "Choose a name, a personality, a kind of character and something it loves. For example, Mia is a shy cat who loves the moon.",
   },
   {
     title: "Watch it join the story",
-    text: "The narrator brings it in and one of the friends welcomes it. It keeps talking with Lily, Ben and Max after that, and your profile keeps what it says.",
+    text: "The narrator introduces your character and one of the others welcomes it. It then keeps taking turns with Lily, Ben and Max, and your profile keeps a record of what it says.",
   },
 ] as const;
 
@@ -18,8 +18,10 @@ export function Join() {
     <section className="sec" id="join" data-when="join" aria-labelledby="join-title">
       <div className="wrap split">
         <header className="split__head">
-          <h2 id="join-title">Put your own character in it</h2>
-          <p className="sec__lede">It takes three steps, and none of them costs anything.</p>
+          <h2 id="join-title">Add your own character to the story</h2>
+          <p className="sec__lede">
+            Readers can add a character of their own to the live story, and it costs nothing.
+          </p>
           <a className="btn btn--primary" href="/story/#character">
             Make a character
           </a>

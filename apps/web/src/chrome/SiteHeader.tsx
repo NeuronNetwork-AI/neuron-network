@@ -3,7 +3,8 @@ import type { RefObject } from "react";
 import { ConnectButton } from "../wallet/ConnectButton.tsx";
 import { BrandMark } from "./BrandMark.tsx";
 import { ExploreMenu } from "./ExploreMenu.tsx";
-import { HOME, READING_LINKS, TERMINAL } from "./links.ts";
+import { GitHubMark } from "./GitHubMark.tsx";
+import { GITHUB, HOME, READING_LINKS, TERMINAL } from "./links.ts";
 import type { MenuPage } from "./links.ts";
 import { MenuLinkItem } from "./MenuLinkItem.tsx";
 import { useDismiss } from "./useDismiss.ts";
@@ -61,6 +62,10 @@ export function SiteHeader({ menuPage }: { readonly menuPage?: MenuPage }) {
             {READING_LINKS.map((link) => (
               <MenuLinkItem key={link.page} link={link} {...itemProps} />
             ))}
+            <a className="nav__github" href={GITHUB} rel="me noopener" onClick={close}>
+              <GitHubMark />
+              GitHub
+            </a>
           </nav>
           <ConnectButton />
         </div>

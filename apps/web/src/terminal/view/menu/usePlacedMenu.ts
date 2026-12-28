@@ -8,7 +8,7 @@ import type { Box } from "./placement.ts";
 function edges(anchor: HTMLElement): Box {
   const { left, right, top, bottom } = anchor.getBoundingClientRect();
   const box = anchor.closest("[data-box]")?.getBoundingClientRect();
-  return { left, right, top: box?.top ?? top, bottom: box?.bottom ?? bottom };
+  return { left: box?.left ?? left, right, top: box?.top ?? top, bottom: box?.bottom ?? bottom };
 }
 
 function place(menu: HTMLElement, anchor: HTMLElement): void {

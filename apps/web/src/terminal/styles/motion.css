@@ -6,9 +6,6 @@
   .m.is-new {
     animation: none;
   }
-  .side {
-    transition: none;
-  }
 }
 
 .main > .updating {

@@ -12,7 +12,7 @@ const ENTRY = /<script type="module" src="([^"]+)">/;
 
 type Loader = Pick<ViteDevServer, "ssrLoadModule">;
 
-function entryOf(html: string, file: string): string {
+export function entryOf(html: string, file: string): string {
   const source = ENTRY.exec(html)?.[1];
   if (!source || !html.includes(EMPTY_PAGE)) {
     throw new Error(`${file} needs ${EMPTY_PAGE} and one module script`);

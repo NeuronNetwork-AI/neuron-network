@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { siteFile } from "../environment.ts";
-import type { Picture } from "../dust/shapes/pictureShapes.ts";
+import type { Picture } from "../../dust/shapes/picture.ts";
 
 function readPixels(image: HTMLImageElement): Picture | null {
   const canvas = document.createElement("canvas");
@@ -12,15 +11,18 @@ function readPixels(image: HTMLImageElement): Picture | null {
   return pen.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-export function useModelPicture(): Picture | null {
+const PICTURE = new URL("./model-260k.webp", import.meta.url).href;
+
+export function useModelPicture(isWanted: boolean): Picture | null {
   const [picture, setPicture] = useState<Picture | null>(null);
   useEffect(() => {
+    if (!isWanted) return undefined;
     const image = new Image();
     image.onload = () => setPicture(readPixels(image));
-    image.src = siteFile("brand/model-260k.png").href;
+    image.src = PICTURE;
     return () => {
       image.onload = null;
     };
-  }, []);
+  }, [isWanted]);
   return picture;
 }

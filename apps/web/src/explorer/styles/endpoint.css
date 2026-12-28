@@ -39,3 +39,9 @@
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
 }
+@media (--touch) {
+  .endpoint-form input,
+  .endpoint-form select {
+    font-size: var(--text-md);
+  }
+}

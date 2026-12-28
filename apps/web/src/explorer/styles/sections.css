@@ -55,3 +55,8 @@ p.panel__pad {
   font-size: var(--text-sm);
   color: var(--color-text-primary);
 }
+@media (--touch) {
+  .ex-section__more {
+    padding-block: var(--space-3);
+  }
+}

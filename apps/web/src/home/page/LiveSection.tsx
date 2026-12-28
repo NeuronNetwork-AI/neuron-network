@@ -7,13 +7,14 @@ export const LiveSection = memo(function LiveSection() {
       <div className="wrap">
         <header className="sec__head sec__head--wide">
           <div>
-            <h2 id="live-title">The story it's writing now</h2>
+            <h2 id="live-title">The live story</h2>
             <p className="sec__lede">
-              Lily, Ben and Max are writing a story together, and every word is chosen on chain.
+              Lily, Ben and Max are characters played by a language model on Neuron Network. They
+              write one story together, and every word of it is chosen on chain.
             </p>
           </div>
           <a className="btn btn--secondary" href="/story/">
-            Watch the whole story
+            Read the live story
           </a>
         </header>
         <LiveStage />

@@ -22,26 +22,26 @@ export function OrderOfWork() {
     <SectionBlock section={ORDER_OF_WORK}>
       <ol className="next">
         <li>
-          Devnet and mainnet are done. The model is locked on both, and the first story on each
-          matched the reference token for token (mainnet since 2026-12-15).
+          Done: the model is locked on both devnet and mainnet, and the first story on each matched
+          the reference token for token (mainnet since 2026-12-15).
         </li>
         <li>
-          Running a node is done too. Since 2026-12-16 anyone can run one that downloads the chain,
-          runs every block again and signs a report of what it got, and the reports are public (
+          Done: since 2026-12-16 anyone can run a node that downloads the chain, runs every block
+          again and signs a report of what it got. The reports are public (
           <a href="/operators/">Operators</a>).
         </li>
         <li>
-          Graphics cards connect through the operator app and write answers, and Qwen3-4B, with 4
-          billion parameters, runs on them. That&apos;s done as well.
+          Done: graphics cards connect through the operator app and write answers, and Qwen3-4B,
+          with 4 billion parameters, runs on them.
         </li>
         <li>
-          Private mode: a question answered off the chain by two approved machines, with nothing but
-          its fingerprint recorded.
+          In progress: private mode, where two approved machines answer a question off the chain and
+          only its fingerprint is recorded.
         </li>
-        <li>H100s and other datacenter servers, for bigger models.</li>
+        <li>Next: H100s and other datacenter servers, which can run bigger models.</li>
         <li>
-          Tighten the Solana cost estimate across more stories (about 2.35 tx per token instead of
-          2.85).
+          Next: tighten the Solana cost estimate across more stories (about 2.35 tx per token
+          instead of 2.85).
         </li>
       </ol>
       <p>

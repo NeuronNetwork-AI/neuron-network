@@ -68,7 +68,7 @@ function Body({ screen }: { readonly screen: ScreenBody }) {
 }
 
 export function ScreenView({ screen, actions }: { screen: Screen; actions: Actions }) {
-  if (screen.kind === "empty") return null;
+  if (screen.kind === "empty") return <h1 className="sr-only">Neuron Explorer</h1>;
   return (
     <AroundContext.Provider value={{ ...screen, actions }}>
       <Body key={screen.kind} screen={screen} />

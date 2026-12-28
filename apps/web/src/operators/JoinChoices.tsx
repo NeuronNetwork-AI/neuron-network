@@ -34,7 +34,7 @@ function Jobs({ choice, change }: JoinChoicesProps) {
       >
         <span>
           <b>Write answers</b>
-          <small>Runs the language model on its graphics card.</small>
+          <small>Your computer runs the language model on its graphics card.</small>
         </span>
       </CheckChoice>
       <CheckChoice
@@ -46,11 +46,14 @@ function Jobs({ choice, change }: JoinChoicesProps) {
       >
         <span>
           <b>Check the chain</b>
-          <small>Keeps a copy of the chain and runs every block again. Any computer.</small>
+          <small>
+            Your computer keeps a copy of the chain and runs every block again. Any computer can do
+            this.
+          </small>
         </span>
       </CheckChoice>
       <p className="join__note" hidden={choice.write || choice.check}>
-        Choose at least one.
+        Choose at least one of these.
       </p>
     </fieldset>
   );
@@ -93,7 +96,7 @@ export function JoinChoices({ choice, change }: JoinChoicesProps) {
       >
         <span>
           <b>Keep it running</b>
-          <small>In the background, and again after a restart.</small>
+          <small>It runs in the background and starts again after a restart.</small>
         </span>
       </CheckChoice>
     </form>

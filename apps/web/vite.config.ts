@@ -1,14 +1,29 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { stylesWhileServing } from "./build/devStyles.ts";
 import { servePages } from "./build/servePages.ts";
 import { OLD_SITE, OUTPUT, pageFiles, PORT, SOURCE } from "./build/places.ts";
 import { prerenderWhileBuilding, prerenderWhileServing } from "./build/prerender.ts";
+import { inlineStyles } from "./build/inlineStyles.ts";
+import { writeForReaders } from "./build/readers.ts";
 import { sharedHead } from "./build/sharedHead.ts";
+import { fontWhileBuilding, fontWhileServing } from "./build/siteFont.ts";
 
 export default defineConfig({
   root: SOURCE,
   publicDir: OLD_SITE,
-  plugins: [react(), servePages(), prerenderWhileBuilding(), prerenderWhileServing(), sharedHead()],
+  plugins: [
+    react(),
+    servePages(),
+    prerenderWhileBuilding(),
+    prerenderWhileServing(),
+    stylesWhileServing(),
+    fontWhileBuilding(),
+    fontWhileServing(),
+    sharedHead(),
+    writeForReaders(),
+    inlineStyles(),
+  ],
   css: { transformer: "lightningcss", lightningcss: { drafts: { customMedia: true } } },
   build: { outDir: OUTPUT, emptyOutDir: true, rolldownOptions: { input: pageFiles() } },
   server: { host: "127.0.0.1", port: PORT, strictPort: true },

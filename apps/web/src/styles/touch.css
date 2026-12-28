@@ -1,6 +1,8 @@
 @media (--touch) {
   .btn--small,
-  .copy {
+  .copy,
+  .nav__menu a,
+  .nav__opener {
     min-height: var(--target);
   }
 }

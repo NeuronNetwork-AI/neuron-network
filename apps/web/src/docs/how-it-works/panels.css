@@ -48,6 +48,7 @@
   max-width: 68ch;
 }
 .hw .page__note {
+  overflow-wrap: anywhere;
   max-width: var(--measure);
   margin-top: var(--space-16);
   padding-top: var(--space-4);

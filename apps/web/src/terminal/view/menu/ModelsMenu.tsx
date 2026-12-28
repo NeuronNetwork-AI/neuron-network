@@ -43,11 +43,9 @@ export function ModelsMenu({ desk }: { readonly desk: Desk }) {
     >
       {from && (
         <>
-          <p className="menu__label">Models on Neuron Network</p>
           {models.map((model) => (
             <ModelItem key={model.id} desk={desk} model={model} />
           ))}
-          <div className="menu__rule" />
           <p className="menu__foot">Switching starts a new conversation.</p>
         </>
       )}

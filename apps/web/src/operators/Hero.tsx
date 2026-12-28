@@ -30,9 +30,9 @@ export function Hero({ onJoin }: { readonly onJoin: () => void }) {
         <h1>Help run the network</h1>
         <p className="lead">
           A computer with a graphics card can write the language model&apos;s answers for Neuron
-          Network, and any computer can keep a copy of the chain and check it. Choose what yours
-          does, and paste the setup into an AI coding agent. It sets the machine up, with no account
-          anywhere.
+          Network, and any computer can keep a copy of the chain and check it. Choose which of the
+          two your computer will do, then paste the setup into an AI coding agent, which sets the
+          machine up for you. You don&apos;t need an account.
         </p>
         <div className="ops__actions">
           <button type="button" className="btn btn--primary" onClick={onJoin}>

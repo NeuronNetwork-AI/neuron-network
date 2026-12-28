@@ -56,3 +56,15 @@
     border-block: 1px solid var(--color-border);
   }
 }
+@media (--small-phone) {
+  .nav .brand {
+    gap: var(--space-tight);
+    font-size: var(--text-sm);
+  }
+  .nav .brand__mark {
+    height: 24px;
+  }
+  .nav__wallet > .btn {
+    padding-inline: var(--space-3);
+  }
+}

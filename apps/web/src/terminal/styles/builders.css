@@ -1,14 +1,8 @@
-.builders {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-background);
-}
 .builders summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   min-height: var(--target);
-  padding: 0 var(--space-3);
   list-style: none;
   font: 500 var(--text-sm)/1.4 var(--font-sans);
   color: var(--color-text-secondary);
@@ -31,7 +25,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-2) var(--space-4);
   margin: 0;
-  padding: 0 var(--space-3) var(--space-3);
+  padding: var(--space-2) 0 var(--space-3);
   font: var(--text-xs)/1.5 var(--font-mono);
 }
 .builders dt {

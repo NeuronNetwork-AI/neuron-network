@@ -7,9 +7,9 @@ function WhatAReportShows() {
       <summary>What does a report show?</summary>
       <div className="faq__a">
         <p>
-          That a node ran the chain itself and got the same result as the sequencer. Every ten
-          minutes, each node that checks the chain signs the block it has reached and what it got
-          there.
+          A report shows that a node ran the chain itself and got the same result as the sequencer.
+          Every ten minutes, each node that checks the chain signs the block it has reached and what
+          it got there.
         </p>
         <p>
           Reports go into a public log, so anyone can read{" "}
@@ -39,8 +39,9 @@ function WrongReport() {
       <summary>What if a report is wrong?</summary>
       <div className="faq__a">
         <p>
-          Nothing on the chain changes. A report can&apos;t stop or change a block. It says what one
-          node got when it ran the blocks again, signed with that node&apos;s key.
+          A wrong report changes nothing on the chain, because a report can&apos;t stop or change a
+          block. It only states what one node got when it ran the blocks again, signed with that
+          node&apos;s key.
         </p>
         <p>
           If a node says a block differs, the list shows it as <b>not confirmed</b> until other

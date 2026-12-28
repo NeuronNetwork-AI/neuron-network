@@ -1,4 +1,4 @@
-export const REPOSITORY = "https://github.com/NeuronNetwork-AI/neuron-network";
-export const RELEASES = "https://github.com/NeuronNetwork-AI/neuron-network/releases/latest";
-export const OPERATOR_PACKAGE =
-  "https://github.com/NeuronNetwork-AI/neuron-network/tree/main/apps/chain/deploy/operator";
+import { REPOSITORY } from "../chrome/links.ts";
+
+export const RELEASES = `${REPOSITORY}/releases/latest`;
+export const OPERATOR_PACKAGE = `${REPOSITORY}/tree/main/apps/chain/deploy/operator`;

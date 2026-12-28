@@ -50,33 +50,40 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-6);
+  gap: var(--space-3);
   margin-top: var(--space-2);
 }
-.hero__more {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
 @media (--stage-narrow) {
-  .hero::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      to bottom,
-      var(--color-scrim-strong) 44%,
-      var(--color-scrim-none) 68%
-    );
-    pointer-events: none;
-  }
   .hero__in {
     position: relative;
+    isolation: isolate;
+  }
+  .hero__in::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(-1 * var(--nav-height) - var(--space-12)) calc(50% - 50vw)
+      calc(-1 * var(--space-16));
+    background: linear-gradient(
+      to top,
+      var(--color-scrim-none),
+      var(--color-scrim-strong) var(--space-24)
+    );
+    pointer-events: none;
   }
   .hero {
     align-items: start;
     padding-top: calc(var(--nav-height) + var(--space-12));
+  }
+}
+@media (--phone) {
+  .hero__in .hero__cta {
+    width: 100%;
+    max-width: 24rem;
+  }
+  .hero__cta .btn {
+    flex: 1;
+    padding-inline: var(--space-2);
+    white-space: nowrap;
   }
 }

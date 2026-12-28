@@ -1,0 +1,78 @@
+.menu__slides {
+  position: relative;
+  transition:
+    transform var(--slow) var(--ease),
+    color var(--fast) var(--ease);
+}
+.menu__slides::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: calc(100% + var(--space-2));
+  width: var(--space-3);
+  height: 1px;
+  background: var(--color-primary);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--slow) var(--ease);
+}
+:is(.menu__cmd[aria-selected="true"], .menu__model:is(:hover, :focus-visible)) .menu__slides {
+  color: var(--color-text-primary);
+  transform: translateX(var(--space-5));
+}
+:is(.menu__cmd[aria-selected="true"], .menu__model:is(:hover, :focus-visible))
+  .menu__slides::before {
+  transform: none;
+}
+.menu > * {
+  transition:
+    opacity var(--slow) var(--ease) var(--wait, 0ms),
+    transform var(--slow) var(--ease) var(--wait, 0ms);
+}
+.menu > :nth-child(2) {
+  --wait: 30ms;
+}
+.menu > :nth-child(3) {
+  --wait: 60ms;
+}
+.menu > :nth-child(4) {
+  --wait: 90ms;
+}
+.menu > :nth-child(n + 5) {
+  --wait: 120ms;
+}
+@starting-style {
+  .menu > * {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-3)));
+  }
+}
+
+.home > *,
+.app .screen__in {
+  transition: opacity var(--fast) var(--ease);
+}
+.is-home:has(.menu:not([hidden])) :is(.home__warn, .ideas),
+.is-home:has(.menu--models:not([hidden])) .home__head {
+  opacity: 0;
+  pointer-events: none;
+}
+.app:not(.is-home):has(.menu:not([hidden])) .screen__in,
+.app:has(.menu:not([hidden])) .thinking-dust {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--slow);
+}
+@media (--below-tablet) {
+  .is-home:has(.menu--models:not([hidden])) .home__slot {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (--still) {
+  .menu > *,
+  .menu__slides,
+  .menu__slides::before {
+    transition: none;
+  }
+}

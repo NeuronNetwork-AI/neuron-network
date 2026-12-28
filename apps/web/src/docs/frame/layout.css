@@ -72,7 +72,7 @@
   .docs__menu summary::after {
     content: "+";
     font-size: var(--text-lg);
-    font-weight: 300;
+    font-weight: 400;
     color: var(--color-text-secondary);
   }
   .docs__menu[open] summary::after {

@@ -17,5 +17,5 @@ export function unlistedWords({ fakeCount, fakes }: WalletReport): string | null
 }
 
 export function strangersSent(count: number, one: string, many: string): string {
-  return `${plural(count, one, many)} sent you tiny amounts without looking like one you use. That's usually advertising. Ignore it.`;
+  return `${plural(count, one, many)} sent you tiny amounts without looking like one you use. Amounts like these are usually advertising, and you can ignore them.`;
 }

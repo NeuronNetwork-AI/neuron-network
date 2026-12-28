@@ -27,7 +27,7 @@ function Option({ desk, command, what, isSelected }: OptionProps) {
         };
       }}
     >
-      <b>{command}</b>
+      <b className="menu__slides">{command}</b>
       <span>{what}</span>
     </div>
   );
@@ -45,15 +45,10 @@ export function CommandList({ desk }: { readonly desk: Desk }) {
       aria-label="Commands"
       hidden={!isListing}
     >
-      {isListing && (
-        <>
-          <p className="menu__label">Commands</p>
-          {commandsFor(draft).map((line, index) => (
-            <Option key={line.command} desk={desk} isSelected={index === at} {...line} />
-          ))}
-          <p className="menu__keys">↑ ↓ to move, Enter to pick, Esc to close</p>
-        </>
-      )}
+      {isListing &&
+        commandsFor(draft).map((line, index) => (
+          <Option key={line.command} desk={desk} isSelected={index === at} {...line} />
+        ))}
     </div>
   );
 }

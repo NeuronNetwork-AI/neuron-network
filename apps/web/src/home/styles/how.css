@@ -23,17 +23,17 @@
   gap: var(--space-4);
   min-height: 90svh;
   padding-bottom: var(--space-12);
-  opacity: 0.25;
-  transition: opacity var(--slow) var(--ease);
-}
-.how__step.is-current {
-  opacity: 1;
 }
 .how__step h3 {
   font-size: var(--text-4xl);
   font-weight: 700;
   line-height: var(--leading-display);
   letter-spacing: var(--tracking-display);
+}
+.how__step h3,
+.how__step p,
+.how__sum b {
+  transition: color var(--slow) var(--ease);
 }
 .how__step p {
   max-width: 27rem;
@@ -48,6 +48,9 @@
 }
 .how__sum b {
   color: var(--color-primary);
+}
+.how__step:not(.is-current) :is(h3, p, b) {
+  color: var(--color-text-faint);
 }
 @media (--from-laptop) {
   .how__step {

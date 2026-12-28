@@ -16,19 +16,15 @@
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  transition:
-    border-color var(--fast) var(--ease),
-    background-color var(--fast) var(--ease);
+  transition: background-color var(--fast) var(--ease);
 }
 .join__choice:hover {
-  border-color: var(--color-border-strong);
+  background: var(--color-lit-soft);
 }
 .join__choice:has(input:checked) {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
+  background: var(--color-glass-active);
 }
 .join__choice:has(input:focus-visible) {
   outline: 2px solid var(--color-primary);
@@ -80,22 +76,19 @@
   display: grid;
   place-items: center;
   min-height: 44px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   font-weight: 500;
   color: var(--color-text-secondary);
   transition:
-    border-color var(--fast) var(--ease),
     color var(--fast) var(--ease),
     background-color var(--fast) var(--ease);
 }
 .seg label:hover span {
-  border-color: var(--color-border-strong);
+  background: var(--color-lit-soft);
   color: var(--color-text-primary);
 }
 .seg input:checked + span {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
+  background: var(--color-glass-active);
   color: var(--color-text-primary);
 }
 .seg input:focus-visible + span {
@@ -105,16 +98,13 @@
 .join__out {
   display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--color-border);
 }
 .join__prompt {
   max-height: 220px;
   margin: 0;
   padding: var(--space-4);
   overflow: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: var(--color-well);
   font: var(--text-xs)/1.65 var(--font-mono);
   color: var(--color-text-secondary);

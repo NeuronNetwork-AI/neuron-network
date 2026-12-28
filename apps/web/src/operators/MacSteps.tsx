@@ -1,5 +1,6 @@
 import { Command } from "./Command.tsx";
-import { RELEASES, REPOSITORY } from "./links.ts";
+import { REPOSITORY } from "../chrome/links.ts";
+import { RELEASES } from "./links.ts";
 import { RunCommands } from "./RunCommands.tsx";
 import type { ModelPick } from "./useModelPick.ts";
 

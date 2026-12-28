@@ -12,7 +12,7 @@ export function WhatRunsWherePage() {
   return (
     <DocsFrame path="/docs/what-runs-where/" sections={WHAT_RUNS_WHERE_SECTIONS} look="ab">
       <header className="ab__head">
-        <h1>What runs where, and what&apos;s ours</h1>
+        <h1>What runs where, and our official links</h1>
         <p className="lead">
           Neuron Network is a decentralized network for verifiable, private AI on Solana. A small
           language model runs entirely on Solana, and bigger models run on Neuron Network, a chain

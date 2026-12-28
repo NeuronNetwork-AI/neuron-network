@@ -10,6 +10,6 @@ test("the missing page leads home and to the story from any address", () => {
 
   expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Go to the home page", "/"],
-    ["Watch the live story", "/story/"],
+    ["Read the live story", "/story/"],
   ]);
 });

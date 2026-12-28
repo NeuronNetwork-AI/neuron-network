@@ -1,19 +1,20 @@
-import { flushSync } from "react-dom";
-import { RAIL_KEY } from "../memory/keys.ts";
+import { MENU_HIDDEN_KEY } from "../memory/keys.ts";
 import type { Desk } from "./Desk.ts";
-
-export function openDrawer(desk: Desk): void {
-  desk.change({ isDrawerOpen: true });
-}
+import { isPhone } from "./media.ts";
 
 export function closeDrawer(desk: Desk, takesFocusBack = false): void {
   if (!desk.state().isDrawerOpen) return;
-  if (!takesFocusBack) return desk.change({ isDrawerOpen: false });
-  flushSync(() => desk.change({ isDrawerOpen: false }));
-  desk.menuButton?.focus();
+  desk.change({ isDrawerOpen: false });
+  if (takesFocusBack) desk.menuButton?.focus();
 }
 
-export function setRail(desk: Desk, isRail: boolean): void {
-  desk.change({ isRail });
-  desk.device.write(RAIL_KEY, isRail ? "1" : "0");
+export function hideMenu(desk: Desk, isMenuHidden: boolean): void {
+  desk.change({ isMenuHidden });
+  desk.device.write(MENU_HIDDEN_KEY, isMenuHidden ? "1" : "0");
+}
+
+export function toggleMenu(desk: Desk): void {
+  const { isDrawerOpen, isMenuHidden } = desk.state();
+  if (isPhone()) desk.change({ isDrawerOpen: !isDrawerOpen });
+  else hideMenu(desk, !isMenuHidden);
 }

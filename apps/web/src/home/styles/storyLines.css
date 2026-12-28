@@ -24,8 +24,11 @@
   letter-spacing: var(--tracking-heading);
   color: var(--color-text-primary);
 }
+.ln span {
+  grid-column: -2;
+}
 .ln b {
-  font: 600 0.62em/1 var(--font-sans);
+  font: 500 0.62em/1 var(--font-sans);
   color: var(--cast-story);
   padding-top: 0.15em;
 }
@@ -39,8 +42,7 @@
   color: var(--cast-max);
 }
 .ln.is-story span {
-  color: var(--cast-story);
-  font-style: italic;
+  color: var(--color-text-secondary);
 }
 .ln.is-new {
   animation: arrive 420ms var(--ease);

@@ -3,20 +3,15 @@
     display: grid;
     grid-template-columns: var(--target) minmax(0, 1fr) var(--target);
     gap: var(--space-2);
-    min-height: 60px;
     padding: 0 var(--space-2);
   }
-  .is-home .top {
-    border-bottom-color: var(--color-border);
-  }
-  .top__menu,
   .top__new {
+    grid-column: 3;
     display: inline-grid;
     width: var(--target);
     height: var(--target);
     color: var(--color-text-primary);
   }
-  .top__menu svg,
   .top__new svg {
     width: 22px;
     height: 22px;
@@ -28,6 +23,7 @@
     display: none !important;
   }
   .top__pick {
+    grid-column: 2;
     display: grid;
     justify-items: center;
     justify-self: center;

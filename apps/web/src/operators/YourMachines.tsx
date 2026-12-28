@@ -17,9 +17,9 @@ export function YourMachines() {
         </h2>
       </div>
       <p className="mine__lede">
-        Link a machine to your wallet and it is let in by itself, once it has passed its card check
-        and your wallet holds enough NEURON. <span>{minimum}</span> Signing is free and moves no
-        funds.
+        Once you link a machine to your wallet, it is let in automatically when it has passed its
+        card check and your wallet holds enough NEURON. <span>{minimum}</span> Signing is free and
+        moves no funds.
       </p>
       <div className="mine__grid">
         <div className="mine__link">

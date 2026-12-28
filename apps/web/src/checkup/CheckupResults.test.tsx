@@ -150,7 +150,7 @@ test("five real addresses are shown and the rest wait behind a button", async ()
   expect(screen.getAllByRole("term")).toHaveLength(10);
   said("Another 2 aren't listed here. These 7 are the closest copies, newest first.");
   said(
-    "1 other address sent you tiny amounts without looking like one you use. That's usually advertising. Ignore it.",
+    "1 other address sent you tiny amounts without looking like one you use. Amounts like these are usually advertising, and you can ignore them.",
   );
 
   await userEvent.click(button("Show 2 more fakes"));

@@ -19,7 +19,7 @@ function ConnectHere({ button }: { readonly button: ConnectButtonRef }) {
           Connect wallet
         </button>
         <a className="btn btn--secondary" href="/story/">
-          Watch the story
+          Read the story
         </a>
       </div>
       <div className="panel__row" hidden={choices.length === 0}>
@@ -48,16 +48,16 @@ export function StartPanel({ hidden, isConnected, connectButton }: StartPanelPro
       </h2>
       <ul className="facts">
         <li>
-          <b>Your character.</b> One character of your own. You send it into the live story, and you
-          can change it later.
+          <b>Your character.</b> You can make one character, send it into the live story and change
+          it later.
         </li>
         <li>
-          <b>What you have done.</b> The lines your character said, the questions you asked the
-          cast, and the lines you marked.
+          <b>Your activity.</b> Your profile lists the lines your character said, the questions you
+          asked the characters and the lines you marked.
         </li>
         <li>
-          <b>A name, if you want one.</b> Without one, your profile shows a short form of your
-          wallet address.
+          <b>Your name.</b> Adding a name is optional. Without one, your profile shows a short form
+          of your wallet address.
         </li>
       </ul>
       {!isConnected && <ConnectHere button={connectButton} />}

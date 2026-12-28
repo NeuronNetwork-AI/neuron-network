@@ -11,7 +11,7 @@
 .home__slot .composer__box {
   padding-bottom: calc(var(--bar) + var(--open-room));
   transition:
-    border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
     padding-bottom var(--slow) var(--spring);
 }
 .home__slot .composer__tools {

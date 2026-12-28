@@ -1,55 +1,67 @@
 .foot {
   position: relative;
-  padding-block: var(--space-12) calc(var(--space-12) + var(--safe-bottom));
+  padding-block: var(--space-8) calc(var(--space-8) + var(--safe-bottom));
   border-top: 1px solid var(--color-border);
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .foot__in {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-4);
 }
 .foot__links {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--space-5);
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: 0 var(--space-6);
 }
-.foot a:not(.brand) {
+.foot__links a {
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
   color: var(--color-text-secondary);
   text-decoration: none;
 }
-.foot a:not(.brand):hover {
+.foot__links a:hover {
   color: var(--color-text-primary);
 }
-.foot__ca {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
+@media (--from-large-phone) {
+  .foot__links {
+    grid-template-columns: repeat(6, auto);
+    justify-content: space-between;
+  }
 }
-.foot__ca code {
-  flex-basis: 100%;
-  font-size: var(--text-xs);
-  color: var(--color-text-primary);
-  overflow-wrap: anywhere;
-}
-@media (--from-tablet) {
+@media (--from-laptop) {
   .foot__in {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-4) var(--space-16);
+    grid-template: "brand brand" "links links" "legal contract" / auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-2) var(--space-8);
+  }
+  .foot .brand {
+    grid-area: brand;
   }
   .foot__links {
+    grid-area: links;
     display: flex;
-    flex-wrap: wrap;
   }
-  .foot__ca {
-    grid-column: 2;
+  .foot__legal {
+    grid-area: legal;
   }
-  .foot__ca code {
-    flex-basis: auto;
-    font-size: var(--text-sm);
+  .foot .contract {
+    grid-area: contract;
+    justify-self: end;
+  }
+}
+@media (--from-desktop) {
+  .foot__in {
+    grid-template-areas: "brand links" "legal contract";
+  }
+  .foot__links {
+    justify-self: end;
+  }
+}
+@media (--touch) {
+  .foot__links a {
+    min-width: var(--target);
   }
 }

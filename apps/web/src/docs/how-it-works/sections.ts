@@ -24,6 +24,6 @@ export const TRUST = {
 } as const;
 export const DIFFERENCE = {
   id: "s-new",
-  title: "Why this is different",
+  title: "What sets this design apart",
 } as const;
 export const ORDER_OF_WORK = { id: "s-next", title: "Order of work" } as const;

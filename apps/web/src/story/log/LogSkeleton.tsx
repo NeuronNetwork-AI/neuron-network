@@ -3,7 +3,7 @@ const PLACEHOLDER_LINES = [["74%"], ["92%", "38%"], ["66%"], ["88%"], ["94%", "5
 export function LogSkeleton() {
   return (
     <>
-      <p className="note note--wait">
+      <p className="note">
         <span className="wait">Connecting to the live story…</span>
       </p>
       {PLACEHOLDER_LINES.map(([first, second]) => (

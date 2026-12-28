@@ -29,11 +29,16 @@ export function afterReaderTurn(
   return readers.map((reader) => (reader === found ? next : reader));
 }
 
-function rank(reader: Reader): number {
-  if (reader.isArriving) return 0;
-  return reader.isPlaying ? 1 : 2;
-}
+type ReadersByTurn = {
+  readonly onStage: readonly Reader[];
+  readonly waiting: readonly Reader[];
+};
 
-export function shownOrder(readers: readonly Reader[]): readonly Reader[] {
-  return readers.toSorted((left, right) => rank(left) - rank(right));
+export function byTurn(readers: readonly Reader[]): ReadersByTurn {
+  const arriving = readers.filter((reader) => reader.isArriving);
+  const others = readers.filter((reader) => !reader.isArriving);
+  return {
+    onStage: [...arriving, ...others.filter((reader) => reader.isPlaying)],
+    waiting: others.filter((reader) => !reader.isPlaying),
+  };
 }

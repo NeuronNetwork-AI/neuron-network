@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 import type { Desk } from "../../desk/Desk.ts";
+import { CloseButton } from "../../../page/CloseButton.tsx";
 import { useCloseFromBackdrop } from "../../../page/useCloseFromBackdrop.ts";
 import { closeWindow } from "../../holder/passes.ts";
 import { keepFreeModel } from "../../models/pickModel.ts";
-import { Icon } from "../Icon.tsx";
 import { usePart } from "../useDesk.ts";
 import { WalletAbout } from "./WalletAbout.tsx";
 import { WalletListView } from "./WalletListView.tsx";
@@ -54,28 +54,21 @@ export function WalletDialog({ desk }: { readonly desk: Desk }) {
   const dialog = useShownDialog(isOpen);
   return (
     <dialog
-      className="wallet"
+      className="wallet glass"
       aria-labelledby="wallet-h"
       ref={dialog}
       onClose={() => closeWindow(desk)}
     >
       <div className="wallet__head">
-        <span className="wallet__icon" aria-hidden="true">
-          <svg>
-            <use href="#i-wallet" />
-          </svg>
-        </span>
-        <button
-          className="icon-btn"
-          type="button"
-          aria-label="Close"
-          onClick={() => closeWindow(desk)}
-        >
-          <Icon name="x" />
-        </button>
+        <h2 id="wallet-h">Connect your wallet</h2>
+        <CloseButton onClose={() => closeWindow(desk)} />
       </div>
       <WalletAbout desk={desk} />
       <WalletListView desk={desk} />
+      <p className="wallet__fine">
+        Pick a wallet and approve one message, so the terminal can check what it holds. Signing it
+        is free and moves no funds.
+      </p>
       <Status desk={desk} />
       <Foot desk={desk} />
     </dialog>

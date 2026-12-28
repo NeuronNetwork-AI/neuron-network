@@ -77,7 +77,7 @@ test("a wallet's machines are listed with their status and answers", async () =>
 
   expect(rows()).toEqual([["Abcd…WXyz", "trial", "12", "1"]]);
   expect(section().getByText("trial").getAttribute("title")).toBe(
-    "Working on a trial: a quarter of a full share of requests until it has 100 correct answers.",
+    "This machine is on trial, and gets a quarter of a full share of requests until it has 100 correct answers.",
   );
 });
 

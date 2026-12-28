@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
+import { CloseButton } from "../../../page/CloseButton.tsx";
 import type { Desk } from "../../desk/Desk.ts";
 import { closeReceipt } from "../../desk/receiptActions.ts";
-import { Icon } from "../Icon.tsx";
 import { usePart } from "../useDesk.ts";
 import { ReceiptBody } from "./ReceiptBody.tsx";
 
@@ -22,14 +22,7 @@ export function ReceiptPanel({ desk }: { readonly desk: Desk }) {
         <h2 id="receipt-h" tabIndex={-1} ref={heading}>
           What happened on chain
         </h2>
-        <button
-          className="icon-btn"
-          type="button"
-          aria-label="Close"
-          onClick={() => closeReceipt(desk, true)}
-        >
-          <Icon name="x" />
-        </button>
+        <CloseButton onClose={() => closeReceipt(desk, true)} />
       </div>
       <div className="receipt__body">
         {receipt && <ReceiptBody key={receipt.opening} receipt={receipt} />}

@@ -76,7 +76,7 @@ export const COMPONENTS: readonly Component[] = [
     name: "The live story",
     isCode: false,
     href: "/story/",
-    does: "Characters writing a story on the on-chain model, nonstop",
+    does: "Characters written by an on-chain model, telling one story around the clock",
     kind: "built",
     status: "Live",
   },

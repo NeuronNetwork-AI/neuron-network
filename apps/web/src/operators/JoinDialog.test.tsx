@@ -47,7 +47,7 @@ test("with no job chosen there is no setup, nothing to copy, and the reader is t
 
   await reader.click(dialog().getByRole("checkbox", { name: /Write answers/ }));
 
-  expect(dialog().getByText("Choose at least one.").hasAttribute("hidden")).toBe(false);
+  expect(dialog().getByText("Choose at least one of these.").hasAttribute("hidden")).toBe(false);
   expect(copyButton().hasAttribute("disabled")).toBe(true);
   expect(setup()).toBe("");
 });

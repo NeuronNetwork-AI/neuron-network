@@ -11,7 +11,7 @@ export const MODEL_ROWS: readonly ModelRow[] = [
     where: "Solana's main network",
     title: "The model on Solana",
     story: [
-      "A small language model, about 260,000 parameters, trained on children's stories. It's stored on Solana and locked, and a Solana program does the math for every word it writes, so anyone can check that a story really came from this model. Since December 16, 2026 nobody can change that program, including us.",
+      "This is a small language model with about 260,000 parameters, trained on children's stories. It is stored on Solana and locked, and a Solana program does the math for every word it writes, so anyone can check that a story came from this model. Since December 16, 2026 nobody can change that program, including us.",
     ],
     accounts: [
       { label: "Program", account: LLM_PROGRAM },

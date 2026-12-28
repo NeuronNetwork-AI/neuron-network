@@ -15,10 +15,11 @@ export function RoadmapPage() {
   return (
     <DocsFrame path="/docs/roadmap/" look="rm">
       <header className="rm__head">
-        <h1>What&apos;s done, and what comes next</h1>
+        <h1>Roadmap</h1>
         <p className="lead">
-          Neuron Network is a decentralized network for verifiable, private AI on Solana. Here is
-          what has shipped, what comes next, and where it ends up: an LLM of our own.
+          Neuron Network is a decentralized network for verifiable, private AI on Solana. This page
+          lists what has shipped, what we are working on now and what comes next. The long-term goal
+          is an LLM of our own that runs on the network.
         </p>
       </header>
       <DoneStage />

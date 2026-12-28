@@ -4,15 +4,15 @@ function WhatAWriterSees() {
       <summary>What does a machine that writes answers see and do?</summary>
       <div className="faq__a">
         <p>
-          Questions that are already public on the chain, and nothing else. It asks for work by
-          itself, so it needs no open port.
+          It only sees questions that are already public on the chain. The machine connects to the
+          network to ask for work, so it needs no open port.
         </p>
         <p>
-          It gets readers&apos; chat questions for the models it runs, and other machines&apos;
-          answers to read again. It doesn&apos;t write the live story.
+          Its work is to answer readers&apos; chat questions for the models it runs and to check
+          other machines&apos; answers. It doesn&apos;t write the live story.
         </p>
         <p>
-          Every answer it writes is read again on another machine before a block holds it. A wrong
+          Every answer it writes is checked on another machine before it goes into a block. A wrong
           answer is never recorded, whatever the machine or its card check says.
         </p>
       </div>
@@ -23,7 +23,7 @@ function WhatAWriterSees() {
 function ModelAndCard() {
   return (
     <details>
-      <summary>Which model, and what card does it need?</summary>
+      <summary>Which model can my card run?</summary>
       <div className="faq__a">
         <p>
           A card with 8 GB of memory should run the larger model, Qwen3-4B, a 4 GB download. We keep
@@ -41,11 +41,11 @@ function ModelAndCard() {
 function PayAndKey() {
   return (
     <details>
-      <summary>Is anything paid, and what does the key hold?</summary>
+      <summary>Are operators paid, and what does the key hold?</summary>
       <div className="faq__a">
         <p>
-          Testnet operators are building the network ahead of paid operation at mainnet. Payment for
-          questions is on the roadmap.
+          Nothing is paid on the testnet. Paid operation is planned for the main network, and
+          payment for questions is on the roadmap.
         </p>
         <p>
           Each machine makes its own key the first time it starts. The key only signs that

@@ -48,7 +48,7 @@ export function ConnectButton() {
   return (
     <div className="nav__wallet" ref={area}>
       <a
-        className="btn btn--light btn--small"
+        className="btn btn--primary btn--small"
         href={PROFILE}
         ref={opener}
         {...(address ? profileLink : connectAction)}
@@ -59,7 +59,7 @@ export function ConnectButton() {
         </span>
       </a>
       <script dangerouslySetInnerHTML={{ __html: SHOW_ADDRESS_EARLY }} />
-      <div className="nav__pop" aria-live="polite" hidden={!isOpen}>
+      <div className="nav__pop glass" aria-live="polite" hidden={!isOpen}>
         {isOpen && <ConnectNoticeText notice={notice} onPick={pick} />}
       </div>
     </div>

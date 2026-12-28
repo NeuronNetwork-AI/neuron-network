@@ -45,7 +45,7 @@ export type TerminalState = {
   readonly typed: readonly string[];
   readonly back: number;
   readonly recents: readonly Recent[];
-  readonly isRail: boolean;
+  readonly isMenuHidden: boolean;
   readonly isDrawerOpen: boolean;
   readonly menuFrom: PickButton | null;
   readonly menuAt: number;
@@ -71,7 +71,7 @@ export const INITIAL: TerminalState = {
   typed: [],
   back: -1,
   recents: [],
-  isRail: false,
+  isMenuHidden: false,
   isDrawerOpen: false,
   menuFrom: null,
   menuAt: 0,

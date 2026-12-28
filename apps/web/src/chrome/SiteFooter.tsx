@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { BrandMark } from "./BrandMark.tsx";
-import { CONTRACT_ADDRESS } from "./contractAddress.ts";
-import { CopyButton } from "./CopyButton.tsx";
-import { FOOTER_LINKS, HOME, OFFICIAL_LINKS, X_ACCOUNT } from "./links.ts";
+import { ContractAddress } from "./ContractAddress.tsx";
+import { FOOTER_LINKS, GITHUB, HOME, X_ACCOUNT } from "./links.ts";
 
 const neverChanges = () => () => undefined;
 const thisYear = () => String(new Date().getFullYear());
@@ -15,6 +14,9 @@ function FooterLinks() {
           {label}
         </a>
       ))}
+      <a href={GITHUB} rel="me noopener">
+        GitHub
+      </a>
       <a href={X_ACCOUNT} rel="me noopener" aria-label="Neuron Network on X">
         X
       </a>
@@ -22,16 +24,7 @@ function FooterLinks() {
   );
 }
 
-export function ContractAddress() {
-  return (
-    <p className="foot__ca">
-      NEURON contract address <code>{CONTRACT_ADDRESS}</code> <CopyButton text={CONTRACT_ADDRESS} />{" "}
-      <a href={OFFICIAL_LINKS}>Official links</a>
-    </p>
-  );
-}
-
-export function useThisYear(): string {
+function useThisYear(): string {
   return useSyncExternalStore(neverChanges, thisYear, () => "");
 }
 
@@ -45,8 +38,8 @@ export function SiteFooter() {
           Neuron Network
         </a>
         <FooterLinks />
-        <p>{`© ${year} Neuron Network. Live on testnet.`}</p>
         <ContractAddress />
+        <p className="foot__legal">{`© ${year} Neuron Network. Live on testnet.`}</p>
       </div>
     </footer>
   );

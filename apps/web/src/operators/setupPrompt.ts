@@ -1,10 +1,10 @@
+import { REPOSITORY } from "../chrome/links.ts";
 import type { Computer, ComputerSetup } from "./computers.ts";
 import { LINUX } from "./linuxSetup.ts";
 import { MAC } from "./macSetup.ts";
 import { WINDOWS } from "./windowsSetup.ts";
 
 const SITE = "https://neuronnetwork.dev";
-const REPO = "https://github.com/NeuronNetwork-AI/neuron-network";
 const SETUPS: Readonly<Record<Computer, ComputerSetup>> = {
   windows: WINDOWS,
   mac: MAC,
@@ -29,8 +29,8 @@ function jobsOf({ write, check }: Choice): string {
 function downloadSteps(pc: ComputerSetup): string[] {
   const build = pc.build.map((step) => `   - ${step}`).join("\n");
   return [
-    `Get the program. Open ${REPO}/releases/latest and download the file whose name ends in \`${pc.archive}\`, with its \`.sha256\` file beside it. Check it: ${pc.check}. Stop and tell me if they differ. Unpack it with ${pc.unpack}, and work in the folder it makes.`,
-    `If that page has no such download, build the program from the code instead:\n${build}\n   - \`git clone ${REPO}.git\`, then in \`neuron-network/apps/chain\`: \`cargo build --release --locked -p neuron-node --features gpu\`. The first build takes a while. The program is then \`${pc.built}\`; use it wherever the steps below say \`${pc.program}\`.`,
+    `Get the program. Open ${REPOSITORY}/releases/latest and download the file whose name ends in \`${pc.archive}\`, with its \`.sha256\` file beside it. Check it: ${pc.check}. Stop and tell me if they differ. Unpack it with ${pc.unpack}, and work in the folder it makes.`,
+    `If that page has no such download, build the program from the code instead:\n${build}\n   - \`git clone ${REPOSITORY}.git\`, then in \`neuron-network/apps/chain\`: \`cargo build --release --locked -p neuron-node --features gpu\`. The first build takes a while. The program is then \`${pc.built}\`; use it wherever the steps below say \`${pc.program}\`.`,
   ];
 }
 

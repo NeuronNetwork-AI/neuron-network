@@ -20,8 +20,8 @@ export function ManualFacts() {
         the node stops at the first one and says that it differs.
       </li>
       <li>
-        <b>Stopping and updating.</b> Ctrl-C stops either one. To update, get the new version and
-        start it again with the same command: it carries on with the same copy and key.
+        <b>Stopping and updating.</b> Press Ctrl-C to stop either one. To update, get the new
+        version and start it with the same command, and it will continue with the same copy and key.
       </li>
     </ul>
   );

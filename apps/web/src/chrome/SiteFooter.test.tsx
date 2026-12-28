@@ -6,13 +6,13 @@ import { SiteFooter } from "./SiteFooter.tsx";
 
 const CONTRACT_ADDRESS = "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump";
 
-test("Copy puts the whole contract address on the clipboard and says so", async () => {
+test("pressing the contract address copies all of it and says so", async () => {
   const reader = userEvent.setup();
   renderPage(<SiteFooter />);
 
-  await reader.click(screen.getByRole("button", { name: "Copy" }));
+  await reader.click(screen.getByRole("button", { name: CONTRACT_ADDRESS }));
 
-  expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  expect(await screen.findByText("Copied")).toBeTruthy();
   expect(await navigator.clipboard.readText()).toBe(CONTRACT_ADDRESS);
 });
 
@@ -21,7 +21,7 @@ test("a browser that refuses the clipboard tells the reader to select the addres
   vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
   renderPage(<SiteFooter />);
 
-  await reader.click(screen.getByRole("button", { name: "Copy" }));
+  await reader.click(screen.getByRole("button", { name: CONTRACT_ADDRESS }));
 
-  expect(await screen.findByRole("button", { name: "Select and copy" })).toBeTruthy();
+  expect(await screen.findByText("Select the address to copy it")).toBeTruthy();
 });

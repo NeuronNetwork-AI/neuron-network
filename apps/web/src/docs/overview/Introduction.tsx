@@ -49,9 +49,8 @@ export function Introduction() {
         private, so nobody, the team included, sees what was asked or who asked.
       </p>
       <p>
-        It starts on Solana itself. A language model&apos;s weights are stored in a Solana account
-        and a Solana program computes every word it writes, so anyone can check what produced an
-        answer.
+        The small model runs on Solana itself. Its weights are stored in a Solana account and a
+        Solana program computes every word it writes, so anyone can check what produced an answer.
       </p>
       <p>
         Bigger models need far more math than a Solana transaction allows. They run on{" "}
@@ -59,8 +58,9 @@ export function Introduction() {
         chain adds <code>sol_infer</code>, which runs a model&apos;s integer matrix math natively.
       </p>
       <p>
-        On top of that, an assistant gets a wallet with spending rules it can&apos;t break, plus a
-        record of everything it does that anyone can verify. Both live on Solana.
+        Neuron Network also gives an AI assistant a wallet with spending rules it can&apos;t break,
+        and keeps a record of everything the assistant does that anyone can verify. Both are kept on
+        Solana.
       </p>
       <StandingToday />
     </>
