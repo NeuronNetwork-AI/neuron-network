@@ -1,35 +1,50 @@
-@import "../../styles/tokens/media.css";
-
-.rm__stage {
-  margin-top: var(--space-12);
+.rm__stage,
+.rm__end {
+  position: relative;
+  padding: 0 0 var(--space-12) var(--space-8);
 }
-@media (--from-tablet) {
-  .rm__stage {
-    margin-top: var(--space-16);
-  }
+.rm__stage::before,
+.rm__end::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--road-line);
+  width: 1px;
+  background: var(--stage-line);
+}
+.rm__stages {
+  --road-line: 5px;
+}
+.rm__stage.is-done {
+  --stage-line: linear-gradient(transparent, var(--color-accent-line) var(--space-16));
+  --stage-dot: var(--color-accent);
+}
+.rm__stage.is-now {
+  --stage-line: linear-gradient(
+    var(--color-accent-line),
+    var(--color-action) 40%,
+    var(--color-border)
+  );
+  --stage-dot: var(--color-action);
+}
+.rm__stage.is-next {
+  --stage-line: var(--color-border);
+  --stage-dot: var(--color-border-strong);
 }
 .rm__stagehead {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--color-border);
+  gap: var(--space-3);
 }
 .rm__stagehead h2 {
   font-size: var(--text-2xl);
   letter-spacing: var(--tracking-heading);
 }
-.rm__stagehead .caption {
-  color: var(--color-text-faint);
-  white-space: nowrap;
-}
-
+.rm__stagehead .caption,
 .rm__track {
-  padding: var(--space-6) 0 var(--space-1);
   color: var(--color-text-faint);
 }
-
-.rm__track--milestone {
-  color: var(--color-accent);
+.rm__track {
+  padding: var(--space-6) 0 0;
 }

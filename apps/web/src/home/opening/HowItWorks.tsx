@@ -1,19 +1,20 @@
+import { BEFORE_ALL } from "../../page/usePlace.ts";
+import type { Watcher } from "../../page/usePlace.ts";
 import { Equation } from "./Equation.tsx";
 import type { MathSample } from "./mathSample.ts";
 import { STEPS } from "./steps.ts";
-import { HERO } from "./usePlace.ts";
 
 type HowItWorksProps = {
   readonly math: MathSample | null;
   readonly current: number | null;
-  readonly watchers: readonly ((element: HTMLElement | null) => () => void)[];
+  readonly watchers: readonly Watcher[];
 };
 
 const MATH_STEP = STEPS.length - 1;
 
 function sectionClass(current: number | null): string {
   if (current === null) return "how wrap";
-  return current === HERO ? "how wrap is-followed" : "how wrap is-followed is-reached";
+  return current === BEFORE_ALL ? "how wrap is-followed" : "how wrap is-followed is-reached";
 }
 
 export function HowItWorks({ math, current, watchers }: HowItWorksProps) {

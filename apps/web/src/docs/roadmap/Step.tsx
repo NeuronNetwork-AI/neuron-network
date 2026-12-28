@@ -1,7 +1,5 @@
 import type { RoadmapStep, StepLink } from "./roadmapStep.ts";
 
-export type StepState = "done" | "now" | "next";
-
 function MoreLink({ kind, href, label }: StepLink) {
   const leaves = kind === "explorer";
   return (
@@ -14,14 +12,10 @@ function MoreLink({ kind, href, label }: StepLink) {
   );
 }
 
-type StepProps = {
-  readonly step: RoadmapStep;
-  readonly state: StepState;
-};
-
-export function Step({ step: { title, short, story, more, when }, state }: StepProps) {
+export function Step({ step }: { readonly step: RoadmapStep }) {
+  const { title, short, story, more, when } = step;
   return (
-    <li className={`rm__item is-${state}`}>
+    <li className="rm__item">
       <details className="rm__body rm__fold">
         <summary>
           <h3>{title}</h3>

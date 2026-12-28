@@ -1,18 +1,33 @@
 .rm__end {
+  --stage-line: linear-gradient(var(--color-border), var(--color-primary));
   display: grid;
   justify-items: start;
   gap: var(--space-4);
-  margin-top: var(--space-16);
+  padding-bottom: 0;
+}
+.rm__end::before {
+  bottom: auto;
+  height: calc(0.5 * 1.2 * var(--text-2xl));
+}
+.rm__end::after {
+  content: "";
+  position: absolute;
+  top: calc(0.5 * 1.2 * var(--text-2xl));
+  left: var(--road-line);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  box-shadow: 0 0 28px 8px var(--color-primary-line);
+  transform: translate(-5px, -50%);
 }
 .rm__end h2 {
-  font-size: var(--text-3xl);
+  font-size: var(--text-2xl);
+  line-height: 1.2;
 }
 .rm__end p {
   max-width: 36em;
   color: var(--color-text-secondary);
-}
-.rm__end .caption {
-  color: var(--color-text-faint);
 }
 .rm__end .rm__note {
   font-size: var(--text-md);

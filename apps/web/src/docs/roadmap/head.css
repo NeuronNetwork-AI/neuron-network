@@ -1,13 +1,17 @@
+@import "../../styles/tokens/media.css";
+
 .rm {
   min-width: 0;
 }
-.rm__head {
-  margin-top: 0;
+@media (--from-desktop) {
+  .rm {
+    grid-column: 2 / -1;
+  }
 }
-.rm h2 .anchor {
-  display: none;
+.rm__road {
+  display: grid;
+  gap: var(--space-8);
 }
-
 .rm__head {
   display: grid;
   gap: var(--space-4);
@@ -17,4 +21,39 @@
 }
 .rm__head .lead {
   max-width: 36em;
+}
+.rm__sky {
+  height: 16rem;
+}
+.rm__dust {
+  display: block;
+  width: 100%;
+  height: 100%;
+  mask-image:
+    linear-gradient(to right, transparent, black 12% 88%, transparent),
+    linear-gradient(transparent, black 8% 92%, transparent);
+  mask-composite: intersect;
+}
+@media (--from-desktop) {
+  .rm__road {
+    grid-template:
+      "head sky" auto
+      "stages sky" 1fr
+      / minmax(0, 34rem) minmax(0, 1fr);
+    gap: var(--space-12) var(--space-8);
+  }
+  .rm__head {
+    grid-area: head;
+  }
+  .rm__stages {
+    grid-area: stages;
+  }
+  .rm__sky {
+    grid-area: sky;
+    position: sticky;
+    top: var(--nav-height);
+    height: calc(100vh - var(--nav-height) - var(--space-24));
+    margin-top: calc(-1 * var(--space-12));
+    margin-right: calc(-1 * var(--gutter));
+  }
 }

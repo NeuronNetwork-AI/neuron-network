@@ -1,10 +1,11 @@
 import { GitHubMark } from "../../chrome/GitHubMark.tsx";
 import { GITHUB, X_ACCOUNT } from "../../chrome/links.ts";
+import type { Watcher } from "../../page/usePlace.ts";
 import { FINALE } from "./sections.ts";
 
-export function Finale() {
+export function Finale({ watcher }: { readonly watcher: Watcher | undefined }) {
   return (
-    <section className="rm__end card" aria-labelledby={FINALE.id}>
+    <section className="rm__end" aria-labelledby={FINALE.id} ref={watcher}>
       <h2 id={FINALE.id}>{FINALE.title}</h2>
       <p>
         The goal is a large language model of our own, stored and run entirely on Neuron Network.
@@ -24,9 +25,6 @@ export function Finale() {
         <a className="btn btn--secondary" href={GITHUB} rel="me noopener">
           <GitHubMark />
           See the code on GitHub
-        </a>
-        <a className="btn btn--secondary" href="/story/">
-          Read the live story
         </a>
       </div>
     </section>
