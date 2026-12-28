@@ -30,7 +30,7 @@ function StandingToday() {
         </li>
       </ul>
       <p className="callout__tech">
-        Technically: each copy of Neuron Network is one <code>neuron-node</code> , with its RPC
+        Technically: each copy of Neuron Network is one <code>neuron-node</code>, with its RPC
         private to its own server. The story&apos;s server streams the story feed, which this site
         proxies at <code>/feed</code>. The Solana side of our tests is{" "}
         <code>solana-test-validator</code>.
