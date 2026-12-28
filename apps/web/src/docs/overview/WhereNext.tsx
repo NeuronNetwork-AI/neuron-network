@@ -38,9 +38,9 @@ export function WhereNext() {
   return (
     <>
       <Heading section={START} />
-      <div className="cards cards--docs cards--3">
+      <div className="where">
         {NEXT_PAGES.map(({ href, title, line }) => (
-          <a key={href} className="card" href={href}>
+          <a key={href} href={href}>
             <h3>{title}</h3>
             <p>{line}</p>
           </a>

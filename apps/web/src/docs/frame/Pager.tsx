@@ -9,13 +9,11 @@ export function Pager({ path }: PagerProps) {
   if (!current) return null;
   return (
     <nav className="pager" aria-label="Previous and next page">
-      {previous ? (
+      {previous && (
         <a href={previous.href}>
           <span>Previous</span>
           {previous.label}
         </a>
-      ) : (
-        <span />
       )}
       {next && (
         <a className="pager__next" href={next.href}>

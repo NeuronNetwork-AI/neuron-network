@@ -92,6 +92,8 @@
 }
 .docs__side ul,
 .docs__toc ul {
+  display: grid;
+  gap: var(--space-1);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -112,7 +114,7 @@
 .docs__side li a:hover,
 .docs__toc li a:hover {
   color: var(--color-text-primary);
-  background: var(--color-surface-2);
+  background: var(--color-lit-soft);
 }
 .docs__side li a[aria-current="page"] {
   color: var(--color-text-primary);
