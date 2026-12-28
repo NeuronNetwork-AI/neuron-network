@@ -48,15 +48,21 @@
   color: var(--color-text-secondary);
 }
 .mod__hosts {
-  font: 500 var(--text-sm)/1.5 var(--font-mono);
-  color: var(--color-text-primary);
-}
-.mod__hosts.is-some {
-  color: var(--color-accent);
-}
-.mod__hosts.is-none,
-.mod__hosts.is-unknown {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
   color: var(--color-text-secondary);
+}
+.mod__hosts::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-faint);
+}
+.mod__hosts.is-some::before {
+  background: var(--color-accent);
 }
 .mod__actions {
   display: flex;

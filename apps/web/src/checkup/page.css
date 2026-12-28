@@ -1,5 +1,24 @@
+@media (--from-laptop) {
+  .cu {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-16);
+  }
+  .cu > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .cu > .cu__head {
+    grid-column: 1;
+  }
+  .cu > .cu__form {
+    grid-column: 2;
+    align-self: start;
+  }
+}
 .cu__head {
   display: grid;
+  align-content: start;
   gap: var(--space-4);
   margin-bottom: var(--space-8);
 }

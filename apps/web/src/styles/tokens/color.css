@@ -24,6 +24,11 @@
   --color-glass-active: color-mix(in srgb, var(--color-lit) 10%, transparent);
   --color-glass-hover: color-mix(in srgb, var(--color-lit) 21%, transparent);
   --color-glass-panel: color-mix(in srgb, var(--color-surface) 46%, transparent);
+  --color-pane: color-mix(in srgb, var(--color-lit) 3%, transparent);
+  --pane-light: linear-gradient(
+    color-mix(in srgb, var(--color-lit) 6%, transparent),
+    color-mix(in srgb, var(--color-lit) 1%, transparent)
+  );
   --color-lit-soft: color-mix(in srgb, var(--color-lit) 7%, transparent);
 
   --color-primary-soft: color-mix(in srgb, var(--color-primary) 12%, transparent);

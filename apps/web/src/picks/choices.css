@@ -6,7 +6,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
   padding-block: var(--space-3) max(var(--space-3), var(--safe-bottom));
-  background: var(--color-surface);
+  background: var(--color-pane);
 }
 .choice {
   min-height: 52px;

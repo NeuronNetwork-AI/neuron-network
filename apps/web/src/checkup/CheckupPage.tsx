@@ -35,7 +35,7 @@ export function CheckupPage() {
   };
   return (
     <SiteFrame menuPage="checkup">
-      <main className="page page--aside" id="main">
+      <main className="page cu" id="main">
         <header className="cu__head">
           <h1>Check your wallet</h1>
           <p className="lead">

@@ -1,5 +1,5 @@
 .callout {
-  background: var(--color-surface-2);
+  background: var(--color-pane);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
   margin: 1.2em 0;
