@@ -1,0 +1,64 @@
+@media (--from-laptop) {
+  .nav__menu {
+    margin-inline: var(--space-5) auto;
+  }
+  .nav__menu::before {
+    content: "";
+    position: absolute;
+    position-anchor: --pointed;
+    top: anchor(top);
+    right: anchor(right);
+    bottom: anchor(bottom);
+    left: anchor(left);
+    border-radius: var(--radius-pill);
+    background: var(--color-lit-soft);
+    opacity: 0;
+  }
+  .nav__menu > a:hover,
+  .nav__explore:hover > .nav__opener {
+    anchor-name: --pointed;
+  }
+  .nav__menu:has(> :hover)::before {
+    opacity: 1;
+    transition:
+      left var(--slow) var(--ease),
+      right var(--slow) var(--ease),
+      opacity var(--fast) var(--ease);
+  }
+  .nav__panel {
+    position: absolute;
+    top: calc(100% + var(--space-3));
+    left: 0;
+    width: 24rem;
+    padding: var(--space-2);
+    visibility: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-xl);
+    background: var(--color-surface);
+    box-shadow: var(--edge-light), var(--shadow-high);
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+    transform-origin: 3rem 0;
+    transition:
+      opacity var(--fast) var(--ease),
+      transform var(--fast) var(--ease),
+      visibility var(--fast);
+  }
+  .nav__panel::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--space-4)) 0 auto;
+    height: var(--space-4);
+  }
+  .nav__panel.is-open {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+  }
+  .nav__panel a {
+    border-radius: var(--radius-lg);
+  }
+  .nav__panel a:hover {
+    background: var(--color-lit-soft);
+  }
+}

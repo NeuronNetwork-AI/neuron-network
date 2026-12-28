@@ -8,9 +8,6 @@
   line-height: 1.55;
   color: var(--color-text-secondary);
 }
-.facts a {
-  color: var(--color-text-primary);
-}
 .facts b {
   color: var(--color-text-primary);
   font-weight: 500;

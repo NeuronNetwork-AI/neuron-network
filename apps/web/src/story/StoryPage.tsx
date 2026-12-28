@@ -14,7 +14,7 @@ export function StoryPage() {
   return (
     <>
       <div className="app">
-        <SiteHeader menuPage="story" section="Live story" />
+        <SiteHeader menuPage="story" />
         <main className="term" id="main">
           <h1 className="sr-only">The live story</h1>
           <CastSide room={room} />

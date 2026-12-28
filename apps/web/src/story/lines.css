@@ -58,12 +58,10 @@
   display: block;
 }
 .l__meta a {
-  color: var(--color-text-secondary);
-  text-decoration-color: var(--color-border-strong);
-  text-underline-offset: 2px;
+  color: var(--color-text-primary);
 }
 .l__meta a:hover {
-  color: var(--color-text-primary);
+  color: var(--color-primary);
 }
 .l__work {
   grid-column: 2;

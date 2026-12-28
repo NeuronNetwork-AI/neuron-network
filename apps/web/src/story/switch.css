@@ -72,7 +72,7 @@
   .story__intro {
     display: contents;
   }
-  .story__intro > .pill {
+  .story__intro > .live-mark {
     order: 1;
     flex: none;
   }

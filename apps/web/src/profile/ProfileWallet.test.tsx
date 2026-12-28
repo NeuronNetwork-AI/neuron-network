@@ -147,7 +147,7 @@ test("a wallet connected from the header while reading another profile changes n
   openProfile({ search: `?wallet=${OTHER_ADDRESS}`, reads });
   announceWallets(fakeWallet());
 
-  await userEvent.click(screen.getByRole("button", { name: "Connect a Solana wallet" }));
+  await userEvent.click(screen.getByRole("button", { name: "Connect wallet to Neuron Network" }));
 
   await screen.findByRole("link", { name: "Your profile, wallet 7xKp…3fQz" });
   expect(title()).toBe("Reader profile");
@@ -157,7 +157,7 @@ test("a wallet connected from the header while reading another profile changes n
 test("a wallet connected from the header opens its profile", async () => {
   openProfile({ wallets: [fakeWallet()] });
 
-  await userEvent.click(screen.getByRole("button", { name: "Connect a Solana wallet" }));
+  await userEvent.click(screen.getByRole("button", { name: "Connect wallet to Neuron Network" }));
 
   expect(await screen.findByRole("heading", { name: "Sam" })).toBeTruthy();
 });

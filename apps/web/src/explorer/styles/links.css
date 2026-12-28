@@ -9,10 +9,6 @@ a.mono,
 .ex-table a.mono {
   white-space: nowrap;
 }
-a.mono:hover,
-.ex-table a:hover {
-  text-decoration: underline;
-}
 
 @media (--touch) {
   .ex-table td a,

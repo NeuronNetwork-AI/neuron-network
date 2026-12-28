@@ -25,7 +25,7 @@ export function ExplorerPage() {
   const { network, connection, panelOpen, facts, screen } = snapshot;
   useHeadingFocus(view, snapshot.focusRequest);
   return (
-    <SiteFrame menuPage="explorer" section="Explorer">
+    <SiteFrame menuPage="explorer">
       <Toolbar network={network} connection={connection} panelOpen={panelOpen} actions={actions} />
       <EndpointPanel network={network} isOpen={panelOpen} actions={actions} />
       <main className="wrap explorer__main" id="main" tabIndex={-1}>

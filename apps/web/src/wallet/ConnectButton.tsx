@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { PROFILE } from "../chrome/links.ts";
+import { useDismiss } from "../chrome/useDismiss.ts";
 import { shortAddress } from "./address.ts";
 import { ConnectNoticeText } from "./ConnectNoticeText.tsx";
 import { SHOW_ADDRESS_EARLY } from "./earlyAddress.ts";
@@ -13,27 +13,9 @@ function addressOf(state: WalletState): string | null {
   return shortAddress(state.kind === "connected" ? state.wallet.address : state.address);
 }
 
-function useCloseFromOutside(isOpen: boolean, close: () => void) {
-  const area = useRef<HTMLDivElement>(null);
-  const link = useRef<HTMLAnchorElement>(null);
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const closeOnClick = ({ target }: Event) => {
-      if (target instanceof Node && !area.current?.contains(target)) close();
-    };
-    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      close();
-      link.current?.focus();
-    };
-    document.addEventListener("click", closeOnClick);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("click", closeOnClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [isOpen, close]);
-  return { area, link };
+function labelOf(address: string | null, isConnecting: boolean): readonly [string, string] {
+  if (address) return [address, ""];
+  return isConnecting ? ["Connecting…", ""] : ["Connect", "wallet"];
 }
 
 function pressOnSpace(event: KeyboardEvent<HTMLAnchorElement>): void {
@@ -46,7 +28,8 @@ export function ConnectButton() {
   const { isConnecting, notice, pick, press, close } = useConnect();
   const address = addressOf(useWallet());
   const isOpen = !address && notice.kind !== "closed";
-  const { area, link } = useCloseFromOutside(isOpen, close);
+  const { area, opener } = useDismiss<HTMLAnchorElement>(isOpen, close);
+  const [word, more] = labelOf(address, isConnecting);
 
   const connectHere = (event: MouseEvent) => {
     event.preventDefault();
@@ -56,7 +39,7 @@ export function ConnectButton() {
   const connectAction = {
     role: "button",
     "aria-expanded": isOpen,
-    "aria-label": "Connect a Solana wallet",
+    "aria-label": "Connect wallet to Neuron Network",
     onClick: connectHere,
     onKeyDown: pressOnSpace,
   };
@@ -65,13 +48,15 @@ export function ConnectButton() {
   return (
     <div className="nav__wallet" ref={area}>
       <a
-        className="btn btn--outline btn--small"
+        className="btn btn--light btn--small"
         href={PROFILE}
-        ref={link}
-        suppressHydrationWarning
+        ref={opener}
         {...(address ? profileLink : connectAction)}
       >
-        {address ?? (isConnecting ? "Connecting…" : "Connect")}
+        <span suppressHydrationWarning>{word}</span>{" "}
+        <span className="nav__wallet-more" suppressHydrationWarning>
+          {more}
+        </span>
       </a>
       <script dangerouslySetInnerHTML={{ __html: SHOW_ADDRESS_EARLY }} />
       <div className="nav__pop" aria-live="polite" hidden={!isOpen}>

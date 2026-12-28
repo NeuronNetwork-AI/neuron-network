@@ -10,7 +10,7 @@ import "./picks.css";
 export function PicksPage() {
   const [state, desk] = usePicks();
   return (
-    <SiteFrame section="Picks">
+    <SiteFrame>
       <main
         className={
           state.panel === "start" ? "page page--aside picks" : "page page--aside picks is-busy"

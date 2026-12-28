@@ -144,7 +144,7 @@ test("a wallet connected from the header is the page's wallet too", async () => 
   openPicks();
   await screen.findByText(/Signing is free/);
 
-  await press("Connect a Solana wallet");
+  await press("Connect wallet to Neuron Network");
 
   expect(await screen.findByText("Picking as 7xKp…3fQz.")).toBeTruthy();
   expect(startButton("Read ten lines")).toBeTruthy();
@@ -164,7 +164,7 @@ test("a wallet from an earlier visit is picked up without a prompt", async () =>
 test("disconnecting forgets the wallet and asks to connect again", async () => {
   openPicks();
   await screen.findByText(/Signing is free/);
-  await press("Connect a Solana wallet");
+  await press("Connect wallet to Neuron Network");
 
   await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
   await act(() => new Promise((resolve) => setTimeout(resolve, 5)));

@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ServicesContext } from "../page/services.ts";
 import { browserServices } from "../page/assembleServices.ts";
 import { HomePage } from "./HomePage.tsx";
 import { fakeEnvironment, fakeFeeds, withoutWebGl } from "./testing/fakeStage.ts";
+import { fakeSight } from "./testing/fakeSight.ts";
 
 function open(environment = fakeEnvironment()) {
   return render(
@@ -14,86 +15,64 @@ function open(environment = fakeEnvironment()) {
 }
 
 const found = (selector: string) => document.querySelector(selector);
-const inert = () => found("main")?.hasAttribute("inert");
+const currentStep = () => found(".how__step.is-current h3")?.textContent;
 
 beforeEach(() => {
-  document.documentElement.className = "";
-  sessionStorage.clear();
-  window.scrollTo = () => undefined;
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   withoutWebGl();
 });
 
-describe("the entry screen", () => {
-  beforeEach(() => document.documentElement.classList.add("intro-on"));
-
-  it("holds the page until Enter, then goes and hands the focus to the title", async () => {
-    vi.useFakeTimers();
-    open();
-    expect([screen.queryByRole("dialog") !== null, inert()]).toEqual([true, true]);
-
-    fireEvent.click(screen.getByRole("button", { name: /Enter/ }));
-    expect([inert(), sessionStorage.getItem("nn-entered")]).toEqual([false, "1"]);
-    await act(() => vi.advanceTimersByTimeAsync(1_000));
-
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement?.id).toBe("hero-title");
-  });
-
-  it("is left by a scroll down but not by a small one", () => {
+describe("the top of the page", () => {
+  it("sends the reader to the terminal or to how it works", () => {
     open();
 
-    fireEvent.wheel(window, { deltaY: 6 });
-    expect(inert()).toBe(true);
-    fireEvent.wheel(window, { deltaY: 7 });
+    const hero = within(screen.getByRole("region", { name: "Verifiable, private AI on Solana" }));
+    const links = hero
+      .getAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
 
-    expect(inert()).toBe(false);
-  });
-
-  it("is left by the Escape key", () => {
-    open();
-
-    fireEvent.keyDown(document.body, { key: "Escape" });
-
-    expect(inert()).toBe(false);
+    expect(links).toEqual([
+      ["Ask it something", "/terminal/"],
+      ["See how it works", "#how"],
+    ]);
   });
 });
 
-describe("a returning visitor", () => {
-  it("gets the page with no entry screen, and can ask to see it again", () => {
-    sessionStorage.setItem("nn-entered", "1");
+describe("how it works", () => {
+  it("lights the step in the middle of the screen, and none at the top of the page", () => {
+    const sight = fakeSight();
     open();
-    expect([screen.queryByRole("dialog"), inert()]).toEqual([null, false]);
+    const steps = document.querySelectorAll(".how__step");
+    expect(currentStep()).toBeUndefined();
 
-    fireEvent.click(screen.getByRole("link", { name: "Replay intro" }));
+    act(() => sight.reach(steps[2]));
+    expect(currentStep()).toBe("A block");
 
-    expect(sessionStorage.getItem("nn-entered")).toBeNull();
+    act(() => sight.reach(found("#top")));
+    expect(currentStep()).toBeUndefined();
+  });
+
+  it("adds the sum the model did once its numbers have loaded", async () => {
+    const math = {
+      word: "Once",
+      inputs: 0,
+      x: [2, -3, 4, 1, 1, 1, 5],
+      col: [7, 5, -1, 0, 0, 0, 2],
+      sum: 5,
+    };
+    open(fakeEnvironment({ load: async () => new Response(JSON.stringify({ math })) }));
+
+    const sum = await screen.findByText(/more =/);
+
+    expect(sum.textContent).toBe("“Once”: 2×7 + (-3)×5 + 4×(-1) + 1×0 + 1×0 + 1×0 + 1 more = 5");
   });
 });
 
-describe("the page without its drawings", () => {
-  it("stands still without WebGL2", () => {
-    document.documentElement.classList.add("intro-on");
-
-    open();
-
-    expect(found("#top")?.className).toBe("journey zoom is-still");
-    expect(found(".neuron-stage")?.className).toContain("no-gl");
-    expect([found(".bg-shader"), found(".zoom__pointer")]).toEqual([null, null]);
-  });
-
-  it("stands still with reduced motion", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }));
-
-    open();
-
-    expect(found("#top")?.className).toBe("journey zoom is-still");
-    expect(found(".zoom__pointer")).toBeNull();
-  });
-
-  it("shows the live story it is told", () => {
+describe("the live story", () => {
+  it("shows the lines it is told, and says when they are only recent ones", () => {
     const feeds = fakeFeeds();
     open(fakeEnvironment({ openFeed: feeds.open }));
-    expect(screen.getByText("Recent lines")).toBeDefined();
+    expect(screen.getByText("Recent lines from the story.")).toBeDefined();
 
     act(() => {
       feeds.tell({ type: "turn", n: 1, who: "narrator", kind: "narration" });
@@ -101,6 +80,27 @@ describe("the page without its drawings", () => {
     });
 
     expect(found(".lines")?.textContent).toBe("NarratorRain begins.");
-    expect(found(".pill")?.className).toBe("pill is-live");
+    expect(screen.queryByText("Recent lines from the story.")).toBeNull();
+  });
+
+  it("says when it is out of reach after it has started", () => {
+    const feeds = fakeFeeds();
+    open(fakeEnvironment({ openFeed: feeds.open }));
+    act(() => feeds.tell({ type: "turn", n: 1, who: "narrator", kind: "narration" }));
+    feeds.latest().isGivenUp = true;
+
+    act(() => feeds.latest().handlers.error());
+
+    expect(screen.getByText("Reconnecting to the story.")).toBeDefined();
+  });
+});
+
+describe("the questions", () => {
+  it("opens the first one, so an answer is always beside them", () => {
+    open();
+
+    const opened = [...document.querySelectorAll("details[open] summary")];
+
+    expect(opened.map((question) => question.textContent)).toEqual(["What is Solana?"]);
   });
 });

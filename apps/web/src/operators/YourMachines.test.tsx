@@ -40,7 +40,7 @@ async function connected(routes: Readonly<Record<string, FakeAnswer>>, opening: 
     throw new Error("User rejected the request");
   };
   announceWallets(fakeWallet(opening.refuses ? { signs } : {}));
-  fireEvent.click(screen.getByRole("button", { name: "Connect a Solana wallet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Connect wallet to Neuron Network" }));
   await wait(0);
   return page;
 }

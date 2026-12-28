@@ -34,7 +34,7 @@ export function CheckupPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   return (
-    <SiteFrame menuPage="checkup" section="Check-up">
+    <SiteFrame menuPage="checkup">
       <main className="page page--aside" id="main">
         <header className="cu__head">
           <h1>Check your wallet</h1>

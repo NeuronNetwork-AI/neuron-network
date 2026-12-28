@@ -44,8 +44,7 @@
 }
 
 @media (--still) {
-  .thinking::after,
-  .pill.is-live i {
+  .thinking::after {
     animation: none;
   }
   .l__work {

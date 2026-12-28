@@ -17,9 +17,11 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 
 ## Colour
 
-- Pink is for the one filled button in a view, links and focus. Green is for live and done. Orange is for "now" and errors.
+- Pink is for the one filled button in a view, links and focus. "Connect wallet" in the header is the light button, so it doesn't compete with it.
+- Links have no underline. Colour and a heavier weight set them apart from the text around them.
+- Green is for live and done. Orange is for "now" and errors.
 - Most of a page is background, surface and the text greys.
-- Text on pink uses `--color-on-primary` or `--color-on-primary-muted`, never grey.
+- Text on pink uses `--color-on-primary`, never grey.
 
 ## Space, corners and depth
 
@@ -37,16 +39,25 @@ How the pages in this folder look, and why. The palette, typefaces and logo come
 - Long reference lists are folded, so the page is a list of names to open.
 - The live story and the chat fill the screen. On a phone the story gives up its footer and most of its introduction, so the lines have room.
 
+## Menu
+
+- The header holds Terminal, Explore, Docs, Roadmap and "Connect wallet". Every other page is under Explore, with one line saying what it is.
+- Explore opens under the mouse, at a tap or from the keyboard. On a phone the whole menu is one list.
+- What is live is said in plain text with a still dot (`.live-mark`), never in a pill.
+
 ## Signature
 
-The neuron on the homepage, and the trip into it: cell, blocks, one block, one transaction, the math. It is the only decoration on the site. Everything else is content.
+Dust. On the homepage a field of grains gathers into a neuron, and the same grains take a new shape for each step of "How it works": the model, the chain, a block, a step, the sum. There is one field behind both, so two neurons never sit near each other. A thread of the same dust runs under the live story, and light travels along it each time a line ends.
+
+In the terminal, faint neurons fire behind the conversation while the model writes. Nothing else on the site is decoration, and nothing follows the mouse.
 
 ## Motion
 
 - Content is there when the page opens. Nothing fades in as you scroll.
-- Hover and press answers take 160ms. A live dot doesn't pulse.
+- Hover and press answers take 160ms. The highlight in the menu glides between items in 400ms.
 - Movement is for things that are happening: text being written, or something loading.
-- With reduced motion, the homepage shows each step of the trip as a still picture beside its text.
+- Scrolling chooses which shape the dust takes, and the change then plays at its own pace. Scrolling never drives an animation frame by frame, and the page always scrolls normally.
+- With reduced motion, each shape is a still picture.
 
 ## Words
 

@@ -1,0 +1,62 @@
+@import "../../styles/tokens/media.css";
+
+.how {
+  position: relative;
+  padding-bottom: 10vh;
+}
+.how__title {
+  position: sticky;
+  top: calc(var(--nav-height) + var(--space-8));
+  font-size: var(--text-lg);
+  font-weight: 500;
+  letter-spacing: var(--tracking-heading);
+  color: var(--color-text-secondary);
+}
+.how__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.how__step {
+  display: grid;
+  align-content: end;
+  gap: var(--space-4);
+  min-height: 90svh;
+  padding-bottom: var(--space-12);
+  opacity: 0.25;
+  transition: opacity var(--slow) var(--ease);
+}
+.how__step.is-current {
+  opacity: 1;
+}
+.how__step h3 {
+  font-size: var(--text-4xl);
+  font-weight: 700;
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+}
+.how__step p {
+  max-width: 27rem;
+  font-size: var(--text-lg);
+  line-height: var(--leading-body);
+  color: var(--color-text-secondary);
+  text-wrap: pretty;
+}
+.how__step .how__sum {
+  font: var(--text-sm)/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.how__sum b {
+  color: var(--color-primary);
+}
+@media (--from-laptop) {
+  .how__step {
+    align-content: center;
+    min-height: 80vh;
+    padding-bottom: 0;
+  }
+  .how__step h3,
+  .how__step p {
+    max-width: 24rem;
+  }
+}

@@ -1,0 +1,32 @@
+import { useMemo } from "react";
+import { DustCanvas } from "../dust/DustCanvas.tsx";
+import { useStage } from "../page/stage.ts";
+import { Hero } from "./Hero.tsx";
+import { HowItWorks } from "./HowItWorks.tsx";
+import { HERO_NEURON, SCATTERED, stepScenes } from "./openingScenes.ts";
+import { STEPS } from "./steps.ts";
+import { useMathSample } from "./useMathSample.ts";
+import { useModelPicture } from "./useModelPicture.ts";
+import { usePlace } from "./usePlace.ts";
+
+export function Opening() {
+  const { environment } = useStage();
+  const math = useMathSample(environment.load);
+  const model = useModelPicture();
+  const scenes = useMemo(() => stepScenes(model, math), [model, math]);
+  const { place, watchHero, watchStep } = usePlace(STEPS.length);
+  return (
+    <div className="opening">
+      <div className="opening__sky">
+        <DustCanvas
+          className="opening__dust"
+          first={SCATTERED}
+          scene={scenes[place] ?? HERO_NEURON}
+          soon={scenes}
+        />
+      </div>
+      <Hero watch={watchHero} />
+      <HowItWorks math={math} current={place} watch={watchStep} />
+    </div>
+  );
+}

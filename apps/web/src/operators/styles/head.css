@@ -88,9 +88,6 @@
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
-.ops__note a {
-  color: var(--color-text-primary);
-}
 .ops__sub {
   display: grid;
   gap: var(--space-3);

@@ -49,7 +49,7 @@ function ProofRow({ proof }: { readonly proof: (typeof PROOFS)[number] }) {
 
 export function Proof() {
   return (
-    <section className="sec sec--pink" id="proof" aria-labelledby="proof-title">
+    <section className="sec" id="proof" aria-labelledby="proof-title">
       <div className="wrap">
         <header className="sec__head">
           <h2 id="proof-title">Check it yourself</h2>

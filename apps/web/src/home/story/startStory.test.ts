@@ -35,11 +35,11 @@ describe("following the live story", () => {
     const { feeds, store, shown } = story();
 
     feeds.tell(HELLO);
-    expect([shown(), store.state().pill]).toEqual([undefined, "recent"]);
+    expect([shown(), store.state().mark]).toEqual([undefined, "recent"]);
     feeds.tell({ type: "turn", n: 1, who: "lily", kind: "speech" });
     feeds.tell({ type: "text", n: 1, text: 'Look up" she said' });
 
-    expect([shown(), store.state().pill]).toEqual([["Lily: Look up"], "live"]);
+    expect([shown(), store.state().mark]).toEqual([["Lily: Look up"], "live"]);
   });
 
   it("notes and fires only for lines written after the recent story", () => {
@@ -81,7 +81,7 @@ describe("losing the live story", () => {
     feeds.latest().isGivenUp = true;
 
     feeds.latest().handlers.error();
-    expect(store.state().pill).toBe("reconnecting");
+    expect(store.state().mark).toBe("reconnecting");
     vi.advanceTimersByTime(3_000);
 
     expect(feeds.opened.map((feed) => feed.url)).toEqual(["/feed", "/feed?last=id-5"]);

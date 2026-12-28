@@ -11,11 +11,11 @@ export type StoryLine = {
 
 export type Writing = { readonly key: number; readonly raw: string; readonly kind: string };
 
-export type Pill = "recent" | "live" | "reconnecting";
+export type LiveMark = "recent" | "live" | "reconnecting";
 
 export type StoryState = {
   readonly lines: readonly StoryLine[] | null;
-  readonly pill: Pill;
+  readonly mark: LiveMark;
   readonly note: string | null;
   readonly run: { readonly id: unknown } | null;
   readonly isStarted: boolean;
@@ -26,7 +26,7 @@ export type StoryState = {
 
 export const UNHEARD: StoryState = {
   lines: null,
-  pill: "recent",
+  mark: "recent",
   note: null,
   run: null,
   isStarted: false,

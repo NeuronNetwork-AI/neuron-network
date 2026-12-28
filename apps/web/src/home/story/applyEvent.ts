@@ -26,7 +26,7 @@ function greet(state: StoryState, hello: Hello): StoryState {
 }
 
 function started(state: StoryState): StoryState {
-  return state.isStarted ? state : { ...state, isStarted: true, lines: [], pill: "live" };
+  return state.isStarted ? state : { ...state, isStarted: true, lines: [], mark: "live" };
 }
 
 function finish(state: StoryState, end: End, moment: Moment): Told {

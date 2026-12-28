@@ -3,7 +3,7 @@ import { INITIAL_STORY } from "./state/storyState.ts";
 import { useStored } from "../state/useStored.ts";
 import { INITIAL_BAR } from "./takePart/barState.ts";
 
-const PILLS = { live: "pill is-live", replay: "pill is-replay", other: "pill" };
+const MARKS = { live: "live-mark is-live", replay: "live-mark is-replay", other: "live-mark" };
 
 export function IntroText({ room }: { readonly room: Room }) {
   const { story, bar } = room;
@@ -14,7 +14,7 @@ export function IntroText({ room }: { readonly room: Room }) {
   const isJoinClosed = useStored(bar, INITIAL_BAR, (state) => state.isJoinClosed);
   return (
     <p className="story__intro">
-      <span className={PILLS[status.mode ?? "other"]}>
+      <span className={MARKS[status.mode ?? "other"]}>
         <i aria-hidden="true" />
         <span>{status.label}</span>
       </span>

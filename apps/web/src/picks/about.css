@@ -33,9 +33,6 @@
 .rubric dd {
   margin: var(--space-hair) 0 0;
 }
-.facts a {
-  color: var(--color-text-primary);
-}
 .about .fine {
   margin-top: var(--space-4);
   font-family: var(--font-mono);

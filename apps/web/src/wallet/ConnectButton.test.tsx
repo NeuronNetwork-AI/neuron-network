@@ -20,7 +20,7 @@ function remember(entries: Readonly<Record<string, string>>): void {
 }
 
 const pressConnect = () =>
-  userEvent.click(screen.getByRole("button", { name: "Connect a Solana wallet" }));
+  userEvent.click(screen.getByRole("button", { name: "Connect wallet to Neuron Network" }));
 const profileLink = () => screen.findByRole("link", { name: "Your profile, wallet 7xKp…3fQz" });
 
 test("a browser with no wallet is pointed at Phantom", async () => {
@@ -78,7 +78,7 @@ test("Escape puts the list of wallets away and returns to the button", async () 
   await userEvent.keyboard("{Escape}");
 
   expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Connect a Solana wallet" })).toBe(
+  expect(screen.getByRole("button", { name: "Connect wallet to Neuron Network" })).toBe(
     document.activeElement,
   );
 });
@@ -108,7 +108,7 @@ test("a remembered wallet that is gone leaves the button saying Connect", async 
 
   await act(() => vi.advanceTimersByTimeAsync(1_200));
 
-  expect(screen.getByRole("button", { name: "Connect a Solana wallet" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Connect wallet to Neuron Network" })).toBeTruthy();
   expect(localStorage.getItem("neuron.wallet.address")).toBeNull();
 });
 
@@ -117,7 +117,7 @@ test("a saved address that isn't an address is never shown", () => {
 
   openWith();
 
-  expect(screen.getByRole("button").textContent).toBe("Connect");
+  expect(screen.getByRole("button").textContent).toBe("Connect wallet");
 });
 
 test("forgetting removes the wallet's name and address from the device", async () => {
@@ -127,6 +127,6 @@ test("forgetting removes the wallet's name and address from the device", async (
 
   act(() => session.forget());
 
-  expect(screen.getByRole("button").textContent).toBe("Connect");
+  expect(screen.getByRole("button").textContent).toBe("Connect wallet");
   expect(localStorage).toHaveLength(0);
 });

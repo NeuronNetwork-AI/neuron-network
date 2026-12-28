@@ -8,6 +8,9 @@
 @import "./cards.css";
 @import "./header.css";
 @import "./menu.css";
+@import "./menuWide.css";
+@import "./menuPhone.css";
+@import "./liveMark.css";
 @import "./connect.css";
 @import "./footer.css";
 @import "./waiting.css";

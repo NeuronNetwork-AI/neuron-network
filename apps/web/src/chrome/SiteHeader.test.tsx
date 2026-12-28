@@ -1,35 +1,103 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { renderPage } from "../testing/renderPage.tsx";
 import { SiteHeader } from "./SiteHeader.tsx";
 
 const menuButton = () => screen.getByRole("button", { name: "Menu" });
+const exploreButton = () => screen.getByRole("button", { name: "Explore" });
+const isExpanded = (button: HTMLElement) => button.getAttribute("aria-expanded");
+const menuLinks = () =>
+  within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link");
+
+test("the menu leads to every part of the site", () => {
+  renderPage(<SiteHeader />);
+
+  expect(menuLinks().map((link) => link.getAttribute("href"))).toEqual([
+    "/terminal/",
+    "/story/",
+    "/models/",
+    "/explorer/",
+    "/operators/",
+    "/checkup/",
+    "/docs/",
+    "/docs/roadmap/",
+  ]);
+});
 
 test("the menu marks the page the reader is on, and only that one", () => {
-  renderPage(<SiteHeader menuPage="models" section="Models" />);
+  renderPage(<SiteHeader menuPage="models" />);
 
-  const links = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link");
-  const marked = links.filter((link) => link.getAttribute("aria-current") === "page");
+  const marked = menuLinks().filter((link) => link.getAttribute("aria-current") === "page");
 
-  expect(marked.map((link) => link.textContent)).toEqual(["Models"]);
+  expect(marked.map((link) => link.getAttribute("href"))).toEqual(["/models/"]);
 });
 
-test("the menu button opens the menu", async () => {
-  renderPage(<SiteHeader />);
+describe("the menu button on a phone", () => {
+  test("opens the menu", async () => {
+    renderPage(<SiteHeader />);
 
-  await userEvent.click(menuButton());
+    await userEvent.click(menuButton());
 
-  expect(menuButton().getAttribute("aria-expanded")).toBe("true");
+    expect(isExpanded(menuButton())).toBe("true");
+  });
+
+  test("gets the focus back when Escape closes the menu", async () => {
+    renderPage(<SiteHeader />);
+    await userEvent.click(menuButton());
+    await userEvent.tab();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(isExpanded(menuButton())).toBe("false");
+    expect(menuButton()).toBe(document.activeElement);
+  });
 });
 
-test("Escape closes the menu and returns to its button", async () => {
-  renderPage(<SiteHeader />);
-  await userEvent.click(menuButton());
-  await userEvent.tab();
+describe("Explore", () => {
+  test("opens under the mouse, stays open at a click and closes when the mouse leaves", async () => {
+    renderPage(<SiteHeader />);
 
-  await userEvent.keyboard("{Escape}");
+    await userEvent.hover(exploreButton());
+    expect(isExpanded(exploreButton())).toBe("true");
+    await userEvent.click(exploreButton());
+    expect(isExpanded(exploreButton())).toBe("true");
+    await userEvent.unhover(exploreButton());
 
-  expect(menuButton().getAttribute("aria-expanded")).toBe("false");
-  expect(menuButton()).toBe(document.activeElement);
+    expect(isExpanded(exploreButton())).toBe("false");
+  });
+
+  test("opens and closes from the keyboard", async () => {
+    renderPage(<SiteHeader />);
+    exploreButton().focus();
+
+    await userEvent.keyboard("{Enter}");
+    expect(isExpanded(exploreButton())).toBe("true");
+    await userEvent.keyboard("{Enter}");
+
+    expect(isExpanded(exploreButton())).toBe("false");
+  });
+
+  test("closes when the focus moves past its last link", async () => {
+    renderPage(<SiteHeader />);
+    exploreButton().focus();
+    await userEvent.keyboard("{Enter}");
+
+    await userEvent.tab();
+    expect(isExpanded(exploreButton())).toBe("true");
+    screen.getByRole("link", { name: "Docs" }).focus();
+    await screen.findByRole("button", { name: "Explore", expanded: false });
+
+    expect(isExpanded(exploreButton())).toBe("false");
+  });
+
+  test("closes at a click elsewhere", async () => {
+    renderPage(<SiteHeader />);
+    exploreButton().focus();
+    await userEvent.keyboard("{Enter}");
+
+    await userEvent.click(document.body);
+
+    expect(isExpanded(exploreButton())).toBe("false");
+  });
 });

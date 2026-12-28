@@ -1,17 +1,3 @@
-.bg-shader {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--slow) var(--ease);
-}
-.bg-shader.is-ready {
-  opacity: 1;
-}
 main,
 .foot {
   position: relative;

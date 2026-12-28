@@ -16,7 +16,7 @@ export function OperatorsPage() {
   const { open, ...join } = useJoinSetup();
   const [opened, setOpened] = useState<OpenedOperator | null>(null);
   return (
-    <SiteFrame menuPage="operators" section="Operators">
+    <SiteFrame menuPage="operators">
       <main className="page" id="main">
         <Hero onJoin={open} />
         <WhoRuns />

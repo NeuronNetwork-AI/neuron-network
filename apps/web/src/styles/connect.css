@@ -1,14 +1,18 @@
 .nav__wallet {
   position: relative;
   display: flex;
+  flex: none;
 }
 .nav__wallet > .btn {
-  min-width: 132px;
+  gap: 0.28em;
   white-space: nowrap;
+}
+.nav__wallet-more:empty {
+  display: none;
 }
 .nav__pop {
   position: absolute;
-  top: calc(100% + var(--space-5));
+  top: calc(100% + var(--space-4));
   right: 0;
   width: 280px;
   display: grid;
@@ -17,6 +21,7 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-high);
   color: var(--color-text-secondary);
   font-size: var(--text-sm);
   line-height: 1.5;
@@ -27,14 +32,9 @@
 .nav__pop p {
   margin: 0;
 }
-.nav__menu .nav__pop a {
-  display: inline;
-  min-height: 0;
-  border: 0;
+.nav__pop a {
   color: var(--color-primary);
-  font-size: inherit;
   font-weight: 500;
-  text-decoration: underline;
 }
 .nav__choice {
   justify-content: flex-start;
@@ -46,20 +46,9 @@
   height: 20px;
   border-radius: var(--radius-sm);
 }
-@media (--below-desktop) {
-  .nav__wallet {
-    flex-direction: column;
-  }
-  .nav__pop {
-    position: static;
-    width: auto;
-    margin-top: var(--space-3);
-    padding: 0;
-    background: transparent;
-    border: 0;
-    font-size: var(--text-md);
-  }
-  .nav__menu .nav__choice {
-    margin-top: 0;
+@media (--phone) {
+  .nav__wallet-more {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }

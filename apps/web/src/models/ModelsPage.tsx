@@ -28,7 +28,7 @@ export function ModelsPage() {
   const models = list.kind === "listed" ? list.models : [];
   const minutes = list.kind === "listed" ? list.countedOverMinutes : null;
   return (
-    <SiteFrame menuPage="models" section="Models">
+    <SiteFrame menuPage="models">
       <main className="page" id="main">
         <header className="mods__head">
           <h1>The models the network runs</h1>

@@ -31,7 +31,7 @@ function layoutClassOf(look: string): string {
 export function DocsFrame(props: DocsFrameProps) {
   const { path, sections, look = "prose", hasCodeBlocks = false, children } = props;
   return (
-    <SiteFrame menuPage={headerPageOf(path)} section="Docs">
+    <SiteFrame menuPage={headerPageOf(path)}>
       <div className={layoutClassOf(look)}>
         <aside className="docs__side" aria-label="Docs pages">
           <DocsMenu path={path} />

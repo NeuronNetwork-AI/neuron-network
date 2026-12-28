@@ -40,9 +40,9 @@ export function startStory(parts: StoryParts): () => void {
     },
     opened: () => {
       const state = store.state();
-      if (state.isStarted) store.set({ ...state, pill: "live" });
+      if (state.isStarted) store.set({ ...state, mark: "live" });
     },
-    lost: () => store.set({ ...store.state(), pill: "reconnecting" }),
+    lost: () => store.set({ ...store.state(), mark: "reconnecting" }),
     silent: () => showCharacters(false, false),
   };
 

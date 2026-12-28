@@ -1,32 +1,18 @@
 .stage__view {
   position: relative;
   height: clamp(300px, 34vh, 380px);
-  padding: 0 var(--space-6);
   overflow: hidden;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--color-void) 38%);
   mask-image: linear-gradient(to bottom, transparent 0, var(--color-void) 38%);
 }
-@media (--from-tablet) {
-  .stage__view {
-    padding: 0 var(--space-8);
-  }
-}
 .lines {
   position: absolute;
-  left: var(--space-6);
-  right: var(--space-6);
-  bottom: var(--space-6);
+  inset: auto 0 var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: var(--space-3);
-}
-@media (--from-tablet) {
-  .lines {
-    left: var(--space-8);
-    right: var(--space-8);
-  }
 }
 .ln {
   display: grid;
@@ -88,27 +74,4 @@
   .ln b {
     font-size: var(--text-xs);
   }
-}
-.stage__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-6);
-  padding: var(--space-5) var(--space-6);
-  border-top: 1px solid var(--color-border);
-}
-@media (--from-tablet) {
-  .stage__foot {
-    padding: var(--space-5) var(--space-8);
-  }
-}
-.stage__cta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-.stage__note {
-  font-size: var(--text-md);
-  color: var(--color-text-secondary);
 }

@@ -7,7 +7,6 @@ import "../styles/index.css";
 
 type SiteFrameProps = {
   readonly menuPage?: MenuPage;
-  readonly section?: string;
   readonly children: ReactNode;
 };
 

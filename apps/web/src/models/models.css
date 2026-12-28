@@ -70,6 +70,3 @@
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
-.mods__fine a {
-  color: var(--color-text-primary);
-}

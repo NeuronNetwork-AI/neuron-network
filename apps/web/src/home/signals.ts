@@ -2,33 +2,16 @@ type Fire = (word: string | null) => void;
 
 export type Signals = {
   readonly onFire: (handle: Fire) => () => void;
-  readonly fire: (word: string | null) => void;
-  readonly onIntroLeave: (handle: () => void) => () => void;
-  readonly leaveIntro: () => void;
+  readonly fire: Fire;
 };
 
-function channel<Sent>() {
-  const handlers = new Set<(sent: Sent) => void>();
+export function createSignals(): Signals {
+  const handlers = new Set<Fire>();
   return {
-    on: (handle: (sent: Sent) => void) => {
+    onFire: (handle) => {
       handlers.add(handle);
       return () => void handlers.delete(handle);
     },
-    send: (sent: Sent) => handlers.forEach((handle) => handle(sent)),
+    fire: (word) => handlers.forEach((handle) => handle(word)),
   };
-}
-
-export function createSignals(): Signals {
-  const fired = channel<string | null>();
-  const left = channel<void>();
-  return {
-    onFire: fired.on,
-    fire: fired.send,
-    onIntroLeave: left.on,
-    leaveIntro: () => left.send(),
-  };
-}
-
-export function isBehindIntro(canvas: Element): boolean {
-  return document.documentElement.classList.contains("intro-on") && !canvas.closest(".intro");
 }

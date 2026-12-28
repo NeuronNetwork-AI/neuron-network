@@ -8,7 +8,7 @@ import { renderStory, textOf, textsOf } from "./testing/renderStory.tsx";
 const RECORDING = { recorded: "2026-11-23T10:00:00Z", events: [{ ...hello(), t: 1 }] };
 
 const lines = () => textsOf(".log .l__body");
-const label = () => textOf(".pill > span");
+const label = () => textOf(".live-mark > span");
 
 async function replaying(recorded: () => Response, health = () => json({}, 503)) {
   vi.useFakeTimers();

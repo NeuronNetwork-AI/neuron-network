@@ -1,4 +1,6 @@
 @import "../../styles/tokens/media.css";
+@import "./opening.css";
+@import "./how.css";
 @import "./sections.css";
 @import "./storyPanel.css";
 @import "./storyLines.css";
@@ -7,11 +9,3 @@
 @import "./where.css";
 @import "./follow.css";
 @import "./faq.css";
-@import "./entry.css";
-@import "./pageMotion.css";
-@import "./neuron.css";
-@import "./journey.css";
-@import "./journeyText.css";
-@import "./journeyStill.css";
-@import "./zoomMath.css";
-@import "./pointer.css";
