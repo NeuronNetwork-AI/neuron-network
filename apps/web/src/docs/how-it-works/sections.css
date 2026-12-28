@@ -1,8 +1,8 @@
 .hw section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  margin-top: 56px;
+  gap: var(--space-3);
+  margin-top: var(--space-16);
 }
 .hw section > p,
 .hw section > ul {
@@ -12,5 +12,5 @@
   color: var(--ink);
 }
 .hw .muted {
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }

@@ -1,4 +1,4 @@
-@media (prefers-reduced-motion: reduce) {
+@media (--still) {
   .writing .m__text::after,
   .m__work::before,
   .pill.is-live i,

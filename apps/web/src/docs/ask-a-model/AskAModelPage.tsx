@@ -8,7 +8,6 @@ import { ASK_A_MODEL_SECTIONS } from "./sections.ts";
 export function AskAModelPage() {
   return (
     <DocsFrame path="/docs/ask-a-model.html" sections={ASK_A_MODEL_SECTIONS} hasCodeBlocks>
-      <p className="eyebrow">Build</p>
       <h1>Ask a model from your app</h1>
       <p className="lead">
         Your app sends a model on the test chain a question from its own wallet, reads the words as

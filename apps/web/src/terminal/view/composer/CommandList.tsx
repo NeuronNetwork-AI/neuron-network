@@ -51,7 +51,7 @@ export function CommandList({ desk }: { readonly desk: Desk }) {
           {commandsFor(draft).map((line, index) => (
             <Option key={line.command} desk={desk} isSelected={index === at} {...line} />
           ))}
-          <p className="menu__keys">↑ ↓ to move · Enter to pick · Esc to close</p>
+          <p className="menu__keys">↑ ↓ to move, Enter to pick, Esc to close</p>
         </>
       )}
     </div>

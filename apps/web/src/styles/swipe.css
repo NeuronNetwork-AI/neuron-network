@@ -1,6 +1,6 @@
 .swipe {
   margin: 0 0 var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .swipe[hidden] {

@@ -42,7 +42,7 @@ test("figures wider than a phone say to swipe", () => {
 
   renderPage(<HowItWorksPage />);
 
-  const hints = screen.getAllByText("Swipe to see the rest →");
+  const hints = screen.getAllByText("Swipe to see the rest");
   expect(hints.map((hint) => hint.hidden)).toEqual([false, false, false, false]);
 });
 

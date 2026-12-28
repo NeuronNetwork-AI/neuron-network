@@ -9,8 +9,8 @@ const TECHNICAL = "note note--tech";
 export function modelLine({ name, bytes, sha256, program }: Model, chain: number | null): string {
   const named = name ? `${name} ` : "";
   const size = (bytes / 1e6).toFixed(1);
-  const onChain = chain ? ` · chain #${chain}` : "";
-  return `Model ${named}· ${size} MB, locked on chain · fingerprint ${sha256.slice(0, 12)}… · program ${shortAddress(program)}${onChain}`;
+  const onChain = chain ? `, chain #${chain}` : "";
+  return `Model ${named}(${size} MB) locked on chain, fingerprint ${sha256.slice(0, 12)}…, program ${shortAddress(program)}${onChain}`;
 }
 
 export function helloNotes({ model, cast }: Hello): readonly NewEntry[] {
@@ -50,5 +50,5 @@ export function chainNotes(event: Chain): readonly NewEntry[] {
 export function chapterNote(chapter: number, opening: string | null): NewEntry {
   const title = `Chapter ${counted(chapter)}`;
   if (!opening) return note(title, "chapter");
-  return note(`${title} · ${opening.replace(/,$/, "")}`, "chapter");
+  return note(`${title}: ${opening.replace(/,$/, "")}`, "chapter");
 }

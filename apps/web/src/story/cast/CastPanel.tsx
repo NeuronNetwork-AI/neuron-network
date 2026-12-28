@@ -21,7 +21,7 @@ export function CastPanel({ cast, readers, me }: CastPanelProps) {
       ref={box}
       onScroll={measure}
     >
-      <p className="hud">Cast</p>
+      <p className="caption">Cast</p>
       <div className="cast__list" ref={members}>
         {cast ? (
           cast.map((member) => <CastCard key={member.id} member={member} />)
@@ -29,7 +29,7 @@ export function CastPanel({ cast, readers, me }: CastPanelProps) {
           <CastSkeleton />
         )}
       </div>
-      <p className="hud" hidden={isEmpty}>
+      <p className="caption" hidden={isEmpty}>
         Readers&apos; characters
       </p>
       <div className="cast__list" hidden={isEmpty} ref={guests}>

@@ -18,7 +18,7 @@ export function written(state: StoryState, n: number, text: string): StoryState 
 
 export function writtenAgain(state: StoryState, n: number): StoryState {
   return withLine(state, n, (line) => {
-    const soFar = line.txs ? ` · ${counted(line.txs)} transactions on chain` : "";
+    const soFar = line.txs ? `, ${counted(line.txs)} transactions on chain` : "";
     const work = { text: `Writing it again${soFar}`, isGone: false };
     return { ...line, raw: "", body: "", work };
   });
@@ -33,7 +33,7 @@ export function working(state: StoryState, event: WorkEvent): StoryState {
   return withLine(state, event.n, (line) => {
     const text = event.isOnLane
       ? doing(event)
-      : `${doing(event)} · ${counted(event.txs)} transactions on chain`;
+      : `${doing(event)}, ${counted(event.txs)} transactions on chain`;
     return { ...line, txs: event.txs, work: { text, isGone: false } };
   });
 }

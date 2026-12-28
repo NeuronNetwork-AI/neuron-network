@@ -1,5 +1,5 @@
-export const NARROW_SCREEN = "(max-width: 959px)";
+import { BELOW_LAPTOP } from "../../page/screens.ts";
 
-export const CLOSE_MENU_ON_NARROW = `if (matchMedia("${NARROW_SCREEN}").matches) {
+export const CLOSE_MENU_ON_NARROW = `if (matchMedia("${BELOW_LAPTOP}").matches) {
   document.currentScript.previousElementSibling.removeAttribute("open");
 }`;

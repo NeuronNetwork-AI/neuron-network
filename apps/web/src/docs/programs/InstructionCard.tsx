@@ -30,7 +30,7 @@ function accountRow(account: Account) {
     )),
     <>
       <DocText text={account.docs} Code={CellCode} />
-      {account.docs && isDerived && " · "}
+      {account.docs && isDerived && " "}
       {isDerived && "PDA"}
     </>,
   );
@@ -58,10 +58,10 @@ type InstructionCardProps = {
 export function InstructionCard({ instruction }: InstructionCardProps) {
   const { id, name, docs, args, accounts } = instruction;
   return (
-    <div className="ref">
-      <h4 id={id}>
-        <code>{name}</code>
-      </h4>
+    <details className="ref">
+      <summary>
+        <h4 id={id}>{name}</h4>
+      </summary>
       {docs && (
         <p>
           <DocText text={docs} Code={InlineCode} />
@@ -70,6 +70,6 @@ export function InstructionCard({ instruction }: InstructionCardProps) {
       {args.length > 0 && <Arguments args={args} />}
       <p className="ref__label">Accounts</p>
       <DocsTable head={ACCOUNTS_HEAD} rows={accounts.map(accountRow)} />
-    </div>
+    </details>
   );
 }

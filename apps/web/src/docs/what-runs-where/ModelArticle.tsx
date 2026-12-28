@@ -22,10 +22,7 @@ function MoreLinks({ links }: Pick<ModelRow, "links">) {
       {links.map(({ label, href }, index) => (
         <Fragment key={href}>
           {index > 0 && " "}
-          <a href={href}>
-            {`${label} `}
-            <span aria-hidden="true">→</span>
-          </a>
+          <a href={href}>{label}</a>
         </Fragment>
       ))}
     </p>
@@ -35,7 +32,7 @@ function MoreLinks({ links }: Pick<ModelRow, "links">) {
 export function ModelArticle({ where, title, story, accounts, links }: ModelRow) {
   return (
     <article className="ab__row">
-      <p className="hud">{where}</p>
+      <p className="caption">{where}</p>
       <h3>{title}</h3>
       {story.map((paragraph) => (
         <p key={paragraph}>{paragraph}</p>

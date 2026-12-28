@@ -35,9 +35,8 @@ export function CheckupPage() {
   };
   return (
     <SiteFrame menuPage="checkup" section="Check-up">
-      <main className="cu" id="main">
+      <main className="page page--aside" id="main">
         <header className="cu__head">
-          <p className="hud">Wallet check-up</p>
           <h1>Check your wallet</h1>
           <p className="lead">
             Paste a Solana address to see fake addresses made to look like ones it pays, and any

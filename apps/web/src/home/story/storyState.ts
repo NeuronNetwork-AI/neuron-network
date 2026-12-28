@@ -17,7 +17,6 @@ export type StoryState = {
   readonly lines: readonly StoryLine[] | null;
   readonly pill: Pill;
   readonly note: string | null;
-  readonly latestLine: number | null;
   readonly run: { readonly id: unknown } | null;
   readonly isStarted: boolean;
   readonly cast: ReadonlyMap<string, CastMember>;
@@ -29,7 +28,6 @@ export const UNHEARD: StoryState = {
   lines: null,
   pill: "recent",
   note: null,
-  latestLine: null,
   run: null,
   isStarted: false,
   cast: new Map(),

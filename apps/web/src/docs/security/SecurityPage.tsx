@@ -10,7 +10,6 @@ import { SECURITY_SECTIONS } from "./sections.ts";
 export function SecurityPage() {
   return (
     <DocsFrame path="/docs/security.html" sections={SECURITY_SECTIONS}>
-      <p className="eyebrow">Trust</p>
       <h1>Security &amp; trust model</h1>
       <p className="lead">
         What Solana enforces, what receipts prove, what rests on the sequencer and how anyone checks

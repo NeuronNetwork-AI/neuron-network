@@ -5,7 +5,7 @@ export function NotFoundPage() {
   return (
     <SiteFrame>
       <main className="wrap lost" id="main">
-        <p className="kicker">404</p>
+        <p className="caption">404</p>
         <h1>This page is off chain.</h1>
         <p>The link may be old or mistyped. The model keeps writing, though.</p>
         <div className="lost__cta">

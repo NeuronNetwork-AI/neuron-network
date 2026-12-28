@@ -8,7 +8,6 @@ import { Settlement } from "./Settlement.tsx";
 export function ConceptsPage() {
   return (
     <DocsFrame path="/docs/concepts.html" sections={CONCEPTS_SECTIONS}>
-      <p className="eyebrow">Get started</p>
       <h1>Allowances and receipts</h1>
       <p className="lead">
         The system rests on three ideas: an <strong>allowance</strong> the assistant can&apos;t

@@ -3,7 +3,7 @@ import type { ShownQuestion } from "./questionText.ts";
 export function QuestionsPanel({ questions }: { readonly questions: readonly ShownQuestion[] }) {
   return (
     <section className="card panel" aria-labelledby="q-h" hidden={questions.length === 0}>
-      <h2 className="hud" id="q-h">
+      <h2 className="caption" id="q-h">
         Questions for the cast
       </h2>
       <ol className="qs">

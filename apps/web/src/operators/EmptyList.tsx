@@ -12,7 +12,7 @@ export function EmptyList({ isShown, onJoin }: EmptyListProps) {
           "Write the model's answers on a graphics card, or keep a copy of the chain and check it on any computer."
         }
       </p>
-      <button type="button" className="btn btn--primary" onClick={onJoin}>
+      <button type="button" className="btn btn--secondary" onClick={onJoin}>
         Join the network
       </button>
     </div>

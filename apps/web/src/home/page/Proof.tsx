@@ -26,7 +26,7 @@ const PROOFS = [
 
 function ProofRow({ proof }: { readonly proof: (typeof PROOFS)[number] }) {
   return (
-    <li className="proof" data-reveal="">
+    <li className="proof">
       <div className="proof__what">
         <h3>{proof.title}</h3>
         <p>{proof.text}</p>
@@ -40,7 +40,7 @@ function ProofRow({ proof }: { readonly proof: (typeof PROOFS)[number] }) {
         target="_blank"
         rel="noopener"
       >
-        View on Solana <span aria-hidden="true">↗</span>
+        View on Solana
         <span className="sr-only"> (opens Solana Explorer)</span>
       </a>
     </li>
@@ -51,8 +51,7 @@ export function Proof() {
   return (
     <section className="sec sec--pink" id="proof" aria-labelledby="proof-title">
       <div className="wrap">
-        <header className="sec__head" data-reveal="">
-          <p className="hud">03 — Proof</p>
+        <header className="sec__head">
           <h2 id="proof-title">Check it yourself</h2>
           <p className="sec__lede">
             Everything here is public on Solana's main network. Each link opens Solana's explorer,
@@ -64,10 +63,9 @@ export function Proof() {
             <ProofRow key={proof.address} proof={proof} />
           ))}
         </ul>
-        <p className="devline" data-reveal="">
-          Building with it? <a href="/docs/">Docs</a> <span aria-hidden="true">·</span>{" "}
-          <a href="/docs/how-it-works/">Architecture</a> <span aria-hidden="true">·</span>{" "}
-          <a href="/explorer/">Explorer</a>
+        <p className="devline">
+          Building with it? Start with the <a href="/docs/">docs</a>, the{" "}
+          <a href="/docs/how-it-works/">architecture</a> or the <a href="/explorer/">explorer</a>.
         </p>
       </div>
     </section>

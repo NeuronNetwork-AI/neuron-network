@@ -1,4 +1,4 @@
-@media (pointer: coarse) {
+@media (--touch) {
   .btn--small,
   .copy {
     min-height: var(--target);

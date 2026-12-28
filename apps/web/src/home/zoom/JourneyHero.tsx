@@ -1,11 +1,7 @@
 export function JourneyHero() {
   return (
     <div className="journey__hero" data-journey-hero="">
-      <p className="hud">
-        <span className="dot" aria-hidden="true" />
-        Live on testnet
-      </p>
-      <h1 id="hero-title">Verifiable, private AI on Solana.</h1>
+      <h1 id="hero-title">Verifiable, private AI on Solana</h1>
       <p className="hero__sub">
         Neuron Network is a decentralized network for verifiable, private AI on Solana. Open models
         run on independent machines, every answer can be checked on Solana, and questions can stay
@@ -20,8 +16,7 @@ export function JourneyHero() {
           Watch it write, live
         </a>
         <a className="journey__down" href="/docs/roadmap/">
-          <span className="journey__downtext">Read the roadmap</span>{" "}
-          <span aria-hidden="true">→</span>
+          Read the roadmap
         </a>
       </div>
     </div>

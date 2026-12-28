@@ -6,9 +6,13 @@ type DocsTableProps = {
   readonly rows: readonly (readonly ReactNode[])[];
 };
 
+function labelOf(cell: ReactNode): string | undefined {
+  return typeof cell === "string" ? cell : undefined;
+}
+
 export function DocsTable({ head, rows }: DocsTableProps) {
   return (
-    <Scroller tag="table">
+    <Scroller tag="table" className="table--stack">
       {head && (
         <thead>
           <tr>
@@ -22,7 +26,9 @@ export function DocsTable({ head, rows }: DocsTableProps) {
         {rows.map((cells, row) => (
           <tr key={row}>
             {cells.map((cell, column) => (
-              <td key={column}>{cell}</td>
+              <td key={column} data-label={labelOf(head?.[column])}>
+                {cell}
+              </td>
             ))}
           </tr>
         ))}

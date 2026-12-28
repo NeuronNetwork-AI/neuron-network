@@ -1,4 +1,4 @@
-@media (max-width: 760px) {
+@media (--below-tablet) {
   .app,
   .app.is-rail,
   .pre-rail .app {
@@ -30,7 +30,7 @@
   .is-rail .side__top,
   .pre-rail .side__top {
     flex-direction: row;
-    padding: 2px 2px 2px 6px;
+    padding: var(--space-hair) var(--space-hair) var(--space-hair) var(--space-tight);
   }
   .is-rail .side__text,
   .is-rail .side__word,
@@ -68,7 +68,7 @@
     position: fixed;
     inset: 0;
     z-index: 49;
-    background: rgba(11, 10, 15, 0.78);
+    background: var(--color-scrim);
   }
   .menu-open .scrim:not([hidden]),
   .has-receipt .scrim:not([hidden]) {

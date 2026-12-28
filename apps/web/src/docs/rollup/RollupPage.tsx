@@ -10,7 +10,6 @@ import { ROLLUP_SECTIONS } from "./sections.ts";
 export function RollupPage() {
   return (
     <DocsFrame path="/docs/rollup.html" sections={ROLLUP_SECTIONS} hasCodeBlocks>
-      <p className="eyebrow">The rollup</p>
       <h1>Neuron Network</h1>
       <p className="lead">
         Neuron Network is the chain built for verifiable AI on Solana. It stores and runs models too

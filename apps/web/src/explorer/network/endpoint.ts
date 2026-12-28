@@ -23,6 +23,13 @@ export function hasCredentials(url: string): boolean {
   }
 }
 
+function withoutSecrets(url: string): string {
+  return url
+    .replace(/^https?:\/\//, "")
+    .replace(/[?#].*$/, "")
+    .replace(/^[^/]*@/, "");
+}
+
 export function labelFor(url: string, live: string): string {
   const labels: Readonly<Record<string, string>> = {
     [LOCAL_ROLLUP]: "Neuron Network on this computer",
@@ -30,7 +37,7 @@ export function labelFor(url: string, live: string): string {
     [DEVNET]: "Solana devnet",
     [live]: "Neuron Network",
   };
-  return labels[url] || url.replace(/^https?:\/\//, "").replace(/[?#].*$/, "");
+  return labels[url] || withoutSecrets(url);
 }
 
 export function networkName(endpoint: string, live: string): string {

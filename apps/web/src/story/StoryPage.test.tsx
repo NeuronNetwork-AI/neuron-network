@@ -26,7 +26,7 @@ describe("the live story", () => {
 
     expect(lines()).toEqual(['"Hi"']);
     expect(label()).toBe("Live on your computer");
-    expect(textOf("[data-foot-model]")).toContain("Model Model X · 2.0 MB");
+    expect(textOf("[data-foot-model]")).toContain("Model Model X (2.0 MB)");
   });
 
   test("carries on after a message it cannot read", () => {

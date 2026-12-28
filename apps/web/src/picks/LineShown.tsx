@@ -15,7 +15,7 @@ export function LineShown({ line }: { readonly line: SheetLine | undefined }) {
   return (
     <>
       <div className="before" hidden={line !== undefined && before.length === 0}>
-        <p className="hud">The story so far</p>
+        <p className="caption">The story so far</p>
         <div>
           {before.map((text, index) => (
             <StoryLine key={index} text={text} />
@@ -23,11 +23,11 @@ export function LineShown({ line }: { readonly line: SheetLine | undefined }) {
         </div>
       </div>
       <div className="asked">
-        <p className="hud">The model was asked</p>
+        <p className="caption">The model was asked</p>
         <p className="asked__q">{line?.question}</p>
       </div>
       <div className="wrote">
-        <p className="hud">It wrote</p>
+        <p className="caption">It wrote</p>
         {line ? <StoryLine text={line} isBig /> : <NoLine />}
         <p className="exact" hidden={!line?.exact}>
           Its exact words: <span>{line?.exact}</span>

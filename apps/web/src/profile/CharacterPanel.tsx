@@ -49,7 +49,7 @@ function CharacterDetails({ profile, isMine }: { profile: Profile; isMine: boole
 export function CharacterPanel({ profile, isMine }: CharacterPanelProps) {
   return (
     <section className="card panel" aria-labelledby="char-h" hidden={!profile}>
-      <h2 className="hud" id="char-h">
+      <h2 className="caption" id="char-h">
         Character
       </h2>
       {profile && <CharacterDetails profile={profile} isMine={isMine} />}

@@ -11,7 +11,7 @@ export function SummaryCard({ report, removed }: SummaryCardProps) {
   const { isFound, words } = headline(report, removed);
   return (
     <div className={`card cu__card cu__summary ${isFound ? "is-found" : "is-clean"}`}>
-      <p className="hud">
+      <p className="caption">
         Wallet <span className="cu__who">{shortAddress(report.address)}</span>
       </p>
       <h2 className="cu__h">{words}</h2>

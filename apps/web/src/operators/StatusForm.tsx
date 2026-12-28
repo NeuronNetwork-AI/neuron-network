@@ -14,7 +14,7 @@ export function StatusForm() {
     void checkJoinStatus(server, key).then(setAnswer);
   };
   return (
-    <form className="status status--quiet" onSubmit={submit}>
+    <form className="status" onSubmit={submit}>
       <label htmlFor="status-key">Has a machine been let in? Its address:</label>
       <div className="status__row">
         <input

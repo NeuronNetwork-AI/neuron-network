@@ -15,19 +15,12 @@ body {
   position: relative;
 }
 
-.hud {
-  font: 500 12px/1.4 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-
 .term {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
   min-height: 0;
 }
-@media (max-width: 860px) {
+@media (--below-tablet) {
   .term {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);

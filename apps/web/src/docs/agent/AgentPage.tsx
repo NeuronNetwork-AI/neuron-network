@@ -10,7 +10,6 @@ import { AGENT_SECTIONS } from "./sections.ts";
 export function AgentPage() {
   return (
     <DocsFrame path="/docs/agent.html" sections={AGENT_SECTIONS} hasCodeBlocks>
-      <p className="eyebrow">Build</p>
       <h1>Agent plugin</h1>
       <p className="lead">
         The Neuron plugin gives Neuron Agent assistants an on-chain allowance, a Pause button that

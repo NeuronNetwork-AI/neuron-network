@@ -4,7 +4,7 @@
   gap: var(--space-3);
   width: 100%;
   min-height: 52px;
-  padding: 0 14px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: transparent;
@@ -35,19 +35,19 @@
   place-items: center;
   background: var(--color-surface-2);
   color: var(--color-text-secondary);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 .wallet__name {
   flex: 1;
   min-width: 0;
 }
 .wallet__note {
-  font: 12px var(--font-mono);
+  font: var(--text-xs) var(--font-mono);
   font-weight: 400;
   color: var(--color-text-secondary);
 }
 .wallet__none {
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .wallet__none a {
@@ -55,7 +55,7 @@
 }
 .wallet__status {
   min-height: 1.5em;
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .wallet__status:empty {
@@ -67,7 +67,7 @@
 .wallet__foot {
   padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
 .wallet__foot[hidden] {

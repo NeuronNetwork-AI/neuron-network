@@ -6,17 +6,17 @@
 .panel + .panel {
   margin-top: var(--space-6);
 }
-@media (min-width: 980px) {
+@media (--from-laptop) {
   .panel {
     min-height: 242px;
   }
 }
-@media (max-width: 559px) {
+@media (--phone) {
   .panel {
     min-height: 184px;
   }
 }
-@media (max-width: 979px) {
+@media (--below-laptop) {
   .rows.is-waiting {
     display: none;
   }
@@ -29,12 +29,12 @@
   gap: var(--space-2) var(--space-5);
 }
 .panel__h {
-  font-size: 24px;
+  font-size: var(--text-xl);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-heading);
 }
 .panel__note {
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
@@ -47,7 +47,7 @@
   overflow-wrap: anywhere;
 }
 .panel__fine {
-  font: 12px/1.5 var(--font-mono);
+  font: var(--text-xs)/1.5 var(--font-mono);
   color: var(--color-text-faint);
 }
 .panel__fine[hidden] {

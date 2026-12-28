@@ -1,4 +1,4 @@
-import { Scroller } from "../../page/Scroller.tsx";
+import { DocsTable } from "../frame/DocsTable.tsx";
 import { Heading } from "../frame/Heading.tsx";
 import { PREREQUISITES } from "./sections.ts";
 
@@ -38,24 +38,10 @@ export function Prerequisites() {
   return (
     <>
       <Heading section={PREREQUISITES} />
-      <Scroller tag="table">
-        <thead>
-          <tr>
-            <th>Tool</th>
-            <th>Version</th>
-            <th>Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          {TOOLS.map(({ tool, version, notes }) => (
-            <tr key={tool}>
-              <td>{tool}</td>
-              <td>{version}</td>
-              <td>{notes}</td>
-            </tr>
-          ))}
-        </tbody>
-      </Scroller>
+      <DocsTable
+        head={["Tool", "Version", "Notes"]}
+        rows={TOOLS.map(({ tool, version, notes }) => [tool, version, notes])}
+      />
     </>
   );
 }

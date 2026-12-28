@@ -1,9 +1,11 @@
+@import "../styles/tokens/media.css";
+
 .stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-3);
 }
-@media (max-width: 720px) {
+@media (--below-tablet) {
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -14,12 +16,12 @@
   padding: var(--space-5);
 }
 .stat__n {
-  font: 500 30px/1.1 var(--font-mono);
-  letter-spacing: -0.02em;
+  font: 500 var(--text-2xl)/1.1 var(--font-mono);
+  letter-spacing: var(--tracking-display);
   color: var(--color-text-primary);
 }
 .stat__l {
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.4;
   color: var(--color-text-secondary);
 }
@@ -52,11 +54,11 @@
   padding-top: var(--space-3);
 }
 .fine {
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-text-faint);
 }
-@media (max-width: 560px) {
+@media (--phone) {
   .next .btn,
   .panel__row > .btn {
     flex: 1 1 100%;
