@@ -8,7 +8,7 @@ import { StatusForm } from "./StatusForm.tsx";
 function ask(given: FakeAnswer, key = "  MachineKey111  "): string[] {
   const asked = serverRoutes({ "/feed/operators/status": given });
   renderPage(<StatusForm />);
-  const input = screen.getByLabelText("Has a machine been let in? Its address:");
+  const input = screen.getByLabelText("Has your machine been let in?");
   fireEvent.change(input, { target: { value: key } });
   fireEvent.click(screen.getByRole("button", { name: "Check" }));
   return asked;

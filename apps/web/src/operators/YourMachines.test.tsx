@@ -8,8 +8,7 @@ import { OperatorsPage } from "./OperatorsPage.tsx";
 
 const MINE = "/feed/operators/mine";
 const MACHINE = "AbcdEFGHijklMNOPqrstUVWXyz";
-const CONNECT =
-  "Connect your wallet with the button at the top of the page to link a machine and see yours.";
+const CONNECT = "Connect your wallet with the button at the top of the page.";
 const HOSTILE = '<img src=x onerror="alert(1)">';
 
 const machine = (changes: object = {}) => ({
@@ -112,7 +111,6 @@ test("forgetting the wallet takes its machines off the page", async () => {
 
   await act(async () => wallet.forget());
 
-  expect(section().getByText(CONNECT)).toBeTruthy();
   expect(rows()).toEqual([]);
 });
 

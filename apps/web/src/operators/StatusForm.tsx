@@ -14,13 +14,14 @@ export function StatusForm() {
     void checkJoinStatus(server, key).then(setAnswer);
   };
   return (
-    <form className="status" onSubmit={submit}>
-      <label htmlFor="status-key">Has a machine been let in? Its address:</label>
+    <form className="status status--ask" onSubmit={submit}>
+      <label htmlFor="status-key">Has your machine been let in?</label>
       <div className="status__row">
         <input
           id="status-key"
           name="key"
           type="text"
+          placeholder="The machine's address"
           autoComplete="off"
           spellCheck={false}
           required

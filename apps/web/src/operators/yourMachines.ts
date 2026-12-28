@@ -22,10 +22,7 @@ export type MachinesView = {
   readonly machines: readonly Machine[];
 };
 
-const CONNECT =
-  "Connect your wallet with the button at the top of the page to link a machine and see yours.";
-
-export const NOTHING_LOOKED_AT: MachinesView = { shownFor: null, note: CONNECT, machines: [] };
+export const NOTHING_LOOKED_AT: MachinesView = { shownFor: null, note: null, machines: [] };
 
 function parseMachine(machine: unknown): Machine | null {
   if (!isRecord(machine)) return null;

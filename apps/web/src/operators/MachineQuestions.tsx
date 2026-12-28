@@ -38,6 +38,29 @@ function ModelAndCard() {
   );
 }
 
+function KeptOrRemoved() {
+  return (
+    <details>
+      <summary>When is a machine paused or removed?</summary>
+      <div className="faq__a">
+        <p>
+          <b>Paused.</b> Your wallet has to keep enough NEURON. If it stops, your machines are
+          paused within about 30 seconds, and they start again automatically once it holds enough.
+        </p>
+        <p>
+          <b>On trial.</b> A new machine starts with a quarter of a full share of requests, and gets
+          a full share after 100 correct answers.
+        </p>
+        <p>
+          <b>Removed.</b> A machine that gives three wrong answers is removed, and your other
+          machines keep working. The team can also remove any machine, and one it has removed is not
+          let back in automatically.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 function PayAndKey() {
   return (
     <details>
@@ -61,6 +84,7 @@ export function MachineQuestions() {
     <>
       <WhatAWriterSees />
       <ModelAndCard />
+      <KeptOrRemoved />
       <PayAndKey />
     </>
   );

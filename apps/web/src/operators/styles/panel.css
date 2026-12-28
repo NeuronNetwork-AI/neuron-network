@@ -47,7 +47,7 @@
   overflow-wrap: anywhere;
 }
 .panel__fine {
-  font: var(--text-xs)/1.5 var(--font-mono);
+  font-size: var(--text-sm);
   color: var(--color-text-faint);
 }
 .panel__fine[hidden] {
