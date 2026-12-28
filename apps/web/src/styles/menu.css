@@ -10,7 +10,7 @@
   color: var(--color-text-primary);
   cursor: pointer;
 }
-.nav svg:not(.github-mark) {
+.nav svg:not(.github-mark, .pump-mark) {
   width: 22px;
   height: 22px;
   fill: none;
@@ -58,7 +58,7 @@
 .nav__opener[aria-expanded="true"] svg {
   transform: scaleY(-1);
 }
-.nav__menu .nav__github {
+.nav__menu :is(.nav__github, .nav__pump) {
   gap: var(--space-2);
 }
 .nav__explore {

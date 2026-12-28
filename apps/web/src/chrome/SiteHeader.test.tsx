@@ -23,7 +23,17 @@ test("the menu leads to every part of the site", () => {
     "/docs/",
     "/docs/roadmap/",
     "https://github.com/NeuronNetwork-AI",
+    "https://pump.fun/coin/9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump",
   ]);
+});
+
+test("the pill opens the token's page on pump.fun in a new tab", () => {
+  renderPage(<SiteHeader />);
+
+  const pill = screen.getByRole("link", { name: "NEURON on pump.fun" });
+
+  expect(pill.getAttribute("target")).toBe("_blank");
+  expect(pill.getAttribute("rel")).toBe("noopener");
 });
 
 test("the menu marks the page the reader is on, and only that one", () => {

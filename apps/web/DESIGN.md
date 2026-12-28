@@ -76,4 +76,5 @@ The story page has no boxes or pills. The cast is a plain list, likes are a sent
 - A heading stands on its own. No label above it, no numbers in front of it.
 - Buttons say what happens, without arrows.
 - GitHub is always in reach: in the header, the hero, "Built in the open" on the homepage, the footer, the terminal's menu and under the story. The addresses live in `chrome/links.ts`.
+- The pill beside GitHub in the header opens the token's page on pump.fun in a new tab. It is black and white, and its green shows under the pointer. A phone's menu spells the name out.
 - Separate facts with commas or space, not with dots.

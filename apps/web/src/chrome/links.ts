@@ -1,3 +1,5 @@
+import { CONTRACT_ADDRESS } from "./contractAddress.ts";
+
 export type MenuPage =
   | "story"
   | "terminal"
@@ -28,6 +30,7 @@ export const GITHUB = "https://github.com/NeuronNetwork-AI";
 export const REPOSITORY = `${GITHUB}/neuron-network`;
 export const CONTRIBUTING = `${REPOSITORY}/blob/main/CONTRIBUTING.md`;
 export const X_ACCOUNT = "https://x.com/NeuronNetworkAI";
+export const PUMP_FUN = `https://pump.fun/coin/${CONTRACT_ADDRESS}`;
 
 export const TERMINAL: MenuLink = { page: "terminal", label: "Terminal", href: "/terminal/" };
 
