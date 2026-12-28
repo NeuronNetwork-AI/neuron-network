@@ -9,6 +9,8 @@
 @custom-media --from-desktop (width >= 80rem);
 @custom-media --stage-wide (width >= 64rem) and (height >= 35rem);
 @custom-media --stage-narrow (width < 64rem), (height < 35rem);
+@custom-media --stacked (width < 35rem), (width < 64rem) and (orientation: portrait);
+@custom-media --short (height < 30rem);
 @custom-media --touch (pointer: coarse);
 @custom-media --still (prefers-reduced-motion: reduce);
 @custom-media --moving (prefers-reduced-motion: no-preference);

@@ -61,11 +61,12 @@ The story page has no boxes or pills. The cast is a plain list, likes are a sent
 
 ## Motion
 
-- Content is there when the page opens. Nothing fades in as you scroll.
+- Content is there when the page opens. Nothing fades in as you scroll, except the steps of "How it works" on a phone.
 - Hover and press answers take 160ms. The highlight in the menu glides between items in 400ms.
 - Menus and windows open and close in 400ms, and closing is animated too.
 - Movement is for things that are happening: text being written, or something loading.
 - In "How it works" the step being read is in full colour and the others are in the faint text colour, never fainter, so all of them can be read.
+- On an upright phone or tablet the dust keeps the top half and the words the bottom half. The words of each step stay in place and fade into the next, so no text crosses the drawing. A phone on its side puts them next to each other, as a computer does. Where the page can't tell how far the reader is, every step is simply listed.
 - A background worker makes the shapes (`dust/shapeWorker.ts`), so the page answers to touch while they are made. On a touch screen everything pressable is at least 44px tall, and inputs are 16px so iPhones don't zoom.
 - Scrolling chooses which shape the dust takes, and the change then plays by itself in 0.9 seconds. A reader who scrolls on before it ends sees the grains turn from where they are towards the new shape in 0.6 seconds, never through the shape of a section already passed. Out of sight, the dust is already in the shape of the nearest section. Scrolling never drives an animation frame by frame, and the page always scrolls normally.
 - With reduced motion, each shape is a still picture.

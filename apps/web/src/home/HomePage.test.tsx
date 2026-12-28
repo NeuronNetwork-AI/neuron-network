@@ -54,6 +54,25 @@ describe("how it works", () => {
     expect(currentStep()).toBeUndefined();
   });
 
+  it("puts the headline away once the reader is past it, and brings it back at the top", () => {
+    const sight = fakeSight();
+    open();
+    const isHeadlineAway = () => found("#top")?.classList.contains("is-passed");
+    expect(isHeadlineAway()).toBe(false);
+
+    act(() => sight.reach(document.querySelectorAll(".how__step")[0]));
+    expect(isHeadlineAway()).toBe(true);
+
+    act(() => sight.reach(found("#top")));
+    expect(isHeadlineAway()).toBe(false);
+  });
+
+  it("keeps every step readable in a browser that can't tell where the reader is", () => {
+    open();
+
+    expect(found("#how")?.classList.contains("is-followed")).toBe(false);
+  });
+
   it("is at the last step below the section, even when a flick skips every step", () => {
     const sight = fakeSight();
     open();

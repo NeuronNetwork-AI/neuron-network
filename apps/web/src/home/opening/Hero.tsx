@@ -1,9 +1,11 @@
 import { GitHubMark } from "../../chrome/GitHubMark.tsx";
 import { REPOSITORY } from "../../chrome/links.ts";
 
-export function Hero() {
+type HeroProps = { readonly isPassed: boolean };
+
+export function Hero({ isPassed }: HeroProps) {
   return (
-    <section className="hero" id="top" aria-labelledby="hero-title">
+    <section className={isPassed ? "hero is-passed" : "hero"} id="top" aria-labelledby="hero-title">
       <div className="wrap hero__in">
         <h1 id="hero-title">A decentralized network for verifiable AI</h1>
         <p className="hero__sub">

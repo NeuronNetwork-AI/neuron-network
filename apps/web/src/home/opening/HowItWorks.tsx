@@ -1,18 +1,24 @@
 import { Equation } from "./Equation.tsx";
 import type { MathSample } from "./mathSample.ts";
 import { STEPS } from "./steps.ts";
+import { HERO } from "./usePlace.ts";
 
 type HowItWorksProps = {
   readonly math: MathSample | null;
-  readonly current: number;
+  readonly current: number | null;
   readonly watchers: readonly ((element: HTMLElement | null) => () => void)[];
 };
 
 const MATH_STEP = STEPS.length - 1;
 
+function sectionClass(current: number | null): string {
+  if (current === null) return "how wrap";
+  return current === HERO ? "how wrap is-followed" : "how wrap is-followed is-reached";
+}
+
 export function HowItWorks({ math, current, watchers }: HowItWorksProps) {
   return (
-    <section className="how wrap" id="how" aria-labelledby="how-title">
+    <section className={sectionClass(current)} id="how" aria-labelledby="how-title">
       <h2 className="how__title" id="how-title">
         How it works
       </h2>

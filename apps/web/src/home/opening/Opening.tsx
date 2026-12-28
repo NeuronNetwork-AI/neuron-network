@@ -8,7 +8,7 @@ import { STEPS } from "./steps.ts";
 import { useHasScrolled } from "./useHasScrolled.ts";
 import { useMathSample } from "./useMathSample.ts";
 import { useModelPicture } from "./useModelPicture.ts";
-import { usePlace } from "./usePlace.ts";
+import { HERO, usePlace } from "./usePlace.ts";
 
 export function Opening() {
   const { environment, signals } = useStage();
@@ -22,12 +22,12 @@ export function Opening() {
         <DustCanvas
           className="opening__dust"
           first={SCATTERED}
-          scene={scenes[place] ?? HERO_NEURON}
+          scene={scenes[place ?? HERO] ?? HERO_NEURON}
           soon={scenes}
           fireOn={signals.onFire}
         />
       </div>
-      <Hero />
+      <Hero isPassed={place !== null && place !== HERO} />
       <HowItWorks math={math} current={place} watchers={watchers} />
     </div>
   );

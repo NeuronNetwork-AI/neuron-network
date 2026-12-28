@@ -5,7 +5,7 @@ const DOWN_TO_THE_MIDDLE = "1000000px 0px -50% 0px";
 export const HERO = -1;
 
 export function usePlace(steps: number) {
-  const [place, setPlace] = useState(HERO);
+  const [place, setPlace] = useState<number | null>(null);
   const reached = useRef(new Set<number>());
   const watchFor = useCallback(
     (step: number) => (element: HTMLElement | null) => {
