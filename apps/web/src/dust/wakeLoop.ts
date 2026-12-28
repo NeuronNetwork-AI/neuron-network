@@ -41,5 +41,5 @@ export function createLoop(draw: (now: number) => void, stop: AbortSignal) {
     isResting = next;
     wake();
   };
-  return { wake, watch, rest };
+  return { wake, watch, rest, isOnScreen: () => isOnScreen };
 }

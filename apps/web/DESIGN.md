@@ -67,7 +67,7 @@ The story page has no boxes or pills. The cast is a plain list, likes are a sent
 - Movement is for things that are happening: text being written, or something loading.
 - In "How it works" the step being read is in full colour and the others are in the faint text colour, never fainter, so all of them can be read.
 - A background worker makes the shapes (`dust/shapeWorker.ts`), so the page answers to touch while they are made. On a touch screen everything pressable is at least 44px tall, and inputs are 16px so iPhones don't zoom.
-- Scrolling chooses which shape the dust takes, and the change then plays by itself in 1.2 seconds. Scrolling never drives an animation frame by frame, and the page always scrolls normally.
+- Scrolling chooses which shape the dust takes, and the change then plays by itself in 0.9 seconds. A reader who scrolls on before it ends sees the grains turn from where they are towards the new shape in 0.6 seconds, never through the shape of a section already passed. Out of sight, the dust is already in the shape of the nearest section. Scrolling never drives an animation frame by frame, and the page always scrolls normally.
 - With reduced motion, each shape is a still picture.
 
 ## Words

@@ -15,7 +15,7 @@ export function Opening() {
   const math = useMathSample(environment.load);
   const model = useModelPicture(useHasScrolled());
   const scenes = useMemo(() => stepScenes(model, math), [model, math]);
-  const { place, watchHero, watchStep } = usePlace(STEPS.length);
+  const { place, watchers } = usePlace(STEPS.length);
   return (
     <div className="opening">
       <div className="opening__sky">
@@ -27,8 +27,8 @@ export function Opening() {
           fireOn={signals.onFire}
         />
       </div>
-      <Hero watch={watchHero} />
-      <HowItWorks math={math} current={place} watch={watchStep} />
+      <Hero />
+      <HowItWorks math={math} current={place} watchers={watchers} />
     </div>
   );
 }

@@ -1,34 +1,46 @@
 import { describe, expect, it } from "vite-plus/test";
-import { advanceMorph, headFor, resting } from "./morph.ts";
+import { advanceMorph, HELD, headFor, resting } from "./morph.ts";
 import { createPulse } from "./pulse.ts";
 
 describe("one shape turning into another", () => {
-  it("ends on the new shape after 1.2 seconds", () => {
+  it("ends on the new shape after 0.9 seconds", () => {
     const leaving = headFor(resting("neuron"), "chain");
 
-    const halfway = advanceMorph(leaving, 0.6);
-    const arrived = advanceMorph(halfway, 0.6);
+    const halfway = advanceMorph(leaving, 0.45);
+    const arrived = advanceMorph(halfway, 0.45);
 
-    expect(halfway).toEqual({ from: "neuron", to: "chain", waiting: null, mix: 0.5 });
+    expect(halfway).toEqual({ from: "neuron", to: "chain", mix: 0.5 });
     expect(arrived.mix).toBe(1);
   });
 
-  it("finishes the change it is in, faster, before it starts the next one", () => {
+  it("leaves a change midway for the next one, from where the grains are", () => {
     const underway = advanceMorph(headFor(resting("neuron"), "chain"), 0.6);
-    const interrupted = headFor(underway, "block");
-    expect(interrupted).toMatchObject({ from: "neuron", to: "chain", waiting: "block" });
 
-    const next = advanceMorph(interrupted, 0.25);
+    const next = headFor(underway, "block");
 
-    expect(next).toEqual({ from: "chain", to: "block", waiting: null, mix: 0 });
+    expect(next).toEqual({ from: HELD, to: "block", mix: 0 });
   });
 
-  it("forgets the next one when the reader turns back", () => {
+  it("takes 0.6 seconds from where the grains are", () => {
+    const underway = advanceMorph(headFor(resting("neuron"), "chain"), 0.45);
+
+    const next = headFor(underway, "block");
+
+    expect(advanceMorph(next, 0.3).mix).toBe(0.5);
+    expect(advanceMorph(next, 0.6).mix).toBe(1);
+  });
+
+  it("forgets a change that hasn't begun", () => {
+    const chosen = headFor(resting("neuron"), "chain");
+
+    expect(headFor(chosen, "block")).toEqual({ from: "neuron", to: "block", mix: 0 });
+    expect(headFor(chosen, "neuron")).toEqual({ from: "neuron", to: "neuron", mix: 1 });
+  });
+
+  it("goes on with a change that is chosen again", () => {
     const underway = advanceMorph(headFor(resting("neuron"), "chain"), 0.6);
 
-    const turnedBack = headFor(headFor(underway, "block"), "chain");
-
-    expect(turnedBack).toEqual(underway);
+    expect(headFor(underway, "chain")).toEqual(underway);
   });
 });
 

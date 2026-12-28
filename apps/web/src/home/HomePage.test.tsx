@@ -54,6 +54,15 @@ describe("how it works", () => {
     expect(currentStep()).toBeUndefined();
   });
 
+  it("is at the last step below the section, even when a flick skips every step", () => {
+    const sight = fakeSight();
+    open();
+
+    act(() => sight.reach(screen.getByRole("contentinfo")));
+
+    expect(currentStep()).toBe("The math");
+  });
+
   it("adds the sum the model did once its numbers have loaded", async () => {
     const math = {
       word: "Once",

@@ -1,11 +1,9 @@
 import { GitHubMark } from "../../chrome/GitHubMark.tsx";
 import { REPOSITORY } from "../../chrome/links.ts";
 
-type HeroProps = { readonly watch: (element: HTMLElement | null) => () => void };
-
-export function Hero({ watch }: HeroProps) {
+export function Hero() {
   return (
-    <section className="hero" id="top" aria-labelledby="hero-title" ref={watch}>
+    <section className="hero" id="top" aria-labelledby="hero-title">
       <div className="wrap hero__in">
         <h1 id="hero-title">A decentralized network for verifiable AI</h1>
         <p className="hero__sub">
