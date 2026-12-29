@@ -12,6 +12,8 @@ import type { WayIn } from "./way-in.ts";
 import { readWayIn } from "./way-in.ts";
 
 const OLD_KEY = "way-in";
+const OLD_KEY_STATUS = 401;
+const SITE_CHANGED_ITS_KEY = JSON.stringify({ error: OLD_KEY, message: "This question can't be locked for the site right now. Try again." });
 const shown = z.object({ wayIn: z.pipe(z.base64(), z.transform(fromBase64)) });
 
 function pickOne(forwarders: readonly string[]): string {
@@ -21,11 +23,13 @@ function pickOne(forwarders: readonly string[]): string {
   return picked;
 }
 
+const saidInTheOpen = (status: number): Answer => ({ status, text: status === OLD_KEY_STATUS ? SITE_CHANGED_ITS_KEY : "" });
+
 async function sendLocked(forwarder: string, wayIn: WayIn, { name, body, signal, token }: Errand): Promise<Answer> {
   const request = writeRequest({ path: `${PRIVATE}${name}`, authorization: paidWith(token), body: JSON.stringify(body) });
   const { sealed, openAnswer } = await sealRequest(suite, wayIn, request);
   const answer = await fetch(forwarder, { ...quietly(signal), headers: { "content-type": "message/ohttp-req" }, body: sealed });
-  if (!answer.ok) return { status: answer.status, text: await answer.text() };
+  if (!answer.ok) return saidInTheOpen(answer.status);
   return readAnswer(await openAnswer(new Uint8Array(await answer.arrayBuffer())));
 }
 
@@ -41,11 +45,13 @@ export class Forwarders {
 
   forOneQuestion(): Way {
     const forwarder = pickOne(this.#forwarders);
+    let hasNewKey = false;
     return async (errand) => {
       try {
         return await this.#carry(forwarder, errand);
       } catch (error) {
-        if (!isRefusedAs(error, OLD_KEY)) throw error;
+        if (hasNewKey || !isRefusedAs(error, OLD_KEY)) throw error;
+        hasNewKey = true;
         this.#wayIn = null;
         return this.#carry(forwarder, errand);
       }

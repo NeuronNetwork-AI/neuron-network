@@ -120,10 +120,17 @@ test("a site that keeps forgetting is asked three times and no more", async (t) 
 });
 
 test("a site that refuses for another reason isn't asked again", async (t) => {
-  const { steps, posts } = await askAt(t, [async () => [refusal(429, "rate")], twoAnswer]);
+  const { steps, posts } = await askAt(t, [async () => [refusal(400, "body")], twoAnswer]);
 
-  await assert.rejects(all(steps), { code: "rate", message: "It said rate." });
+  await assert.rejects(all(steps), { code: "body", message: "It said body." });
   assert.deepEqual(posts.map(({ name }) => name), ["till", "tokens", "ask", "read", "stop"]);
+});
+
+test("a site that has too much to do is given a moment, and the answer goes on where it was", async (t) => {
+  const { steps, posts } = await askAt(t, [async (desk) => [refusal(429, "rate"), ...(await twoAnswer(desk))]]);
+
+  assert.equal((await all(steps)).at(-1)?.step, "answered");
+  assert.deepEqual(posts.map(({ name }) => name), ["till", "tokens", "ask", "read", "read", "stop"]);
 });
 
 test("no answer is told with the reason", async (t) => {

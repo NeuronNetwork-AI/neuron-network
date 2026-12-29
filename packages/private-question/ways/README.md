@@ -15,6 +15,7 @@ askPrivately({ way, purse: new Purse(straightTo(site)), ... });
 - **It is the standard,** Oblivious HTTP ([RFC 9458](https://www.rfc-editor.org/rfc/rfc9458), with [RFC 9292](https://www.rfc-editor.org/rfc/rfc9292) inside). The code opens both halves of the RFC's worked example. A company that already runs a forwarder needs nothing from us but the address to pass requests to: `/feed/private/forwarded`.
 - **The lock is the hybrid one** the question has too, so a forwarder that keeps what it carries can't open it later with a quantum computer.
 - **There is no quiet way round it.** If the forwarder is down, the person is told. Nothing is sent straight to the site instead.
+- **A forwarder can't speak for the site.** Only what comes back locked counts as the site's answer. What a forwarder says in the open is never shown to the person, never makes the device throw its tokens away, and makes it fetch the site's key again at most once for a question.
 - **Sizes say little.** Each request and answer is filled up to a power of two, from 1 KB. Reading and stopping look the same.
 - **The site's key changes each day,** is kept in memory only, and the one before it still works for a day. A device with an older one fetches the new one by itself.
 - **Only asking, reading and stopping go this way.** Tokens are fetched straight from the site, because until they are paid for they are limited by address.

@@ -75,5 +75,5 @@ export const ReadAnswers = {
   404: refusal(["closed", "box"]),
 };
 export const StopAnswers = { ...common, 200: z.object({ stopped: z.literal(true) }), 404: refusal(["closed", "box"]) };
-export const JoinAnswers = { ...common, 200: z.object({ pass: key }), 403: refusal(["not-listed", "not-signed", "needs-a-test"]), 429: refusal(["rate", "resting"]) };
+export const JoinAnswers = { ...common, 200: z.object({ pass: key }), 403: refusal(["not-listed", "not-signed", "needs-a-test", "resting"]) };
 export const TurnAnswers = { ...common, 200: z.object({ orders: z.array(Order) }), 401: refusal(["pass"]), 409: refusal(["turn"]) };

@@ -13422,7 +13422,8 @@
                       "enum": [
                         "not-listed",
                         "not-signed",
-                        "needs-a-test"
+                        "needs-a-test",
+                        "resting"
                       ],
                       "description": "What went wrong, for the page"
                     },
@@ -13518,8 +13519,7 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "rate",
-                        "resting"
+                        "rate"
                       ],
                       "description": "What went wrong, for the page"
                     },

@@ -7712,7 +7712,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "not-listed" | "not-signed" | "needs-a-test";
+                            error: "not-listed" | "not-signed" | "needs-a-test" | "resting";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -7769,7 +7769,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "rate" | "resting";
+                            error: "rate";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

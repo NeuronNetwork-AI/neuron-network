@@ -29,7 +29,7 @@ export function forwardedRoutes(door: Door): Feature {
       schema: { summary: "A locked request from a forwarder (Oblivious HTTP, RFC 9458). Inside is an ask, a read or a stop, and the answer goes back locked", response: ForwardedAnswers },
       config: { bytes: "message/ohttp-res" },
       bodyLimit: LONGEST_FORWARDED,
-      onRequest: door.isOpen,
+      onRequest: door.opensLock,
       errorHandler: door.refuse,
     }, async ({ body, raw }) => {
       const { request, answerWith } = await door.arrived(body);

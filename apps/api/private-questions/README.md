@@ -33,7 +33,7 @@ Which machine answers what, and what happens when two answers differ, is decided
 - **A question has a new name each time it is asked.** So what a machine still sends for a stopped answer isn't taken for the next one, even when the same locked question comes back.
 - **A machine whose answer differed from its partner's gets no more questions** until the server starts again. The test that would let it back in isn't built.
 - **Everybody who comes through one forwarder has one address here.** So asking costs a token and none of the calls an address is allowed. Getting tokens is what the address limits.
-- **Nothing an asker does uses up the calls the rest of the site shares.** Getting tokens and checking them have limits of their own: each address gets five tokens twice in 10 seconds, and everybody together a hundred times. 1,500 tokens are checked in 10 seconds, which takes about a third of the processor. Past that private questions slow down, and the rest of the site doesn't.
+- **Nothing an asker does uses up the calls the rest of the site shares.** Getting tokens, checking them and opening forwarded requests have limits of their own. Each address gets five tokens twice in 10 seconds, and everybody together a hundred times. In 10 seconds 1,500 locks and tokens are checked, half of them at most for one address, and that takes about a third of the processor. Past that private questions slow down, and the rest of the site doesn't. One question being read takes one check a second, so that is about 150 people reading at once.
 - **A wrong key costs nothing.** It is 32 random bytes, so nobody guesses one, and looking it up is as cheap as refusing. A price on it would let one visitor use up what a whole address is allowed.
 
 ## Run a machine

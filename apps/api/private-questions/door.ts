@@ -45,6 +45,8 @@ export class Door {
     });
   }
 
+  readonly opensLock = async ({ raw }: FastifyRequest): Promise<void> => this.#spend(this.#open.limits.checks, raw, 1);
+
   readonly isOpen = async (): Promise<void> => void this.#open;
 
   readonly takesToken = async ({ raw }: FastifyRequest): Promise<void> => {

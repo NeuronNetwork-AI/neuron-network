@@ -3,6 +3,7 @@ import { rest } from "./rest.ts";
 const DEADLINE_MS = 30_000;
 const MOST_TRIES = 5;
 const FIRST_WAIT_MS = 500;
+const TOO_MANY = 429;
 const BUSY = 500;
 
 export type Answer = { readonly status: number; readonly text: string };
@@ -40,13 +41,15 @@ function refusalIn({ status, text }: Answer): Refused {
   }
 }
 
+const canWait = ({ status }: Answer): boolean => status === TOO_MANY || status >= BUSY;
+
 export async function untilAnswered(attempts: Attempts, tries = 1): Promise<unknown> {
   const { to, signal, send } = attempts;
   const answer = await send().catch(() => null);
   signal.throwIfAborted();
   if (answer && isGood(answer)) return JSON.parse(answer.text);
   const isLastTry = tries >= MOST_TRIES;
-  if (answer && (isLastTry || answer.status < BUSY)) throw refusalIn(answer);
+  if (answer && (isLastTry || !canWait(answer))) throw refusalIn(answer);
   if (isLastTry) throw new Error(`${new URL(to).host} can't be reached.`);
   await rest(FIRST_WAIT_MS * 2 ** tries * (1 + Math.random()), signal);
   signal.throwIfAborted();
