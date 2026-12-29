@@ -52,7 +52,7 @@ use {
         },
         config::OutsideConfig,
         genesis::sync_dir,
-        lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
+        lane::{Call, Fate, Heard, Job, Lane, Operators, RequestKey, Taken},
         link_words::{self, WalletLink},
         node::Node,
         server::{authorized, unauthorized},
@@ -1489,8 +1489,14 @@ impl Operators for Outside {
     }
 
     /// Puts what the keys have done on disk, if it has changed.
+    fn note_answer(&self, key: &Pubkey, request: &RequestKey, answer: Fate) {
+        self.card_reports
+            .note_answer(key, request, answer, now_unix());
+    }
+
     fn save(&self) {
         let _one = lock(&self.saving);
+        self.card_reports.save_answers();
         let text = {
             let mut book = lock(&self.book);
             if !book.unsaved {

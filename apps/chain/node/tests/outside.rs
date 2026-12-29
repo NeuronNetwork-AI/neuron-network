@@ -25,7 +25,7 @@ use {
         EngineError, Options, Pick, Reread, Stats, Text, Wrong,
     },
     neuron_node::{
-        card_reports::{route, Found},
+        card_reports::{route, AnswerCards, Found, ANSWER_CARDS_FILE},
         config::{
             GenesisConfig, GenesisLane, GenesisModel, LaneConfig, OutsideConfig, UpgradesConfig,
         },
@@ -1328,6 +1328,67 @@ fn a_node_that_stops_first_writes_down_what_a_key_did() {
     drop(node);
     let book = Outside::open(&outside(&[&key]), &dir.join("data"), "").unwrap();
     assert_eq!(book.standing(&key.pubkey()).wrong, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cards_a_machine_said_it_has_are_kept_beside_each_answer_it_writes() {
+    let machine = keypair(46);
+    let Some(mut net) = Net::open("outside-answer-cards", Some(outside(&[&machine]))).await else {
+        return;
+    };
+    says_it_has(&net, &machine, "AMD Radeon RX 7800 XT").await;
+    let honest = Honest::new(&net);
+    net.ask(0..3);
+    let client = net.client(&machine);
+    let mut asked = Vec::new();
+    for how in ["right", "wrong", "cut short"] {
+        let given = client.take(take(1, &[])).await.unwrap();
+        let (conversation, state) = given.jobs[0].decode().unwrap();
+        let mut answer = honest.answer(conversation, &state);
+        match how {
+            "wrong" => answer.tokens[0] ^= 1,
+            "cut short" => answer.positions_written += 1,
+            _ => {}
+        }
+        client.answers(&[answer]).await.unwrap();
+        asked.push((conversation.to_string(), state.request_slot));
+    }
+
+    let rows = rows_beside_answers(&net, 4).await;
+
+    let of = |at: usize| -> Vec<Value> {
+        let its = rows
+            .iter()
+            .filter(|row| (row.conversation.clone(), row.request_slot) == asked[at]);
+        its.map(|row| json!(row.answer)).collect()
+    };
+    assert_eq!(
+        [of(0), of(1), of(2)],
+        [
+            vec![json!("taken")],
+            vec![json!("taken"), json!("wrong")],
+            vec![json!("wrong")]
+        ]
+    );
+    let kinds = json!([{ "system": "linux", "cards": [{ "name": "AMD Radeon RX 7800 XT", "driver": "1.0" }] }]);
+    for row in &rows {
+        assert_eq!(row.machine, machine.pubkey().to_string());
+        assert_eq!(json!(row.kinds), kinds);
+    }
+}
+
+async fn rows_beside_answers(net: &Net, count: usize) -> Vec<AnswerCards> {
+    let started = Instant::now();
+    loop {
+        let file = net.dir.join("data").join(ANSWER_CARDS_FILE);
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        if text.lines().count() >= count {
+            let rows = text.lines().map(|line| serde_json::from_str(line).unwrap());
+            return rows.collect();
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{text}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 /// Reading an answer again finds every way it can differ from what the model writes, and says

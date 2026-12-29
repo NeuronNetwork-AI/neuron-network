@@ -1,10 +1,14 @@
 use {
     super::{
+        beside_answers::{AnswerCards, BesideAnswers},
         makes::{makes_in, Makes},
         refusing::{refused, Seen},
         report::{CardReport, Kind, Refused},
     },
-    crate::kept_json,
+    crate::{
+        kept_json,
+        lane::{Fate, RequestKey},
+    },
     anyhow::Result,
     log::warn,
     serde::{Deserialize, Serialize},
@@ -43,6 +47,7 @@ pub struct Sender {
 pub struct CardReports {
     data_dir: PathBuf,
     kept: Mutex<Kept>,
+    beside_answers: BesideAnswers,
 }
 
 impl Kept {
@@ -78,12 +83,25 @@ impl CardReports {
         CardReports {
             data_dir: data_dir.to_path_buf(),
             kept: Mutex::new(kept.unwrap_or_default()),
+            beside_answers: BesideAnswers::open(data_dir),
         }
     }
 
     pub fn makes_of(&self, key: &Pubkey) -> Option<Makes> {
         let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         makes_in(&kept.machines.get(&key.to_string())?.report)
+    }
+
+    pub fn note_answer(&self, key: &Pubkey, request: &RequestKey, answer: Fate, now: i64) {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let said = kept.machines.get(&key.to_string()).map(|last| &last.report);
+        let row = AnswerCards::new(key, request, answer, said, now);
+        drop(kept);
+        self.beside_answers.add(row);
+    }
+
+    pub fn save_answers(&self) {
+        self.beside_answers.save();
     }
 
     pub fn hear(
