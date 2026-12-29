@@ -1,7 +1,3 @@
-//! What a model needs on this machine before it is loaded: its whole file in memory, and on each
-//! card its share of the weights with room to work in. A writer leaves out a model that doesn't
-//! fit, saying why, rather than load it and stall; `neuron-node write --list-models` shows it.
-
 use {
     neuron_llm_core::layout::{Model, MODEL_HEADER},
     neuron_llm_engine::{
@@ -145,15 +141,12 @@ pub fn of_cards(
 /// What a model needs here, and what this machine has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Needs {
-    /// Its file, which is read into memory whole.
     pub memory: u64,
     pub free_memory: Option<u64>,
     /// For each copy the lane's cards make, what each of its cards needs and has.
     pub copies: Vec<Vec<Room>>,
 }
 
-/// What a model whose file is `length` bytes and starts with `header` needs with `places`.
-/// Without its header only the memory is known.
 pub fn needs(
     length: u64,
     header: Option<&[u8]>,
@@ -164,6 +157,10 @@ pub fn needs(
     let model = header
         .filter(|h| h.len() >= MODEL_HEADER)
         .and_then(|h| Model::parse_present(vec![(0, &h[..MODEL_HEADER])], length as usize).ok());
+    let turned = model.as_ref().map_or(0, |model| {
+        let on_place = |place| pool::machine_memory(model, place);
+        places.iter().map(on_place).sum()
+    });
     let copies = model.map_or_else(Vec::new, |model| {
         places
             .iter()
@@ -172,7 +169,7 @@ pub fn needs(
             .collect()
     });
     Needs {
-        memory: length,
+        memory: length + turned,
         free_memory,
         copies,
     }
@@ -193,6 +190,20 @@ fn gb(bytes: u64) -> String {
 }
 
 impl Needs {
+    pub fn beside(mut self, promised: &[Needs]) -> Needs {
+        let memory = promised.iter().map(|other| other.memory).sum();
+        self.free_memory = self.free_memory.map(|free| free.saturating_sub(memory));
+        for room in self.copies.iter_mut().flatten() {
+            let others = promised
+                .iter()
+                .flat_map(|other| other.copies.iter().flatten());
+            let on_its_card = others.filter(|other| other.card == room.card);
+            let taken = on_its_card.map(|other| other.needs).sum();
+            room.free = room.free.map(|free| free.saturating_sub(taken));
+        }
+        self
+    }
+
     /// Why model `model` isn't offered here, if it isn't: too little memory, or no copy whose
     /// cards all have room for it.
     pub fn short(&self, model: &Pubkey) -> Option<String> {
@@ -316,6 +327,25 @@ mod tests {
                 "memory: needs 0.0 GB",
                 "card 2 (A): needs 4.4 GB, 3.1 GB free: doesn't fit"
             ]
+        );
+    }
+
+    #[test]
+    fn what_is_promised_to_other_models_is_taken_off_the_memory_and_off_the_same_card() {
+        let on = |card, memory, needs, free| Needs {
+            memory,
+            free_memory: Some(100),
+            copies: vec![vec![room(card, needs, free)]],
+        };
+
+        let left = on(1, 5, 7, 50).beside(&[on(1, 30, 20, 50), on(2, 10, 40, 50)]);
+
+        assert_eq!(
+            left,
+            Needs {
+                free_memory: Some(60),
+                ..on(1, 5, 7, 30)
+            }
         );
     }
 

@@ -150,6 +150,31 @@ test("a sheet saved by an earlier run can still be signed and sent", (t) => {
   assert.equal(picks.submit(resigned(LILY, sign)).ok, true);
 });
 
+test("a sheet sent just before the server stopped isn't dealt or taken again, so its picks count once", (t) => {
+  const before = opened(t);
+  before.picks.deal({ wallet: LILY.wallet }, "a");
+  const saved = JSON.parse(JSON.stringify(before.picks));
+  before.picks.submit(signed(before.picks, LILY));
+
+  const { picks, entries, at } = opened(t, { saved, entries: before.entries });
+  at(MINUTE);
+
+  assert.deepEqual(refusal(() => picks.submit(resigned(LILY, TEXT.replace("T12:00:00.000Z", "T12:01:00.000Z")))), SHEET);
+  assert.deepEqual(picks.deal({ wallet: LILY.wallet }, "a").lines.map(({ n }) => n), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.deepEqual([entries.length, picks.info().sheets, picks.info().picks], [1, 1, 7]);
+});
+
+test("a saved sheet can still be sent when only another reader has sent the same ten lines", (t) => {
+  const before = opened(t);
+  before.picks.deal({ wallet: BEN.wallet }, "b");
+  before.picks.submit(signed(before.picks, LILY));
+
+  const { picks } = opened(t, { saved: JSON.parse(JSON.stringify(before.picks)), entries: before.entries });
+
+  const { sign } = picks.prepare({ wallet: BEN.wallet, sheet: FIRST_SHEET, picks: MIXED });
+  assert.equal(picks.submit(resigned(BEN, sign)).sheets, 2);
+});
+
 test("a saved sheet is dropped when a line of it is gone or it isn't the sheet it says", (t) => {
   const dropped: [string, unknown][] = [
     ["nothing saved", undefined],
