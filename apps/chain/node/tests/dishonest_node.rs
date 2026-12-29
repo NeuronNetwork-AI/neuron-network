@@ -9,7 +9,13 @@ use {
     futures_util::{stream, StreamExt},
     neuron_node::write::WriteOptions,
     serde_json::Value,
-    std::time::Duration,
+    std::{
+        sync::{
+            atomic::{AtomicU32, Ordering::Relaxed},
+            Arc,
+        },
+        time::Duration,
+    },
     writing_machine::*,
 };
 
@@ -17,7 +23,7 @@ mod common;
 mod scratch;
 mod writing_machine;
 
-type Lie = fn(&str, Vec<u8>) -> Vec<u8>;
+type Lie = Arc<dyn Fn(&str, Vec<u8>) -> Vec<u8> + Send + Sync>;
 
 async fn pass_on(State((node, lie)): State<(String, Lie)>, request: Request) -> Response {
     let path = request.uri().path().to_string();
@@ -53,12 +59,15 @@ fn cut_off(told: Vec<u8>) -> Body {
     Body::from_stream(stream::iter([Ok(told)]).chain(stream::once(broken)))
 }
 
-async fn through(net: &Net, lie: Lie) -> WriteOptions {
+async fn through(
+    net: &Net,
+    lie: impl Fn(&str, Vec<u8>) -> Vec<u8> + Send + Sync + 'static,
+) -> WriteOptions {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let from = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
         .fallback(pass_on)
-        .with_state((net.url.clone(), lie));
+        .with_state((net.url.clone(), Arc::new(lie) as Lie));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     WriteOptions {
         from,
@@ -109,6 +118,26 @@ async fn a_download_that_is_cut_off_leaves_nothing_on_the_disk() {
     assert!(said.contains(": downloading http://"), "{said}");
     let left = std::fs::read_dir(options.data_dir.join("models")).unwrap();
     assert_eq!(left.count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_cut_off_once_is_asked_for_again_and_both_models_are_served() {
+    let Some(net) = Net::open().await else { return };
+    let second = format!("/sync/file/models/{}.nllm", second_model());
+    let asked = AtomicU32::new(0);
+    let passing = through(&net, move |path, mut told| {
+        if path == second && asked.fetch_add(1, Relaxed) == 0 {
+            told.truncate(told.len() / 2);
+        }
+        told
+    })
+    .await;
+    let options = WriteOptions {
+        models: Some(vec![lane_model(), second_model()]),
+        ..passing
+    };
+
+    assert_eq!(serves(&options).await, [lane_model(), second_model()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

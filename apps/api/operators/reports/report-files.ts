@@ -84,7 +84,8 @@ export class ReportFiles {
   beginDay(today: Day): void {
     const isOver = ({ fact }: Kept): boolean => fact.at < today;
     const over = this.#waiting.kept.filter(isOver).sort(byDayThenKey);
-    if (over.length > 0 && over.every((kept) => this.#publishOnce(kept))) this.#waiting = keptSince(this.paths.waiting, today);
+    if (!over.every((kept) => this.#publishOnce(kept))) throw new Error("a day's reports couldn't be added to the public log");
+    if (over.length > 0) this.#waiting = keptSince(this.paths.waiting, today);
     const first = daysBefore(today, KEPT_DAYS);
     if (this.#published.kept.some(({ fact }) => fact.at < first)) this.#published = keptSince(this.paths.published, first);
   }

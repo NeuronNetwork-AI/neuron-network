@@ -117,7 +117,7 @@ fn told_to_delete(shown: &Output) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_is_only_called_unused_once_its_model_is_not_the_owners_choice() {
+async fn a_file_is_only_called_unused_once_nothing_here_needs_it() {
     let Some(net) = Net::open().await else { return };
     let (kept, dropped) = (lane_model(), second_model());
     let options = net.options(Some(vec![kept, dropped]));
@@ -138,4 +138,8 @@ async fn a_file_is_only_called_unused_once_its_model_is_not_the_owners_choice() 
             file.display()
         )]
     );
+    std::fs::write(options.data_dir.join("operator.json"), "{}").unwrap();
+    let shared_with_a_following_node = run(&net, "models", &[]).await;
+    assert!(shared_with_a_following_node.status.success());
+    assert!(told_to_delete(&shared_with_a_following_node).is_empty());
 }
