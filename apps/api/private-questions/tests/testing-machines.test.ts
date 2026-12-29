@@ -40,6 +40,8 @@ async function takeTest(machine: StandIn, tests: number): Promise<void> {
   await settle();
 }
 
+const areAllTested = (machines: readonly StandIn[], tests: number) => until(() => machines.every((machine) => testsOf(machine) === tests));
+
 async function askAndWait(here: ARoom, letter: string): Promise<string> {
   const question = aLockedQuestion(letter);
   here.room.ask(askersKey(letter), question);
@@ -64,6 +66,7 @@ test("a machine that gets it wrong is out for an hour, its proof is kept, and th
   const { here } = aTestedRoom(t, [{ passed: false, proof: PROOF }]);
   const [one] = here.join(1).machines;
   await takeTest(found(one), 1);
+  await until(() => here.room.machines === 0);
   const { machine } = found(one);
 
   assert.deepEqual([here.room.machines, here.failed], [0, [PROOF]]);
@@ -72,7 +75,6 @@ test("a machine that gets it wrong is out for an hour, its proof is kept, and th
   here.pass(1);
   const again = here.joinAgain(machine);
   for (const tests of [1, 2, 3]) await takeTest(again, tests);
-  await settle();
   assert.equal(testsOf(again), 3);
 });
 
@@ -85,7 +87,7 @@ for (const [named, tell] of [
     const [one] = here.join(1).machines;
     await until(() => testsOf(found(one)) === 1);
     one?.say({ tell, question: testOf(one) });
-    await settle();
+    await until(() => here.room.machines === 0);
 
     assert.deepEqual([here.room.machines, here.failed], [0, []]);
   });
@@ -136,12 +138,12 @@ test("two machines whose answers differed each need three right answers before t
   for (const machine of pair) await takeTest(machine, 1);
   const question = await askAndWait(here, "q");
   await answer(pair, question, ["a", "b"]);
-  await settle();
+  await until(() => here.room.machines === 0);
   here.pass(1);
   const again = pair.map(({ machine }) => here.joinAgain(machine));
   const next = await askAndWait(here, "n");
   for (const machine of again) for (const tests of [1, 2, 3]) await takeTest(machine, tests);
-  await settle();
+  await until(() => again.every((machine) => machine.ordersTo("answer").includes(next)));
 
   assert.deepEqual(again.map((machine) => machine.ordersTo("answer").map((id) => (id === next ? "question" : "test"))), Array(2).fill(["test", "test", "test", "question"]));
 });
@@ -156,9 +158,9 @@ test("a machine that refuses a question is tested again, but no more than once i
     await settle();
     for (const machine of pair) machine.say();
     await settle();
-    return pair.map(testsOf);
   };
-  const soon = await refuse("q");
+  await refuse("q");
+  const soon = pair.map(testsOf);
   for (let minute = 0; minute < 10; minute += 1) {
     here.pass(59);
     for (const machine of pair) machine.say();
@@ -167,7 +169,8 @@ test("a machine that refuses a question is tested again, but no more than once i
 
   assert.deepEqual(soon, [1, 1]);
   here.pass(10);
-  assert.deepEqual(await refuse("n"), [2, 2]);
+  await refuse("n");
+  await areAllTested(pair, 2);
 });
 
 test("a machine that answers for hours is tested again within two of them", async (t) => {
@@ -181,7 +184,6 @@ test("a machine that answers for hours is tested again within two of them", asyn
   }
   const question = await askAndWait(here, "q");
   await answer(pair, question, ["a", "a"]);
-  await settle();
 
-  assert.deepEqual(pair.map(testsOf), [2, 2]);
+  await areAllTested(pair, 2);
 });
