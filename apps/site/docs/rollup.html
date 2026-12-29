@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#0b0a0f">
   <meta name="color-scheme" content="dark">
   <title>Neuron Network (the rollup) · Neuron docs</title>
-  <meta name="description" content="Neuron Network, our SVM rollup: Solana programs run unchanged, plus sol_infer for on-chain inference.">
+  <meta name="description" content="Neuron Network, the SVM rollup for verifiable AI on Solana: Solana programs run unchanged, sol_infer runs inference on chain, and anyone can check every block.">
   <link rel="canonical" href="https://neuronnetwork.dev/docs/rollup.html">
   <meta property="og:url" content="https://neuronnetwork.dev/docs/rollup.html">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Neuron Network">
   <meta property="og:title" content="Neuron Network, the chain">
-  <meta property="og:description" content="Neuron Network, our SVM rollup: Solana programs run unchanged, plus sol_infer for on-chain inference.">
+  <meta property="og:description" content="Neuron Network, the SVM rollup for verifiable AI on Solana: Solana programs run unchanged, sol_infer runs inference on chain, and anyone can check every block.">
   <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=5">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -34,10 +34,10 @@
     <main class="docs__main prose" id="main">
       <p class="eyebrow">The rollup</p>
       <h1>Neuron Network</h1>
-      <p class="lead">Neuron Network is our chain built for AI. We're developing it to store and run our LLM, which is still in development. Every 150 blocks, a minute or two, it posts a checkpoint to Solana's test network. Technically, it's a single-sequencer SVM rollup built on Anza's <code>solana-svm</code>, the same execution engine as Solana mainnet. Solana programs run on it unchanged, and it adds <code>sol_infer</code> syscalls for deterministic inference. The checkpoints go through <code>neuron_settlement</code>.</p>
+      <p class="lead">Neuron Network is the chain built for verifiable AI on Solana. It stores and runs models too big for Solana itself, and every 150 blocks, a minute or two, it posts a checkpoint of its state to Solana's test network. Technically, it's an SVM rollup built on <code>solana-svm</code>, the same execution engine as Solana mainnet. The sequencer makes about two blocks a second, and anyone can check every block. Solana programs run on it unchanged, and it adds <code>sol_infer</code> syscalls for deterministic inference. The checkpoints go through <code>neuron_settlement</code>.</p>
 
       <h2 id="kind">What kind of rollup it is</h2>
-      <p>It isn't a ZK rollup. A ZK rollup attaches a mathematical proof to every checkpoint, and proving every step of a language model that way would cost far more than running it. Neuron Network works more like an optimistic rollup. Each checkpoint carries a slot, blockhash and state root, it's accepted once its challenge window passes, and a bad one can be thrown out before then.</p>
+      <p>Neuron Network works like an optimistic rollup. A ZK rollup attaches a mathematical proof to every checkpoint, and proving every step of a language model that way would cost far more than running it. Each checkpoint carries a slot, blockhash and state root, it's accepted once its challenge window passes, and a bad one can be thrown out before then.</p>
       <p>Next come fraud proofs, which let anyone challenge a checkpoint, and posting the block data to Solana.</p>
 
       <h2 id="sol-infer">sol_infer</h2>
@@ -91,7 +91,7 @@ neuron-node init-settlement --config &lt;file&gt; --admin &lt;upgrade-authority 
         <li><strong>Blocks and history:</strong> getBlock, getBlocks, getBlocksWithLimit, getSignaturesForAddress</li>
         <li><strong>WebSocket:</strong> signatureSubscribe, slotSubscribe, logsSubscribe (and unsubscribes)</li>
       </ul>
-      <p>All commitments resolve to the sequencer's view, and an included transaction reports <code>finalized</code>. Block height equals slot, and <code>lastValidBlockHeight</code> is slot + 150. The chain never skips a slot: an empty heartbeat block is a real block with no transactions, and a slot past the tip returns <code>-32004</code>. Not implemented yet: accountSubscribe, programSubscribe, versioned (v0) transactions, memo parsing and token balances in transaction meta.</p>
+      <p>All commitments resolve to the sequencer's view, and an included transaction reports <code>finalized</code>. Block height equals slot, and <code>lastValidBlockHeight</code> is slot + 150. The chain never skips a slot: an empty heartbeat block is a real block with no transactions, and a slot past the tip returns <code>-32004</code>. The subset leaves out accountSubscribe, programSubscribe, versioned (v0) transactions, memo parsing and token balances in transaction meta.</p>
 
       <h3 id="verify-blocks">Checking a block yourself</h3>
       <p><code>getBlock</code> adds a <code>neuron</code> field with the block's state root (a Merkle root over every account after the block) and transactions root (all zeros for an empty block), both as hex. With them, anyone can recompute the blockhash without trusting the node:</p>
@@ -134,14 +134,14 @@ neuron-node init-settlement --config &lt;file&gt; --admin &lt;upgrade-authority 
       <ul>
         <li><strong>Deposit:</strong> lock tokens in the bridge's vault on Solana. The node's relayer reads deposits once they're finalized and mints the same amount of a wrapped token on Neuron Network, in order. Both chains keep the same hash chain over every deposit.</li>
         <li><strong>Withdraw:</strong> burn the wrapped tokens on Neuron Network, which writes a permanent withdrawal record. Once a checkpoint containing it is past the challenge window, anyone can pay it out on Solana. The payout needs a Merkle proof of the record against that checkpoint's state root (from the node's <code>getAccountProof</code>), checked by the bridge program and <code>neuron_settlement</code>. Each withdrawal pays out once, to its recipient.</li>
-        <li><strong>Limits today:</strong> per-asset deposit caps, a pause switch, and the challenge window. Neuron Network's native lamports can't be withdrawn. Withdrawals are only as safe as the sequencer until fraud proofs exist. It runs locally (solana-test-validator plus a node) and is not deployed.</li>
+        <li><strong>Safeguards:</strong> per-asset deposit caps, a pause switch, and the challenge window. Neuron Network's native lamports can't be withdrawn. Until fraud proofs arrive, withdrawals rest on the sequencer's checkpoints. The bridge runs on a local setup (solana-test-validator plus a node), and devnet comes next.</li>
       </ul>
 
-      <h2 id="not-yet">Not yet</h2>
+      <h2 id="not-yet">Coming next</h2>
       <ul>
         <li>Fraud proofs against posted checkpoints</li>
-        <li>Deploying the bridge to devnet</li>
-        <li>Our LLM. It's in development, and storing and running it is what this chain is for. Whole layers (<code>sol_infer_layer_i8</code>) and the classifier (<code>sol_infer_classify_i8</code>) already run natively, the 362M-parameter <a href="llm.html#smollm2">SmolLM2-360M-Instruct</a> runs from weights in 40 accounts, and Qwen3-4B, with 4 billion, writes on graphics cards connected to the test network.</li>
+        <li>The bridge on devnet</li>
+        <li>Our LLM, a large language model of our own, stored and run on this chain. Whole layers (<code>sol_infer_layer_i8</code>) and the classifier (<code>sol_infer_classify_i8</code>) run natively today, the 362M-parameter <a href="llm.html#smollm2">SmolLM2-360M-Instruct</a> runs from weights in 40 accounts, and Qwen3-4B, with 4 billion, writes on graphics cards connected to the test network.</li>
         <li>An owner index for account scans</li>
       </ul>
     </main>

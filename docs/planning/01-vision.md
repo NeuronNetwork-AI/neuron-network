@@ -1,13 +1,13 @@
 # 01 · Vision
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> Early-stage notes from the project's first days (2026-11-20 to 2026-11-22), kept for history. Many ideas here have since changed or been dropped. The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) and [issue #144](https://github.com/NeuronNetwork-AI/neuron-network/issues/144), and what runs today is in the [root README](../../README.md#architecture).
 
 ## Origin
 
 We started from two directions and merged them:
 
-- **"Compute is gas"** (inspired by nvdachain.com): users fund AI agents, agents earn or spend autonomously, and compute is the unit of value.
+- **"Compute is gas"**: users fund AI agents, agents earn or spend autonomously, and compute is the unit of value.
 - **Agent session-key wallet**: a wallet that gives agents scoped spending limits, sold to every agent team on Solana.
 
 On their own, one is a story with no product and the other is a product with no story. Together they are one product with two sides. That grew into a full agentic layer on Solana: Neuron Network.
