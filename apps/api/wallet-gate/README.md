@@ -14,7 +14,7 @@ The page readers see is [apps/site/terminal](../../site/terminal). The rule and 
 - Lenders' wallets have their own lookups and no such hour: the [Operators side](../../../docs/outside-cards.md#linking-a-machine-to-a-wallet) keeps the last verdict until a balance is read.
 - An older block's balance never replaces a newer one. That settles two providers that disagree.
 - A wallet that holds none is answered 200 with `none`, not 403, because a browser writes a 403 into its console as an error.
-- `WalletSignIn` is the same sign-in without the balance, for the Operators page: a wallet that holds nothing may see its own machines. It reads no balance and follows no wallet. Its passes are no use for the models, and the holders' passes are no use there.
+- `WalletSignIn` is the same sign-in without the balance, for the Operators page: a wallet that holds nothing may see its own machines. It reads no balance and follows no wallet. Its passes are no use for the models, and the holders' passes are no use there. Signing in there is free, so when 20,000 passes are held, those of wallets with no machine make room before the others.
 - Passes are kept by their hash, so the file opens nothing for whoever reads it.
 - `tests/fixtures/` holds files as an older version wrote them. The live server has such files, so every version must read them.
 

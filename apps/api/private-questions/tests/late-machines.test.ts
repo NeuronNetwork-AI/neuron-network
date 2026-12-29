@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { found } from "../../../../tests/shared/found.ts";
-import { aLockedQuestion, ARoom, askersKey, joinFor, LISTED, NONCE, PIECE, START_MS, until } from "./a-room.ts";
+import { aLockedQuestion, answer, ARoom, askersKey, joinFor, LISTED, NONCE, PIECE, START_MS, until } from "./a-room.ts";
 
 const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
@@ -75,13 +75,18 @@ test("what a machine says about a question that isn't its own changes nothing", 
   assert.equal(here.room.machines, 8);
 });
 
-test("a machine that never stops writing is cut off", async (t) => {
+test("a machine that never stops writing is cut off, and its partner isn't", async (t) => {
   const here = new ARoom(t).join(2);
-  const { one } = await asked(here);
+  const { one, other } = await asked(here);
+  other.say(started);
   one.say(started, ...Array.from({ length: 40_000 }, () => piece));
   await new Promise((done) => setImmediate(() => setImmediate(done)));
+  other.say(piece);
+  await new Promise(setImmediate);
+  here.pass(1);
 
   assert.equal(here.room.machines, 1);
+  assert.throws(() => here.room.join(joinFor(one.machine)), { code: "resting" });
 });
 
 test("a machine nothing is heard from for a minute has left", (t) => {
@@ -166,18 +171,76 @@ test("a machine that takes its turns stays, however long it has nothing to do", 
   assert.equal(here.room.machines, 1);
 });
 
-test("a machine that can't read a question its partner wrote gets no new one while it rests", async (t) => {
+test("a machine that can't read a question its partner wrote is replaced, and gets the next one at once", async (t) => {
   const here = new ARoom(t).join(2);
   const { one, other } = await asked(here);
   here.room.ask(askersKey("n"), aLockedQuestion("n"));
   await one.write(ID);
   await new Promise(setImmediate);
   other.say({ tell: "refused", question: ID });
-  const reading = here.room.read(askersKey("n"), 0);
-  await new Promise(setImmediate);
-  here.pass(20);
+  const writers = await here.writersOf(aLockedQuestion("n").fingerprint);
 
-  assert.equal((await reading).ahead, 1);
+  assert.equal(writers.length, 2);
+  assert.deepEqual((await here.told(KEY)).at(-1), { tell: "left", machine: other.machine });
+});
+
+test("a machine that refuses five questions in a row rests, and one it writes starts the count again", async (t) => {
+  const here = new ARoom(t).join(2);
+  const ends = async (letter: string, tell: "refused" | "written") => {
+    const { fingerprint } = aLockedQuestion(letter);
+    here.room.ask(askersKey(letter), aLockedQuestion(letter));
+    const writers = await here.writersOf(fingerprint);
+    if (tell === "written") await answer(writers, fingerprint, ["a", "a"]);
+    else for (const machine of writers) machine.say({ tell, question: fingerprint });
+    for (const machine of here.machines) machine.say();
+    await new Promise(setImmediate);
+  };
+  for (const letter of "abcd") await ends(letter, "refused");
+  await ends("e", "written");
+  for (const letter of "fghi") await ends(letter, "refused");
+  const before = here.room.machines;
+  await ends("j", "refused");
+
+  assert.deepEqual([before, here.room.machines], [2, 0]);
+});
+
+test("what is left of a stopped answer isn't held against a machine that got the same question again", async (t) => {
+  const here = new ARoom(t).join(2);
+  const { one, other } = await asked(here);
+  const stopped = one.nameOf(ID);
+  one.say(started, piece);
+  await new Promise(setImmediate);
+  here.room.stop(KEY);
+  here.room.ask(KEY, QUESTION);
+  one.sayOf(stopped, started, piece, { tell: "written", question: ID });
+  other.say();
+  await until(() => [one, other].every((machine) => machine.ordersTo("answer").length === 2));
+  one.say(started);
+  await new Promise(setImmediate);
+
+  assert.equal(here.room.machines, 2);
+  assert.deepEqual(await here.told(KEY), [{ tell: "started", machine: one.machine, nonce: NONCE }]);
+});
+
+test("a signature for the pair from before a machine was replaced doesn't leave the question without one", async (t) => {
+  const here = new ARoom(t).join(3);
+  const { one, other } = await asked(here);
+  await one.write(ID);
+  await other.write(ID);
+  await until(() => one.ordersTo("sign").length === 1);
+  other.say({ tell: "not-signed", question: ID });
+  const third = found((await here.writersOf(ID, 3)).find((machine) => machine !== one && machine !== other));
+  await third.write(ID);
+  await new Promise(setImmediate);
+  one.say();
+  await until(() => one.ordersTo("sign").length === 2);
+  one.signFor(0, "a", ID);
+  await third.sign("a");
+  await new Promise(setImmediate);
+  here.pass(9);
+  one.signFor(1, "a", ID);
+
+  assert.equal((await here.whole(KEY)).at(-1)?.tell, "answered");
 });
 
 test("a machine that refuses a question it was never given keeps the one it has", async (t) => {

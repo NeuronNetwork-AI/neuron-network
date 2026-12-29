@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { fromBase64, PrivateRelay } from "../../../packages/private-question/relay/index.ts";
 import type { Join, LockedQuestion, WrongMark } from "../../../packages/private-question/relay/index.ts";
 import { AnswerBox } from "./answer-box.ts";
@@ -13,10 +14,14 @@ const LARGEST_ANSWER = 16 * 1024 * 1024;
 const LONGEST_HOLD_MS = 20_000;
 const BETWEEN_PIECES_MS = 10_000;
 const SECOND_MS = 1000;
+const NAME_BYTES = 32;
 
 export type PrivateRoomParts = { readonly listed: readonly string[]; readonly site: string; readonly mostBytes: number; readonly onWrong: (mark: WrongMark) => void };
 export type Turn = { readonly pass: string; readonly turn: number; readonly tells: readonly FromMachine[] };
 type Signing = Extract<FromMachine, { tell: "signed" }>;
+
+const PIECE = { tell: "piece" } as const;
+const newName = (): string => randomBytes(NAME_BYTES).toString("base64");
 
 export class PrivateRoom {
   readonly #relay: PrivateRelay;
@@ -37,16 +42,16 @@ export class PrivateRoom {
   }
 
   ask(key: string, locked: LockedQuestion): void {
-    const question = locked.fingerprint;
-    const [kept, known] = [this.#boxes.withKey(key), this.#boxes.about(question)];
-    if (kept !== undefined && kept === known) return;
-    if (kept !== undefined || known !== undefined) throw new PrivateRefusal("asked");
+    const { fingerprint } = locked;
+    const kept = this.#boxes.withKey(key);
+    if (kept?.fingerprint === fingerprint) return;
+    if (kept !== undefined) throw new PrivateRefusal("asked");
     this.#boxes.makeRoom();
     if (this.#boxes.isFull) throw new PrivateRefusal("full");
     const group = locked.openings.map(({ machine }) => machine);
     if (!this.#machines.areListed(group)) throw new PrivateRefusal("group");
-    const text = JSON.stringify(locked);
-    this.#boxes.open(new AnswerBox({ key, question, locked: text, now: Date.now() }));
+    const [question, text] = [newName(), JSON.stringify(locked)];
+    this.#boxes.open(new AnswerBox({ key, question, fingerprint, locked: text, now: Date.now() }));
     this.#courier.follow(this.#relay.ask({ id: question, group, bytes: text.length }));
   }
 
@@ -88,30 +93,35 @@ export class PrivateRoom {
 
   async #hear(machine: string, tell: FromMachine): Promise<void> {
     const { question } = tell;
-    const owes = this.#owed.whatOwes({ machine, question });
-    if (owes === null) return;
+    const owed = this.#owed.whatOwes({ machine, question });
+    if (owed === null) return;
+    const owes = owed.tell;
     if (tell.tell === "started" && owes === "start") return this.#pass(machine, question, { tell: "started", machine, nonce: tell.nonce });
     if (tell.tell === "piece" && owes === "piece") return this.#pass(machine, question, { tell: "piece", machine, piece: tell.piece });
     if (tell.tell === "written" && owes === "piece") return this.#ended(machine, question, "written");
     if (tell.tell === "refused" && owes !== "signature") return this.#ended(machine, question, "refused");
-    if (tell.tell === "signed" && owes === "signature") return this.#signed(machine, tell);
+    if (tell.tell === "signed" && owed.tell === "signature") return this.#signed(machine, tell, owed.attempt);
     this.#late(machine, question);
   }
 
   #pass(machine: string, question: string, told: Parameters<Boxes["tell"]>[1]): void {
-    const written = this.#boxes.about(question)?.bytes ?? 0;
+    const written = this.#boxes.about(question)?.bytesFrom(machine) ?? 0;
     if (written > LARGEST_ANSWER) return this.#late(machine, question);
-    this.#owed.expect({ machine, question }, "piece", Date.now() + BETWEEN_PIECES_MS);
+    this.#owed.expect({ machine, question }, PIECE, Date.now() + BETWEEN_PIECES_MS);
     this.#boxes.tell(question, told);
   }
 
   #ended(machine: string, question: string, how: "written" | "refused"): void {
     this.#owed.settle({ machine, question });
     this.#courier.follow(this.#relay[how](question, machine, Math.floor(Date.now() / SECOND_MS)));
+    const session = this.#machines.of(machine);
+    session?.ended(how);
+    if (session?.refusesEverything) return this.#courier.rest(machine);
     this.#courier.free(machine);
   }
 
-  async #signed(machine: string, { question, attempt, statement, signature }: Signing): Promise<void> {
+  async #signed(machine: string, { question, attempt, statement, signature }: Signing, awaited: number): Promise<void> {
+    if (attempt !== awaited) return;
     this.#owed.settle({ machine, question });
     const words = { question: fromBase64(statement.question), answer: fromBase64(statement.answer), rest: fromBase64(statement.rest) };
     this.#courier.follow(await this.#relay.signed({ question, attempt, signed: { machine, statement: words, signature: fromBase64(signature) } }));

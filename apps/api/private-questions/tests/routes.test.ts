@@ -40,12 +40,13 @@ test("a question goes to a machine as it was locked, and its asker reads what th
   const passes = await Promise.all(LISTED.slice(0, 2).map(async (machine) => (await post("machine/join", joinBody(machine))).body["pass"]));
   const asked = await post("ask", { key: KEY, locked: LOCKED });
   const [turn] = await Promise.all(passes.map((pass: string) => post("machine/turn", { pass, turn: 1, tells: [] })));
-  const question = LOCKED.fingerprint;
+  const question: string = turn?.body["orders"][0].question;
   await post("machine/turn", { pass: passes[0], turn: 2, tells: [{ tell: "started", question, nonce: NONCE }, { tell: "piece", question, piece: PIECE }] });
   const read = await post("read", { key: KEY, from: 1 });
 
   assert.deepEqual(asked, { status: 200, body: { kept: true } });
   assert.deepEqual(turn?.body["orders"].map((order: { locked: string }) => ({ ...order, locked: JSON.parse(order.locked) })), [{ do: "answer", question, locked: LOCKED }]);
+  assert.notEqual(question, LOCKED.fingerprint);
   assert.deepEqual(read, { status: 200, body: { told: [{ tell: "piece", machine: LISTED[0], piece: PIECE }], next: 2, ended: false, ahead: null } });
   assert.deepEqual(await post("stop", { key: KEY }), { status: 200, body: { stopped: true } });
   assert.deepEqual([costs, logged], [[5, 5, 30], []]);

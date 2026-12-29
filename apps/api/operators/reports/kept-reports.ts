@@ -10,6 +10,7 @@ import { ReportFiles } from "./report-files.ts";
 import type { ReportPaths } from "./report-files.ts";
 
 const HOUR_MS = 3600_000;
+const BEGIN_AGAIN_MS = 60_000;
 const PER_HOUR = 1200;
 const DIFFERENCES_A_DAY = 8;
 const TOO_MANY_DIFFERENCES = "This machine has reported as many differing blocks today as are taken.";
@@ -17,7 +18,7 @@ const NOT_SAVED = "The report couldn't be saved just now. The next one will do."
 
 const secondsLeft = (day: Day, now: number): number => Math.max(1, Math.ceil((startOf(daysBefore(day, -1)) - now) / 1000));
 
-export type KeptRules = { chain: string; oddAfter: number; maxBytes: number; now: () => number };
+export type KeptRules = { chain: string; oddAfter: number; maxBytes: number; now: () => number; log: (line: string) => void };
 
 export class KeptReports {
   readonly #files: ReportFiles;
@@ -25,6 +26,7 @@ export class KeptReports {
   readonly #newKeys = new NewKeys();
   #lastHour: number[] = [];
   #turned: Day | null = null;
+  #beginAgainAt = 0;
   #listing: Listing | null = null;
 
   constructor(paths: ReportPaths, rules: KeptRules) {
@@ -33,13 +35,22 @@ export class KeptReports {
   }
 
   #turnDay(): Day {
-    const today = dayOf(this.#rules.now());
-    if (this.#turned !== today) {
-      this.#files.beginDay(today);
-      this.#listing = null;
-      this.#turned = today;
-    }
+    const now = this.#rules.now();
+    const today = dayOf(now);
+    const isDue = this.#turned !== today && now >= this.#beginAgainAt;
+    if (isDue) this.#begin(today, now);
     return today;
+  }
+
+  #begin(today: Day, now: number): void {
+    this.#listing = null;
+    try {
+      this.#files.beginDay(today);
+      this.#turned = today;
+    } catch (e) {
+      this.#beginAgainAt = now + BEGIN_AGAIN_MS;
+      this.#rules.log(`operators' reports: the day before couldn't be closed (${(e as Error).message}); trying again in a minute`);
+    }
   }
 
   get #shown(): Listing {

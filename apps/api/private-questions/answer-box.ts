@@ -3,21 +3,25 @@ import type { Told } from "./schemas.ts";
 
 const MOST_AT_ONCE = 200;
 
+type Opened = { readonly key: string; readonly question: string; readonly fingerprint: string; readonly locked: string; readonly now: number };
 export type Reading = { readonly told: Told[]; readonly next: number; readonly ended: boolean };
 
 export class AnswerBox {
   readonly key: string;
   readonly question: string;
+  readonly fingerprint: string;
   locked: string | null;
   bytes = 0;
   readAt: number;
   endedAt: number | null = null;
   readonly #told: Told[] = [];
+  readonly #bytesFrom = new Map<string, number>();
   readonly #bell = new Bell();
 
-  constructor({ key, question, locked, now }: { key: string; question: string; locked: string; now: number }) {
+  constructor({ key, question, fingerprint, locked, now }: Opened) {
     this.key = key;
     this.question = question;
+    this.fingerprint = fingerprint;
     this.locked = locked;
     this.readAt = now;
   }
@@ -26,8 +30,13 @@ export class AnswerBox {
     const size = JSON.stringify(told).length;
     this.#told.push(told);
     this.bytes += size;
+    if ("machine" in told) this.#bytesFrom.set(told.machine, this.bytesFrom(told.machine) + size);
     this.#bell.ring();
     return size;
+  }
+
+  bytesFrom(machine: string): number {
+    return this.#bytesFrom.get(machine) ?? 0;
   }
 
   end(now: number): void {

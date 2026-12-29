@@ -3,6 +3,8 @@ import { readVerdicts, type Verdict, writeVerdicts } from "./kept-verdicts.ts";
 
 const OVERDUE_MS = 10 * 60_000;
 
+const inTurn = (some: string[], others: string[]): string[] => Array.from({ length: Math.max(some.length, others.length) }, (_, i) => [some[i], others[i]]).flat().filter((wallet) => wallet !== undefined);
+
 export type LenderBalances = { followLenders: Holders["followLenders"]; lenderVerdict: (wallet: string) => Promise<{ ok: boolean }> };
 export type LenderStatus = { linked: number; notReadYet: number; overdue: number };
 type Parts = { holders: LenderBalances; file: string | null; now: () => number; log: (line: string) => void };
@@ -11,6 +13,7 @@ export class LenderChecks {
   readonly #parts: Parts;
   #verdicts: Map<string, Verdict>;
   #wallets: string[] = [];
+  #neverRead: string[] = [];
   #overdueSaid = 0;
 
   constructor(parts: Parts) {
@@ -25,9 +28,11 @@ export class LenderChecks {
   async refresh(wallets: string[]): Promise<void> {
     const { holders, file, log } = this.#parts;
     this.#wallets = wallets;
-    this.#verdicts = new Map([...this.#verdicts].filter(([wallet]) => wallets.includes(wallet)));
+    const linked = new Set(wallets);
+    this.#verdicts = new Map([...this.#verdicts].filter(([wallet]) => linked.has(wallet)));
+    this.#neverRead = [...new Set([...this.#neverRead, ...wallets])].filter((wallet) => linked.has(wallet) && !this.#verdicts.has(wallet));
     holders.followLenders(wallets);
-    await Promise.all(this.#longestUnreadFirst().map((wallet) => this.#read(wallet)));
+    await Promise.all(inTurn(this.#longestUnreadFirst(), this.#neverRead).map((wallet) => this.#read(wallet)));
     writeVerdicts(file, this.#verdicts, log);
     this.#sayOverdue();
   }
@@ -39,8 +44,8 @@ export class LenderChecks {
   }
 
   #longestUnreadFirst(): string[] {
-    const readAt = (wallet: string): number => this.#verdicts.get(wallet)?.at ?? 0;
-    return this.#wallets.toSorted((a, b) => readAt(a) - readAt(b));
+    const longestAgoFirst = [...this.#verdicts].toSorted(([, a], [, b]) => a.at - b.at);
+    return longestAgoFirst.map(([wallet]) => wallet);
   }
 
   async #read(wallet: string): Promise<void> {

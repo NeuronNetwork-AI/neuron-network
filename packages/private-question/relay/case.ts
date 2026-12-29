@@ -4,7 +4,8 @@ import type { Waiting } from "./line.ts";
 const PAIR = 2;
 
 export type Question = { readonly id: string; readonly group: readonly string[]; readonly bytes: number };
-type Run = { ended: "written" | "refused" | null; signed: SignedBy | null };
+export type Ending = "written" | "refused";
+type Run = { ended: Ending | null; signed: SignedBy | null };
 
 export class Case {
   readonly question: Question;
@@ -12,6 +13,7 @@ export class Case {
   readonly runs = new Map<string, Run>();
   waiting: Waiting | null = null;
   askedToSignAt = 0;
+  #refusals = 0;
   readonly #arrival: number;
   readonly #leftOut = new Set<string>();
 
@@ -32,8 +34,12 @@ export class Case {
     return this.#endedAs("written").length + this.#endedAs("refused").length === PAIR;
   }
 
-  get refusing(): readonly string[] {
-    return this.#endedAs("refused");
+  get refusing(): string | null {
+    return this.#endedAs("refused")[0] ?? null;
+  }
+
+  get isUnreadable(): boolean {
+    return this.#refusals >= PAIR;
   }
 
   get signatures(): TwoSigned | null {
@@ -44,6 +50,11 @@ export class Case {
   begin(machines: readonly string[]): void {
     this.waiting = null;
     for (const machine of machines) this.runs.set(machine, { ended: null, signed: null });
+  }
+
+  end(run: Run, how: Ending): void {
+    run.ended = how;
+    if (how === "refused") this.#refusals += 1;
   }
 
   leaveOut(machine: string): void {
@@ -59,7 +70,7 @@ export class Case {
     return machines.size < needs ? null : { question: this.question.id, arrival: this.#arrival, needs, machines };
   }
 
-  #endedAs(how: "written" | "refused"): string[] {
+  #endedAs(how: Ending): string[] {
     return [...this.runs].filter(([, { ended }]) => ended === how).map(([machine]) => machine);
   }
 }
