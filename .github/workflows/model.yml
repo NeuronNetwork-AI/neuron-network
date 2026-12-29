@@ -57,5 +57,7 @@ jobs:
             apps/chain
           cache-on-failure: true
       - uses: ./.github/actions/test-files
+      - name: The part that runs on graphics cards builds with the repo's Rust
+        run: cargo check --locked --manifest-path packages/model/Cargo.toml -p neuron-llm --features gpu
       - name: The model's tests
         run: npm run model:test

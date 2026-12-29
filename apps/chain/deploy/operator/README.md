@@ -75,6 +75,8 @@ These steps use Rust's GNU setup, the one that has been built on Windows.
 
 **Windows with an NVIDIA card.** On a PC with an RTX 3060, the small test model started and asked for work. With Qwen3-4B the card stopped mid-answer ("Parent device is lost"). Windows resets a card that stays busy for more than 2 seconds, which fits. A card that stops like that during the check at the start is left out.
 
+On another PC, with an RTX 3060 Ti (driver 621.40, Windows 10), the card gave the processor's answer byte for byte with the small test model, SmolLM2-360M and Qwen3-4B. It then passed the full SmolLM2-360M check 37 times in ten minutes without stopping. **That PC gives a card 8 seconds instead of 2,** so it doesn't show that Qwen3-4B holds on a PC with Windows' usual setting ([#49](https://github.com/NeuronNetwork-AI/neuron-network/issues/49)).
+
 ## Making a release
 
 Pushing a tag such as `v0.1.0` builds the three downloads and publishes them ([release.yml](../../../../.github/workflows/release.yml)). Running that workflow by hand from the Actions tab builds them without publishing.

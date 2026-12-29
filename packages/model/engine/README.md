@@ -50,6 +50,16 @@ It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers
 
 The tests run several cards as one card opened twice.
 
+These have given the processor's answer byte for byte:
+
+| Card | System | Models |
+|---|---|---|
+| Apple M4 Pro's own graphics | macOS, Metal | all seven scored models |
+| Apple M5's own graphics | macOS, Metal | stories260K, SmolLM2-360M |
+| NVIDIA RTX 3060 Ti, 8 GB, driver 621.40 | Windows 10, Vulkan | stories260K, SmolLM2-360M, Qwen3-4B |
+
+On the 3060 Ti, Qwen3-4B reads the question of 1,827 tokens in 20.6 s and writes one reply at 35.5 tokens/s, or 16 at once at 44.6 tokens/s in all. SmolLM2-360M takes 2.0 s, and writes at 70.7 and 149.9 tokens/s.
+
 ### Checking each card on its own
 
 `--check` stops at the first card that fails. `neuron-node write` has to know which cards are good, so [`src/card_check.rs`](src/card_check.rs) gives a verdict for each.
