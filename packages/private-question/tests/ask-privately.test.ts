@@ -19,7 +19,7 @@ test("an answer from two machines is shown, checked, and handed over with what p
   assert.deepEqual(taken, [{ step: "waiting", ahead: 3 }, words("Yes.")]);
   assert.equal(last.step, "answered");
   assert.equal(new TextDecoder().decode(last.answer.words), "Yes.");
-  assert.equal(await checkShown({ ...last, place: { index: 0, path: [] }, slot: 0 }), "good");
+  assert.equal(await checkShown({ ...last, block: null }), "good");
   assert.deepEqual(posts.map(({ name }) => name), ["till", "tokens", "ask", "read", "read", "stop"]);
 });
 

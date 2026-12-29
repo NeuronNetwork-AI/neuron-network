@@ -15,13 +15,15 @@ const keptReceipt = z.object({
   version: z.literal(VERSION),
   receipt: z.object({ question: digest, request: digest, answer: digest, model: address, machines: z.readonly(z.tuple([address, address])), at: count }),
   signatures: z.readonly(z.tuple([exactly(64), exactly(64)])),
-  place: z.object({ index: count, path: z.array(digest) }),
-  slot: count,
+  block: z.nullable(z.object({ slot: count, place: z.object({ index: count, path: z.array(digest) }) })),
 });
 const shown = z.extend(keptReceipt, {
   sent: bytes,
   answer: z.object({ words: bytes, ending: z.enum(["stopped", "finished", "longest"]), work: digest }),
 });
+
+const receiptAlone = z.strictObject(keptReceipt.shape);
+const either = z.union([shown, receiptAlone]);
 
 function read<Kept>(schema: z.ZodMiniType<Kept>, file: string): Kept {
   try {
@@ -37,6 +39,7 @@ const write = (kept: KeptReceipt): string => JSON.stringify({ version: VERSION, 
 export const writeShown = (kept: Shown): string => write(kept);
 export const readShown = (file: string): Shown => read(shown, file);
 
-export const writeReceipt = ({ receipt, signatures, place, slot }: KeptReceipt): string => write({ receipt, signatures, place, slot });
+export const writeReceipt = ({ receipt, signatures, block }: KeptReceipt): string => write({ receipt, signatures, block });
 export const readReceipt = (file: string): KeptReceipt => read(keptReceipt, file);
+export const readEither = (file: string): KeptReceipt | Shown => read(either, file);
 

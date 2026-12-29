@@ -1,11 +1,12 @@
 # Receipts for private answers
 
-A receipt lets somebody who asked privately prove later what a model told them ([#109](https://github.com/NeuronNetwork-AI/neuron-network/issues/109)). Whoever they give it to can check it without seeing a word. **Nothing makes receipts yet.** This is the format and its checks, built with the [lock](../README.md) and the [pair of machines](../pair/README.md) they belong to.
+A receipt lets somebody who asked privately prove later what a model told them ([#109](https://github.com/NeuronNetwork-AI/neuron-network/issues/109)). Whoever they give it to can check it without seeing a word. **No block carries receipts yet,** so a saved one has `block: null` and `checkReceipt` says `no-block-yet`. [A page](../../../apps/web/README.md#private-questions) saves them and checks the signatures. This is the format and its checks, built with the [lock](../README.md) and the [pair of machines](../pair/README.md) they belong to.
 
 ```ts
 const receipt = { ...(await fingerprintsOf(asked, answer)), model, machines: pairOf(one, other), at };
 const leaf = await leafOf(await statementOf(receipt)); // both machines get the same 32 bytes, and sign them
 const { root, places } = await makeBundle(leaves); // one per block, always 64 leaves
+await checkSignatures(kept); // did the two machines it names sign it? Anybody can make two keys, so this alone proves little
 await checkReceipt(kept, bundleOnChain, registry); // "good", or what is wrong
 await checkShown(shown); // are these the question and the answer the receipt is about?
 ```
@@ -73,5 +74,5 @@ Where this differs from the ticket:
 
 - Blocks that carry a bundle's root (a change to the chain), and proving a block from Solana (#128). A waiting receipt must never make a block come sooner, or the pace of the blocks would show when somebody asks.
 - Running a shown question again from `neuron-node`, which has only public answers in `check-answer` today, and by nodes that follow.
-- The receipt page, storing the file encrypted, and the proof a Solana program gets.
+- The rest of the page's check: the approved machines and the bundle, once both are on a chain. Storing the file encrypted, and the proof a Solana program gets.
 - Records of answers proven wrong (#137) and deposits (#138).

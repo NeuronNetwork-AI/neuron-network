@@ -62,6 +62,14 @@ test("a receipt left out of its bundle is caught", async () => {
   assert.equal(await checkReceipt(shown, { ...bundle, root }, registry), "not-in-bundle");
 });
 
+test("a receipt that is in no block yet says so, once its signatures are found good", async () => {
+  const { shown, bundle, registry } = await answered();
+  const waiting = { ...shown, block: null };
+
+  assert.equal(await checkReceipt(waiting, bundle, registry), "no-block-yet");
+  assert.equal(await checkReceipt({ ...waiting, signatures: [randomBytes(64), randomBytes(64)] }, bundle, registry), "wrong-signature");
+});
+
 const bundleTimes: [string, number, Verdict][] = [
   ["an hour after the answer", ANSWERED_AT + 3_600, "good"],
   ["more than an hour after the answer", ANSWERED_AT + 3_601, "wrong-time"],

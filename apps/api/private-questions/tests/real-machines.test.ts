@@ -91,7 +91,7 @@ function runAgain(t: TestContext, answered: Answered, model: readonly string[]) 
   const folder = mkdtempSync(path.join(os.tmpdir(), "shown-"));
   t.after(() => rmSync(folder, { recursive: true }));
   const file = path.join(folder, "shown.json");
-  writeFileSync(file, writeShown({ ...answered, place: { index: 0, path: [] }, slot: 0 }));
+  writeFileSync(file, writeShown({ ...answered, block: null }));
   const { status, stdout } = spawnSync(PROGRAM, ["check", file, ...model], { encoding: "utf8" });
   return { status, says: stdout.split(":")[0] };
 }
@@ -111,7 +111,7 @@ describe("two real machines", { concurrency: true }, () => {
     assert.equal(last?.step, "answered");
     assert.equal(shown, LILY);
     assert.equal(new TextDecoder().decode(last.answer.words), LILY);
-    assert.equal(await checkShown({ ...last, place: { index: 0, path: [] }, slot: 0 }), "good");
+    assert.equal(await checkShown({ ...last, block: null }), "good");
     assert.deepEqual(runAgain(t, last, STORIES.model), { status: 0, says: "The same" });
     assert.deepEqual(runAgain(t, { ...last, answer: { ...last.answer, words: fromBase64("Tm8u") } }, STORIES.model), { status: 1, says: "Not signed" });
     assert.deepEqual([...sizes], [272]);
